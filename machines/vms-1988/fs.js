@@ -6,10 +6,20 @@ Phosphor.setup(function(P){
   function d(p){P.put(p,'d',{owner:'system',date:SD})}
   function f(p,body){P.put(p,'f',{owner:'system',date:SD,body:body})}
   function exe(p,size,date){P.put(p,'f',{owner:'system',date:date||SD,bin:true,size:size})}
-  ['/sys0','/sys0/sysexe','/sys0/syshlp','/sys0/sysmgr','/field','/system'].forEach(d);
-  exe('/sys0/sysexe/sys.exe;1',1048576);
-  exe('/sys0/sysexe/dcl.exe;1',175104);
-  exe('/sys0/sysexe/edt.exe;1',276480);
+  /* an ODS-2 volume's master file directory holds the reserved files, itself (000000.DIR) among them; the system root
+     [SYS0] holds the system directories. SYSTEM's and FIELD's default directories are [SYSMGR] and [SYSMAINT] in it */
+  [['000000.dir',1],['backup.sys',1],['badblk.sys',1],['badlog.sys',1],['bitmap.sys',63],['contin.sys',1],['corimg.sys',1],['indexf.sys',2468],['volset.sys',1]].forEach(function(r){
+    exe('/'+r[0]+';1',r[1]*512);
+  });
+  ['syscbi','syserr','sysexe','syshlp','syslib','sysmaint','sysmgr','sysmsg','systest','sysupd'].forEach(function(n){d('/sys0/'+n)});
+  [['authorize',96],['backup',318],['dcl',342],['directory',52],['edt',540],['loginout',112],['mail',260],['phone',98],['set',158],['show',204],['sys',2048],['sysboot',84],['sysgen',186],['type',14],['vmb',32]].forEach(function(r){
+    exe('/sys0/sysexe/'+r[0]+'.exe;1',r[1]*512);
+  });
+  P.put('/sys0/sysexe/sysuaf.dat;1','f',{owner:'system',date:SD,bin:true,size:120*512,prot:true});
+  exe('/sys0/syshlp/helplib.hlb;1',1450*512);exe('/sys0/syshlp/edthelp.hlb;1',210*512);exe('/sys0/syshlp/mailhelp.hlb;1',96*512);
+  exe('/sys0/syslib/dcltables.exe;1',356*512);exe('/sys0/syslib/librtl.exe;1',420*512);exe('/sys0/syslib/starlet.olb;1',3810*512);
+  exe('/sys0/sysmsg/sysmsg.exe;1',540*512);exe('/sys0/syserr/errlog.sys;1',220*512);
+  f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _VAXA$OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
   d('/games');
   function monsterDate(){ /* posted 30 Nov 1988: that day, or last week if the machine's calendar hasn't reached it */
     var posted=new Date(1988,10,30,12,0,0),n=P.now();
