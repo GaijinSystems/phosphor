@@ -831,11 +831,14 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
-- **The terminal** (`engine/`, `index.html`, and `machines/` apart from the games and V7's manual pages) is free software under the
+- **The terminal** (`engine/`, `index.html`, and `machines/` apart from the games and V7's and 4.3BSD's manual pages) is free software under the
   [GNU Affero General Public License, version 3 or later](LICENSE).
 - **V7's manual pages** (the text in `machines/v7-1979/man.js`, which `man` prints) are the UNIX Programmer's Manual, Seventh
   Edition, as V7's own `nroff` formatted them. They are under Caldera's licence for Ancient UNIX, whose notice is kept in the
   file: this product includes software developed or owned by Caldera International, Inc. The program in that file that prints them is under the AGPL.
+- **4.3BSD's manual pages** (the text in `machines/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
+  Programmer's Manual, as 4.3BSD's own `nroff` formatted them. The Berkeley pages are under the Regents' BSD licence, and the pages from
+  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file. The program in that file that prints them is under the AGPL.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
