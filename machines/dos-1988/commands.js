@@ -27,8 +27,8 @@ function dp(x){ /* a name as typed, its drive and all, as a path in the tree */
    (its INT13.C, verify_tracks): the boot record, both FATs and the root directory of whatever was there. So once the
    primary DOS partition is deleted, C:'s files are gone for good, and a primary partition made after it has no file
    system until FORMAT (blank): a root whose every entry is taken, hidden and system (F6), and a FAT with no cluster
-   free. nosys: formatted without the system. Kept in this browser, as the disk keeps it; boot: 'a' when FDISK has just
-   restarted the machine with the DOS diskette in A: */
+   free. nosys: formatted without the system; chk: what CHKDSK /F has put right on such a C: (nonDos). Kept in this
+   browser, as the disk keeps it; boot: 'a' when FDISK has just restarted the machine with the DOS diskette in A: */
 var DKEY='dos-1988/disk',DISK=null;
 function factory(){return {parts:[{type:'PRI',start:0,end:613,active:true}],logical:[],blank:false,nosys:false}} /* 614 cylinders: the AT's type 2 drive, its last cylinder the BIOS's own */
 function goodDisk(s){
@@ -36,7 +36,7 @@ function goodDisk(s){
   function ext(x){return x&&typeof x==='object'&&cyl(x.start)&&cyl(x.end)&&x.start<=x.end}
   if(s&&typeof s==='object')[].concat(s.parts||[],s.logical||[]).forEach(function(x){if(x&&x.end===614)x.end=613}); /* kept when the disk was taken to have 615 */
   return !!s&&typeof s==='object'&&Array.isArray(s.parts)&&s.parts.length<=4&&s.parts.every(function(p){return ext(p)&&/^(PRI|EXT)$/.test(p.type)&&typeof p.active==='boolean'})&&
-    Array.isArray(s.logical)&&s.logical.length<=23&&s.logical.every(ext)&&typeof s.blank==='boolean'&&typeof s.nosys==='boolean';
+    Array.isArray(s.logical)&&s.logical.length<=23&&s.logical.every(ext)&&typeof s.blank==='boolean'&&typeof s.nosys==='boolean'&&[undefined,1,2].indexOf(s.chk)>=0;
 }
 function keepDisk(){P.save(DKEY,DISK)}
 function pri(){return DISK.parts.filter(function(p){return p.type==='PRI'})[0]||null}
@@ -62,16 +62,18 @@ function noC(){ /* C: named when the table has no primary DOS partition: true on
   return true;
 }
 /* the volume label: a directory entry of its own in the root, kept here as the hidden /.label (fs.js), with the date it
-   was made. No DOS name starts with a dot, so nothing else finds it */
+   was made; the diskette's in its own root. No DOS name starts with a dot, so nothing else finds it. d: 'A' or 'C' */
 var LABEL='/.label';
-function label(){var n=P.find(LABEL,true);return n&&n.body?String(P.text(n)[0]||''):null}
-function volLine(d){var l=d==='A'?null:label();return ' Volume in drive '+(d||'C')+' '+(l?'is '+l:'has no label')}
-function setLabel(l){
-  var n=P.find(LABEL,true);if(n)delete n.parent.kids[n.name];
-  if(l)P.put(LABEL,'f',{body:[l],hidden:true,date:P.now(),owner:P.st.user});
+var BADLABEL=/[*?\/\\|.,;:+=<>\[\]"\u0000-\u001f]/; /* what a file name may not have, nor a label */
+function labelAt(d){return (d==='A'?AROOT:'')+LABEL}
+function label(d){var n=P.find(labelAt(d),true);return n&&n.body?String(P.text(n)[0]||''):null}
+function volLine(d){var l=label(d);return ' Volume in drive '+(d||'C')+' '+(l?'is '+l:'has no label')}
+function setLabel(l,d){
+  var n=P.find(labelAt(d),true);if(n)delete n.parent.kids[n.name];
+  if(l)P.put(labelAt(d),'f',{body:[l],hidden:true,date:P.now(),owner:P.st.user});
 }
 function usage(d){ /* what CHKDSK counts: the hidden files (the volume label one of them), the directories under the root and the rest. d: 'A' for the diskette */
-  var A=d==='A',cl=A?ACLUSTER:CLUSTER,clusters=function(b){return Math.ceil(b/cl)*cl},u={hid:[!A&&label()?1:0,0],dirs:[0,0],files:[0,0],total:A?ATOTAL:TOTAL};
+  var A=d==='A',cl=A?ACLUSTER:CLUSTER,clusters=function(b){return Math.ceil(b/cl)*cl},u={hid:[label(d)?1:0,0],dirs:[0,0],files:[0,0],total:A?ATOTAL:TOTAL};
   (function walk(d){
     Object.keys(d.kids).forEach(function(k){
       var n=d.kids[k];
@@ -298,12 +300,12 @@ function glass(b,end){ /* bytes written to the console as the screen shows them:
   return L;
 }
 P.dos={bytesOf:bytesOf,bytesNow:bytesNow,keepBytes:keepBytes,glass:glass,lookup:lookup,label:label,setLabel:setLabel,
-  wipe:function(){wipe()},TOTAL:TOTAL,CLUSTER:CLUSTER,
+  wipe:function(){wipe()},ruin:function(){if(cState()==='ok'){wipe();DISK.blank=true;DISK.nosys=true;delete DISK.chk;keepDisk()}},TOTAL:TOTAL,CLUSTER:CLUSTER,
   table:function(){return JSON.parse(JSON.stringify({parts:DISK.parts,logical:DISK.logical}))},
   newTable:function(T){ /* what FDISK wrote, and what it leaves of C:; the restart is from the diskette it asked for */
     DISK.parts=T.parts.map(function(p){return {type:p.type,start:p.start,end:p.end,active:!!p.active}});
     DISK.logical=T.logical.map(function(d){return {start:d.start,end:d.end}});
-    if(T.lost){wipe();DISK.blank=true;DISK.nosys=true} /* the primary partition deleted: its files with it */
+    if(T.lost){wipe();DISK.blank=true;DISK.nosys=true;delete DISK.chk} /* the primary partition deleted: its files with it */
     DISK.boot='a';keepDisk();
   },full:full,dp:function(x){return dp(x)},drive:function(){return onA()?0:2},cwd:function(){return P.st.cwd.slice(onA()?AROOT.length:0)}};
 function none(){P.typeLine('        0 File(s) copied')}
@@ -516,7 +518,7 @@ cmd(['rem'],null,function(){});
 /* COMMAND: a second command processor, with a copy of the environment; EXIT goes back to the one before, and the first
    (loaded with /P from CONFIG.SYS) has nowhere to go */
 var SHELLS=[];
-var BANNER=['','','Microsoft(R) MS-DOS(R) Version 3.30','             (C)Copyright Microsoft Corp 1981-1987',''];
+var BANNER=['','','Microsoft(R) MS-DOS(R)  Version 3.30','             (C)Copyright Microsoft Corp 1981-1987',''];
 ext(['command'],'command.com',function(a,raw,w){
   var t=rest(raw),c=/(^|\s)\/c\s*(.*)$/i.exec(t);
   if(c){if(c[2].trim())P.runScript([c[2]]);return} /* /C: one command, then back */
@@ -589,12 +591,54 @@ var MONS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec
 ext(['chkdsk'],'chkdsk.com',function(a,raw,w){
   var dr=(names(args(w))[0]||(onA()?'A:':'C:')).charAt(0).toUpperCase();
   if(floppy(dr+':'))return;
-  var u=usage(dr),l=dr==='A'?null:label(),b=function(n,s){return String(n).padStart(10)+' bytes '+s},L=[''];
-  if(l){var d=P.find(LABEL,true).date;L.push('Volume '+l.padEnd(11)+' created '+MONS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'')}
-  L.push(b(u.total,'total disk space'));
-  [[u.hid,'hidden files'],[u.dirs,'directories'],[u.files,'user files']].forEach(function(x){if(x[0][0])L.push(b(x[0][1],'in '+x[0][0]+' '+x[1]))}); /* a kind there is none of is left out (CHKDSK's REPORT) */
-  P.say(L.concat([b(u.free,'available on disk'),'','    655360 bytes total memory','    590656 bytes free','']));
+  if(dr==='C'&&cState()==='blank'){nonDos(/\/f/i.test(raw));return} /* /F, or C:/F as one word */
+  var u=usage(dr),l=label(dr),L=[''];
+  if(l){var d=P.find(labelAt(dr),true).date;L=['Volume '+l.padEnd(11)+' created '+MONS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'']} /* the volume line in place of the first blank one */
+  L.push(bytes(u.total,'total disk space'));
+  [[u.hid,'hidden files'],[u.dirs,'directories'],[u.files,'user files']].forEach(function(x){if(x[0][0])L.push(bytes(x[0][1],'in '+x[0][0]+' '+x[1]))}); /* a kind there is none of is left out (CHKDSK's REPORT) */
+  P.say(L.concat([bytes(u.free,'available on disk'),''],memory()));
 });
+/* CHKDSK's figures, nine wide (FORMAT's are ten). The memory: what INT 12h says the PC has, 640K, and what is free above
+   CHKDSK's own start, which is where DOS, its buffers and files, and COMMAND with its environment end: MS-DOS 3.30 under
+   qemu (whose BIOS keeps 1K of the 640K for itself) gave 654336 and 596720 with this CONFIG.SYS and AUTOEXEC.BAT, and
+   654336 and 600096 started from the DOS diskette, which has neither; this AT's BIOS keeps none of it */
+function bytes(n,s){return String(n).padStart(9)+' bytes '+s}
+function memory(){return [bytes(655360,'total memory'),bytes(inA?601120:597744,'free'),'']}
+/* CHKDSK on a C: FDISK has made and FORMAT has not been over (MS-DOS 3.30 under qemu, its output sent to a file): with no
+   boot record it asks first. Every root entry is F6 bytes, a directory by its attribute, its first cluster one no FAT
+   has; the FAT of F6s has every cluster in a chain of its own, and no root entry is free to make a file of one. /F cuts
+   the entries to nothing, leaving hidden files of no size (DISK.chk 1), and N to the conversion then frees the clusters
+   (2), after which there is nothing more to find. Each answer is a line, asked again (the whole message) unless it
+   starts with Y or N */
+function yn(pre,q,then){P.ask(q,function(l){var c=(l||'').trim().charAt(0).toLowerCase();if(c!=='y'&&c!=='n'){P.say(pre);yn(pre,q,then);return}then(c==='y')})}
+function nonDos(fix){
+  var st=DISK.chk||0,F6='\u00f7';
+  P.typeLine('Probable non-DOS disk.');
+  yn(['Probable non-DOS disk.'],'Continue  (Y/N)? ',function(y){
+    if(!y){P.typeLine('');return}
+    var L=[],ents=st?'hidden files':'directories',n=TOTAL/CLUSTER;
+    if(st===2){P.say(['',bytes(TOTAL,'total disk space'),bytes(0,'in 512 hidden files'),bytes(TOTAL,'available on disk'),''].concat(memory()));return}
+    if(!fix)L.push('','Errors found, F parameter not specified.','Corrections will not be written to disk.','');
+    P.say(L);
+    if(!st){ /* 1536 lines: at the serial line's own 9600 baud, about as long as they took on it, not at the usual pace */
+      var E=[],was;
+      for(var i=0;i<512;i++)E.push('C:\\'+F6.repeat(8)+'.'+F6.repeat(3),'   First cluster number is invalid,','    entry truncated.');
+      P.queue(function(){was=P.baud();P.baud(9600)});P.say(E);P.queue(function(){if(was!==undefined)P.baud(was)},true);
+      if(fix){DISK.chk=1;keepDisk()}
+    }
+    P.say(['',n+' lost clusters found in '+n+' chains.']);
+    yn([],'Convert lost chains to files  (Y/N)? ',function(y){
+      var M=[];
+      if(y)M.push('','Insufficient room in root directory.','Erase files in root and repeat CHKDSK.','');
+      else if(fix){M.push(bytes(TOTAL,'disk space freed.'),'');DISK.chk=2;keepDisk()}
+      else M.push(bytes(TOTAL,'disk space'),'          would be freed.','');
+      M.push(bytes(TOTAL,'total disk space'),bytes(0,'in 512 '+(fix&&!y?'hidden files':ents)));
+      if(y)M.push.apply(M,fix?[bytes(TOTAL,'in 0 recovered files')]:[bytes(TOTAL,'would be in'),'        0 recovered files']);
+      M.push(bytes(y||!fix?0:TOTAL,'available on disk'),'');
+      P.say(M.concat(memory()));
+    });
+  });
+}
 ext(['format'],'format.com',function(a,raw,w){
   var N=names(args(w)),drv=(N[0]||'').charAt(0).toUpperCase();
   if(!N.length){P.typeLine('Drive letter must be specified');return}
@@ -620,7 +664,7 @@ ext(['format'],'format.com',function(a,raw,w){
    on the way leaves it all there. /S copies the system after, from the disk DOS started from; then the label, which
    3.30 asks for only with /V (4.0 asks always: its FORLABEL.ASM, "This routine in 3.30 and prior used to check for
    /V switch"), and the disk's space. The lines and their spacing are those MS-DOS 3.30's FORMAT.COM writes */
-var HEADS=4,SYSFILES=[['io.sys',22100,true],['msdos.sys',30159,true],['command.com',25276,false]];
+var HEADS=4,SYSFILES=[['io.sys',22398,true],['msdos.sys',30128,true],['command.com',25308,false]];
 function formatC(sys,vol){
   var from=inA?AROOT+'/':'/',line=null,keep=sys&&SYSFILES.map(function(f){var n=P.find(from+f[0],true);return n&&n.type==='f'?n.date:null}); /* /S: the system as it was read in first, with its dates */
   if(keep&&keep.indexOf(null)>=0){P.typeLine('Cannot find System Files');return} /* FORMAT message 0018 */
@@ -646,7 +690,7 @@ function formatC(sys,vol){
     if(line&&line.parentNode)line.data=''; /* Format complete goes over it (FORMAT message 0004 starts with a CR) */
     wipe();
     if(sys)SYSFILES.forEach(function(f,i){P.put('/'+f[0],'f',{bin:true,size:f[1],hidden:f[2],date:keep[i],owner:P.st.user})});
-    DISK.blank=false;DISK.nosys=!sys;keepDisk();
+    DISK.blank=false;DISK.nosys=!sys;delete DISK.chk;keepDisk();
   });
   P.typeLine('Format complete');
   if(sys)P.typeLine('System transferred');
@@ -659,7 +703,7 @@ function formatC(sys,vol){
   (function name(){ /* up to eleven characters, those a file name may have, and spaces */
     P.ask('Volume label (11 characters, ENTER for none)? ',function(l){
       l=(l||'').replace(/\s+$/,'').toUpperCase();
-      if(/[*?\/\\|.,;:+=<>\[\]"\u0000-\u001f]/.test(l)){P.typeLine('Invalid characters in volume label');name();return}
+      if(BADLABEL.test(l)){P.typeLine('Invalid characters in volume label');name();return}
       setLabel(l.slice(0,11));
       P.typeLine('');report();
     });
@@ -726,7 +770,40 @@ ext(['tree'],'tree.com',function(){
   })(P.root,'');
   P.say(L);
 });
-ext(['label'],'label.com',function(){P.say([volLine().slice(1),'','Volume label (11 characters, ENTER for none)? '])});
+/* LABEL [d:][label], as MS-DOS 3.30's LABEL.COM does it (seen under qemu): a label on the line is set at once; else the
+   drive's volume line and the question. ENTER on a disk with a label asks whether to delete it; a longer name is cut to
+   eleven characters; one with a character a file name may not have is refused and asked for again; on a C: FORMAT has
+   not been over there is no free root entry for it. Each way ends with the blank line COMMAND gives before its prompt */
+ext(['label'],'label.com',function(a,raw){
+  var t=rest(raw).trim(),m=/^([a-zA-Z]):/.exec(t),d=m?m[1].toUpperCase():onA()?'A':'C';
+  if(m){if(floppy(d+':'))return;if(d!=='A'&&d!=='C'){P.typeLine('Invalid drive specification');return}t=t.slice(2).trim()}
+  function put(l){
+    if(d==='C'&&cState()==='blank')P.typeLine('No room in root directory');
+    else setLabel(l.toUpperCase().slice(0,11),d);
+    P.typeLine('');
+  }
+  if(t&&!BADLABEL.test(t)){put(t);return}
+  P.say(['',volLine(d).slice(1),'']);
+  if(t)P.typeLine('Invalid characters in volume label');
+  (function name(){
+    P.ask('Volume label (11 characters, ENTER for none)? ',function(l){
+      l=(l||'').replace(/\s+$/,'').replace(/^\s+/,'');
+      P.typeLine('');
+      if(BADLABEL.test(l)){P.typeLine('');P.typeLine('Invalid characters in volume label');name();return}
+      if(l){put(l);return}
+      if(!label(d)){P.typeLine('');return}
+      (function del(){
+        P.ask('Delete current volume label (Y/N)? ',function(y){
+          y=(y||'').trim().toLowerCase();
+          P.typeLine('');
+          if(y!=='y'&&y!=='n'){del();return}
+          if(y==='y')setLabel(null,d);
+          P.typeLine('');
+        });
+      })();
+    });
+  })();
+});
 ext(['attrib'],'attrib.exe',function(a,raw,w){ /* ATTRIB +R -R +A -A name: anyone may make a file read-only or writable again */
   var W=args(w),set=W.filter(function(x){return /^[+-][ra]$/i.test(x)}),N=names(W.filter(function(x){return set.indexOf(x)<0})),R=resolve(N[0]||'*.*');
   if(W.some(function(x){return /^[+-]/.test(x)&&set.indexOf(x)<0})){P.typeLine('Invalid parameter');return}

@@ -597,7 +597,11 @@ P.dos.debug=function(N,raw,EX){
   function sectors(a,d,sec,n,wr){ /* absolute sectors: no diskette in A: or B:, and C: as its boot sector, FATs and root show it */
     if(d>2){say('Invalid drive specification');return}
     if(d<2){say('Disk error '+(wr?'writing':'reading')+' drive '+String.fromCharCode(65+d));return}
-    if(wr)return; /* written to the disk, which shows next time it starts */
+    if(wr){ /* written to the disk: over its boot record, FATs or root directory with anything but what is there, and C:'s
+      file system is gone, as after FDISK (commands.js, cState); the data sectors are left as they were */
+      for(var k=0;k<n&&sec+k<115;k++){var B=sector(sec+k);for(var i=0;i<512;i++)if(c.rb(a.s,a.o+k*512+i)!==B[i]){P.dos.ruin();return}}
+      return;
+    }
     for(var k=0;k<n;k++){var B=sector(sec+k);for(var i=0;i<512;i++)c.wb(a.s,a.o+k*512+i,B[i])}
   }
   function sector(s){ /* drive C:: 41735 sectors, four to a cluster, two FATs of 41, 512 root entries */
