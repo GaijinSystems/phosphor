@@ -23,6 +23,9 @@ function cellChar(b){ /* the character a screen byte shows, and how: 0 normal, 1
   if(c<0x20)c+=0x40;
   return [String.fromCharCode(c),a];
 }
+var col80=false,t80=new Uint16Array(80*24); /* the 80-column card's screen, while a program has it on: a character, and 256 for inverse */
+function cols(){return col80?80:40}
+function cell(r,c){if(!col80)return cellChar(mem[base(r)+c]);var v=t80[r*80+c];return [String.fromCharCode(v&255),v>>8]}
 function clearRows(from,to){for(var r=from;r<to;r++)for(var c=mem[WL];c<mem[WL]+mem[WW];c++)mem[base(r)+c]=0xA0;dirty=true}
 function home(){clearRows(mem[WT],mem[WB]);mem[CH]=0;mem[CV]=mem[WT]}
 function scroll(){
@@ -68,8 +71,9 @@ function cr(){out(13)}
 function bell(){P.click(.9,1000)}
 
 /* ---------- drawing the glass ---------- */
-function layout(){ /* 40 columns across the glass and 24 rows down it: the type as tall as the rows allow, and a little wider */
+function layout(){ /* 40 columns (80 with the 80-column card on) across the glass and 24 rows down it: the type as tall as the rows allow, and a little wider */
   if(!el)return;
+  var W=cols();
   el.style.fontSize='';el.style.letterSpacing='';
   var cs=getComputedStyle(el),fs=parseFloat(cs.fontSize),term=document.getElementById('term');
   var w=el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
@@ -77,9 +81,9 @@ function layout(){ /* 40 columns across the glass and 24 rows down it: the type 
   fs=Math.max(7,Math.min(fs*1.8,h/(24*1.28)*.995));
   el.style.fontSize=fs+'px';
   var cw=charWidth();
-  if(cw*40>w){fs=Math.max(7,fs*w/(cw*40)*.995);el.style.fontSize=fs+'px';cw=charWidth()}
-  WIDE=Math.max(1,Math.min(1.4,w/(cw*40)));
-  el.style.letterSpacing=Math.max(0,w/(40*WIDE)-cw-.02)+'px';
+  if(cw*W>w){fs=Math.max(W>40?4:7,fs*w/(cw*W)*.995);el.style.fontSize=fs+'px';cw=charWidth()}
+  WIDE=Math.max(1,Math.min(1.4,w/(cw*W)));
+  el.style.letterSpacing=Math.max(0,w/(W*WIDE)-cw-.02)+'px';
   rows=[];while(el.firstChild)el.removeChild(el.firstChild);
   dirty=true;
 }
@@ -102,9 +106,9 @@ function draw(){
   dirty=false;
   var cur=waiting&&(blinkOn||calm);
   for(var r=0;r<24;r++){
-    var segs=[],sig='',b=base(r);
-    for(var c=0;c<40;c++){
-      var x=cellChar(mem[b+c]),inv=x[1]===1||x[1]===2&&blinkOn;
+    var segs=[],sig='';
+    for(var c=0;c<cols();c++){
+      var x=cell(r,c),inv=x[1]===1||x[1]===2&&blinkOn;
       if(cur&&r===mem[CV]&&c===mem[WL]+mem[CH])inv=!inv;
       if(!segs.length||segs[segs.length-1][1]!==inv)segs.push(['',inv]);
       segs[segs.length-1][0]+=x[0];
@@ -122,7 +126,7 @@ function draw(){
     rows[r]={d:d,sig:sig};
   }
 }
-function lineText(r){var s='',b=base(r);for(var c=0;c<40;c++)s+=cellChar(mem[b+c])[0];return s.replace(/ +$/,'')}
+function lineText(r){var s='';for(var c=0;c<cols();c++)s+=cell(r,c)[0];return s.replace(/ +$/,'')}
 
 /* ---------- the keyboard: caps lock down, as the manual asks ---------- */
 var KEYMAP={Enter:13,Backspace:8,ArrowLeft:8,ArrowRight:21,ArrowUp:11,ArrowDown:10,Escape:27,Tab:9};
@@ -706,17 +710,122 @@ function terminal(w,args,then){ /* the terminal's own commands: some answer here
     sleep(600,function(){var q=new URLSearchParams(location.search);q.set('machine',a[0]);location.search=q.toString()});
     return;
   }
-  if(/^ZORK[123]$/.test(w)){leave(function(){zork(w.toLowerCase())},then);return}
+  if(/^ZORK[123]$/.test(w)){zork(w.toLowerCase());return}
   var name=w.toLowerCase();
   if(!P.has(P.cmds,name)){bell();then();return}
   leave(function(){
     P.cmds[name](a,(name+' '+args).trim(),[name].concat(args.split(/\s+/).filter(Boolean)));
   },then,true);
 }
-function zork(game){
-  var ok=false;
-  P.queue(function(){return P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(x){ok=x})});
-  P.queue(function(){if(ok)P.zmachine.play(game);else P.typeLine(game.toUpperCase()+': cannot execute','err')});
+/* ---------- Zork on the Apple's own screen, as Infocom's Apple II interpreter (revisions F to M) played it ----------
+   From Eric Smith's disassembly of that interpreter (github.com/brouhaha/a2zip, zip-late.asm): on a IIe it asks
+   80-COLUMN DISPLAY? (Y/N) first. In 40 columns everything shows in capitals; in 80, as the story has it. The status
+   line is the top row in inverse: the room, and from column 24 (61 in 80 columns) Score: n/m, or Time: h:mm am.
+   [MORE] in inverse when a screenful has gone by; SAVE and RESTORE ask for a position, drive and slot. At the end,
+   End of session., and the Apple does nothing more until it is started again (here: a key). */
+var Z=null; /* {game,w,top,row,col,said,pos,drv,slot} */
+function zcase(s){return Z.w===40?s.toUpperCase():s}
+function zset(r,c,ch,inv){
+  var v=ch.charCodeAt(0);if(v<32||v>126)v=32;
+  if(col80)t80[r*80+c]=v|(inv?256:0);
+  else mem[base(r)+c]=inv?(v<0x40?v:v&0x3F):v|0x80;
+  dirty=true;
+}
+function zat(){mem[CH]=Math.min(Z.col,Z.w-1);mem[CV]=Z.row;dirty=true}
+function zclear(from){for(var r=from;r<24;r++)for(var c=0;c<Z.w;c++)zset(r,c,' ')}
+function zput(s,inv){
+  s=zcase(s);
+  for(var i=0;i<s.length;i++){
+    if(s.charAt(i)==='\r'){znl();continue}
+    if(Z.col<Z.w)zset(Z.row,Z.col++,s.charAt(i),inv);
+  }
+  Z.said+=s.replace(/\r/g,' ');zat();
+}
+function znl(){
+  Z.col=0;Z.said+=' ';
+  if(Z.row<23){Z.row++;zat();return}
+  for(var r=Z.top;r<23;r++)for(var c=0;c<Z.w;c++){
+    if(col80)t80[r*80+c]=t80[(r+1)*80+c];else mem[base(r)+c]=mem[base(r+1)+c];
+  }
+  for(var c2=0;c2<Z.w;c2++)zset(23,c2,' ');
+  zat();
+}
+function zstatus(room,a,b,isTime){
+  var at=Z.w===40?23:60,r=isTime?'Time: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'am':'pm'):'Score: '+a+'/'+b;
+  var s=zcase((room.slice(0,at).padEnd(at)+' '+r).slice(0,Z.w).padEnd(Z.w));
+  for(var i=0;i<Z.w;i++)zset(0,i,s.charAt(i),true);
+}
+function zkey(then){if(S&&Z.said.trim())S.say(Z.said);Z.said='';zat();waitKey(then)}
+function zread(max,then){ /* up to 77 characters, running on to the next line as COUT does; the left arrow or DELETE rubs out */
+  var buf='',at=[];max=Math.min(max,77);
+  zkey(function k(c){
+    if(c===13){znl();then(buf);return}
+    if(c===8||c===127){if(buf){buf=buf.slice(0,-1);var p=at.pop();Z.row=p[0];Z.col=p[1];zset(Z.row,Z.col,' ')}else bell()}
+    else if(c>=32&&c<127&&buf.length<max){
+      if(Z.col>=Z.w){var low=Z.row===23;znl();if(low)at.forEach(function(p){p[0]--})}
+      at.push([Z.row,Z.col]);buf+=String.fromCharCode(c);zput(String.fromCharCode(c));Z.said='';
+    }
+    else bell();
+    zat();waitKey(k);
+  });
+}
+function zmore(then){zput('[MORE]',true);zkey(function(){Z.col=0;for(var c=0;c<6;c++)zset(Z.row,c,' ');zat();then()})}
+function zchoose(ok,then){zkey(function k(c){if(ok(c)){then(c);return}bell();waitKey(k)})}
+function znamed(kind,then){ /* the interpreter's own questions; the game itself is kept in this browser, a key for each position */
+  var save=kind==='save';
+  Z.top=0;zclear(0);Z.row=0;Z.col=0;zat();
+  zput(save?'Save Position\r':'Restore Position\r');
+  (function ask(){
+    var p,d,sl;
+    zput('\rPosition 0-7 (Default is '+Z.pos+') >');
+    zchoose(function(c){return c===13||c>=48&&c<=55},function(c){
+      p=c===13?Z.pos:c-48;zput(String(p));
+      zput('\rDrive 1 or 2 (Default is '+Z.drv+') >');
+      zchoose(function(c){return c===13||c===49||c===50},function(c){
+        d=c===13?Z.drv:c-48;zput(String(d));
+        zput('\rSlot 1-7 (Default is '+Z.slot+') >');
+        zchoose(function(c){return c===13||c>=49&&c<=55},function(c){
+          sl=c===13?Z.slot:c-48;zput(String(sl));
+          zput('\r\rPosition '+p+'; Drive #'+d+'; Slot '+sl+'.\rAre you sure? (Y/N) >');
+          zchoose(function(c){return c===13||c===89||c===78},function(c){
+            if(c===78){zput('NO\r');ask();return}
+            zput('YES\r');
+            zput('\rInsert SAVE disk into Drive #'+d+'.');
+            zret(function(){
+              zput(save?'\r\rSaving position '+p+' ...\r':'\r\rRestoring position '+p+' ...\r');
+              Z.pos=p;Z.drv=d;Z.slot=sl;
+              function done(){Z.top=1;zclear(1);Z.row=1;Z.col=0;zat();then(Z.game+'/save/position'+p)}
+              if(d===2){done();return}
+              zput('\rInsert the STORY disk into Drive #1.');zret(done);
+            });
+          });
+        });
+      });
+    });
+  })();
+}
+function zret(then){zput('\rPress [RETURN] to continue.\r>');zchoose(function(c){return c===13},function(){then()})}
+function zork(game){ /* RUN ZORK I and the like: the game, booted, takes the whole Apple */
+  mode='busy';
+  P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
+    var q='80-COLUMN DISPLAY? (Y/N) >';textMode();home();mem[CV]=10;mem[CH]=5;for(var i=0;i<q.length;i++)screenOut(q.charCodeAt(i));
+    waitKey(function k(c){
+      if(c!==89&&c!==78){bell();waitKey(k);return}
+      col80=c===89;t80.fill(32);layout();
+      Z={game:game,w:cols(),top:0,row:0,col:0,said:'',pos:0,drv:1,slot:6};
+      zclear(0);Z.row=10;Z.col=col80?27:8;zput('The story is loading ...');
+      sleep(1500,function(){
+        Z.top=1;zclear(0);Z.row=1;Z.col=0;zat();
+        if(ok&&P.zmachine.onScreen(game,{cols:Z.w,rows:23,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
+          end:function(){zstop('End of session.')},crash:function(){zstop('Internal error 00.')}}))return;
+        zstop('Internal error 00.');
+      });
+    });
+  });
+}
+function zstop(words){ /* the interpreter stops: a key, and the Apple starts again */
+  if(Z.col)znl();zput(words);
+  zkey(function(){Z=null;col80=false;layout();boot()});
 }
 function leave(what,then,hint){ /* off the Apple's screen to the terminal's own, and back on a key */
   var keep=mode;
