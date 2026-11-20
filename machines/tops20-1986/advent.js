@@ -11,8 +11,9 @@
 
    As on the DEC-20: SYS:ADVENTURE is the core image the wizard saved after the program read ADVENT.DAT
    ("INIT Done"), so it starts at the welcome. Each line of output goes out as FOROTS sends a record to a
-   terminal: the carriage-control column taken off, and the line feed before the text. When the program
-   stops, FOROTS's "END OF EXECUTION", the times and EXIT follow. Its hours: this site's wizard has the cave
+   terminal: the carriage-control column taken off, and the line feed before the text, the first of them
+   after a line typed in being the one that ended it. When the program stops, FOROTS gives the times, "CPU time
+   n.nn   Elapsed time m:ss.ss" (as FORTRAN-20 V11 under TOPS-20 7.1 on KLH10 ran this ADVENT.FOR). Its hours: this site's wizard has the cave
    open all day (POOF's defaults close it 8:00 to 16:00 on weekdays) and the restart latency at 45 minutes,
    the least MAINT allows. SUSPEND ends with "BE SURE TO SAVE YOUR CORE-IMAGE...": the image it stopped with
    is kept in Phosphor.advent.core for the EXEC's SAVE, and a saved one runs again by its key. */
@@ -98,10 +99,10 @@ function Advent(img){
   function w5(s){return (String(s)+'     ').slice(0,5)}
 
   /* ---------- the terminal, as FOROTS drives it: a record is a line feed, then its text ---------- */
-  var out=[],cur='';
+  var out=[],cur='',fresh=true; /* fresh: nothing out since the start or the last line typed in */
   function rec(s){out.push(cur);cur=detab(s)}
   function detab(s){var o='';for(var i=0;i<s.length;i++){var ch=s.charAt(i);if(ch==='\t')o+=' '.repeat(8-o.length%8);else o+=ch}return o}
-  function flush(){if(out.length)P.say(out.map(function(l){return l.replace(/\s+$/,'')}));out=[]}
+  function flush(){if(fresh&&out[0]==='')out.shift();if(out.length){fresh=false;P.say(out.map(function(l){return l.replace(/\s+$/,'')}))}out=[]}
   function I(n,w){var s=String(n);return s.length>w?'*'.repeat(w):s.padStart(w)}
   function stop(){throw STOP}
 
@@ -174,8 +175,8 @@ function Advent(img){
 
   /* ---------- the keyboard: GETIN, YES, YESM, and FORMAT(G) reads ---------- */
   function* line(){
-    if(cur!=='')out.push(cur); /* FOROTS ends the line it is on before it reads */
-    cur='';
+    if(cur!=='')out.push(cur); /* FOROTS ends the line it is on before it reads, and a line is left empty before the */
+    out.push('');cur='';        /* line typed in (FORTRAN-20 V11 under TOPS-20 7.1 on KLH10) */
     flush();
     var l=yield;
     if(l===null||l===P.INT)throw INT; /* ^C, or ^Z at the terminal: back to the EXEC */
@@ -1380,7 +1381,7 @@ function Advent(img){
     function f(s){var cs=Math.round(s*100),h=Math.floor(cs/360000),m=Math.floor(cs/6000)%60,x=(cs%6000)/100;
       return (h?h+':'+P.p2(m)+':':m?m+':':'')+(h||m?(x<10?'0':''):'')+x.toFixed(2)}
     var el=(Date.now()-started)/1000;
-    return 'CPU TIME: '+f(0.24+turnsRun*0.03)+' ELAPSED TIME: '+f(el);
+    return 'CPU time '+f(0.1+turnsRun*0.005)+'   Elapsed time '+f(el); /* 0.20 for 22 turns on a KL10 under KLH10 */
   }
   P.advent.core=null;
   var G=game();
@@ -1390,7 +1391,7 @@ function Advent(img){
     catch(e){
       if(e===STOP){
         if(cur!=='')out.push(cur);
-        out.push('','END OF EXECUTION',cpu(),'EXIT');cur='';
+        out.push('',cpu());cur='';
         flush();
         P.advent.core=pack();
         return;
@@ -1401,6 +1402,7 @@ function Advent(img){
     }
     if(r.done){flush();return}
     var l;
+    fresh=true;
     P.queue(function(){return P.readLine('',true).then(function(x){l=x})},true);
     P.queue(function(){step(l)},true);
   })();

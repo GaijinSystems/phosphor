@@ -108,7 +108,7 @@ BYNAME.ENABLE.run=function(){enable()};BYNAME.DISABLE.run=function(){disable()};
 /* DEFINE (LOGICAL NAME) name: (AS) list: a logical name for this job (.DEFIN, exec1.mac); with no list it goes, and * takes them all */
 BYNAME.DEFINE.run=function(a){
   var w=a.join(' ').replace(/\(AS\)/i,' ').trim(),m=w.match(/^(\*|[a-z0-9$-]+):?\s*(.*)$/i);
-  if(!m){err('?Invalid logical name - "'+up(w)+'"');return} /* unverified wording */
+  if(!m){err('?Device field not in a valid position');return} /* DEFINE A.B: (TOPS-20 7.1 under KLH10) */
   var name=m[1].toLowerCase(),def=m[2].replace(/\s+/g,'');
   if(name==='*'){JOBLOG={};return}
   if(!def){if(P.has(JOBLOG,name))delete JOBLOG[name];else P.typeLine('%Logical name '+up(name)+': was not defined');return}
@@ -149,6 +149,7 @@ function runFile(r,a){ /* r from find1: start what is behind it, with the rest o
   var nm=r.e.name,path=(r.abs==='/'?'':r.abs)+'/'+r.e.key;
   if(r.e.node.bin&&P.saved('advent/'+P.fold(path))&&P.has(P.cmds,'adventure')){P.cmds.adventure([],'adventure',['adventure',path]);return} /* a SAVEd ADVENTURE core image */
   if(P.advent&&!(r.abs==='/games'&&nm==='adventure'))P.advent.core=null; /* another program replaces the stopped one */
+  if(userExe(r)){later('lang.js',function(){if(!P.tops20.lang.runExe(r.e.node))err('?File is not in SAVE or EXE format')});return} /* one LINK saved */
   if(r.abs==='/games'&&P.has(GAMEMAP,nm)&&P.has(P.cmds,GAMEMAP[nm])){P.cmds[GAMEMAP[nm]]([],GAMEMAP[nm],[GAMEMAP[nm]]);return}
   if(r.abs==='/subsys'&&P.has(PROG,nm)){PROG[nm](a||[]);return}
   if(r.abs==='/games'&&prime()){err('?Games may not be played during prime time');return} /* the site's rule; after hours the EXEC's own answer below */
@@ -536,12 +537,55 @@ function info(a){
   if(K.length!==1&&K.indexOf(w)<0){err('?'+(K.length?'Ambiguous':'Does not match switch or keyword')+' - "'+w+'"');return}
   INFO[K.length===1?K[0]:w].run(a.slice(1));
 }
-function newMail(){return myMail().length>0&&!S.read}
+/* ---------- mail: each user's MAIL.TXT.1 in the login directory, as MM and the mailer keep it: each message after a line
+   "date,size;flags" (the size in characters, a line ending CR LF; the flags twelve octal digits, 1 seen, 2 deleted,
+   4 flagged, 10 answered), then its header lines, a blank line and the text. The site's letter is the first message in
+   the guest's, from the site's owner. MM, RDMAIL, the EXEC's mail check and FINGER all read the file. ---------- */
+var MHOST='DEC20',ZONE=(function(){try{var z=new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(new Date()).filter(function(x){return x.type==='timeZoneName'})[0].value;return /^[A-Z]{3}$/.test(z)?z:'EST'}catch(e){return 'EST'}})();
 function mailSent(){return new Date(P.st.login.getTime()-36e5*3)}
-function mailFrom(){ /* MALCHK (execsu.mac): "from %2M at %3\%4E", who last wrote MAIL.TXT.1 and when, with the date too once that is a day ago */
-  var d=mailSent();return 'from '+up(P.profile.owner)+' at '+(P.now()-d>=864e5?day(d)+' ':'')+tod(d);
+function mboxNode(home){var n=P.find((home==='/'?'':home)+'/mail.txt.1',true);return n&&n.type==='f'?n:null}
+function mstamp(d){return String(d.getDate()).padStart(2)+'-'+MON3[d.getMonth()]+'-'+String(d.getFullYear()).slice(2)+' '+tod(d)+'-'+ZONE} /* the date on a message's first line */
+function mdate(d){return DAY3[d.getDay()]+' '+d.getDate()+' '+MON3[d.getMonth()]+' '+String(d.getFullYear()).slice(2)+' '+tod(d)+'-'+ZONE} /* its Date: header, as MM of the time wrote it */
+var MSTAMP=/^ ?(\d{1,2})-([A-Z][a-z]{2})-(\d\d) (\d\d):(\d\d):(\d\d)-[A-Z]+,(\d+);(\d{12})$/;
+function mailbox(home){ /* the messages in a MAIL.TXT.1: {i (its first line), date, flags, raw (its lines), text, head {from,to,cc,subject,date}, body} */
+  var n=mboxNode(home);if(!n)return [];
+  var R=P.body(n)||[],L=P.text(n),M=[],cur=null;
+  L.forEach(function(t,i){
+    var m=t.match(MSTAMP);
+    if(m){cur={i:i,date:new Date(2000+(+m[3]<50?+m[3]:+m[3]-100),MON3.indexOf(m[2]),+m[1],+m[4],+m[5],+m[6]),flags:parseInt(m[8],8),raw:[],text:[],head:{},body:[],bodyRaw:[]};M.push(cur);return}
+    if(!cur)return;
+    cur.raw.push(R[i]);cur.text.push(t);
+  });
+  M.forEach(function(m){
+    var k=m.text.indexOf('');if(k<0)k=m.text.length;
+    m.text.slice(0,k).forEach(function(h){var x=h.match(/^([A-Za-z-]+):\s*(.*)$/);if(x)m.head[x[1].toLowerCase()]=x[2]});
+    m.body=m.text.slice(k+1);m.bodyRaw=m.raw.slice(k+1);
+    m.size=m.text.reduce(function(s,t){return s+t.length+2},0);
+  });
+  return M;
 }
-function myMail(){return S.home===GUEST.home?P.profile.mail:[]} /* the site's letter is to the guest */
+function mailWrite(home,M,owner,came){ /* the messages back into MAIL.TXT.1 (made if need be, in a directory the mailer writes in for its owner);
+  came: the mailer adding one, which is what makes it new mail (MM marking and expunging is not) */
+  var p=(home==='/'?'':home)+'/mail.txt.1',L=[];
+  M.forEach(function(m){L.push(mstamp(m.date)+','+m.size+';'+('000000000000'+m.flags.toString(8)).slice(-12));L=L.concat(m.raw)});
+  var n=P.find(p,true);
+  if(n){n.body=L;n.size=0;if(came)n.date=new Date(Math.max(P.now().getTime(),(n.readAt?n.readAt.getTime():0)+1000))} /* written after it was read, though in the same second */else P.put(p,'f',{owner:owner||'operator',date:P.now(),body:L});
+}
+var MSGID=0;
+function mailMake(from,to,cc,subject,raw,date){ /* a message as the mailer delivers it: MM's header lines, and its ------- after the text
+  (TOPS-20 7.1 under KLH10: TYPE MAIL.TXT) */
+  var id=String(Math.floor(date.getTime()/1000)*7+12000000000).slice(0,11)+'.'+(++MSGID+8)+'.'+from.replace(/^.*</,'').replace(/>.*$/,'');
+  var h=['Date: '+mdate(date),'From: '+from,'Subject: '+subject,'To: '+to].concat(cc?['cc: '+cc]:[]).concat(['Message-ID: <'+id+'>','']),m={date:date,flags:0,raw:h.concat(raw,['-------'])};
+  m.size=m.raw.reduce(function(s,l){return s+mplain(l).length+2},0);
+  return m;
+}
+function mplain(l){return String(P.lineOf(l)[0]).replace(/\u0003([^\u0004]*)(\u0004|$)/g,'$1').replace(/\u0005[\s\S]?/g,'').replace(/[\u0001-\u0004]/g,'')} /* a line's text, as TYPE shows it */
+function mailWho(m){var f=(m.head.from||'').replace(/^.*<([^>]*)>.*$/,'$1');return up(f.replace(/@.*$/,'').replace(/ at .*$/i,'').trim())} /* the user a message is from */
+function myMail(){return mailbox(S.home)}
+function newMail(home){var n=mboxNode(home||S.home);return !!n&&!(n.readAt>=n.date)} /* MALCHK: written since it was last read (MM, RDMAIL read it) */
+function mailFrom(){ /* MALCHK (execsu.mac): "from %2M at %3\%4E", who last wrote MAIL.TXT.1 and when, with the date too once that is a day ago */
+  var n=mboxNode(S.home),M=myMail(),m=M[M.length-1],d=n?n.date:mailSent();return 'from '+(m?mailWho(m):up(P.profile.owner))+' at '+(P.now()-d>=864e5?day(d)+' ':'')+tod(d);
+}
 /* OPERATOR has WHEEL and OPERATOR capabilities: ENABLE makes them work ($), DISABLE puts them away (@).
    Anyone may ENABLE, as in the real EXEC; for anyone else the $ is all it changes. */
 function disable(){var c=P.st.cwd;S.en=false;if(P.unsu())P.st.cwd=c} /* still connected where it was */
@@ -648,7 +692,7 @@ var HLP={
     '       SPEED n          The line runs at n baud.','       WIDTH n          A line has n characters.','','                             Terminal Types','',
     '       VT52, VT100      The VT terminals; a display EDIT and EMACS can use.','       TTY33            A Teletype: capitals only, 72 columns.'],
   MM:['MM reads and sends mail.  At its MM> prompt:','','  HEADERS   list the messages','  READ      show the next one, or one you name','  TYPE      the same as READ','  NEXT      the next message',
-    '  DELETE    mark a message deleted','  EXIT      leave, expunging what is deleted','  QUIT      leave','  HELP      what each command does','','Type ? at MM> to see the commands.  MAIL and RDMAIL read your mail here too.'],
+    '  DELETE    mark a message deleted','  EXIT      leave, expunging what is deleted','  QUIT      leave','  HELP      what each command does','','Type ? at MM> to see the commands.  MAIL sends a message too, and RDMAIL','types the ones that came since you last read your mail.'],
   FINGER:['FINGER tells you who is on the system and what each is running.','','  @FINGER        everyone logged in','  @FINGER name   one user, and when they last read their mail'],
   KERMIT:['KERMIT moves files between this system and another computer over a','terminal line, with a Kermit on the other end.  At Kermit-20>:','',
     '  SEND file     send a file','  RECEIVE       take a file the other Kermit sends','  SERVER        take commands from the other Kermit',
@@ -668,7 +712,9 @@ function helpTopics(){return helpFiles().map(function(e){return up(e.name)}).fil
 function helpOn(a){
   var t=up(a[0]||''),e;
   if(!t){e=helpFiles().filter(function(x){return x.name==='help'})[0];if(!e){err('?No help available on that subject');return}say(P.text(e.node));return}
-  if(helpTopics().indexOf(t)<0){err('?Invalid HELP request, try "HELP<RET>" - Not confirmed - "'+t+'"');return} /* CMERRX, with the last field's error: unverified */
+  if(helpTopics().indexOf(t)<0){ /* CMERRX, with the field's own error: HELP XYZZY, HELP EDI (TOPS-20 7.1's EXEC under KLH10) */
+    err('?Invalid HELP request, try "HELP<RET>" - '+(helpTopics().some(function(k){return k.indexOf(t)===0})?'No more files in this specification':'Does not match switch or keyword')+' - "'+t+'"');return;
+  }
   e=helpFiles().filter(function(x){return up(x.name)===t})[0];
   say(P.text(e.node));
 }
@@ -691,10 +737,11 @@ PROG.finger=function(a){
     if(!hit.length&&['GUEST','OPERATOR'].indexOf(u)<0){err('?No such user name - "'+u+'"');return}
     var L=hit.map(function(j,i){return fingerRow(j,i>0)});
     if(!L.length)L.push(u.padEnd(9)+'not logged in, last logout '+dt(new Date(P.now().getTime()-26*36e5)));
-    if(u===up(GUEST.user)&&P.profile.mail.length){ /* PNTMAI: new if written since it was last read */
-      var fresh=!S.read;
-      L.push('',fresh?'New mail from '+up(P.profile.owner)+' at '+ampm(mailSent()):'No new mail, '+(S.readAt?'last read on '+ampm(S.readAt):'never read'));
-      if(fresh)L.push(S.readAt?' Last read on '+ampm(S.readAt):' Never read');
+    var mh=u===up(GUEST.user)?GUEST.home:u==='OPERATOR'?'/operator':null,MB=mh?mailbox(mh):[];
+    if(MB.length){ /* PNTMAI: new if written since it was last read */
+      var nd=mboxNode(mh),fresh=newMail(mh),lm=MB[MB.length-1];
+      L.push('',fresh?'New mail from '+mailWho(lm)+' at '+ampm(nd.date):'No new mail, '+(nd.readAt?'last read on '+ampm(nd.readAt):'never read'));
+      if(fresh)L.push(nd.readAt?' Last read on '+ampm(nd.readAt):' Never read');
     }
     say(L.concat(['']));
     return;
@@ -702,32 +749,8 @@ PROG.finger=function(a){
   var h=' User'.padEnd(8)+' Personal name'.padEnd(20)+' Job Subsys Idle TTY Terminal location';
   say([h].concat(J.map(function(j){return fingerRow(j)})));
 };
-PROG.mail=PROG.rdmail=PROG.mm=function(){
-  var M=myMail(),gone=false,n=M.length?1:0,sent=mailSent(),from=up(P.profile.owner);
-  function head(){return (gone?' D':S.read?'  ':' N')+'  1) '+sent.getDate()+'-'+MON3[sent.getMonth()]+' '+from.padEnd(16)+'Welcome ('+M.join('\n').length+' chars)'}
-  if(!n){P.typeLine(' No messages in '+dirName(S.home)+'MAIL.TXT.1')}
-  else P.typeLine(head());
-  function read(){
-    if(!n||gone){P.typeLine(' No current message');return}
-    S.read=true;S.readAt=P.now();
-    say([' Message 1 -- '+M.join('\n').length+' chars','Date: '+dt(sent).replace(/:\d\d$/,''),'From: '+from,'To: '+me(),'Subject: Welcome','']);
-    say(M);
-  }
-  (function loop(){
-    P.ask('MM>',function(l){
-      if(l===null||l===P.INT)return;
-      var w=up(l.trim()).split(/\s+/)[0]||'';
-      if(!w)return loop();
-      if('EXIT'.indexOf(w)===0||'QUIT'.indexOf(w)===0)return;
-      if(/\?$/.test(w)){say([' one of the following:',' DELETE   EXIT     HEADERS  HELP     NEXT     QUIT     READ     TYPE']);return loop()}
-      if('HEADERS'.indexOf(w)===0&&w.length>1){if(n)P.typeLine(head());return loop()}
-      if('READ'.indexOf(w)===0||'TYPE'.indexOf(w)===0||'NEXT'.indexOf(w)===0){read();return loop()}
-      if('DELETE'.indexOf(w)===0){if(n)gone=true;return loop()}
-      if('HELP'.indexOf(w)===0){P.typeLine(' HEADERS lists the messages, READ shows one, DELETE marks it, EXIT leaves.');return loop()}
-      err('?Unrecognized command - "'+w+'"');loop();
-    },true);
-  })();
-};
+/* MM, and DEC's MAIL and RDMAIL: mm.js */
+['mm','mail','rdmail'].forEach(function(k){PROG[k]=function(a){later('mm.js',function(){T20[k](a||[])})}});
 
 /* ---------- the rest of the EXEC's commands, as each answers an ordinary user (the 6.1 EXEC's source, and the
    examples in the 6.1 Commands Reference Manual); and the programs in SYS: ---------- */
@@ -853,11 +876,13 @@ BYNAME.PUNCH.run=function(a){
   queue(k==='CARDS'?'Card-Punch':'Papertape',a.slice(1),{ext:''});
 };
 var QKW=['BATCH','CARD-PUNCH','MOUNT','PAPER-TAPE','PLOT','PRINT','RETRIEVE'];
-function qcmd(word){return function(a){ /* the queues are empty: nothing of yours to cancel or change (QUASAR's count; unverified) */
+function qcmd(word){return function(a){ /* the queues are empty: nothing of yours to cancel or change (QUASAR's count, as
+  TOPS-20 7.1 under KLH10 gives it: CANCEL PRINT FOO, CANCEL BATCH) */
   var m=up(a[0]||''),k=kwOf(m,QKW);
   if(!m){err('?Null switch or keyword given');return}
   if(!k){err('?Does not match switch or keyword - "'+m+'"');return}
-  P.typeLine('[No jobs '+word+']');
+  if(!a[1]||/^\//.test(a[1])){err('?Jobname or request ID required');return}
+  P.typeLine('[No Jobs '+word+']');
 }}
 BYNAME.CANCEL.run=qcmd('canceled');
 BYNAME.MODIFY.run=qcmd('modified');
@@ -904,7 +929,8 @@ INFO['ARCHIVE-STATUS'].run=function(){ /* the files here with archiving asked fo
 
 /* A program in this job (a fork): GET and MERGE load one, START runs it, SAVE writes it out; with none, the EXEC says
    "?No program" (execp.mac .START, .CONT5, .SAVE, .RESS1, $REENT) or, for the fork commands, "?No current fork" */
-function canRun(r){return r.abs==='/games'&&P.has(GAMEMAP,r.e.name)&&P.has(P.cmds,GAMEMAP[r.e.name])||r.abs==='/subsys'&&P.has(PROG,r.e.name)}
+function userExe(r){return r.e.node.bin&&r.e.node.type!=='d'&&/^EXE1 /.test(String(P.text(r.e.node)[0]||''))}
+function canRun(r){return userExe(r)||r.abs==='/games'&&P.has(GAMEMAP,r.e.name)&&P.has(P.cmds,GAMEMAP[r.e.name])||r.abs==='/subsys'&&P.has(PROG,r.e.name)}
 function getProg(a,raw){
   if(!a[0]){err('?Filename was not specified');return}
   var r=program(a[0],null);
@@ -914,8 +940,8 @@ function getProg(a,raw){
   runFile(r,[]); /* what keeps it from being loaded */
 }
 BYNAME.GET.run=getProg;BYNAME.MERGE.run=getProg;
-BYNAME.START.run=function(){if(!FORK){err('?No program');return}runFile(FORK,[])};
-BYNAME.CONTINUE.run=function(){if(!FORK){err('?No program');return}runFile(FORK,[])};
+BYNAME.START.run=function(){if(!FORK){err('?No program');return}if(FORK.kind==='user'){later('lang.js',function(){P.tops20.lang.start(FORK)});return}runFile(FORK,[])};
+BYNAME.CONTINUE.run=function(){if(!FORK){err('?No program');return}if(FORK.kind==='user'){later('lang.js',function(){P.tops20.lang.cont(FORK)});return}if(FORK.resume){FORK.resume();return}runFile(FORK,[])}; /* a program that went back to the EXEC (EMACS's ^X^C) goes on where it was */
 BYNAME.REENTER.run=function(){err(FORK?'?No REENTER address':'?No program')};
 BYNAME.RESET.run=function(){FORK=null};
 function saveProg(a){
@@ -927,6 +953,7 @@ function saveProg(a){
     P.advent.save(path);P.typeLine(' '+show(g)+' Saved');return;
   }
   if(!FORK){err('?No program');return}
+  if(FORK.kind==='user'){var im=FORK;later('lang.js',function(){var g2=P.tops20.lang.save(im,a[0]||im.name);if(g2)P.typeLine(' '+show(g2)+' Saved')});return} /* what LOAD or LINK put together */
   var spec=a[0]||FORK.e.name,t=parse(spec,{ext:'exe'}),got=writeNew((spec.match(/^(.*?[:>\]])?/)[1]||'')+(t.name||FORK.e.name)+'.'+(t.ext||'exe'),[]);
   if(got){var n=P.find((parse(spec).dirs[0]==='/'?'':parse(spec).dirs[0])+'/'+got.name+'.'+got.ext+'.'+got.gen,true);if(n){n.bin=true;n.size=FORK.e.node.size}P.typeLine(' '+show(got)+' Saved')}
 }
@@ -935,12 +962,17 @@ BYNAME.SAVE.run=saveProg;BYNAME.CSAVE.run=saveProg;
 ['FORK','KEEP','FREEZE'].forEach(function(k){BYNAME[k].run=function(){if(!FORK)err('?No current fork')}});
 
 /* Devices: the terminal is yours already; the spooled devices belong to their spoolers; the tape drives may be ASSIGNed
-   (tape-drive allocation is off), and hold no tape (execmt.mac .ASSIG, .DEASS, TAPSTG) */
+   (tape-drive allocation is off, so MOUNT TAPE is refused). The operator keeps a scratch tape on MTA0: for users' DUMPER
+   saves; MTA1: has none. A tape is its files (savesets) and where it is in them; MTA0:'s is kept in this browser, as a
+   tape stays on the shelf (execmt.mac .ASSIG, .DEASS, TAPSTG) */
+var TAPES={MTA0:{on:true,sets:[],pos:0},MTA1:{on:false,sets:[],pos:0}};
+Phosphor.setup(function(Q){var t=Q.saved('tops20/mta0');if(t&&Array.isArray(t.sets))TAPES.MTA0.sets=t.sets});
+function keepTape(){P.save('tops20/mta0',TAPES.MTA0.sets.length?{sets:TAPES.MTA0.sets}:null)}
 var DEVS={TTY:'tty',NUL:'nul',DSK:'dsk',PS:'dsk',MTA0:'mta',MTA1:'mta',LPT:'spool',LPT0:'spool',PLT0:'spool',CDR0:'spool',CDP0:'spool',PTP0:'spool',PTR0:'spool'};
 DEVS['TTY'+TTY]='tty';
 function devOf(a){
   var w=up(a[0]||'').replace(/:$/,'');
-  if(!w){err('?Missing device name');return null} /* unverified wording */
+  if(!w){err('?Null device name given');return null} /* ASSIGN, DEASSIGN, REWIND alone (TOPS-20 7.1 under KLH10) */
   if(!P.has(DEVS,w)){err('?No such device - "'+w+':"');return null}
   return {name:(w==='TTY'?'TTY'+TTY:w)+':',kind:DEVS[w]};
 }
@@ -959,44 +991,38 @@ BYNAME.DEASSIGN.run=function(a){
 ['BACKSPACE','EOF','REWIND','SKIP','UNLOAD'].forEach(function(k){BYNAME[k].run=function(a){
   var d=devOf(a);if(!d)return;
   if(d.kind!=='mta'){err('?Device is not a magtape');return}
-  err('?Device is not on line'); /* no tape on the drive: OPENF's OPNX8 (unverified here) */
+  var t=TAPES[d.name.slice(0,-1)];
+  if(!t.on){err('?Device is not on line');return} /* no tape on the drive: REWIND MTA0: and UNLOAD MTA0:, assigned or not (TOPS-20 7.1 under KLH10) */
+  if(k==='REWIND')t.pos=0;
+  else if(k==='UNLOAD'){t.pos=0;t.on=false}
+  else if(k==='BACKSPACE')t.pos=Math.max(0,t.pos-1);
+  else if(k==='EOF'){t.sets=t.sets.slice(0,t.pos);if(t===TAPES.MTA0)keepTape()} /* a tape mark here: what was after it is gone */
+  else if(t.pos<t.sets.length)t.pos++;
+  else P.queue(function(){return P.sleep(864e5)}); /* SKIP past the last file: the drive runs on into blank tape, until CTRL/C (TOPS-20 7.1 under KLH10) */
 }});
 BYNAME.MOUNT.run=function(a){
   var k=kwOf(up(a[0]||''),['STRUCTURE','TAPE']),n=up(a[1]||'').replace(/:$/,'');
-  if(!k){err('?TAPE or STRUCTURE required');return}
-  if(!n){err('?Missing '+(k==='TAPE'?'set':'structure')+' name');return} /* unverified wording */
+  if(!k){err('?TAPE or STRUCTURE required - '+(a[0]?'Does not match switch or keyword - "'+up(a[0])+'"':'Null switch or keyword given'));return}
+  if(!n){err('?Null device name given');return} /* MOUNT, MOUNT TAPE, MOUNT STRUCTURE (TOPS-20 7.1 under KLH10) */
   if(k==='STRUCTURE'){if(n==='PS'){P.typeLine('Structure PS: mounted');return}err('?Structure '+n+': not available');return}
-  P.typeLine('[Mount request '+n.slice(0,6)+' queued, request-ID '+(REQ++)+']');
+  say(['[Mount request '+n.slice(0,6)+' queued, request #'+(MREQ++)+']','']); /* and MOUNTR refuses it (TOPS-20 7.1 under KLH10, with tape-drive allocation off) */
+  err('?Mount request '+n.slice(0,6)+' failed - Tape mounting function disabled by installation');
 };
+var MREQ=1;
 BYNAME.DISMOUNT.run=function(a){
   var k=kwOf(up(a[0]||''),['STRUCTURE','TAPE']),n=up(a[1]||'').replace(/:$/,'');
   if(!k){err('?Only tapes or disks may be DISMOUNTed');return}
   if(k==='STRUCTURE'&&n==='PS'){P.typeLine('Structure PS: dismounted');return}
+  if(k==='TAPE'&&n&&!P.has(DEVS,n)){err('?No such device - "'+n+'"');return} /* DISMOUNT TAPE FOO: (TOPS-20 7.1 under KLH10) */
   err('?Device was not MOUNTed');
 };
 
-/* COMPILE, LOAD, EXECUTE and DEBUG: the source is found by its name and the types the compilers take, newest first
-   (execcs.mac GTLANG, P1SRC); a missing one is "?Source file missing:", and loading is then suppressed. With no file the
-   EXEC uses the last one, and before that there is none. */
-var LANG={'for':'FORTRAN','mac':'MACRO','pas':'PASCAL','cbl':'COBOL','rel':'LINK'},LASTCOMP=null;
-function compile(a,load){
-  var L=fileList(a);
-  if(!L.length){if(!LASTCOMP){err('?No saved arguments');return}L=LASTCOMP}
-  LASTCOMP=L;
-  var out=[],miss=false;
-  L.forEach(function(spec){
-    var S=parse(spec),hit=null;
-    if(S.ext!==null){var r=find1(spec);if(r.e&&P.has(LANG,r.e.ext))hit=r}
-    else Object.keys(LANG).some(function(x){var r=find1(spec+'.'+x);if(r.e){hit=r;return true}return false});
-    if(!hit){miss=true;out.push('?Source file missing: '+up(spec));return}
-    if(hit.e.ext!=='rel')out.push(LANG[hit.e.ext]+': '+up(hit.e.name));
-  });
-  say(out);
-  if(miss){P.status(1);if(load)err('?Loading suppressed');return}
-  if(load)P.typeLine('LINK:\tLoading');
-}
-BYNAME.COMPILE.run=function(a){compile(a,false)};
-['LOAD','EXECUTE','DEBUG'].forEach(function(k){BYNAME[k].run=function(a){compile(a,true)}});
+/* COMPILE, LOAD, EXECUTE and DEBUG: FORTRAN-20 and MACRO compile each source newer than its .REL, LINK loads the .REL
+   files, and EXECUTE starts the program (lang.js; TOPS-20 7.1 under KLH10). With no file the EXEC uses the last ones. */
+['COMPILE','LOAD','EXECUTE','DEBUG'].forEach(function(k){BYNAME[k].run=function(a,raw){
+  P.tops20.lastLoad=k; /* EDIT's G does it again */
+  later('lang.js',function(){P.tops20.lang.compile(a,raw,k.toLowerCase())});
+}});
 BYNAME.CREF.run=function(){err('?Can\'t find SYS:CREF.EXE - File not found')}; /* RUNGO, with no CREF in SYS: here */
 
 /* DO (COMMAND FILE): MIC carries out the file's commands, as TAKE does, typing each */
@@ -1015,9 +1041,9 @@ BYNAME.BUILD.run=function(){err('?WHEEL or OPERATOR capability required')};
 BYNAME.TRANSLATE.run=function(a){
   var S=parse(a[0]||''),abs=S.dirs[0];
   if(!a[0]||!/[<\[]/.test(a[0])||!folder(abs)){err('?No such directory');return}
-  var all=dirsLike('/*').concat(['/']);
-  P.typeLine(dirName(abs)+' (IS) PS:[4,'+(DIRNO+Math.max(0,all.indexOf(abs)))+']');
+  P.typeLine(dirName(abs)+' (IS) PS:['+ppn(abs)+']');
 };
+function ppn(abs){return '4,'+(DIRNO+Math.max(0,dirsLike('/*').concat(['/']).indexOf(abs)))}
 BYNAME.UNATTACH.run=function(a){var u=up(a[0]||me());if(!known(u)){err('?No such user name - "'+u+'"');return}err(u===me()&&S.on?'?No other attached jobs logged in under '+u:jobs().some(function(j){return j[3]===u&&j[1]!=='DET'})?'?WHEEL or OPERATOR capability required':'?No attached jobs logged in under '+u)};
 BYNAME.CLOSE.run=function(a){if(a[0])err('?JFN not in use')};
 
@@ -1092,90 +1118,34 @@ BYNAME.QDIRECTORY.run=function(a){ /* deleted files only */
   });
 };
 
-/* ---------- EDIT, CREATE and PERUSE: DEC's line editor EDIT (EDITOR:, SYS:EDIT). It answers "Edit:" and the file for
-   one that is there, or makes a new one: "Input:" and the file, then lines numbered by 100 until ESCAPE (echoed as $; also a line
-   that is $ alone, or CTRL/Z), then its * prompt (manual, the EDIT and CREATE examples). Here it takes P (print), I
-   (insert), D (delete), E (end, writing a new generation) and EQ (quit, writing nothing); the rest of EDIT is not here. ---------- */
-function lsn(n){return ('0000'+n).slice(-5)}
-function sos(spec,how){
-  var r=find1(spec,{ext:''}),L=[],name,ro=how==='peruse';
-  if(!r.e&&parse(spec).ext===null){var any=find1(spec+'.*');if(any.e)r=any}
-  if(r.e&&(r.e.node.prot||r.e.node.type==='d')){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
-  if(how!=='create'&&r.e){
-    P.text(r.e.node).forEach(function(t,i){L.push({n:(i+1)*100,t:t})});
-    name={spec:(spec.match(/^(.*?[:>\]])?/)[1]||'')+r.e.name+'.'+r.e.ext,show:show(r.e)};
-    say(['Edit: '+name.show]);
-    return star();
-  }
-  if(ro){err('?Invalid input filespec - File not found');return}
-  var T=parse(spec);
-  if(!T.name){err('?Invalid output filespec - Null filename is not allowed');return}
-  var tail=T.name+'.'+(T.ext||''),full=(spec.match(/^(.*?[:>\]])?/)[1]||'')+tail;
-  name={spec:full,show:up(tail+'.'+nextGenOf(T))};
-  if(how!=='create')say(['%No such filename, Creating New file']);
-  say(['Input: '+name.show]);
-  input(100,100,star);
-  function input(n,inc,then){
-    P.ask(lsn(n)+'   ',function(l){
-      if(l===P.INT)return;
-      if(l===null||/^\s*\$\s*$/.test(l)||/\u001a/.test(l)){then();return}
-      var end=/\$\s*$|\u001b/.test(l);
-      L.push({n:n,t:l.replace(/\$\s*$|\u001b.*/,'')});L.sort(function(x,y){return x.n-y.n});
-      if(end){then();return}
-      var nx=n+inc;
-      if(L.some(function(x){return x.n>n&&x.n<=nx})){P.typeLine('%Wrap around');then();return} /* the next line is in the way (unverified wording) */
-      input(nx,inc,then);
-    },true,false,{esc:'$'}); /* ESCAPE, echoed as $, ends the insertion */
-  }
-  function range(s){ /* "", "n", "n:m", "^", "*", "." : the lines meant */
-    s=s.trim();if(!s)return L.slice();
-    var p=s.split(':'),num=function(x){return x==='^'?(L[0]?L[0].n:0):x==='*'?(L.length?L[L.length-1].n:0):+x};
-    var a=num(p[0]),b=p.length>1?num(p[1]):a;
-    return L.filter(function(x){return x.n>=a&&x.n<=b});
-  }
-  function star(){
-    P.ask('*',function(l){
-      if(l===null||l===P.INT)return;
-      var c=l.trim(),u=up(c);
-      if(!c)return star();
-      if(u==='EQ')return;
-      if(u==='E'){
-        if(ro)return;
-        var got=writeNew(name.spec,L.map(function(x){return x.t}));
-        if(got)say(['','['+show(got)+']']);
-        return;
-      }
-      if(u.charAt(0)==='P'){var R=range(c.slice(1));if(!R.length&&L.length){err('%No such line(s)');return star()}say(R.map(function(x){return lsn(x.n)+'   '+x.t}));return star()}
-      if(u.charAt(0)==='D'){if(ro){err('?Illegal command for read-only file');return star()}var D=range(c.slice(1));if(!c.slice(1).trim()||!D.length){err('%No such line(s)');return star()}L=L.filter(function(x){return D.indexOf(x)<0});return star()}
-      if(u.charAt(0)==='I'){
-        if(ro){err('?Illegal command for read-only file');return star()}
-        var at=c.slice(1).split(',')[0].trim(),inc=+(c.slice(1).split(',')[1]||100)||100,base=at===''?(L.length?L[L.length-1].n:0):at==='^'?0:at==='*'?(L.length?L[L.length-1].n:0):+at;
-        if(isNaN(base)){err('?Illegal command');return star()}
-        var start=L.some(function(x){return x.n===base})||!at?base+inc:base;
-        return input(start,inc,star);
-      }
-      if(u==='H'){var h=helpFiles().filter(function(x){return x.name==='edit'})[0];if(h)say(P.text(h.node));return star()}
-      if(u==='?'){say(['Commands are: P, I, D, E, EQ, H']);return star()}
-      err('?Illegal command');star(); /* unverified wording */
-    },true);
-  }
-}
+/* ---------- EDIT, CREATE and PERUSE: DEC's line editor EDIT (EDITOR:, SYS:EDIT), in edit.js. EDIT (FILE) input (OUTPUT AS)
+   output; CREATE makes a new generation; PERUSE reads only. EDIT alone takes the last file again. Run by itself, EDIT finds
+   no file in its command line, and asks for the command again (TOPS-20 7.1 under KLH10). ---------- */
+function sos(spec,how,outSpec){later('edit.js',function(){T20.edit(spec,how,outSpec)})}
+function editArgs(a){var w=a.join(' ').replace(/\((FILE|OUTPUT AS)\)/ig,' ').replace(/\/\S*/g,' ').trim().split(/\s+/).filter(Boolean);return w}
 BYNAME.EDIT.run=function(a){
-  var spec=fileList(a)[0];
+  var w=editArgs(a),spec=w[0];
   if(!spec){if(!LASTEDIT){err('?No saved arguments');return}spec=LASTEDIT}
-  LASTEDIT=spec;sos(spec,'edit');
+  LASTEDIT=spec;sos(spec,'edit',w[1]);
 };
-BYNAME.CREATE.run=function(a){var spec=fileList(a)[0];if(!spec){err('?Missing file name');return}LASTEDIT=spec;sos(spec,'create')};
-BYNAME.PERUSE.run=function(a){var spec=fileList(a)[0];if(!spec){err('?Missing file name');return}sos(spec,'peruse')};
-PROG.edit=function(a){ /* run by itself it asks for the file */
+BYNAME.CREATE.run=function(a){var spec=editArgs(a)[0];if(!spec){err('?Missing file name');return}LASTEDIT=spec;sos(spec,'create')};
+BYNAME.PERUSE.run=function(a){var spec=editArgs(a)[0];if(!spec){err('?Missing file name');return}sos(spec,'peruse')};
+PROG.edit=function(a){ /* R EDIT: no file in the rescan line; it asks again, for an EDIT or a CREATE command */
   if(a&&a[0]){sos(a[0],'edit');return}
-  P.ask('File: ',function(l){if(l===null||l===P.INT||!l.trim())return;sos(l.trim(),'edit')},true);
+  say(['','?Error in command - Filename was not specified']);
+  (function again(){
+    P.ask('Retype command: ',function(l){
+      if(l===null||l===P.INT)return;
+      var w=l.trim().split(/\s+/),k=kwOf(up(w[0]||''),['CREATE','EDIT']);
+      if(!k){say(['','?Error in command - Does not match switch or keyword']);return again()}
+      if(!w[1]){say(['','?Error in command - Filename was not specified']);return again()}
+      sos(w[1],k==='CREATE'?'create':'edit',w[2]);
+    },true);
+  })();
 };
 
-/* ---------- the other programs in SYS:, as each starts: the TOPS-10 style ones (MACRO, LINK, FORTRA, PASCAL, FILCOM) with
-   the * that asks for a command string, /H typing their HLP: file where they have one; DUMPER and KERMIT with their own
-   prompts; EMACS and SYSDPY take the screen. CTRL/C (or EXIT where there is one) goes back to the EXEC. The work they do
-   is not here. ---------- */
+/* ---------- the other programs in SYS:, as each starts. FORTRA, MACRO and LINK are in lang.js; PASCAL gives only the *
+   that asks for a command string. CTRL/C (or EXIT where there is one) goes back to the EXEC. ---------- */
 function hlp(n){var h=helpFiles().filter(function(x){return x.name===n})[0];return h?P.text(h.node):[]}
 function star10(help){
   return function(){
@@ -1186,48 +1156,29 @@ function star10(help){
     },true)})();
   };
 }
-PROG.macro=star10('macro');PROG.link=star10('link');PROG.fortra=star10('');PROG.pascal=star10('');PROG.filcom=star10('filcom');
-PROG.dumper=function(){
-  (function loop(){P.ask('DUMPER>',function(l){
-    if(l===null||l===P.INT)return;
-    var w=up(l.trim());
-    if(w&&'EXIT'.indexOf(w)===0&&w.length>1)return;
-    if(w&&'HELP'.indexOf(w)===0)say(hlp('dumper'));
-    loop();
-  },true)})();
+PROG.macro=function(){later('lang.js',function(){P.tops20.lang.macro()})};PROG.link=function(){later('lang.js',function(){P.tops20.lang.link()})};
+PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};PROG.pascal=star10('');
+/* FILCOM, DUMPER, KERMIT and SYSDPY: in tools.js */
+['filcom','dumper','kermit','sysdpy'].forEach(function(k){PROG[k]=function(a){later('tools.js',function(){T20[k](a||[])})}});
+PROG.emacs=function(a){later('emacs.js',function(){T20.emacs(a||[])})}; /* EMACS, the display editor: in emacs.js */
+
+/* ---------- the programs whose code loads the first time one of them runs (edit.js, emacs.js, lang.js, tools.js,
+   mm.js): what they share with the EXEC ---------- */
+var T20=P.tops20={
+  P:P,S:S,BYNAME:BYNAME,PROG:PROG,HLP:HLP,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,JOB:JOB,TTY:TTY,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
+  up:up,say:say,err:err,dt:dt,day:day,tod:tod,ampm:ampm,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
+  newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
+  writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
+  jobs:jobs,users:users,known:known,heading:heading,row:row,hlp:hlp,helpFiles:helpFiles,program:program,runFile:runFile,
+  prime:prime,bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,mailSent:mailSent,guest:function(){return GUEST},
+  ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,newMail:newMail,mailMake:mailMake,mailWho:mailWho,mplain:mplain,mstamp:mstamp,mdate:mdate,MHOST:MHOST,
+  booted:function(){return BOOTED},fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
 };
-PROG.kermit=function(){
-  var K=['BYE','CONNECT','DEFINE','ECHO','EXIT','FINISH','GET','HELP','INFORMATION','LOCAL','LOG','PROMPT','PUSH','QUIT','RECEIVE','REMOTE','RUN','SEND','SERVER','SET','SHOW','STATISTICS','TAKE','TRANSMIT','TYPE'];
-  P.typeLine('TOPS-20 KERMIT version 4.2(253)');
-  function wait(){P.ask('',function(l){if(l===null||l===P.INT)return loop();wait()},true)} /* waiting for packets from the other Kermit */
-  function loop(){P.ask('Kermit-20>',function(l){
-    if(l===null||l===P.INT)return;
-    var w=up(l.trim()).split(/\s+/)[0];
-    if(!w)return loop();
-    if(/\?$/.test(w)){say([' one of the following:'].concat(cols(K)));return loop()}
-    var k=kwOf(w,K);
-    if(!k){err('?Does not match switch or keyword - "'+w+'"');return loop()}
-    if(k==='EXIT'||k==='QUIT')return;
-    if(k==='HELP'){say(hlp('kermit'));return loop()}
-    if(k==='SERVER'){say(['','[Kermit Server running on DEC-20 host.  Please type your escape sequence to',' return to your local machine.  Shut down the server by typing the Kermit BYE',' command on your local machine.]']);return wait()}
-    if(k==='RECEIVE'||k==='SEND'||k==='GET')return wait();
-    loop();
-  },true)}
-  loop();
-};
-PROG.sysdpy=function(){ /* the display of jobs, until a key */
-  P.clear();
-  var n=P.now();
-  say([' '+DAY3[n.getDay()]+' '+dt(n)+'  Up '+hms(Date.now()-BOOTED+(3*24+4)*36e5+17*6e4)+'   Load av 1.42 1.17 1.05',''].concat([heading({tty:1,sub:1,usr:1})],jobs().concat([[JOB,TTY,'SYSDPY',me()]]).sort(function(x,y){return x[0]-y[0]}).map(function(j){return row(j,j[0]===JOB)})));
-  P.ask('',function(){P.clear()},true);
-};
-PROG.emacs=function(){ /* a new buffer on the VT100 the LOGIN.CMD set; the editing itself is not here */
-  P.clear();
-  var L=[];for(var i=0;i<21;i++)L.push('');
-  L.push('EMACS (Fundamental) Main:');
-  say(L);
-  P.ask('',function(){P.clear()},true);
-};
+function later(file,then){ /* load file, then go on; a file that does not arrive is a program that will not load */
+  var ok;
+  P.queue(function(){return P.load(file).then(function(x){ok=x})});
+  P.queue(function(){if(ok)then();else err('?Program could not be loaded')}); /* unverified wording */
+}
 
 /* ---------- the terminal's own switches, which work here as everywhere ---------- */
 var TERM={},WELCOME=[];
@@ -1238,6 +1189,10 @@ Phosphor.setup(function(Q){
   GUEST={user:Q.st.user,home:Q.st.home};S.home=GUEST.home;Q.setPrompt(function(){return S.en?'$':'@'});
   S.last=new Date(Q.now().getTime()-(26*60+43)*6e4-17e3);WELCOME=Q.profile.welcome;
   Q.profile.mailNotice=''; /* the EXEC says it itself, after the LOGIN.CMD files */
+  if(Q.profile.mail.length&&!mboxNode(GUEST.home)){ /* the site's letter, delivered to the guest's MAIL.TXT.1 three hours before this login */
+    mailWrite(GUEST.home,[mailMake(up(Q.profile.owner)+'@'+MHOST,up(GUEST.user)+'@'+MHOST,'','Welcome',Q.profile.mail.slice(),mailSent())],GUEST.user);
+    mboxNode(GUEST.home).date=mailSent();
+  }
   Q.profile.welcome=[function(){Q.queue(function(){say(WELCOME);afterLogin()});return jobLine(Q.now())[0]}];
   var B=Q.profile.raw.boot||[],n=Q.now(),i; /* the CTY: the date the monitor has, and SYSJOB starting (KLH10's TOPS-20 boot) */
   var MONTH=['January','February','March','April','May','June','July','August','September','October','November','December'];
