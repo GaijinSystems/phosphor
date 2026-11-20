@@ -17,7 +17,7 @@ hostname:  cpm
 offline:   no modem detected.
 
 == banner ==
-64K CP/M VERS. 2.2
+64k CP/M vers 2.2
 
 == file: readme.txt ==
 this is a phosphor-9 video terminal.
