@@ -16,5 +16,6 @@ unix:      no
 login:     no
 hostname:  trs80
 offline:   no modem detected.
+destroy:   yes
 
 `);

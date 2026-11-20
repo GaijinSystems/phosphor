@@ -174,9 +174,21 @@ function hms(d){return P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.ge
 /* ---------- the disk in drive 0, kept in this browser ---------- */
 /* 40 tracks of six granules; TRSDOS itself and the directory take what the real system disk's free map shows */
 var SYSGRAN=(function(){var u=[];for(var t=0;t<40;t++)for(var g=0;g<6;g++)u.push(t<5||t===5&&g<4||t>=15&&t<=20||t===21&&g<4);return u})();
+function sysGran(){ /* SYSGRAN, less what the system's own files PURGE took had (from track 2, granule 4, in directory order) */
+  var u=SYSGRAN.slice(),at=16;
+  SYSFILES.forEach(function(f){if(purged(f[0]))for(var k=0;k<f[2];k++)u[at+k]=false;at+=f[2]});
+  return u;
+}
+function purged(n){return !!disk.purged&&disk.purged.indexOf(n)>=0}
 function loadDisk(){
   var d=P.saved(DISKKEY);
-  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(okFile)){disk=d;return}
+  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(okFile)){
+    disk=d;
+    if(disk.nosys!==true)delete disk.nosys;
+    if(!Array.isArray(disk.purged)||!disk.purged.every(function(n){return SYSFILES.some(function(f){return f[0]===n})}))delete disk.purged;
+    if(typeof disk.name!=='string'||!/^[A-Z0-9]{1,8}$/.test(disk.name))delete disk.name;
+    return;
+  }
   disk={v:1,files:P.trsDisk().map(function(f){
     var o={n:f.n,date:f.date||'05/81',lrl:256,attr:f.attr||'N*X0'};
     if(f.src){o.t='B';o.src=f.src.slice()}
@@ -218,7 +230,7 @@ function fileBytes(f){
   var c=[];for(var j=0;j<f.size;j++)c.push(0);return c;
 }
 function grans(f){return Math.max(1,Math.ceil(bytesOf(f)/768))}
-function freeGrans(){return 166-disk.files.reduce(function(a,f){return a+grans(f)},0)}
+function freeGrans(){return 166+SYSFILES.reduce(function(a,f){return a+(purged(f[0])?f[2]:0)},0)-disk.files.reduce(function(a,f){return a+grans(f)},0)}
 function findFile(n){for(var i=0;i<disk.files.length;i++)if(disk.files[i].n===n)return disk.files[i];return null}
 function spec(s){ /* a file specification: NAME/EXT.PASSWORD:D; null if it is not one */
   var m=String(s).toUpperCase().trim().match(/^([A-Z][A-Z0-9]{0,7})(\/[A-Z0-9]{1,3})?(\.[A-Z0-9]{1,8})?(:[0-9])?$/);
@@ -311,13 +323,20 @@ function table(words,first){ /* eight to a line, as LIB and HELP set them out */
 function dosError(n){line('* * ERROR '+n+' * *');line('Operation Aborted');dosReady()}
 function dosReady(){line('TRSDOS Ready');dosPrompt()}
 function dosPrompt(){mode='busy';basic=null;getln({dots:63,max:63},dosLine,function(){dosReady()})}
+/* the system disk's own files, which only DIR (SYS) lists, with a password the owner is never told (so KILL says 25,
+   even with the master password PASSWORD). The SYSn/SYS modules are not files at all in TRSDOS 1.3: KILL SYS0/SYS is
+   File Not Found. Their space is counted in the granules DIR says are free (so a real TRSDOS 1.3 disk showed it in MAME) */
+var SYSFILES=[['BASIC/CMD',20,7],['CONVERT/CMD',10,4],['XFERSYS/CMD',4,2]];
 var NOTHERE=['CMD','DO','ROUTE','TAPE','PATCH','DUMP','LOAD','APPEND','COPY','BUILD','ATTRIB','PROT','FORMAT','BACKUP',
   'DUAL','MASTER','PURGE','SETCOM','FORMS','CREATE','RELO','PAUSE','WP','CLEAR']; /* TRSDOS's, that do nothing here */
 var DOSCMD={
   DIR:function(a){
-    if(a&&!/^:0$/.test(a))return a.charAt(0)===':'?32:11;
-    line('Disk Name: TRSDOS      Drive: 0           07/01/81');
+    var m=String(a||'').toUpperCase().match(/^(:0)? *(?:\(((?:SYS|INV|PRT)(?:,(?:SYS|INV|PRT))*)\))?$/);
+    if(!m)return a.charAt(0)===':'?32:11;
+    var sys=/SYS/.test(m[2]||'')&&!disk.nosys;
+    line(('Disk Name: '+(disk.name||'TRSDOS')).padEnd(23)+'Drive: 0           '+(disk.fmt||'07/01/81'));
     line('Filename      Attrb    LRL   #Rec   #Grn   #Ext    EOF   Date');
+    if(sys)SYSFILES.forEach(function(f){if(!purged(f[0]))line(f[0].padEnd(15)+'ISU6'+'    256'+String(f[1]).padStart(7)+String(f[2]).padStart(7)+'      1      0   05/81')});
     disk.files.forEach(function(f){
       var b=bytesOf(f),rec=Math.max(1,Math.ceil(b/256)),eof=b%256;
       line(f.n.padEnd(15)+(f.attr||'N*X0').padEnd(5)+String(f.lrl||256).padStart(6)+String(rec).padStart(7)+String(grans(f)).padStart(7)+
@@ -327,7 +346,7 @@ var DOSCMD={
   },
   FREE:function(a){
     if(a&&!/^:0$/.test(a))return 11;
-    var used=SYSGRAN.slice(),n=0;
+    var used=sysGran(),n=0;
     disk.files.forEach(function(f){for(var k=grans(f);k>0;k--){while(n<240&&used[n])n++;if(n<240)used[n]=true}});
     line('                     Free Space Map');
     line('Trk #     TRSDOS   ------------------    Drive: 0');
@@ -371,7 +390,9 @@ var DOSCMD={
     if(!a)return 10;
     var f=spec(a);if(!f)return 19;
     say('Killing '+f.n);
-    var x=findFile(f.n);if(!x||f.drive)return 24;
+    var x=findFile(f.n);
+    if(!f.drive&&!disk.nosys&&!purged(f.n)&&SYSFILES.some(function(y){return y[0]===f.n}))return 25; /* TRSDOS's own, under a password of its own */
+    if(!x||f.drive)return 24;
     var ok=killFile(x);put(13);if(!ok)return 18;
   },
   RENAME:function(a){
@@ -392,7 +413,7 @@ var DOSCMD={
     if(!/^\d+$/.test(a||''))return 10;
     var n=+a;line(DOSERR[n]||'* * Undefined Error Code * *');
   },
-  BASIC:function(a,done){startBasic(true,a);return 'later'},
+  BASIC:function(a,done){if(purged('BASIC/CMD'))return 24;startBasic(true,a);return 'later'}, /* Disk BASIC is BASIC/CMD: PURGE can take it */
   AUTO:function(){return 0},
   DEBUG:function(){return 0}
 };
@@ -427,6 +448,7 @@ function dosLine(t){
   var w=(u.match(/^[A-Z0-9\/]+/)||[''])[0],rest=s.slice(w.length).replace(/^ +/,'');
   if(hooked&&TERMINAL[w]&&w!=='HELP'){terminal(w,rest,dosReady);return}
   if(joke(u)){dosReady();return}
+  if((w==='FORMAT'||w==='BACKUP'||w==='PURGE')&&P.profile.destroy&&wreckCmd(w,rest))return;
   if(NOTHERE.indexOf(w)>=0){
     if(w==='PAUSE'){line(rest);say('Press <ENTER> to continue');mode='busy';getln({},function(){dosReady()},dosReady);return}
     if(!rest&&w!=='CLEAR'){dosError(10);return}
@@ -705,6 +727,12 @@ function wrap(t,w){
 }
 function terminal(w,args,then){
   var a=args.toLowerCase().split(/\s+/).filter(Boolean);
+  if(w==='DISK'){ /* the owner's other diskette: the backup of this one, made when it was new */
+    if(a[0]==='backup'){P.save(DISKKEY,null);line('The backup goes in drive 0, and RESET.');sleep(600,powerOn);return}
+    line('Drive 0 holds this Model III\'s own system diskette.');
+    line('DISK BACKUP puts in its backup, as it came, and presses RESET.');
+    then();return;
+  }
   if(w==='FILL'){P.fillGlass(!P.fillGlass());then();return}
   if(w==='SOUND'){
     if(a[0]==='on'){if(!P.sound(true))line('No sound hardware detected.');else line('Keyclicks on.')}
@@ -825,6 +853,129 @@ function leave(what,then,hint){ /* off the Model III's screen to the terminal's 
   P.queue(function(){openScreen(function(){mode='busy';then()})});
 }
 
+/* ---------- FORMAT and BACKUP over the system diskette in drive 0 (destroy: yes) ----------
+   As TRSDOS 1.3 does it on a Model III (seen in MAME, with Tandy's own TRSDOS 1.3 diskette): FORMAT :0 asks for no
+   other diskette; it formats the one in drive 0, the system itself, track by track (about 4.3 seconds a track, 40 of
+   them), then asks for the SYSTEM diskette. There is none now: ENTER finds a boot sector that writes 0 N S on the screen
+   in double width and waits; a key then runs what is left of the formatter in memory, which asks Format Which Drive?
+   for ever, BREAK and all. TRSDOS Ready never comes back. At the next start the boot sector says Not a SYSTEM Disk and
+   stops there. BACKUP :0 :0 asks to RE-FORMAT the destination; Y does the same, N copies the diskette onto itself (the
+   owner told to swap it back and forth) and leaves it as it was. The double width is shown as the screen memory holds
+   it, a character in every other column. */
+function wreckCmd(w,rest){
+  var u=rest.toUpperCase().replace(/ +/g,' ').trim();
+  if(w==='PURGE')return purge(u);
+  if(w==='FORMAT'){
+    if(u&&u!==':0')return false;
+    cls();line('TRSDOS Model III Disk Formatter  Ver 1.3');line('');
+    if(u){fmtName();return true}
+    (function which(){say('Format Which Drive? ');getln({max:1},function(t){if(t==='0'){fmtName();return}if(t==='')which();else dosError(32)},dosReady)})();
+    return true;
+  }
+  var d=u.match(/^:?(\d)? *:?(\d)?$/);
+  if(!d||(d[1]&&d[1]!=='0')||(d[2]&&d[2]!=='0'))return false;
+  cls();line('TRSDOS Model III Backup Utility  Ver 1.3');line('');
+  function drv(q,then){say(q);getln({max:1},function(t){if(t==='0')then();else if(t==='')drv(q,then);else dosError(32)},dosReady)}
+  function pw(){
+    say('SOURCE Disk Master Password? ');
+    getln({max:8},function(t){
+      if(t.trim().toUpperCase()!=='PASSWORD'){line('Invalid Master Password');dosReady();return}
+      line('Source Drive 0      Destination Drive 0');
+      insert('DESTINATION',function(){useDisk(function(){
+        (function re(){say('Do you wish to RE-FORMAT? ');getln({max:1},function(t){
+          t=t.toUpperCase();
+          if(t==='Y'){formatTracks(function(){line('');line('    ** Backup Complete **');sleep(800,noSystem)});return}
+          if(t==='N'){swaps(0);return}
+          re();
+        },dosReady)})();
+      })});
+    },dosReady);
+  }
+  function swaps(n){
+    if(n>=16){line('Verifying Track 17, Sector 18');line('    ** Backup Complete **');dosReady();return}
+    insert(n%2?'DESTINATION':'SOURCE',function(){
+      var t=Math.floor(n/2)*2+1;say((n%2?'Writing':'Reading')+' Track '+P.p2(Math.min(t+1,17))+', Sector 18');put(13);
+      sleep(n%2?2600:1400,function(){swaps(n+1)});
+    });
+  }
+  if(d[1]&&d[2])pw();
+  else drv('SOURCE Drive Number? ',function(){drv('DESTINATION Drive Number? ',pw)});
+  return true;
+}
+/* PURGE [:D] [(SYS)]: with the disk's master password (PASSWORD on Tandy's own), each file in turn, (Y/N/Q). (SYS) offers
+   TRSDOS's own files too, first, and the master password opens them as KILL cannot: so the owner could lose BASIC/CMD,
+   and Disk BASIC with it (BASIC then is ERROR 24). TRSDOS itself is not a file, and the disk still boots. A wrong
+   password is ERROR 25; drive 1, empty, ERROR 08 after the password. Seen in MAME with Tandy's TRSDOS 1.3 diskette. */
+function purge(u){
+  var m=u.match(/^(?::([01]))? *(?:\(((?:SYS|INV)(?:,(?:SYS|INV))*)\))?$/);
+  if(!m)return false;
+  say('Master Password? ');
+  getln({max:8},function(pw){
+    if(m[1]==='1'){dosError(8);return}
+    if(pw.trim().toUpperCase()!=='PASSWORD'){dosError(25);return}
+    var list=(/SYS/.test(m[2]||'')?SYSFILES.filter(function(f){return !purged(f[0])}).map(function(f){return {sys:f[0]}}):[])
+      .concat(disk.files.map(function(f){return {f:f}}));
+    (function next(i){
+      if(i>=list.length){dosReady();return}
+      var x=list[i];
+      say((x.sys||x.f.n)+':0 (Y/N/Q) ? ');
+      getln({max:1},function(a){
+        a=a.trim().toUpperCase();
+        if(a==='Q'){dosReady();return}
+        if(a==='N'){next(i+1);return}
+        if(a!=='Y'){next(i);return} /* anything else: asked again */
+        if(x.sys){
+          disk.purged=(disk.purged||[]).concat([x.sys]);
+          if(!saveDisk()&&full()){disk.purged.pop();dosError(18);return}
+        }else if(!killFile(x.f)){dosError(18);return}
+        next(i+1);
+      },dosReady);
+    })(0);
+  },dosReady);
+  return true;
+}
+function insert(which,then){say('Insert '+which+' Diskette <ENTER>');waitKey(function k(c){if(c!==13){waitKey(k);return}put(13);then()})}
+function useDisk(then){ /* the diskette has files on it: U (or Y) uses it anyway; ENTER asks again */
+  say('Diskette contains DATA.  Use Disk or not? ');
+  getln({max:1},function(t){t=t.toUpperCase();if(t==='U'||t==='Y'){then();return}if(t==='N'){dosReady();return}useDisk(then)},dosReady);
+}
+function fmtName(){
+  say('Diskette Name? ');
+  getln({max:8},function(n){
+    n=n.trim().toUpperCase();
+    if(!n){fmtName();return}
+    say('Master Password? ');
+    getln({max:8},function(){
+      useDisk(function(){formatTracks(function(){
+        line('00 Flawed Tracks');line('');line('Writing System Information');line('');
+        sleep(1500,function(){insert('SYSTEM',noSystem)});
+      },n)});
+    },dosReady);
+  },dosReady);
+}
+function formatTracks(then,name){ /* the diskette in drive 0 formatted from track 0 in: from the first track on, the system is gone */
+  disk={v:1,files:[],nosys:true,name:/^[A-Z0-9]{1,8}$/.test(name||'')?name:'TRSDOS',fmt:mmddyy(clockNow())};
+  if(!saveDisk())full();
+  var tr=0,sec=1,row=cp;
+  (function next(){
+    cp=row;vram.fill(32,row,row+64);say('Formatting track '+P.p2(tr)+'            Verifying sector '+P.p2(sec));dirty=true;
+    if(++sec>18){sec=1;tr++}
+    if(tr>39){cp=row;put(13);then();return}
+    sleep(240,next);
+  })();
+}
+function noSystem(){ /* ENTER with the new, empty diskette in drive 0: its boot sector's screen, then the formatter's remains */
+  cls();vram[14]=48;vram[18]=78;vram[20]=83;cursorOn=false;dirty=true;
+  waitKey(function(){
+    cursorOn=true;cls();line('TRSDOS Model III Disk Formatter  Ver 1.3');line('');
+    (function ask(){say('Format Which Drive? ');getln({max:1},function(){ask()})})(); /* BREAK does nothing here */
+  });
+}
+function notSystem(){ /* the boot sector of a TRSDOS data diskette, at power on: in double width, and nothing more */
+  cls();var t='N o t   a   S Y S T E M   D i s k';for(var i=0;i<t.length;i++)vram[i]=t.charCodeAt(i);
+  cursorOn=false;dirty=true;mode='busy';
+}
+
 /* ---------- power on: the disk boots unless BREAK is held, and then it is the cassette's BASIC ---------- */
 /* the boot screen's picture: a Model III, drawn for this terminal in the ROM's graphics blocks. Each row is
    64 characters: # a lit cell, : the top two blocks, . the bottom two, space dark. TRSDOS's name goes in the glass. */
@@ -850,12 +1001,13 @@ function drawLogo(){
   cp=9*64;dirty=true;
 }
 function powerOn(){
-  mode='busy';booting=true;bootBreak=false;clockOn=false;hooked=false;
+  mode='busy';booting=true;bootBreak=false;clockOn=false;hooked=false;cursorOn=true;
   vram.fill(32);cp=0;kq=[];brkFlag=false;dirty=true;basic=null;
   loadDisk();loadTape();
   sleep(900,function(){
     booting=false;
     if(bootBreak){romBoot();return}
+    if(disk.nosys){notSystem();return}
     drawLogo();
     line('TRS-80 Model III TRSDOS version 1.3 Wed  Jul  1, 1981');
     line('48K System, Number of Drives = 2   Serial #: 108101225300031');
@@ -943,6 +1095,7 @@ P.setup(function(){
   P.profile.welcome=[];P.profile.mailNotice='';
   P.setPrompt(function(){return ''});
   Object.keys(P.cmds).forEach(function(n){TERMINAL[n.toUpperCase()]=1});
+  if(P.profile.destroy)TERMINAL.DISK=1;
   P.fallback=function(){openScreen(function(){if(basic)prompt();else dosPrompt()});return true}; /* typed at the terminal's own prompt: back to the Model III */
   setTimeout(function(){
     P.queue(function(){if(P.profile.problems.length)return P.readKey('',true)});
