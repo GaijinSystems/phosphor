@@ -344,10 +344,11 @@ and starts another, `@` takes back a character, `"` makes the next one plain. `L
 `ACCESS 291 B` reach another user's disk. `HELP` lists its topics, and among them the terminal's own words, which
 work here as on every machine. After `LOGOFF`, `LOGON GUEST` takes the password the log message gives.
 
-MAINT, the system programmer, has every class, A to G: `LOGON MAINT` with the `root password:` in
-`machines/vm370-1980/machine.js`. He keeps the CP directory, `USER DIRECT`, passwords and all, on his 191 disk, which
-anyone may link to, and it shows other ways in. AUTOLOG1 still has the password VM/370 came with,
-AUTOLOG, and classes A to E and G, so it too can `SET LOGMSG`, which replaces the log message for the rest of the visit
+MAINT, the system programmer, has every class, A to G: `LOGON MAINT` with CPCMS, the password IBM shipped VM/370 with
+(the `root password:` in `machines/vm370-1980/machine.js`, or in site/). He keeps the CP directory, `USER DIRECT`,
+passwords and all, on his 191 disk, which anyone may link to, and it shows other ways in. AUTOLOG1 too still has the
+password VM/370 came with, AUTOLOG,
+and classes A to E and G, so it too can `SET LOGMSG`, which replaces the log message for the rest of the visit
 (and with it the line that gives the guest's password), send `MSG ALL` and `WNG ALL` to everyone, and `SHUTDOWN` the
 machine. CMSBATCH, the batch machine, sits disconnected with the password BATCH, and an ordinary user's classes.
 OPERATOR's password is there too, but the operator is logged on at the console. Only MAINT opens the locked files.
@@ -528,7 +529,9 @@ its main menu, `?` lists them under their own heading, and `+++` on a line by it
 hangs up, `ATO` goes back on line. Goodbye ends in `NO CARRIER`, and after it, or a hang-up, the terminal goes back
 to the machine the visitor came from. What a caller adds (handle, posts, wall, comments, door games) is kept in the
 browser only. The sysop is `{owner}`, and the password is set by `var PASSWORD` in `machines/shared/bbs.js` (or `password:` in
-`== board ==`, or, on the bbs machine, a `root password:` in site/); someone left it in a log in the file area.
+`== board ==`, or, on the bbs machine, a `root password:` in site/); someone left it in a log in the file area, and
+the owner's own logon for the board is in his terminal program's files: `C:\COMM\TERM.DIR` and its script on MS-DOS,
+`TERM.PHN` on CP/M.
 
 The board can also be reached from MS-DOS and CP/M: `TERM` is a terminal program on each, which lists the numbers
 and passes AT commands to the modem; ^C goes back to the prompt. On DOS it is `C:\COMM\TERM.EXE`, on the `PATH`, so
