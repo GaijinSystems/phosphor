@@ -2585,7 +2585,18 @@ cmd('dd','/bin',function(a){
     else P.say(lines(s));
     err(fi+'+'+pi+' records in');err(fo+'+'+po+' records out');
   }
-  if(inf!==null){var n=readable(inf);if(!n){err('cannot open '+inf);P.status(1);return}go(bytesOf(n));return}
+  if(inf!==null){
+    var n=readable(inf);if(!n){err('cannot open '+inf);P.status(1);return}
+    if(n.bin&&!n.body&&!P.text(n).length){ /* a program: its bytes, which have no lines here; onto a disk they are written all the same */
+      var b=Math.max(0,P.fsize(n)-o.skip*o.ibs);if(o.count>=0)b=Math.min(b,o.count*o.ibs);
+      var t=outf!==null&&P.find(outf,true);
+      if(outf!==null&&!P.writeFile(outf,t&&t.disk&&b?['\u0000']:[],false)){err('cannot create '+outf);P.status(1);return}
+      t=outf!==null&&P.find(outf,true);if(t&&!t.dev&&b){delete t.body;t.bin=true;t.size=b}
+      err(Math.floor(b/o.ibs)+'+'+(b%o.ibs?1:0)+' records in');err(Math.floor(b/o.obs)+'+'+(b%o.obs?1:0)+' records out');
+      return;
+    }
+    go(bytesOf(n));return;
+  }
   stdinStream(go);
 });
 /* ---------- whereis: ucb/whereis.c. Each name, less any path and its last .suffix, then its source (none: there is no /usr/src), its

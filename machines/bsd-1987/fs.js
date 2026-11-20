@@ -41,6 +41,13 @@ Phosphor.setup(function(P){
   sys('/dev/null','c',{mode:'crw-rw-rw-',dev:[3,2]});
   sys('/dev/tty02','c',{mode:'crw--w----',dev:[1,2],owner:ST.user}); /* login.c: the terminal is yours, 0620 to group tty (mesg) */
   sys('/dev/kmem','c',{mode:'cr--r-----',dev:[3,1],prot:true});
+  /* the Eagle, as MAKEDEV makes it: a the root, b swap, c the whole disk, g /usr; r the raw ones (block major 0, character 4), 0640 to
+     group operator. disk: what a write onto it wrecks (wreck.js), blocks: its size */
+  [['a',0,15884],['b',1,0],['c',2,0],['g',6,0]].forEach(function(p){
+    var o=p[0]==='a'||p[0]==='c'?{disk:'root',blocks:p[2]||842*960}:{};
+    sys('/dev/hp0'+p[0],'b',Object.assign({mode:'brw-r-----',group:'operator',dev:[0,p[1]]},o));
+    sys('/dev/rhp0'+p[0],'c',Object.assign({mode:'crw-r-----',group:'operator',dev:[4,p[1]]},o));
+  });
   sys('/etc/hosts','f',{body:function(){
     var L=['127.0.0.1    localhost '+(ST.domain?ST.hostname+'.'+ST.domain+' ':'')+ST.hostname];
     if(ST.site)L.push('             '+ST.site+'   (somewhere out there)');
