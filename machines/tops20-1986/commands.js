@@ -93,15 +93,15 @@ var C=[],BYNAME={};
 function cmd(name,guide,arg,run,o){var c=Object.assign({name:name,guide:guide,arg:arg,run:run},o||{});C.push(c);BYNAME[name]=c;return c}
 /* the rest of the EXEC's commands: there, recognised, and of no use to a guest */
 ['ACCESS:(TO DIRECTORY):dir','ADVISE:(USER):user','APPEND:(SOURCE FILE):file','ARCHIVE:(FILES):file','ASSIGN:(DEVICE):text','ATTACH:(USER):user:out','BACKSPACE:(DEVICE):text',
- 'BREAK:(LINKS):text:out','BUILD:(DIRECTORY NAME):dir','CANCEL:(REQUEST TYPE):text','CLOSE:(JFN):text','COMPILE:(FROM):file','CONTINUE:(FORK):text','CREATE:(FILE):file','CREF:(FILE):file',
+ 'BREAK:(LINKS WITH):text:out','BUILD:(DIRECTORY NAME):dir','CANCEL:(REQUEST TYPE):text','CLOSE:(JFN):text','COMPILE:(FROM):file','CONTINUE:(FORK):text','CREATE:(FILE):file','CREF:(FILE):file',
  'CSAVE:(ON):file','DDT::','DEASSIGN:(DEVICE):text','DEBUG:(FROM):file','DECLARE:(PCL OBJECT):text','DEFINE:(LOGICAL NAME):text','DEPOSIT:(INTO):text','DETACH::','DISABLE:(CAPABILITIES):',
- 'DISCARD:(TAPE):text','DISMOUNT:(TAPE OR STRUCTURE):text','DO:(FILE):file','EDIT:(FILE):file','ENABLE:(CAPABILITIES):','END-ACCESS:(TO DIRECTORY):dir','EOF::text','EXAMINE:(ADDRESS):text',
- 'EXECUTE:(FROM):file','FDIRECTORY:(OF FILES):file','FORK:(IS):text','FREEZE:(FORK):text','GET:(PROGRAM):file','KEEP:(FORK):text','KMIC::','LOAD:(FROM):file','MERGE:(PROGRAM FROM):file',
- 'MODIFY:(REQUEST TYPE):text','MOUNT:(TYPE):text','ORIGINAL::text','PERUSE:(FILE):file','PLOT:(FILES):file','POP:(COMMAND LEVEL):','PRESERVE:(ENVIRONMENT):text','PRINT:(FILES):file',
- 'PUNCH:(FILES):file','PUSH:(COMMAND LEVEL):','QDIRECTORY:(OF FILES):file','RDIRECTORY:(OF FILES):file','RECEIVE::text','REENTER:(PROGRAM):','REFUSE::text','REMARK::text','RESET:(FORK):text',
- 'RETRIEVE:(FILES):file','REWIND:(DEVICE):text','SAVE:(ON):file','SEND:(TO):text','SET::text:out','SKIP:(DEVICE):text','START:(PROGRAM):text','SUBMIT:(BATCH JOB):file','TAKE:(COMMANDS FROM):file',
- 'TALK:(TO):text','TDIRECTORY:(OF FILES):file','TERMINAL:(MODE IS):text:out','TRANSLATE:(DIRECTORY):text','UNATTACH:(JOB):text:out','UNDECLARE:(PCL OBJECT):text','UNKEEP:(FORK):text',
- 'UNLOAD:(DEVICE):text','WDIRECTORY:(OF FILES):file'].forEach(function(x){
+ 'DISCARD:(TAPE INFORMATION FOR FILES):file','DISMOUNT:(TAPE OR STRUCTURE):text','DO:(COMMAND FILE):file','EDIT:(FILE):file','ENABLE:(CAPABILITIES):','END-ACCESS:(TO DIRECTORY):dir','EOF::text','EXAMINE:(ADDRESS):text',
+ 'EXECUTE:(FROM):file','FDIRECTORY:(FULL, OF FILES):file','FORK:(IS):text','FREEZE:(FORK):text','GET:(PROGRAM):file','KEEP:(FORK):text','KMIC::','LOAD:(FROM):file','MERGE:(PROGRAM):file',
+ 'MODIFY:(REQUEST TYPE):text','MOUNT:(TYPE):text','ORIGINAL:(EXEC COMMAND):text','PERUSE:(FILE):file','PLOT:(FILES):file','POP:(COMMAND LEVEL):','PRESERVE:(PCL):text','PRINT:(FILES):file',
+ 'PUNCH:(ONTO):text','PUSH:(COMMAND LEVEL):','QDIRECTORY:(OF DELETED FILES):file','RDIRECTORY:(OF FILES BY CREATION DATE):file','RECEIVE::text','REENTER:(PROGRAM):','REFUSE::text','REMARK::text','RESET:(FORK):text',
+ 'RETRIEVE:(FILES):file','REWIND:(DEVICE):text','SAVE:(ON FILE):file','SEND:(TO):text','SET::text:out','SKIP:(DEVICE):text','START:(PROGRAM):text','SUBMIT:(BATCH JOB):file','TAKE:(COMMANDS FROM):file',
+ 'TALK:(TO):text','TDIRECTORY:(OF FILES BY WRITE DATE):file','TERMINAL:(MODE IS):text:out','TRANSLATE:(DIRECTORY):text','UNATTACH:(JOB):text:out','UNDECLARE:(PCL OBJECT):text','UNKEEP:(FORK):text',
+ 'UNLOAD:(DEVICE):text','WDIRECTORY:(OF FILES BY WRITE DATE):file'].forEach(function(x){
   var p=x.split(':');cmd(p[0],p[1],p[2]||'',null,{out:p[3]==='out'});
 });
 BYNAME.ENABLE.run=function(){enable()};BYNAME.DISABLE.run=function(){disable()};
@@ -146,7 +146,9 @@ function lookup(word){ /* {c} or {amb} or {} */
 var GAMEMAP={adventure:'adventure',dungeon:'dungeon'}; /* the <GAMES> that run, and the command behind each */
 var PROG={};
 function runFile(r,a){ /* r from find1: start what is behind it, with the rest of the line */
-  var nm=r.e.name;
+  var nm=r.e.name,path=(r.abs==='/'?'':r.abs)+'/'+r.e.key;
+  if(r.e.node.bin&&P.saved('advent/'+P.fold(path))&&P.has(P.cmds,'adventure')){P.cmds.adventure([],'adventure',['adventure',path]);return} /* a SAVEd ADVENTURE core image */
+  if(P.advent&&!(r.abs==='/games'&&nm==='adventure'))P.advent.core=null; /* another program replaces the stopped one */
   if(r.abs==='/games'&&P.has(GAMEMAP,nm)&&P.has(P.cmds,GAMEMAP[nm])){P.cmds[GAMEMAP[nm]]([],GAMEMAP[nm],[GAMEMAP[nm]]);return}
   if(r.abs==='/subsys'&&P.has(PROG,nm)){PROG[nm](a||[]);return}
   if(r.abs==='/games'&&prime()){err('?Games may not be played during prime time');return} /* the site's rule; after hours the EXEC's own answer below */
@@ -607,38 +609,59 @@ cmd('RUN','(PROGRAM)','file',function(a,raw){run(a,raw,null)});
 cmd('HELP','(ON SUBJECT)','text',function(a){helpOn(a)},{kw:function(){return helpTopics()},kwTail:['  or confirm with carriage return']});
 
 /* ---------- HELP (ON SUBJECT): the files in HLP: (.HELP, execin.mac). Alone it types HLP:HELP.HLP; a subject is the name
-   of a .HLP file there, typed in full, and nothing else will do: not an abbreviation, unless ESCAPE finished it. The texts
-   are this terminal's; HELP.HLP keeps the layout of DEC's. ---------- */
+   of a .HLP file there, typed in full, and nothing else will do: not an abbreviation, unless ESCAPE finished it. The
+   subjects are the programs DEC's 6.1 tapes put notes in HLP: for (EDIT, FILCOM, MACRO, LINK, DUMPER, TERMINAL), and the
+   site's (MM, FINGER, KERMIT, FORTRA, SYSDPY), each in the layout of its kind; the words are this terminal's, DEC's being
+   DEC's. ABOUT, SOURCE, CONNECT, SOUND, FILL and EFFECTS are the terminal's own. ---------- */
 var HLP={
   HELP:['','HELP Command ====','HELP types a file of notes on a program or a part of','the system.  The command','',' @HELP','types these notes.','',' @HELP NAME',
-    'types the notes on NAME, the file HLP:NAME.HLP.  For example,','',' @HELP MM','tells how to read your mail.','',' @HELP ?','lists the names there are notes on.','',
-    'At the @ prompt, ? shows what can come next and ESCAPE finishes a word.'],
-  ADVENTURE:['Colossal Cave, by Will Crowther and Don Woods. Type ADVENTURE.','Commands are one or two words. Only the first five letters count.'],
-  DUNGEON:['Dungeon, the FORTRAN translation of MIT\'s Zork. Type DUNGEON.','Treasures go in the trophy case. SAVE and RESTORE keep a game in this browser.'],
-  MM:['MM reads your mail. HEADERS, READ, NEXT, DELETE, EXIT.','TYPE is READ, QUIT is EXIT, and HELP or ? lists the commands.'],
-  FINGER:['FINGER lists who is on. FINGER name says more about one of them.'],
+    'types the notes on NAME, the file HLP:NAME.HLP.  For example,','',' @HELP EDIT','tells you about the EDIT program.','',' @HELP ?','lists the names there are notes on, and waits',
+    'after @HELP for the rest of the command.','','[End of HELP.HLP]'],
+  EDIT:['Summary of EDIT commands','',
+    'I    Insert              [<position>,<increment>]','P    Print               [<range>]','D    Delete              [<range>]','R    Replace             [<range>,<increment>]',
+    'F    Find                [<string>$<range>]','S    Substitute          [<old>$<new>$<range>]','A    Alter               [<range>]','N    Renumber            [<increment>,<range>]',
+    'E    End: write the file and go back to the EXEC',' EQ  Quit: write nothing','B    Write the file and stay in EDIT','H    Help (types this text)','',
+    'A <position> is a line number, ^ for the first line, * for the last, or . for',
+    'the one you are at; a <range> is <position>:<position>.  ESCAPE ends insertion.'],
+  FILCOM:['FILCOM V22(105)','FILCOM tells you how two files differ, line by line for text,',
+    'word by word for programs; the file types say which, unless a switch does.','The command string, typed after its *, is:',
+    '          *output-file=input-file,input-file/switch','The switches:',
+    '/A    Compare as text','/B    Count blank lines too','/C    Pay no attention to comments or spaces','/E    The files are .EXE files',
+    '/H    Type this text','/Q    Only say whether the files differ','/S    Pay no attention to spaces','/U    Mark the changed lines of the second file',
+    '/X    Expand the files before comparing them as programs'],
+  MACRO:['Switches are :-','/C make a cross-reference listing for CREF','/E list macro expansions','/H type this text','/L listing on again',
+    '/N do not type errors on the terminal','/Q leave Q errors off the listing','/S no listing','/U clear universals','/X no macro expansions in the listing',
+    'Put a switch after the file it is for.'],
+  LINK:['LINK loads .REL files into memory and can save the result as a program.','A command is a list of files and switches, and /GO ends it:','',
+    '        *PROG/SAVE=MAIN,SUBS/GO','','loads MAIN.REL and SUBS.REL and writes PROG.EXE.  Each * line may','carry part of it; the command ends with /GO.','',
+    '/GO      finish loading and leave LINK','/MAP     write a map of the program','/SAVE    write the program as an .EXE file','/EXECUTE start the program when loading is done',
+    '/SEARCH  take from a library only the modules needed','/HELP    type this text'],
+  DUMPER:['','DUMPER copies files between the disk and 9-track magnetic tape.  Give the','DUMPER command at the EXEC and it prompts:','','    DUMPER>command arguments','',
+    'TAPE MTAn:     use this drive','SAVE files     copy files to the tape as a saveset','RESTORE files  copy files from the tape to the disk','PRINT          list what is on the tape',
+    'REWIND         go back to the start of the tape','SKIP n         pass over n savesets','UNLOAD         rewind and unload the tape','EXIT           go back to the EXEC','',
+    'A tape drive has to be yours first: MOUNT TAPE, or ASSIGN it.'],
+  TERMINAL:['','','              HELP for the TERMINAL Command       EXEC Version 6.1','              ----------------------------------------------------','',
+    '       TERMINAL sets how the system treats your terminal.  An argument','       is a feature (one setting) or a type (the settings for a model).',
+    '       TERMINAL ? lists them, and INFORMATION TERMINAL-MODE shows the','       settings you have now.','','                             Terminal Features','',
+    '       FULLDUPLEX       The system echoes what you type.','       HELP             Types this text.','       INHIBIT          No links, advice or messages reach you.',
+    '       LENGTH n         The page has n lines.','       LOWERCASE        The terminal has small letters.','       PAUSE            CTRL/S and CTRL/Q stop and start output.',
+    '       SPEED n          The line runs at n baud.','       WIDTH n          A line has n characters.','','                             Terminal Types','',
+    '       VT52, VT100      The VT terminals; a display EDIT and EMACS can use.','       TTY33            A Teletype: capitals only, 72 columns.'],
+  MM:['MM reads and sends mail.  At its MM> prompt:','','  HEADERS   list the messages','  READ      show the next one, or one you name','  TYPE      the same as READ','  NEXT      the next message',
+    '  DELETE    mark a message deleted','  EXIT      leave, expunging what is deleted','  QUIT      leave','  HELP      what each command does','','Type ? at MM> to see the commands.  MAIL and RDMAIL read your mail here too.'],
+  FINGER:['FINGER tells you who is on the system and what each is running.','','  @FINGER        everyone logged in','  @FINGER name   one user, and when they last read their mail'],
+  KERMIT:['KERMIT moves files between this system and another computer over a','terminal line, with a Kermit on the other end.  At Kermit-20>:','',
+    '  SEND file     send a file','  RECEIVE       take a file the other Kermit sends','  SERVER        take commands from the other Kermit',
+    '  SET ...       line, speed and packet settings','  EXIT          back to the EXEC'],
+  FORTRA:['FORTRA is FORTRAN-20, the FORTRAN-77 compiler.  The EXEC runs it for','COMPILE, LOAD and EXECUTE of a .FOR file:','','  @EXECUTE PROG.FOR','',
+    'compiles PROG.FOR, loads it with LINK and starts it.  Run by itself it takes','a command string after its *:  *PROG=PROG'],
+  SYSDPY:['SYSDPY shows the jobs on the system on a display terminal, and keeps the','picture up to date.  A key ends it.'],
   ABOUT:['ABOUT: who owns this machine.'],
   SOURCE:['SOURCE: where to get this terminal.'],
   CONNECT:['CONNECT <DIR> moves you to a directory you own.','CONNECT on its own lists the other machines on the line; CONNECT name plugs into one.'],
   SOUND:['SOUND ON or SOUND OFF: the keyclicks.'],
   FILL:['FILL: the monitor fills the window. FILL again puts it back.'],
-  EFFECTS:['EFFECTS AUTO, FULL or LITE: how hard the tube works.'],
-  DIRECTORY:['@DIRECTORY (OF FILES) filespec,...','Lists the files and their generations. * and % are wildcards, and a generation of * means all of them.','With no filespec, *.*.*: everything in the connected directory. PS:<*> lists every directory you may read.'],
-  VDIRECTORY:['@VDIRECTORY (OF FILES) filespec,...','DIRECTORY with each file\'s protection, length in pages and bytes, and the date and time it was written.'],
-  TYPE:['@TYPE (FILE) filespec,...','Prints files on your terminal. With no file type given, TYPE README finds README.TXT.'],
-  DELETE:['@DELETE (FILES) filespec,...','Marks files deleted: UNDELETE restores them, until EXPUNGE or LOGOUT. With no generation, the newest; .* deletes them all.'],
-  UNDELETE:['@UNDELETE (FILES) filespec,...','Restores deleted files.'],
-  EXPUNGE:['@EXPUNGE (DIRECTORY) <directory>','Removes the deleted files for good. With no directory, the connected one.'],
-  COPY:['@COPY (FROM) filespec (TO) filespec','Makes a new generation of the second file. COPY TTY: filespec takes what you type, until CTRL/Z.'],
-  RENAME:['@RENAME (EXISTING FILE) filespec (TO BE) filespec','Gives a file a new name. A * in the new name keeps that part of the old one.'],
-  SYSTAT:['@SYSTAT arguments','Displays information about the jobs on the system.','A user name, a job number or . (your own job) lists just those jobs; SYSTEM the system lines only;',
-    'TIME, STATE, DIRECTORY and ALL add columns, and NO takes one away: NO WHO leaves out the user names.','SYSTAT ? lists the arguments.'],
-  INFORMATION:['@INFORMATION (ABOUT) keyword','Tells about your job and the system: DISK-USAGE, VERSION, LOGICAL-NAMES and more.','INFORMATION ? lists the keywords.'],
-  DEFINE:['@DEFINE (LOGICAL NAME) name: (AS) list','Gives this job a logical name for a list of directories or other logical names.','DEFINE name: alone takes it away again. INFORMATION LOGICAL-NAMES lists them.'],
-  TAKE:['@TAKE (COMMANDS FROM) file','Carries out the commands in a file, .CMD unless you say otherwise.','LOGIN.CMD in your directory is taken this way at every LOGIN.'],
-  LOGIN:['@LOGIN user-name password','With no password on the line, LOGIN asks for it.'],
-  R:['@R (PROGRAM) program-name /USE-SECTION:n','Runs a program from SYS:. Nothing may follow but the switch: to give a program','the rest of the line, type its name at the @ prompt instead.'],
-  RUN:['@RUN (PROGRAM) filespec /USE-SECTION:n','Runs the program in that file. Nothing may follow but the switch.']
+  EFFECTS:['EFFECTS AUTO, FULL or LITE: how hard the tube works.']
 };
 function helpFiles(){var d=folder('/help');return d?newest(entries(d)).filter(function(e){return e.ext==='hlp'&&e.node.type!=='d'}):[]}
 function helpTopics(){return helpFiles().map(function(e){return up(e.name)}).filter(function(k){return !(k==='CONNECT'&&P.allowed.length<2)&&!(k==='ABOUT'&&!P.profile.about.length)}).sort()}
@@ -706,6 +729,506 @@ PROG.mail=PROG.rdmail=PROG.mm=function(){
   })();
 };
 
+/* ---------- the rest of the EXEC's commands, as each answers an ordinary user (the 6.1 EXEC's source, and the
+   examples in the 6.1 Commands Reference Manual); and the programs in SYS: ---------- */
+var LVL=0,FORK=null,REQ=461,LINKED=null,ASSIGNED={},ACCESSED={},LASTEDIT=null,DETACHED=null;
+function attached(u){ /* the jobs a user has at a terminal: [job, line, program] */
+  var J=jobs().filter(function(j){return j[3]===u&&j[1]!=='DET'});
+  if(S.on&&u===me())J.push([JOB,TTY,'EXEC',u]);
+  return J;
+}
+function known(u){return users().indexOf(u)>=0||u===up(P.profile.owner)}
+function fileList(a){return a.join(' ').split(',').map(function(x){return x.replace(/\/\S*/g,'').trim()}).filter(Boolean)}
+function switches(a){return (a.join(' ').match(/\/[A-Z0-9-]+(:\S*)?/gi)||[])}
+function readable(spec,dflt){ /* the file a spec means, to be read; or null, the EXEC's message given */
+  var r=find1(spec,dflt);
+  if(!r.e&&dflt&&parse(spec).ext===null){var any=find1(spec+'.*');if(any.e)r=any}
+  if(!r.e){var T=parse(spec,dflt);err('?'+(parse(spec).ext===null&&!dflt?'No such filename':'File not found')+' - "'+said(T)+'"');return null}
+  if(r.e.node.type==='d'){err('?File is a directory - "'+show(r.e)+'"');return null}
+  if(r.e.node.prot){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return null}
+  return r;
+}
+
+/* PUSH (COMMAND LEVEL) starts another EXEC under this one; POP leaves it (exec1.mac .PUSH, .POP) */
+BYNAME.PUSH.run=function(){LVL++;say(['',EXEC])};
+BYNAME.POP.run=function(){if(!LVL){err('?No higher command level');return}LVL--};
+
+/* SEND (TO) user message: TTMSG to each of the user's terminals, "[From USER on line n:" then the text, on one line when
+   it fits; a user with jobs on more than one terminal is asked which (exec1.mac .SEND, LINCHK). Lines are in octal. */
+BYNAME.SEND.run=function(a,raw){
+  var to=up(a[0]||''),text=String(raw||'').replace(/^\s*\S+\s*(\(TO\)\s*)?\S*\s?/i,'');
+  if(!to){err('?User name or terminal number required');return}
+  if(to==='*'){err('?WHEEL or OPERATOR capability required');return} /* TTMSG to all lines */
+  function deliver(line){
+    var msg='[From '+me()+' on line '+TTY+':',body=text;
+    var whole=msg+'   '+body+']';
+    if(+line===TTY)say(whole.length<80?['',whole]:['',msg,' '+body+']']);
+  }
+  if(/^[0-7]+$/.test(to)){deliver(parseInt(to,8).toString(8));return}
+  if(!known(to)){err('?No such user name - "'+to+'"');return}
+  var J=attached(to);
+  if(!J.length){err(jobs().some(function(j){return j[3]===to})?'?User has detached jobs only,  Send mail instead':'?User is not logged in, Send mail instead');return}
+  if(J.length===1){deliver(J[0][1]);return}
+  say(J.map(function(j){return ' TTY'+j[1]+', running '+j[2]}));
+  P.ask('TTY: ',function(l){
+    if(l===null||l===P.INT)return;
+    var t=l.trim()||String(J[0][1]);
+    if(!J.some(function(j){return String(j[1])===t})){err('?Terminal number does not belong to specified user');return}
+    deliver(t);
+  });
+};
+/* TALK (TO) user and ADVISE (USER) user: the same search for the user's terminals (exec1.mac LINK0); TALK links the two
+   terminals, and the monitor says so on both; ADVISE sends what you type to the other job as if typed there, until CTRL/E */
+function linkTo(a,advise){
+  var to=up(a[0]||'');
+  if(!to){err('?User name or terminal number required');return}
+  function go(line,prog,user){
+    if(+line===TTY){err(advise?'?Cannot advise self':'?Cannot talk to self');return}
+    if(!advise){LINKED=line;say(['LINK FROM '+me()+', TTY '+TTY]);return}
+    say(['Escape character is <CTRL>E, type <CTRL>^? for help',(user||'?')+' JOB '+(jobs().filter(function(j){return String(j[1])===String(line)}).map(function(j){return j[0]})[0]||'?')+' '+(prog||'EXEC'),'','LINK FROM '+me()+', TTY '+TTY,'[Advising]']);
+    (function loop(){P.ask('',function(l){if(l===null||l===P.INT||/\u0005/.test(l))return;loop()},true)})();
+  }
+  if(/^[0-7]+$/.test(to)){var j=jobs().filter(function(x){return String(x[1])===to})[0];go(to,j&&j[2],j&&j[3]);return}
+  if(!known(to)){err('?User name or terminal number required');return}
+  var J=attached(to).filter(function(j){return j[0]!==JOB});
+  if(!J.length){
+    if(to===me()){err(advise?'?Cannot advise self':'?Cannot talk to self');return}
+    say([jobs().some(function(j){return j[3]===to})?'?User has detached jobs only':'?User is not logged in',' Send mail to the user instead']);P.status(1);return;
+  }
+  if(J.length===1){go(J[0][1],J[0][2],to);return}
+  say(J.map(function(j){return ' TTY'+j[1]+', '+j[2]}));
+  P.ask('TTY: ',function(l){
+    if(l===null||l===P.INT)return;
+    var t=l.trim()||String(J[0][1]),hit=J.filter(function(j){return String(j[1])===t})[0];
+    if(!hit){err('?Nonexistent terminal number');return}
+    go(hit[1],hit[2],to);
+  });
+}
+BYNAME.TALK.run=function(a){linkTo(a,false)};
+BYNAME.ADVISE.run=function(a){linkTo(a,true)};
+BYNAME.BREAK.run=function(){LINKED=null};
+
+/* APPEND (SOURCE FILE) files (TO) file: each source on the end of the destination, made if it is not there, and its name
+   with [OK] (manual, APPEND examples) */
+BYNAME.APPEND.run=function(a){
+  if(a.length<2){err('?Missing file name');return}
+  var dst=a[a.length-1],src=a.slice(0,-1).join(' ').split(',').map(function(x){return x.trim()}).filter(Boolean),add=[],names=[];
+  for(var i=0;i<src.length;i++){
+    var S=parse(src[i],{ext:''}),hit=[];
+    S.dirs.forEach(function(abs){var d=folder(abs);if(d&&!d.prot)gens(matches(S,d),S).forEach(function(e){hit.push({e:e,abs:abs})})});
+    if(!hit.length){err('?File not found - "'+said(S)+'"');return}
+    for(var k=0;k<hit.length;k++){
+      if(hit[k].e.node.prot||hit[k].e.node.type==='d'){err('?Read access required - "'+dirName(hit[k].abs)+show(hit[k].e)+'"');return}
+      add=add.concat(P.text(hit[k].e.node));names.push((hit[k].abs!==P.st.cwd?'<'+up(hit[k].abs.slice(1)).replace(/\//g,'.')+'>':'')+show(hit[k].e));
+    }
+  }
+  var t=find1(dst,{ext:''});
+  if(t.e){
+    if(!mine(t.abs)||t.e.node.prot||!P.mayAlter(t.e.node)){err('?Write or append access required - "'+dirName(t.abs)+show(t.e)+'"');return}
+    var key=(t.abs==='/'?'':t.abs)+'/'+t.e.key;
+    if(!P.writeFile(key,P.text(t.e.node).concat(add),false)){err('?Write or append access required - "'+show(t.e)+'"');return}
+  }else if(!writeNew(dst,add))return;
+  say(names.map(function(n){return ' '+n+' [OK]'}));
+};
+
+/* PRINT, SUBMIT, PLOT and PUNCH hand the files to QUASAR, which answers with the job's name, its request-ID and its limit
+   (manual, the examples under each). The limit is in pages for the printer, a time for a batch job. */
+function queue(kind,a,dflt){
+  var L=fileList(a);
+  if(!L.length){err('?Missing file name');return}
+  var R=[];
+  for(var i=0;i<L.length;i++){var r=readable(L[i],dflt);if(!r)return;R.push(r)}
+  var name=up(R[0].e.name).slice(0,6);
+  if(kind==='Batch'){say(R.map(function(r){return '[Batch job '+up(r.e.name).slice(0,6)+' queued, request-ID '+(REQ++)+', limit 0:05:00]'}));return}
+  var lines=R.reduce(function(s,r){return s+(r.e.node.bin?pages(r.e.node)*50:P.text(r.e.node).length)},0);
+  P.typeLine('['+kind+' job '+name+' queued, request-ID '+(REQ++)+', limit '+Math.max(1,Math.ceil(lines/45))+(R.length>1?', '+R.length+' files':'')+']');
+}
+BYNAME.PRINT.run=function(a){queue('Printer',a,{ext:''})};
+BYNAME.SUBMIT.run=function(a){queue('Batch',a,{ext:'ctl'})};
+BYNAME.PLOT.run=function(a){queue('Plotter',a,{ext:''})};
+BYNAME.PUNCH.run=function(a){
+  var m=up(a[0]||''),k=kwOf(m,['CARDS','PAPER-TAPE']);
+  if(!m){err('?Null switch or keyword given');return}
+  if(!k){err('?Does not match switch or keyword - "'+m+'"');return}
+  queue(k==='CARDS'?'Card-Punch':'Papertape',a.slice(1),{ext:''});
+};
+var QKW=['BATCH','CARD-PUNCH','MOUNT','PAPER-TAPE','PLOT','PRINT','RETRIEVE'];
+function qcmd(word){return function(a){ /* the queues are empty: nothing of yours to cancel or change (QUASAR's count; unverified) */
+  var m=up(a[0]||''),k=kwOf(m,QKW);
+  if(!m){err('?Null switch or keyword given');return}
+  if(!k){err('?Does not match switch or keyword - "'+m+'"');return}
+  P.typeLine('[No jobs '+word+']');
+}}
+BYNAME.CANCEL.run=qcmd('canceled');
+BYNAME.MODIFY.run=qcmd('modified');
+
+/* ACCESS (TO DIRECTORY) gives the owner's rights in another directory, for its password; END-ACCESS gives them up
+   (exec1.mac .ACCES, ACCHK); your own needs no password */
+BYNAME.ACCESS.run=function(a){
+  var S=parse(a[0]||''),abs=S.dirs[0],d=folder(abs);
+  if(!a[0]||!/[<\[]/.test(a[0])||!d){err('?Does not match directory or user name, or structure not mounted');return}
+  if(mine(abs)){ACCESSED[abs]=true;return}
+  P.ask('Password: ',function(l){if(l!==null&&l!==P.INT)err('?Invalid password')},true,true);
+};
+BYNAME['END-ACCESS'].run=function(a){
+  var S=parse(a[0]||''),abs=S.dirs[0];
+  if(!a[0]||!/[<\[]/.test(a[0])||!folder(abs)){err('?Does not match directory or user name, or structure not mounted');return}
+  if(ACCESSED[abs]){delete ACCESSED[abs];return}
+  P.typeLine('%Directory '+dirName(abs)+' wasn\'t being ACCESSed');
+};
+
+/* ARCHIVE asks for a tape copy of each file, [Requested]; RETRIEVE brings back one that is off-line, and none here is;
+   DISCARD drops the tape copy (exec1.mac .ARCHI, .RETRI, .DISCA) */
+function eachFile(a,fn){
+  var L=fileList(a);
+  if(!L.length){err('?Missing file name');return}
+  L.forEach(function(spec){
+    var S=parse(spec),hit=false;
+    S.dirs.forEach(function(abs){var d=folder(abs);if(!d||d.prot)return;gens(matches(S,d),S).forEach(function(e){if(e.node.type==='d')return;hit=true;fn(e,abs)})});
+    if(!hit)err('%File not found - '+said(S));
+  });
+}
+BYNAME.ARCHIVE.run=function(a){eachFile(a,function(e,abs){
+  if(!mine(abs)||e.node.prot){err(' '+show(e)+' ?WHEEL or OPERATOR capability required');return}
+  e.node.arch=true;P.typeLine(' '+show(e)+' [Requested]');
+})};
+BYNAME.RETRIEVE.run=function(a){eachFile(a,function(e){P.typeLine(' '+show(e)+' %File is already on-line')})};
+BYNAME.DISCARD.run=function(a){eachFile(a,function(e,abs){
+  if(!mine(abs)){err(' '+show(e)+' ?WHEEL or OPERATOR capability required');return}
+  delete e.node.arch;P.typeLine(' '+show(e)+' [OK]');
+})};
+INFO['ARCHIVE-STATUS'].run=function(){ /* the files here with archiving asked for */
+  var d=folder(P.st.cwd);if(!d)return;
+  say(newest(entries(d)).filter(function(e){return e.node.arch}).map(function(e){return ' '+show(e)+' Archive requested'}));
+};
+
+/* A program in this job (a fork): GET and MERGE load one, START runs it, SAVE writes it out; with none, the EXEC says
+   "?No program" (execp.mac .START, .CONT5, .SAVE, .RESS1, $REENT) or, for the fork commands, "?No current fork" */
+function canRun(r){return r.abs==='/games'&&P.has(GAMEMAP,r.e.name)&&P.has(P.cmds,GAMEMAP[r.e.name])||r.abs==='/subsys'&&P.has(PROG,r.e.name)}
+function getProg(a,raw){
+  if(!a[0]){err('?Filename was not specified');return}
+  var r=program(a[0],null);
+  if(!r.S.name){err('?Filename was not specified');return}
+  if(!r.e){err('?File not found - "'+said(r.S)+'"');return}
+  if(canRun(r)){FORK=r;return}
+  runFile(r,[]); /* what keeps it from being loaded */
+}
+BYNAME.GET.run=getProg;BYNAME.MERGE.run=getProg;
+BYNAME.START.run=function(){if(!FORK){err('?No program');return}runFile(FORK,[])};
+BYNAME.CONTINUE.run=function(){if(!FORK){err('?No program');return}runFile(FORK,[])};
+BYNAME.REENTER.run=function(){err(FORK?'?No REENTER address':'?No program')};
+BYNAME.RESET.run=function(){FORK=null};
+function saveProg(a){
+  if(!FORK&&P.advent&&P.advent.core){ /* ADVENTURE stopped by SUSPEND: its core image, run again by RUN */
+    var sp=a[0]||'adventure',st=parse(sp,{ext:'exe'}),g=writeNew((sp.match(/^(.*?[:>\]])?/)[1]||'')+(st.name||'adventure')+'.'+(st.ext||'exe'),[]);
+    if(!g)return;
+    var at=st.dirs[0],path=(at==='/'?'':at)+'/'+g.name+'.'+g.ext+'.'+g.gen,nd=P.find(path,true);
+    if(nd){nd.bin=true;nd.size=112*2560}
+    P.advent.save(path);P.typeLine(' '+show(g)+' Saved');return;
+  }
+  if(!FORK){err('?No program');return}
+  var spec=a[0]||FORK.e.name,t=parse(spec,{ext:'exe'}),got=writeNew((spec.match(/^(.*?[:>\]])?/)[1]||'')+(t.name||FORK.e.name)+'.'+(t.ext||'exe'),[]);
+  if(got){var n=P.find((parse(spec).dirs[0]==='/'?'':parse(spec).dirs[0])+'/'+got.name+'.'+got.ext+'.'+got.gen,true);if(n){n.bin=true;n.size=FORK.e.node.size}P.typeLine(' '+show(got)+' Saved')}
+}
+BYNAME.SAVE.run=saveProg;BYNAME.CSAVE.run=saveProg;
+['EXAMINE','DEPOSIT','DDT'].forEach(function(k){BYNAME[k].run=function(){if(!FORK)err('?No program')}});
+['FORK','KEEP','FREEZE'].forEach(function(k){BYNAME[k].run=function(){if(!FORK)err('?No current fork')}});
+
+/* Devices: the terminal is yours already; the spooled devices belong to their spoolers; the tape drives may be ASSIGNed
+   (tape-drive allocation is off), and hold no tape (execmt.mac .ASSIG, .DEASS, TAPSTG) */
+var DEVS={TTY:'tty',NUL:'nul',DSK:'dsk',PS:'dsk',MTA0:'mta',MTA1:'mta',LPT:'spool',LPT0:'spool',PLT0:'spool',CDR0:'spool',CDP0:'spool',PTP0:'spool',PTR0:'spool'};
+DEVS['TTY'+TTY]='tty';
+function devOf(a){
+  var w=up(a[0]||'').replace(/:$/,'');
+  if(!w){err('?Missing device name');return null} /* unverified wording */
+  if(!P.has(DEVS,w)){err('?No such device - "'+w+':"');return null}
+  return {name:(w==='TTY'?'TTY'+TTY:w)+':',kind:DEVS[w]};
+}
+BYNAME.ASSIGN.run=function(a){
+  var d=devOf(a);if(!d)return;
+  if(d.kind==='tty'||ASSIGNED[d.name]){P.typeLine(' [Already assigned to you] ');return}
+  if(d.kind==='dsk'||d.kind==='nul'){err('?'+d.name+' Cannot be assigned');return}
+  if(d.kind==='spool'){err('?'+d.name+' Already assigned to job 2');return}
+  ASSIGNED[d.name]=true;
+};
+BYNAME.DEASSIGN.run=function(a){
+  var d=devOf(a);if(!d)return;
+  if(ASSIGNED[d.name]){delete ASSIGNED[d.name];return}
+  err('?'+d.name+(d.kind==='spool'?' not assigned to you':' not assigned'));
+};
+['BACKSPACE','EOF','REWIND','SKIP','UNLOAD'].forEach(function(k){BYNAME[k].run=function(a){
+  var d=devOf(a);if(!d)return;
+  if(d.kind!=='mta'){err('?Device is not a magtape');return}
+  err('?Device is not on line'); /* no tape on the drive: OPENF's OPNX8 (unverified here) */
+}});
+BYNAME.MOUNT.run=function(a){
+  var k=kwOf(up(a[0]||''),['STRUCTURE','TAPE']),n=up(a[1]||'').replace(/:$/,'');
+  if(!k){err('?TAPE or STRUCTURE required');return}
+  if(!n){err('?Missing '+(k==='TAPE'?'set':'structure')+' name');return} /* unverified wording */
+  if(k==='STRUCTURE'){if(n==='PS'){P.typeLine('Structure PS: mounted');return}err('?Structure '+n+': not available');return}
+  P.typeLine('[Mount request '+n.slice(0,6)+' queued, request-ID '+(REQ++)+']');
+};
+BYNAME.DISMOUNT.run=function(a){
+  var k=kwOf(up(a[0]||''),['STRUCTURE','TAPE']),n=up(a[1]||'').replace(/:$/,'');
+  if(!k){err('?Only tapes or disks may be DISMOUNTed');return}
+  if(k==='STRUCTURE'&&n==='PS'){P.typeLine('Structure PS: dismounted');return}
+  err('?Device was not MOUNTed');
+};
+
+/* COMPILE, LOAD, EXECUTE and DEBUG: the source is found by its name and the types the compilers take, newest first
+   (execcs.mac GTLANG, P1SRC); a missing one is "?Source file missing:", and loading is then suppressed. With no file the
+   EXEC uses the last one, and before that there is none. */
+var LANG={'for':'FORTRAN','mac':'MACRO','pas':'PASCAL','cbl':'COBOL','rel':'LINK'},LASTCOMP=null;
+function compile(a,load){
+  var L=fileList(a);
+  if(!L.length){if(!LASTCOMP){err('?No saved arguments');return}L=LASTCOMP}
+  LASTCOMP=L;
+  var out=[],miss=false;
+  L.forEach(function(spec){
+    var S=parse(spec),hit=null;
+    if(S.ext!==null){var r=find1(spec);if(r.e&&P.has(LANG,r.e.ext))hit=r}
+    else Object.keys(LANG).some(function(x){var r=find1(spec+'.'+x);if(r.e){hit=r;return true}return false});
+    if(!hit){miss=true;out.push('?Source file missing: '+up(spec));return}
+    if(hit.e.ext!=='rel')out.push(LANG[hit.e.ext]+': '+up(hit.e.name));
+  });
+  say(out);
+  if(miss){P.status(1);if(load)err('?Loading suppressed');return}
+  if(load)P.typeLine('LINK:\tLoading');
+}
+BYNAME.COMPILE.run=function(a){compile(a,false)};
+['LOAD','EXECUTE','DEBUG'].forEach(function(k){BYNAME[k].run=function(a){compile(a,true)}});
+BYNAME.CREF.run=function(){err('?Can\'t find SYS:CREF.EXE - File not found')}; /* RUNGO, with no CREF in SYS: here */
+
+/* DO (COMMAND FILE): MIC carries out the file's commands, as TAKE does, typing each */
+BYNAME.DO.run=function(a){
+  if(!a[0]){err('?Missing file name');return}
+  var r=readable(a[0],{ext:'mic'});if(!r)return;
+  P.text(r.e.node).forEach(function(l){P.queue(function(){P.typeLine('@'+l);parseLine(l)})});
+};
+/* PCL: there are no PCL objects in this EXEC to declare, keep or call */
+['DECLARE','UNDECLARE','PRESERVE','ORIGINAL'].forEach(function(k){BYNAME[k].run=function(a){
+  if(!a[0]){err('?Null switch or keyword given');return}
+  err('?Does not match switch or keyword - "'+up(a[0])+'"');
+}});
+BYNAME.BUILD.run=function(){err('?WHEEL or OPERATOR capability required')};
+/* TRANSLATE (DIRECTORY): the project-programmer number TOPS-10 programs know it by (execcs.mac .TRANS) */
+BYNAME.TRANSLATE.run=function(a){
+  var S=parse(a[0]||''),abs=S.dirs[0];
+  if(!a[0]||!/[<\[]/.test(a[0])||!folder(abs)){err('?No such directory');return}
+  var all=dirsLike('/*').concat(['/']);
+  P.typeLine(dirName(abs)+' (IS) PS:[4,'+(DIRNO+Math.max(0,all.indexOf(abs)))+']');
+};
+BYNAME.UNATTACH.run=function(a){var u=up(a[0]||me());if(!known(u)){err('?No such user name - "'+u+'"');return}err(u===me()&&S.on?'?No other attached jobs logged in under '+u:jobs().some(function(j){return j[3]===u&&j[1]!=='DET'})?'?WHEEL or OPERATOR capability required':'?No attached jobs logged in under '+u)};
+BYNAME.CLOSE.run=function(a){if(a[0])err('?JFN not in use')};
+
+/* DETACH leaves the job running with no terminal, and the terminal as if no one were logged in; ATTACH (USER) takes it back,
+   for the password (exec1.mac .DETAC, .ATTAC) */
+BYNAME.DETACH.run=function(){
+  say([' Detaching job # '+JOB,'',MON,'']);
+  DETACHED={user:P.st.user,home:S.home,cwd:P.st.cwd};S.on=false;disable();
+};
+BYNAME.ATTACH.run=function(a){
+  var u=up(a[0]||'');
+  if(!u){err('?Missing user name');return}
+  if(!known(u)){err('?No such user name - "'+u+'"');return}
+  if(S.on&&u===me()){err('?No other jobs logged in under '+u);return}
+  if(!S.on&&DETACHED&&u===up(DETACHED.user)){
+    P.ask('Password: ',function(l){
+      if(l===null||l===P.INT)return;
+      S.on=true;P.st.user=DETACHED.user;S.home=P.st.home=DETACHED.home;P.st.cwd=DETACHED.cwd;DETACHED=null;
+    },true,true);
+    return;
+  }
+  if(!jobs().some(function(j){return j[3]===u})){err('?No jobs logged in under '+u);return}
+  P.ask('Password: ',function(l){if(l!==null&&l!==P.INT)err('?Invalid password')},true,true);
+};
+
+/* TERMINAL HELP types HLP:TERMINAL.HLP (exec0.mac TTYHLP) */
+var TERMRUN=null;
+BYNAME.TERMINAL.run=function(a){
+  if(a[0]&&'HELP'.indexOf(up(a[0]))===0&&a[0].length>1){
+    var e=helpFiles().filter(function(x){return x.name==='terminal'})[0];
+    if(!e){err('?No help available. The file HLP:TERMINAL.HLP was not found.');return}
+    say(P.text(e.node));return;
+  }
+  if(TERMRUN)TERMRUN(a);
+};
+
+/* The other directory commands: the same listing, with the dates they are named for, newest first (exec3.mac .TDIRE,
+   .WDIRE, .RDIRE: CHWRF/CHRDF and REVF); QDIRECTORY the deleted files only, as VDIRECTORY shows them; FDIRECTORY everything
+   VDIRECTORY shows */
+function dated(a,what){
+  var specs=a.length?a.join(' ').split(','):['*.*.*'],out=[];
+  specs.forEach(function(spec){
+    var S=parse(spec.trim()||'*.*.*',{name:'*',ext:'*',gen:'*'}),any=false;
+    S.dirs.forEach(function(abs){
+      var d=folder(abs);
+      if(!d){err('%No such directory name - '+dirName(abs).slice(3));any=true;return}
+      if(d.prot){err('?Directory access privileges required - "'+dirName(abs)+'"');any=true;return}
+      var L=gens(matches(S,d),S).filter(function(e){return e.node.type!=='d'});
+      if(!L.length)return;
+      any=true;
+      L.sort(function(x,y){return (y.node.date||P.systemDate)-(x.node.date||P.systemDate)});
+      out.push('','   '+dirName(abs),'');
+      L.forEach(function(e){var n=e.node,s=' '+show(e);out.push(s.padEnd(24)+(what==='size'?String(pages(n)).padStart(4)+' '+bytesOf(n)[0]+'('+bytesOf(n)[1]+')  ':'')+dt2(n.date||P.systemDate))});
+      out.push('',' Total of '+L.length+' file'+(L.length===1?'':'s'));
+    });
+    if(!any)err('%File not found - '+up(spec.trim()));
+  });
+  say(out);
+}
+BYNAME.TDIRECTORY.run=function(a){dated(a,'')};
+BYNAME.WDIRECTORY.run=function(a){dated(a,'size')};
+BYNAME.RDIRECTORY.run=function(a){dated(a,'size')};
+BYNAME.FDIRECTORY.run=function(a){dir(a,true)};
+BYNAME.QDIRECTORY.run=function(a){ /* deleted files only */
+  var specs=a.length?a.join(' ').split(','):['*.*.*'];
+  specs.forEach(function(spec){
+    var S=parse(spec.trim()||'*.*.*',{name:'*',ext:'*',gen:'*'}),abs=S.dirs[0],d=folder(abs);
+    if(!d){err('%No such directory name - '+dirName(abs).slice(3));return}
+    var L=matches(S,d,true).filter(function(e){return e.node.del});
+    if(!L.length){err('%File not found - '+up(spec.trim()||'*.*.*'));return}
+    say(['','   '+dirName(abs)].concat(vlines(abs,L),['',' Total of '+L.reduce(function(s,e){return s+pages(e.node)},0)+' pages in '+L.length+' file'+(L.length===1?'':'s')]));
+  });
+};
+
+/* ---------- EDIT, CREATE and PERUSE: DEC's line editor EDIT (EDITOR:, SYS:EDIT). It answers "Edit:" and the file for
+   one that is there, or makes a new one: "Input:" and the file, then lines numbered by 100 until ESCAPE (here a line
+   that is $ alone, or CTRL/Z), then its * prompt (manual, the EDIT and CREATE examples). Here it takes P (print), I
+   (insert), D (delete), E (end, writing a new generation) and EQ (quit, writing nothing); the rest of EDIT is not here. ---------- */
+function lsn(n){return ('0000'+n).slice(-5)}
+function sos(spec,how){
+  var r=find1(spec,{ext:''}),L=[],name,ro=how==='peruse';
+  if(!r.e&&parse(spec).ext===null){var any=find1(spec+'.*');if(any.e)r=any}
+  if(r.e&&(r.e.node.prot||r.e.node.type==='d')){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
+  if(how!=='create'&&r.e){
+    P.text(r.e.node).forEach(function(t,i){L.push({n:(i+1)*100,t:t})});
+    name={spec:(spec.match(/^(.*?[:>\]])?/)[1]||'')+r.e.name+'.'+r.e.ext,show:show(r.e)};
+    say(['Edit: '+name.show]);
+    return star();
+  }
+  if(ro){err('?Invalid input filespec - File not found');return}
+  var T=parse(spec);
+  if(!T.name){err('?Invalid output filespec - Null filename is not allowed');return}
+  var tail=T.name+'.'+(T.ext||''),full=(spec.match(/^(.*?[:>\]])?/)[1]||'')+tail;
+  name={spec:full,show:up(tail+'.'+nextGenOf(T))};
+  if(how!=='create')say(['%No such filename, Creating New file']);
+  say(['Input: '+name.show]);
+  input(100,100,star);
+  function input(n,inc,then){
+    P.ask(lsn(n)+'   ',function(l){
+      if(l===P.INT)return;
+      if(l===null||/^\s*\$\s*$/.test(l)||/\u001a/.test(l)){then();return}
+      var end=/\$\s*$|\u001b/.test(l);
+      L.push({n:n,t:l.replace(/\$\s*$|\u001b.*/,'')});L.sort(function(x,y){return x.n-y.n});
+      if(end){then();return}
+      var nx=n+inc;
+      if(L.some(function(x){return x.n>n&&x.n<=nx})){P.typeLine('%Wrap around');then();return} /* the next line is in the way (unverified wording) */
+      input(nx,inc,then);
+    },true);
+  }
+  function range(s){ /* "", "n", "n:m", "^", "*", "." : the lines meant */
+    s=s.trim();if(!s)return L.slice();
+    var p=s.split(':'),num=function(x){return x==='^'?(L[0]?L[0].n:0):x==='*'?(L.length?L[L.length-1].n:0):+x};
+    var a=num(p[0]),b=p.length>1?num(p[1]):a;
+    return L.filter(function(x){return x.n>=a&&x.n<=b});
+  }
+  function star(){
+    P.ask('*',function(l){
+      if(l===null||l===P.INT)return;
+      var c=l.trim(),u=up(c);
+      if(!c)return star();
+      if(u==='EQ')return;
+      if(u==='E'){
+        if(ro)return;
+        var got=writeNew(name.spec,L.map(function(x){return x.t}));
+        if(got)say(['','['+show(got)+']']);
+        return;
+      }
+      if(u.charAt(0)==='P'){var R=range(c.slice(1));if(!R.length&&L.length){err('%No such line(s)');return star()}say(R.map(function(x){return lsn(x.n)+'   '+x.t}));return star()}
+      if(u.charAt(0)==='D'){if(ro){err('?Illegal command for read-only file');return star()}var D=range(c.slice(1));if(!c.slice(1).trim()||!D.length){err('%No such line(s)');return star()}L=L.filter(function(x){return D.indexOf(x)<0});return star()}
+      if(u.charAt(0)==='I'){
+        if(ro){err('?Illegal command for read-only file');return star()}
+        var at=c.slice(1).split(',')[0].trim(),inc=+(c.slice(1).split(',')[1]||100)||100,base=at===''?(L.length?L[L.length-1].n:0):at==='^'?0:at==='*'?(L.length?L[L.length-1].n:0):+at;
+        if(isNaN(base)){err('?Illegal command');return star()}
+        var start=L.some(function(x){return x.n===base})||!at?base+inc:base;
+        return input(start,inc,star);
+      }
+      if(u==='H'){var h=helpFiles().filter(function(x){return x.name==='edit'})[0];if(h)say(P.text(h.node));return star()}
+      if(u==='?'){say(['Commands are: P, I, D, E, EQ, H']);return star()}
+      err('?Illegal command');star(); /* unverified wording */
+    },true);
+  }
+}
+BYNAME.EDIT.run=function(a){
+  var spec=fileList(a)[0];
+  if(!spec){if(!LASTEDIT){err('?No saved arguments');return}spec=LASTEDIT}
+  LASTEDIT=spec;sos(spec,'edit');
+};
+BYNAME.CREATE.run=function(a){var spec=fileList(a)[0];if(!spec){err('?Missing file name');return}LASTEDIT=spec;sos(spec,'create')};
+BYNAME.PERUSE.run=function(a){var spec=fileList(a)[0];if(!spec){err('?Missing file name');return}sos(spec,'peruse')};
+PROG.edit=function(a){ /* run by itself it asks for the file */
+  if(a&&a[0]){sos(a[0],'edit');return}
+  P.ask('File: ',function(l){if(l===null||l===P.INT||!l.trim())return;sos(l.trim(),'edit')},true);
+};
+
+/* ---------- the other programs in SYS:, as each starts: the TOPS-10 style ones (MACRO, LINK, FORTRA, PASCAL, FILCOM) with
+   the * that asks for a command string, /H typing their HLP: file where they have one; DUMPER and KERMIT with their own
+   prompts; EMACS and SYSDPY take the screen. CTRL/C (or EXIT where there is one) goes back to the EXEC. The work they do
+   is not here. ---------- */
+function hlp(n){var h=helpFiles().filter(function(x){return x.name===n})[0];return h?P.text(h.node):[]}
+function star10(help){
+  return function(){
+    (function loop(){P.ask('*',function(l){
+      if(l===null||l===P.INT)return;
+      if(help&&/^\s*\/H(ELP)?\s*$/i.test(l))say(hlp(help));
+      loop();
+    },true)})();
+  };
+}
+PROG.macro=star10('macro');PROG.link=star10('link');PROG.fortra=star10('');PROG.pascal=star10('');PROG.filcom=star10('filcom');
+PROG.dumper=function(){
+  (function loop(){P.ask('DUMPER>',function(l){
+    if(l===null||l===P.INT)return;
+    var w=up(l.trim());
+    if(w&&'EXIT'.indexOf(w)===0&&w.length>1)return;
+    if(w&&'HELP'.indexOf(w)===0)say(hlp('dumper'));
+    loop();
+  },true)})();
+};
+PROG.kermit=function(){
+  var K=['BYE','CONNECT','DEFINE','ECHO','EXIT','FINISH','GET','HELP','INFORMATION','LOCAL','LOG','PROMPT','PUSH','QUIT','RECEIVE','REMOTE','RUN','SEND','SERVER','SET','SHOW','STATISTICS','TAKE','TRANSMIT','TYPE'];
+  P.typeLine('TOPS-20 KERMIT version 4.2(253)');
+  function wait(){P.ask('',function(l){if(l===null||l===P.INT)return loop();wait()},true)} /* waiting for packets from the other Kermit */
+  function loop(){P.ask('Kermit-20>',function(l){
+    if(l===null||l===P.INT)return;
+    var w=up(l.trim()).split(/\s+/)[0];
+    if(!w)return loop();
+    if(/\?$/.test(w)){say([' one of the following:'].concat(cols(K)));return loop()}
+    var k=kwOf(w,K);
+    if(!k){err('?Does not match switch or keyword - "'+w+'"');return loop()}
+    if(k==='EXIT'||k==='QUIT')return;
+    if(k==='HELP'){say(hlp('kermit'));return loop()}
+    if(k==='SERVER'){say(['','[Kermit Server running on DEC-20 host.  Please type your escape sequence to',' return to your local machine.  Shut down the server by typing the Kermit BYE',' command on your local machine.]']);return wait()}
+    if(k==='RECEIVE'||k==='SEND'||k==='GET')return wait();
+    loop();
+  },true)}
+  loop();
+};
+PROG.sysdpy=function(){ /* the display of jobs, until a key */
+  P.clear();
+  var n=P.now();
+  say([' '+DAY3[n.getDay()]+' '+dt(n)+'  Up '+hms(Date.now()-BOOTED+(3*24+4)*36e5+17*6e4)+'   Load av 1.42 1.17 1.05',''].concat([heading({tty:1,sub:1,usr:1})],jobs().concat([[JOB,TTY,'SYSDPY',me()]]).sort(function(x,y){return x[0]-y[0]}).map(function(j){return row(j,j[0]===JOB)})));
+  P.ask('',function(){P.clear()},true);
+};
+PROG.emacs=function(){ /* a new buffer on the VT100 the LOGIN.CMD set; the editing itself is not here */
+  P.clear();
+  var L=[];for(var i=0;i<21;i++)L.push('');
+  L.push('EMACS (Fundamental) Main:');
+  say(L);
+  P.ask('',function(){P.clear()},true);
+};
+
 /* ---------- the terminal's own switches, which work here as everywhere ---------- */
 var TERM={},WELCOME=[];
 Phosphor.setup(function(Q){
@@ -732,7 +1255,6 @@ function go(c,a,raw){
   if(c.run){c.run(a,raw);return}
   if(/^(SET|TERMINAL|RECEIVE|REFUSE|REMARK|KMIC|BREAK|UNKEEP|RESET)$/.test(c.name))return; /* taken, and nothing to show for it */
   if(c.arg==='file'&&!a.length){err('?Missing file name');return}
-  err('?'+(S.on?me():'This')+' account may not use the '+c.name+' command');
 }
 function parseLine(raw){
   var line=raw.replace(/\([^)]*\)/g,' ').trim(),q=/\?$/.test(line);
