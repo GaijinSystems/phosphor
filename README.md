@@ -461,7 +461,7 @@ the Apple ][ title, DOS 3.3 and the `]` prompt. Caps lock is down, as the manual
 capitals. Applesoft BASIC works as it did: type numbered lines to make a program, `LIST`, `RUN`, `NEW`, `SAVE NAME`
 and `LOAD NAME`, `CATALOG` to see the disk, and the messages are the real ones, down to `?SYNTAX ERROR IN 10`. Escape
 then I, J, K or M moves the cursor about the screen, and the right arrow copies what it passes over into the line,
-which is how you mend a line you have listed. Ctrl-C stops a program (`BREAK IN 20`). `CALL -151` gives the monitor's `*`
+which is how you mend a line you have listed. Ctrl-C stops a program (`BREAK IN 20`), and is also the reset that starts the Apple again after Zork's `End of session.`, which leaves it stopped as Infocom's interpreter did. `CALL -151` gives the monitor's `*`
 (`300.30F` to look at memory, `300:A9 C1` to change it, `300L` to list it, `300G` to run it), and `3D0G` goes back to
 BASIC. The disk lives in your browser: what you save, delete or lock is still there next time, and clearing the site's
 data gives you the original disk back.
@@ -647,9 +647,10 @@ browser (`localStorage`), under keys starting `phosphor-9/` and then the game's 
 `phosphor-9/startrek/...`, `phosphor-9/empire/save`, `phosphor-9/monster/...`, `phosphor-9/conquest/common` and so on.
 A game on more than one machine keeps one set for all of them: Zork I, II and III save under
 `phosphor-9/zork1/save/...` (`zork2`, `zork3`) on every machine that has them, Adventure's saves are the same on
-4.3BSD, VMS and TOPS-20 (VMS and TOPS-20 file names have no case, so there `ADVENTURE CAVE` finds a game saved as
-`Cave`; on 4.3BSD the case must match, and VMS and TOPS-20 find a 4.3BSD save
-with capitals only when its name is typed the same way),
+4.3BSD and VMS (VMS file names have no case, so there `ADVENTURE CAVE` finds a game saved as
+`Cave`; on 4.3BSD the case must match, and VMS finds a 4.3BSD save
+with capitals only when its name is typed the same way; TOPS-20's ADVENTURE is the DEC-20's own and keeps its
+suspended game as a saved program in the guest's directory),
 and TOPS-20's DUNGEON saves under `phosphor-9/zork/dsave`, as 4.3BSD's `zork` does.
 Nothing is sent anywhere, and clearing the site's data in the browser clears them.
 The C128's disk is a save file too: what the visitor writes, renames or scratches is
@@ -860,7 +861,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 | 4.3BSD: `doctor` | 4.3BSD's `doctor.l`, which has no notice | The Regents' four-clause BSD licence from Net/2's almost identical copy, kept | Net/2 is the release AT&T's Unix Systems Laboratories sued over |
 | 4.3BSD: `aardvark` | 4.3BSD | No notice on the game; the Regents' and UCLA's on what was around it | No grant for the game text |
 | 4.3BSD: `zork`, TOPS-20: `DUNGEON` (Dungeon) | Dungeon 2.5.6 | Infocom's notice, kept: *commercial usage strictly prohibited* | Non-commercial, and no grant to copy or change it. Microsoft's 2025 MIT release of Zork I to III does not name Dungeon |
-| Colossal Cave (4.3BSD, VMS and TOPS-20) | NetBSD | BSD licence, kept | |
+| Colossal Cave (4.3BSD and VMS) | NetBSD | BSD licence, kept | |
+| TOPS-20: `ADVENTURE` (`advent.js`) | Crowther and Woods' ADVENT.FOR and ADVENT.DAT, 350 points (1977) | No notice in the source; the credits are kept in the file | The program's data file is included as it is |
 | 4.3BSD: `number`, `primes`, `factor`, `banner`, `hangman`, `worm`, `robots`, `snake` (`games.js`, `banner-font.js`) | NetBSD | BSD licence, kept | |
 | Rogue | Rogue 5.4.4 | BSD licence, kept, with the notice for the parts based on the work of Nicholas J. Kisseberth | |
 | Zork I and II (DOS, CP/M, Linux, Apple IIe, TRS-80), Zork III (DOS, Linux, Apple IIe) | Infocom's story files, releases 119, 63 and 25 | MIT licence (Microsoft, 2025), kept | The licence covers the software, read here as including the story files; Zork is a trademark and the licence does not cover the name |
