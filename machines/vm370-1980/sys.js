@@ -218,6 +218,11 @@ V.maintDisk=function(d){
   d.put(V.file('USER','DIRECT',V.directText(),{recfm:'F',lrecl:80,date:t}));
   d.put(V.file('PROFILE','EXEC',['&CONTROL OFF','ACCESS 19E Y/S','SET RDYMSG SMSG'],{recfm:'F',lrecl:80,date:t}));
   d.put(V.file('DIRECT','NOTES',['USER DIRECT IS THE SOURCE. AFTER A CHANGE:','  DIRECT USER DIRECT','AND CHECK THE MESSAGES. KEEP THE OLD COPY.'],{recfm:'V',date:t}));
+  d.put(V.file('RESTORE','NOTES',['THE STARTER SYSTEM TAPE STAYS ON 180, RING OUT. A DISK OF MINE BACK',
+    'FROM IT: CP ATTACH 180 * 181, THEN DDR (OR CP IPL 181 IF CMS IS GONE)',
+    '  INPUT 181 3420','  OUTPUT 190 3330','  RESTORE 017 TO 057 REORDER 000',
+    'THE CYLINDERS ARE IN USER DIRECT. THE WHOLE PACK ONLY FROM THE CONSOLE:',
+    'IPL THE TAPE, OUTPUT 131 3330 VMSRES, RESTORE ALL, IPL 131.'],{recfm:'V',date:t}));
 };
 
 V.operDisk=function(d){ /* the operators' 191: the night shift's log, where anyone with the read password may look */

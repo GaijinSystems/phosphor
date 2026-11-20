@@ -39,7 +39,7 @@ V.setupDirectory=function(){ /* MAINT's password is CPCMS, as IBM shipped VM/370
   var root=pwOf(P.profile.rootPassword||'CPCMS'),owner=V.owner;
   V.dir={
     OPERATOR:{pw:'OPERATOR',cls:'ABCDEFG',stor:'1M',on:'009'},
-    MAINT:{pw:root,cls:'ABCDEFG',stor:'1M'},
+    MAINT:{pw:root,cls:'BCEG',stor:'1M'}, /* classes B, C, E and G, as in IBM's Release 6 starter directory (USER MAINT CPCMS 720K 16M BCEG) */
     GUEST:{pw:'GUEST',cls:'G',stor:'768K'},
     AUTOLOG1:{pw:'AUTOLOG',cls:'ABCDEG',stor:'256K'},
     CMSBATCH:{pw:'BATCH',cls:'G',stor:'768K',on:'DSC'}
@@ -56,11 +56,11 @@ V.others=function(){ /* who else is on, as Q NAMES shows them */
 };
 /* the directory as MAINT keeps it on his 191, passwords and all */
 V.directText=function(){
-  var D=V.dir,L=['DIRECTORY 0CF 3330 VMSRES'];
+  var D=V.dir,L=['DIRECTORY 131 3330 VMSRES'];
   function u(id,lines){var o=D[id];L.push('USER '+id.padEnd(8)+' '+o.pw.padEnd(8)+' '+o.stor.padEnd(5)+' 1M '+o.cls);lines.forEach(function(l){L.push(' '+l)})}
   var std=['CONSOLE 009 3215','SPOOL 00C 2540 READER *','SPOOL 00D 2540 PUNCH A','SPOOL 00E 1403 A'];
   u('OPERATOR',['ACCOUNT 1 SYSTEM','IPL CMS'].concat(std,['LINK MAINT 190 190 RR','MDISK 191 3330 015 002 VMSRES MR READ WRITE MULT']));
-  u('MAINT',['ACCOUNT 2 SYSTEM','IPL CMS'].concat(std,['MDISK 190 3330 017 041 VMSRES MR ALL WRITE MULT','MDISK 191 3330 058 005 VMSRES MR ALL WRITE MULT','MDISK 19E 3330 063 010 VMSRES MR ALL WRITE MULT','MDISK 0CF 3330 001 001 VMSRES MR']));
+  u('MAINT',['ACCOUNT 2 SYSTEM','IPL CMS'].concat(std,['MDISK 190 3330 017 041 VMSRES MR ALL WRITE MULT','MDISK 191 3330 058 005 VMSRES MR ALL WRITE MULT','MDISK 19E 3330 063 010 VMSRES MR ALL WRITE MULT','MDISK 131 3330 000 404 VMSRES MW']));
   u('AUTOLOG1',['ACCOUNT 1 SYSTEM','IPL CMS','CONSOLE 009 3215','LINK MAINT 190 190 RR','MDISK 191 3330 090 001 VMPK01 MR READ WRITE']);
   u('CMSBATCH',['ACCOUNT 4 BATCH','IPL CMS'].concat(std,['LINK MAINT 190 190 RR','MDISK 195 3330 088 002 VMPK01 W']));
   u('GUEST',['ACCOUNT 9 GUEST','IPL CMS'].concat(std,['LINK MAINT 190 190 RR','LINK MAINT 19E 19E RR','MDISK 191 3330 073 005 VMSRES MR READ WRITE MULT']));
@@ -78,6 +78,7 @@ V.newMachine=function(user){
   var maint=user==='MAINT';
   V.devs['190']={kind:'DASD',disk:V.disks['MAINT 190'],rw:maint?'R/W':'R/O'};
   if(user!=='OPERATOR')V.devs['19E']={kind:'DASD',disk:V.disks['MAINT 19E'],rw:maint?'R/W':'R/O'};
+  if(maint)V.devs['131']={kind:'DASD',disk:V.disks['MAINT 131'],rw:'R/W'}; /* the whole system pack, as IBM's starter directory gives MAINT, to load a directory and write a CP nucleus with */
   V.rdr=[];V.prtFiles=[];V.punFiles=[];
   V.set={msg:true,wng:true,emsg:'TEXT',imsg:true,run:false,smsg:false,timer:'ON'}; /* TIMER ON at logon, REAL only with the directory's REALTIMER option (GC20-1820, SET TIMER) */
   V.term=Object.assign({},TERM0);
@@ -214,6 +215,7 @@ V.virtual=function(what){ /* Q VIRTUAL, all of it or one kind or one address; nu
     if(d.kind==='CONS')L[k]=['CONS '+k+' ON LINE 041    TERM '+(d.spool?'START':'STOP'),'     '+k+' CL T  NOCONT NOHOLD COPY 01    READY','     '+k+' FOR '+u+' DIST '+V.user];
     else if(d.kind==='RDR')L[k]=['RDR  '+k+' CL '+d.cls+'  NOCONT NOHOLD   EOF      READY'];
     else if(d.kind==='PUN'||d.kind==='PRT')L[k]=[d.kind+'  '+k+' CL '+d.cls+'  NOCONT NOHOLD COPY '+p2(d.copy)+'    READY','     '+k+' FOR '+(d.to||V.user).padEnd(8)+' DIST '+V.user];
+    else if(d.kind==='TAPE')L[k]=['TAPE '+k+' ON TAPE '+d.real]; /* Release 6 under Hercules: TAPE 181 ON TAPE 480 */
     else if(d.kind==='DASD')L[k]=['DASD '+k+' '+d.disk.type+' '+(d.temp?'VMPK01':d.disk.vol).padEnd(6)+' '+d.rw+' '+z(d.disk.cyl,4)+' CYL'];
   });
   function kind(kd){return [].concat.apply([],keys.filter(function(k){return V.devs[k].kind===kd}).map(function(k){return L[k]}))}
@@ -511,7 +513,8 @@ CP.SLEEP=function(a){
   if(V.cap&&!V.inPend)V.emit(sleep);else sleep(); /* from CMS: after what it has still to type */
   return 0;
 };
-CP.ECHO=CP.READY=CP.NOTREADY=CP.REWIND=CP.TAG=CP.RESET=CP.EXTERNAL=CP.REQUEST=CP.TRACE=CP.STORE=CP.DUMP=CP.LOADVFCB=CP.COUPLE=CP.ATTACH=function(){return 0};
+CP.ECHO=CP.READY=CP.NOTREADY=CP.REWIND=CP.TAG=CP.RESET=CP.EXTERNAL=CP.REQUEST=CP.TRACE=CP.STORE=CP.DUMP=CP.LOADVFCB=CP.COUPLE=function(){return 0};
+CP.ATTACH=function(a){return V.attach?V.attach(a):0}; /* a real device to a virtual machine (class B): the tape drives (wreck.js) */
 CP.DISPLAY=function(a){
   var w=a[0]||'';
   if(w==='PSW'){P.typeLine('PSW = 000E0000 00020CA2');return 0}
@@ -532,9 +535,10 @@ CP.BEGIN=function(){
 CP.IPL=function(a){
   var w=a[0]||'';
   if(!w)return bad('CFG',26,'OPERAND MISSING OR INVALID');
-  if(w==='CMS'||w==='190'){V.ipl();return 0}
+  if(w==='CMS'||w==='190'){V.ipl(w);return 0}
   var k=vaddr(w);
   if(k&&!V.devs[k]){bad('CFG',40,'DEV '+k+' DOES NOT EXIST');V.halted('00020000');return 40}
+  if(k&&V.iplDev&&V.iplDev(k))return 0; /* a deck in the reader that IPLs: the standalone DDR (wreck.js) */
   if(k){V.halted();return 0}
   err('DMKCFG030E SYSTEM '+w+' DOES NOT EXIST');return 30;
 };
@@ -639,6 +643,7 @@ V.online=function(raw,dsc){ /* dsc: a line typed while the virtual machine runs 
   var go=tty(function(pw){
     if(pw===null||pw===P.INT)return;
     pw=pwOf(String(pw));
+    if(V.noDirectory&&V.noDirectory()){P.typeLine('DMKLOG052E ERROR IN CP DIRECTORY','err');return} /* the directory's cylinders written over: CP cannot read it (DMKUDR475I at the console) */
     var d=V.dir[user];
     if(!d){P.typeLine('DMKLOG053E '+user+' NOT IN CP DIRECTORY','err');return}
     if(pw!==d.pw||d.pw==='NOLOG'){P.pause(900);P.typeLine('DMKLOG050E PASSWORD INCORRECT','err');return}

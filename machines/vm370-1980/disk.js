@@ -81,7 +81,7 @@ V.keepGuest=function(){
     var r=[f.fn,f.ft,f.fm,f.recfm,f.lrecl,f.lines.map(V.text),f.date?f.date.getTime():0];
     return f.prot?r.concat(1,f.bin||0):r; /* a locked site file the visitor renamed: still locked after a reload */
   });
-  P.save(KEY,{gone:V.gone,files:mine});
+  P.save(KEY,{gone:V.gone,files:mine,label:d.label});
 };
 function restore(d){ /* onto the guest's new, empty disk, with keep off */
   var s=P.saved(KEY);
@@ -94,6 +94,7 @@ function restore(d){ /* onto the guest's new, empty disk, with keep off */
     if(r[7]===1){f.prot=true;if(r[8]>0)f.bin=Math.min(+r[8],999)}
     d.put(f);
   });
+  if(typeof s.label==='string'&&/^[A-Z0-9$#@]{1,6}$/.test(s.label))d.label=s.label; /* the label FORMAT gave it */
 };
 
 /* ---------- the site's words as files on the guest's A-disk ---------- */
@@ -123,6 +124,7 @@ V.setupDisks=function(){
   V.yDisk(y);
   var m=disk({owner:'MAINT',vaddr:'191',label:'MNT191',cyl:5,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
   V.maintDisk(m);
+  var pack=disk({owner:'MAINT',vaddr:'131',label:'VMSRES',cyl:404});pack.cpvol=true; /* the system residence pack, all of it: CP's nucleus, directory, paging and spooling, and the minidisks on it */
   V.operDisk(disk({owner:'OPERATOR',vaddr:'191',label:'OPR191',cyl:2,rpass:'READ',wpass:'WRITE',mpass:'MULT'}));
   if(owner!=='OPERATOR'&&owner!=='MAINT'&&owner!=='GUEST')disk({owner:owner,vaddr:'191',label:owner.slice(0,3)+'191',cyl:10,vol:'VMPK01',rpass:'READ',wpass:'WRITE',mpass:'MULT'});
   var g=V.guest191=disk({owner:'GUEST',vaddr:'191',label:'GST191',cyl:5,rpass:'READ',wpass:'WRITE',mpass:'MULT',keep:true});

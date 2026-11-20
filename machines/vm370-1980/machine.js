@@ -18,6 +18,7 @@ prompt:        ""
 hostname:      vm370
 root login:    maint
 root password: cpcms
+destroy:       yes
 disk full:     DMSBWR107S DISK 'A(191)' IS FULL
 
 == banner ==

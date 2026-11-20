@@ -22,6 +22,7 @@ V.ipl=function(){ /* CMS comes up: A and S accessed, the settings as they start,
   V.opt={blip:false,rdymsg:'LMSG',impex:true,impcp:true,abbrev:true,protect:true};
   if(V.devs['191'])V.access('191','A',null,true);
   V.access('190','S',null,true);
+  V.acc.S.rw=false; /* the system disk is accessed read-only, even for MAINT, whose link is R/W: he writes it as another mode (ACCESS 190 Z), as on Release 6 under Hercules */
   P.typeLine(V.cmsVersion);
 };
 V.reset=function(){V.halted()};
@@ -279,6 +280,7 @@ function command(l,ctx){
   /* an EXEC of that name, then CMS's own commands and the MODULEs on the disks, then CP */
   if(V.opt.impex&&w!=='EXEC'&&V.find(w,'EXEC','*'))return V.exec(W.concat([]),{line:l});
   var name=V.cmsName(w);
+  if(V.unreadable){var bad=V.unreadable(name&&C[name]?name:w,ctx);if(bad)return bad} /* a module erased from the system disk, still in the saved system's directory of it */
   if(name&&C[name]){var s=split(W);return C[name](s.a,s.o,l,W)||0}
   if(name&&V.find(name,'MODULE','*'))return V.module(name,split(W),l);
   if(V.find(w,'MODULE','*'))return V.module(w,split(W),l);
@@ -377,6 +379,7 @@ C.ACCESS=function(a,o){
   }
   if(d.disk.unformatted){err('DMSACC112S DISK \''+mm[1]+' ('+cuu+')\' DEVICE ERROR');return 100}
   if(mm[2]&&!V.acc[mm[2]]){err('DMSACC069E DISK \''+mm[2]+'\' NOT ACCESSED');return 36}
+  if(d.disk.cpvol){V.access(cuu,mm[1],mm[2],true);out('DMSACC723I '+mm[1]+' ('+cuu+') '+(V.acc[mm[1]].rw?'R/W':'R/O')+' - OS');return 0} /* a CP volume, with its OS-style label and VTOC: Release 6 under Hercules, Z (141) R/W - OS */
   V.access(cuu,mm[1],mm[2]);
   return 0;
 };
@@ -496,6 +499,7 @@ C.ERASE=function(a,o){
   if(a.length<2){err('DMSERS054E INCOMPLETE FILEID SPECIFIED');return 24}
   var fm=a[2]||'A1',list=o.indexOf('TYPE')>=0;
   if(fm!=='*'&&badMode(fm)){err('DMSERS048E INVALID MODE \''+fm+'\'');return 24}
+  if(a[0]==='*'&&a[1]==='*'&&!/^[A-Z][0-6]$/.test(a[2]||'')){err('DMSERS071E ERASE * * '+(a[2]?a[2]+' ':'')+'NOT ALLOWED');return 24} /* * * takes a mode letter and number, ERASE * * A5 (Usage Note 1); SixPack: "ERASE * * Z not allowed." */
   if(fm!=='*'&&!V.acc[fm.charAt(0)]){err('DMSERS069E DISK \''+fm.charAt(0)+'\' NOT ACCESSED');return 36}
   if(part(a[0])||part(a[1])){err('DMSSTT062E INVALID \'*\' IN FILEID \''+a[0]+' '+a[1]+'\'');return 20}
   var R=V.matches(a[0],a[1],fm==='*'?'*':fm.length>1&&fm.charAt(1)==='1'&&!a[2]?fm.charAt(0):fm);
@@ -831,7 +835,11 @@ C.FORMAT=function(a,o){
       out('DMSFOR733I FORMATTING DISK \''+m+'\'');
       V.emit(function(){P.pause(1500)}); /* through V.pend, so an attention does not stop it */
       V.emit(function(){
+        /* the system disk, accessed as S as well: FORMAT ends abnormally as it starts to write, and the disk is as it was
+           (Release 6 under Hercules, MAINT's FORMAT 190 Z) */
+        if(V.acc.S&&V.acc.S.disk===d.disk){V.abend('DMSITP141T OPERATION EXCEPTION OCCURRED AT 000004 IN ROUTINE FORMAT.');return}
         d.disk.files={};d.disk.unformatted=false;d.disk.label=label;
+        if(V.formatted)V.formatted(d.disk); /* a system disk, or the system pack with CP's own areas, written over (wreck.js) */
         if(d.disk.keep)V.formatGuest();
         done();
         V.access(cuu,m,null,true);
