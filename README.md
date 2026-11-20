@@ -847,7 +847,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **The Debian machine's texts taken from Debian 13's packages** (the cows in `machines/linux/fs.js`, the `/etc/skel` files,
   the configuration files in `etc.js`, the package records in `dpkg.js`, nano's screens and help in `nano.js`, the
   `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences: GPL-family, Artistic or
-  compatible, as each package's `/usr/share/doc/*/copyright` says.
+  compatible, as each package's `/usr/share/doc/*/copyright` says. The word list in `machines/linux/dict.js` is wamerican's,
+  from SCOWL, under SCOWL's own permissive licence.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
