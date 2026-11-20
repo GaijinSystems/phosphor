@@ -1,7 +1,8 @@
 /* PHOSPHOR-9 terminal: a dial-up bulletin board, reached through modem.js: from the bbs machine, or with TERM on
    MS-DOS and CP/M. Everything on it comes from the site: the letter, the about section and the home folder's files
-   are its messages, files and bulletins, so another site's board fills itself. What a caller adds (a handle, posts,
-   lines on the wall, comments, door games) is kept in this browser only, under phosphor-9/bbs/.
+   are its messages, files and bulletins, so another site's board fills itself. What a caller adds (a handle and a
+   hash of its password, posts, lines on the wall, comments, door games) is kept in this browser only, under
+   phosphor-9/bbs/.
    The board's name, number and sysop can be set from site/ with a == board == section:
      name: Afterglow BBS      sysop: {owner}      number: 555-0142      password: (the sysop's)
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
@@ -192,7 +193,7 @@ function rules(){
   return [['1. Be civil. This board lives in somebody\'s spare room.',''],
     ['2. An hour a call. Leave the line free for the next caller.',''],
     ['3. Nothing pirated in the file area, ever.',''],
-    ['4. A handle is all we need. Keep your real name to yourself.',''],
+    ['4. A handle and a password are all we need. Keep your real name to yourself.',''],
     ['5. The sysop reads everything. Eventually.','']];
 }
 function bulletins(){
@@ -248,13 +249,42 @@ function tries(n){
     }
     var u=U[k];
     if(!u||typeof u!=='object'){put('No caller by that name. Type NEW to join.');tries(n+1);return}
-    S.handle=clean(u.h,20)||h;S.user=u;S.ansi=canAnsi()&&!!u.ansi;welcome(false);
+    function on(){S.handle=clean(u.h,20)||h;S.user=u;S.ansi=canAnsi()&&!!u.ansi;welcome(false)}
+    if(typeof u.pw!=='string'){ /* a record from before the board asked for passwords: the caller sets one now */
+      put('There is no password on your record yet.');
+      choosePassword(k,0,function(pw){u.pw=pw;on()});
+      return;
+    }
+    ask('Password: ',function(w){
+      if(passHash(k,w)===u.pw){on();return}
+      put('Wrong password.');tries(n+1);
+    },true);
   });
+}
+/* a caller's password, as the board's user file kept it: the case of the letters does not matter, as on the boards
+   of the time, and only a hash of it is kept in this browser */
+function passHash(k,w){
+  var s=String(k).toLowerCase()+'\n'+String(w).trim().toUpperCase(),a=0x811c9dc5,b=0x5bd1e995;
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193)>>>0;b=Math.imul(b^c,0x5bd1e995)>>>0;b=(b^b>>>15)>>>0}
+  return ('0000000'+a.toString(16)).slice(-8)+('0000000'+b.toString(16)).slice(-8);
+}
+function choosePassword(k,n,then){
+  if(n>=3){put('Maybe next time. Goodbye.');hang();return}
+  blank();
+  put('Choose a password: 4 to 12 letters or digits. The board asks for it every time you call.');
+  ask('Password: ',function(w){
+    w=w.trim();
+    if(!/^[a-z0-9]{4,12}$/i.test(w)){put('That password will not do.');choosePassword(k,n+1,then);return}
+    ask('Again, to be sure: ',function(w2){
+      if(w2.trim().toUpperCase()!==w.toUpperCase()){put('The two are not the same.');choosePassword(k,n+1,then);return}
+      then(passHash(k,w));
+    },true);
+  },true);
 }
 function newUser(n){
   if(n>=3){put('Maybe next time. Goodbye.');hang();return}
   blank();
-  put('Choose a handle: 2 to 20 letters, digits or spaces. It is all the board will know of you.');
+  put('Choose a handle: 2 to 20 letters, digits or spaces. It and a password are all the board will know of you.');
   ask('Handle: ',function(l){
     var h=l.trim().replace(/\s+/g,' '),k=h.toLowerCase(),U=users();
     if(!/^[a-z0-9][a-z0-9 ._-]{1,19}$/i.test(h)||/^(new|all|sysop)$/.test(k)||k===S.C.sysop.toLowerCase()){put('That handle will not do.');newUser(n+1);return}
@@ -262,10 +292,13 @@ function newUser(n){
     yes(h+', is that right (Y/n)? ',true,function(ok){
       if(!ok){newUser(n+1);return}
       function made(ansi){
-        S.handle=h;S.user={h:h,calls:0,first:Date.now(),ansi:ansi,read:{},posts:0};S.ansi=ansi;
-        blank();
-        put('Your record is kept on this terminal, and nowhere else.','dim');
-        welcome(true);
+        choosePassword(k,0,function(pw){
+          if(users()[k]){put('Somebody has that one now. Log on with it, or pick another.');newUser(n+1);return}
+          S.handle=h;S.user={h:h,pw:pw,calls:0,first:Date.now(),ansi:ansi,read:{},posts:0};S.ansi=ansi;
+          blank();
+          put('Your record is kept on this terminal, and nowhere else.','dim');
+          welcome(true);
+        });
       }
       if(!canAnsi()){made(false);return}
       yes('Do you want ANSI colour (Y/n)? ',true,made);

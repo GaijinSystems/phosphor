@@ -722,7 +722,8 @@ function terminal(w,args,then){ /* the terminal's own commands: some answer here
    80-COLUMN DISPLAY? (Y/N) first. In 40 columns everything shows in capitals; in 80, as the story has it. The status
    line is the top row in inverse: the room, and from column 24 (61 in 80 columns) Score: n/m, or Time: h:mm am.
    [MORE] in inverse when a screenful has gone by; SAVE and RESTORE ask for a position, drive and slot. At the end,
-   End of session., and the Apple does nothing more until it is started again (here: a key). */
+   End of session., and the interpreter hangs (JMP *): the Apple does nothing more, whatever is typed, until it is
+   reset (here Ctrl-C, as for a cassette that never comes) or switched off and on (here a reload). */
 var Z=null; /* {game,w,top,row,col,said,pos,drv,slot} */
 function zcase(s){return Z.w===40?s.toUpperCase():s}
 function zset(r,c,ch,inv){
@@ -823,9 +824,9 @@ function zork(game){ /* RUN ZORK I and the like: the game, booted, takes the who
     });
   });
 }
-function zstop(words){ /* the interpreter stops: a key, and the Apple starts again */
+function zstop(words){ /* the interpreter stops and hangs: keys go nowhere, and only reset starts the Apple again */
   if(Z.col)znl();zput(words);
-  zkey(function(){Z=null;col80=false;layout();boot()});
+  zkey(function k(c){if(c!==3){waitKey(k);return}Z=null;col80=false;layout();boot()});
 }
 function leave(what,then,hint){ /* off the Apple's screen to the terminal's own, and back on a key */
   var keep=mode;
