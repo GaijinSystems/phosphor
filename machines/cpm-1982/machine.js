@@ -11,6 +11,7 @@ home:      /
 case:      ignore
 shell:     dos
 disk full: DISK WRITE ERROR
+destroy:   yes
 unix:      no
 login:     no
 hostname:  cpm

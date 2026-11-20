@@ -14,16 +14,37 @@ var CCP=0xE400,BDOSE=0xEC06,BIOS=0xFA00,TRAPS=0xFA40,RETCCP=0xEB5F,STACK=0xEBAB,
 var DPB=0xFA60,DPH=0xFA70,ALV=0xFA80,DIRBUF=0xFAA0,CSV=0xFB20;
 var EXM=1,DSM=242,DRM=127,SLICE=50000;
 var M,T=new Uint8Array(65536),cpu,E,st=null;
-function cold(){ /* what the cold start loader leaves: the CCP and BDOS, the BIOS's jump table, page zero */
-  M.fill(0,CCP);
+function system(A){ /* the system as the cold start loader brings it in: the CCP and BDOS, the BIOS's jump table, the disk's parameters */
+  A.fill(0,CCP);
   var s=P.cpmDri.system;
-  for(var i=0;i<s.length;i++)M[CCP+i]=s.charCodeAt(i);
-  for(i=0;i<17;i++){M[BIOS+3*i]=0xC3;M[BIOS+3*i+1]=(TRAPS+i)&255;M[BIOS+3*i+2]=(TRAPS+i)>>8;M[TRAPS+i]=0xC9;T[TRAPS+i]=1}
+  for(var i=0;i<s.length;i++)A[CCP+i]=s.charCodeAt(i);
+  for(i=0;i<17;i++){A[BIOS+3*i]=0xC3;A[BIOS+3*i+1]=(TRAPS+i)&255;A[BIOS+3*i+2]=(TRAPS+i)>>8;A[TRAPS+i]=0xC9}
+  [52,0,4,15,EXM,DSM&255,DSM>>8,DRM,0,0xC0,0,32,0,2,0].forEach(function(b,i){A[DPB+i]=b}); /* SPT BSH BLM EXM DSM DRM AL0 AL1 CKS OFF */
+  [0,0,0,0,0,0,0,0,DIRBUF&255,DIRBUF>>8,DPB&255,DPB>>8,CSV&255,CSV>>8,ALV&255,ALV>>8].forEach(function(b,i){A[DPH+i]=b});
+}
+function cold(){ /* what the cold start loader leaves: the system, page zero */
+  system(M);
+  for(var i=0;i<17;i++)T[TRAPS+i]=1;
   T[BDOSE]=1;T[RETCCP]=1;
-  [52,0,4,15,EXM,DSM&255,DSM>>8,DRM,0,0xC0,0,32,0,2,0].forEach(function(b,i){M[DPB+i]=b}); /* SPT BSH BLM EXM DSM DRM AL0 AL1 CKS OFF */
-  [0,0,0,0,0,0,0,0,DIRBUF&255,DIRBUF>>8,DPB&255,DPB>>8,CSV&255,CSV>>8,ALV&255,ALV>>8].forEach(function(b,i){M[DPH+i]=b});
   page0();M[3]=0;M[4]=0;
   E.cold=false;
+}
+/* The system tracks, as SYSGEN reads them into memory at 0900H and writes them back: 52 records, the cold start loader
+   in the first, then the CCP and BDOS (44 records, for E400H), then the BIOS (7, for FA00H). The loader's own code is
+   not kept here: its record is made up, the same each time, as a program's bytes are when only its size is kept */
+var LOADER=1,SYSRECS=44,BIOSRECS=7,IMAGE=null;
+function image(){
+  if(IMAGE)return IMAGE;
+  var A=new Uint8Array(65536),s='',h=0x43504d32,i;
+  system(A);
+  for(i=0;i<128;i++){h=(h*1103515245+12345)>>>0;s+=String.fromCharCode((h>>>16)&255)}
+  for(i=0;i<(SYSRECS+BIOSRECS)*128;i++)s+=String.fromCharCode(A[CCP+i]);
+  return IMAGE=s;
+}
+function damage(img){ /* what of a system image is not the system: the loader, the CCP and BDOS, the BIOS */
+  var I=image();
+  function part(a,n){return !!img&&img.substr(a*128,n*128)!==I.substr(a*128,n*128)}
+  return {loader:part(0,LOADER),ccp:part(LOADER,SYSRECS),bios:part(LOADER+SYSRECS,BIOSRECS)};
 }
 function page0(){M[0]=0xC3;M[1]=(BIOS+3)&255;M[2]=(BIOS+3)>>8;M[5]=0xC3;M[6]=BDOSE&255;M[7]=BDOSE>>8} /* what a warm boot puts back: JMP WBOOT, JMP BDOS */
 
@@ -191,7 +212,7 @@ function del(a){
   if(!drive(a))return 0;
   var F=find(a,true);if(!F.length)return 255;
   if(F.some(function(n){return n.ro||!P.mayAlter(n)})){err('A','File R/O');return 0}
-  F.forEach(function(n){if(!n.prot){delete P.root.kids[n.name];st.w.delete(n);dirty(n)}});
+  F.forEach(function(n){if(!n.prot||P.wreck.on){delete P.root.kids[n.name];st.w.delete(n);dirty(n)}}); /* the site's locked files too, where the machine may be wrecked */
   return 0;
 }
 function rename(a){
@@ -346,12 +367,70 @@ function bios(f){
     case 3:st.polls=0;if(st.kb!==null){R[7]=st.kb;st.kb=null;break}st.wait=function(){waitKey(function(k){R[7]=k;cpu.pc=cpu.pop()},false)};return 'wait';
     case 4:con.out(R[1]);break;
     case 7:R[7]=26;break;
-    case 9:var d=R[1]===0?DPH:0;R[4]=d>>8;R[5]=d&255;break;
-    case 13:case 14:R[7]=1;break; /* READ, WRITE of a sector: not from a program here */
+    case 8:io.trk=0;break; /* HOME */
+    case 9:io.dsk=R[1];var d=R[1]===0?DPH:0;R[4]=d>>8;R[5]=d&255;break;
+    case 10:io.trk=R[0]<<8|R[1];break;
+    case 11:io.sec=R[0]<<8|R[1];break;
+    case 12:io.dma=R[0]<<8|R[1];break;
+    case 13:R[7]=raw(false);break;
+    case 14:R[7]=raw(true);break;
     case 15:R[7]=255;break;
     case 16:R[4]=R[0];R[5]=R[1];break;
   }
   cpu.pc=cpu.pop();
+}
+/* ---------- the disk itself, a sector at a time, through the BIOS ----------
+   Drive A as the BIOS reads and writes it: 77 tracks of 52 sectors of 128 bytes, numbered from 0 (SECTRAN gives the
+   sector back as it is). Tracks 0 and 1 are the system's (OFF 2): the system image SYSGEN writes is the first 52
+   sectors. Track 2 begins the directory, 32 sectors of four entries; the 2K blocks follow from block 0, the
+   directory's two first. A sector no file has is as the disk was formatted, E5H throughout. Writing goes straight
+   onto the disk, whatever a file's R/O says: over the system, the next start loads what is there; over a directory
+   entry, the file it was is gone (an entry made up by hand is not taken in here); over a file's block, the file
+   has those bytes */
+var io={dsk:0,trk:0,sec:0,dma:0x80},E5=String.fromCharCode(0xE5);
+function blank(n){var s='';while(s.length<n)s+=E5;return s}
+function tracks(){return E.tracks()||image()+blank(52*128)}
+function dirEntry(D,i){var x=D[i],s='';if(!x)return blank(32);for(var j=0;j<32;j++)s+=String.fromCharCode(x.e[j]);return s}
+function whereIs(b){ /* block b: the file and its record there, or null */
+  var D=directory();
+  for(var i=0;i<D.length;i++){var j=Array.prototype.indexOf.call(D[i].e.subarray(16),b);if(b>1&&j>=0)return {n:D[i].n,r:D[i].i*256+j*16}}
+  return null;
+}
+function raw(write){
+  if(io.dsk!==0||io.trk>76||io.sec>51)return 1;
+  var r=io.trk*52+io.sec,s='',i;
+  if(write)for(i=0;i<128;i++)s+=String.fromCharCode(M[(io.dma+i)&65535]);
+  if(r<104){ /* the system tracks */
+    var t=tracks();
+    if(write)E.setTracks(t.slice(0,r*128)+s+t.slice(r*128+128));
+    else s=t.substr(r*128,128);
+  }
+  else if(r<136){ /* the directory */
+    var D=directory(),gone=[];
+    for(i=0;i<4;i++){
+      var k=(r-104)*4+i,was=dirEntry(D,k);
+      if(write&&D[k]&&s.substr(i*32,32)!==was&&gone.indexOf(D[k].n)<0)gone.push(D[k].n);
+      if(!write)s+=was;
+    }
+    gone.forEach(function(n){if(P.root.kids[n.name]===n)delete P.root.kids[n.name];st.w.delete(n);dirty(n)});
+  }
+  else{ /* a block */
+    var b=(r-104)>>4,at=whereIs(b),fr=at&&at.r+((r-104)&15);
+    if(at&&fr<recs(at.n)&&!at.n.prot){
+      if(write){
+        if(st.w.has(at.n))put(at.n,fr,s);
+        else{
+          var d=data(at.n),ro=at.n.ro;
+          d=d.slice(0,fr*128)+s+d.slice(fr*128+128);
+          delete at.n.ro;E.store(at.n.name,d,at.n.user||0);if(ro)at.n.ro=true;dirty(at.n);
+        }
+      }
+      else s=rec(at.n,fr);
+    }
+    else if(!write)s=blank(128);
+  }
+  if(!write)for(i=0;i<128;i++)M[(io.dma+i)&65535]=s.charCodeAt(i);
+  return 0;
 }
 function exec(){ /* run until the program needs the world, ends, or has had its share of time */
   if(!st||st.done)return;
@@ -374,6 +453,7 @@ function end(warm){ /* back to the CCP, which starts a new line for its prompt *
   if(warm)E.warm();
 }
 P.cpm80={
+  image:image,damage:damage, /* the system image SYSGEN puts on the system tracks, and what of one is not it */
   run:function(o,env){ /* the CCP's userfunc: the file into memory at 0100H, the FCBs and the command tail, then call 0100H */
     prepare(env);
     var b=o.bytes;
