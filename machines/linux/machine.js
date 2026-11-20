@@ -59,7 +59,10 @@ Welcome to Debian GNU/Linux 13 (trixie)! @300
 [  OK  ] Mounted tmp.mount - Temporary Directory /tmp. @60
 [  OK  ] Mounted boot-efi.mount - /boot/efi. @60
 [  OK  ] Reached target local-fs.target - Local File Systems. @100
-[  OK  ] Started systemd-networkd.service - Network Configuration. @150
+[  OK  ] Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown. @60
+[  OK  ] Started ifup@ens3.service - ifup for ens3. @80
+[  OK  ] Finished networking.service - Raise network interfaces. @150
+[  OK  ] Reached target network.target - Network. @60
 [  OK  ] Started systemd-timesyncd.service - Network Time Synchronization. @60
 [  OK  ] Reached target network-online.target - Network is Online. @120
 [  OK  ] Started cron.service - Regular background program processing daemon. @60

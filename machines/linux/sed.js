@@ -3,8 +3,8 @@
    input through it: every command (s y a i c d D n N p P h H g G x b t T : = l q Q r R w W z F { } !), every kind of address
    (N, $, /re/ and \cREc with I and M, first~step, addr,+N, addr,~N, 0,/re/), -n -e -f -E -r -s -i -z -l -u --posix --sandbox.
    Its regular expressions are POSIX's, basic or extended with GNU's additions, turned into JavaScript's; where POSIX takes the
-   longest of several alternatives and JavaScript the first (a|ab), this matches the first. The e command and s///e, which run a
-   shell command in the middle of the script, are taken and do nothing here. Written for this terminal from GNU sed's documented
+   longest of several alternatives and JavaScript the first (a|ab), this matches the first. The e command and s///e run a shell
+   command as popen() does (sh -c, its output read back through a file in /tmp that goes again; its errors to the terminal). Written for this terminal from GNU sed's documented
    behaviour; its help text is GNU sed's (GNU GPL v3 or later). Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
@@ -533,6 +533,19 @@ function sed(W){
       });
       return o;
     }
+    function shell(cmd,then){ /* popen(cmd, "r"): what it writes, read back; then the script goes on */
+      flush();
+      var tmp='/tmp/.sed'+Math.floor(Math.random()*1e9),back=P.keep(),st0=P.statusNow(),alive=false,got='';
+      P.queue(function(){P.exec('sh -c '+P.shQuote(cmd)+' > '+tmp)});
+      P.queue(function(){alive=true});
+      P.queue(function(){
+        back();P.status(st0);
+        var n=P.find(tmp);if(n){var T=P.text(n);got=T.length?T.join('\n')+(T.open?'':'\n'):'';try{P.unlink(tmp)}catch(e){}}
+        if(!alive)return;
+        then(got);step();
+      },true);
+    }
+    function chomp(t){return t.charAt(t.length-1)===DELIM?t.slice(0,-1):t}
     function step(){
       var budget=20000;
       try{
@@ -554,7 +567,9 @@ function sed(W){
               var nl=PS.indexOf('\n');
               if(nl<0){phase='read';break}
               PS=PS.slice(nl+1);dumpApp();pc=0;break;
-            case 'e':break;
+            case 'e': /* e command: its output goes out now; e alone: the pattern space is the command, and its output (less a last newline) the pattern space */
+              if(c.arg){shell(c.arg,function(t){if(t)emitRaw(OUT,t)});return}
+              shell(PS,function(t){PS=chomp(t)});return;
             case 'F':emitRaw(OUT,fname+'\n');break;
             case 'g':PS=HS;break;
             case 'G':PS+='\n'+HS;break;
@@ -578,7 +593,11 @@ function sed(W){
               if(!RFILES[c.file]){var rn=P.unread(P.find(c.file));RFILES[c.file]={L:rn&&rn.type==='f'&&!rn.prot?P.text(rn):[],i:0}}
               var rf=RFILES[c.file];if(rf.i<rf.L.length){APP.push({line:rf.L[rf.i]+'\n'});rf.i++}break;
             case 's':
-              if(subst(c)){replaced=true;if(c.p)emit(OUT,PS,line.nl);if(c.out)emit(c.out,PS,line.nl)}
+              if(subst(c)){
+                replaced=true;
+                if(c.e){shell(PS,function(t){PS=chomp(t);if(c.p)emit(OUT,PS,line.nl);if(c.out)emit(c.out,PS,line.nl)});return} /* s///e: the result is run, and its output is the pattern space */
+                if(c.p)emit(OUT,PS,line.nl);if(c.out)emit(c.out,PS,line.nl);
+              }
               break;
             case 't':if(replaced){replaced=false;pc=c.to}break;
             case 'T':if(!replaced)pc=c.to;else replaced=false;break;

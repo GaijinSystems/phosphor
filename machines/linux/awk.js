@@ -473,6 +473,24 @@ function lex(src){
 /* ---------- the grammar ---------- */
 function parse(T){
   var p=0,brace=0,paren=0,FN=null,inLoop=0,ctx='main',prog={begin:[],end:[],rules:[],funcs:{}},calls=[];
+  /* yacc's error recovery, as mawk's grammar has it: a statement that goes wrong is reported; at a } the block ends there, else the
+     tokens up to the next ; or newline are thrown away and parsing goes on. In the three tokens after that, a token that does not fit
+     is thrown away without a word. Five reported errors end it (compile_error's MAX_COMPILE_ERRORS), and so does the end of the
+     program while recovering */
+  var ERRS=[],quiet=-1;
+  function Abort(){}
+  function recover(e){ /* true: the block ends at the } here */
+    if(is('EOF'))throw new Abort();
+    if(p<quiet){var t0=next().t;if(t0==='{')brace++;else if(t0==='}')brace--;else if(t0==='(')paren++;else if(t0===')')paren--;quiet=Math.max(quiet,p);return false}
+    e.msgs.forEach(function(m){if(ERRS.length<5)ERRS.push(m)});
+    if(ERRS.length>=5)throw new Abort();
+    if(is('}')){quiet=p+3;return true}
+    while(!is(';')&&!is('NL')){
+      if(is('EOF'))throw new Abort();
+      var t=next().t;if(t==='{')brace++;else if(t==='}')brace--;else if(t==='(')paren++;else if(t===')')paren--;
+    }
+    p++;quiet=p+2;return false;
+  }
   function tk(){return T[p]}
   function la(n){return T[Math.min(p+(n||0),T.length-1)]}
   function next(){return T[p++]}
@@ -534,7 +552,8 @@ function parse(T){
     expect('{');var L=[];opt_nls();
     while(!is('}')){
       if(is('EOF'))err();
-      L.push(stmt());opt_nls();
+      try{L.push(stmt())}catch(e){if(!(e instanceof CErr)||e.raw)throw e;if(recover(e))break;continue}
+      opt_nls();
     }
     expect('}');
     return {k:'block',L:L};
@@ -735,7 +754,14 @@ function parse(T){
     if((name==='sub'||name==='gsub')&&args.length===2)args.push({k:'fld',e:{k:'num',v:0}});
     return {k:'bi',name:name,args:args,line:t.line};
   }
-  program();
+  try{program()}
+  catch(e){
+    if(e instanceof Abort)throw new CErr(ERRS);
+    if(!(e instanceof CErr)||!ERRS.length)throw e;
+    if(p>=quiet&&!e.raw)e.msgs.forEach(function(m){if(ERRS.length<5)ERRS.push(m)});
+    throw new CErr(ERRS);
+  }
+  if(ERRS.length)throw new CErr(ERRS);
   /* every function called is defined; array arguments as the functions use them */
   calls.forEach(function(c){
     var f=prog.funcs[c.name];

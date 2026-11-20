@@ -4,7 +4,10 @@
    expressions), replaces, justifies a paragraph or the file, undoes and redoes, inserts a file, writes out (append, prepend,
    DOS and Mac formats), counts, comments, and has its toggles (line numbers, constant position, help lines, hidden interface,
    auto indent, cut to end, tabs to spaces). Meta keys are Esc and then the key, as on a VT220, which has no Alt; Esc Esc and
-   a key is the control key. trixie installs no spell program, so the spell checker fails to start, as there.
+   a key is the control key. trixie installs no spell program, so the spell checker fails to start, as there. Several files are
+   several buffers (M-< and M-> go between them, ^R with M-F reads a file into a new one, ^X closes one); ^T runs a command with
+   $SHELL -c and puts what it writes, errors too, in the buffer (| in front: the buffer or the marked text goes to it as its
+   input, and its output takes their place): the screen is put away while the command runs, and comes back with the result.
    Written for this terminal; its screen texts and help are nano's (GNU GPL v3 or later).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
@@ -34,15 +37,47 @@ function yesno(all){return [R+' Y'+B+' Yes'.padEnd(14)+(all?R+' A'+B+' All':''),
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
 function plural(n,w){return n+' '+w+(n===1?'':'s')}
 P.command({names:['nano','rnano'],run:function(a,raw,w){
-  var args=w.slice(1),file='',start=null;
-  args.forEach(function(x){var m=/^\+(-?\d*)(?:,(-?\d+))?$/.exec(x);if(m){start=[m[1]?+m[1]:1,m[2]?+m[2]:1];return}if(x.charAt(0)!=='-'&&!file)file=x});
-  P.program(function(S0,done){
+  var args=w.slice(1),file='',start=null,FILES=[];
+  args.forEach(function(x){var m=/^\+(-?\d*)(?:,(-?\d+))?$/.exec(x);if(m){start=[m[1]?+m[1]:1,m[2]?+m[2]:1];return}if(x.charAt(0)!=='-'){FILES.push(x);if(!file)file=x}});
+  var SES={keep:null,pend:null,got:null}; /* what lasts while the screen is put away for a command, and the command */
+  function session(){
+    P.program(make,{tty:'nano',fit:[80,24]}); /* the VT220 on the serial console: 80 columns by 24 lines */
+    P.queue(function(){
+      var q=SES.pend;if(!q)return;SES.pend=null;
+      var tag='/tmp/.nano'+Math.floor(Math.random()*1e9),line=(P.env.SHELL||'/bin/sh').replace(/^.*\//,'')+' -c '+P.shQuote(q.cmd)+' > '+tag+' 2>&1',back=P.keep(),st0=P.statusNow(),st=0;
+      if(q.input!==undefined){var I=q.input.split('\n');if(I[I.length-1]==='')I.pop();else I.open=true;P.writeFile(tag+'i',I,false);line+=' < '+tag+'i'}
+      P.exec(line);
+      P.queue(function(){st=P.statusNow()});
+      P.queue(function(){
+        back();P.status(st0);
+        var n=P.find(tag),T=n?P.text(n):[];try{if(n)P.unlink(tag);if(q.input!==undefined)P.unlink(tag+'i')}catch(e){}
+        SES.got={q:q,st:st,text:T.length?T.join('\n')+(T.open?'':'\n'):'',n:T.length};
+        session();
+      },true);
+    });
+  }
+  session();
+  function make(S0,done){
     var S=Object.create(S0,{cols:{get:function(){return Math.min(80,S0.cols)}},rows:{get:function(){return Math.min(24,S0.rows)}}}); /* the VT220's 80 by 24, whatever the glass fits around it */
     var over=false,L=[''],r=0,c=0,top=0,msg='',msgLeft=0,cut='',keepCut=false,mode='edit',ans='',ro=false,name=file,helpTop=0,fmt='';
     var mark=null,prompt=null,metaNext=0,verbatim=false,quitAfter=false;
     var T={};Object.keys(TOGGLES).forEach(function(k){T[k]=TOGGLES[k][1]});
     var opt={cs:false,back:false,re:false},hist={find:[],rep:[],exec:[]},lastFind='',lastRep='';
     var U=[],ui=0,savedAt=0,grp=null;
+    var BUFS=[],BI=0,MORE=false; /* the buffers, the one shown, and whether there have been several */
+    function snap(){return {L:L,r:r,c:c,top:top,name:name,file:file,fmt:fmt,ro:ro,U:U,ui:ui,savedAt:savedAt,grp:grp,mark:mark}}
+    function put(b){L=b.L;r=b.r;c=b.c;top=b.top;name=b.name;file=b.file;fmt=b.fmt;ro=b.ro;U=b.U;ui=b.ui;savedAt=b.savedAt;grp=b.grp;mark=b.mark}
+    function fresh(f){file=f||'';name=file;L=[''];r=0;c=0;top=0;fmt='';ro=false;U=[];ui=0;savedAt=0;grp=null;mark=null}
+    function mention(){var n=L.length-(L[L.length-1]===''?1:0);say((name?name.replace(/^.*\//,''):'New Buffer')+' -- '+plural(n,'line')+(fmt?' ('+fmt+')':''))} /* mention_name_and_linecount */
+    function switchBuf(d){
+      if(BUFS.length<2){say('No more open file buffers');return}
+      BUFS[BI]=snap();BI=(BI+d+BUFS.length)%BUFS.length;put(BUFS[BI]);mention();
+    }
+    function leave(){ /* ^X: the buffer closes; the next one is shown, or nano ends with the last */
+      if(BUFS.length<2){quit();return}
+      BUFS.splice(BI,1);BI=BI%BUFS.length;put(BUFS[BI]);mention();
+    }
+    function keepAll(){BUFS[BI]=snap();return {BUFS:BUFS,BI:BI,MORE:MORE,cut:cut,T:T,opt:opt,hist:hist,lastFind:lastFind,lastRep:lastRep}}
     function say(s){msg=s;msgLeft=20} /* a message stays for twenty keystrokes */
     function load(){
       if(!file){say('Welcome to nano.  For basic help, type Ctrl+G.');return}
@@ -68,7 +103,7 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
     function expand(s){var o='';for(var i=0;i<s.length;i++){var ch=s.charAt(i);if(ch==='\t'){do o+=' ';while(o.length%TAB)}else o+=ch}return o}
     function pageStart(col,W){if(col+2<W||col===0)return 0;return W>8?col-6-(col-6)%(W-8):col-(W-2)} /* where a long line's shown part starts, the cursor being in it */
     function title(){
-      var cap=name||'New Buffer',off=15+Math.floor((S.cols-25-cap.length)/2),t='  GNU nano 8.4';
+      var cap=name||'New Buffer',ul=MORE?'['+(BI+1)+'/'+BUFS.length+']':'GNU nano 8.4',off=ul.length+3+Math.floor((S.cols-ul.length-13-cap.length)/2),t='  '+ul; /* several buffers: which of how many, where the version was */
       t=t.padEnd(Math.max(t.length+1,off))+cap+(isMod()?' *':'');
       if(mark)t=t.padEnd(S.cols-6)+'M';
       return R+t.padEnd(S.cols)+B;
@@ -317,8 +352,8 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
       else if(kind==='rfind')prompt={kind:kind,bar:FINDR,text:function(){return 'Search (to replace)'+(mark?' in selection':'')+flags()+(lastFind?' ['+short(lastFind)+']':'')+': '}};
       else if(kind==='with')prompt={kind:kind,bar:WITH,text:function(){return 'Replace with: '}};
       else if(kind==='goto')prompt={kind:kind,bar:GOTO,text:function(){return 'Enter line number, column number: '}};
-      else if(kind==='insert')prompt={kind:kind,bar:INSERT,text:function(){return 'File to insert [from ./]: '}};
-      else if(kind==='exec')prompt={kind:kind,bar:EXEC,text:function(){return 'Command to execute: '}};
+      else if(kind==='insert')prompt={kind:kind,bar:INSERT,text:function(){return (this.mb?'File to read into new buffer':'File to insert')+' [from ./]: '}};
+      else if(kind==='exec')prompt={kind:kind,bar:EXEC,text:function(){return this.mb?'Command to execute in new buffer: ':'Command to execute: '}};
       prompt.h=kind==='find'||kind==='rfind'?hist.find:kind==='with'?hist.rep:kind==='exec'?hist.exec:null;prompt.hi=prompt.h?prompt.h.length:0;
     }
     function remember(h,s){if(!h||!s)return;var i=h.indexOf(s);if(i>=0)h.splice(i,1);h.push(s)}
@@ -333,7 +368,7 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
       }
       if(p.kind==='save'){
         if(/^[yY]$/.test(k)){askWrite(true);return}
-        if(/^[nN]$/.test(k)){quit();return}
+        if(/^[nN]$/.test(k)){prompt=null;leave();return}
         if(k==='C-c'){prompt=null;say('Cancelled')}
         return;
       }
@@ -360,7 +395,9 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
         if(k==='M-a'){W.app=W.app==='Append'?'':'Append';return}if(k==='M-p'){W.app=W.app==='Prepend'?'':'Prepend';return}
         if(k==='M-b'){W.backup=!W.backup;return}
       }
-      if(p.kind==='insert'&&k==='C-x'){ask('exec');return}
+      if((p.kind==='insert'||p.kind==='exec')&&k==='M-f'){p.mb=!p.mb;return} /* New Buffer */
+      if(p.kind==='insert'&&k==='C-x'){var mb0=p.mb,a2=ans;ask('exec');prompt.mb=mb0;ans=a2;return}
+      if(p.kind==='exec'&&k==='M-\\'){ans=ans.charAt(0)==='|'?ans.slice(1):'|'+ans;return} /* Pipe Text */
       if(p.kind==='exec'){
         if(k==='C-s'){prompt=null;say('Error invoking "spell"');return} /* no spell program on this machine */
         if(k==='C-y'){prompt=null;say('No linter is defined for this type of file');return}
@@ -380,9 +417,19 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
           if(!m||m[1]===''&&m[2]===undefined){say('Invalid line or column number');return}
           gotoLine(m[1]===''?r+1:+m[1],m[2]===undefined?1:+m[2]);return;
         }
-        if(p.kind==='write'){var ok=write(s);if(ok&&quitAfter)quit();return}
-        if(p.kind==='insert'){readIn(s);return}
-        if(p.kind==='exec'){if(!s){say('Cancelled');return}remember(hist.exec,s);say('Cancelled');return} /* running a command from inside a full-screen program: see the machine's notes */
+        if(p.kind==='write'){var ok=write(s);if(ok&&quitAfter)leave();return}
+        if(p.kind==='insert'){
+          if(p.mb){BUFS[BI]=snap();BUFS.splice(BI+1,0,null);BI++;MORE=true;fresh(s);if(s){var keepStart=start;start=null;load();start=keepStart}else mention();BUFS[BI]=snap();return}
+          readIn(s);return;
+        }
+        if(p.kind==='exec'){
+          if(!s){if(p.mb){BUFS[BI]=snap();BUFS.splice(BI+1,0,null);BI++;MORE=true;fresh('');BUFS[BI]=snap();mention();return}say('Cancelled');return}
+          remember(hist.exec,s);
+          var pipe=s.charAt(0)==='|',q={cmd:pipe?s.slice(1):s,mb:!!p.mb,pipe:pipe};
+          if(pipe)q.input=mark?textOf(region()[0],region()[1]):L.join('\n');
+          SES.pend=q;SES.keep=keepAll();over=true;S.close();done(); /* the screen goes while the command runs (see the head of this file) */
+          return;
+        }
         return;
       }
       if(k==='Tab'){ans+='\t';return}
@@ -448,6 +495,8 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
           change('paste',false,function(){insert(cut)});return;
         case 'M-a':case 'C-6':
           if(mark){mark=null;say('Mark Unset')}else{mark={r:r,c:c};say('Mark Set')}return;
+        case 'M-<':case 'M-,':switchBuf(-1);return;
+        case 'M->':case 'M-.':switchBuf(1);return;
         case 'M-u':undo();return;
         case 'M-e':redo();return;
         case 'C-o':askWrite(false);return;
@@ -470,7 +519,7 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
         case 'C-g':mode='help';helpTop=0;return;
         case 'C-c':say(where());return;
         case 'C-x':
-          if(!isMod()){quit();return}
+          if(!isMod()){leave();return}
           prompt={kind:'save',yes:true,all:false,text:function(){return 'Save modified buffer? '}};ans='';return;
         case 'C-l':return;
       }
@@ -503,9 +552,30 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
       else if(k==='Escape'&&!verbatim){metaNext=1;return}
       key(k);
     }
-    load();
+    if(SES.keep){ /* back from a command: everything as it was, and what the command wrote */
+      var K=SES.keep;SES.keep=null;BUFS=K.BUFS;BI=K.BI;MORE=K.MORE;cut=K.cut;T=K.T;opt=K.opt;hist=K.hist;lastFind=K.lastFind;lastRep=K.lastRep;put(BUFS[BI]);
+      var g=SES.got;SES.got=null;
+      if(g)ran(g);
+    }else{
+      if(FILES.length>1){FILES.forEach(function(f,i){fresh(f);load();if(i===0)start=null;BUFS.push(snap())});BI=0;put(BUFS[0]);MORE=true;mention()}
+      else{load();BUFS=[snap()]}
+    }
+    function ran(g){ /* execute_command's end: the output read in (into a new buffer, in place of what was piped, or at the cursor); a failure undone, with what the shell said */
+      var q=g.q,uiWas;
+      if(q.mb){BUFS[BI]=snap();BUFS.splice(BI+1,0,null);BI++;MORE=true;fresh('');}
+      uiWas=ui;
+      if(q.pipe&&!q.mb){change('filtering',false,function(){if(mark){var gr=region();remove(gr[0],gr[1]);mark=null}else{L=[''];r=0;c=0}insert(g.text)})}
+      else change('insertion',false,function(){insert(g.text)});
+      if(q.mb){r=0;c=0;top=0;savedAt=-1;BUFS[BI]=snap()}
+      if(g.st){
+        var prev=r>0?L[r-1]:'',at=prev.indexOf(': ');
+        if(ui>uiWas){undo();U.length=ui}
+        say('Error: '+(r>=0&&at>=0?prev.slice(at+2):'---'));return;
+      }
+      say('Read '+plural(g.n,'line'));
+    }
     draw();
     return {feed:function(k){feed(k);if(over)return;var hl=prompt&&prompt.yes&&RP&&RP.cur?{r:r,c:c,len:RP.cur[0].length}:null;draw(hl)},draw:function(){draw()},resize:function(){draw()}};
-  },{tty:'nano',fit:[80,24]}); /* the VT220 on the serial console: 80 columns by 24 lines */
+  }
 }});
 })(window.Phosphor);

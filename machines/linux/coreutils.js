@@ -1924,7 +1924,7 @@ function pgrepRun(me,W){
   var me0=P.pidNow&&null,R=procList().filter(function(p){
     if(/^\[/.test(p.cmd)&&(g.o.f||g.o.full))return false;
     var hit=!re||re.test(g.o.f||g.o.full?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm);
-    if(users){var us=users.split(',');hit=hit&&us.indexOf(p.mine?P.st.user:(p.cmd.indexOf('systemd-timesyncd')>=0||p.cmd.indexOf('networkd')>=0?'systemd-network':p.cmd.indexOf('dbus')>=0?'messagebus':'root'))>=0}
+    if(users){var us=users.split(',');hit=hit&&us.indexOf(p.mine?P.st.user:(p.cmd.indexOf('systemd-timesyncd')>=0?'systemd-timesync':p.cmd.indexOf('dbus')>=0?'messagebus':'root'))>=0}
     return (g.o.v||g.o.inverse)?!hit:hit;
   });
   if(g.o.n||g.o.newest)R=R.length?[R.reduce(function(m,p){return p.pid>m.pid?p:m})]:[];
@@ -1995,7 +1995,7 @@ cmd('killall',function(a,raw,w){
   });
   P.queue(function(){P.status(fail?1:0)},true);
 });
-var PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',412:'systemd-network',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',655:'systemd',656:'(sd-pam)'};
+var PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',655:'systemd',656:'(sd-pam)'};
 cmd('pstree',function(a,raw,w){
   var W=w.slice(1),pids=false,args=false,ascii=!/UTF-?8/i.test(P.env.LANG||P.env.LC_ALL||''),root=1,user=null;
   for(var i=0;i<W.length;i++){var x=W[i];

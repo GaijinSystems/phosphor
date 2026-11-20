@@ -280,9 +280,10 @@ function quotemeta(s){return s.replace(/[^A-Za-z0-9_]/g,'\\$&')}
 /* ================= the running program's state ================= */
 var CUR=null; /* the program now running, for die() in the helpers above */
 function die(msg){throw new Die(CUR?CUR.at(msg):msg+'.\n')}
-var ERRS={1:'Operation not permitted',2:'No such file or directory',9:'Bad file descriptor',13:'Permission denied',17:'File exists',20:'Not a directory',21:'Is a directory',22:'Invalid argument',25:'Inappropriate ioctl for device',39:'Directory not empty'};
+var ERRS={1:'Operation not permitted',2:'No such file or directory',9:'Bad file descriptor',11:'Resource temporarily unavailable',13:'Permission denied',17:'File exists',20:'Not a directory',21:'Is a directory',22:'Invalid argument',25:'Inappropriate ioctl for device',39:'Directory not empty'};
 
 function Runtime(o){
+  this.formats={};
   var R=this;CUR=R;
   R.fn=o.file;R.ln=1;R.W=!!o.warn;R.subs=Object.create(null);R.pkgs=Object.create(null);R.pkgs.main=true;
   R.S=Object.create(null);R.A=Object.create(null);R.H=Object.create(null);R.G=Object.create(null);
@@ -390,7 +391,10 @@ RP.abs=function(p){p=fromB(str(p));var a=p.charAt(0)==='/'?p:(this.cwd==='/'?'':
 
 /* ================= containers ================= */
 RP.ai=function(a,i){i=toInt(i);if(i<0)i+=a.length;return a[i]};
-RP.ae=function(a,i){i=toInt(i);if(i<0){i+=a.length;if(i<0)this.die('Modification of non-creatable array value attempted, subscript '+(i-a.length))}return new ABox(a,i)};
+RP.ae=function(a,i){i=toInt(i);if(i<0){i+=a.length;if(i<0)this.die('Modification of non-creatable array value attempted, subscript '+(i-a.length))}
+  if(a.alias&&a.alias[i]&&a.length===a.orig.length){var w=a.alias[i];return {get v(){return a[i]},set v(x){a[i]=x;a.orig[i]=x;w.v=x}}} /* an element of @_ that is the caller's own */
+  return new ABox(a,i)};
+RP.alias=function(S){var A=[],W=[];S.forEach(function(x){if(x.p){A.push(x.p.v);W.push(x.p)}else if(x.a){for(var i=0;i<x.a.length;i++){A.push(x.a[i]);W.push(new ABox(x.a,i))}}else x.l.forEach(function(v){A.push(v);W.push(null)})});A.alias=W;A.orig=A.slice();return A};
 RP.he=function(h,k){return new HBox(h,str(k))};
 RP.qual=function(n,pkg){return n.indexOf('::')>=0?n.replace(/^::/,'main::'):(pkg||'main')+'::'+n};
 RP.symMsg=function(v,what){var s=str(v);return 'Can\'t use string ("'+(s.length>32?s.slice(0,32)+'"...':s+'"')+') as '+what+' ref while "strict refs" in use'};
@@ -486,13 +490,14 @@ RP.call=function*(f,args,want){ /* a call: the driver below runs the sub on a st
 RP.enter=function(f,args,want){
   var C=this.callers;
   if(C.length>200000)this.die('Out of memory!');
-  C.push({ln:this.ln,sub:f.__name||'main::__ANON__',pkg:'main',f:f,want:want,tk:this.tk});
+  C.push({ln:this.ln,sub:f.__name||'main::__ANON__',pkg:'main',f:f,want:want,tk:this.tk,A:args});
   f.__depth=(f.__depth||0)+1;
   if(f.__depth===100&&this.W)this.warn('Deep recursion on '+(f.__name&&f.__name!=='__ANON__'?'subroutine "'+f.__name+'"':'anonymous subroutine'));
   return f(args,want);
 };
 RP.leave=function(r){
   var c=this.callers.pop();this.ln=c.ln;c.f.__depth--;
+  var A=c.A;if(A&&A.alias&&A.length===A.orig.length)for(var i=0;i<A.length;i++)if(A.alias[i]&&A[i]!==A.orig[i])A.alias[i].v=A[i]; /* what foreach (@_) changed */
   if(c.want===1)return Array.isArray(r)?r:r===undefined?[]:[r];
   return Array.isArray(r)?r[r.length-1]:r;
 };
@@ -682,6 +687,38 @@ RP.open=function(target,args,pkg){ /* open(FH, MODE, PATH) or open(FH, EXPR): 1,
   }
   return this.err(22);
 };
+RP.openG=function*(target,args,pkg){ /* open, and the piped forms: "cmd |" and -| read what the command writes; "| cmd" and |- give it what is printed, when closed */
+  var mode,cmd;
+  var listed=false;
+  if(args.length>=2){mode=str(args[0]).replace(/:.*$/,'').trim();if(mode==='-|'||mode==='|-'){if(args.length>2){cmd=this.runLine(args.slice(1));listed=true}else cmd=str(args[1])}}
+  else{var e=str(args[0]).trim(),m=/^(\+?[<>]{1,2}|\|)?\s*([\s\S]*?)\s*(\|)?$/.exec(e);mode=m[1]==='|'?'|-':m[3]?'-|':'';if(mode)cmd=m[2]}
+  if(!mode||mode!=='-|'&&mode!=='|-')return this.open(target,args,pkg);
+  if(cmd===null||cmd===undefined||!String(cmd).trim()){this.errno=2;return 0}
+  var line=listed?cmd:this.runLine([cmd]);if(line===null){line='sh -c '+shWord(str(cmd))}
+  var fh;
+  if(target instanceof Box||target instanceof ABox||target instanceof HBox){if(target.v instanceof Ref&&target.v.t==='GLOB'&&target.v.v instanceof FH)fh=target.v.v;else{fh=new FH('$fh');fh.lex=target.lexName||'fh';target.v=new Ref('GLOB',fh)}}
+  else fh=this.fh(target,pkg,true);
+  if(fh.isOpen&&!fh.std)yield* this.closeG(fh);
+  Object.assign(fh,{pos:0,data:'',buf:'',kb:false,eof:true,std:null,src:null,isDir:false,slurped:false,wpath:null,path:null,mem:null,ln:0,isOpen:true});
+  this.pid=(this.pid||(P.newPid?P.newPid():30000))+1;
+  if(mode==='-|'){this.flush();var out=yield {k:'qx',line:line};fh.mode='<';fh.data=out.text;fh.pipeSt=out.st;return this.pid}
+  fh.mode='>';fh.pipeCmd=line;fh.pipeBuf='';fh.mem={get v(){return fh.pipeBuf},set v(x){fh.pipeBuf=x}};
+  this.pipes=(this.pipes||[]).concat([fh]);
+  return this.pid;
+};
+RP.closeG=function*(v){ /* close, and a pipe's: its command's status in $?, and false if it failed */
+  var fh=this.fh(v);
+  if(fh&&fh.pipeCmd&&fh.isOpen){
+    var t='/tmp/.perl-pipe-'+this.sv('main::$').v+'-'+(++this.qxn),L=fh.pipeBuf.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
+    var cmd=fh.pipeCmd;fh.pipeCmd=null;fh.mem=null;fh.isOpen=false;this.pipes=(this.pipes||[]).filter(function(x){return x!==fh});
+    this.flush();P.writeFile(t,L,false);
+    var st=yield {k:'exec',line:cmd+' < '+t};try{P.unlink(t)}catch(e){}
+    this.sv('main::?').v=st*256;if(st){this.errno=0;return 0}return 1;
+  }
+  if(fh&&fh.pipeSt!==undefined&&fh.isOpen){var ps=fh.pipeSt;fh.pipeSt=undefined;this.close(fh);this.sv('main::?').v=ps*256;if(ps){this.errno=0;return 0}return 1}
+  return this.close(v);
+};
+RP.closePipesG=function*(){var L=(this.pipes||[]).slice();for(var i=0;i<L.length;i++)yield* this.closeG(L[i])}; /* perl's exit closes the pipes it left open, and waits for them */
 RP.close=function(v){
   var fh=this.fh(v);
   if(fh&&fh.argv){if(fh.cur)fh.curDone=true;fh.ln=0;return 1} /* close ARGV: the file now being read, and $. starts again */
@@ -1022,12 +1059,31 @@ PP.statement=function(){
   if(w==='package'){this.i+=7;var pn=this.wordAt();if(!pn)this.err();this.i+=pn.length;this.ws();var ver=/^v?\d[\d._]*/.exec(this.s.slice(this.i));if(ver)this.i+=ver[0].length;if(this.peek()==='{'){var pb=this.block();return node('package',{name:pn,body:pb},ln)}this.expect(';');return node('package',{name:pn},ln)}
   if(w==='use'||w==='no'){this.i+=w.length;return this.useStmt(w==='no',ln)}
   if(w==='BEGIN'||w==='END'||w==='INIT'||w==='CHECK'||w==='UNITCHECK'){var save2=this.i;this.i+=w.length;if(this.peek()==='{'){var b2=this.block();return node(w==='END'?'endblock':'bare',{body:b2},ln)}this.i=save2}
-  if(w==='format'){this.err('Format not supported here')}
+  if(w==='format')return this.formatDef(ln);
   var e=this.expr(),st;
   st=this.modifiers(node('expr',{e:e},ln),ln);
   this.ws();
   if(!this.eat(';')){var ch=this.s.charAt(this.i);if(ch!=='}'&&this.i<this.s.length)this.err()}
   return st;
+};
+PP.formatDef=function(ln){ /* format NAME =, its lines, and a . alone: each picture line with fields is followed by the line of what fills them */
+  this.i+=6;this.ws();var name=this.wordAt()||'STDOUT';if(this.wordAt())this.i+=name.length;
+  this.ws();if(this.s.charAt(this.i)!=='=')this.err();
+  var nl=this.s.indexOf('\n',this.i);if(nl<0)nl=this.s.length;this.i=nl+1;
+  var lines=[],L0=this.lineAt(this.i);
+  for(;;){
+    if(this.i>=this.s.length)this.err('Format not terminated');
+    var e=this.s.indexOf('\n',this.i);if(e<0)e=this.s.length;var l=this.s.slice(this.i,e),at=this.lineAt(this.i);this.i=Math.min(this.s.length,e+1);
+    if(/^\.\s*$/.test(l))break;
+    if(/^#/.test(l))continue;
+    if(/[@^]/.test(l)){
+      var e2=this.s.indexOf('\n',this.i);if(e2<0)e2=this.s.length;var argl=this.s.slice(this.i,e2),aln=this.lineAt(this.i);this.i=Math.min(this.s.length,e2+1);
+      var sub=new Parser(argl.replace(/^\s*\{([\s\S]*)\}\s*$/,'$1'),this.file,this.known,aln),args=[];
+      sub.ws();if(sub.i<sub.s.length){var ex=sub.expr();args=ex.k==='list'&&!ex.paren?ex.items:[ex]}
+      lines.push({pic:l,args:args});
+    }else lines.push({pic:l,args:null});
+  }
+  return node('format',{name:name,lines:lines},ln);
 };
 PP.modifiers=function(st,ln){
   var w=this.wordAt();
@@ -1617,7 +1673,15 @@ PP.wordTerm=function(ln){
     case 'map':case 'grep':return this.mapTerm(w,ln);
     case 'return':{if(this.termEnd())return node('return',{e:null,ln:ln});return node('return',{e:this.comma(),ln:ln})}
     case 'last':case 'next':case 'redo':{var lb=this.wordAt();if(lb&&/^[A-Z_][A-Z0-9_]*$/.test(lb)&&!this.known.has(lb)){this.i+=lb.length}else lb=null;return node('loopctl',{op:w,label:lb,ln:ln})}
-    case 'goto':{this.err('goto is not supported')}
+    case 'goto':{ /* goto &sub: the sub is called in place of this one, with this @_; goto LABEL is not made here */
+      this.ws();
+      if(this.s.charAt(this.i)==='&'){
+        this.i++;var gw=this.wordAt();
+        if(gw){this.i+=gw.length;return node('return',{e:node('call',{name:gw,args:null,amp:true,ln:ln}),ln:ln})}
+        if(this.s.charAt(this.i)==='$'){this.i++;var gv=this.wordAt();if(gv){this.i+=gv.length;return node('return',{e:node('callref',{code:node('var',{sig:'$',name:gv}),args:null}),ln:ln})}}
+      }
+      this.err("Can't find label "+(this.wordAt()||''));
+    }
     case 'new':{ /* new Class(args): the indirect object syntax */
       var cw=this.wordAt();
       if(cw&&/^[A-Z]/.test(cw)&&!this.known.has('new')){this.i+=cw.length;var ca=[];if(this.peek()==='('){this.i++;if(this.peek()!==')')ca=[this.expr()];this.expect(')')}return node('method',{inv:node('str',{v:cw}),m:'new',args:ca,ln:ln})}
@@ -1635,7 +1699,7 @@ PP.wordTerm=function(ln){
   if(this.known.has(w)){if(this.termEnd())return node('call',{name:w,args:[],ln:ln});return node('call',{name:w,args:[this.comma()],ln:ln})}
   return node('bareword',{v:w,ln:ln});
 };
-var BUILTINS=new Set(['abs','atan2','bless','binmode','chdir','chmod','chomp','chop','chr','close','closedir','cos','crypt','defined','delete','die','each','eof','exists','exit','exp','fileno','glob','gmtime','hex','index','int','join','keys','kill','lc','lcfirst','length','local','localtime','log','lstat','mkdir','oct','open','opendir','ord','pop','pos','push','quotemeta','rand','read','readdir','readline','ref','rename','require','reverse','rindex','rmdir','scalar','select','shift','sin','sleep','splice','split','sprintf','sqrt','srand','stat','substr','system','exec','time','times','uc','ucfirst','undef','unlink','unshift','utime','values','wait','waitpid','warn','fc','lock','study','umask','getc','caller','sysread','syswrite','seek','tell','truncate','pack','unpack','vec','alarm','fork','getppid','getlogin','readlink','symlink','link','chown','rewinddir','sprintf','exists','select','dump','not','x']);
+var BUILTINS=new Set(['write','abs','atan2','bless','binmode','chdir','chmod','chomp','chop','chr','close','closedir','cos','crypt','defined','delete','die','each','eof','exists','exit','exp','fileno','glob','gmtime','hex','index','int','join','keys','kill','lc','lcfirst','length','local','localtime','log','lstat','mkdir','oct','open','opendir','ord','pop','pos','push','quotemeta','rand','read','readdir','readline','ref','rename','require','reverse','rindex','rmdir','scalar','select','shift','sin','sleep','splice','split','sprintf','sqrt','srand','stat','substr','system','exec','time','times','uc','ucfirst','undef','unlink','unshift','utime','values','wait','waitpid','warn','fc','lock','study','umask','getc','caller','sysread','syswrite','seek','tell','truncate','pack','unpack','vec','alarm','fork','getppid','getlogin','readlink','symlink','link','chown','rewinddir','sprintf','exists','select','dump','not','x']);
 function isBuiltin(w){return BUILTINS.has(w)&&w!=='not'&&w!=='x'}
 PP.unaryArg=function(){ /* a named unary operator's one argument, if any */
   this.ws();
@@ -1646,7 +1710,7 @@ PP.unaryArg=function(){ /* a named unary operator's one argument, if any */
 PP.builtinTerm=function(w,ln){
   var args,fh=null;
   if(NOARG.has(w)){if(this.peek()==='('){this.i++;this.expect(')')}return node('func',{name:w,args:[],ln:ln})}
-  if(/^(open|close|eof|binmode|opendir|readdir|closedir|rewinddir|fileno|select|seek|tell|flock|truncate|stat|lstat|getc|read|sysread|syswrite|chdir|readline)$/.test(w)){
+  if(/^(write|open|close|eof|binmode|opendir|readdir|closedir|rewinddir|fileno|select|seek|tell|flock|truncate|stat|lstat|getc|read|sysread|syswrite|chdir|readline)$/.test(w)){
     this.ws();var paren=this.s.charAt(this.i)==='(';if(paren)this.i++;
     fh=this.fhArg();
     if(fh){var rest=[];if(this.eat(','))rest=[this.comma()];if(paren)this.expect(')');return node('func',{name:w,args:[fh].concat(rest),ln:ln,paren:paren})}
@@ -2150,9 +2214,15 @@ CP.bin=function(n){
   if(SCMP[op])return '('+this.Str(n.l,on)+SCMP[op]+this.Str(n.r,on)+'?1:NO)';
   throw new Error('op '+op);
 };
+CP.aliasArgs=function(args){ /* a sub's @_ is its arguments themselves: what can be assigned to goes with the value, so that $_[0] = ... and for (@_) change them */
+  var self=this,L=argList(args);
+  function one(x){if(x.k==='var'&&x.sig==='$')return !!self.scalarVar(x.name)[1];return x.k==='elem'||x.k==='helem'||x.k==='var'&&x.sig==='@'}
+  if(!L.some(one))return this.listOf(L);
+  return 'R.alias(['+L.map(function(x){if(!one(x))return '{l:'+self.listOf([x])+'}';if(x.k==='var'&&x.sig==='@')return '{a:'+self.arr(x,true)+'}';return '{p:'+self.place(x)+'}'}).join(',')+'])';
+};
 CP.call=function(n,ctx){
   var name=this.full(n.name);
-  var args=n.args===null?'A':this.argsCode(n.args);
+  var args=n.args===null?'A':this.aliasArgs(n.args);
   return '(yield* R.call(R.sub('+J(name)+'),'+args+','+this.want(ctx)+'))';
 };
 CP.fhCode=function(f){
@@ -2346,6 +2416,15 @@ CP.stmt1=function(st,tail){
       this.fn().loops.pop();
       return lp3.o+':for(;;){'+lp3.i+':for(;;){'+b3+'\nbreak}break}';
     }
+    case 'format':{ /* made when the program is compiled, as perl does: write finds it wherever it stands */
+      var self=this,nm=st.name.indexOf('::')>=0?st.name:this.pkg+'::'+st.name;
+      var lines=st.lines.map(function(l){
+        if(!l.args)return '{pic:'+J(l.pic)+'}';
+        return '{pic:'+J(l.pic)+',args:function*(){return ['+l.args.map(function(a){return self.placeable(a)&&a.k!=='my'?self.place(a):'{v:'+self.S(a)+'}'}).join(',')+']}}';
+      });
+      this.hoisted.push('R.formats['+J(nm)+']=['+lines.join(',')+'];');
+      return '';
+    }
     case 'subdef':{
       var save=this.pkg,name=st.name.indexOf('::')>=0?st.name.replace(/^::/,'main::'):this.pkg+'::'+st.name;
       var fn=this.subFn(st,name);
@@ -2475,9 +2554,10 @@ CP.func=function(n,ctx){
     case 'exit':return W('R.exit('+(a0?this.S(a0):'0')+')');
     case 'open':{
       var tg=a0.k==='fhname'||a0.k==='bareword'?J(this.fhName(a0.name||a0.v)):a0.k==='str'?J(this.fhName(a0.v)):this.placeable(a0)?'R.lexName('+this.place(a0)+','+J(a0.k==='my'?a0.vars[0].name:a0.k==='var'?a0.name:'fh')+')':this.S(a0);
-      return W('R.open('+tg+','+this.listOf(A.slice(1))+','+J(this.pkg)+')');
+      return W('(yield* R.openG('+tg+','+this.listOf(A.slice(1))+','+J(this.pkg)+'))');
     }
-    case 'close':return W('R.close('+(a0?this.fhCode(a0):'R.sel')+')');
+    case 'close':return W('(yield* R.closeG('+(a0?this.fhCode(a0):'R.sel')+'))');
+    case 'write':return W('(yield* R.writeF('+(a0?this.fhCode(a0):'null')+'))');
     case 'binmode':return W('R.binmode('+this.fhCode(a0)+','+(A[1]?this.S(A[1]):'undefined')+')');
     case 'fileno':return W('R.fileno('+this.fhCode(a0)+')');
     case 'eof':return W('R.eof('+(a0?this.fhCode(a0):n.paren?'"ARGV"':'undefined')+','+!!n.paren+')');
@@ -2511,7 +2591,7 @@ CP.func=function(n,ctx){
     case 'dofile':return W('R.dofile('+this.S(a0)+')');
     case 'kill':return W('R.lenOf('+this.listOf(A)+',1)');
     case 'wait':case 'waitpid':return W('-1');
-    case 'fork':return W('undefined');
+    case 'fork':return W('R.forkF()');
     case 'getppid':return W('R.ppid');
     case 'getlogin':return W(J(P.st.user));
     case 'umask':return W('R.umask('+(a0?this.S(a0):'undefined')+')');
@@ -2694,35 +2774,163 @@ RP.getc=function*(f){var h=this.fh(f);if(!h)return undefined;for(;;){if(h.pos<h.
 RP.readF=function*(f,pl,n){var h=this.fh(f);if(!h||!h.isOpen)return undefined;var o='';for(;;){if(h.pos<h.data.length||!h.kb||h.eof){o=h.data.slice(h.pos,h.pos+n);h.pos+=o.length;break}this.flush();var l=yield {k:'read'};if(l===null||l===undefined)h.eof=true;else h.data+=toB(l)+'\n'}pl.v=o;return o.length};
 RP.seek=function(f,p,w){var h=this.fh(f);if(!h)return 0;p=toInt(p);w=toInt(w);h.pos=w===0?p:w===1?h.pos+p:h.data.length+p;h.slurped=false;if(h.pos<0)h.pos=0;return 1};
 RP.tell=function(f){var h=f===undefined?this.lastFH:this.fh(f);return h?h.pos:-1};
-RP.pack=function(L){ /* the common templates: A a N n C c */
-  var t=str(L[0]),i=1,o='',re=/([AaZNnVvCcxH])(\*|\d+)?/g,m;
-  while((m=re.exec(t))){var c=m[1],cnt=m[2]==='*'?-1:m[2]?+m[2]:1;
-    if(c==='A'||c==='a'||c==='Z'){var s=str(L[i++]);if(cnt<0)cnt=s.length+(c==='Z'?1:0);o+=(s+(c==='A'?' ':'\0').repeat(cnt)).slice(0,cnt);continue}
-    if(c==='x'){o+='\0'.repeat(cnt<0?0:cnt);continue}
-    if(c==='H'){var hs=str(L[i++]);if(cnt<0)cnt=hs.length;for(var k=0;k<cnt;k+=2)o+=String.fromCharCode(parseInt((hs.slice(k,k+2)+'0').slice(0,2),16));continue}
-    for(var j=0;j!==cnt&&i<L.length;j++){var v=toInt(L[i++]);
-      if(c==='C'||c==='c')o+=String.fromCharCode(v&255);
-      else if(c==='n')o+=String.fromCharCode(v>>8&255,v&255);else if(c==='v')o+=String.fromCharCode(v&255,v>>8&255);
-      else if(c==='N')o+=String.fromCharCode(v>>>24&255,v>>16&255,v>>8&255,v&255);else if(c==='V')o+=String.fromCharCode(v&255,v>>8&255,v>>16&255,v>>>24&255);
-      if(cnt===1)break}
+/* pack and unpack: perlfunc's templates, on amd64 (little-endian; s 2, i and l 4, l! q j 8 bytes): a A Z b B h H c C W U s S l L q Q
+   j J i I n N v V w f d F x X @ . with < > ! and counts (N, *, [N]), groups ( ), / and unpack's %bits checksums */
+function packTokens(t){
+  var T=[],i=0;
+  function count(){
+    var m=/^\s*(\*|\d+|\[(\d+|[^\]]*)\])/.exec(t.slice(i));if(!m)return null;i+=m[0].length;
+    if(m[1]==='*')return -1;if(m[2]!==undefined){if(/^\d+$/.test(m[2]))return +m[2];return packSize(packTokens(m[2]))}return +m[1];
   }
-  return o;
-};
-RP.unpack=function(t,s){
-  var o=[],p=0,re=/([AaZNnVvCcxH])(\*|\d+)?/g,m;
-  while((m=re.exec(t))){var c=m[1],cnt=m[2]==='*'?-1:m[2]?+m[2]:1;
-    if(c==='A'||c==='a'||c==='Z'){var x=cnt<0?s.slice(p):s.slice(p,p+cnt);p+=x.length;if(c==='A')x=x.replace(/[\0 \t\n\r]+$/,'');if(c==='Z')x=x.replace(/\0[\s\S]*$/,'');o.push(x);continue}
-    if(c==='x'){p+=cnt<0?0:cnt;continue}
-    if(c==='H'){var hl=cnt<0?(s.length-p)*2:cnt,h='';for(var k=0;k<hl;k+=2)h+=(s.charCodeAt(p++)||0).toString(16).padStart(2,'0');o.push(h.slice(0,hl));continue}
-    for(var j=0;j!==cnt&&p<s.length;j++){
-      if(c==='C')o.push(s.charCodeAt(p++)&255);else if(c==='c'){var b=s.charCodeAt(p++)&255;o.push(b>127?b-256:b)}
-      else if(c==='n'){o.push((s.charCodeAt(p)<<8)+s.charCodeAt(p+1));p+=2}else if(c==='v'){o.push(s.charCodeAt(p)+(s.charCodeAt(p+1)<<8));p+=2}
-      else if(c==='N'){o.push(((s.charCodeAt(p)<<24)>>>0)+(s.charCodeAt(p+1)<<16)+(s.charCodeAt(p+2)<<8)+s.charCodeAt(p+3));p+=4}
-      else if(c==='V'){o.push(s.charCodeAt(p)+(s.charCodeAt(p+1)<<8)+(s.charCodeAt(p+2)<<16)+((s.charCodeAt(p+3)<<24)>>>0));p+=4}
-      if(cnt===1)break}
+  while(i<t.length){
+    var c=t.charAt(i);
+    if(/\s/.test(c)){i++;continue}
+    if(c==='#'){while(i<t.length&&t.charAt(i)!=='\n')i++;continue}
+    if(c==='('){var d=1,j=i+1;while(j<t.length&&d){if(t.charAt(j)==='(')d++;else if(t.charAt(j)===')')d--;j++}var inner=t.slice(i+1,j-1);i=j;var mods='';while(/[<>!]/.test(t.charAt(i)))mods+=t.charAt(i++);T.push({c:'(',g:packTokens(inner),n:count(),mods:mods});continue}
+    if(c==='%'){i++;var bits=/^\d*/.exec(t.slice(i))[0];i+=bits.length;T.push({c:'%',bits:bits?+bits:16});continue}
+    i++;var mo='';while(/[<>!]/.test(t.charAt(i)))mo+=t.charAt(i++);
+    var tok={c:c,mods:mo,n:null};
+    if(t.charAt(i)==='/'){tok.slash=true;i++}else tok.n=count();
+    T.push(tok);
   }
-  return o;
+  return T;
+}
+var PSIZE={c:1,C:1,W:1,U:1,s:2,S:2,n:2,v:2,i:4,I:4,l:4,L:4,N:4,V:4,q:8,Q:8,j:8,J:8,f:4,d:8,F:8,x:1,a:1,A:1,Z:1};
+function psz(k){var s=PSIZE[k.c];if(/[lL]/.test(k.c)&&k.mods.indexOf('!')>=0)s=8;return s}
+function packSize(T){return T.reduce(function(s,k){var n=k.n===null?1:k.n<0?0:k.n;if(k.c==='(')return s+packSize(k.g)*n;return s+(psz(k)||0)*n},0)}
+function intBytes(v,size,big){ /* v (a number or BigInt) as size bytes */
+  var b=typeof v==='bigint'?v:BigInt(Math.trunc(isFinite(v)?v:0)),o=[],m=(1n<<BigInt(size*8))-1n;b&=m;
+  for(var k=0;k<size;k++){o.push(Number(b&255n));b>>=8n}
+  if(big)o.reverse();return String.fromCharCode.apply(null,o);
+}
+function bytesInt(s,p,size,big,signed){var b=0n;for(var k=0;k<size;k++){var x=BigInt(s.charCodeAt(p+(big?k:size-1-k))&255);b=(b<<8n)|x}if(signed&&b>=(1n<<BigInt(size*8-1)))b-=1n<<BigInt(size*8);return norm(b)}
+RP.pack=function(L){var R=this,i=1,o=packT(packTokens(str(L[0])));return o;
+  function arg(){return i<L.length?L[i++]:undefined}
+  function packT(T){
+    var o='';
+    for(var q=0;q<T.length;q++){var k=T[q],c=k.c,n=k.n,big=k.mods.indexOf('>')>=0;
+      if(k.slash){ /* n/a*: the length, packed as k says, then the string after it */
+        var nx=T[++q],v0=arg(),sv=str(v0===undefined?'':v0),len=nx.n===null||nx.n<0?sv.length+(nx.c==='Z'?1:0):Math.min(nx.n,sv.length);
+        o+=packOne(c,k.mods,len);i--;o+=packT([{c:nx.c,mods:nx.mods,n:len}]);continue}
+      if(c==='('){var rep=n===null?1:n;for(var r=0;r!==rep&&(rep>=0||i<L.length);r++)o+=packT(k.g);continue}
+      if(c==='a'||c==='A'||c==='Z'){var s=(function(v){return v===undefined?'':str(v)})(arg());if(n===null)n=1;if(n<0)n=s.length+(c==='Z'?1:0);var pad=c==='A'?' ':'\0';var x=s.slice(0,c==='Z'?Math.max(0,n-1):n);o+=x+pad.repeat(n-x.length);continue}
+      if(c==='b'||c==='B'){var bs=(function(v){return v===undefined?'':str(v)})(arg());if(n===null)n=1;if(n<0)n=bs.length;var by=0,nb=0;for(var e=0;e<n;e++){var bit=(bs.charCodeAt(e)||0)&1;if(c==='B')by|=bit<<(7-nb);else by|=bit<<nb;if(++nb===8){o+=String.fromCharCode(by);by=0;nb=0}}if(nb)o+=String.fromCharCode(by);continue}
+      if(c==='h'||c==='H'){var hs=(function(v){return v===undefined?'':str(v)})(arg());if(n===null)n=1;if(n<0)n=hs.length;for(var e2=0;e2<n;e2+=2){var d1=parseInt(hs.charAt(e2)||'0',16)||0,d2=e2+1<n?parseInt(hs.charAt(e2+1)||'0',16)||0:0;o+=String.fromCharCode(c==='H'?d1<<4|d2:d2<<4|d1)}continue}
+      if(c==='x'){if(k.mods.indexOf('!')>=0){var al=n||1;while(o.length%al)o+='\0'}else o+='\0'.repeat(n===null?1:n<0?0:n);continue}
+      if(c==='X'){var bk=n===null?1:n<0?0:n;if(k.mods.indexOf('!')>=0)bk=o.length%(n||1);if(bk>o.length)R.die("'X' outside of string in pack");o=o.slice(0,o.length-bk);continue}
+      if(c==='@'){var at=n===null?0:n;o=o.length>at?o.slice(0,at):o+'\0'.repeat(at-o.length);continue}
+      if(c==='.'){var pos=toInt(arg());o=o.length>pos?o.slice(0,pos):o+'\0'.repeat(pos-o.length);continue}
+      if(c==='w'){var cnt=n===null?1:n;for(var w=0;w!==cnt&&(cnt>=0||i<L.length);w++){var wv=num(arg());if(wv<0)R.die('Cannot compress negative numbers in pack');var wb=typeof wv==='bigint'?wv:BigInt(Math.floor(wv)),ws=[Number(wb&127n)];wb>>=7n;while(wb>0n){ws.unshift(Number(wb&127n)|128);wb>>=7n}o+=String.fromCharCode.apply(null,ws)}continue}
+      if(!PSIZE[c]&&c!=='U'&&c!=='W')R.die("Invalid type '"+c+"' in pack");
+      var cn=n===null?1:n;
+      for(var j=0;j!==cn&&(cn>=0||i<L.length);j++)o+=packOne(c,k.mods,arg());
+    }
+    return o;
+  }
+  function packOne(c,mods,v){
+    var big=mods.indexOf('>')>=0,nat=mods.indexOf('!')>=0;
+    switch(c){
+      case 'c':case 'C':return String.fromCharCode(toInt(v)&255);
+      case 'W':case 'U':return String.fromCodePoint(Math.max(0,toInt(v)));
+      case 's':case 'S':return intBytes(num(v),2,big);
+      case 'n':return intBytes(num(v),2,true);case 'v':return intBytes(num(v),2,false);
+      case 'N':return intBytes(num(v),4,true);case 'V':return intBytes(num(v),4,false);
+      case 'i':case 'I':return intBytes(num(v),4,big);
+      case 'l':case 'L':return intBytes(num(v),nat?8:4,big);
+      case 'q':case 'Q':case 'j':case 'J':return intBytes(num(v),8,big);
+      case 'f':case 'd':case 'F':{var dv=new DataView(new ArrayBuffer(8)),sz=c==='f'?4:8;if(sz===4)dv.setFloat32(0,nv(v),!big);else dv.setFloat64(0,nv(v),!big);var r='';for(var k=0;k<sz;k++)r+=String.fromCharCode(dv.getUint8(k));return r}
+    }
+    return '';
+  }
 };
+RP.unpack=function(t,s){var R=this,p=0,o=[];unpackT(packTokens(t),o);return o;
+  function unpackT(T,out){
+    for(var q=0;q<T.length;q++){var k=T[q],c=k.c,n=k.n;
+      if(c==='%'){var nxt=T[++q],tmp=[];unpackT([nxt],tmp);var bits=k.bits,sum=0n;tmp.forEach(function(v){sum+=typeof v==='bigint'?v:BigInt(Math.trunc(Number(v)))});
+        if(nxt.c==='b'||nxt.c==='B'){sum=0n;tmp.forEach(function(v){sum+=BigInt((str(v).match(/1/g)||[]).length)})}
+        out.push(norm(bits>=64?sum:sum&((1n<<BigInt(bits))-1n)));continue}
+      if(k.slash){var cntv=[];unpackT([{c:c,mods:k.mods,n:1}],cntv);var nx=T[++q];unpackT([{c:nx.c,mods:nx.mods,n:toInt(cntv[0])}],out);continue}
+      if(c==='('){var rep=n===null?1:n;for(var r=0;r!==rep&&(rep>=0||p<s.length);r++)unpackT(k.g,out);continue}
+      if(c==='a'||c==='A'||c==='Z'){if(n===null)n=1;var x=n<0?s.slice(p):s.slice(p,p+n);
+        if(c==='Z'){var z=x.indexOf('\0');if(z>=0){if(n<0){p+=z+1;out.push(x.slice(0,z));continue}x=x.slice(0,z)}else if(n<0){p+=x.length;out.push(x);continue}p+=n<0?x.length:Math.min(n,s.length-p);out.push(x);continue}
+        p+=x.length;if(c==='A')x=x.replace(/[\0 \t\n\r\f]+$/,'');out.push(x);continue}
+      if(c==='b'||c==='B'){if(n===null)n=1;if(n<0)n=(s.length-p)*8;var bs='';for(var e=0;e<n;e++){var by=s.charCodeAt(p+(e>>3))&255;bs+=c==='B'?by>>(7-(e&7))&1:by>>(e&7)&1}p+=Math.ceil(n/8);out.push(bs);continue}
+      if(c==='h'||c==='H'){if(n===null)n=1;if(n<0)n=(s.length-p)*2;var hs='';for(var e2=0;e2<n;e2++){var b2=s.charCodeAt(p+(e2>>1))&255,d=c==='H'?(e2&1?b2&15:b2>>4):(e2&1?b2>>4:b2&15);hs+=d.toString(16)}p+=Math.ceil(n/2);out.push(hs);continue}
+      if(c==='x'){if(k.mods.indexOf('!')>=0){var al=n||1;while(p%al)p++}else p+=n===null?1:n<0?0:n;if(p>s.length)R.die("'x' outside of string in unpack");continue}
+      if(c==='X'){var bk=n===null?1:n<0?0:n;if(k.mods.indexOf('!')>=0)bk=p%(n||1);if(bk>p)R.die("'X' outside of string in unpack");p-=bk;continue}
+      if(c==='@'){p=n===null?0:n;if(p>s.length)R.die("'@' outside of string in unpack");continue}
+      if(c==='.'){out.push(p);continue}
+      if(c==='w'){var cw=n===null?1:n;for(var w=0;w!==cw&&p<s.length;w++){var wb=0n,ch;do{ch=s.charCodeAt(p++);wb=(wb<<7n)|BigInt(ch&127)}while(ch&128&&p<s.length);out.push(norm(wb))}continue}
+      if(c==='U'||c==='W'){var cu=n===null?1:n;for(var u=0;u!==cu&&p<s.length;u++){var cp=s.codePointAt(p);p+=cp>0xFFFF?2:1;out.push(cp)}continue}
+      if(!PSIZE[c])R.die("Invalid type '"+c+"' in unpack");
+      var sz=psz(k),cn=n===null?1:n,big=k.mods.indexOf('>')>=0,sg=k.mods.indexOf('!')>=0;
+      for(var j=0;j!==cn&&p+sz<=s.length;j++){
+        var v;
+        switch(c){
+          case 'c':v=bytesInt(s,p,1,false,true);break;case 'C':v=s.charCodeAt(p)&255;break;
+          case 's':v=bytesInt(s,p,2,big,true);break;case 'S':v=bytesInt(s,p,2,big,false);break;
+          case 'n':v=bytesInt(s,p,2,true,sg);break;case 'v':v=bytesInt(s,p,2,false,sg);break;
+          case 'N':v=bytesInt(s,p,4,true,sg);break;case 'V':v=bytesInt(s,p,4,false,sg);break;
+          case 'i':case 'l':case 'q':case 'j':v=bytesInt(s,p,sz,big,true);break;
+          case 'I':case 'L':case 'Q':case 'J':v=bytesInt(s,p,sz,big,false);break;
+          case 'f':case 'd':case 'F':{var dv=new DataView(new ArrayBuffer(8));for(var b3=0;b3<sz;b3++)dv.setUint8(b3,s.charCodeAt(p+b3)&255);v=sz===4?dv.getFloat32(0,!big):dv.getFloat64(0,!big);break}
+        }
+        out.push(v);p+=sz;
+      }
+    }
+  }
+};
+/* formats and write: the fields of a picture line (@<<< left, @>>> right, @||| centred, @##.## numbers, @* all of it; ^ the same but
+   taking from the variable what fits, a word at a time; ~ leaves out a line with nothing in it, ~~ repeats it while there is); the
+   format named by $~ (the handle's name), and at the top of each page of $= lines the one named by $^ (NAME_TOP) */
+RP.fmtLine=function*(f,out){
+  var pic=f.pic,boxes=f.args?yield* f.args():[],bi=0,suppress=/~/.test(pic),rep=/~~/.test(pic),R=this;
+  pic=pic.replace(/~/g,' ');
+  var re=/([@^])(\*|<+|>+|\|+|#*(?:\.#+)?|0#*(?:\.#+)?)?/g;
+  for(var guard=0;guard<500;guard++){
+    var line='',last=0,m,any=false;re.lastIndex=0;bi=0;
+    while((m=re.exec(pic))){
+      line+=pic.slice(last,m.index);last=re.lastIndex;
+      var b=boxes[bi++]||{v:undefined},kind=m[2]||'',w=1+kind.length,v=b.v,t;
+      if(kind==='*'){t=v===undefined?'':str(v);if(m[1]==='^'){b.v='';}if(t.slice(-1)==='\n')t=t.slice(0,-1);if(t!=='')any=true;line+=t;continue}
+      if(/^0?#/.test(kind)){
+        if(v===undefined||m[1]==='^'&&v===undefined){line+=' '.repeat(w);continue}
+        var dec=kind.indexOf('.')>=0?kind.length-kind.indexOf('.')-1:0,ns=sprintf(R,'%'+(kind.charAt(0)==='0'?'0':'')+w+'.'+dec+'f',[v]);any=true;
+        line+=ns.length>w?'#'.repeat(w):ns;continue;
+      }
+      var full=v===undefined?'':str(v);
+      if(m[1]==='^'){ /* as many words as fit, taken off the variable */
+        full=full.replace(/^\s+/,'');var take;
+        if(full.length<=w&&full.indexOf('\n')<0)take=full;
+        else{var cut=full.slice(0,w+1),nlp=cut.indexOf('\n');if(nlp>=0&&nlp<=w)take=full.slice(0,nlp);else{var sp=Math.max(cut.lastIndexOf(' '),cut.lastIndexOf('-')+1,cut.lastIndexOf('\t'));take=sp>0?full.slice(0,sp).replace(/\s+$/,''):full.slice(0,w)}}
+        b.v=full.slice(take.length).replace(/^[ \t]*\n?/,'');t=take;
+      }else{var nl=full.indexOf('\n');t=nl>=0?full.slice(0,nl):full;t=t.slice(0,w)}
+      if(t!=='')any=true;
+      var pad=w-t.length;
+      line+=kind.charAt(0)==='>'?' '.repeat(pad)+t:kind.charAt(0)==='|'?' '.repeat(Math.floor(pad/2))+t+' '.repeat(pad-Math.floor(pad/2)):t+' '.repeat(pad);
+    }
+    line+=pic.slice(last);
+    if(suppress&&!any&&f.args)break;
+    out.push(line.replace(/ +$/,''));
+    if(!rep||!any)break;
+  }
+};
+RP.writeF=function*(f){
+  var fh=f===null?this.sel:this.fh(f);
+  if(!fh)this.die('Undefined format "STDOUT" called');
+  var nm=fh.name&&fh.name.indexOf('::')>=0?fh.name:'main::'+(fh.lex?'STDOUT':fh.name),selName=this.sel&&this.sel.name;
+  var fmtN=fh===this.sel&&this.sv('main::~').v!==undefined?str(this.sv('main::~').v):nm.replace(/^main::/,''),topN=fh===this.sel&&this.sv('main::^').v!==undefined?str(this.sv('main::^').v):fmtN+'_TOP';
+  var F=this.formats[fmtN.indexOf('::')>=0?fmtN:'main::'+fmtN];
+  if(!F)this.die('Undefined format "'+fmtN+'" called');
+  var body=[];for(var i=0;i<F.length;i++)yield* this.fmtLine(F[i],body);
+  var T=this.formats[topN.indexOf('::')>=0?topN:'main::'+topN],page=toInt(this.sv('main::=').v===undefined?60:this.sv('main::=').v);
+  if(fh.left===undefined)fh.left=0;
+  var pre='';
+  if(T&&fh.left<body.length){var top=[];for(var j=0;j<T.length;j++)yield* this.fmtLine(T[j],top);pre=(fh.pages?'\f':'')+(top.length?top.join('\n')+'\n':'');fh.pages=(fh.pages||0)+1;fh.left=page-top.length}
+  fh.left=Math.max(0,fh.left-body.length);
+  return this.write(fh,pre+(body.length?body.join('\n')+'\n':''));
+};
+RP.forkF=function(){this.errno=11;return undefined}; /* a page cannot start a second perl beside itself: fork fails as it does when no process can be made (EAGAIN) */
 RP.vec=function(s,o,b){var bits=toInt(b),off=toInt(o)*bits,byte=s.charCodeAt(off>>3)||0;if(bits>=8)return byte;return (byte>>(off&7))&((1<<bits)-1)};
 RP.crypt=function(p,s){return s.slice(0,2)+'xxxxxxxxxxx'};
 RP.readlinkF=function(p){var n=P.find(this.abs(p),true);if(!n||n.type!=='s'){this.errno=n?22:2;return undefined}return n.sym};
@@ -3016,6 +3224,7 @@ function drive(R,mk){
   function nextPhase(){
     if(phase==='main'){phase='end';R.ends=R.end.slice()}
     if(R.ends.length){var f=R.ends.shift();stack=[f(0)];return true}
+    if(phase==='end'&&R.pipes&&R.pipes.length){phase='pipes';stack=[R.closePipesG()];return true}
     return false;
   }
   var stack=[],err=null,thrown=false;

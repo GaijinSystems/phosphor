@@ -527,6 +527,161 @@ function sdiff(W){ /* sdiff: diff's side-by-side output, its own options turned 
   if(merge!==undefined){var mn=P.find(merge,true,true);if(mn&&mn.type==='d'||!P.writeFile(merge,[])){D.err('sdiff: '+merge+': '+(mn&&mn.type==='d'?'Is a directory':'Permission denied'));P.queue(function(){P.status(2)});return}}
   diff(D2.concat(['--'],ops),'sdiff',merge);
 }
+/* ---------- diff3 (GNU diffutils 3.10): MYFILE OLDFILE YOURFILE. OLDFILE against each of the others, as diff does it; the changes
+   that touch or overlap in OLDFILE are one block (make_3way_diff), named for the file that differs from the two that agree
+   (====1, ====2, ====3) or ==== when all three differ. The default listing (-T), the ed scripts (-e -E -3 -x -X -A, -i) and the
+   merged file (-m, by -A unless another of them is given) ---------- */
+var D3HELP=["Usage: diff3 [OPTION]... MYFILE OLDFILE YOURFILE","Compare three files line by line.","","Mandatory arguments to long options are mandatory for short options too.",
+  "  -A, --show-all              output all changes, bracketing conflicts","","  -e, --ed                    output ed script incorporating changes","                                from OLDFILE to YOURFILE into MYFILE",
+  "  -E, --show-overlap          like -e, but bracket conflicts","  -3, --easy-only             like -e, but incorporate only nonoverlapping changes",
+  "  -x, --overlap-only          like -e, but incorporate only overlapping changes","  -X                          like -x, but bracket conflicts",
+  "  -i                          append 'w' and 'q' commands to ed scripts","","  -m, --merge                 output actual merged file, according to","                                -A if no other options are given","",
+  "  -a, --text                  treat all files as text","      --strip-trailing-cr     strip trailing carriage return on input","  -T, --initial-tab           make tabs line up by prepending a tab",
+  "      --diff-program=PROGRAM  use PROGRAM to compare files","  -L, --label=LABEL           use LABEL instead of file name","                                (can be repeated up to three times)","",
+  "      --help                  display this help and exit","  -v, --version               output version information and exit","","The default output format is a somewhat human-readable representation of",
+  "the changes.","","The -e, -E, -x, -X (and corresponding long) options cause an ed script","to be output instead of the default.","",
+  "Finally, the -m (--merge) option causes diff3 to do the merge internally","and output the actual merged file.  For unusual input, this is more","robust than using ed.","",
+  "If a FILE is '-', read standard input.","Exit status is 0 if successful, 1 if conflicts, 2 if trouble.","","Report bugs to: bug-diffutils@gnu.org",
+  "GNU diffutils home page: <https://www.gnu.org/software/diffutils/>","General help using GNU software: <https://www.gnu.org/gethelp/>"];
+function hunks(A,B,cr){ /* diff's changes between two lists of lines: [line in A, line in B, deleted, inserted] */
+  var cls=new Map(),nx=1;
+  function eqv(L){return L.map(function(l,i){var k=(cr?l.replace(/\r$/,''):l)+(L.open&&i===L.length-1?'\u0000':'');var v=cls.get(k);if(v===undefined){v=nx++;cls.set(k,v)}return v})}
+  var e0=eqv(A),e1=eqv(B),n0=A.length,n1=B.length,pre=0,suf=0;
+  while(pre<n0&&pre<n1&&e0[pre]===e1[pre])pre++;
+  while(suf<Math.min(n0,n1)-pre&&e0[n0-1-suf]===e1[n1-1-suf])suf++;
+  var cm=analyze(e0.slice(pre,n0-suf),e1.slice(pre,n1-suf),false),chg=[new Uint8Array(n0+2),new Uint8Array(n1+2)];
+  chg[0].set(cm[0].subarray(1,n0-suf-pre+1),pre+1);chg[1].set(cm[1].subarray(1,n1-suf-pre+1),pre+1);
+  return script(chg[0],chg[1],n0,n1);
+}
+function diff3(W){
+  var o={fmt:'',T:false,cr:false,ed:''},L=[],ops=[],end=false,i,x,m;
+  function trouble(t){D.err('diff3: '+t);D.err("diff3: Try 'diff3 --help' for more information.");P.queue(function(){P.status(2)})}
+  for(i=0;i<W.length;i++){x=W[i];
+    if(end||x==='-'||x.charAt(0)!=='-'){ops.push(x);continue}
+    if(x==='--'){end=true;continue}
+    if(x==='--help'){P.say(D3HELP);return}
+    if(x==='-v'||x==='--version'){P.say(['diff3 (GNU diffutils) 3.10','Copyright (C) 2023 Free Software Foundation, Inc.','License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.','This is free software: you are free to change and redistribute it.','There is NO WARRANTY, to the extent permitted by law.','','Written by Randy Smith.']);return}
+    if((m=/^--label(?:=(.*))?$/.exec(x))){var lv=m[1]!==undefined?m[1]:W[++i];if(lv===undefined){trouble("option '--label' requires an argument");return}L.push(lv);continue}
+    if(/^--(merge|initial-tab|text|strip-trailing-cr)$/.test(x)){var k=x.slice(2);if(k==='merge')o.fmt='m';else if(k==='initial-tab')o.T=true;else if(k==='strip-trailing-cr')o.cr=true;continue}
+    if(/^--(ed|show-overlap|easy-only|overlap-only|show-all)$/.test(x)){o.ed+={ed:'e','show-overlap':'E','easy-only':'3','overlap-only':'x','show-all':'A'}[x.slice(2)];continue}
+    if(/^--/.test(x)){trouble("unrecognized option '"+x+"'");return}
+    for(var j=1;j<x.length;j++){var c=x.charAt(j);
+      if(c==='m')o.fmt='m';else if(c==='T')o.T=true;else if(c==='i')o.i=true;else if(c==='a')continue;else if('eE3xXA'.indexOf(c)>=0)o.ed+=c;
+      else if(c==='L'){var lv2=x.slice(j+1)||W[++i];if(lv2===undefined){trouble("option requires an argument -- 'L'");return}L.push(lv2);break}
+      else{trouble("invalid option -- '"+c+"'");return}}
+  }
+  if(L.length>3){trouble('too many file label options');return}
+  if(ops.length<3){trouble(ops.length?"missing operand after '"+ops[ops.length-1]+"'":"missing operand after 'diff3'");return}
+  if(ops.length>3){trouble("extra operand '"+ops[3]+"'");return}
+  if(o.ed.replace(/(.)(?=.*\1)/g,'').length>1){trouble('incompatible options');return}
+  var e=o.ed.charAt(0),show2=e==='A'||o.fmt==='m'&&!e,flag=show2||e==='E'||e==='X',simple=e==='3',over=e==='x'||e==='X'; /* -A, and -m alone: the old file's lines too */
+  if(e&&o.fmt!=='m')o.fmt='e';
+  if(o.i&&o.fmt==='m'){trouble('incompatible options');return}
+  var need=ops.indexOf('-')>=0;
+  if(need)P.input([],go);else go(null);
+  function go(IN){
+    var F=[];
+    for(var k=0;k<3;k++){
+      var nm=ops[k];
+      if(nm==='-'){var T=(IN||[]).slice();T.open=!!(IN&&IN.open);F.push(T);continue}
+      var n=P.find(nm,true,true);
+      if(!n||n.type!=='d'&&P.unread(n).prot){D.err('diff: '+nm+': '+(n||P.shut(nm)?'Permission denied':'No such file or directory'));D.err("diff3: subsidiary program 'diff' failed (exit status 2)");P.queue(function(){P.status(2)});return}
+      if(n.type==='d'){D.err('diff3: '+nm+': Is a directory');P.queue(function(){P.status(2)});return}
+      F.push(P.text(n));
+    }
+    var name=[L[0]||ops[0],L[1]||ops[1],L[2]||ops[2]];
+    /* the two diffs from OLDFILE: thread 0 to MYFILE, thread 1 to YOURFILE; each hunk [old low, old high, other low, other high], 1-based, high = low-1 when empty */
+    var TH=[hunks(F[1],F[0],o.cr),hunks(F[1],F[2],o.cr)].map(function(S){return S.map(function(h){return [h[0]+1,h[0]+h[2],h[1]+1,h[1]+h[3]]})});
+    var B=[],at=[0,0],last=[0,0,0,0]; /* last: the previous block's ends (high) in files 1, 2, 3 and its old end, for the offsets between blocks */
+    var lastHigh={0:0,1:0,2:0};
+    while(at[0]<TH[0].length||at[1]<TH[1].length){
+      var t=at[0]>=TH[0].length?1:at[1]>=TH[1].length?0:(TH[0][at[0]][0]>TH[1][at[1]][0]?1:0);
+      var use=[[],[]],hw=TH[t][at[t]][1];use[t].push(TH[t][at[t]++]);
+      var ot=t^1;
+      while(at[ot]<TH[ot].length&&TH[ot][at[ot]][0]<=hw+1){
+        var h=TH[ot][at[ot]++];use[ot].push(h);
+        if(hw<h[1]){t^=1;hw=h[1]}
+        ot=t^1;
+      }
+      var lowc=Math.min.apply(null,[0,1].filter(function(q){return use[q].length}).map(function(q){return use[q][0][0]})),highc=hw,R={1:[lowc,highc]};
+      [0,1].forEach(function(q){var f=q?2:0; /* the file's range: its hunks' ranges, moved by where they start against the old file's */
+        if(!use[q].length){R[f]=[lowc+lastHigh[f]-lastHigh[1],highc+lastHigh[f]-lastHigh[1]];return}
+        var a=use[q][0],z=use[q][use[q].length-1];
+        R[f]=[a[2]-a[0]+lowc,z[3]-z[1]+highc];
+      });
+      function lines(f){return F[f].slice(R[f][0]-1,R[f][1])}
+      var kind=!use[0].length?3:!use[1].length?1:(lines(0).join('\n')===lines(2).join('\n')&&R[0][1]-R[0][0]===R[2][1]-R[2][0]?2:0);
+      B.push({R:R,kind:kind});
+      lastHigh={0:R[0][1],1:R[1][1],2:R[2][1]};
+    }
+    if(o.fmt==='m')merge();else if(o.fmt==='e')ed();else listing();
+    function pick(b){ /* is the block in the merge or the script, and is it a conflict: null, or {conflict} */
+      if(b.kind===1)return null;
+      if(b.kind===2)return show2?{conflict:true}:null;
+      if(b.kind===3)return over?null:{conflict:false};
+      return simple?null:{conflict:flag};
+    }
+    function ed(){ /* the blocks last first, so each command's line numbers still hold */
+      var out=[],conflicts=0;
+      function dots(f,r){var lead=false;for(var q=r[0];q<=r[1];q++){var l=F[f][q-1];if(l.charAt(0)==='.'){lead=true;l='.'+l}out.push(l)}return lead}
+      function undot(lead,start,num){out.push('.');if(lead)out.push(num===1?start+'s/^\\.//':start+','+(start+num-1)+'s/^\\.//')}
+      function cnt(r){return r[1]-r[0]+1}
+      B.slice().reverse().forEach(function(b){
+        var p=pick(b);if(!p)return;
+        var l0=b.R[0][0],h0=b.R[0][1];
+        if(p.conflict){
+          conflicts++;
+          out.push(h0+'a');var lead=false;
+          if(b.kind===0){if(show2){out.push('||||||| '+name[1]);lead=dots(1,b.R[1])}out.push('=======');lead=dots(2,b.R[2])||lead}
+          out.push('>>>>>>> '+name[2]);undot(lead,h0+2,cnt(b.R[1])+cnt(b.R[2])+1);
+          out.push((l0-1)+'a','<<<<<<< '+(b.kind===0?name[0]:name[1]));lead=false;
+          if(b.kind===2){lead=dots(1,b.R[1]);out.push('=======')}
+          undot(lead,l0+1,cnt(b.R[1]));
+        }
+        else if(!cnt(b.R[2]))out.push(l0===h0?l0+'d':l0+','+h0+'d');
+        else{out.push(h0-l0===-1?h0+'a':h0===l0?h0+'c':l0+','+h0+'c');undot(dots(2,b.R[2]),l0,cnt(b.R[2]))}
+      });
+      if(o.i)out.push('w','q');
+      P.say(out);
+      P.queue(function(){P.status(conflicts?1:0)});
+    }
+    function listing(){
+      var out=[],pre=o.T?'\t':'  ';
+      B.forEach(function(b){
+        var odd=b.kind?b.kind-1:-1,skip=b.kind===0?3:odd===0?1:0,order=odd===1?[0,2,1]:[0,1,2];
+        out.push('===='+(b.kind?b.kind:''));
+        order.forEach(function(f){
+          var r=b.R[f];out.push((f+1)+':'+(r[0]-r[1]===1?(r[0]-1)+'a':r[0]===r[1]?r[0]+'c':r[0]+','+r[1]+'c'));
+          if(f===skip||r[0]>r[1])return;
+          for(var q=r[0];q<=r[1];q++)out.push(pre+F[f][q-1]);
+          if(r[1]===F[f].length&&F[f].open)out.push('\\ No newline at end of file');
+        });
+      });
+      P.say(out);
+    }
+    function merge(){ /* -m: what only MYFILE changed stays, what only YOURFILE changed is taken, the conflicts bracketed */
+      var out=[],read=0,conflicts=0;
+      B.forEach(function(b){
+        var p=pick(b);if(!p)return;
+        var conflict=p.conflict,q;
+        for(;read<b.R[0][0]-1;read++)out.push(F[0][read]);
+        if(conflict){
+          conflicts++;
+          if(b.kind===0){out.push('<<<<<<< '+name[0]);for(q=b.R[0][0];q<=b.R[0][1];q++)out.push(F[0][q-1])}
+          if(show2){out.push((b.kind===0?'||||||| ':'<<<<<<< ')+name[1]);for(q=b.R[1][0];q<=b.R[1][1];q++)out.push(F[1][q-1])}
+          out.push('=======');
+        }
+        for(q=b.R[2][0];q<=b.R[2][1];q++)out.push(F[2][q-1]);
+        if(conflict)out.push('>>>>>>> '+name[2]);
+        read=b.R[0][1];
+      });
+      for(;read<F[0].length;read++)out.push(F[0][read]);
+      P.say(out);
+      P.queue(function(){P.status(conflicts?1:0)});
+    }
+  }
+}
+P.command({names:['diff3'],noHelpFlag:true,run:function(a,raw,w){diff3(w.slice(1))}});
 P.command({names:['sdiff'],noHelpFlag:true,run:function(a,raw,w){sdiff(w.slice(1))}});
 P.command({names:['diff'],noHelpFlag:true,run:function(a,raw,w){diff(w.slice(1))}});
 })(window.Phosphor);

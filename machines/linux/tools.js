@@ -205,13 +205,245 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
 
 /* ---------- xz: one block of LZMA2 chunks kept uncompressed, CRC64 ---------- */
 function vli(x){var o=[];while(x>=0x80){o.push(x&0x7f|0x80);x=Math.floor(x/128)}o.push(x);return o}
+/* ---------- LZMA (lc=3 lp=0 pb=2), as LZMA2 carries it in .xz: a range coder over adaptive bits; literals, matches, rep0 matches
+   and short reps, found by a hash chain over three bytes (greedy, one step of lazy look-ahead). xz's own encoder searches harder
+   (preset 6's binary tree and optimum parsing), so its files come out a little smaller; both decode the same way ---------- */
+function RcEnc(){this.low=0;this.range=0xFFFFFFFF;this.cache=0;this.csize=1;this.out=[]}
+RcEnc.prototype.shift=function(){
+  if(this.low<0xFF000000||this.low>=0x100000000){var carry=this.low>=0x100000000?1:0,t=this.cache;do{this.out.push((t+carry)&255);t=255}while(--this.csize!==0);this.cache=Math.floor(this.low/0x1000000)&255}
+  this.csize++;this.low=(this.low%0x1000000)*256;
+};
+RcEnc.prototype.bit=function(p,i,b){var v=p[i],bound=(this.range>>>11)*v;if(!b){this.range=bound;p[i]=v+((2048-v)>>5)}else{this.low+=bound;this.range=(this.range-bound)>>>0;p[i]=v-(v>>5)}while(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.shift()}};
+RcEnc.prototype.direct=function(v,n){for(var i=n-1;i>=0;i--){this.range>>>=1;if(v>>>i&1)this.low+=this.range;while(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.shift()}}};
+RcEnc.prototype.finish=function(){for(var i=0;i<5;i++)this.shift();return this.out};
+function RcDec(u,i){this.u=u;this.i=i+1;this.range=0xFFFFFFFF;this.code=0;for(var k=0;k<4;k++)this.code=((this.code<<8)|u[this.i++])>>>0}
+RcDec.prototype.bit=function(p,i){var v=p[i],bound=(this.range>>>11)*v,b;if(this.code<bound){this.range=bound;p[i]=v+((2048-v)>>5);b=0}else{this.code=(this.code-bound)>>>0;this.range=(this.range-bound)>>>0;p[i]=v-(v>>5);b=1}
+  if(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.code=((this.code<<8)|(this.u[this.i++]||0))>>>0}return b};
+RcDec.prototype.direct=function(n){var r=0;for(var k=0;k<n;k++){this.range>>>=1;var b=this.code>=this.range?1:0;if(b)this.code=(this.code-this.range)>>>0;r=(r<<1)|b;if(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.code=((this.code<<8)|(this.u[this.i++]||0))>>>0}}return r>>>0};
+function lzProbs(){ /* every probability at its start, 1024 of 2048 */
+  function a(n){return new Uint16Array(n).fill(1024)}
+  function len(){return {c1:a(1),c2:a(1),lo:[a(8),a(8),a(8),a(8)],mid:[a(8),a(8),a(8),a(8)],hi:a(256)}}
+  return {isMatch:a(192),isRep:a(12),g0:a(12),g1:a(12),g2:a(12),rep0Long:a(192),lit:a(0x300*8),slot:[a(64),a(64),a(64),a(64)],spec:a(115),align:a(16),len:len(),rep:len()};
+}
+function slotOf(d){if(d<4)return d;var n=31-Math.clz32(d);return 2*n+((d>>>(n-1))&1)}
+function lzmaChunk(u,a,z,S,rc){ /* the bytes a..z of u through one fresh range coder; S: the state, probabilities and the hash chains, which go on */
+  var p=S.p,H=S.head,PV=S.prev;
+  function tree(pr,n,v){var m=1;for(var i=n-1;i>=0;i--){var b=v>>>i&1;rc.bit(pr,m,b);m=m<<1|b}}
+  function rtree(pr,base,n,v){var m=1;for(var i=0;i<n;i++){var b=v&1;v>>>=1;rc.bit(pr,base+m,b);m=m<<1|b}}
+  function lenc(L,len,ps){len-=2;if(len<8){rc.bit(L.c1,0,0);tree(L.lo[ps],3,len)}else if(len<16){rc.bit(L.c1,0,1);rc.bit(L.c2,0,0);tree(L.mid[ps],3,len-8)}else{rc.bit(L.c1,0,1);rc.bit(L.c2,0,1);tree(L.hi,8,len-16)}}
+  function hash(i){return ((u[i]<<8^u[i+1]<<4^u[i+2])*2654435761>>>16)&0xFFFF}
+  function insert(i){if(i+2>=u.length)return;var h=hash(i);PV[i]=H[h];H[h]=i}
+  function longest(i,lim){ /* [length, distance] of the longest match before i, at most lim long */
+    if(i+2>=z)return [0,0];
+    var h=hash(i),c=H[h],best=0,bd=0,tries=48;
+    while(c>=0&&tries-->0&&i-c<=0x800000){
+      if(u[c+best]===u[i+best]){var l=0;while(l<lim&&u[c+l]===u[i+l])l++;if(l>best){best=l;bd=i-c;if(l>=lim)break}}
+      c=PV[c];
+    }
+    return best>=3?[best,bd]:[0,0];
+  }
+  function repLen(i,d,lim){if(d>i)return 0;var l=0;while(l<lim&&u[i-d+l]===u[i+l])l++;return l}
+  var i=a;
+  while(i<z){
+    var ps=i&3,lim=Math.min(273,z-i),st=S.state,rl=repLen(i,S.rep[0],lim),m=longest(i,lim);
+    if(m[0]&&m[0]<lim&&i+1<z){var m2=longest(i+1,Math.min(273,z-i-1));if(m2[0]>m[0]+1)m=[0,0]} /* a longer match one byte on: a literal first */
+    if(rl>=2&&rl+1>=m[0]){ /* a rep0 match */
+      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,1);rc.bit(p.g0,st,0);rc.bit(p.rep0Long,st*4+ps,1);lenc(p.rep,rl,ps);
+      S.state=st<7?8:11;for(var k=0;k<rl;k++)insert(i+k);i+=rl;continue;
+    }
+    if(m[0]){
+      var d=m[1]-1,len=m[0];
+      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,0);lenc(p.len,len,ps);
+      var sl=slotOf(d);tree(p.slot[Math.min(len-2,3)],6,sl);
+      if(sl>=4){var fb=(sl>>>1)-1,base=(2|(sl&1))<<fb,red=d-base;if(sl<14)rtree(p.spec,base-sl-1,fb,red);else{rc.direct(red>>>4,fb-4);rtree(p.align,0,4,red&15)}}
+      S.rep=[m[1],S.rep[0],S.rep[1],S.rep[2]];S.state=st<7?7:10;
+      for(k=0;k<len;k++)insert(i+k);i+=len;continue;
+    }
+    var b=u[i],prev=i?u[i-1]:0,base2=0x300*(prev>>5);
+    if(st>=7&&S.rep[0]<=i&&u[i-S.rep[0]]===b){ /* a short rep: one byte, the same as rep0's */
+      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,1);rc.bit(p.g0,st,0);rc.bit(p.rep0Long,st*4+ps,0);S.state=st<7?9:11;insert(i);i++;continue;
+    }
+    rc.bit(p.isMatch,st*4+ps,0);
+    if(st<7){var sym=1;for(var j=7;j>=0;j--){var bt=b>>>j&1;rc.bit(p.lit,base2+sym,bt);sym=sym<<1|bt}}
+    else{var mb=(S.rep[0]<=i?u[i-S.rep[0]]:0)<<1,off=0x100,sy=1;for(j=7;j>=0;j--){var bit=b>>>j&1,mbit=mb&off;mb<<=1;rc.bit(p.lit,base2+off+mbit+sy,bit);sy=sy<<1|bit;off=bit?mbit:off&~mbit}}
+    S.state=st<4?0:st<10?st-3:st-6;insert(i);i++;
+  }
+}
+function lzma2Of(u){ /* LZMA2 chunks: each up to 32 KiB of input, the first resetting the dictionary, each the state */
+  var out=[],S={head:new Int32Array(65536).fill(-1),prev:new Int32Array(u.length+1)};
+  for(var a=0;a<u.length;a+=32768){
+    var z=Math.min(u.length,a+32768);S.p=lzProbs();S.state=0;S.rep=[1,1,1,1];
+    var rc=new RcEnc();lzmaChunk(u,a,z,S,rc);var c=rc.finish(),n=z-a;
+    if(c.length>=n){out.push(new Uint8Array([a?2:1,(n-1)>>8,(n-1)&255]),u.subarray(a,z));continue} /* it does not shrink: stored */
+    out.push(new Uint8Array([(a?0xC0:0xE0)|((n-1)>>>16),(n-1)>>8&255,(n-1)&255,(c.length-1)>>8,(c.length-1)&255,0x5D]),new Uint8Array(c));
+  }
+  out.push(new Uint8Array([0]));
+  return concat(out);
+}
+function unlzma2(u,i){ /* {data, end} from the LZMA2 chunks at i, or throws */
+  var D=[],p=null,S=null,lc=3,lp=0,pb=2;
+  function grow(b){D.push(b)}
+  for(;;){
+    var c=u[i++];if(c===undefined)throw 'data';
+    if(c===0)break;
+    if(c===1||c===2){var n=(u[i]<<8|u[i+1])+1;i+=2;for(var k=0;k<n;k++)grow(u[i+k]);i+=n;if(S)S.state=0;continue}
+    if(c<0x80)throw 'lzma';
+    var un=((c&0x1F)<<16)+(u[i]<<8|u[i+1])+1,pk=(u[i+2]<<8|u[i+3])+1;i+=4;
+    if(c>=0xC0){var pr=u[i++];lc=pr%9;pr=Math.floor(pr/9);lp=pr%5;pb=Math.floor(pr/5);if(lc+lp>4)throw 'lzma'}
+    if(c>=0xA0||!S){p=lzProbs();if(lc!==3||lp!==0){p.lit=new Uint16Array(0x300<<(lc+lp)).fill(1024)}S={state:0,rep:[0,0,0,0]}}
+    var rc=new RcDec(u,i),end=D.length+un,pm=(1<<pb)-1;
+    function tree(pr,n){var m=1;for(var k=0;k<n;k++)m=m<<1|rc.bit(pr,m);return m-(1<<n)}
+    function rtree(pr,base,n){var m=1,r=0;for(var k=0;k<n;k++){var b=rc.bit(pr,base+m);m=m<<1|b;r|=b<<k}return r}
+    function lend(L,ps){if(!rc.bit(L.c1,0))return 2+tree(L.lo[ps],3);if(!rc.bit(L.c2,0))return 10+tree(L.mid[ps],3);return 18+tree(L.hi,8)}
+    while(D.length<end){
+      var pos=D.length,ps=pos&pm,st=S.state;
+      if(!rc.bit(p.isMatch,st*4+ps)){
+        var prev=pos?D[pos-1]:0,base=0x300*(((pos&((1<<lp)-1))<<lc)+(prev>>(8-lc))),sym=1;
+        if(st<7){while(sym<0x100)sym=sym<<1|rc.bit(p.lit,base+sym)}
+        else{var mb=(D[pos-S.rep[0]-1]||0)<<1,off=0x100;while(sym<0x100){var mbit=mb&off;mb<<=1;var b=rc.bit(p.lit,base+off+mbit+sym);sym=sym<<1|b;off=b?mbit:off&~mbit}}
+        grow(sym&255);S.state=st<4?0:st<10?st-3:st-6;continue;
+      }
+      var len;
+      if(rc.bit(p.isRep,st)){
+        if(!rc.bit(p.g0,st)){if(!rc.bit(p.rep0Long,st*4+ps)){S.state=st<7?9:11;grow(D[pos-S.rep[0]-1]);continue}}
+        else{var dd;if(!rc.bit(p.g1,st)){dd=S.rep[1]}else{if(!rc.bit(p.g2,st)){dd=S.rep[2]}else{dd=S.rep[3];S.rep[3]=S.rep[2]}S.rep[2]=S.rep[1]}S.rep[1]=S.rep[0];S.rep[0]=dd}
+        len=lend(p.rep,ps);S.state=st<7?8:11;
+      }else{
+        S.rep=[0,S.rep[0],S.rep[1],S.rep[2]];len=lend(p.len,ps);S.state=st<7?7:10;
+        var sl=tree(p.slot[Math.min(len-2,3)],6),d=sl;
+        if(sl>=4){var fb=(sl>>>1)-1;d=(2|(sl&1))<<fb;if(sl<14)d+=rtree(p.spec,d-sl-1,fb);else{d+=rc.direct(fb-4)<<4;d+=rtree(p.align,0,4)}}
+        S.rep[0]=d;
+      }
+      if(S.rep[0]>=pos)throw 'data';
+      for(var q=0;q<len;q++)grow(D[D.length-S.rep[0]-1]);
+    }
+    if(D.length!==end)throw 'data';
+    i+=pk;
+  }
+  return {data:new Uint8Array(D),end:i};
+}
+/* ---------- zstd: a frame of compressed blocks (matches found by the same kind of hash chain, the sequences coded with the
+   format's predefined FSE tables, the literals as they are), a block that does not shrink kept raw; and the content checksum.
+   zstd's own level 3 also Huffman-codes the literals, so its frames are smaller ---------- */
+var ZLLB=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,2,2,3,3,4,6,7,8,9,10,11,12,13,14,15,16],
+  ZLL0=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,18,20,22,24,28,32,40,48,64,128,256,512,1024,2048,4096,8192,16384,32768,65536],
+  ZMLB=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,2,2,3,3,4,4,5,7,8,9,10,11,12,13,14,15,16],
+  ZML0=[3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,37,39,41,43,47,51,59,67,83,99,131,259,515,1027,2051,4099,8195,16387,32771,65539],
+  ZLLN=[4,3,2,2,2,2,2,2,2,2,2,2,2,1,1,1,2,2,2,2,2,2,2,2,2,3,2,1,1,1,1,1,-1,-1,-1,-1],
+  ZMLN=[1,4,3,2,2,2,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,-1,-1,-1,-1,-1,-1,-1],
+  ZOFN=[1,1,1,1,1,1,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,-1,-1,-1,-1,-1];
+function fseTable(norm,log){ /* FSE's decoding table: each state's symbol, the bits it reads and the base it adds them to */
+  var size=1<<log,sym=new Int32Array(size),hi=size-1,next=[];
+  norm.forEach(function(c,s){if(c===-1){sym[hi--]=s;next[s]=1}else next[s]=c});
+  var step=(size>>1)+(size>>3)+3,pos=0;
+  norm.forEach(function(c,s){for(var k=0;k<c;k++){sym[pos]=s;do pos=(pos+step)&(size-1);while(pos>hi)}});
+  var T=[];for(var u=0;u<size;u++){var s=sym[u],n=next[s]++,nb=log-(31-Math.clz32(n));T.push({s:s,nb:nb,base:(n<<nb)-size})}
+  return T;
+}
+var ZT=null;
+function zTables(){if(!ZT)ZT={ll:fseTable(ZLLN,6),ml:fseTable(ZMLN,6),of:fseTable(ZOFN,5)};return ZT}
+function codeOf(v,B,N){for(var c=B.length-1;c>=0;c--)if(v>=B[c])return c;return 0}
+function zBlock(u,a,z,H,PV){ /* one block's content: the literals section, then the sequences */
+  function hash(i){return ((u[i]<<8^u[i+1]<<4^u[i+2]^u[i+3]<<12)*2654435761>>>16)&0xFFFF}
+  function ins(i){if(i+3>=u.length)return;var h=hash(i);PV[i]=H[h];H[h]=i}
+  var lit=[],seq=[],i=a,run=a;
+  while(i<z){
+    var best=0,bd=0;
+    if(i+3<z){var c=H[hash(i)],tries=32,lim=Math.min(z-i,131074);while(c>=0&&tries-->0){if(u[c]===u[i]&&u[c+best]===u[i+best]){var l=0;while(l<lim&&u[c+l]===u[i+l])l++;if(l>best){best=l;bd=i-c}}c=PV[c]}}
+    if(best>=4){for(var k=run;k<i;k++)lit.push(u[k]);seq.push([i-run,bd,best]);for(k=0;k<best;k++)ins(i+k);i+=best;run=i;continue}
+    ins(i);i++;
+  }
+  for(k=run;k<z;k++)lit.push(u[k]);
+  var n=lit.length,hd=n<32?[n<<3]:n<4096?[(n&15)<<4|4,n>>4]:[(n&15)<<4|12,n>>4&255,n>>12];
+  var out=hd.concat(lit),ns=seq.length;
+  out=out.concat(ns<128?[ns]:ns<0x7F00?[(ns>>8)+0x80,ns&255]:[255,(ns-0x7F00)&255,(ns-0x7F00)>>8]);
+  if(!ns)return out;
+  out.push(0); /* the predefined tables for all three */
+  var T=zTables(),bits=[],acc=0,nacc=0,bytes=[];
+  function put(v,nb){for(var q=0;q<nb;q++){acc|=((v>>>q)&1)<<nacc;if(++nacc===8){bytes.push(acc);acc=0;nacc=0}}}
+  function pick(Tab,s,nx){for(var d=0;d<Tab.length;d++){var e=Tab[d];if(e.s===s&&nx>=e.base&&nx<e.base+(1<<e.nb))return d}return -1}
+  var C=seq.map(function(q){var ov=q[1]+3,oc=31-Math.clz32(ov),llc=codeOf(q[0],ZLL0),mlc=codeOf(q[2],ZML0);return {ll:q[0],llc:llc,ml:q[2],mlc:mlc,ov:ov,oc:oc}});
+  var sLL,sML,sOF;
+  for(var j=ns-1;j>=0;j--){
+    var x=C[j];
+    if(j===ns-1){sLL=pick(T.ll,x.llc,-1);sML=pick(T.ml,x.mlc,-1);sOF=pick(T.of,x.oc,-1);
+      if(sLL<0)sLL=T.ll.findIndex(function(e){return e.s===x.llc});if(sML<0)sML=T.ml.findIndex(function(e){return e.s===x.mlc});if(sOF<0)sOF=T.of.findIndex(function(e){return e.s===x.oc})}
+    else{
+      var dO=pick(T.of,x.oc,sOF),dM=pick(T.ml,x.mlc,sML),dL=pick(T.ll,x.llc,sLL);
+      put(sOF-T.of[dO].base,T.of[dO].nb);put(sML-T.ml[dM].base,T.ml[dM].nb);put(sLL-T.ll[dL].base,T.ll[dL].nb);
+      sOF=dO;sML=dM;sLL=dL;
+    }
+    put(x.ll-ZLL0[x.llc],ZLLB[x.llc]);put(x.ml-ZML0[x.mlc],ZMLB[x.mlc]);put(x.ov-(1<<x.oc),x.oc);
+  }
+  put(sML,6);put(sOF,5);put(sLL,6);put(1,1);if(nacc)bytes.push(acc);
+  return out.concat(bytes);
+}
+function zstdOf(u){
+  var n=u.length,h=[0x28,0xB5,0x2F,0xFD];
+  if(n<256){h.push(0x24,n)}else if(n<65792){h.push(0x64,(n-256)&255,(n-256)>>8)}else{h.push(0xA4);h=h.concat(le32(n))}
+  var parts=[new Uint8Array(h)],i=0,H=new Int32Array(65536).fill(-1),PV=new Int32Array(n+1);
+  do{
+    var m=Math.min(131072,n-i),last=i+m>=n?1:0,b=m?zBlock(u,i,i+m,H,PV):[];
+    if(b.length&&b.length<m){var hd=last|2<<1|b.length<<3;parts.push(new Uint8Array([hd&255,hd>>8&255,hd>>16&255]),new Uint8Array(b))}
+    else{hd=last|(m<<3);parts.push(new Uint8Array([hd&255,hd>>8&255,hd>>16&255]),u.subarray(i,i+m))}
+    i+=m;
+  }while(i<n);
+  var x=xxh64(u);parts.push(new Uint8Array(le32(Number(x&0xFFFFFFFFn))));
+  return concat(parts);
+}
+function unzstdOf(u){
+  if(u.length<5||u[0]!==0x28||u[1]!==0xB5||u[2]!==0x2F||u[3]!==0xFD)return {bad:'magic'};
+  var fd=u[4],i=5,single=fd&0x20,fcsf=fd>>6,did=fd&3,ck=fd&4,out=[],rep=[1,4,8];
+  if(!single)i++;i+=[0,1,2,4][did];i+=[single?1:0,2,4,8][fcsf];
+  try{
+    for(;;){
+      if(i+3>u.length)throw 'data';var hd=u[i]|u[i+1]<<8|u[i+2]<<16,last=hd&1,type=hd>>1&3,sz=hd>>3;i+=3;
+      if(type===0){for(var k=0;k<sz;k++)out.push(u[i+k]);i+=sz}
+      else if(type===1){for(k=0;k<sz;k++)out.push(u[i]);i+=1}
+      else if(type===2){zDecode(u.subarray(i,i+sz),out,rep);i+=sz}
+      else throw 'data';
+      if(last)break;
+    }
+  }catch(e){return {bad:'data'}}
+  return {data:new Uint8Array(out)};
+}
+function zDecode(b,out,rep){ /* a compressed block: raw or RLE literals, sequences with predefined or RLE tables */
+  var i=0,lt=b[0]&3,sf=b[0]>>2&3,n,L;
+  if(lt>1)throw 'data'; /* Huffman-coded literals: not made here */
+  if(sf===0||sf===2){n=b[0]>>3;i=1}else if(sf===1){n=(b[0]>>4)+(b[1]<<4);i=2}else{n=(b[0]>>4)+(b[1]<<4)+(b[2]<<12);i=3}
+  if(lt===0){L=b.subarray(i,i+n);i+=n}else{L=new Uint8Array(n).fill(b[i]);i+=1}
+  var ns=b[i++];if(ns===undefined)throw 'data';
+  if(ns>=128){if(ns<255){ns=((ns-0x80)<<8)+b[i++]}else{ns=b[i]+(b[i+1]<<8)+0x7F00;i+=2}}
+  var li=0;
+  if(ns){
+    var modes=b[i++],T=zTables(),tabs=[];
+    [[modes>>6&3,T.ll,ZLLB.length],[modes>>4&3,T.of,32],[modes>>2&3,T.ml,ZMLB.length]].forEach(function(m){
+      if(m[0]===0)tabs.push(m[1]);else if(m[0]===1){var s=b[i++];tabs.push([{s:s,nb:0,base:0}])}else throw 'data';
+    });
+    var e=b.length-1,last=b[e];if(!last)throw 'data';
+    var pos=e*8+(31-Math.clz32(last)); /* bits are read from here down */
+    function rd(nb){var v=0;for(var q=nb-1;q>=0;q--){pos--;var bit=pos<i*8?0:(b[pos>>3]>>(pos&7))&1;v|=bit<<q}return v}
+    function log(t){return Math.round(Math.log2(t.length))}
+    var sL=rd(log(tabs[0])),sO=rd(log(tabs[1])),sM=rd(log(tabs[2]));
+    for(var s=0;s<ns;s++){
+      var llc=tabs[0][sL].s,oc=tabs[1][sO].s,mlc=tabs[2][sM].s;
+      var ov=(1<<oc)+rd(oc),ml=ZML0[mlc]+rd(ZMLB[mlc]),ll=ZLL0[llc]+rd(ZLLB[llc]),off;
+      if(ov>3){off=ov-3;rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}
+      else{var r=ll===0?ov:ov-1;if(r===0)off=rep[0];else{off=r===3?rep[0]-1:rep[r];if(r>1)rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}}
+      for(var q=0;q<ll;q++)out.push(L[li++]);
+      if(off>out.length||!off)throw 'data';
+      for(q=0;q<ml;q++)out.push(out[out.length-off]);
+      if(s<ns-1){var a=tabs[0][sL],c=tabs[2][sM],d=tabs[1][sO];sL=a.base+rd(a.nb);sM=c.base+rd(c.nb);sO=d.base+rd(d.nb)}
+    }
+  }
+  while(li<L.length)out.push(L[li++]);
+}
+
 function xzOf(u){
   var head=[0xFD,0x37,0x7A,0x58,0x5A,0,0,4].concat(le32(crc32(new Uint8Array([0,4])))),parts=[new Uint8Array(head)],recs=[];
   if(u.length){
     var bh=[2,0,0x21,1,0x16,0,0,0];bh=bh.concat(le32(crc32(new Uint8Array(bh))));
-    var ch=[];for(var i=0;i<u.length;i+=65536){var n=Math.min(65536,u.length-i);ch.push(new Uint8Array([i?2:1,(n-1)>>8,(n-1)&255]),u.subarray(i,i+n))}
-    ch.push(new Uint8Array([0]));
-    var data=concat(ch),pad=(4-data.length%4)%4,c=crc64(u),ck=[];for(var k=0;k<8;k++)ck.push(Number((c>>BigInt(8*k))&255n));
+    var data=lzma2Of(u),pad=(4-data.length%4)%4,c=crc64(u),ck=[];for(var k=0;k<8;k++)ck.push(Number((c>>BigInt(8*k))&255n));
     parts.push(new Uint8Array(bh),data,new Uint8Array(pad),new Uint8Array(ck));
     recs.push([bh.length+data.length+8,u.length]);
   }
@@ -223,36 +455,18 @@ function xzOf(u){
 }
 function unxzOf(u){
   if(u.length<12||u[0]!==0xFD||u[1]!==0x37||u[2]!==0x7A||u[3]!==0x58||u[4]!==0x5A||u[5])return {bad:'magic'};
-  var i=12,out=[],blocks=0;
+  var i=12,out=[],blocks=0,chk=u[7]&15,csz={0:0,1:4,4:8,10:32}[chk];
   try{
     while(u[i]){ /* a block; 0 starts the index */
-      blocks++;var hs=(u[i]+1)*4;i+=hs;
-      var mine=[];
-      for(;;){var c=u[i];if(c===0){i++;break}if(c!==1&&c!==2)throw 'lzma';var n=(u[i+1]<<8|u[i+2])+1;mine.push(u.subarray(i+3,i+3+n));i+=3+n}
-      var d=concat(mine),ui=i;while((i-(ui-0))%4&&false);
-      while(i%4)i++;i+=8;out.push(d);
+      blocks++;var hs=(u[i]+1)*4,st=i,fl=u[i+1];i+=2;
+      if(fl&0x40)while(u[i++]&0x80);if(fl&0x80)while(u[i++]&0x80); /* the sizes it may give */
+      if((fl&3)!==0||u[i]!==0x21)throw 'lzma'; /* LZMA2 alone, no other filter */
+      i=st+hs;
+      var r=unlzma2(u,i);i=r.end;out.push(r.data);
+      while(i%4)i++;i+=csz||0;
     }
   }catch(e){return {bad:e==='lzma'?'lzma':'data'}}
   return {data:concat(out),blocks:blocks};
-}
-
-/* ---------- zstd: one frame of raw blocks and the content checksum ---------- */
-function zstdOf(u){
-  var n=u.length,h=[0x28,0xB5,0x2F,0xFD],fcs;
-  if(n<256){h.push(0x24,n)}else if(n<65792){h.push(0x64,(n-256)&255,(n-256)>>8)}else{h.push(0xA4);h=h.concat(le32(n))}
-  var parts=[new Uint8Array(h)],i=0;
-  do{var m=Math.min(131072,n-i),last=i+m>=n?1:0,hd=last|(m<<3);parts.push(new Uint8Array([hd&255,hd>>8&255,hd>>16&255]),u.subarray(i,i+m));i+=m}while(i<n);
-  var x=xxh64(u);parts.push(new Uint8Array(le32(Number(x&0xFFFFFFFFn))));
-  return concat(parts);
-}
-function unzstdOf(u){
-  if(u.length<5||u[0]!==0x28||u[1]!==0xB5||u[2]!==0x2F||u[3]!==0xFD)return {bad:'magic'};
-  var fd=u[4],i=5,single=fd&0x20,fcsf=fd>>6,did=fd&3,ck=fd&4,out=[];
-  if(!single)i++;i+=[0,1,2,4][did];i+=[single?1:0,2,4,8][fcsf];
-  for(;;){if(i+3>u.length)return {bad:'data'};var hd=u[i]|u[i+1]<<8|u[i+2]<<16,last=hd&1,type=hd>>1&3,sz=hd>>3;i+=3;
-    if(type===0){out.push(u.subarray(i,i+sz));i+=sz}else if(type===1){var r=new Uint8Array(sz).fill(u[i]);out.push(r);i+=1}else return {bad:'data'};
-    if(last)break}
-  return {data:concat(out)};
 }
 
 /* ---------- the compressors' front ends ---------- */
@@ -935,7 +1149,141 @@ function helpText(){
     '  s file               Save input to a file.','  v                    Edit the current file with $VISUAL or $EDITOR.','  V                    Print version number of "less".',' ---------------------------------------------------------------------------'];
   return LESSHELP;
 }
-cmd(['less','more','pager'],lessMain);
+cmd(['less','pager'],lessMain);
+
+/* ---------- more: util-linux 2.41's (text-utils/more.c), on the serial console: TERM=vt220 and no window size, so 24 lines of 80.
+   23 lines a screen, then --More--(n%) by the bytes shown so far (no % for a pipe), which a key wipes again. space or z: the next
+   screen; return: a line; d or ^D: 11 more; s, f: skip lines, screens; b or ^B: a screen back; /re and n: search; =, :f: where;
+   :n, :p: the next and previous file; h or ?: the help; q, Q or ^C: quit. Several files: each after a :::::::::::::: heading, and
+   --More--(Next file: x) between them. A file that fits ends without asking. Not to a terminal it copies, with the headings */
+var MOREHELP=['Most commands optionally preceded by integer argument k.  Defaults in brackets.','Star (*) indicates argument becomes new default.',
+  '-------------------------------------------------------------------------------','<space>                 Display next k lines of text [current screen size]',
+  'z                       Display next k lines of text [current screen size]*','<return>                Display next k lines of text [1]*',
+  'd or ctrl-D             Scroll k lines [current scroll size, initially 11]*','q or Q or <interrupt>   Exit from more','s                       Skip forward k lines of text [1]',
+  'f                       Skip forward k screenfuls of text [1]','b or ctrl-B             Skip backwards k screenfuls of text [1]',"'                       Go to place where previous search started",
+  '=                       Display current line number','/<regular expression>   Search for kth occurrence of regular expression [1]','n                       Search for kth occurrence of last r.e [1]',
+  '!<cmd> or :!<cmd>       Execute <cmd> in a subshell',"v                       Start up '/usr/bin/vi' at current line",'ctrl-L                  Redraw screen',
+  ':n                      Go to kth next file [1]',':p                      Go to kth previous file [1]',':f                      Display current file name and line number',
+  '.                       Repeat previous command','-------------------------------------------------------------------------------'];
+var MOREUSE=['','Usage:',' more [options] <file>...','','Display the contents of a file in a terminal.','','Options:',' -d, --silent          display help instead of ringing bell',
+  ' -f, --logical         count logical rather than screen lines',' -l, --no-pause        suppress pause after form feed',' -c, --print-over      do not scroll, display text and clean line ends',
+  ' -p, --clean-print     do not scroll, clean screen and display text',' -e, --exit-on-eof     exit on end-of-file',' -s, --squeeze         squeeze multiple blank lines into one',
+  ' -u, --plain           suppress underlining and bold',' -n, --lines <number>  the number of lines per screenful',' -<number>             same as --lines',
+  ' +<number>             display file beginning from line number',' +/<pattern>           display file beginning from pattern match','',' -h, --help            display this help',
+  ' -V, --version         display version','','For more details see more(1).'];
+function moreMain(a,raw,w){
+  var W=w.slice(1),F=[],o={},i,x,m,page=0,start=0,find=null;
+  function bad(t){err('more: '+t);err("Try 'more --help' for more information.");P.status(1)}
+  for(i=0;i<W.length;i++){x=W[i];
+    if(x==='--'){F=F.concat(W.slice(i+1));break}
+    if((m=/^\+(\d+)$/.exec(x))){start=Math.max(0,+m[1]-1);continue}
+    if(x.slice(0,2)==='+/'){find=x.slice(2);continue}
+    if(x==='--help'||x==='-h'){say(MOREUSE);return}
+    if(x==='--version'||x==='-V'){P.typeLine('more from util-linux 2.41.5');return}
+    if((m=/^--lines(?:=(.*))?$/.exec(x))||x==='-n'){var v=m&&m[1]!==undefined?m[1]:W[++i];if(v===undefined){bad("option '"+x+"' requires an argument");return}if(!/^\d+$/.test(v)){err("more: failed to parse number of lines: '"+v+"'");P.status(1);return}page=+v;continue}
+    if(/^--(silent|logical|no-pause|print-over|clean-print|exit-on-eof|squeeze|plain)$/.test(x)){o[{silent:'d',logical:'f','no-pause':'l','print-over':'c','clean-print':'p','exit-on-eof':'e',squeeze:'s',plain:'u'}[x.slice(2)]]=true;continue}
+    if(/^--/.test(x)){bad("unrecognized option '"+x+"'");return}
+    if(/^-\d+$/.test(x)){page=+x.slice(1);continue}
+    if(x.charAt(0)==='-'&&x.length>1){
+      for(var k=1;k<x.length;k++){var c=x.charAt(k);if('dflcpesu'.indexOf(c)>=0)o[c]=true;else if(/\d/.test(c)){page=+x.slice(k);break}else if(c==='n'){var v2=x.slice(k+1)||W[++i];if(!/^\d+$/.test(v2||'')){err("more: failed to parse number of lines: '"+v2+"'");P.status(1);return}page=+v2;break}else{bad("invalid option -- '"+c+"'");return}}
+      continue;
+    }
+    F.push(x);
+  }
+  var I=P.stdin(),tty=!P.piped();
+  if(!F.length&&!I){bad('bad usage');return}
+  function sq(L){if(!o.s)return L;var r=[];L.forEach(function(l){if(l!==''||r[r.length-1]!=='')r.push(l)});return r}
+  var J=[]; /* {name, L: its lines, msg: a message in its place, pipe} */
+  if(!F.length)J.push({name:'',L:sq(I.splice(0)),pipe:true});
+  else F.forEach(function(f){
+    var n=P.find(f);
+    if(!n){J.push({name:f,err:'more: cannot open '+f+': No such file or directory'});return}
+    if(n.type==='d'){J.push({name:f,msg:['','*** '+f+': directory ***','']});return}
+    if(!P.unread(n)||n.prot){J.push({name:f,err:'more: cannot open '+f+': Permission denied'});return}
+    var T=P.text(n);
+    if(n.bin||looksBin(joined(T))){J.push({name:f,msg:['','******** '+f+': Not a text file ********','']});return}
+    J.push({name:f,L:tty?sq(T.slice()):T.slice()});
+  });
+  var head=F.length>1||!tty; /* the headings: on a terminal only for several files; into a pipe for every file */
+  if(J.some(function(j){return j.err}))P.queue(function(){P.status(0)}); /* a file it cannot open is no failure */
+  if(!tty){J.forEach(function(j){if(j.err)err(j.err);else if(j.msg)say(j.msg);else say((F.length?['::::::::::::::',j.name,'::::::::::::::']:[]).concat(j.L))});return}
+  var ROWS=24,COLS=80,LPS=page||ROWS-1,DS=page?Math.max(1,Math.floor(page/2)):11,quit=false,lastRe=null;
+  function rowsOf(l){if(o.f)return 1;var t=l.replace(/\t/g,'        ');return Math.max(1,Math.ceil(t.length/COLS))}
+  function bytes(l){return TE.encode(l).length+1}
+  function wipe(to){var ob=document.getElementById('out'),l=ob&&ob.lastElementChild;if(!l)return;if(to==null)ob.removeChild(l);else l.textContent=to} /* more's \r and erase to the end of the line, over its prompt */
+  function key(p){var k;P.queue(function(){return P.readKey(p,true).then(function(v){k=v})});return function(){return k}}
+  (function file(j,from){
+    if(quit||j>=J.length)return;
+    var d=J[j],last=j===J.length-1,next=J[j+1];
+    function between(){ /* at the end of a file with more to come: --More--(Next file: x) */
+      if(last)return;
+      var got=key('--More--(Next file: '+next.name+')'+(o.d?"[Press space to continue, 'q' to quit.]":''));
+      P.queue(function(){var k=got();wipe();if(k==='q'||k==='Q'||k==='C-c'){quit=true;return}file(j+1)});
+    }
+    if(d.err){err(d.err);P.queue(function(){P.status(0)});between();return}
+    if(d.msg){say(d.msg);file(j+1);return}
+    var L=d.L,total=L.reduce(function(t,l){return t+bytes(l)},0),at=0,pos=0,heading=head?['::::::::::::::',d.name,'::::::::::::::']:[];
+    if(j===0&&start)at=Math.min(start,L.length);
+    function show(n,pre){ /* n screen lines from at, after pre (a heading takes its lines too) */
+      var S=(pre||[]).slice(),used=S.length;
+      while(at<L.length&&used<n){var r=rowsOf(L[at]);if(used&&used+r>n)break;S.push(L[at]);used+=r;at++}
+      pos=L.slice(0,at).reduce(function(t,l){return t+bytes(l)},0);
+      say(S);
+    }
+    function search(re,cnt,then){ /* the cnt-th line from here that matches: shown from two lines before it, after ...skipping */
+      var hit=-1,c=0;for(var q=at;q<L.length;q++)if(re.test(L[q])&&++c>=cnt){hit=q;break}
+      if(hit<0){then(false);return}
+      say(['','...skipping']);at=Math.max(0,hit-2);show(LPS-1);then(true);
+    }
+    var first=(from===undefined?heading:[]);
+    if(j===0&&find!==null){
+      var re0=regex(find);
+      if(re0&&L.some(function(l){return re0.test(l)})){lastRe=re0;say(heading);search(re0,1,function(){});}else show(LPS,first);
+    }
+    else show(LPS,first);
+    (function prompt(msg){
+      if(quit)return;
+      if(at>=L.length){between();return}
+      var pct=d.pipe?'':'('+Math.floor(pos*100/Math.max(1,total))+'%)',got=key(msg!=null?msg:'--More--'+pct+(o.d?"[Press space to continue, 'q' to quit.]":''));
+      P.queue(function(){
+        var k=got(),cnt='';
+        (function cmd(k){
+          if(/^[0-9]$/.test(k)){cnt+=k;var g2=key('');P.queue(function(){wipe();cmd(g2())});return}
+          var n=cnt?+cnt:0;
+          if(k==='q'||k==='Q'||k==='C-c'){wipe();quit=true;return}
+          if(k===' '||k==='z'){wipe();if(k==='z'&&n)LPS=n;show(n||LPS);prompt();return}
+          if(k==='Enter'||k==='\n'){wipe();show(n||1);prompt();return}
+          if(k==='d'||k==='C-d'){wipe();if(n)DS=n;show(DS);prompt();return}
+          if(k==='s'||k==='f'){var sk=k==='s'?(n||1):(n||1)*LPS;sk=Math.min(sk,L.length-at);wipe('');say(['...skipping '+sk+' line'+(sk===1?'':'s')]);at+=sk;show(LPS);prompt();return}
+          if(k==='b'||k==='C-b'){
+            if(d.pipe){wipe();prompt();return}
+            var back=n||1;wipe('...back '+back+' page'+(back===1?'':'s'));at=Math.max(0,at-LPS*(back+1));show(LPS);prompt();return;
+          }
+          if(k==='='){wipe();prompt(String(at));return}
+          if(k==='h'||k==='?'){wipe();say(MOREHELP);prompt();return}
+          if(k===':'){var g3=key('');P.queue(function(){var c2=g3();wipe();
+            if(c2==='f'){prompt('"'+d.name+'" line '+at);return}
+            if(c2==='n'){if(last){prompt();return}quit=false;file(j+1);return}
+            if(c2==='p'){if(j>0){file(j-1);return}prompt();return}
+            if(c2==='q'){quit=true;return}
+            prompt();
+          });return}
+          if(k==='/'||k==='n'){
+            wipe();
+            var go=function(re){if(!re){prompt('No previous regular expression');return}lastRe=re;search(re,n||1,function(ok){if(!ok){prompt('Pattern not found');return}prompt()})};
+            if(k==='n'){go(lastRe);return}
+            var got4=null;P.queue(function(){return P.readLine('/',true).then(function(v){got4=v})});
+            P.queue(function(){wipe();if(got4===null||got4===P.INT){prompt();return}var re=regex(got4);if(!re){prompt();return}say(['/'+got4]);go(re)});
+            return;
+          }
+          wipe();prompt(o.d?"[Press 'h' for instructions.]":undefined); /* anything else rings the bell */
+        })(k);
+      });
+    })();
+  })(0);
+  function regex(s){try{return new RegExp(s.replace(/\\([(){}|+?])/g,'$1'))}catch(e){return null}}
+}
+cmd('more',moreMain);
 
 /* ---------- GNU Wget 1.25.0, on a server whose resolver and routes out answer nothing ---------- */
 function stamp(){var d=P.now();return d.getFullYear()+'-'+P.p2(d.getMonth()+1)+'-'+P.p2(d.getDate())+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())}

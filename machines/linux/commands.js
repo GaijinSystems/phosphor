@@ -48,6 +48,7 @@ P.setup(function(){
       if(top&&top.say==='exit'&&w&&w[0]==='logout'){err('bash: logout: not login shell: use `exit\'');P.status(1);return}
       P.typeLine(top?top.say:'logout');
       if(top&&top.um!==undefined)P.umask(top.um); /* the shell that ran su has its own */
+      if(top&&top.path!==undefined)P.env.PATH=top.path; /* and its own PATH */
       if(top&&!top.base){STK.pop();P.st.user=top.user;P.st.home=top.home;P.st.cwd=top.cwd;P.aliases=top.al;P.relock(top.user!=='root');return} /* back to the shell that ran su */
       STK.length=0;
     }
@@ -809,8 +810,11 @@ cmd('man','/usr/bin','an interface to the system reference manuals','man [OPTION
 function homeOf(u){return u==='root'?'/root':'/home/'+u}
 function maskOf(u){return u==='root'?18:2} /* the umask PAM gives a session: root 022, a user with a group of their own 002 */
 function known(u){return u==='root'||u===P.st.owner||u===P.st.user||/^[a-z_][a-z0-9_-]*$/.test(u)&&!!P.find('/home/'+u,true)}
+/* the PATH util-linux's su gives the shell it starts, with or without -: /etc/login.defs's ENV_SUPATH for root, ENV_PATH for anyone else */
+function suPath(who){return who==='root'?'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin':'/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games'}
 function nest(who,login){ /* a shell started by root, as root or anyone: no password, and exit comes back. Anyone else is kept out of root's files */
-  STK.push({say:login?'logout':'exit',user:P.st.user,home:P.st.home,cwd:P.st.cwd,al:P.aliases,um:P.umask()}); /* al: the aliases of the shell su was typed in; the new shell's go with it */
+  STK.push({say:login?'logout':'exit',user:P.st.user,home:P.st.home,cwd:P.st.cwd,al:P.aliases,um:P.umask(),path:P.env.PATH}); /* al: the aliases of the shell su was typed in; the new shell's go with it */
+  P.env.PATH=suPath(who);
   P.umask(maskOf(who));
   P.st.user=who;P.st.home=homeOf(who);if(login)P.st.cwd=P.st.home;P.relock(who!=='root');
 }
@@ -818,15 +822,15 @@ function as(who,line,sudo,login){ /* one command line as another user, then back
   var w0=line.trim().split(/\s+/)[0]||'';
   if(sudo&&BUILTIN.indexOf(w0)>=0&&!/^(echo|false|kill|printf|pwd|test|true|\[)$/.test(w0)){err('sudo: '+w0+': command not found');P.status(1);return} /* the shell's own commands are no programs sudo can find; these few are both */
   if(/^(exit|logout)$/.test(w0))return; /* su's shell just ends */
-  var n=STK.length,u=P.st.user,h=P.st.home,c=P.st.cwd,al=P.aliases,held=P.rootHeld(),um=P.umask();
-  P.umask(maskOf(who));
+  var n=STK.length,u=P.st.user,h=P.st.home,c=P.st.cwd,al=P.aliases,held=P.rootHeld(),um=P.umask(),path=P.env.PATH;
+  P.umask(maskOf(who));P.env.PATH=sudo?suPath('root'):suPath(who); /* sudo: /etc/sudoers' secure_path, the same as root's */
   if(held){P.st.user=who;P.relock(who!=='root')}
   else{P.su('bash');P.st.home='/root'}
   if(login)P.st.cwd=homeOf(who); /* su - starts in the user's home */
   RUN++;P.exec(line);
   P.queue(function(){
     RUN--;P.loop(null); /* an exit in the line ended that line only */
-    P.umask(um);
+    P.umask(um);P.env.PATH=path;
     if(STK.length>n)STK.length=n; /* any shell the command started has ended with it */
     if(!held){P.unsu();return}
     if(P.rootHeld()){P.st.user=u;P.st.home=h;P.st.cwd=c;P.aliases=al;P.relock(u!=='root')}
@@ -871,7 +875,7 @@ cmd('su','/usr/bin','run a command with substitute user and group ID','su [optio
       if(run!=null){as('root',run,false,login);return}
       if(piped)return; /* the shell reads the rest of the pipe, finds nothing, and ends */
       if(P.rootHeld()){nest('root',login);return} /* under root already: one more shell */
-      STK.push({say:login?'logout':'exit',base:true,from:P.st.user,um:P.umask()});P.umask(18);
+      STK.push({say:login?'logout':'exit',base:true,from:P.st.user,um:P.umask(),path:P.env.PATH});P.umask(18);P.env.PATH=suPath('root');
       P.su('bash',login?'-bash':'bash');P.st.home='/root';if(login)P.st.cwd='/root'; /* su keeps the folder; su - goes to root's. $0: -bash for a login shell */
       return;
     }
@@ -2311,7 +2315,7 @@ cmd('ip','/usr/bin','show / manipulate routing, network devices, interfaces and 
     return;
   }
   if('neighbour'.indexOf(ob)===0||'neighbor'.indexOf(ob)===0){lines([D.gw+' dev ens3 lladdr 52:54:00:0d:3c:01 REACHABLE ']);return} /* the gateway: the only other host it has spoken to */
-  if('route'.indexOf(ob)===0){lines(['default via '+D.gw+' dev ens3 proto static ','203.0.113.0/24 dev ens3 proto kernel scope link src '+D.ip4+' ']);return}
+  if('route'.indexOf(ob)===0){lines(['default via '+D.gw+' dev ens3 onlink ','203.0.113.0/24 dev ens3 proto kernel scope link src '+D.ip4+' ']);return}
   err('Object "'+ob+'" is unknown, try "ip help".');P.status(1);
 });
 
@@ -2322,7 +2326,7 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
     ['root',4,2,0,0,'?','I<',b,'0:00','[kworker/R-rcu_gp]'],['root',14,2,0,0,'?','I',b,'0:00','[rcu_preempt]'],['root',15,2,0,0,'?','S',b,'0:00','[migration/0]'],
     ['root',16,2,0,0,'?','S',b,'0:00','[ksoftirqd/0]'],['root',97,2,0,0,'?','I',b,'0:00','[kworker/1:2-events]'],['root',181,2,0,0,'?','S',b,'0:00','[jbd2/vda1-8]'],
     ['root',236,1,49536,15104,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-journald'],['root',268,1,27740,7296,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-udevd'],
-    ['systemd+',412,1,19064,8960,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-networkd'],['systemd+',418,1,90200,7040,'?','Ssl',b,'0:00','/usr/lib/systemd/systemd-timesyncd'],
+    ['systemd+',418,1,90200,7040,'?','Ssl',b,'0:00','/usr/lib/systemd/systemd-timesyncd'],
     ['message+',497,1,8740,4992,'?','Ss',b,'0:00','/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only'],
     ['root',498,1,6696,2816,'?','Ss',b,'0:00','/usr/sbin/cron -f'],['root',503,1,18292,8576,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-logind'],
     ['root',541,1,11788,7552,'?','Ss',b,'0:00','sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups'],['root',552,1,5872,1920,'tty1','Ss+',b,'0:00','/sbin/agetty -o -- \\u --noreset --noclear - linux'],
@@ -2404,11 +2408,14 @@ var UNITS=[ /* name, description, pid, command, memory, docs */
   ['cron.service','Regular background program processing daemon',498,'/usr/sbin/cron -f','412K','man:cron(8)'],
   ['dbus.service','D-Bus System Message Bus',497,'/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only','1.6M','man:dbus-daemon(1)'],
   ['getty@tty1.service','Getty on tty1',552,'/sbin/agetty -o "-- \\\\u" --noreset --noclear - linux','220K','man:agetty(8) man:systemd-getty-generator(8)'],
+  /* ifupdown's: oneshot units whose programs have done their work and exited (the installer's network is ifupdown's, not systemd-networkd's):
+     [6] = the processes that ran, and whether the unit file is static (no [Install]) */
+  ['ifup@ens3.service','ifup for ens3',0,'','','',{run:[[389,'/usr/sbin/ifup --allow=hotplug ens3']],fixed:true}],
+  ['networking.service','Raise network interfaces',0,'','','man:interfaces(5)',{run:[[391,'/usr/sbin/ifup -a --read-environment'],[402,"/bin/sh -c 'if [ -f /run/network/restart-hotplug ]; then /usr/sbin/ifup -a --read-environment --allow=hotplug; fi'"]]}],
   ['serial-getty@ttyS0.service','Serial Getty on ttyS0',553,'/bin/login -p --','2.4M','man:agetty(8) man:systemd-getty-generator(8)'],
   ['ssh.service','OpenBSD Secure Shell server',541,'"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"','2.2M','man:sshd(8) man:sshd_config(5)'],
   ['systemd-journald.service','Journal Service',236,'/usr/lib/systemd/systemd-journald','9.8M','man:systemd-journald.service(8) man:journald.conf(5)'],
   ['systemd-logind.service','User Login Management',503,'/usr/lib/systemd/systemd-logind','1.9M','man:sd-login(3) man:systemd-logind.service(8) man:logind.conf(5)'],
-  ['systemd-networkd.service','Network Configuration',412,'/usr/lib/systemd/systemd-networkd','2.6M','man:systemd-networkd.service(8) man:org.freedesktop.network1(5)'],
   ['systemd-timesyncd.service','Network Time Synchronization',418,'/usr/lib/systemd/systemd-timesyncd','1.3M','man:systemd-timesyncd.service(8)'],
   ['systemd-udevd.service','Rule-based Manager for Device Events and Files',268,'/usr/lib/systemd/systemd-udevd','2.1M','man:systemd-udevd.service(8) man:udev(7)'],
   ['unattended-upgrades.service','Unattended Upgrades Shutdown',0,'','','man:unattended-upgrade(8)']];
@@ -2440,17 +2447,24 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     names.forEach(function(x,i){
       var u=unit(x);
       if(!u){if(verb==='is-active')P.typeLine('inactive');else err('Unit '+(/\.\w+$/.test(x)?x:x+'.service')+' could not be found.');P.status(verb==='is-active'?3:4);return}
-      if(verb==='is-active'){P.typeLine(u[2]?'active':'inactive');return}
+      if(verb==='is-active'){P.typeLine(u[2]||u[6]?'active':'inactive');return}
       if(i)P.typeLine('');
-      var on=!!u[2],t=stamp(BOOT);
+      var on=!!u[2],t=stamp(BOOT),X=u[6];
+      if(X){ /* a oneshot that has done its work: active (exited), and what it ran */
+        var last=X.run[X.run.length-1];
+        lines(['● '+u[0]+' - '+u[1],'     Loaded: loaded (/usr/lib/systemd/system/'+u[0].replace(/@\w+/,'@')+'; '+(X.fixed?'static':'enabled; preset: enabled')+')','     Active: active (exited) since '+t+'; '+ago(since())].concat(
+          u[5]?['       Docs: '+u[5]]:[],X.run.map(function(r){return '    Process: '+r[0]+' ExecStart='+r[1].replace(/'/g,'')+' (code=exited, status=0/SUCCESS)'}),
+          ['   Main PID: '+last[0]+' (code=exited, status=0/SUCCESS)','        CPU: '+(9+last[0]%20)+'ms']));
+        return;
+      }
       lines([(on?'● ':'○ ')+u[0]+' - '+u[1],'     Loaded: loaded (/usr/lib/systemd/system/'+u[0].replace(/@\w+/,'@')+'; enabled; preset: enabled)',
         '     Active: '+(on?'active (running) since '+t+'; '+ago(since()):'inactive (dead)')].concat(on?['       Docs: '+u[5],'   Main PID: '+u[2]+' ('+u[3].replace(/^"?(sshd).*|^(\S+).*/,function(m,s,c){return s||c.replace(/^.*\//,'').slice(0,15)})+')','      Tasks: 1 (limit: 2315)','     Memory: '+u[4],'        CPU: '+(20+u[2]%70)+'ms','     CGroup: /system.slice/'+u[0],'             └─'+u[2]+' '+u[3]]:['       Docs: '+u[5]]));
     });
     return;
   }
   if(/^(list-units|list)$/.test(verb)){
-    var R=UNITS.filter(function(u){return u[2]}),wd=R.reduce(function(m,u){return Math.max(m,u[0].length)},0)+1;
-    lines(['  '+'UNIT'.padEnd(wd)+' LOAD   ACTIVE SUB     DESCRIPTION'].concat(R.map(function(u){return '  '+u[0].padEnd(wd)+' loaded active running '+u[1]}),
+    var R=UNITS.filter(function(u){return u[2]||u[6]}),wd=R.reduce(function(m,u){return Math.max(m,u[0].length)},0)+1;
+    lines(['  '+'UNIT'.padEnd(wd)+' LOAD   ACTIVE SUB     DESCRIPTION'].concat(R.map(function(u){return '  '+u[0].padEnd(wd)+' loaded active '+(u[6]?'exited ':'running')+' '+u[1]}),
       ['','Legend: LOAD   → Reflects whether the unit definition was properly loaded.','        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.','        SUB    → The low-level unit activation state, values depend on unit type.','',
        R.length+' loaded units listed. Pass --all to see loaded but inactive units, too.',"To show all installed unit files use 'systemctl list-unit-files'."]));
     return;
@@ -3038,6 +3052,11 @@ function removal(verb,names,o,get,E,reading){ /* apt remove, purge and autoremov
   }
   else L=L.concat(sd?['Installing dependencies:','  systemd-standalone-sysusers','','Suggested packages:','  libcryptsetup12  libidn2-0  libtss2-rc0t64','']:[],['REMOVING:'],aptCols(shown),['']);
   if(ess.length)L=L.concat(['WARNING: The following essential packages will be removed.','This should NOT be done unless you know exactly what you are doing!'],get===true?wrap(ess):aptCols(ess),get===true?[]:['']);
+  if(o.sim){ /* -s: the totals, then each package as dpkg would be given it; no question, and essential packages are no error */
+    L=L.concat(get===true?['0 upgraded, '+(sd?1:0)+' newly installed, '+gone.length+' to remove and 0 not upgraded.']:['Summary:','  Upgrading: 0, Installing: '+(sd?1:0)+', Removing: '+gone.length+', Not Upgrading: 0']);
+    lines(L.concat(gone.map(function(n){return (purge?'Purg ':'Remv ')+n+' ['+pkg(n)[1]+']'}),sd?['Inst systemd-standalone-sysusers ('+D.systemd+' Debian:'+D.debian+'/stable [amd64])','Conf systemd-standalone-sysusers ('+D.systemd+' Debian:'+D.debian+'/stable [amd64])']:[]));
+    return;
+  }
   if(get===true)L=L.concat(['0 upgraded, '+(sd?1:0)+' newly installed, '+gone.length+' to remove and 0 not upgraded.'],sd?['Need to get 171 kB of archives.']:[],['After this operation, '+freed+' disk space will be freed.']);
   else L=L.concat(['Summary:','  Upgrading: 0, Installing: '+(sd?1:0)+', Removing: '+gone.length+', Not Upgrading: 0'],sd?['  Download size: 171 kB']:[],['  Freed space: '+freed,'']);
   lines(L);
@@ -3045,6 +3064,11 @@ function removal(verb,names,o,get,E,reading){ /* apt remove, purge and autoremov
   var go=sd?function(){fetchFailed([['http://deb.debian.org/debian trixie/main amd64 systemd-standalone-sysusers amd64 '+D.systemd,'http://deb.debian.org/debian/pool/main/s/systemd/systemd-standalone-sysusers_'+D.systemd.replace(/~/g,'%7e')+'_amd64.deb',0]],E)}:function(){dpkgRemove(gone,purge)};
   if(o.has('y','yes')||o.L['assume-yes']){go();return}
   confirm(get,go);
+}
+function simInst(N,again){ /* apt -s's Inst and Conf lines: the version, and where it comes from */
+  function v(n){var p=pkg(n);return p?p[1]:''}
+  function from(n){return '('+v(n)+' Debian:'+D.debian+'/stable [amd64])'}
+  return N.map(function(n){return 'Inst '+n+(again?' ['+v(n)+']':'')+' '+from(n)}).concat(N.map(function(n){return 'Conf '+n+' '+from(n)}));
 }
 function confirm(get,go){P.ask(get===true?'Do you want to continue? [Y/n] ':'Continue? [Y/n] ',function(l){if(l===P.INT)return;if(l===null||l===''||/^y/i.test(l)){go();return}P.typeLine('Abort.');P.status(1)})} /* apt's question: yes, or Abort. */
 function fetchFailed(F,E){offline(F,'Failed to fetch',E);err(E+'Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?');P.queue(function(){P.status(100)})} /* this box has no network */
@@ -3147,6 +3171,7 @@ function rootApt(verb,o,get,E){ /* true if done: root on a box with no network (
     if(!names.length){lines(get===true?[none]:sum0);return true}
     var R=names.filter(function(n,i){return names.indexOf(n)===i}),G=R.map(function(n,i){var x=fetchOf(n);return [x[0],x[1],i]}),dls=aptSize(R.reduce(function(s,n){return s+PD[n][5]},0));
     var av=rootAvail();
+    if(o.sim){lines((get===true?['0 upgraded, 0 newly installed, '+R.length+' reinstalled, 0 to remove and 0 not upgraded.']:['Summary:','  Upgrading: 0, Installing: 0, Reinstalling: '+R.length+', Removing: 0, Not Upgrading: 0']).concat(simInst(R,true)));return true}
     lines(get===true?['0 upgraded, 0 newly installed, '+R.length+' reinstalled, 0 to remove and 0 not upgraded.','Need to get '+dls+' of archives.','After this operation, 0 B of additional disk space will be used.']:
       ['Summary:','  Upgrading: 0, Installing: 0, Reinstalling: '+R.length+', Removing: 0, Not Upgrading: 0','  Download size: '+dls,'  Space needed: 0 B / '+av+' available','']);
     fetchFailed(G,E);
@@ -3187,7 +3212,11 @@ function rootApt(verb,o,get,E){ /* true if done: root on a box with no network (
     else{
       L=L.concat(one?one.a:['Installing:'].concat(wrap(want)),['','Summary:','  Upgrading: 0, Installing: '+n+', Removing: 0, Not Upgrading: 0']);
       if(one)L.push('  Download size: '+dl,'  Space needed: '+sp+' / '+avail+' available');
-      L.push('');
+      if(!o.sim)L.push('');
+    }
+    if(o.sim){ /* -s: without the sizes, then what dpkg would be given: each unpacked, then each configured */
+      lines(L.filter(function(l){return !/^(Need to get|After this operation|  Download size|  Space needed)/.test(l)}).concat(simInst(deps.concat(want),false)));
+      return true;
     }
     lines(L);
     var go=function(){fetchFailed(F,E)};
@@ -3228,6 +3257,11 @@ function apt0(a,get){
   }
   pkgSync();
   if(get===true&&/^(edit|modernize)-sources$/.test(verb)){err(E+'Invalid operation '+verb);P.queue(function(){P.status(100)});return} /* apt's alone */
+  o.sim=get!==2&&(o.has('s','simulate')||['just-print','dry-run','recon','no-act'].some(function(k){return o.L[k]}))&&/^(install|reinstall|remove|purge|autoremove|upgrade|full-upgrade|dist-upgrade)$/.test(verb);
+  if(o.sim&&P.st.user!=='root'){ /* -s: what would be done, worked out without the lock; not root, apt says so first */
+    lines(['NOTE: This is only a simulation!','      '+(get?'apt-get':'apt')+' needs root privileges for real execution.','      Keep also in mind that locking is deactivated,',"      so don't depend on the relevance to the real current situation!"].concat(get?[]:['']));
+    rootApt(verb,o,get,E);return;
+  }
   if(P.st.user==='root'&&get!==2&&rootApt(verb,o,get,E))return;
   if(get!==2&&(verb==='source'||verb==='modernize-sources')&&rootApt(verb,o,get,E))return; /* neither needs root */
   if(!get&&verb==='edit-sources'){err(E+'Could not open file /etc/apt/sources.list - open (13: Permission denied)');P.queue(function(){P.status(100)});return}
@@ -3434,9 +3468,12 @@ P.setup(function(){
   });
 });
 /* the programs that have no more here than their first answer (progs/*.js, loaded when first run): that answer, with no arguments,
-   --help or --version; for anything else, the first. One that waited for its input then waits for it here, until ^D */
+   --help or --version, and those to -h, -V, -v, -Z, --bogus and a file that is not there (nosuchfile) where they differ; for anything
+   else, the first. One that waited for its input then waits for it here, until ^D */
 D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
-  var V=R[n],k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k],rc=x[0];
+  var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];
+  if(a.length===1&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))){x=X[a[0]];if(typeof x==='number')x=V[x]===0?V[0]:V[x]}
+  var rc=x[0];
   var L=x[1].replace(/\u0001H/g,P.st.home).split('\n');if(L[L.length-1]==='')L.pop();
   if(rc>0)L.forEach(function(l){err(l)});else if(L.length)lines(L);
   if(rc<0){P.input([],function(){});return}

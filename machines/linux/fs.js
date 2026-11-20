@@ -171,7 +171,14 @@ Phosphor.setup(function(P){
   sys('/usr/share/zoneinfo/'+ZONE,'f',{bin:true,size:ZONE==='Etc/UTC'?114:1200+P.hash(ZONE,2000),date:new Date(2025,9,28,20,57)});
   sys('/etc/localtime','s',{sym:'/usr/share/zoneinfo/'+ZONE,size:20+ZONE.length,mode:'lrwxrwxrwx',date:new Date(2025,7,21,10,14)});
   sys('/etc/machine-id','f',{body:['3f9c2e4b7a1d48e6b5c0d9a2e7f1c843'],mode:'-r--r--r--'});
-  sys('/etc/resolv.conf','f',{body:['# written by the DHCP client; edits here do not last','nameserver 192.0.2.53','nameserver 192.0.2.54']});
+  /* the network as the installer's netcfg left it, configured by hand (static): ifupdown's /etc/network/interfaces, brought up at boot by
+     networking.service and ifup@ens3.service, and the resolver file netcfg wrote. The inet6 stanza is the administrator's */
+  sys('/etc/resolv.conf','f',{body:function(){return (ST.domain?['search '+ST.domain]:[]).concat(['nameserver 192.0.2.53','nameserver 192.0.2.54'])},date:new Date(2025,7,21,10,14)});
+  sys('/etc/network/interfaces','f',{body:function(){return ['# This file describes the network interfaces available on your system','# and how to activate them. For more information, see interfaces(5).','',
+    'source /etc/network/interfaces.d/*','','# The loopback network interface','auto lo','iface lo inet loopback','','# The primary network interface','allow-hotplug ens3','iface ens3 inet static',
+    '\taddress '+D.ip4+'/24','\tgateway '+D.gw,'\t# dns-* options are implemented by the resolvconf package, if installed','\tdns-nameservers 192.0.2.53 192.0.2.54'].concat(ST.domain?['\tdns-search '+ST.domain]:[],
+    ['','iface ens3 inet6 static','\taddress '+D.ip6+'/64','\tgateway 2001:db8:4f2::1'])},date:new Date(2025,7,21,10,14)});
+  ['interfaces.d','if-pre-up.d','if-post-down.d'].forEach(function(d){sys('/etc/network/'+d,'d',{date:new Date(2025,0,8,12,0)})});
   sys('/etc/fstab','f',{body:['# <file system>                           <mount point>  <type>  <options>          <dump> <pass>','UUID=7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7 /              ext4    errors=remount-ro  0      1','UUID=4E1A-93C2                            /boot/efi      vfat    umask=0077         0      1']});
   sys('/etc/apt/sources.list.d/debian.sources','f',{body:['Types: deb','URIs: http://deb.debian.org/debian','Suites: trixie trixie-updates','Components: main non-free-firmware','Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp','',
     'Types: deb','URIs: http://security.debian.org/debian-security','Suites: trixie-security','Components: main non-free-firmware','Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp']});
@@ -187,6 +194,7 @@ Phosphor.setup(function(P){
     ["/etc/cron.daily/man-db",1395,2025,4,2,"755"],
     ["/etc/crontab",1042,2025,5,13],
     ["/etc/default/cron",954,2025,3,3],
+    ["/etc/default/networking",1032,2021,10,1],
     ["/etc/default/nss",1756,2026,5,29],
     ["/etc/default/ssh",133,2026,4,6],
     ["/etc/default/useradd",1117,2025,3,19],
@@ -203,6 +211,8 @@ Phosphor.setup(function(P){
     ["/etc/locale.alias",2996,2026,5,29],
     ["/etc/login.defs",5939,2025,3,19],
     ["/etc/logrotate.conf",494,2024,6,14],
+    ["/etc/network/if-down.d/resolved",759,2023,11,22,"755"],
+    ["/etc/network/if-up.d/resolved",4665,2023,11,22,"755"],
     ["/etc/networks",60,2026,10,20],
     ["/etc/nsswitch.conf",526,2026,10,20],
     ["/etc/pam.d/common-account",1208,2026,10,20],
