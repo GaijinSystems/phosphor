@@ -6,7 +6,10 @@
    put list/edit/skip, get list, and the common builtin functions, with ioa_ for formatted output; for FORTRAN,
    the free-form source Multics takes, integer, real, double precision, logical, character, dimension, assignment,
    if (logical and block), do loops, goto, continue, print, write and read with format statements or *, stop, end,
-   and the intrinsic functions. A QUIT stops a program, and start goes on with it. Loaded the first time either
+   and the intrinsic functions. Numbers are kept as the machine keeps them: double precision (and PL/I's float binary
+   above 27) with a 63-bit mantissa, worked on exactly (BigInt fractions) and cut as the DPS-8 cuts them, decimal floats
+   to their digits, and printed from the exact value, eighteen digits for FORTRAN's double precision and as many as the
+   precision gives for PL/I. A QUIT stops a program, and start goes on with it. Loaded the first time either
    compiler or a program they made runs.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The texts of the diagnostics (MSG and FMSG below) are those of pl1_error_messages_ and fort_message_table, from
@@ -91,18 +94,141 @@ function wrap(text,w){ /* words, a blank between, as many to a line as go in w c
   return L;
 }
 
+/* ---------- exact numbers: a BigInt fraction, for the 63-bit mantissa of double precision and for long decimals ---------- */
+var Z0=BigInt(0),Z1=BigInt(1),Z2=BigInt(2),Z10=BigInt(10);
+function zgcd(a,b){if(a<Z0)a=-a;if(b<Z0)b=-b;while(b){var t=a%b;a=b;b=t}return a}
+function Q(n,d){
+  if(d===undefined)d=Z1;
+  if(d<Z0){n=-n;d=-d}
+  if(d!==Z1){var g=zgcd(n,d);if(g>Z1){n/=g;d/=g}}
+  return {n:n,d:d};
+}
+function qnum(x){ /* a JavaScript number, exactly */
+  if(!x||!isFinite(x))return Q(Z0);
+  var e=0;while(!Number.isInteger(x)&&e<1100){x*=2;e++}
+  return Q(BigInt(x),Z2**BigInt(e));
+}
+function qstr(s){ /* a decimal literal, exactly: 1.5, .25e-3, 2.0d0 */
+  var m=String(s).trim().match(/^([-+]?)(\d*)\.?(\d*)(?:[eEdDqQ]([-+]?\d+))?/);
+  if(!m||!(m[2]+m[3]))return Q(Z0);
+  var n=BigInt((m[2]+m[3])||'0'),e=(m[4]?+m[4]:0)-m[3].length;
+  if(m[1]==='-')n=-n;
+  return e>=0?Q(n*Z10**BigInt(e)):Q(n,Z10**BigInt(-e));
+}
+function qadd(a,b){return Q(a.n*b.d+b.n*a.d,a.d*b.d)}
+function qsub(a,b){return Q(a.n*b.d-b.n*a.d,a.d*b.d)}
+function qmul(a,b){return Q(a.n*b.n,a.d*b.d)}
+function qdiv(a,b){return Q(a.n*b.d,a.d*b.n)}
+function qneg(a){return {n:-a.n,d:a.d}}
+function qsign(a){return a.n>Z0?1:a.n<Z0?-1:0}
+function qcmp(a,b){return qsign(qsub(a,b))}
+function zlen(z,base){return (z<Z0?-z:z).toString(base).length}
+/* to p significant digits in base 2 or 10: cut toward zero, or rounded to the nearest (a half going away from zero) */
+function qprec(x,p,base,round){
+  if(!x.n)return x;
+  var B=BigInt(base),a=x.n<Z0?-x.n:x.n,d=x.d,s=p-(zlen(a,base)-zlen(d,base)),q,r,den;
+  for(var k=0;k<3;k++){
+    var num=s>=0?a*B**BigInt(s):a;den=s>=0?d:d*B**BigInt(-s);
+    q=num/den;r=num%den;
+    if(q>=B**BigInt(p)){s--;continue}
+    if(q<B**BigInt(p-1)){s++;continue}
+    break;
+  }
+  if(round&&Z2*r>=den)q+=Z1;
+  if(x.n<Z0)q=-q;
+  return s>=0?Q(q,B**BigInt(s)):Q(q*B**BigInt(-s));
+}
+function qbits(x,p,round){return qprec(x,p,2,round)}
+function qtrunc(x){return x.n/x.d} /* toward zero, as a BigInt */
+/* the digits: k of them, rounded, and the exponent e with the value .ddd x 10^e */
+function qdigits(x,k){
+  if(!x.n)return {neg:false,s:'0'.repeat(k),e:0};
+  var a=x.n<Z0?-x.n:x.n,d=x.d,s=k-(zlen(a,10)-zlen(d,10)),q,r,den,K=Z10**BigInt(k);
+  for(var i=0;i<3;i++){
+    var num=s>=0?a*Z10**BigInt(s):a;den=s>=0?d:d*Z10**BigInt(-s);
+    q=num/den;r=num%den;
+    if(q>=K){s--;continue}
+    if(q<K/Z10){s++;continue}
+    break;
+  }
+  if(Z2*r>=den)q+=Z1;
+  var e=k-s;if(q>=K){q/=Z10;e++}
+  return {neg:x.n<Z0,s:q.toString(),e:e};
+}
+/* fixed point with d places after the point, rounded: the digits as a string, sign apart */
+function qfixed(x,d){
+  var a=x.n<Z0?-x.n:x.n,sc=Z10**BigInt(d),num=a*sc,q=num/x.d,r=num%x.d;
+  if(Z2*r>=x.d)q+=Z1;
+  var s=q.toString().padStart(d+1,'0');
+  return {neg:x.n<Z0&&q>Z0,i:s.slice(0,s.length-d),f:s.slice(s.length-d)};
+}
+function qval(x){var g=qdigits(x,20);return parseFloat((g.neg?'-':'')+'0.'+g.s+'e'+g.e)}
+
+/* the mathematical functions to 120 bits, in fixed point (FX = 2^120), for the double-precision library */
+var FB=BigInt(120),FX=Z1<<FB;
+function fx(q){return (q.n<<FB)/q.d}
+function fq(f){return Q(f,FX)}
+function fmul(a,b){return (a*b)>>FB}
+function fdiv(a,b){return (a<<FB)/b}
+function fatanInv(k){ /* atan(1/k) */
+  var K=BigInt(k),t=FX/K,s=t,n=Z1,k2=K*K,sg=-1;
+  for(;;){t/=k2;var term=t/(Z2*n+Z1);if(!term)break;s+=sg<0?-term:term;sg=-sg;n++}
+  return s;
+}
+var FPI=null,FLN2=null;
+function fpi(){if(FPI===null)FPI=BigInt(16)*fatanInv(5)-BigInt(4)*fatanInv(239);return FPI}
+function fatanh(y){var y2=fmul(y,y),t=y,s=y,n=Z1;for(;;){t=fmul(t,y2);var term=t/(Z2*n+Z1);if(!term)break;s+=term;n++}return s}
+function fln2(){if(FLN2===null)FLN2=Z2*fatanh(FX/BigInt(3));return FLN2}
+function isqrt(n){if(n<Z2)return n;var x=BigInt(1)<<BigInt(Math.ceil(zlen(n,2)/2)),y;for(;;){y=(x+n/x)>>Z1;if(y>=x)return x;x=y}}
+var QM={
+  sqrt:function(q){return Q(isqrt((q.n<<(Z2*FB))/q.d),FX)},
+  exp:function(q){
+    var x=fx(q),l=fln2(),k=(x+(x<Z0?-l/Z2:l/Z2))/l,r=x-k*l,t=FX,s=FX,n=Z1;
+    for(;;){t=fmul(t,r)/n;if(!t)break;s+=t;n++}
+    return k>=Z0?Q(s<<k,FX):Q(s,FX<<(-k));
+  },
+  log:function(q){
+    var e=zlen(q.n,2)-zlen(q.d,2),m=e>=0?Q(q.n,q.d<<BigInt(e)):Q(q.n<<BigInt(-e),q.d),f=fx(m); /* m near 1 */
+    return fq(Z2*fatanh(fdiv(f-FX,f+FX))+BigInt(e)*fln2());
+  },
+  sin:function(q){return trig(q,0)},cos:function(q){return trig(q,1)},
+  tan:function(q){var s=fx(trig(q,0)),c=fx(trig(q,1));return fq(fdiv(s,c))},
+  atan:function(q){
+    var x=fx(q),neg=x<Z0;if(neg)x=-x;
+    var inv=x>FX;if(inv)x=fdiv(FX,x);
+    for(var h=0;h<2;h++)x=fdiv(x,FX+isqrt((FX*FX+x*x)));
+    var x2=fmul(x,x),t=x,s=x,n=Z1,sg=-1;
+    for(;;){t=fmul(t,x2);var term=t/(Z2*n+Z1);if(!term)break;s+=sg<0?-term:term;sg=-sg;n++}
+    s*=BigInt(4);if(inv)s=fpi()/Z2-s;
+    return fq(neg?-s:s);
+  }
+};
+function trig(q,cos){
+  var x=fx(q),h=fpi()/Z2,k=(x+(x<Z0?-h/Z2:h/Z2))/h,r=x-k*h,j=Number(((k%BigInt(4))+BigInt(4))%BigInt(4))+cos;
+  var r2=fmul(r,r),s,t,n;
+  if(j%2===0){t=r;s=r;n=Z1;for(;;){t=-fmul(t,r2)/((Z2*n)*(Z2*n+Z1));if(!t)break;s+=t;n++}}
+  else{t=FX;s=FX;n=Z1;for(;;){t=-fmul(t,r2)/((Z2*n-Z1)*(Z2*n));if(!t)break;s+=t;n++}}
+  return fq(j%4>=2?-s:s);
+}
+
 /* ---------- output: a line that grows until a newline ends it ---------- */
 function Stream(){
   var line='';
   return {
     put:function(s){
       var parts=String(s).split('\n');
-      for(var i=0;i<parts.length-1;i++){M.out(line+parts[i]);line=''}
+      for(var i=0;i<parts.length-1;i++){fold(line+parts[i]);line=''}
       line+=parts[parts.length-1];
     },
+    trim:function(){line=line.replace(/ +$/,'')},
     col:function(){return line.length},
-    flush:function(){if(line){M.out(line);line=''}}
+    flush:function(){if(line){fold(line);line=''}}
   };
+  function fold(l){ /* the terminal's line is 79 columns: a longer one goes on in the next after \c (as tty_ folds it) */
+    if(l.length<=79){M.out(l);return}
+    M.out(l.slice(0,79).replace(/ +$/,''));
+    for(var i=79;i<l.length;i+=77)M.out('\\c'+l.slice(i,i+77));
+  }
 }
 function RunErr(name,extra){this.name=name;this.extra=extra}
 
@@ -228,7 +354,7 @@ function pl1Compile(lines,name){
     function prim(){
       var t=next();
       if(!t)throw 'syntax';
-      if(t.t==='num')return {k:'num',v:t.v,fl:t.fl,dot:t.dot};
+      if(t.t==='num')return {k:'num',v:t.v,fl:t.fl,dot:t.dot,s:t.s};
       if(t.t==='str')return {k:'str',v:t.v};
       if(t.t==='bit')return {k:'bit',v:t.v};
       if(t.t==='op'&&t.v==='('){var e=expr();expect(')');return e}
@@ -613,6 +739,10 @@ function* pl1Run(prog,st,where,args){
   function alloc(d,F){
     var len=d.len===null||d.len===undefined?null:typeof d.len==='object'?num(evalConst(d.len,F)):d.len;
     var v={d:d,type:d.type||(d.ptr?'ptr':'fixed'),len:len,varying:d.varying,fl:d.type==='float',prec:d.prec?num(evalConst(d.prec,F)):null};
+    /* the defaults: float binary (27), float decimal (10), fixed binary (17), fixed decimal (7) (MR12.8: dcl x float prints
+       nine digits, dcl z float dec ten, dcl y fixed a number ten columns wide) */
+    v.base=d.base==='dec'?'d':'b';
+    if(v.prec===null)v.prec=v.type==='float'?(v.base==='d'?10:27):v.base==='d'?7:17;
     if(d.dims){
       v.lo=d.dims.map(function(b){return num(evalConst(b[0],F))});v.hi=d.dims.map(function(b){return num(evalConst(b[1],F))});
       var n=1;for(var i=0;i<v.lo.length;i++)n*=Math.max(0,v.hi[i]-v.lo[i]+1);
@@ -627,7 +757,31 @@ function* pl1Run(prog,st,where,args){
   }
   function blank(v){return v.type==='char'?(v.varying?'':' '.repeat(Math.max(0,v.len||1))):v.type==='bit'?{b:(v.varying?'':'0'.repeat(Math.max(0,v.len||1)))}:v.type==='ptr'?null:0}
   /* values: numbers (with fl true for float), strings, {b:'0101'} for bits */
-  function N(x,fl){return {n:x,fl:!!fl}}
+  /* a number carries its base and precision (b 'b' or 'd', p) where they are known, and a float its exact value q */
+  function N(x,fl,at){var o={n:x,fl:!!fl};if(at)for(var k in at)o[k]=at[k];return o}
+  function attrs(x){var o={};['bs','p','q','lit','sc','fixdec'].forEach(function(k){if(x[k]!==undefined)o[k]=x[k]});return o}
+  function qv(x){return x.q||qnum(num(x))}
+  function fA(x){ /* as a float: a fixed value becomes a float of its own base and precision */
+    if(x.fl&&!x.fixdec)return {b:x.bs||'b',p:x.p||27};
+    return {b:x.bs||'b',p:x.p||(x.bs==='d'?7:17)};
+  }
+  function pb(f){return f.b==='b'?f.p:Math.ceil(f.p*3.32)}
+  function fRes(f,g){return f.b==='b'||g.b==='b'?{b:'b',p:Math.min(63,Math.max(pb(f),pb(g)))}:{b:'d',p:Math.min(59,Math.max(f.p,g.p))}}
+  function toBase(x,f){ /* an operand's exact value, a decimal one rounded to the binary mantissa when the result is binary */
+    var q=qv(x);if(f.b==='b'&&(x.bs==='d'))q=qbits(q,f.p<=27?27:63,true);return q;
+  }
+  /* the float result of an operation: binary in the EAQ, sums, differences and products to 71 bits and a quotient to the
+     mantissa (27 or 63 bits), the bits beyond cut off; decimal rounded to its digits */
+  function fOut(q,f,op){
+    q=f.b==='b'?qbits(q,op==='/'?(f.p<=27?27:63):71,false):qprec(q,f.p,10,true);
+    return N(qval(q),true,{bs:f.b,p:f.p,q:q});
+  }
+  function fFn(x,name){ /* sqrt, sin and the rest: a float of the argument's base and precision */
+    var f=fA(x),q=qv(x),r;
+    if(f.b==='b'&&f.p<=27)r=qbits(qnum(Math[name](num(x))),27,false);
+    else{r=name==='log10'?qdiv(QM.log(q),QM.log(qstr('10'))):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
+    return N(qval(r),true,{bs:f.b,p:f.p,q:r});
+  }
   function num(x){
     if(x&&typeof x==='object'&&'n' in x)return x.n;
     if(typeof x==='number')return x;
@@ -663,7 +817,13 @@ function* pl1Run(prog,st,where,args){
       if(!isFinite(n))throw new RunErr('size');
       return v.d&&v.d.scale?n:Math.trunc(n);
     }
-    return n;
+    /* a float variable: binary keeps 27 or 63 bits of mantissa, cut off from a binary value and rounded from a decimal
+       one; decimal keeps its digits, rounded (MR12.8: a float bin (27) set from a float bin (63) third prints
+       3.33333332e-001, set to 0.7 prints 7.00000003e-001) */
+    var q=isNum(x)?qv(x):qnum(n);
+    if(v.base==='b')q=qbits(q,v.prec<=27?27:63,isNum(x)&&x.bs==='d');
+    else q=qprec(q,v.prec,10,true);
+    return {n:qval(q),q:q};
   }
   function elem(v,subs){
     if(!v.a)throw new RunErr('subscriptrange');
@@ -672,8 +832,8 @@ function* pl1Run(prog,st,where,args){
     return k;
   }
   function typed(v,x){ /* a variable's value, with what it is */
-    if(v.type==='fixed')return N(x,false);
-    if(v.type==='float')return N(x,true);
+    if(v.type==='fixed')return N(x,false,{bs:v.base,p:v.prec});
+    if(v.type==='float')return x&&typeof x==='object'?N(x.n,true,{bs:v.base,p:v.prec,q:x.q}):N(x,true,{bs:v.base,p:v.prec});
     return x;
   }
   function get(r,F){
@@ -696,14 +856,41 @@ function* pl1Run(prog,st,where,args){
     }
     v.v=conv(v,x);
   }
+  function fixA(x){ /* a fixed value's base and precision; a decimal integer constant meeting a binary one is converted */
+    return {b:x.bs||'b',p:x.p||(x.bs==='d'?7:17),lit:!!x.lit};
+  }
   function arith(op,a,b){
     var fl=!!(a.fl||b.fl),x=a.n,y=b.n,r;
+    if(fl&&op!=='**'){ /* float: exact, then cut to the result's precision */
+      var f=fRes(fA(a),fA(b)),p=toBase(a,f),q=toBase(b,f);
+      if(op==='/'&&!q.n)throw new RunErr('zerodivide');
+      return fOut(op==='+'?qadd(p,q):op==='-'?qsub(p,q):op==='*'?qmul(p,q):qdiv(p,q),f,op);
+    }
+    if(!fl&&op==='/'){ /* fixed division: the largest precision, the scale what is left (decimal 59 digits, binary 71 bits);
+      the quotient cut to the scale (MR12.8: put list (7/2) prints 3.5 and 57 zeros, fixed decimal (59,58)) */
+      if(y===0)throw new RunErr('zerodivide');
+      var A0=fixA(a),C0=fixA(b),dec=A0.b==='d'&&C0.b==='d',pp=dec?59:71,
+        pa0=dec?A0.p:(A0.b==='d'?Math.ceil(A0.p*3.32):A0.p),sc=Math.max(0,pp-pa0),dsc=dec?sc:Math.ceil(sc/3.32),dp=dec?59:Math.ceil(71/3.32)+1;
+      var qq=qdiv(qnum(x),qnum(y)),sz=Z10**BigInt(dsc),tq=Q(qtrunc(qmul(qq,Q(sz))),sz);
+      return N(qval(tq),qval(tq)!==Math.trunc(qval(tq)),{bs:'d',p:dp,q:tq,fixdec:true,sc:dsc});
+    }
+    if(fl&&op==='**'&&!b.fl&&Number.isInteger(y)&&Math.abs(y)<=64){
+      var f2=fA(a),base=toBase(a,f2),acc=Q(Z1);for(var i=0;i<Math.abs(y);i++)acc=qmul(acc,base);
+      if(y<0){if(!acc.n)throw new RunErr('zerodivide');acc=qdiv(Q(Z1),acc)}
+      return fOut(acc,f2,'*');
+    }
     switch(op){
       case '+':r=x+y;break;case '-':r=x-y;break;case '*':r=x*y;break;
       case '/':if(y===0)throw new RunErr('zerodivide');r=x/y;fl=fl||r!==Math.trunc(r);break;
       case '**':r=Math.pow(x,y);if(!isFinite(r))throw new RunErr('overflow');fl=fl||y<0;break;
     }
     if(!fl&&Math.abs(r)>34359738367)throw new RunErr('fixedoverflow');
+    if(fl)return N(r,fl);
+    if(op==='+'||op==='-'||op==='*'){ /* the precision of the result: p+1 for a sum, p+q+1 for a product (71 binary digits at most, 59 decimal) */
+      var A=fixA(a),C=fixA(b),bb=A.b==='b'||C.b==='b',pa=bb&&A.b==='d'?Math.ceil(A.p*3.32):A.p,pc=bb&&C.b==='d'?Math.ceil(C.p*3.32):C.p;
+      var pr=op==='*'?pa+pc+1:Math.max(pa,pc)+1;
+      return N(r,false,{bs:bb?'b':'d',p:Math.min(bb?71:59,pr)});
+    }
     return N(r,fl);
   }
   function cmp(op,a,b){
@@ -718,13 +905,18 @@ function* pl1Run(prog,st,where,args){
   function truth(x){if(isBit(x))return x.b.indexOf('1')>=0;if(isNum(x))return x.n!==0;return String(x).replace(/[^01]/g,'').indexOf('1')>=0}
   function val(e,F){
     switch(e.k){
-      case 'num':return N(e.v,e.fl||e.dot&&e.v!==Math.trunc(e.v));
+      case 'num':{ /* a constant: decimal, of as many digits as it is written with */
+        var src=e.s||String(e.v),mant=src.replace(/[eE].*$/,''),dg=mant.replace('.','').length,frac=mant.indexOf('.')>=0?mant.length-mant.indexOf('.')-1:0;
+        if(e.fl)return N(e.v,true,{bs:'d',p:dg,q:qstr(src)});
+        if(e.dot&&e.v!==Math.trunc(e.v))return N(e.v,true,{bs:'d',p:dg,q:qstr(src),fixdec:true,sc:frac});
+        return N(e.v,false,{bs:'d',p:dg,lit:true});
+      }
       case 'str':return e.v;
       case 'bit':return {b:e.v};
       case 'un':{
         var a=val(e.a,F);
         if(e.op==='^'){var b=isBit(a)?a.b:str(a);return {b:b.replace(/[01]/g,function(c){return c==='1'?'0':'1'})}}
-        if(e.op==='-'){var n=isNum(a)?a:N(num(a));return N(-n.n,n.fl)}
+        if(e.op==='-'){var n=isNum(a)?a:N(num(a)),at=attrs(n);if(at.q)at.q=qneg(at.q);return N(-n.n,n.fl,at)}
         return isNum(a)?a:N(num(a));
       }
       case 'bin':{
@@ -750,19 +942,23 @@ function* pl1Run(prog,st,where,args){
     var A=(e.args||[]).map(function(a){return val(a,F)}),n=e.name,x=A[0];
     function need(k){if(A.length<k)throw new RunErr('error')}
     switch(n){
-      case 'abs':need(1);return N(Math.abs(num(x)),x.fl);
+      case 'abs':{need(1);var ab=attrs(x);if(ab.q&&ab.q.n<Z0)ab.q=qneg(ab.q);delete ab.lit;return N(Math.abs(num(x)),x.fl,ab)}
       case 'mod':{need(2);var a=num(A[0]),b=num(A[1]);if(b===0)return N(a,A[0].fl);return N(a-b*Math.floor(a/b),A[0].fl||A[1].fl)}
       case 'max':return N(Math.max.apply(null,A.map(num)),A.some(function(v){return v.fl}));
       case 'min':return N(Math.min.apply(null,A.map(num)),A.some(function(v){return v.fl}));
-      case 'sqrt':{need(1);var s=num(x);if(s<0)throw new RunErr('error',['sqrt: argument is negative']);return N(Math.sqrt(s),true)}
-      case 'sin':return N(Math.sin(num(x)),true);case 'cos':return N(Math.cos(num(x)),true);case 'tan':return N(Math.tan(num(x)),true);
-      case 'atan':return N(A.length>1?Math.atan2(num(A[0]),num(A[1])):Math.atan(num(x)),true);
-      case 'exp':return N(Math.exp(num(x)),true);case 'log':return N(Math.log(num(x)),true);case 'log10':return N(Math.log10(num(x)),true);
+      /* the mathematical builtins give a float of the argument's base and precision (MR12.8: sqrt (2) prints 1.e+000,
+         a fixed decimal (1) argument making a float decimal (1) result; sqrt (2.0e0) 1.4e+000) */
+      case 'sqrt':{need(1);var s=num(x);if(s<0)throw new RunErr('error',['sqrt: argument is negative']);return fFn(x,'sqrt')}
+      case 'sin':need(1);return fFn(x,'sin');case 'cos':need(1);return fFn(x,'cos');case 'tan':need(1);return fFn(x,'tan');
+      case 'atan':if(A.length>1)return N(Math.atan2(num(A[0]),num(A[1])),true);need(1);return fFn(x,'atan');
+      case 'exp':need(1);return fFn(x,'exp');
+      case 'log':need(1);if(num(x)<=0)throw new RunErr('error',['log: argument is zero or negative']);return fFn(x,'log');
+      case 'log10':need(1);if(num(x)<=0)throw new RunErr('error',['log10: argument is zero or negative']);return fFn(x,'log10');
       case 'floor':return N(Math.floor(num(x)),x.fl);case 'ceil':return N(Math.ceil(num(x)),x.fl);case 'trunc':return N(Math.trunc(num(x)),x.fl);
       case 'round':{var f=Math.pow(10,num(A[1]||N(0)));return N(Math.round(num(x)*f)/f,x.fl)}
       case 'sign':return N(Math.sign(num(x)),false);
       case 'fixed':case 'binary':case 'bin':case 'decimal':case 'dec':return N(n==='fixed'?Math.trunc(num(x)):num(x),n==='fixed'?false:x.fl);
-      case 'float':return N(num(x),true);
+      case 'float':{var ff=fA(x),fp=A.length>1?Math.trunc(num(A[1])):ff.p;return N(num(x),true,{bs:ff.b,p:fp,q:qv(x)})}
       case 'divide':{var dv=num(A[1]);if(dv===0)throw new RunErr('zerodivide');var q=num(A[0])/dv;return N(A.length>3&&num(A[3])>0?q:Math.trunc(q),false)}
       case 'length':return N((isBit(x)?x.b:str(x)).length);
       case 'substr':{
@@ -796,9 +992,21 @@ function* pl1Run(prog,st,where,args){
     throw new RunErr('error');
   }
   /* list-directed output of a number: fixed as an integer, right-justified, float in E-form */
+  /* list-directed output of a number, as Multics PL/I converts it to characters: fixed right-justified in its
+     precision's width (decimal p+3, binary that of the decimal precision ceil(p/3.32)+1; a decimal integer constant is
+     taken as binary), float as d.ddd...e+xxx with as many digits as its precision (decimal p, binary ceil(p/3.32))
+     (MR12.8: fixed bin (17) is ten wide, fixed bin (35) fifteen, float bin (63) prints 6.666666666666666666e-001) */
+  function fixW(x){
+    if(!x.p)return LISTW;
+    if(x.bs==='d'&&!x.lit)return x.p+3;
+    var p=x.bs==='d'?Math.ceil(x.p*3.32):x.p;
+    return Math.ceil(p/3.32)+4;
+  }
   function listNum(x){
-    if(!x.fl)return String(Math.trunc(x.n)).padStart(LISTW,' ');
-    return eForm(x.n);
+    if(x.fixdec){var fq2=qfixed(qv(x),x.sc);return ((x.n<0?'-':'')+fq2.i+'.'+fq2.f).padStart(x.p+3)}
+    if(!x.fl)return String(Math.trunc(x.n)).padStart(fixW(x),' ');
+    var f=fA(x),k=f.b==='d'?f.p:Math.ceil(f.p/3.32),q=qv(x),g=qdigits(q,k),e=q.n?g.e-1:0;
+    return (g.neg?'-':' ')+g.s.charAt(0)+'.'+g.s.slice(1)+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(3,'0');
   }
   /* ---------- calls ---------- */
   var callDepth=0;
@@ -854,9 +1062,14 @@ function* pl1Run(prog,st,where,args){
   }
   function ioa(A,nl){st.put(ioaFmt(A)+(nl?'\n':''))}
   /* ---------- stream output: put list, put edit, put skip ---------- */
-  function putItem(s){ /* list-directed: each item at the next tab stop, a blank after it */
-    var c=st.col();
-    if(c>0){var stop=Math.ceil(c/TABW)*TABW;if(stop-c<1)stop+=TABW;st.put(' '.repeat(stop-c))}
+  function putItem(s){ /* list-directed: each item at the next tab stop, every tenth column, a blank after it; one that does
+    not fit in the 79 columns goes on a new line (MR12.8) */
+    var c=st.col(),t=s.replace(/ $/,'');
+    if(c>0){
+      var stop=Math.ceil(c/10)*10;
+      if(stop+t.length>79){st.trim();st.put('\n')}
+      else st.put(' '.repeat(stop-c));
+    }
     st.put(s);
   }
   function listForm(x){
@@ -886,8 +1099,15 @@ function* pl1Run(prog,st,where,args){
       var x=val(it,F),g=nextData();if(!g)return;
       var f=g.f,A=g.A,s;
       if(f.k==='a'){s=isNum(x)?listNum(x).trim():str(x);if(A.length)s=(s+' '.repeat(A[0])).slice(0,A[0])}
-      else if(f.k==='f'){var w=A[0]||10,dd=A[1]||0,n=num(x);s=dd?n.toFixed(dd):String(Math.round(n));if(s.length>w)throw new RunErr('size');s=s.padStart(w)}
-      else if(f.k==='e'){var w2=A[0]||13,d2=A.length>1?A[1]:6;s=eEdit(num(x),w2,d2)}
+      else if(f.k==='f'){ /* from the exact value (MR12.8: f(25,22) of a float bin (63) third is 0.3333333333333333333153) */
+        var w=A[0]||10,dd=A[1]||0,qx=isNum(x)?qv(x):qnum(num(x)),fx=qfixed(qx,dd),neg=qx.n<Z0&&/[1-9]/.test(fx.i+fx.f);
+        s=(neg?'-':'')+fx.i+(dd?'.'+fx.f:'');if(s.length>w)throw new RunErr('size');s=s.padStart(w);
+      }
+      else if(f.k==='e'){ /* d places after the point, s significant digits (d+1 if not given), a three-digit exponent */
+        var w2=A[0]||13,d2=A.length>1?A[1]:6,sg=A.length>2?A[2]:d2+1,qe=isNum(x)?qv(x):qnum(num(x)),g=qdigits(qe,Math.max(1,sg)),ex=qe.n?g.e-(sg-d2):0;
+        s=(g.neg?'-':'')+g.s.slice(0,sg-d2)+'.'+g.s.slice(sg-d2)+'e'+(ex<0?'-':'+')+String(Math.abs(ex)).padStart(3,'0');
+        s=s.padStart(w2);
+      }
       else if(f.k==='b'){s=isBit(x)?x.b:Math.trunc(num(x)).toString(2);if(A.length)s=(s+' '.repeat(A[0])).slice(0,A[0])}
       else if(f.k==='p'){s=str(x)}
       else s=str(x);
@@ -1000,14 +1220,12 @@ function* pl1Run(prog,st,where,args){
     throw e;
   }
 }
-var LISTW=10,TABW=25; /* list-directed output (as Multics PL/I lays it out): fixed numbers right-justified in ten
-  columns, each item at a tab stop of 25 */
+var LISTW=10; /* list-directed output: a fixed number whose precision is not known, right-justified in ten columns */
 function eForm(n){ /* float list-directed form, as 1.50000e+00 */
   if(n===0)return ' 0.00000e+00';
   var s=n.toExponential(5).replace(/e([+-])(\d)$/,'e$10$2');
   return (n<0?'':' ')+s;
 }
-function eEdit(n,w,d){var s=n.toExponential(Math.max(0,d)).replace(/e([+-])(\d)$/,'e$10$2');return s.padStart(w)}
 
 /* =================================================================================================================
    FORTRAN
@@ -1124,7 +1342,7 @@ function fexpr(s){ /* a FORTRAN expression */
     if(/\s/.test(c)){i++;continue}
     if(c==='"'||c==="'"){var j=i+1,v='';for(;;){if(j>=s.length)throw ['syntax','end of this statement'];if(s[j]===c){if(s[j+1]===c){v+=c;j+=2;continue}break}v+=s[j++]}T.push({t:'str',v:v});i=j+1;continue}
     if((m=s.slice(i).match(/^\.(eq|ne|lt|le|gt|ge|and|or|not|eqv|neqv|true|false)\./i))){var w=m[1].toLowerCase();T.push(w==='true'||w==='false'?{t:'log',v:w==='true'}:{t:'op',v:'.'+w+'.'});i+=m[0].length;continue}
-    if((m=s.slice(i).match(/^(\d+\.?\d*|\.\d+)([eEdD][+-]?\d+)?/))){T.push({t:'num',v:parseFloat(m[1]+(m[2]?'e'+m[2].slice(1):'')),real:/[.eEdD]/.test(m[0]),dp:/[dD]/.test(m[0])});i+=m[0].length;continue}
+    if((m=s.slice(i).match(/^(\d+\.?\d*|\.\d+)([eEdD][+-]?\d+)?/))){T.push({t:'num',v:parseFloat(m[1]+(m[2]?'e'+m[2].slice(1):'')),real:/[.eEdD]/.test(m[0]),dp:/[dD]/.test(m[0]),s:m[0]});i+=m[0].length;continue}
     if((m=s.slice(i).match(/^[a-z][a-z0-9_$]*/i))){T.push({t:'id',v:m[0].toLowerCase()});i+=m[0].length;continue}
     if((m=s.slice(i).match(/^(\*\*|\/\/|==|\/=|<=|>=|[-+*\/(),<>])/))){T.push({t:'op',v:m[0]});i+=m[0].length;continue}
     throw ['syntax','the characters '+c];
@@ -1135,7 +1353,7 @@ function fexpr(s){ /* a FORTRAN expression */
   function prim(){
     var t=T[p++];
     if(!t)throw ['syntax','the end of this statement'];
-    if(t.t==='num')return {k:'num',v:t.v,real:t.real,dp:t.dp};
+    if(t.t==='num')return {k:'num',v:t.v,real:t.real,dp:t.dp,s:t.s};
     if(t.t==='str')return {k:'str',v:t.v};
     if(t.t==='log')return {k:'log',v:t.v};
     if(t.t==='op'&&t.v==='('){var e=or();need(')');return e}
@@ -1174,6 +1392,7 @@ function fparse(s){ /* a format: I F E A X L / and 'text', with counts and group
       if(c==='('){var g=list();if(s[i]!==')')throw ['syntax','end of this statement'];i++;L.push({k:'group',rep:rep,items:g});continue}
       if(c==='h'){L.push({k:'lit',v:s.substr(i,rep)});i+=rep;continue}
       if(c==='x'){L.push({k:'x',n:rep});continue}
+      if(c==='p'){L.push({k:'p',n:m[1]?+m[1]:0});continue}
       if(c==='t'){var tm=s.slice(i).match(/^\d+/);i+=tm?tm[0].length:0;L.push({k:'t',n:tm?+tm[0]:1});continue}
       var wm=s.slice(i).match(/^(\d+)(?:\.(\d+))?(?:[eE](\d+))?/);
       if(wm)i+=wm[0].length;
@@ -1224,20 +1443,26 @@ function* ftRun(prog,st,where){
     });
   }
   function implicitType(n){return /^[i-n]/.test(n)?'integer':'real'}
-  function zero(v){return v.type==='character'?' '.repeat(v.len):v.type==='logical'?false:0}
+  function zero(v){return v.type==='character'?' '.repeat(v.len):v.type==='logical'?false:v.type==='doubleprecision'?D(Q(Z0)):0}
   function vr(n){if(!V[n])V[n]={type:implicitType(n),v:0};return V[n]}
   function num(x){if(typeof x==='number')return x;if(typeof x==='boolean')return x?1:0;if(x&&typeof x==='object')return x.n;var f=parseFloat(x);return isNaN(f)?0:f}
   function I(x){return {n:x,i:true}}
-  function R(x,dp){return dp?{n:x,i:false,dp:true}:{n:x,i:false}}
+  function R(x,dp){return dp?D(qOf(x)):{n:x,i:false}}
+  /* double precision: the exact value of the 63-bit mantissa (n is near it, for comparisons and loops) */
+  function D(q){return {n:qval(q),i:false,dp:true,q:q}}
+  function qOf(x){return x&&typeof x==='object'&&x.q?x.q:qnum(num(x))}
   function isDp(x){return !!(x&&typeof x==='object'&&x.dp)}
   function isInt(x){return x&&typeof x==='object'&&x.i}
+  /* a value going into a variable: real keeps the first 27 bits of the mantissa and double precision the first 63
+     (fst and dfst store the high part of the register, the rest cut off) */
   function store(v,x){
-    if(v.type==='integer')return Math.trunc(num(x));
+    if(v.type==='integer')return isDp(x)?Number(qtrunc(x.q)):Math.trunc(num(x));
     if(v.type==='character'){var s=typeof x==='string'?x:String(num(x));return (s+' '.repeat(v.len)).slice(0,v.len)}
     if(v.type==='logical')return typeof x==='boolean'?x:!!num(x);
-    return num(x);
+    if(v.type==='doubleprecision')return D(qbits(qOf(x),63,false));
+    return sgl(isDp(x)?qval(qbits(x.q,27,false)):num(x),false);
   }
-  function wrapv(v,x){if(v.type==='integer')return I(x);if(v.type==='character'||v.type==='logical')return x;return R(x,v.type==='doubleprecision')}
+  function wrapv(v,x){if(v.type==='integer')return I(x);if(v.type==='character'||v.type==='logical')return x;if(v.type==='doubleprecision')return x&&x.q?x:D(qOf(x));return R(x)}
   function idx(v,args){
     var subs=args.map(function(a){return Math.trunc(num(ev(a)))}),k=0,m=1;
     for(var i=0;i<subs.length;i++){if(subs[i]<1||subs[i]>v.dims[i])throw new RunErr('subscriptrange');k+=(subs[i]-1)*m;m*=v.dims[i]}
@@ -1245,15 +1470,40 @@ function* ftRun(prog,st,where){
   }
   function intr(n,A){
     var a=A.map(ev),x=a[0];
+    /* the double-precision library: the d names, and the generic names given a double-precision argument; the result
+       is the exact value cut to 63 bits (MR12.8: dsqrt(2.0d0) .141421356237309505D+01, dsin(1.0d0) .841470984807896507D+00) */
+    var dn=n.charAt(0)==='d'&&P.has(DPF,n.slice(1))?n.slice(1):a.some(isDp)&&P.has(DPF,n)?n:null;
+    if(dn!==null&&x!==undefined){
+      var q=qOf(x),q2=a.length>1?qOf(a[1]):null;
+      switch(dn){
+        case 'sqrt':if(q.n<Z0)throw new RunErr('error',['dsqrt: argument is negative']);return D(qbits(QM.sqrt(q),63,true)); /* the square root rounded, the others cut */
+        case 'exp':return D(qbits(QM.exp(q),63,false));
+        case 'log':case 'alog':if(q.n<=Z0)throw new RunErr('error',['dlog: argument is zero or negative']);return D(qbits(QM.log(q),63,false));
+        case 'log10':case 'alog10':if(q.n<=Z0)throw new RunErr('error',['dlog10: argument is zero or negative']);return D(qbits(qdiv(QM.log(q),QM.log(qstr('10'))),63,false));
+        case 'sin':return D(qbits(QM.sin(q),63,false));case 'cos':return D(qbits(QM.cos(q),63,false));
+        case 'tan':return D(qbits(QM.tan(q),63,false));
+        case 'atan':return D(qbits(QM.atan(q),63,false));
+        case 'abs':return D(q.n<Z0?qneg(q):q);
+        case 'mod':{if(!q2.n)throw new RunErr('zerodivide');var t=qtrunc(qdiv(q,q2));return D(qbits(qsub(q,qmul(Q(t),q2)),63,false))}
+        case 'int':return D(Q(qtrunc(q)));
+        case 'nint':{var h=qadd(q,Q(q.n<Z0?-Z1:Z1,Z2));return D(Q(qtrunc(h)))}
+        case 'sign':return D(q2.n<Z0?(q.n<Z0?q:qneg(q)):(q.n<Z0?qneg(q):q));
+        case 'max':case 'max1':case 'min':case 'min1':{var best=qOf(a[0]),mx=dn.charAt(1)==='a';for(var i=1;i<a.length;i++){var c=qcmp(qOf(a[i]),best);if(mx?c>0:c<0)best=qOf(a[i])}return D(best)}
+      }
+    }
     switch(n){
+      case 'dble':return D(qOf(x));
+      case 'sngl':return R(qval(qbits(qOf(x),27,false)));
+      case 'idint':return I(isDp(x)?Number(qtrunc(x.q)):Math.trunc(num(x)));
+      case 'idnint':return I(Math.round(num(x)));
       case 'mod':{var b=num(a[1]);if(b===0)throw new RunErr('zerodivide');var r=num(x)%b;return isInt(x)&&isInt(a[1])?I(r):R(r)}
       case 'abs':case 'iabs':return isInt(x)?I(Math.abs(num(x))):R(Math.abs(num(x)));
       case 'sqrt':{if(num(x)<0)throw new RunErr('error',['sqrt: argument is negative']);return R(Math.sqrt(num(x)))}
       case 'sin':return R(Math.sin(num(x)));case 'cos':return R(Math.cos(num(x)));case 'tan':return R(Math.tan(num(x)));
       case 'atan':return R(Math.atan(num(x)));case 'exp':return R(Math.exp(num(x)));
       case 'alog':case 'log':return R(Math.log(num(x)));case 'alog10':case 'log10':return R(Math.log10(num(x)));
-      case 'int':case 'ifix':return I(Math.trunc(num(x)));case 'nint':return I(Math.round(num(x)));
-      case 'real':case 'float':return R(num(x));
+      case 'int':case 'ifix':return I(isDp(x)?Number(qtrunc(x.q)):Math.trunc(num(x)));case 'nint':return I(Math.round(num(x)));
+      case 'real':case 'float':return R(isDp(x)?qval(qbits(x.q,27,false)):num(x));
       case 'max':case 'max0':case 'amax1':{var m=Math.max.apply(null,a.map(num));return a.every(isInt)?I(m):R(m)}
       case 'min':case 'min0':case 'amin1':{var m2=Math.min.apply(null,a.map(num));return a.every(isInt)?I(m2):R(m2)}
       case 'len':return I(String(x).length);
@@ -1262,12 +1512,31 @@ function* ftRun(prog,st,where){
     }
     return undefined;
   }
+  /* double-precision arithmetic in the AQ register: sums, differences and products keep 71 bits of mantissa until the
+     value is stored; dfdv gives a 63-bit quotient. The bits beyond are cut off, as the DPS-8 does (MR12.8: x = 1.0d0/3.0d0
+     then x*3.0d0 - 1.0d0 prints -.542101086242752217D-19) */
+  function dpArith(op,a,b,intPow){
+    switch(op){
+      case '+':return D(qbits(qadd(a,b),71,false));
+      case '-':return D(qbits(qsub(a,b),71,false));
+      case '*':return D(qbits(qmul(a,b),71,false));
+      case '/':if(!b.n)throw new RunErr('zerodivide');return D(qbits(qdiv(a,b),63,false));
+      case '**':{
+        if(intPow&&b.d===Z1){var k=b.n<Z0?-b.n:b.n,r=Q(Z1),base=a;if(k>BigInt(4096))k=BigInt(4096);for(;k>Z0;k>>=Z1){if(k&Z1)r=qbits(qmul(r,base),71,false);base=qbits(qmul(base,base),71,false)}if(b.n<Z0){if(!r.n)throw new RunErr('zerodivide');r=qdiv(Q(Z1),r)}return D(qbits(r,63,false))}
+        if(a.n<=Z0){if(!a.n)return D(Q(Z0));throw new RunErr('error',['dexp: argument is negative'])}
+        return D(qbits(QM.exp(qmul(b,QM.log(a))),63,false));
+      }
+    }
+  }
   function ev(e){
     switch(e.k){
-      case 'num':return e.real?R(e.v,e.dp):I(e.v);
+      case 'num': /* a constant is converted when the program is compiled, to the nearest value the mantissa holds */
+        if(!e.real)return I(e.v);
+        if(!e.c)e.c=e.dp?D(qbits(qstr(e.s||String(e.v)),63,true)):R(qval(qbits(qstr(e.s||String(e.v)),27,true)));
+        return e.c;
       case 'str':return e.v;
       case 'log':return e.v;
-      case 'un':{var a=ev(e.a);if(e.op==='.not.')return !truth(a);return e.op==='-'?(isInt(a)?I(-num(a)):R(-num(a),isDp(a))):a}
+      case 'un':{var a=ev(e.a);if(e.op==='.not.')return !truth(a);return e.op==='-'?(isInt(a)?I(-num(a)):isDp(a)?D(qneg(a.q)):R(-num(a))):a}
       case 'bin':{
         var x=ev(e.a),y=ev(e.b);
         if(e.op==='//')return String(x)+String(y);
@@ -1275,12 +1544,14 @@ function* ftRun(prog,st,where){
         if(e.op==='.eqv.')return truth(x)===truth(y);if(e.op==='.neqv.')return truth(x)!==truth(y);
         if(/^(==|\/=|<|<=|>|>=)$/.test(e.op)){
           var p=typeof x==='string'?x:num(x),q=typeof y==='string'?y:num(y);
+          if(isDp(x)||isDp(y)){p=qcmp(qOf(x),qOf(y));q=0}
           return {'==':p===q,'/=':p!==q,'<':p<q,'<=':p<=q,'>':p>q,'>=':p>=q}[e.op];
         }
         var ii=isInt(x)&&isInt(y),u=num(x),w=num(y),r;
+        if(isDp(x)||isDp(y))return dpArith(e.op,qOf(x),qOf(y),isInt(y));
         switch(e.op){
           case '+':r=u+w;break;case '-':r=u-w;break;case '*':r=u*w;break;
-          case '/':if(w===0)throw new RunErr(ii?'zerodivide':'zerodivide');r=ii?Math.trunc(u/w):u/w;break;
+          case '/':if(w===0)throw new RunErr(ii?'zerodivide':'zerodivide');r=ii?Math.trunc(u/w):sgl(u/w,false);break; /* fdv: a 27-bit quotient */
           case '**':r=Math.pow(u,w);if(ii)r=Math.trunc(r);break;
         }
         if(ii&&Math.abs(r)>34359738367)throw new RunErr('fixedoverflow');
@@ -1302,11 +1573,11 @@ function* ftRun(prog,st,where){
     if(typeof x==='string')return x;
     if(typeof x==='boolean')return x?' T':' F';
     if(isInt(x))return String(x.n).padStart(FTLIST_I);
-    return isDp(x)?ftDouble(x.n):ftReal(x.n);
+    return isDp(x)?ftDouble(x.q):ftReal(x.n);
   }
   function fmtOut(F,items,cc){ /* cc: write's records, whose first character is carriage control and is not printed
       (MR12.8: write with ("ab", 1x, "cd") prints "b cd"; print with the same format prints all of it) */
-    var line='',k=0;
+    var line='',k=0,scale=0;
     function out(){st.put((cc?line.slice(1):line)+'\n');line=''}
     function run(L){
       for(var i=0;i<L.length;i++){
@@ -1314,13 +1585,15 @@ function* ftRun(prog,st,where){
         if(f.k==='group'){for(var r=0;r<f.rep;r++)if(run(f.items)===false)return false;continue}
         if(f.k==='lit'){line+=f.v;continue}
         if(f.k==='x'){line+=' '.repeat(f.n);continue}
+        if(f.k==='p'){scale=f.n;continue}
         if(f.k==='t'){line=(line+' '.repeat(f.n)).slice(0,f.n-1);continue}
         if(f.k==='/'){out();continue}
         if(k>=items.length)return false;
         var x=items[k++],w=f.w,s;
         if(f.k==='i'){s=String(Math.trunc(num(x)));if(w===null)w=s.length;s=s.length>w?'*'.repeat(w):s.padStart(w)}
-        else if(f.k==='f'){var d=f.d===null?0:f.d;s=num(x).toFixed(d);if(d===0)s+='.';if(s.charAt(0)==='0'&&w!==null&&s.length>w)s=s.slice(1);if(w===null)w=s.length;s=s.length>w?'*'.repeat(w):s.padStart(w)}
-        else if(f.k==='e'||f.k==='d'||f.k==='g'){var dd=f.d===null?6:f.d,m=num(x);var ex=m===0?0:Math.floor(Math.log10(Math.abs(m)))+1,mant=m===0?0:m/Math.pow(10,ex);s=(mant<0?'-':'')+'0.'+Math.abs(mant).toFixed(dd).slice(2)+'E'+(ex<0?'-':'+')+String(Math.abs(ex)).padStart(2,'0');if(w===null)w=s.length;s=s.length>w?'*'.repeat(w):s.padStart(w)}
+        else if(f.k==='f'||f.k==='e'||f.k==='d'||f.k==='g'){
+          s=ftEdit(f.k,qOf(x),w,f.d===null?(f.k==='f'?0:6):f.d,scale);
+        }
         else if(f.k==='a'){s=typeof x==='string'?x:String(listItem(x));if(w!==null)s=s.length>w?s.slice(0,w):s.padStart(w)}
         else if(f.k==='l'){s=truth(x)?'T':'F';if(w)s=s.padStart(w)}
         else s=String(listItem(x));
@@ -1432,23 +1705,50 @@ function* ftRun(prog,st,where){
   }
 }
 var FTLIST_I=16; /* list-directed output: an integer right-justified in sixteen columns */
-function ftReal(n){ /* a real in list-directed output: always in E-form, .xxxxxxxxE+yy in sixteen columns, the value
-   first cut to the 27 bits of a single-precision mantissa (2.0/3.0 prints .66666666E+00) */
-  if(n===0)return '.00000000E+00'.padStart(16);
+var DPF={sqrt:1,exp:1,log:1,log10:1,sin:1,cos:1,tan:1,atan:1,abs:1,mod:1,int:1,nint:1,sign:1,max:1,max1:1,min:1,min1:1,alog:1,alog10:1};
+function sgl(n,round){ /* a single-precision value: 27 bits of mantissa, cut off or rounded */
+  if(!n||!isFinite(n))return n;
   var a=Math.abs(n),e2=Math.floor(Math.log2(a))+1,m=a/Math.pow(2,e2);
-  m=Math.floor(m*134217728)/134217728;a=m*Math.pow(2,e2);
-  var ex=Math.floor(Math.log10(a))+1,f=a/Math.pow(10,ex),d=Math.round(f*1e8);
-  if(d>=1e8){d=Math.round(d/10);ex++}
-  if(d<1e7){d*=10;ex--}
-  return ((n<0?'-':'')+'.'+String(d)+'E'+(ex<0?'-':'+')+String(Math.abs(ex)).padStart(2,'0')).padStart(16);
+  if(m>=1){m/=2;e2++}else if(m<0.5){m*=2;e2--}
+  m=(round?Math.round(m*134217728):Math.floor(m*134217728))/134217728;
+  return (n<0?-1:1)*m*Math.pow(2,e2);
 }
-
-function ftDouble(n){ /* double precision in list-directed output: .xxxxxxxxxxxxxxxxxxD+yy, eighteen digits, in twenty-six
-   columns. The machine's 63-bit mantissa gives eighteen good digits; here the last two are 0 (MR12.8 prints 2.0d0/3.0d0
-   as .666666666666666667D+00, this .666666666666666700D+00) */
-  if(n===0)return '.000000000000000000D+00'.padStart(26);
-  var m=Math.abs(n).toExponential(15).split('e'),d=(m[0].replace('.','')+'00'),ex=+m[1]+1;
-  return ((n<0?'-':'')+'.'+d+'D'+(ex<0?'-':'+')+String(Math.abs(ex)).padStart(2,'0')).padStart(26);
+function dExp(e,letter,w){return letter+(e<0?'-':'+')+String(Math.abs(e)).padStart(w||2,'0')}
+function ftReal(n){ /* a real in list-directed output: always in E-form, .xxxxxxxxE+yy in sixteen columns, eight digits
+   rounded (MR12.8: 1.0/3.0*3.0 - 1.0 prints -.37252903E-08, 2.0/3.0 .66666666E+00) */
+  if(n===0)return '.00000000E+00'.padStart(16);
+  var g=qdigits(qnum(n),8);
+  return ((g.neg?'-':'')+'.'+g.s+dExp(g.e,'E')).padStart(16);
+}
+function ftDouble(q){ /* double precision in list-directed output: .xxxxxxxxxxxxxxxxxxD+yy, the 63-bit value rounded to
+   eighteen digits, in twenty-six columns (MR12.8: 2.0d0/3.0d0 prints .666666666666666667D+00) */
+  if(!q.n)return '.000000000000000000D+00'.padStart(26);
+  var g=qdigits(q,18);
+  return ((g.neg?'-':'')+'.'+g.s+dExp(g.e,'D')).padStart(26);
+}
+/* formatted output of a real or double-precision value, from its exact value: F, E, D and G, with a scale factor
+   for E and D (MR12.8: f22.18 of 2.0d0/3.0d0 is "  0.666666666666666667", 1pd25.15 of 1.0d0/7.0d0
+   "    1.428571428571429D-01", g20.10 of 0.5d0 "     .5000000000    ") */
+function ftEdit(k,q,w,d,scale){
+  var s;
+  if(k==='f'){
+    var f=qfixed(q,d),neg=q.n<Z0&&/[1-9]/.test(f.i+f.f);
+    s=(neg?'-':'')+(f.i==='0'?'0':f.i)+'.'+f.f;
+    if(w!==null&&s.length>w&&f.i==='0')s=(neg?'-':'')+'.'+f.f;
+  }else if(k==='g'){
+    var a=q.n<Z0?qneg(q):q,n=q.n?qdigits(q,d).e:0;
+    if(q.n&&qcmp(a,qstr('0.1'))>=0&&n<=d){
+      var f2=qfixed(q,d-n),neg2=q.n<Z0;
+      s=(neg2?'-':'')+(f2.i==='0'?'':f2.i)+'.'+f2.f+'    ';
+    }else return ftEdit('e',q,w,d,scale);
+  }else{ /* e and d */
+    var L=k==='d'?'D':'E',sc=scale||0,nd=sc>0?d+1:d+sc,g=qdigits(q,Math.max(1,nd)),ex=q.n?g.e-sc:0,dig=q.n?g.s:'0'.repeat(Math.max(1,nd));
+    var mant=sc>0?dig.slice(0,sc)+'.'+dig.slice(sc):'0.'+'0'.repeat(-sc)+dig.slice(0,d+sc);
+    s=(g.neg?'-':'')+mant+dExp(ex,L);
+    if(w!==null&&s.length>w&&sc<=0)s=(g.neg?'-':'')+mant.slice(1)+dExp(ex,L);
+  }
+  if(w===null)return s;
+  return s.length>w?'*'.repeat(w):s.padStart(w);
 }
 
 /* ---------- the commands ---------- */

@@ -1,13 +1,18 @@
 /* PHOSPHOR-9 terminal: machine "multics-1981", Multics Emacs, the display editor: after the terminal-type question,
    buffers on the full screen with the mode line, the pathname line and the two-line minibuffer under them; ^F ^B ^N
-   ^P ^A ^E, ESC-F ESC-B, ESC-< ESC->, ^V ESC-V, ^D, rubout, ^K and ^Y with a ring of ten kills, ^@ and ^W, ESC-W, ^X^X,
-   ^S and ^R searches, ^O ^T ^Q ^L, ESC-D, ESC-rubout, ESC-U ESC-L ESC-C, ESC-G, ^U and ESC-digits, ^X^F ^X^S ^X^W ^X^R
-   ^XI, ^XB ^X^B ^XK, ESC-X, ^G, ^X^C, and ^Z^Z or the BREAK key (^C here) for QUIT, after which start comes back.
-   Text mode, with filling, for a segment named .text or .runoff. Loaded the first time emacs runs.
+   ^P ^A ^E, ESC-F ESC-B, ESC-< ESC->, ^V ESC-V, ^D, rubout, ^K and ^Y with a ring of ten kills, ESC-Y, ^@ and ^W,
+   ESC-W, ^X^X, ^X^U and ^X^L on the region, ^X^I, ESC-H, ^XH, ^S and ^R searches, ESC-% (query-replace) and replace,
+   ^O ^T ^Q ^L, ESC-D, ESC-rubout, ESC-U ESC-L ESC-C, ESC-T, ESC-S, ESC-\ ESC-^ ESC-M, ^X^O, ESC-[ ESC-] ESC-A ESC-E
+   ESC-K, ESC-Q (filling the paragraph), ^XF, ESC-~, ESC-R, ESC-G, ^U and ESC-digits, ^X^F ^X^S ^X^W ^X^R ^XI, ^XB
+   ^X^B ^XK, windows (^X2 ^X3 ^X4 ^XO ^X1 ^X0 ESC-^V), ESC-X with its completion (ESC-SPACE), ESC-^Y, ^X^M and ^X^E
+   (Multics command lines), the minibuffer's own editing, ^G, ^X^C, and ^Z^Z or the BREAK key (^C here) for QUIT,
+   after which start comes back. Text mode, with filling, for a segment named .text or .runoff. Loaded the first time
+   emacs runs.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
-   The keys, prompts and messages are Multics Emacs's (e_binding_table_, e_macops_, e_basic_, e_multics_files_,
-   e_listen_interface_ and e_redisplay_ in the MR12.8 sources), and the screens those of Emacs under MR12.8 on the
-   DPS8M simulator with a VT100; the code is new. MR12.8's mode line names Emacs 12.10; this one names no release. */
+   The keys, prompts and messages are Multics Emacs's (e_binding_table_, e_basic_, e_macops_, e_window_mgr_,
+   e_multics_files_, e_listen_interface_ and e_redisplay_ in the MR12.8 sources), and the screens those of Emacs under
+   MR12.8 on the DPS8M simulator with a VT100; the code is new. MR12.8's mode line names Emacs 12.10; this one names
+   no release. */
 Phosphor.setup(function(P){
 'use strict';
 var M=P.multics,S=M.S;
@@ -73,14 +78,18 @@ function listCtls(){ /* list_emacs_ctls: where the controllers are, and three to
   M.out('');
 }
 
+
 function Editor(){
-  var B=[],cur=null,KR=[],lastKill=false,thisKill=false,arg=null,argNeg=false,pre=null,mb=['',''],mbLast=0,mbGone=-1,
+  var B=[],cur=null,KR={R:[],c:0},lastKill=false,thisKill=false,arg=null,argNeg=false,pre=null,mb=['',''],mbLast=0,mbGone=-1,
     prompt=null,local=null,lastSearch='',scr=null,done=null,Sx=null,gone=false,goalCol=null,thisGoal=false,
-    FILL=78,TAB=10,ROWS=24,COLS=80,LDEND='-- * * * * * * * * * * * * --';
-  function Buf(name){return {name:name,L:[''],r:0,c:0,mark:null,path:null,mod:false,mode:'Fundamental',fill:false,top:0}}
+    FILL=78,TAB=10,ROWS=24,COLS=80,MAIN=20,LDEND='-- * * * * * * * * * * * * --',prevName='main',yankMark=null,thisYank=false,
+    lastYank=false,lastMinibuf='',qr=null,phys=null,model=null,hold=null;
+  function Buf(name){return {name:name,L:[''],r:0,c:0,mark:null,path:null,mod:false,mode:'Fundamental',fill:false,top:0,minor:[]}}
   function buf(name){for(var i=0;i<B.length;i++)if(B[i].name===name)return B[i];return null}
   function make(name){var b=Buf(name);B.push(b);return b}
   cur=make('main');
+  /* the windows, top to bottom; each has its buffer, its height and, when it is not the one selected, its own place */
+  var WIN=[{b:cur,h:MAIN,top:0,r:0,c:0}],sel=0,LRU=[WIN[0]];
 
   /* ---------- the minibuffer: two lines, each new message or prompt in the other ---------- */
   /* a message goes on the line e_redisplay_'s rdis-choose-echo-linex favours: the line a passing remark left, else a
@@ -98,9 +107,9 @@ function Editor(){
   function E(m){this.m=m}
   function error(m){throw new E(m)}
   function beep(){P.click(1,420)}
-  function ask(p,then){ /* a line typed into the minibuffer, on its upper line; then(text) when it ends with a newline */
+  function ask(p,then,complete){ /* a line typed into the minibuffer, on its upper line; then(text) when it ends with a newline */
     var at=0;mbLast=0;
-    prompt={at:at,p:'     '+p,t:'',then:then};
+    prompt={at:at,p:'     '+p,t:'',c:0,then:then,complete:complete||null};
     mb[at]=prompt.p;
   }
 
@@ -122,6 +131,7 @@ function Editor(){
     cur.r+=parts.length-1;cur.c=parts[parts.length-1].length;
   }
   function pos(){return {r:cur.r,c:cur.c}}
+  function go(p){cur.r=Math.min(p.r,cur.L.length-1);cur.c=Math.min(p.c,line().length)}
   function cmp(a,b){return a.r-b.r||a.c-b.c}
   function textBetween(a,b){
     if(cmp(a,b)>0){var t=a;a=b;b=t}
@@ -146,9 +156,14 @@ function Editor(){
     }
     return s;
   }
-  function kill(s,back){ /* a kill: after another kill, it goes with it */
-    if(lastKill&&KR.length){KR[0]=back?s+KR[0]:KR[0]+s}
-    else{KR.unshift(s);if(KR.length>10)KR.pop()}
+  /* the kill ring: ten kills round a circle (killsave-string, kill-pop and rotate-kill-ring) */
+  function kpush(s){var R=KR.R;if(R.length<10){R.splice(KR.c,0,s)}else{KR.c=(KR.c+R.length-1)%R.length;R[KR.c]=s}}
+  function ktop(){if(!KR.R.length)error('Nothing in the kill ring.');return KR.R[KR.c]}
+  function krot(){if(KR.R.length)KR.c=(KR.c+1)%KR.R.length}
+  function kpop(){var s=ktop();krot();return s}
+  function kill(s,back){ /* a kill: after another kill, the two are merged into one more (merge-kills-forward, -reverse) */
+    kpush(s);
+    if(lastKill&&KR.R.length>1){var top=kpop(),bot=kpop();kpush(back?top+bot:bot+top)}
     thisKill=true;
   }
   function atEnd(){return cur.r===cur.L.length-1&&cur.c===line().length}
@@ -158,11 +173,14 @@ function Editor(){
   function ch(){return cur.c<line().length?line().charAt(cur.c):cur.r<cur.L.length-1?'\n':''}
   function chBefore(){return cur.c>0?line().charAt(cur.c-1):cur.r>0?'\n':''}
   function wordc(c){return /[A-Za-z0-9_]/.test(c)}
+  function white(c){return c===' '||c==='\t'}
   function fwdWord(){while(!atEnd()&&!wordc(ch()))fwd();while(!atEnd()&&wordc(ch()))fwd()}
   function backWord(){while(!atStart()&&!wordc(chBefore()))back();while(!atStart()&&wordc(chBefore()))back()}
   function hpos(r,c){var l=cur.L[r],x=0;for(var i=0;i<c;i++)x+=width(l.charAt(i),x);return x}
   function width(c,x){if(c==='\t')return TAB-x%TAB;var k=c.charCodeAt(0);return k<32||k===127?4:1}
   function toCol(r,col){var l=cur.L[r],x=0,i=0;for(;i<l.length;i++){var w=width(l.charAt(i),x);if(x+w>col)break;x+=w}return i}
+  function blank(r){return !/\S/.test(cur.L[r])}
+  function lastLine(){return cur.L.length-1}
 
   /* ---------- the screen ---------- */
   function shown(l){ /* tabs to every tenth column, other control characters as \ooo */
@@ -181,43 +199,64 @@ function Editor(){
     for(var i=W;i<t.length;i+=W-2)R.push('\\c'+t.slice(i,i+W-2));
     return R;
   }
-  function draw(){
-    if(!scr)return;
-    var rows=ROWS,W=COLS-1,H=rows-4,out=[],cr=0,cc=0; /* the VT100's 24 lines of 80, the last column left alone */
-    /* where point is: its row within its line, and column */
-    function place(r,c){
-      var x=shown(cur.L[r].slice(0,c)).length;
-      if(x<W||(x===W&&shown(cur.L[r]).length===W&&false))return {k:0,x:x};
-      return {k:1+Math.floor((x-W)/(W-2)),x:2+(x-W)%(W-2)};
+  var W=COLS-1; /* the VT100's 24 lines of 80, the last column left alone */
+  function place(b,r,c){
+    var x=shown(b.L[r].slice(0,c)).length;
+    if(x<W)return {k:0,x:x};
+    return {k:1+Math.floor((x-W)/(W-2)),x:2+(x-W)%(W-2)};
+  }
+  function hgt(b,r){return rowsOf(shown(b.L[r]),W).length}
+  function paint(b,top,H,out,mark){ /* a window's lines, from its top line */
+    var start=out.length,at=null;
+    for(var j=top;b&&j<b.L.length&&out.length-start<H;j++){
+      var R=rowsOf(shown(b.L[j]),W);
+      if(mark&&j===mark.r){var p=place(b,mark.r,mark.c);at={r:out.length+p.k,c:p.x}}
+      for(var k=0;k<R.length&&out.length-start<H;k++)out.push(R[k]);
     }
-    function hgt(r){return rowsOf(shown(cur.L[r]),W).length}
-    var p=place(cur.r,cur.c);
-    /* keep point in the window: when it leaves it, its line goes to the middle */
-    var used=0,inWin=false;
+    while(out.length-start<H)out.push('');
+    return at;
+  }
+  function settle(){ /* keep point in its window: when it leaves it, its line goes to the middle */
+    var H=WIN[sel].h,p=place(cur,cur.r,cur.c),used=0,inWin=false;
     if(cur.top>cur.L.length-1)cur.top=Math.max(0,cur.L.length-1);
-    if(cur.r>=cur.top){for(var i=cur.top;i<cur.r&&used<H;i++)used+=hgt(i);inWin=used+p.k<H}
+    if(cur.r>=cur.top){for(var i=cur.top;i<cur.r&&used<H;i++)used+=hgt(cur,i);inWin=used+p.k<H}
     if(!inWin){
       var want=Math.floor(H/2),t=cur.r,above=p.k;
-      while(t>0&&above+hgt(t-1)<=want){t--;above+=hgt(t)}
+      while(t>0&&above+hgt(cur,t-1)<=want){t--;above+=hgt(cur,t)}
       cur.top=t;
     }
-    for(var j=cur.top;j<cur.L.length&&out.length<H;j++){
-      var R=rowsOf(shown(cur.L[j]),W);
-      if(j===cur.r){cr=out.length+p.k;cc=p.x}
-      for(var k=0;k<R.length&&out.length<H;k++)out.push(R[k]);
-    }
-    while(out.length<H)out.push('');
+  }
+  function draw(){
+    if(!scr)return;
+    var out=[],cr=0,cc=0;
+    WIN[sel].b=cur;settle();
+    WIN.forEach(function(w,i){
+      if(i)out.push('-'.repeat(W));
+      if(i===sel){var at=paint(cur,cur.top,w.h,out,pos());if(at){cr=at.r;cc=at.c}}
+      else paint(w.b,w.top,w.h,out,null);
+    });
     if(local){
-      for(var q=0;q<local.length&&q<H;q++)out[q]=local[q].slice(0,W);
-      if(!prompt){cr=Math.min(H-1,local.length-1);cc=Math.min(W,local[cr].length)}
+      for(var q=0;q<local.length&&q<MAIN;q++)out[q]=local[q].slice(0,W);
+      if(!prompt){cr=Math.min(MAIN-1,local.length-1);cc=Math.min(W,local[cr].length)}
     }
-    var minor=cur.fill?' <fill>':'';
-    out.push(('Emacs ('+cur.mode+minor+') - '+cur.name).slice(0,W));
+    var minor=cur.minor.slice();if(cur.fill)minor.push('fill');
+    out.push(('Emacs ('+cur.mode+(minor.length?' <'+minor.join(', ')+'>':'')+') - '+cur.name).slice(0,W));
     out.push(cur.mod||cur.path?(cur.mod?' *':'  ')+(cur.path?' '+cur.path:''):'');
     out.push(mb[0].slice(0,W+1));out.push(mb[1].slice(0,W+1));
-    if(prompt){cr=H+2+prompt.at;cc=Math.min(W,(prompt.p+prompt.t).length)}
+    if(prompt){cr=MAIN+2+prompt.at;cc=Math.min(W,prompt.p.length+prompt.c)}
+    if(hold&&hold.rows){out=hold.rows;cr=hold.r;cc=hold.c;hold=null} /* what a Multics command line typed is still there */
+    else if(phys&&model){ /* after a command line's output the screen is not what Emacs thinks: only the lines it changes are
+      put right, from their first changed column, as e_redisplay_ updates them */
+      for(var k=0;k<out.length;k++){
+        if(out[k]===model[k])continue;
+        var a=model[k]||'',n=out[k],d=0;while(d<a.length&&d<n.length&&a.charAt(d)===n.charAt(d))d++;
+        phys[k]=(phys[k]||'').padEnd(d).slice(0,d)+n.slice(d);
+      }
+      model=out;out=phys.slice();
+    }else model=out;
     scr.draw(out,cr,cc);
   }
+  function redisplayAll(){phys=null}
 
   /* ---------- files ---------- */
   function abs(n){return M.mp(P.pathOf(n))}
@@ -231,20 +270,21 @@ function Editor(){
     else if(sfx==='lisp'||sfx==='lap')b.mode='Lisp';
     else if(sfx==='alm')b.mode='ALM';
   }
+  function toBuf(b){if(b!==cur){prevName=cur.name;cur=b}}
   function findFile(name){
     name=name.trim();
     if(!name)error('You must supply a pathname.');
     var r=M.path(name);
     if(r.err)error(r.err+' '+(r.shown||name));
     var where=r.n?abs(r.n):(r.shown.charAt(0)==='>'?r.shown:M.mp(r.abs));
-    for(var i=0;i<B.length;i++)if(B[i].path===where){if(B[i]!==cur){cur=B[i];remark('Buffer '+cur.name+' contains '+where)}return}
+    for(var i=0;i<B.length;i++)if(B[i].path===where){if(B[i]!==cur){toBuf(B[i]);remark('Buffer '+cur.name+' contains '+where)}return}
     if(r.n&&r.n.type==='d')error('Entry is a directory. '+where);
     if(r.n&&r.n.bin)error(where+' is an object segment.');
     if(r.n&&!M.can(r.n,'r'))error('Incorrect access on entry. '+where);
     var bn=entry(where).replace(/\.[^.]*$/,'')||entry(where),k=1;
     while(buf(bn)&&!(buf(bn).L.length===1&&!buf(bn).L[0]&&!buf(bn).path)){k++;bn=entry(where).replace(/\.[^.]*$/,'')+k}
     var b=buf(bn)||make(bn);
-    cur=b;b.path=where;b.mod=false;b.r=b.c=0;b.top=0;b.mark=null;
+    toBuf(b);b.path=where;b.mod=false;b.r=b.c=0;b.top=0;b.mark=null;
     if(r.n){var T=P.text(r.n);b.L=T.length?T.slice():[''];if(T.length&&!T.open)b.L.push('')}
     else{b.L=[''];remark('Entry not found. '+where)}
     setMode(b,entry(where));
@@ -264,28 +304,74 @@ function Editor(){
     b.path=where;b.mod=false;
   }
 
-  /* ---------- commands ---------- */
+  /* ---------- searching and replacing ---------- */
   function times(f){var n=arg===null?1:arg;if(argNeg)n=-n;for(var i=0;i<Math.abs(n)&&i<100000;i++)f(n<0)}
-  function search(back){
-    ask((back?'Reverse string search':'String search')+(lastSearch?' ('+lastSearch+'): ':': '),function(s){
-      if(!s){if(!lastSearch)error('There is no default search string.');s=lastSearch}
-      lastSearch=s;
-      var r=cur.r,c=cur.c,hit=null;
-      if(!back){
-        for(;r<cur.L.length;r++,c=0){var i=cur.L[r].indexOf(s,c);if(i>=0){hit={r:r,c:i+s.length};break}}
-        if(!hit&&s.indexOf('\n')>=0){var all=cur.L.join('\n'),off=0;for(var q=0;q<cur.r;q++)off+=cur.L[q].length+1;var k=all.indexOf(s,off+cur.c);if(k>=0)hit=at(all,k+s.length)}
-      }else{
-        for(;r>=0;r--,c=-1){var l=cur.L[r],j=c<0?l.lastIndexOf(s):l.lastIndexOf(s,c-s.length);if(j>=0&&(c<0||j+s.length<=c)){hit={r:r,c:j};break}}
-      }
-      if(!hit)error('Search fails.');
-      cur.mark={r:cur.r,c:cur.c};cur.r=hit.r;cur.c=hit.c;
+  function at(all,k){var r=0;for(;;){var n=cur.L[r].length;if(k<=n)return {r:r,c:k};k-=n+1;r++}}
+  function findFwd(s){ /* forward-search: point goes after the string; false when it is not there */
+    var r=cur.r,c=cur.c;
+    for(;r<cur.L.length;r++,c=0){var i=cur.L[r].indexOf(s,c);if(i>=0){cur.r=r;cur.c=i+s.length;return true}}
+    if(s.indexOf('\n')>=0){var all=cur.L.join('\n'),off=0;for(var q=0;q<cur.r;q++)off+=cur.L[q].length+1;var k=all.indexOf(s,off+cur.c);if(k>=0){go(at(all,k+s.length));return true}}
+    return false;
+  }
+  function findBack(s){
+    for(var r=cur.r,c=cur.c;r>=0;r--,c=-1){var l=cur.L[r],j=c<0?l.lastIndexOf(s):l.lastIndexOf(s,c-s.length);if(j>=0&&(c<0||j+s.length<=c)){cur.r=r;cur.c=j;return true}}
+    return false;
+  }
+  function searchPrompt(p){return p+(lastSearch?' ('+lastSearch+'): ':': ')}
+  function searchString(s){if(!s){if(!lastSearch)error('There is no default search string.');s=lastSearch}lastSearch=s;return s}
+  function search(backward){
+    ask(searchPrompt(backward?'Reverse string search':'String search'),function(s){
+      s=searchString(s);
+      if(!(backward?findBack(s):findFwd(s)))error('Search fails.');
     });
   }
-  function at(all,k){var r=0;for(;;){var n=cur.L[r].length;if(k<=n)return {r:r,c:k};k-=n+1;r++}}
+  function swap(old,neu){var e=pos();cur.c-=old.length;del(pos(),e);insert(neu)}
+  function replace(a){ /* replace: every one from point on; point after the last */
+    function run(old,neu){if(!findFwd(old))error('Search fails.');do swap(old,neu);while(findFwd(old))}
+    if(a.length>=2){run(a[0],a[1]);return}
+    function second(old){ask('Replace new string: ',function(neu){run(old,neu)})}
+    if(a.length===1){second(a[0]);return}
+    ask(searchPrompt('Replace old string'),function(s){second(searchString(s))});
+  }
+  function queryReplace(a){
+    function start(old,neu){
+      cur.minor.unshift('query replace');
+      if(!findFwd(old)){qrEnd('No occurrences of old string found.');return}
+      qr={old:old,neu:neu,doc:0};
+    }
+    function second(old){ask('Query replace new string: ',function(neu){start(old,neu)})}
+    if(a.length>=2){start(a[0],a[1]);return}
+    if(a.length===1){second(a[0]);return}
+    ask(searchPrompt('Query replace old string'),function(s){second(searchString(s))});
+  }
+  function qrEnd(m){qr=null;cur.minor=cur.minor.filter(function(x){return x!=='query replace'});mbSay(m)}
+  var QRDOC=['Query replace options:','','SPACE         Replace this occurrence and go on','CR, DEL       Skip this occurrence and go on',
+    '. (period)    Replace this occurrence and stop','^G, ESC       Stop now',', (comma)     Replace this occurrence, redisplay, and go on',
+    '!             Replace all following occurrences without querying','LF            Nothing','^L            Redisplay',
+    '?, ^_         Print this description','','Type any character to remove this display.',LDEND];
+  function qrKey(k){ /* query-replace-dispatch: the answer to each occurrence */
+    if(qr.doc===1){qr.doc=2;return false} /* the character that takes the description away; the screen stays until the next */
+    if(qr.doc===2){qr.doc=0;local=null}
+    var old=qr.old,neu=qr.neu,next=true;
+    if(k===','||k===' ')swap(old,neu);
+    else if(k==='C-m'||k==='DEL'){}
+    else if(k==='!'){swap(old,neu);while(findFwd(old))swap(old,neu);next=false}
+    else if(k==='.'){swap(old,neu);next=false}
+    else if(k==='C-g'||k==='ESC')next=false;
+    else if(k==='C-j'||k==='C-l')return true;
+    else if(k==='?'||k==='C-_'){local=QRDOC.slice();qr.doc=1;return true}
+    else{mbSay('Unknown query replace response.');beep();return true}
+    if(next&&findFwd(old))return true;
+    qrEnd('Done.');
+    return true;
+  }
+
+  /* ---------- quitting, buffers and windows ---------- */
+  function listRow(b,flag){var t=flag+(b.mod?'*':' ')+b.name;return (b.path?t.padEnd(27)+b.path:t)}
   function quit(){
     var mods=B.filter(function(b){return b.mod&&!(b.L.length===1&&!b.L[0])});
     if(!mods.length){leave(false);return}
-    local=['Modified Buffers:',''].concat(mods.map(function(b){return (b===cur?'>':' ')+'*'+b.name}),['-------------------------']);
+    local=['Modified Buffers:',''].concat(mods.map(function(b){return listRow(b,b===cur?'>':' ')}),['-------------------------']);
     (function again(){
       ask('Modified buffers exist.  Quit?  ',function(s){
         s=s.trim();
@@ -295,14 +381,14 @@ function Editor(){
       });
     })();
   }
-  function listBuffers(){
-    local=['Listing of Current Buffers',''].concat(B.map(function(b){return ((b===cur?'>':' ')+(b.mod?'*':' ')+b.name).padEnd(27)+(b.path||'')}),[LDEND]);
+  function listBuffers(){ /* the newest buffer first; > the current one, < the one ^XB offers */
+    local=['Listing of Current Buffers',''].concat(B.slice().reverse().map(function(b){return listRow(b,b===cur?'>':b.name===prevName?'<':' ')}),[LDEND]);
   }
   function selectBuffer(){
-    var other=B.filter(function(b){return b!==cur})[0],d=other?other.name:'main';
+    var d=prevName;
     ask('Select buffer ('+d+'): ',function(s){
       s=s.trim()||d;
-      cur=buf(s)||make(s);
+      toBuf(buf(s)||make(s));
     });
   }
   function killBuffer(){
@@ -311,17 +397,261 @@ function Editor(){
       var b=buf(s);if(!b)error('Buffer does not exist: '+s);
       B.splice(B.indexOf(b),1);
       if(!B.length)make('main');
-      if(b===cur)cur=B[0];
+      WIN.forEach(function(w){if(w.b===b)w.b=null});
+      if(b===cur)cur=buf(prevName)||B[0];
     });
   }
-  var EXT={'fundamental-mode':function(){cur.mode='Fundamental';cur.fill=false},'text-mode':function(){cur.mode='Text';cur.fill=true},
-    'runoff-mode':function(){cur.mode='Text';cur.fill=true},'fill-mode':function(){cur.fill=true},'fill-mode-off':function(){cur.fill=false},
-    'quit-the-editor':function(){quit()},'save-same-file':function(){save()},'list-buffers':listBuffers,'select-buffer':selectBuffer,'kill-buffer':killBuffer,
-    'go-to-beginning-of-buffer':function(){cur.r=cur.c=0},'go-to-end-of-buffer':function(){cur.r=cur.L.length-1;cur.c=line().length},
-    'string-search':function(){search(false)},'reverse-string-search':function(){search(true)}};
+  function even(){ /* rdis-reallocate-screen-evenly */
+    var n=WIN.length,quo=Math.floor(MAIN/n),rem=MAIN%n;
+    WIN.forEach(function(w,i){w.h=(i<rem?quo:quo-1)+(i===n-1?1:0)});
+  }
+  function leaveWin(){var w=WIN[sel];w.b=cur;w.r=cur.r;w.c=cur.c;w.top=cur.top;w.at=true}
+  function selectWin(i){
+    leaveWin();sel=i;
+    var w=WIN[i];
+    if(!w.b){w.b=buf(w.name)||make(w.name)}
+    toBuf(w.b);
+    if(w.at){cur.r=Math.min(w.r,cur.L.length-1);cur.c=Math.min(w.c,line().length);cur.top=w.top}
+  }
+  function lruTouch(){var w=WIN[sel];LRU=[w].concat(LRU.filter(function(x){return x!==w}))}
+  function newWindow(go){
+    if(Math.floor(MAIN/(WIN.length+1))<=2)error('Too many windows for this screen size.');
+    var w={b:null,name:'Window '+(WIN.length+1)+' Default',h:0,top:0,r:0,c:0};
+    WIN.push(w);LRU=LRU.filter(function(x){return x!==w}).concat([w]);
+    even();
+    if(go)selectWin(WIN.indexOf(LRU[LRU.length-1]));
+  }
+  function otherWindow(){if(WIN.length<2)error('Not in 2-window mode');if(LRU[1])selectWin(WIN.indexOf(LRU[1]))}
+  function dropWindow(i){ /* its lines go to the window above or below, or half to each */
+    var w=WIN[i],n=w.h+1;
+    if(i===0)WIN[1].h+=n;
+    else if(i===WIN.length-1)WIN[i-1].h+=n;
+    else{var up=Math.floor(n/2);WIN[i-1].h+=up;WIN[i+1].h+=n-up}
+    WIN.splice(i,1);LRU=LRU.filter(function(x){return x!==w});
+    if(sel>i)sel--;
+  }
+  function removeWindow(){
+    if(WIN.length<2)error('Not in multi-window mode');
+    var u=arg!==null?arg:sel+1;
+    if(u<1||u>WIN.length)error('Invalid window number: '+u);
+    if(u-1===sel)otherWindow();
+    dropWindow(u-1);
+  }
+  function onlyWindow(){leaveWin();var w=WIN[sel];WIN=[w];LRU=[w];sel=0;w.h=MAIN}
+  function anotherWindow(){
+    if(WIN.length<2)error('Not in two window mode.');
+    if(arg!==null){if(arg<1||arg>WIN.length)error('Invalid window number: '+arg);selectWin(arg-1);return}
+    selectWin(WIN.indexOf(LRU[LRU.length-1]));
+  }
+  function pageOther(){
+    if(WIN.length<2)error('Not in 2 window mode');
+    var w=LRU[1],b=w.b;if(!b)return;
+    var step=Math.max(1,w.h-1)*(arg===null?1:arg),t=w.top,k=0; /* the window's lines on the screen, less one, as next-screen goes */
+    if(argNeg){while(t>0&&k+hgt(b,t-1)<=step){t--;k+=hgt(b,t)}}
+    else while(t<b.L.length-1&&k+hgt(b,t)<=step){k+=hgt(b,t);t++}
+    w.top=t;w.r=t;w.c=0;w.at=true;
+  }
+
+  /* ---------- Multics command lines from the editor: ^X^M types the output on the terminal, ^X^E puts it in the
+     buffer file_output. The output is what the commands type (P.typeLine and P.say, caught while they run) ---------- */
+  function multics(line,then){
+    var got=[],T0=P.typeLine,S0=P.say;
+    function add(t){got.push(String(typeof t==='function'?t():t))}
+    hold={wait:true};
+    P.aside(function(){
+      P.typeLine=function(t,cls,cb){add(t);if(cb)cb();return Promise.resolve()};
+      P.say=function(L){(L||[]).forEach(add);return Promise.resolve()};
+      try{M.line(line,true)}catch(e){P.typeLine=T0;P.say=S0;throw e}
+      P.queue(function(){P.typeLine=T0;P.say=S0;hold=null;if(!gone){then(got);draw()}});
+    });
+  }
+  function evalMultics(){
+    ask('Multics: ',function(s){
+      multics(s,function(L){
+        draw();
+        var rows=(phys||model).slice(); /* the output after the prompt, the screen going up as it does */
+        var r=MAIN+2;
+        function lf(){if(r<ROWS-1)r++;else{rows.shift();rows.push('')}}
+        lf();
+        L.forEach(function(x){rows[r]=x+(rows[r]||'').slice(x.length);lf()});
+        lf();
+        phys=rows;hold={rows:rows.slice(),r:r,c:0};
+      });
+    });
+  }
+  function comout(){
+    ask('Multics command: ',function(s){
+      multics(s,function(L){
+        var b=buf('file_output')||make('file_output');
+        var w=WIN.indexOf(LRU[LRU.length-1]);
+        if(!WIN.some(function(x){return x.b===b})&&w!==sel&&w>=0)selectWin(w);
+        toBuf(b);b.L=L.length?L.concat(['']):[''];b.r=b.c=0;b.top=0;b.mod=true;b.path=null;
+        mb[remark('Reading...')]='';
+      });
+    });
+  }
+
+  /* ---------- the extended commands (ESC-X) and their completion ---------- */
   function save(){
     if(!cur.path)error('No default pathname for this buffer.');
     writeTo(cur,cur.path);
+  }
+  var EXT={'fundamental-mode':function(){cur.mode='Fundamental';cur.fill=false},'text-mode':function(){cur.mode='Text';cur.fill=true},
+    'runoff-mode':function(){cur.mode='Text';cur.fill=true},'fill-mode':function(){cur.fill=true},'fill-mode-off':function(){cur.fill=false},
+    'fillon':function(){cur.fill=true},'filloff':function(){cur.fill=false},
+    'quit-the-editor':function(){quit()},'save-same-file':function(){save()},'list-buffers':listBuffers,'select-buffer':selectBuffer,'kill-buffer':killBuffer,
+    'go-to-beginning-of-buffer':function(){cur.r=cur.c=0},'go-to-end-of-buffer':function(){cur.r=lastLine();cur.c=line().length},
+    'string-search':function(){search(false)},'reverse-string-search':function(){search(true)},
+    'replace':function(a){replace(a)},'query-replace':function(a){queryReplace(a)},
+    'runoff-fill-paragraph':function(){fillParagraph()},'runoff-fill-region':function(){fillRegion()},
+    'set-fill-column':function(a){if(a.length)arg=parseInt(a[0],10)||1;setFill()},
+    'kill-contents-of-line':function(){var a=pos();cur.c=0;var b0=pos();cur.c=line().length;kill(del(b0,pos()),false);go({r:a.r,c:0})},
+    'upper-case-region':function(){caseRegion(true)},'lower-case-region':function(){caseRegion(false)},
+    'expand-window-to-whole-screen':onlyWindow,'create-new-window-and-go-there':function(){newWindow(true)},
+    'create-new-window-and-stay-here':function(){newWindow(false)},'select-other-window':otherWindow,'remove-window':removeWindow,
+    'signalquit':function(){breakKey()},'eval-multics-command-line':evalMultics,'comout-command':comout,
+    'yank-minibuf':function(){cur.mark=pos();insert(lastMinibuf)}};
+  var COMPLETE=['replace','speedtype','speedtypeoff','setab','fillon','filloff','lvars','apropos','describe','make-wall-chart','pl1-mode',
+    'electric-pl1-mode','set-screen-size','set-comment-prefix','accept-messages','opt','loadlib','loadfile','alm-mode','lisp-mode',
+    'accept-messages-path','set-key','set-permanent-key','fundamental-mode','show-macro','save-macro','set-search-mode',
+    'runoff-fill-region','fortran-mode','reset-screen-size','set-minibuffer-size','reset-minibuffer-size','ldebug','edit-macros',
+    'set-compiler','set-compile-options','list-named-marks','fill-mode','signalquit','quit-the-editor','query-replace',
+    'kill-contents-of-line','add-history-comment']; /* Fundamental/.ext-commands */
+  function words(s){return s.trim().split(/[ \t]+/).filter(function(x){return x})}
+  function extended(){
+    ask('Command: ',function(s){
+      var w=words(s);
+      if(!w.length)return;
+      if(!P.has(EXT,w[0]))error('Unknown command: '+w[0]);
+      EXT[w[0]](w.slice(1));
+    },function(t){ /* ESC-SPACE: the command name finished from the list, and a blank after it */
+      if(/\s/.test(t.trim()))return null;
+      var h=t.trim(),C=COMPLETE.filter(function(x){return x.indexOf(h)===0});
+      if(!C.length)return null;
+      var c=C[0];C.forEach(function(x){while(x.indexOf(c)!==0)c=c.slice(0,-1)});
+      return C.length===1?c+' ':c;
+    });
+  }
+
+  /* ---------- the region, paragraphs and sentences ---------- */
+  function region(){if(!cur.mark)error('The mark has not been set.');return [cur.mark,pos()]}
+  function trueMark(){if(!cur.mark)error('There is no true mark.');return cur.mark} /* with-the-mark-last */
+  function caseRegion(up){
+    var m=trueMark(),a=cmp(m,pos())<0?m:pos(),b=cmp(m,pos())<0?pos():m,p=pos(),t=textBetween(a,b),u=up?t.toUpperCase():t.toLowerCase();
+    if(u!==t){go(a);del(a,b);insert(u)}
+    go(p);
+  }
+  function indentRigidly(){ /* each line of the region that is not blank moves over by the argument */
+    var m=trueMark(),n=arg===null?0:(argNeg?-arg:arg),r0=Math.min(m.r,cur.r),r1=Math.max(m.r,cur.r),p=pos();
+    for(var r=r0;r<=r1;r++){
+      if(blank(r))continue;
+      var l=cur.L[r],k=0;while(k<l.length&&white(l.charAt(k)))k++;
+      var h=Math.max(0,hpos(r,k)+n),lead=indentTo(h);
+      if(lead!==l.slice(0,k)){modify();cur.L[r]=lead+l.slice(k);if(r===p.r)p.c=Math.max(0,p.c-k+lead.length)}
+    }
+    go(p);
+  }
+  function indentTo(h){return ' '.repeat(h)}
+  function atBop(r){ /* at-beginning-of-paragraph, for a line */
+    if(blank(r))return false;
+    if(cur.L[r].charAt(0)==='.'||r===0)return true;
+    return cur.L[r-1].charAt(0)==='.'||blank(r-1);
+  }
+  function atEop(r){
+    if(blank(r))return false;
+    if(r===lastLine()||cur.L[r].charAt(0)==='.')return true;
+    return cur.L[r+1].charAt(0)==='.'||blank(r+1);
+  }
+  function quitCmd(){throw new E(null)}
+  function bop(){
+    if(cur.c===0&&atBop(cur.r)){
+      while(!atStart()&&/\s/.test(chBefore()))back();
+      if(atStart())quitCmd();
+    }
+    cur.c=0;
+    for(;;){if(atBop(cur.r))break;if(cur.r===0)quitCmd();cur.r--}
+  }
+  function eop(){
+    if(cur.c===line().length&&atEop(cur.r)){
+      while(!atEnd()&&/\s/.test(ch()))fwd();
+      if(atEnd())quitCmd();
+    }
+    for(;;){cur.c=line().length;if(atEop(cur.r))break;if(cur.r===lastLine())quitCmd();cur.r++}
+  }
+  function markParagraph(){
+    if(cur.c===0&&atBop(cur.r)){cur.mark=pos();eop()}
+    else if(cur.c===line().length&&atEop(cur.r)){cur.mark=pos();bop();var m=cur.mark;cur.mark=pos();go(m)}
+    else{bop();cur.mark=pos();eop()}
+  }
+  function fillRegion(){ /* runoff-fill-region: the words refilled to the fill column, two blanks after . ? and ! */
+    var R=region(),a=cmp(R[0],R[1])<0?R[0]:R[1],b=cmp(R[0],R[1])<0?R[1]:R[0];
+    kpush(textBetween(a,b));
+    var t=textBetween(a,b),ind=hpos(a.r,a.c),W0=t.split(/\s+/).filter(function(x){return x}),L=[],l='',bad=0,col=ind;
+    W0.forEach(function(w){
+      if(!l){l=w;col=ind+w.length;if(col>FILL)bad++;return}
+      var gap=/[.?!]$/.test(l)?2:1;
+      if(col+gap+w.length>FILL){L.push(l);l=w;col=w.length;if(col>FILL)bad++}
+      else{l+=' '.repeat(gap)+w;col+=gap+w.length}
+    });
+    if(l)L.push(l);
+    go(a);del(a,b);insert(L.join('\n'));
+    if(bad)remark('Found '+bad+' line'+(bad===1?'':'s')+' longer than fill column.');
+  }
+  function fillParagraph(){markParagraph();fillRegion()}
+  function setFill(){var col=arg!==null?Math.max(arg,1):hpos(cur.r,cur.c)+1;FILL=col-1;remark('Fill column = '+col)}
+  function sentenceEnd(){ /* after . ? or ! (and any closing quotes or parentheses), at the end of a line or before two blanks */
+    var l=line(),c=cur.c;
+    if(c===0)return false;
+    var k=c;while(k>0&&/["')\]]/.test(l.charAt(k-1)))k--;
+    if(k===0||!/[.?!]/.test(l.charAt(k-1)))return false;
+    return c===l.length||l.slice(c,c+2)==='  ';
+  }
+  function fwdSentence(){
+    if(atEnd())return;
+    fwd();
+    while(!atEnd()&&!sentenceEnd())fwd();
+  }
+  function backSentence(){
+    while(!atStart()&&/\s/.test(chBefore()))back();
+    while(!atStart()){back();if(sentenceEnd()){while(!atEnd()&&/\s/.test(ch()))fwd();return}if(cur.c===0&&(cur.r===0||blank(cur.r-1)))return}
+  }
+  function twiddleWords(){ /* the word before point and the one before it change places */
+    var p=pos();
+    if(wordc(ch()))fwdWord();
+    while(!atStart()&&!wordc(chBefore()))back();
+    var e2=pos();backWord();var s2=pos(),second=textBetween(s2,e2);
+    while(!atStart()&&!wordc(chBefore()))back();
+    if(atStart()){go(p);quitCmd()}
+    var e1=pos();backWord();var s1=pos(),first=textBetween(s1,e1),between=textBetween(e1,s2);
+    del(s1,e2);insert(second+between+first);
+  }
+  function centerLine(){
+    var l=line().replace(/^[ \t]+|[ \t]+$/g,''),c=cur.c,old=line(),h=l.length,n=h<FILL?Math.floor((FILL-h)/2):0,nl=' '.repeat(n)+l;
+    if(nl!==old){modify();cur.L[cur.r]=nl}
+    cur.c=Math.min(c,nl.length);
+  }
+  function deleteWhiteSides(){
+    var l=line(),a=cur.c,b=cur.c;
+    while(b<l.length&&white(l.charAt(b)))b++;
+    while(a>0&&white(l.charAt(a-1)))a--;
+    if(a!==b)del({r:cur.r,c:a},{r:cur.r,c:b});else cur.c=a;
+  }
+  function deleteBlankLines(){ /* the blank lines round point go, all but one when point is on one */
+    var wasBlank=blank(cur.r),eob;
+    if(!wasBlank){cur.c=line().length;deleteWhiteSides();insert('\n')}
+    else{while(!atStart()&&/\s/.test(chBefore()))back();cur.c=line().length;if(cur.c!==0||cur.r>0)fwd()}
+    var m=pos();
+    while(!atEnd()&&/\s/.test(ch()))fwd();
+    eob=atEnd();if(!eob)cur.c=0;
+    del(m,pos());
+    if(eob&&!wasBlank){var a=pos();if(back())del(pos(),a)}
+    if(!eob&&wasBlank)insert('\n');
+  }
+
+  /* ---------- the keys ---------- */
+  function selfInsert(c){
+    times(function(){insert(c)});
+    if(cur.fill&&c===' ')autofill();
   }
   function autofill(){ /* fill mode: a line gone past the fill column is broken at the last blank before it */
     var l=line();
@@ -334,10 +664,6 @@ function Editor(){
     cur.L.splice(cur.r,1,l.slice(0,j),rest);
     cur.r++;cur.c=Math.max(0,off);
   }
-  function selfInsert(c){
-    times(function(){insert(c)});
-    if(cur.fill&&c===' ')autofill();
-  }
   function newline(){if(cur.fill)autofill();times(function(){insert('\n')})}
   function vert(n){
     if(goalCol===null)goalCol=hpos(cur.r,cur.c);
@@ -346,7 +672,7 @@ function Editor(){
     cur.c=toCol(cur.r,goalCol);
   }
   function page(dir){
-    var H=ROWS-4,n=(arg||1)*(H-1);
+    var H=WIN[sel].h,n=(arg||1)*(H-1);
     if(dir>0){
       var t=Math.min(cur.L.length-1,cur.top+n);
       if(cur.top+H>=cur.L.length&&t===cur.top){beep();return}
@@ -362,11 +688,25 @@ function Editor(){
     var t=f(s);
     if(t!==s){cur.r=a.r;cur.c=a.c;del(a,b);insert(t)}
   }
-  function region(){if(!cur.mark)error('The mark has not been set.');return [cur.mark,pos()]}
+  function yank(){
+    var n=arg===null?1:arg;
+    if(n>KR.R.length||!KR.R.length)error('Nothing in the kill ring.');
+    cur.mark=pos();insert(KR.R[(KR.c+n-1)%KR.R.length]);thisYank=true;
+  }
+  function yankPrevious(){ /* ESC-Y: the text just yanked goes, and the kill before it comes in its place */
+    if(!cur.mark)error('There was no previous yank.');
+    if(textBetween(cur.mark,pos())!==ktop())error("Yank region doesn't match kill ring.");
+    var m=cur.mark;del(m,pos());krot();cur.mark=pos();insert(ktop());thisYank=true;
+  }
   var KEY={ /* the plain keys */
     'C-a':function(){cur.c=0},'C-e':function(){cur.c=line().length},
     'C-f':function(){times(function(n){if(!(n?back():fwd()))beep()})},'C-b':function(){times(function(n){if(!(n?fwd():back()))beep()})},
-    'C-n':function(){var n=arg||1;if(cur.r+n>cur.L.length-1&&cur.r===cur.L.length-1){beep();return}vert(argNeg?-n:n)},
+    'C-n':function(){ /* on the last line, a new empty line is made (next-line-command) */
+      var n=arg||1;
+      if(argNeg){vert(-n);return}
+      if(cur.r===lastLine()){goalCol=goalCol===null?hpos(cur.r,cur.c):goalCol;thisGoal=true;cur.c=line().length;insert('\n');cur.c=toCol(cur.r,goalCol);return}
+      vert(n);
+    },
     'C-p':function(){var n=arg||1;if(cur.r===0){beep();return}vert(argNeg?n:-n)},
     'C-d':function(){times(function(){var a=pos();if(!fwd()){beep();return}del(a,pos())})},
     'DEL':function(){times(function(){var a=pos();if(!back()){beep();return}del(pos(),a)})},
@@ -380,9 +720,9 @@ function Editor(){
       }else{cur.r=Math.min(cur.L.length-1,cur.r+n);cur.c=cur.r===a.r+n?0:line().length;if(n===0)cur.c=0}
       kill(del(a,pos()),false);
     },
-    'C-y':function(){if(!KR.length)error('The kill ring is empty.');cur.mark=pos();insert(KR[0])},
+    'C-y':yank,
     'C-w':function(){var R=region();kill(del(R[0],R[1]),cmp(R[1],R[0])<0)},
-    'C-@':function(){cur.mark=pos();remark('Mark set.')},
+    'C-@':function(){cur.mark=pos();remark('Set.')},
     'C-o':function(){times(function(){insert('\n');back()})},
     'C-t':function(){
       if(cur.c===0){beep();return}
@@ -391,7 +731,7 @@ function Editor(){
       var l=line(),a=l.charAt(cur.c-1),b=l.charAt(cur.c);modify();
       cur.L[cur.r]=l.slice(0,cur.c-1)+b+a+l.slice(cur.c+1);cur.c++;
     },
-    'C-l':function(){var H=ROWS-4,t=cur.r,above=0,want=arg!==null?Math.min(H-1,arg):Math.floor(H/2);while(t>0&&above<want){t--;above++}cur.top=t},
+    'C-l':function(){var H=WIN[sel].h,t=cur.r,above=0,want=arg!==null?Math.min(H-1,arg):Math.floor(H/2);while(t>0&&above<want){t--;above++}cur.top=t;redisplayAll()},
     'C-v':function(){page(1)},'C-s':function(){search(false)},'C-r':function(){search(true)},
     'C-g':function(){beep()},'C-m':newline,'C-j':function(){},
     'C-u':function(){arg=(arg===null?1:arg)*4;keepArg=true}
@@ -400,8 +740,8 @@ function Editor(){
     'f':function(){times(function(n){n?backWord():fwdWord()})},'b':function(){times(function(n){n?fwdWord():backWord()})},
     'd':function(){var a=pos();times(function(){fwdWord()});kill(del(a,pos()),false)},
     'DEL':function(){var a=pos();times(function(){backWord()});kill(del(pos(),a),true)},
-    '<':function(){cur.mark=pos();cur.r=0;cur.c=0},'>':function(){cur.mark=pos();cur.r=cur.L.length-1;cur.c=line().length},
-    'v':function(){page(-1)},'w':function(){var R=region();var s=textBetween(R[0],R[1]);KR.unshift(s);if(KR.length>10)KR.pop()},
+    '<':function(){cur.r=0;cur.c=0},'>':function(){cur.r=lastLine();cur.c=line().length},
+    'v':function(){page(-1)},'w':function(){var R=region();kpush(textBetween(R[0],R[1]))},
     'u':function(){times(function(){caseWord(function(s){return s.toUpperCase()})})},
     'l':function(){times(function(){caseWord(function(s){return s.toLowerCase()})})},
     'c':function(){times(function(){caseWord(function(s){var i=s.search(/[A-Za-z]/);return i<0?s:s.slice(0,i)+s.charAt(i).toUpperCase()+s.slice(i+1).toLowerCase()})})},
@@ -409,14 +749,20 @@ function Editor(){
       if(arg!==null){cur.r=Math.max(0,Math.min(cur.L.length-1,arg-1));cur.c=0;return}
       ask('Line number: ',function(s){var n=parseInt(s,10);if(isNaN(n))error('Non-numeric answer: '+s+'.');cur.r=Math.max(0,Math.min(cur.L.length-1,n-1));cur.c=0});
     },
-    'x':function(){
-      ask('Command: ',function(s){
-        var w=s.trim().split(/\s+/)[0];
-        if(!w)return;
-        if(!P.has(EXT,w))error('Unknown command: '+w);
-        EXT[w]();
-      });
+    'x':extended,'%':function(){queryReplace([])},
+    'y':yankPrevious,'C-w':function(){},'C-y':function(){cur.mark=pos();insert(lastMinibuf)},'C-v':pageOther,
+    'q':fillParagraph,'h':markParagraph,'[':function(){times(function(){bop()})},']':function(){times(function(){eop()})},
+    'a':function(){times(function(){backSentence()})},'e':function(){times(function(){fwdSentence()})},
+    'k':function(){var a=pos();fwdSentence();kill(del(a,pos()),false)},
+    't':twiddleWords,'s':centerLine,'\\':deleteWhiteSides,'^':function(){if(arg!==null)vert(1);cur.c=0;deleteWhiteSides();var a=pos();if(!back()){beep();return}del(pos(),a)},
+    'm':function(){cur.c=0;while(cur.c<line().length&&white(line().charAt(cur.c)))cur.c++},
+    '~':function(){cur.mod=false;remark('Not modified.')},
+    'r':function(){ /* move-to-screen-edge: the middle line of the window, or the line the argument counts */
+      var H=WIN[sel].h,t=arg===null?Math.floor(H/2):argNeg?Math.max(0,H-arg):Math.min(Math.max(arg,1)-1,H-1),r=cur.top,k=0;
+      while(r<cur.L.length&&k+hgt(cur,r)<=t){k+=hgt(cur,r);r++}
+      if(r>lastLine()){cur.r=lastLine();cur.c=line().length}else{cur.r=r;cur.c=0}
     },
+    'C-o':function(){var h=hpos(cur.r,cur.c),p=pos();insert('\n'+' '.repeat(h));go(p)},
     'ESC':function(){error('Unknown command: esc-esc')}
   };
   var CX={
@@ -435,8 +781,15 @@ function Editor(){
     })},
     'b':selectBuffer,'C-b':listBuffers,'k':killBuffer,
     'C-x':function(){if(!cur.mark)error('The mark has not been set.');var m=cur.mark;cur.mark=pos();cur.r=Math.min(m.r,cur.L.length-1);cur.c=Math.min(m.c,line().length)},
-    'h':function(){cur.mark={r:cur.L.length-1,c:cur.L[cur.L.length-1].length};cur.r=cur.c=0},
-    '=':function(){remark((cur.L.length-(cur.L.length>1&&cur.L[cur.L.length-1]===''?1:0))+' lines, current line is '+(cur.r+1)+'.')}
+    'h':function(){cur.r=lastLine();cur.c=line().length;cur.mark=pos();cur.r=cur.c=0},
+    '=':function(){ /* linecounter */
+      var nnl=cur.L[lastLine()]!=='',n=nnl?cur.L.length:cur.L.length-1;
+      remark(n+(n===1?' line':' lines')+(nnl?' (NO NEWLINE)':'')+', current = '+(cur.r+1)+', column = '+(hpos(cur.r,cur.c)+1));
+    },
+    'C-u':function(){caseRegion(true)},'C-l':function(){caseRegion(false)},'C-i':indentRigidly,'TAB':indentRigidly,
+    'C-o':deleteBlankLines,'f':setFill,
+    '2':function(){newWindow(true)},'3':function(){newWindow(false)},'4':anotherWindow,'o':otherWindow,'1':onlyWindow,'0':removeWindow,
+    'C-m':evalMultics,'C-e':comout
   };
   var keepArg=false;
 
@@ -450,50 +803,66 @@ function Editor(){
     if(k==='ArrowUp')return 'C-p';if(k==='ArrowDown')return 'C-n';if(k==='ArrowLeft')return 'C-b';if(k==='ArrowRight')return 'C-f';
     if(k==='PageDown')return 'C-v';if(k==='PageUp')return 'M-v';
     if(k==='C-['||k==='C-3')return 'ESC';
-    if(k==='C-h')return 'C-h';
+    if(k==='C--'||k==='C-7')return 'C-_';
     return k;
   }
   function keyName(prefix,k){ /* "esc-J", "^XA", "^K" */
     var c=k==='DEL'?'\\177':k==='TAB'?'TAB':/^C-/.test(k)?'^'+k.slice(2).toUpperCase():k.length===1?k.toUpperCase():k;
     return prefix==='ESC'?'esc-'+c:prefix==='C-x'?'^X'+c:prefix==='C-z'?'^Z'+c:c;
   }
-  var mbCX=false;
-  function minibufKey(k){
+  var mbCX=false,mbESC=false;
+  function minibufKey(k){ /* the minibuffer is a buffer too: its line can be edited before the newline ends it */
     var p=prompt;
+    function set(t,c){p.t=t;p.c=Math.max(0,Math.min(c,t.length))}
     if(mbCX){ /* ^X and a key that reads or writes a file: not while a line is being typed here */
       mbCX=false;
       if(/^(C-f|C-s|C-w|C-r|C-v|i|I)$/.test(k)){mbSay('No reading/writing, you are in the minibuffer.');return}
       beep();return;
     }
+    if(mbESC){
+      mbESC=false;
+      if(k===' '&&p.complete){var t=p.complete(p.t);if(t===null){beep();return}set(t,t.length);if(t.slice(-1)!==' ')beep();mb[p.at]=p.p+p.t;return}
+      if(k==='C-y'){set(p.t.slice(0,p.c)+lastMinibuf+p.t.slice(p.c),p.c+lastMinibuf.length);mb[p.at]=p.p+p.t;return}
+      beep();return;
+    }
     if(k==='C-x'){mbCX=true;return}
+    if(k==='ESC'){mbESC=true;return}
     if(k==='C-g'){prompt=null;mb[p.at]='';local=null;beep();return}
     if(k==='C-m'){
-      prompt=null;mb[p.at]=p.p+p.t+'<>';
+      prompt=null;mb[p.at]=p.p+p.t+'<>';lastMinibuf=p.t;
       p.then(p.t);
       return;
     }
-    if(k==='DEL'){p.t=p.t.slice(0,-1)}
-    else if(k==='TAB')p.t+='\t';
-    else if(k.length===1)p.t+=k;
-    else if(k==='C-q'){quoteNext=function(c){p.t+=c;mb[p.at]=p.p+p.t}}
+    if(k==='DEL'){if(p.c>0)set(p.t.slice(0,p.c-1)+p.t.slice(p.c),p.c-1);else beep()}
+    else if(k==='C-d'){if(p.c<p.t.length)set(p.t.slice(0,p.c)+p.t.slice(p.c+1),p.c);else beep()}
+    else if(k==='C-a')p.c=0;
+    else if(k==='C-e')p.c=p.t.length;
+    else if(k==='C-f'){if(p.c<p.t.length)p.c++;else beep()}
+    else if(k==='C-b'){if(p.c>0)p.c--;else beep()}
+    else if(k==='C-k'){var gone2=p.t.slice(p.c);if(gone2){kpush(gone2);set(p.t.slice(0,p.c),p.c)}}
+    else if(k==='C-y'){if(!KR.R.length){mbSay('Nothing in the kill ring.');beep()}else{var y=ktop();set(p.t.slice(0,p.c)+y+p.t.slice(p.c),p.c+y.length)}}
+    else if(k==='TAB')set(p.t.slice(0,p.c)+'\t'+p.t.slice(p.c),p.c+1);
+    else if(k.length===1)set(p.t.slice(0,p.c)+k+p.t.slice(p.c),p.c+1);
+    else if(k==='C-q'){quoteNext=function(c){set(p.t.slice(0,p.c)+c+p.t.slice(p.c),p.c+1);mb[p.at]=p.p+p.t}}
     else beep();
     mb[p.at]=p.p+p.t;
   }
   var quoteNext=null,digits=null;
   function feed(k0){
-    if(gone)return;
+    if(gone||hold&&hold.wait)return;
     var k=norm(k0);
     if(k==='C-c'&&pre!=='C-x'){breakKey();return} /* the BREAK key: QUIT */
     try{
       if(quoteNext){var q=quoteNext;quoteNext=null;q(k.length===1?k:k==='C-m'?'\r':k==='TAB'?'\t':k==='DEL'?'\x7f':/^C-./.test(k)?String.fromCharCode(k.charCodeAt(2)&31):'');draw();return}
       if(prompt&&!pre){minibufKey(k);draw();return}
+      if(qr){if(qrKey(k))draw();return}
       if(local&&!prompt)local=null;
       if(k==='M-v'){pre=null;run(function(){ESC.v()});return}
       if(pre==='ESC'){
         pre=null;
         if(/^[0-9]$/.test(k)||k==='-'){ /* ESC-digits: the numeric argument */
           if(k==='-'){argNeg=true;arg=arg||1}else arg=(digits===null?0:arg*10)+ +k;
-          digits=true;pre='ESC';keepArg=true;draw();return;
+          digits=true;keepArg=true;draw();return; /* read-meta-argument: more digits, plain or after ESC, go on with it */
         }
         if(digits&&/^[0-9]$/.test(k)){arg=arg*10+ +k;pre='ESC';draw();return}
         var e=k.length===1?k.toLowerCase():k;
@@ -522,21 +891,23 @@ function Editor(){
       run(KEY[k]);
     }catch(e){
       if(!(e instanceof E))throw e;
-      pre=null;arg=null;argNeg=false;digits=null;mbSay(e.m);beep();draw();
+      pre=null;arg=null;argNeg=false;digits=null;if(e.m!==null)mbSay(e.m);beep();draw();
     }
   }
   function run(f){
-    thisKill=false;thisGoal=false;keepArg=false;
+    thisKill=false;thisGoal=false;keepArg=false;thisYank=false;
     try{f()}
+    catch(e){if(!(e instanceof E)||e.m!==null)throw e;beep()} /* command-quit: it stops, with only the bell */
     finally{
       lastKill=thisKill;if(!thisGoal)goalCol=null;
       if(!keepArg){arg=null;argNeg=false;digits=null}
+      WIN[sel].b=cur;lruTouch();
     }
     if(!gone)draw();
   }
   function breakKey(){ /* QUIT: the editor waits at a new command level; start (or emacs) comes back to it */
-    S.level++;S.quit=true;pre=null;prompt=null;
-    pending=function(){mb=['',''];mbGone=-1;remark('Restarting from QUIT...');show()}; /* the screen was cleared at the QUIT */
+    S.level++;S.quit=true;pre=null;prompt=null;qr=null;
+    pending=function(){mb=['',''];mbGone=-1;phys=null;model=null;remark('Restarting from QUIT...');show()}; /* the screen was cleared at the QUIT */
     leave(true);
   }
   function leave(suspend){
@@ -557,7 +928,7 @@ function Editor(){
     enter:function(paths){
       if(paths.length){ /* a pathname on the command line: its buffer is the first, and there is no main */
         var m0=cur;
-        try{findFile(paths[0]);if(cur!==m0&&!m0.mod&&!m0.path)B.splice(B.indexOf(m0),1)}catch(e){if(!(e instanceof E))throw e;mbSay(e.m)}
+        try{findFile(paths[0]);if(cur!==m0&&!m0.mod&&!m0.path){B.splice(B.indexOf(m0),1);WIN[0].b=cur}}catch(e){if(!(e instanceof E))throw e;mbSay(e.m)}
       }
       show();
     }
