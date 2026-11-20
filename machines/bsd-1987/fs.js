@@ -50,11 +50,21 @@ Phosphor.setup(function(P){
   sys('/etc/passwd','f',{body:function(){
     var L=['root:VwL97VCAx1Qhs:0:10:Charlie &:/:/bin/csh','toor:*:0:10:Bourne-again Superuser:/:','daemon:*:1:31:The devil himself:/:','bin:*:3:20:Binaries Commands and Source:/:','operator:*:2:28:System &:/usr/guest/operator:/bin/csh','uucp:*:66:1:UNIX-to-UNIX Copy:/usr/spool/uucppublic:/usr/lib/uucp/uucico','nobody:*:32767:9999:Unprivileged user:/nonexistent:/dev/null','notes:*:5:31:Notesfile maintainer:/usr/spool/notes:/bin/csh','karels:QOrZFUGpxDUlo:6:10:Mike &:/usr/guest/karels:/bin/csh','sam:Yd6H6R7ejeIP2:7:10:& Leffler:/usr/guest/sam:/bin/csh','wnj:ZDjXDBwXle2gc:8:10:Bill Joy:/usr/guest/wnj:/bin/csh'];
     if(OWNER!==ST.user)L.push(OWNER+':Zz8qT3mXcE0aU:8:20::/usr/'+OWNER+':/bin/csh');
-    L.push(ST.user+'::9:20::/usr/'+ST.user+':/bin/csh');
+    var vis=ST.user; /* the visitor; root, logged in with csh's login or at login:, leaves the visitor's line where it was */
+    if(vis==='root'){var u=P.find('/usr',true);vis=u&&Object.keys(u.kids).filter(function(k){var n=u.kids[k];return n.type==='d'&&n.owner===k&&k!==OWNER&&L.every(function(r){return r.split(':')[0]!==k})})[0]||null}
+    if(vis)L.push(vis+'::9:20::/usr/'+vis+':/bin/csh');
     return L;
   }});
   sys('/etc/group','f',{body:['wheel:*:0:root','daemon:*:1:daemon','kmem:*:2:root','sys:*:3:root','tty:*:4:root','operator:*:5:root','staff:*:10:root','guest:*:31:root','ingres:*:74:ingres']}); /* as the tape has it */
   if(P.profile.rootPassword)sys('/etc/rc.old','f',{body:['# old rc, kept in case the new one fails','/etc/update','# reminder: root is '+P.profile.rootPassword+' until the auditors have gone','/etc/cron']}); /* the root password, wherever it is set */
+  sys('/etc/ttys','f',{body:['#','# name  getty                   type            status          comments','#','console "/etc/getty Console-1200" unknown       on secure','tty00   "/etc/getty std.9600"   unknown         on secure','tty01   "/etc/getty std.9600"   unknown         on secure','tty02   "/etc/getty std.9600"   unknown         on secure','tty03   "/etc/getty std.9600"   unknown         on secure','tty04   "/etc/getty std.9600"   unknown         on secure','tty05   "/etc/getty std.9600"   unknown         on secure','tty06   "/etc/getty std.9600"   unknown         on secure','tty07   "/etc/getty std.9600"   unknown         on secure'].concat(['p','q'].reduce(function(L,c){return L.concat('0123456789abcdef'.split('').map(function(d){return 'tty'+c+d+'   none                    network'}))},[]))}); /* as the tape has it: tty02, this terminal, is secure, so login lets root in on it */
+  sys('/etc/printcap','f',{body:['lp|local line printer:\\','\t:lp=/dev/lp:sd=/usr/spool/lpd:lf=/usr/adm/lpd-errs:']}); /* as the tape has it: the one printer, lpr's lp */
+  sys('/usr/dict','d');
+  sys('/usr/dict/words','f',{size:198596,date:new Date(1986,0,11,12,0),later:['dict.js'],body:function(){return P.bsddict?P.bsddict.slice():[]}}); /* its words load
+    the first time a command names it, or look runs (dict.js) */
+  sys('/usr/spool','d');
+  sys('/usr/spool/lpd','d');
+  sys('/usr/spool/lpd/lock','f',{mode:'-rw-r--r--',body:['96']}); /* lpd's process id, as the running lpd keeps it (ps: /usr/lib/lpd) */
   sys('/tmp','d',{mode:'drwxrwxrwx'});
   sys('/vmunix','f',{bin:true,size:501862});
   if(OWNER!==ST.user)sys('/usr/'+OWNER,'d',{owner:OWNER,date:P.fileDate,prot:true});

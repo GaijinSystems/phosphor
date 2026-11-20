@@ -201,7 +201,7 @@ real systems. The system's files are root's, and refused the same way. On the ot
 `?Delete access required` on TOPS-20). On MS-DOS and CP/M, which have no owners, they carry the read-only
 attribute instead (`ATTRIB` shows `R`, `STAT` shows `R/O`), and `Access denied`, `File creation error` and
 `Bdos Err On A: File R/O` refuse them, but as on the real thing anyone may take it off with `ATTRIB -R NAME` or
-`STAT NAME $R/W`. The machine's privileged user (`root` after `su` on the Unix machines, `SYSTEM` on VMS, an `ENABLE`d
+`STAT NAME $R/W`. The machine's privileged user (`root` after `su` on the Unix machines, or `login root` on 4.3BSD, whose `su` admits only the wheel group, `SYSTEM` on VMS, an `ENABLE`d
 `OPERATOR` on TOPS-20) can change, overwrite or remove anything (on Debian, after `chattr -i`): root can break things. What visitors change is kept in
 their browser (see [Saves](#saves)) unless `persist: no` is set, in which case a reload puts everything back. A file
 holds at most 4 MB; past that, the write stops and the machine says its disk is full.
@@ -839,7 +839,7 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   file: this product includes software developed or owned by Caldera International, Inc. The program in that file that prints them is under the AGPL.
 - **4.3BSD's manual pages** (the text in `machines/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
   Programmer's Manual, as 4.3BSD's own `nroff` formatted them. The Berkeley pages are under the Regents' BSD licence, and the pages from
-  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file. The program in that file that prints them is under the AGPL.
+  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file, which also holds 4.3BSD's `/usr/lib/whatis` for `whatis` and `apropos`. 4.3BSD's word list (`machines/bsd-1987/dict.js`, for `look`) is the UNIX/32V one, under Caldera's licence, with its notice. The program in that file that prints them is under the AGPL.
 - **CP/M's DRI programs** (`machines/cpm-1982/dri.js`: ASM, LOAD, DDT, DUMP, SUBMIT and XSUB, Digital Research's own CP/M 2.2
   binaries, which the 8080 in `i8080.js` runs) are under the licence DRDOS, Inc. gave for CP/M in 2022
   (http://www.cpm.z80.de/license.html), whose notice is kept in the file.

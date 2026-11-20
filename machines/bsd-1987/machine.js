@@ -97,6 +97,7 @@ x   66  ?   0:49  /etc/cron
 x   74  ?   0:31  /etc/syslogd
 x   83  ?   3:12  /usr/lib/sendmail -bd -q30m
 x   91  ?   0:44  /etc/inetd
+x   96  ?   0:01  /usr/lib/lpd
 a  112  co  0:12  -csh
 a  140  co  0:30  rogue
 -  144  02  0:01  -csh
