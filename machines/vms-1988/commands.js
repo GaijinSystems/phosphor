@@ -153,7 +153,7 @@ verb('directory',3,function(a,q){
     var m=spec.match(/^([a-z0-9$]+:)?\[[^\]]*\]/i);
     if(m)dirPart=m[0];else if(dirPart)spec=dirPart+spec.replace(/^[a-z0-9$]+:/i,'');
     var S=parse(spec),dir=folder(S.abs);
-    if(!dir){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input','-RMS-E-DNF, directory not found');groups.push(null);return} /* the spec with DIRECTORY's defaults, *.*;*, filled in */
+    if(!dir){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input','-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');groups.push(null);return} /* the spec with DIRECTORY's defaults, *.*;*, filled in */
     var L=matches(S,dir,true);
     L=S.ver===null&&a.length?L:versions(L,S.ver===null?{ver:'*'}:S);
     if(!L.length)return;
@@ -169,7 +169,7 @@ verb('directory',3,function(a,q){
       var blocks=Math.ceil(P.fsize(e.node)/512)||1,name=show(e);
       used+=blocks;
       if(size||date){
-        out.push(name.padEnd(20)+(size?String(blocks).padStart(7)+'  ':'')+(date?stamp(e.node.date).padStart(17):''));
+        out.push(name.padEnd(20)+(size?String(blocks).padStart(7)+'  ':' ')+(date?stamp(e.node.date).padStart(17):'')); /* /DATE alone: the date a column further in (VAX/VMS V4.6) */
         return;
       }
       row.push(name.padEnd(19));
@@ -184,17 +184,25 @@ verb('directory',3,function(a,q){
 },['size','date','acl','backup','before','by_owner','created','exclude','expired','modified','since','brief','columns','file_id','full','grand_total','heading','output','owner','printer','protection','security','select','total','trailing','versions','width']); /* each verb's list: the VMS 5.0 DCL Dictionary's */
 verb('type',2,function(a,q,raw){
   if(!a.length){need(raw,'_File: ');return}
-  /* with no file type, the type is LIS; every file that matches is typed, in turn (the VMS 5.0 DCL Dictionary, TYPE) */
-  list(a).forEach(function(spec){
+  /* with no file type, the type is LIS; every file that matches is typed, in turn (the VMS 5.0 DCL Dictionary, TYPE).
+     A file from a wildcard spec, or any after the first of a list, comes under its full name, between lines holding a
+     blank, as VAX/VMS V4.6 types them: TYPE A.TXT,B.TXT heads only B.TXT */
+  var specs=list(a),n=0,later=specs.length>1;
+  specs.forEach(function(spec){
     var S=parse(spec);
     if(!S.dot){S.typ='lis';S.dot=true}
     var dir=folder(S.abs),L=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
     if(!L.length){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
+    var wild=/[*%]/.test(spec);
     L.forEach(function(e){
-      var F=Object.assign({},S,{name:e.name,typ:e.typ,ver:String(e.ver)});
-      if(e.node.prot){err('%TYPE-E-OPENIN, error opening '+fullSpec(F)+' as input',PRV);return}
-      if(e.node.bin){typeBinary(e);return}
-      say(P.text(e.node));
+      var F=Object.assign({},S,{name:e.name,typ:e.typ,ver:String(e.ver)}),head=n++>0||wild;
+      function one(){
+        if(e.node.prot){err('%TYPE-W-OPENIN, error opening '+fullSpec(F)+' as input',PRV);return}
+        if(head)say([' ',fullSpec(F),' ']);
+        if(e.node.bin){typeBinary(e);return}
+        say(P.text(e.node));
+      }
+      if(wild||later)P.queue(one);else one();
     });
   });
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','output','page']);
@@ -280,7 +288,7 @@ verb('delete',3,function(a,q,raw){
     var T=SYM[has(q,'global')?'global':'local'];
     if(has(q,'all')){Object.keys(T).forEach(function(k){delete T[k]});return}
     if(!a.length){need(raw,'_Symbol: ');return}
-    if(!P.has(T,up(a[0]))){symErr(a[0]);return}
+    if(!P.has(T,up(a[0]))){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling');return} /* no symbol named after it (VAX/VMS V4.6) */
     delete T[up(a[0])];return;
   }
   if(has(q,'entry')||has(q,'key'))return; /* no queue entries and no key definitions here */
@@ -320,35 +328,65 @@ P.dirClash=function(abs){err('%CREATE-E-DIRNOTCRE, '+dirName(abs)+' directory fi
 verb('edit',2,function(a,q,raw){ /* EDT, in its line mode */
   if(!a.length){need(raw,'_File: ');return}
   var r=pick(a[0]);
-  if(r.e&&r.e.node.prot){P.typeLine('Input file could not be opened');err('%RMS-E-PRV, insufficient privilege or file protection violation');return}
-  /* line mode: an existing file's first line is typed, with its line number; a new file is "Input file does not exist"
-     and [EOB] (the VMS 5.0 DCL Dictionary, EDIT/EDT). TYPE shows the line numbers, and EXIT names the file it wrote */
-  var B=r.e?P.text(r.e.node):[];
-  function numbered(i){return String(i+1).padStart(5)+'        '+B[i]}
+  if(r.e&&r.e.node.prot){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return} /* EDT does not start (VAX/VMS V4.6) */
+  /* line mode, as VAX/VMS V4.6's EDT gives it: an existing file's first line is typed, with its line number; a new file
+     is "Input file does not exist" and [EOB]. Each line's number is right-aligned in five columns, the text in column 13.
+     INSERT puts lines before the current one, each read at column 13, numbered between its neighbours (1.1, 1.2 ...) or
+     on from the last at the end, until CTRL/Z, and then types the current line again. RETURN types the next line, TYPE n
+     line n, TYPE WHOLE them all. A word it does not know is "Unrecognized command" under a caret. EXIT names the file
+     it wrote and its lines ("No lines" for none) */
+  var U=10000,B=(r.e?P.text(r.e.node):[]).map(function(t,i){return {n:(i+1)*U,t:t}}),cur=0;
+  function num(n){var i=Math.floor(n/U),f=n%U?('.'+String(n%U).padStart(4,'0')).replace(/0+$/,''):'';return (String(i).padStart(5)+f).padEnd(12)}
+  function line(i){return i<B.length?num(B[i].n)+B[i].t:'[EOB]'}
+  /* HELP in line mode, in the layout of EDT's own (VAX/VMS V4.6): the topic's name between blank lines, its text from the
+     left margin, lines holding a blank between paragraphs, and the commands under "Additional information available:",
+     seven to a line in columns of eleven. The texts are this terminal's own, for the commands it has */
+  var EDTHELP={EXIT:['Writes the buffer to a new version of the file and leaves EDT.'],INSERT:['Puts the lines you type before the current line. CTRL/Z ends the insert.'],
+    QUIT:['Leaves EDT without writing the file.'],TYPE:['Types lines: TYPE n for line n, TYPE WHOLE for them all. RETURN alone','types the next line.'],
+    HELP:['HELP topic gives the help on one of these commands.']};
+  function edtHelp(t){
+    var k=Object.keys(EDTHELP).filter(function(x){return t&&x.indexOf(t)===0})[0]||'HELP';
+    P.say(['',k,''].concat(EDTHELP[k],k==='HELP'?[' ','','Additional information available:','',Object.keys(EDTHELP).sort().map(function(x){return x.padEnd(11)}).join('').trimEnd(),'']:['']));
+  }
   if(!r.e)P.typeLine('Input file does not exist');
-  P.typeLine(B.length?numbered(0):'[EOB]');
-  (function loop(){
-    P.ask('*',function(line){
-      if(line===null)return loop();
-      var c=up(line.trim());
+  P.typeLine(line(0));
+  function insert(){
+    var lo=cur?B[cur-1].n:0,hi=cur<B.length?B[cur].n:null,add=[];
+    (function more(){
+      P.ask('            ',function(l){
+        if(l===null){
+          var k=add.length,step=hi===null?U:[U/10,U/100,U/1000,1].filter(function(s){return lo+s*k<hi})[0]||1;
+          add.forEach(function(t,j){B.splice(cur+j,0,{n:lo+step*(j+1),t:t})});
+          cur+=k;P.typeLine(line(cur));loop();return;
+        }
+        add.push(l);more();
+      });
+    })();
+  }
+  function loop(){
+    P.ask('*',function(text){
+      if(text===null)return loop();
+      var c=up(text.trim()),m;
       if(c==='EXIT'||c==='EX'){
-        var S=r.e?Object.assign({},r.S,{name:r.e.name,typ:r.e.typ,dot:true,ver:null}):parse(a[0]),v=writeNew(S,B);
-        if(v)P.typeLine(fullSpec(Object.assign({},S,{ver:String(v)}))+' '+plural(B.length,'line'));
+        var S=r.e?Object.assign({},r.S,{name:r.e.name,typ:r.e.typ,dot:true,ver:null}):parse(a[0]),v=writeNew(S,B.map(function(x){return x.t}));
+        if(v)P.typeLine(fullSpec(Object.assign({},S,{ver:String(v)}))+' '+(B.length?plural(B.length,'line'):'No lines'));
         return;
       }
-      if(c==='QUIT'||c==='QUI')return;
-      if(c==='T WHOLE'||c==='TYPE WHOLE'||c==='T W'){P.say(B.map(function(l,i){return numbered(i)}).concat(['[EOB]']));return loop()}
-      if(c==='I'||c==='INSERT'){
-        (function more(){
-          P.ask('',function(l){if(l===null){P.typeLine('[EOB]');loop();return}B.push(l);more()});
-        })();
-        return;
+      if(c==='QUIT'||c==='QUI'){P.typeLine('');return}
+      if(c===''){if(cur<B.length)cur++;P.typeLine(line(cur));return loop()}
+      if(c==='T WHOLE'||c==='TYPE WHOLE'||c==='T W'){P.say(B.map(function(x,i){return line(i)}).concat(['[EOB]']));cur=0;return loop()}
+      if((m=c.match(/^(?:T|TY|TYP|TYPE)\s*(\d+)$/))){
+        var i=B.findIndex(function(x){return x.n===+m[1]*U});
+        if(i<0)P.typeLine('No such line');else{cur=i;P.typeLine(line(i))}
+        return loop();
       }
-      if(c==='HELP'){P.typeLine('I to insert until ctrl-z. T WHOLE to type it all. EXIT to write. QUIT to leave.');return loop()}
-      P.typeLine('Unrecognized command');
+      if(c==='I'||c==='INSERT'){insert();return}
+      if(/^HELP\b/.test(c)){edtHelp(c.slice(4).trim());return loop()}
+      P.say([' '.repeat(1+text.search(/\S/))+'^','Unrecognized command']);
       loop();
     });
-  })();
+  }
+  loop();
 },['edt','tpu','command','journal','output','read_only','recover','create']);
 function need(raw,ask){ /* a verb with a parameter left off: DCL asks for it, till it gets it, and runs the line with the answer
                             on it (COPY asks _From:, then _To:); a command procedure cannot be asked */
@@ -366,7 +404,7 @@ verb('set',3,function(a,q,raw){
     P.st.cwd=S.abs;DEFDEV=S.dev; /* a device given (DUA0:, SYS$LOGIN:) becomes the default device */
     return;
   }
-  if(abbr(w,'password',3)){err('%SET-F-PWDLOCKED, password is locked to prevent change');return} /* the guest account is LOCKPWD (unverified wording: the messages manual's M-Z volume is not on hand) */
+  if(abbr(w,'password',3)){err('%SET-E-PWDLOCKED, password is locked to prevent change');return} /* the guest account is LOCKPWD: SET PASSWORD on VAX/VMS V4.6 says so, as an error */
   if(abbr(w,'protection',4)){setProtection(val,a.slice(1),q,raw);return}
   if(abbr(w,'prompt',3)){setPrompt(raw);return}
   if(abbr(w,'terminal',3)||abbr(w,'verify',2)||abbr(w,'noverify',4))return;
@@ -409,41 +447,67 @@ function showKey(w){
   var k=SHOWK.filter(function(x){return abbr(w,x[0],x[1])})[0];
   return k||(SHOWK.some(function(x){return x[0].indexOf(w)===0})?'ambiguous':'unknown');
 }
+var PID_OPER='0000008B',PID_ME='00000094'; /* VAX/VMS V4 PIDs: eight hex digits, the low ones the process slot */
 var SHOWK=[
   ['time',2,[],function(){P.typeLine('  '+timeStr(now()))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()))}],
   ['default',3,[],function(){P.typeLine('  '+dirName(P.st.cwd,DEFDEV))}],
   /* SHOW USERS, SYSTEM and PROCESS give the time with hundredths; an interactive process is named after its user (LOGINOUT),
-     so OPERATOR's is OPERATOR and yours is yours (the VMS 5.0 DCL Dictionary, SHOW USERS, SHOW SYSTEM, SHOW PROCESS) */
+     so OPERATOR's is OPERATOR and yours is yours. Their layouts, and the PIDs' form, are VAX/VMS V4.6's own, as it shows
+     them run under SIMH (SHOW SYSTEM lists the NULL process too) */
   ['users',1,['output'],function(me){
-    say(['      VAX/VMS Interactive Users - Total = 2','','      '+absTime(now()),'','    Username     Process Name      PID     Terminal',
-      '    '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(13)+'20200127     TXA0:','    '+me.padEnd(13)+me.padEnd(13)+'20200134     TXA2:']);
+    say(['          VAX/VMS Interactive Users','           '+absTime(now()),'    Total number of interactive users = 2','',' Username     Process Name      PID     Terminal',
+      ' '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(16)+PID_OPER+'  TXA0:',' '+me.slice(0,12).padEnd(13)+me.slice(0,15).padEnd(16)+PID_ME+'  TXA2:']);
   }],
   ['system',3,['batch','full','network','output','process','subprocess'],function(me){
     var T=now();
-    say(['VAX/VMS V4.6  on node '+nodeName()+'  '+absTime(T)+'   Uptime  12 04:17:08',
+    say(['VAX/VMS V4.6  on node '+nodeName()+' '+absTime(T)+'   Uptime  12 04:17:08',
       '  Pid    Process Name    State  Pri      I/O       CPU       Page flts Ph.Mem',
-      '20200081 SWAPPER         HIB     16        0   0 00:00:41.22        0      0',
-      '20200105 ERRFMT          HIB      8     1873   0 00:00:07.14       82     71',
-      '20200106 OPCOM           LEF      8      215   0 00:00:01.89      141    112',
-      '20200107 JOB_CONTROL     HIB      9      690   0 00:00:03.67       96     88',
-      '20200108 SYMBIONT_0001   HIB      4       42   0 00:00:00.51       65     44',
-      '20200127 OPERATOR        LEF      4     3120   0 00:02:12.40     2714    301',
-      '20200134 '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02      402    187']);
+      '00000080 NULL            COM      0        0  11 21:06:52.31         0      0',
+      '00000081 SWAPPER         HIB     16        0   0 00:00:41.22         0      0',
+      '00000084 ERRFMT          HIB      8     1873   0 00:00:07.14        82     71',
+      '00000085 OPCOM           LEF      8      215   0 00:00:01.89       141    112',
+      '00000086 JOB_CONTROL     HIB      9      690   0 00:00:03.67        96     88',
+      '00000087 SYMBIONT_0001   HIB      4       42   0 00:00:00.51        65     44',
+      PID_OPER+' OPERATOR        LEF      4     3120   0 00:02:12.40      2714    301',
+      PID_ME+' '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02       402    187']);
   }],
   ['process',1,['accounting','all','continuous','identification','memory','output','privileges','quotas','subprocesses'],function(me){
-    say(['',absTime(now())+'   TXA2:          User: '+me,'Pid: 20200134   Proc. name: '+me.slice(0,15).padEnd(16)+'UIC: [200,134]','Priority: 4   Default file spec: '+dirName(P.st.cwd,DEFDEV)]);
+    say(['',absTime(now())+'   '+'TXA2:'.padEnd(19)+'User: '+me,'Pid: '+PID_ME+'   Proc. name: '+me.slice(0,15).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: TXA2:']);
   }],
-  ['memory',1,['all','files','full','output','physical_pages','pool','slots'],function(){say(['              System Memory Resources on '+timeStr(now()),'','Physical Memory Usage (pages):     Total        Free      In Use    Modified','  Main Memory (8.00Mb)             16384        9120        6912         352'])}],
-  ['devices',3,['allocated','brief','files','full','mounted','output','system','windows'],function(){say(['Device                  Device           Error    Volume         Free  Trans Mnt','Name                    Status           Count     Label        Blocks Count Cnt','DUA0:                   Mounted              0  VAXVMSRL4      41822   112   1'])}],
+  /* SHOW MEMORY and SHOW DEVICES in VAX/VMS V4.6's layouts: each count right-aligned in a column of twelve; the devices
+     by class, disks, tapes, terminals, printers, each class under its own heading */
+  ['memory',1,['all','files','full','output','physical_pages','pool','slots'],function(){
+    function row(l,n){return l.padEnd(28)+n.map(function(x){return String(x).padStart(12)}).join('')}
+    function file(f,n){return ('  DISK$VAXVMSRL4:[SYS0.SYSEXE]'+f).padEnd(40)+n.map(function(x){return String(x).padStart(12)}).join('')}
+    say(['              System Memory Resources on '+absTime(now()),'',
+      'Physical Memory Usage (pages):     Total        Free      In Use    Modified',row('  Main Memory (8.00Mb)',[16384,9120,6912,352]),'',
+      'Slot Usage (slots):                Total        Free    Resident     Swapped',row('  Process Entry Slots',[50,42,8,0]),row('  Balance Set Slots',[48,41,7,0]),'',
+      'Fixed-Size Pool Areas (packets):   Total        Free      In Use        Size',row('  Small Packet (SRP) List',[600,482,118,96]),
+      row('  I/O Request Packet (IRP) List',[300,224,76,208]),row('  Large Packet (LRP) List',[12,9,3,656]),'',
+      'Dynamic Memory Usage (bytes):      Total        Free      In Use     Largest',row('  Nonpaged Dynamic Memory',[155648,41216,114432,40880]),
+      row('  Paged Dynamic Memory',[209920,61344,148576,60992]),'',
+      'Paging File Usage (pages):                      Free      In Use       Total',file('SWAPFILE.SYS',[5120,1280,6400]),file('PAGEFILE.SYS',[17840,2160,20000]),'',
+      'Of the physical pages in use, 4316 pages are permanently allocated to VMS.']);
+  }],
+  ['devices',3,['allocated','brief','files','full','mounted','output','system','windows'],function(){
+    var H1='Device                  Device           Error',H2=' Name                   Status           Count',L=[];
+    function cls(head,rows){L.push('',head[0],head[1]);rows.forEach(function(r){L.push(r[0].padEnd(24)+r[1].padEnd(13)+String(r[2]).padStart(9)+(r[3]||''))})}
+    cls([H1+'    Volume         Free  Trans Mnt',H2+'     Label        Blocks Count Cnt'],[['DUA0:','Mounted',0,'  VAXVMSRL4        41822   112   1'],['DUA1:','Mounted',0,'  USERDISK        203517    41   1']]);
+    cls([H1,H2],[['MUA0:','Online',0]]);
+    cls([H1,H2],['OPA0:','TXA0:','TXA1:','TXA2:','TXA3:','TXA4:','TXA5:','TXA6:','TXA7:'].map(function(t){return [t,'Online',0]}));
+    cls([H1,H2],[['LPA0:','Online',0]]);
+    say(L);
+  }],
   ['quota',3,['disk','user'],function(me){P.typeLine('User ['+me+'] has 412 blocks used, 9588 available, of 10000 authorized')}],
   ['queue',3,['all','batch','brief','device','files','full','output'],function(me,a){showQueue(a[1])}],
   ['logical',1,['all','group','job','output','process','system','table'],function(me,a,q){showLogical(a.slice(1),q)}],
-  ['status',2,[],function(){ /* the VMS 5.0 DCL Dictionary, SHOW STATUS */
-    say(['  Status on '+absTime(now())+'            Elapsed CPU :   0 00:00:01.02','  Buff. I/O :      31    Cur. ws. :     200            Open files :          0','  Dir. I/O :       12    Phys. Mem. :     187            Page Faults :       402']);
+  ['status',2,[],function(){ /* VAX/VMS V4.6's layout: each count right-aligned in its field */
+    function r(n,w){return String(n).padStart(w)}
+    say(['  Status on  '+absTime(now())+'     Elapsed CPU :   0 00:00:01.02','  Buff. I/O :'+r(31,9)+'    Cur. ws. :'+r(200,8)+'    Open files :'+r(0,10),'  Dir. I/O :'+r(12,10)+'    Phys. Mem. :'+r(187,8)+'    Page Faults :'+r(402,9)]);
   }],
   ['symbol',3,['all','global','local','log'],function(me,a,q,raw){showSymbol(a[1],q,raw)}],
-  ['terminal',2,['output','permanent'],function(me){say(['Terminal: _TXA2:      Device_Type: VT100        Owner: '+me,'','   Input:    9600      LFfill:  0      Width:  80      Parity: None','   Output:   9600      CRfill:  0      Page:   24',
-    'Terminal Characteristics:', /* the table, as the VMS 5.0 DCL Dictionary's SHOW TERMINAL shows it, for a VT100 */
+  ['terminal',2,['output','permanent'],function(me){say(['Terminal: _TXA2:      Device_Type: VT100         Owner: '+me,'','   Input:    9600      LFfill:  0      Width:  80      Parity: None','   Output:   9600      CRfill:  0      Page:   24','',
+    'Terminal Characteristics:', /* the table, as VAX/VMS V4.6's SHOW TERMINAL shows it for a VT100 */
     '   Interactive        Echo               Type_ahead         No Escape',
     '   No Hostsync        TTsync             Lowercase          Tab',
     '   Wrap               Scope              No Remote          No Eightbit',
@@ -452,13 +516,13 @@ var SHOWK=[
     '   No Brdcstmbx       No DMA             No Altypeahd       Set_speed',
     '   Line Editing       Insert editing     No Fallback        No Dialup',
     '   No Secure server   No Disconnect      No Pasthru         No Syspassword',
-    '   No SIXEL Graphics  No Soft Characters No Printer port    No Numeric Keypad',
+    '   No SIXEL Graphics  No Soft Characters No Printer Port    No Numeric Keypad',
     '   ANSI_CRT           No Regis           No Block_mode      Advanced_video',
     '   Edit_mode          DEC_CRT            No DEC_CRT2        No DEC_CRT3'])}]];
-/* SHOW LOGICAL [name[,...]]: a name, its translation and its table; with none, every table's names, process table first
+/* SHOW LOGICAL [name[,...]]: a name (three columns in, as VAX/VMS V4.6 shows it), its translation and its table; with none, every table's names, process table first
    (the VMS 5.0 DCL Dictionary, SHOW LOGICAL) */
 var TABNAME={process:'LNM$PROCESS_TABLE',job:JOBTAB,group:GRPTAB,system:'LNM$SYSTEM_TABLE'};
-function lnmLine(t,n){return '  "'+n+'" = "'+(t==='process'&&n==='SYS$DISK'?DEFDEV:LNM[t][n])+'"'}
+function lnmLine(t,n){return '   "'+n+'" = "'+(t==='process'&&n==='SYS$DISK'?DEFDEV:LNM[t][n])+'"'}
 function showLogical(names,q){
   var tabs=TABLES.filter(function(t){return has(q,t)});
   if(!tabs.length)tabs=TABLES;
@@ -553,12 +617,13 @@ verb('run',2,function(a){
     err('%DCL-W-ACTIMAGE, error activating image '+dirName(r.S.abs,r.S.dev)+up(r.e.name)+'.EXE;'+r.e.ver,'-SITE-F-PRIMESHIFT, games are disabled during prime shift - see your system manager');
     return;
   }
-  err('%DCL-W-ACTIMAGE, error activating image '+fullSpec(r.S),FNF);
+  err('%DCL-W-ACTIMAGE, error activating image '+up(spec),'-CLI-E-IMAGEFNF, image file not found '+fullSpec(r.S)); /* the image as typed, then the file looked for (VAX/VMS V4.6) */
 },['debug','accounting','ast_limit','authorize','buffer_limit','delay','detached','dump','enqueue_limit','error','extent','file_limit','input','interval','io_buffered','io_direct','job_table_quota','mailbox','maximum_working_set','output','page_file','priority','privileges','process_name','queue_limit','resource_wait','schedule','service_failure','subprocess_limit','swapping','time_limit','uic','working_set']); /* RUN (Image)'s /DEBUG, and RUN (Process)'s, which start no process here */
 
 function rootish(){return P.st.user===P.profile.rootName||P.st.user===P.profile.alsoRoot} /* SYSTEM and FIELD, the privileged accounts */
 /* PRINT: a job on the queue SYS$PRINT, printing on LPA0: its entry number, and SHOW QUEUE lists it for a while
-   (message forms from the VMS 5.0 DCL Dictionary, PRINT and SHOW QUEUE). The default file type is LIS */
+   (the messages and the queue's heading as VAX/VMS V4.6 gives them; the job lines from the VMS 5.0 DCL Dictionary). The
+   default file type is LIS */
 var QUEUE=[],ENTRY=212;
 verb('print',2,function(a,q,raw){
   if(!a.length){need(raw,'_File: ');return}
@@ -574,13 +639,13 @@ verb('print',2,function(a,q,raw){
   if(bad||!L.length)return;
   var name=up(L[0].name).slice(0,39)||'JOB',blocks=L.reduce(function(n,e){return n+(Math.ceil(P.fsize(e.node)/512)||1)},0);
   QUEUE.push({name:name,user:up(P.st.user),entry:++ENTRY,blocks:blocks,at:now().getTime()});
-  P.typeLine('Job '+name+' (queue SYS$PRINT, entry '+ENTRY+') started on LPA0');
+  P.typeLine('Job '+name+' (queue SYS$PRINT, entry '+ENTRY+') started on SYS$PRINT');
 },['after','burst','characteristics','copies','delete','feed','flag','form','header','hold','identify','job_count','lowercase','name','note','notify','operator','pages','parameters','passall','priority','queue','remote','restart','setup','space','trailer','user']);
 function showQueue(name){
   if(name&&!/^sys\$print:?$/i.test(name)&&!/^lpa0:?$/i.test(name)){err('%JBC-E-NOSUCHQUE, no such queue');return}
   var t=now().getTime();
   QUEUE=QUEUE.filter(function(j){return t-j.at<blocksTime(j)}); /* a job is done once LPA0 has printed it */
-  var L=['Printer queue SYS$PRINT, on LPA0:'];
+  var L=['Printer queue SYS$PRINT, on LPA0:, mounted form DEFAULT'];
   if(QUEUE.length){
     L.push('Jobname         Username        Entry      Blocks Status','');
     QUEUE.forEach(function(j,i){L.push(j.name.padEnd(16)+j.user.padEnd(16)+String(j.entry).padStart(5)+String(j.blocks).padStart(12)+' '+(i?'Pending':'Printing'))});
@@ -589,8 +654,8 @@ function showQueue(name){
 }
 function blocksTime(j){return 20000+j.blocks*3000}
 /* SEARCH file-spec[,...] string[,...]: the lines with any of the strings in them, in capitals or not (/NOEXACT); for more
-   than one file, each file's lines under a row of asterisks and its name. No line: SEARCH-I-NOMATCHES (unverified
-   wording: the messages manual's M-Z volume is not on hand) */
+   than one file, each file's lines under a row of asterisks and its name. No line: SEARCH-I-NOMATCHES, as VAX/VMS V4.6
+   says */
 verb('search',3,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_Search string: ':'_File: ');return}
   var words=list(a.slice(1)).map(function(w){return w.replace(/^"(.*)"$/,'$1').replace(/""/g,'"')}),exact=has(q,'exact');
@@ -598,7 +663,7 @@ verb('search',3,function(a,q,raw){
   var files=[],any=false;
   list([a[0]]).forEach(function(spec){
     var S=parse(spec),dir=folder(S.abs),M=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
-    if(!M.length){err('%SEARCH-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
+    if(!M.length){err(/[*%]/.test(spec)?'%SEARCH-W-SEARCHFAIL, error searching for '+fullSpec(S):'%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',FNF);return} /* a file named outright cannot be opened (VAX/VMS V4.6) */
     M.forEach(function(e){files.push({S:S,e:e})});
   });
   var many=files.length>1||/[*%]/.test(a[0]);
@@ -610,7 +675,8 @@ verb('search',3,function(a,q,raw){
     any=true;
     say((many?['','******************************',dirName(f.S.abs,f.S.dev)+show(f.e),'']:[]).concat(hits));
   });
-  if(files.length&&!any)P.typeLine('%SEARCH-I-NOMATCHES, no strings matched');
+  if(!files.length)err('%SEARCH-E-NOFILE, no file found'); /* none of the files was there */
+  else if(!any)P.typeLine('%SEARCH-I-NOMATCHES, no strings matched');
 },['exact','exclude','format','heading','highlight','log','match','numbers','output','remaining','statistics','window','backup','before','by_owner','created','expired','modified','since']);
 /* APPEND input[,...] output: onto the end of the output file's newest version; with none there, the error (or a new file,
    with /NEW_VERSION) */
@@ -632,7 +698,7 @@ verb('append',2,function(a,q,raw){
   if(o.node.prot||o.node.bin||!P.writeFile(P.pathOf(o.node),add,true)){err('%APPEND-E-OPENOUT, error opening '+dirName(T.abs,T.dev)+show(o)+' as output',PRV)}
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','allocation','contiguous','extension','log','new_version','protection','read_check','write_check']);
 /* DIFFERENCES file [file]: with one file, the one with the next lower version. Each section the files differ in, with its
-   records numbered, and the counts (the VMS 5.0 DCL Dictionary, DIFFERENCES) */
+   records numbered, and the counts (the layout VAX/VMS V4.6's DIFFERENCES gives) */
 verb('differences',3,function(a,q,raw){
   if(!a.length){need(raw,'_File 1: ');return}
   var r=pick(a[0]);
@@ -644,39 +710,41 @@ verb('differences',3,function(a,q,raw){
   if(A.node.prot||B.node.prot){err('%DIFF-F-OPENIN, error opening '+dirName(r.S.abs,r.S.dev)+show(A.node.prot?A:B)+' as input',PRV);return}
   var X=P.text(A.node),Y=P.text(B.node),nA=dirName(r.S.abs,r.S.dev)+show(A),nB=dirName(SB.abs,SB.dev)+show(B);
   var secs=diffSections(X,Y),L=[],recs=0;
-  secs.forEach(function(d){
+  secs.forEach(function(d){ /* each side's records, and the record the files match again on after them; the records counted are the longer side's (VAX/VMS V4.6) */
+    var sync=d.a1<X.length&&d.b1<Y.length?1:0;
     L.push('************','File '+nA);
-    for(var i=d.a0;i<d.a1;i++)L.push(String(i+1).padStart(6)+' '+X[i]);
+    for(var i=d.a0;i<d.a1+sync;i++)L.push(String(i+1).padStart(5)+'   '+X[i]);
     L.push('******','File '+nB);
-    for(var j=d.b0;j<d.b1;j++)L.push(String(j+1).padStart(6)+' '+Y[j]);
-    recs+=(d.a1-d.a0)+(d.b1-d.b0);
+    for(var j=d.b0;j<d.b1+sync;j++)L.push(String(j+1).padStart(5)+'   '+Y[j]);
+    recs+=Math.max(d.a1-d.a0,d.b1-d.b0);
   });
-  if(secs.length)L.push('************');
-  L.push('Number of difference sections found: '+secs.length,'Number of difference records found: '+recs,'DIFFERENCES/MERGED=1-','       '+nA+'-','       '+nB);
+  if(secs.length)L.push('************','');
+  L.push('Number of difference sections found: '+secs.length,'Number of difference records found: '+recs,'','DIFFERENCES /IGNORE=()/MERGED=1-','    '+nA+'-','    '+nB);
   say(L);
 },['change_bar','comment_delimiter','ignore','match','maximum_differences','merged','mode','number','output','parallel','separated','slp','width','window']);
-/* PHONE: the Phone Utility takes the whole screen (the VMS 5.0 Phone Utility Manual, which is V4.0's unchanged). The first
-   line is its heading and the date, the second the command line, the switch-hook character (%) in column 1, the third the
-   message line; below the line of dashes each person in the call has a viewport: the name, NODE::USER, centred, the text,
-   and a line of dashes under it. A word that is not a command is a person to DIAL. OPERATOR is the only other person
-   logged in, and does not answer: the call rings until a key is pressed. The messages on the message line, the DIRECTORY
-   layout and the HELP texts are this terminal's own (no copy of PHONE's own was found) */
+/* PHONE: the Phone Utility takes the whole screen, as VAX/VMS V4.6's does (run under SIMH). The first line is its heading
+   and the date, the second the command line, the switch-hook character (%) in column 1, the third the message line;
+   below a line of 79 dashes each person in the call has a viewport: the name centred, the text, and a line of dashes
+   under it; with more people than fit, the viewports share the 20 lines. A word that is not a command is a person to
+   DIAL. OPERATOR is the only other person logged in, and does not answer: the call rings until a key is pressed, and
+   that key then counts as typed. The messages on the message line are PHONE's own; DIRECTORY and HELP fill the screen
+   below the dashes until a key is pressed. The HELP texts are this terminal's own, in the layout of PHONE's */
 var PHONEC=['answer','dial','directory','exit','facsimile','hangup','help','hold','mail','phone','reject','unhold'];
 var PHONEHELP={
-  PHONE:['Lets you talk to another user, at their terminal, a line at a time. Type','a command, or the name of the person to call. During a conversation, a','command begins with the switch-hook character, %.'],
-  ANSWER:['Answers the call that is ringing your terminal.','','Format:','','  ANSWER'],
-  DIAL:['Calls a user, on this node or another. The call rings until it is','answered or rejected, or until you press a key.','','Format:','','  DIAL [node::]user-name'],
-  DIRECTORY:['Lists the users you could call on a node, and whether each one can be','called now.','','Format:','','  DIRECTORY [node[::]]'],
-  EXIT:['Hangs up, and leaves PHONE. CTRL/Z does the same when no one is on','the line.','','Format:','','  EXIT'],
-  FACSIMILE:['Sends a file to everyone in the conversation, as if you typed it.','','Format:','','  FACSIMILE file-spec'],
-  HANGUP:['Ends every link you have, held ones too, and stays in PHONE.','','Format:','','  HANGUP'],
-  HELP:['Shows these texts. Press any key to go back to the conversation.','','Format:','','  HELP [topic]'],
-  HOLD:['Puts everyone you are talking to on hold.','','Format:','','  HOLD'],
-  MAIL:['Leaves a one-line message for someone who does not answer.','','Format:','','  MAIL [node::]user-name "message"'],
-  REJECT:['Turns down the call that is ringing your terminal. REJECT EXIT also','leaves PHONE.','','Format:','','  REJECT [EXIT]'],
-  UNHOLD:['Takes back the last HOLD.','','Format:','','  UNHOLD']};
-var PHUSERS=['FIELD','GUEST','OPERATOR','SYSTEM']; /* the authorized users, for MAIL */
-var INSF='%DCL-W-INSFPRM, missing command parameters - supply all required parameters'; /* a command short of its parameter */
+  HELP:['HELP shows how to use PHONE: HELP and the name of a command, or of one of','the topics below, shows that one.','','        HELP topic','','The text stays on the screen until you press a key.'],
+  ANSWER:['Answers the call that is ringing your terminal.','','        ANSWER'],
+  CHARACTERS:['The keys PHONE treats specially:','','DELETE      rubs out the last character','RETURN      ends a command; in a conversation, starts a new line','CTRL/U      clears the command, or the line in your viewport','CTRL/W      draws the whole screen again','CTRL/Z      leaves PHONE (EXIT); in a conversation, hangs up'],
+  DIAL:['Calls a user, on this node or another. The call rings every ten seconds','until it is answered or rejected, or until you press a key. A word that','is no command is taken as the name to call.','','        DIAL [node::]user-name'],
+  DIRECTORY:['Lists the users you could call on a node, and whether each one can be','called now.','','        DIRECTORY [node[::]]'],
+  EXIT:['Hangs up, and leaves PHONE.','','        EXIT'],
+  FACSIMILE:['Sends a file to everyone in the conversation, as if you typed it.','','        FACSIMILE file-spec'],
+  HANGUP:['Ends every link you have, held ones too, and stays in PHONE.','','        HANGUP'],
+  HOLD:['Puts everyone you are talking to on hold.','','        HOLD'],
+  MAIL:['Leaves a one-line message for someone who does not answer.','','        MAIL [node::]user-name "message"'],
+  REJECT:['Turns down the call that is ringing your terminal. REJECT EXIT also','leaves PHONE.','','        REJECT [EXIT]'],
+  SWITCH_HOOK:['In a conversation what you type goes to the others; a line that begins','with the switch hook is a command. It shows in column 1 of the second','line: % unless PHONE/SWITCH_HOOK gave another.'],
+  UNHOLD:['Takes back the last HOLD.','','        UNHOLD']};
+var PHTOPIC={CHARACTERS:'Characters',SWITCH_HOOK:'Switch_hook'}; /* the topics that are no command, as the list shows them */
 verb('phone',2,function(a,q,raw){
   var hook='%',size=10,scroll=true;
   slashes(raw.replace(/"(?:[^"]|"")*"/g,function(x){return x.replace(/\//g,'\u0001')})).forEach(function(x){
@@ -690,24 +758,28 @@ verb('phone',2,function(a,q,raw){
 },['scroll','switch_hook','viewport_size']);
 function phone(hook,size,scroll,first){
   var me=up(P.st.user),node=nodeName(),meName=node+'::'+me;
+  var NOPROC='No one with that name is available at this time.',NOTCONV='You are not conversing with anyone now.';
   P.program(function(S,done){
     var cmd='',msg='',over=null,ring=null,shut=false,vp=[{name:meName,text:[''],top:0}];
-    function centre(t){return ' '.repeat(Math.max(0,Math.floor((80-t.length)/2)))+t}
-    function dashes(){return '-'.repeat(80)}
+    function centre(t){return ' '.repeat(Math.max(0,Math.floor((79-t.length)/2)))+t}
+    function dashes(){return '-'.repeat(79)}
     function draw(){
-      var L=[],d=absTime(now()).slice(0,11).trim();
-      L.push(('                             VAX/VMS Phone Facility').padEnd(54)+d);
+      var L=[];
+      L.push(('                            VAX/VMS Phone Facility').padEnd(68)+absTime(now()).slice(0,11));
       L.push(hook+cmd);
       L.push(msg);
       L.push(dashes());
       if(over)L=L.concat(over);
-      else vp.forEach(function(v){
-        var n=Math.max(1,size-2),T=v.text.slice(-n);
-        L.push(centre(v.name));
-        if(!scroll)T=v.text.slice(Math.floor((v.text.length-1)/n)*n); /* /NOSCROLL: a full viewport starts again at its top */
-        for(var i=0;i<n;i++)L.push(T[i]||'');
-        L.push(dashes());
-      });
+      else{
+        var each=Math.min(size,Math.floor(20/vp.length)); /* the viewports share the 20 lines below the dashes */
+        vp.forEach(function(v){
+          var n=Math.max(1,each-2),T=v.text.slice(-n);
+          L.push(centre(v.name));
+          if(!scroll)T=v.text.slice(Math.floor((v.text.length-1)/n)*n); /* /NOSCROLL: a full viewport starts again at its top */
+          for(var i=0;i<n;i++)L.push(T[i]||'');
+          L.push(dashes());
+        });
+      }
       while(L.length<24)L.push('');
       S.draw(L.slice(0,Math.max(24,S.rows)).map(function(l){return l.slice(0,80)}),1,Math.min(79,1+cmd.length));
     }
@@ -717,43 +789,36 @@ function phone(hook,size,scroll,first){
       var m=up(w).replace(/^_/,'').match(/^(?:([A-Z0-9$_]+)::)?([A-Z0-9$_]+)$/);
       return m?{node:m[1]||node,user:m[2]}:null;
     }
+    function ringing(v){return ('Ringing '+v.name+'...').padEnd(32)+'(Press any key to cancel call and continue.)'}
     function dial(w){
       var p=w&&who(w);
-      if(!w){msg=INSF;return}
+      if(!w){msg='You did not specify a person to call.  Try again.';return}
       if(!p)p={node:node,user:up(w)};
       if(p.node!==node){msg=P.profile.offline;return}
-      if(p.user===me){msg='You cannot call yourself.';return}
-      if(p.user!=='OPERATOR'){msg=p.node+'::'+p.user+' is not currently logged in.';return}
+      if(p.user!=='OPERATOR'){msg=NOPROC;return} /* yourself too: PHONE finds no one else of that name to ring */
       cancelCall();
       var v={name:p.node+'::'+p.user,text:['']};vp.push(v);
-      ring={v:v,t:S.every(10000,function(){msg='Ringing '+v.name+'...     (Press any key to cancel call and continue.)';draw()})};
-      msg='Ringing '+v.name+'...     (Press any key to cancel call and continue.)';
+      ring={v:v,t:S.every(10000,function(){msg=ringing(v);draw()})};
+      msg=ringing(v);
     }
-    function facsimile(spec){
-      if(!spec){msg=INSF;return}
-      var r=pick(spec);
-      if(!r.e||r.e.node.type==='d'){msg=r.dir?'%RMS-E-FNF, file not found':'%RMS-E-DNF, directory not found';return}
-      if(r.e.node.prot){msg='%RMS-E-PRV, insufficient privilege or file protection violation';return}
-      var T=r.e.node.bin?screenOf(record(r.e,0)):P.text(r.e.node),own=vp[0];
-      own.text=own.text.slice(0,-1).concat(T.map(function(l){return l.replace(/\t/g,'        ').slice(0,79)}),['']);
-    }
-    function help(t){
-      var keys=Object.keys(PHONEHELP).sort(),L=[],k=t?keys.filter(function(x){return x.indexOf(up(t))===0}):['PHONE'];
-      if(!k.length)L.push('','Sorry, no documentation on '+up(t));
-      k.forEach(function(x){L.push('',x,'');PHONEHELP[x].forEach(function(l){L.push(l&&'     '+l)})});
-      if(!t||!k.length){
-        var row='';L.push('','  Additional information available:','');
-        keys.forEach(function(n){if(row.length+11>77){L.push('  '+row.trimEnd());row=''}row+=n.padEnd(11)});
-        L.push('  '+row.trimEnd());
+    function help(t){ /* the topic's name, its text, and with HELP alone or a topic not there the list of topics */
+      var keys=Object.keys(PHONEHELP).sort(),L=[],T=up(t||'').replace(/^\s+|\s+$/g,''),k=T?keys.filter(function(x){return x.indexOf(T)===0}):['HELP'];
+      if(!k.length)L.push('Sorry, no documentation on  '+T);
+      k.forEach(function(x,i){if(i)L.push('');L.push(x,'');L=L.concat(PHONEHELP[x])});
+      if(!T||!k.length){
+        var row='';L.push('','','Additional information available:','');
+        keys.forEach(function(n){var s=PHTOPIC[n]||n,w=Math.ceil((s.length+1)/11)*11;if(row.length+w>77){L.push(row.trimEnd());row=''}row+=s.padEnd(w)});
+        L.push(row.trimEnd());
       }
-      over=L.slice(0,20);
+      over=L.slice(-20);msg='Press any key to cancel the help information and continue.';
     }
     function directory(w){
       var n=w?up(w).replace(/::?$/,''):node;
       if(n!==node){msg=P.profile.offline;return}
-      over=['','Process Name     User Name        Terminal         Phone Status','',
-        'OPERATOR'.padEnd(17)+'OPERATOR'.padEnd(17)+'TXA0:'.padEnd(17)+'available',
-        me.slice(0,15).padEnd(17)+me.padEnd(17)+'TXA2:'.padEnd(17)+'available'];
+      over=['Process Name    User Name       Terminal        Phone Status','',
+        'OPERATOR'.padEnd(16)+'OPERATOR'.padEnd(16)+'TXA0:'.padEnd(16)+'available',
+        me.slice(0,15).padEnd(16)+me.slice(0,15).padEnd(16)+'TXA2:'.padEnd(16)+'available','','2 persons listed.'];
+      msg='Press any key to cancel the directory listing and continue.';
     }
     function run(line){
       msg='';
@@ -764,28 +829,28 @@ function phone(hook,size,scroll,first){
       if(c.length>1&&c.indexOf(w)<0)c=[]; /* DI, H: no one command, so a name */
       switch(c[0]){
         case 'dial':case 'phone':dial(rest.split(/\s+/)[0]);break;
-        case 'answer':msg='No one is calling you.';break;
-        case 'reject':msg='No one is calling you.';if(/^ex/i.test(rest))quit();break;
+        case 'answer':msg='No one is calling you now.';break;
+        case 'reject':msg='No one is calling you now.';if(/^ex/i.test(rest))quit();break;
         case 'directory':directory(rest.split(/\s+/)[0]);break;
         case 'exit':quit();break;
         case 'hangup':cancelCall();break;
-        case 'hold':case 'unhold':break;
-        case 'facsimile':facsimile(rest.split(/\s+/)[0]);break;
+        case 'hold':msg=NOTCONV;break;
+        case 'unhold':msg='No one is on hold now.';break;
+        case 'facsimile':msg=NOTCONV;break; /* no one to send it to */
         case 'help':help(rest);break;
         case 'mail':
           var mm=rest.match(/^(\S+)\s*(?:"((?:[^"]|"")*)"?)?\s*$/),p=mm&&who(mm[1]);
-          if(!p||mm[2]===undefined){msg=INSF;break}
+          if(!p||mm[2]===undefined){msg='Try again, using the following format:  MAIL addressee "message"';break}
           if(p.node!==node){msg=P.profile.offline;break}
-          if(PHUSERS.indexOf(p.user)<0){msg='%MAIL-E-NOSUCHUSR, no such user '+p.user;break}
-          msg='Your message has been sent to '+p.node+'::'+p.user+'.';break;
+          break; /* MAIL sends it, and says nothing on the message line */
         default:dial(m[1]); /* a word that is no command: the person to call */
       }
     }
     function feed(k){
       if(shut)return;
-      if(over){over=null;draw();return} /* HELP and DIRECTORY stay up until a key is pressed */
-      if(ring&&k!=='C-w'){cancelCall();draw();return} /* any key cancels a call */
-      if(k==='C-c'||k==='C-y'||k==='C-z'&&!ring){quit();return}
+      if(over){over=null;msg='';draw();return} /* HELP and DIRECTORY stay up until a key is pressed */
+      if(ring&&k!=='C-w'){cancelCall();draw()} /* any key cancels a call, and is then taken as typed */
+      if(k==='C-c'||k==='C-y'||k==='C-z'){quit();return}
       if(k==='C-w'){draw();return}
       if(k==='C-u'){cmd='';draw();return}
       if(k==='C-l'){vp[0].text=[''];draw();return}
@@ -951,7 +1016,7 @@ function showSymbol(name,q,raw){
   if(has(q,'all')){var T=SYM[which||'local'];say(Object.keys(T).sort().map(function(k){return symLine(k,{v:T[k],g:which==='global'})}));return}
   if(!name){need(raw,'_Symbol: ');return}
   var y=lookupSym(name,which);
-  if(!y){symErr(name);return}
+  if(!y){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling');return} /* SHOW SYMBOL names no symbol after it, as VAX/VMS V4.6 does */
   P.typeLine(symLine(name,y));
 }
 function quals(raw){ /* the qualifiers typed, what is in quotes left out */
@@ -1011,53 +1076,53 @@ function loggedIn(site,note){
   if(rootish()){DEFDEV='SYS$SYSROOT:';P.st.home=P.st.cwd=me===P.profile.alsoRoot?'/sys0/sysmaint':'/sys0/sysmgr'}
   newProcess();
   P.queue(function(){
-    say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'        Last interactive login on '+DAYS[prev.getDay()]+', '+absTime(prev)]);
-    if(fails)P.typeLine('        '+fails+' failure'+(fails===1?'':'s')+' since last successful login.'); /* the VMS 5.0 DCL Dictionary's LOGIN example */
+    say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'    Last interactive login on '+DAYS[prev.getDay()]+', '+absTime(prev).slice(0,17)]); /* LOGINOUT's own: "    Last interactive login on !AC, !17%D", the date to the minute */
+    if(fails)P.typeLine('        '+fails+' failure'+(fails===1?'':'s')+' since last successful login'); /* LOGINOUT's "<TAB>!UW failure!%S since last successful login", no full stop */
     say(site||[]);
-    if(P.profile.mail.length&&!rootish()&&note)P.typeLine(note);
+    if(P.profile.mail.length&&!rootish()&&note)say(['','             '+note,'']); /* LOGINOUT's "<CR><LF><TAB>     You have !UW new Mail message!%S.", and a blank line after it */
     var r=pick('SYS$LOGIN:LOGIN.COM');
     if(r.e&&!r.e.node.prot&&!r.e.node.bin)P.runScript(P.text(r.e.node));
   });
 }
-/* real DCL HELP stands in for the terminal's. The library's layout: the topic's name, its text five columns in, and the
-   topics there are, in order, seven to a line in columns of eleven ("Additional information available:"); a topic not
-   there is "Sorry, no documentation on" and the list again; then "Topic?" until a blank line. The texts are this
-   terminal's own, short ones, not DIGITAL's */
+/* real DCL HELP stands in for the terminal's. The library's layout, as VAX/VMS V4.6's HELP shows it: the topic's name,
+   its text four columns in, and the topics there are, in order, seven to a line in columns of eleven, under two blank
+   lines and "Additional information available:"; a topic not there is "  Sorry, no documentation on  NAME" and the
+   list again; then "Topic?" until a blank line. The texts are this terminal's own, short ones, not DIGITAL's */
 var TOPICS={ /* each: its lines, as HELP prints them under the name */
-  HELP:['Shows what each command does. HELP name shows one topic; a part of a name','shows every topic it begins. Press RETURN at Topic? to leave.','','Format:','','  HELP [topic]'],
-  ':=':['NAME := text gives a symbol a string, in capitals, unless it is in quotes.','NAME :== text gives a global symbol one.','','Format:','','  symbol-name :[=]= string'],
-  '=':['NAME = expression gives a symbol a value: integers, "strings" and symbols,','with + - * / and parentheses. NAME == expression gives a global symbol one.','\'NAME\' in a command puts in its value; inside quotes, \'\'NAME\'.','','Format:','','  symbol-name =[=] expression'],
-  DIRECTORY:['Lists files. DIR *.COM, DIR/SIZE, DIR/DATE, DIR *.*;*, DIR A.TXT,B.TXT.','','Format:','','  DIRECTORY [file-spec[,...]]','',
+  HELP:['Shows what each command does. HELP name shows one topic; a part of a name','shows every topic it begins. Press RETURN at Topic? to leave.','','Format:','','','  HELP [topic]'],
+  ':=':['NAME := text gives a symbol a string, in capitals, unless it is in quotes.','NAME :== text gives a global symbol one.','','Format:','','','  symbol-name :[=]= string'],
+  '=':['NAME = expression gives a symbol a value: integers, "strings" and symbols,','with + - * / and parentheses. NAME == expression gives a global symbol one.','\'NAME\' in a command puts in its value; inside quotes, \'\'NAME\'.','','Format:','','','  symbol-name =[=] expression'],
+  DIRECTORY:['Lists files. DIR *.COM, DIR/SIZE, DIR/DATE, DIR *.*;*, DIR A.TXT,B.TXT.','','Format:','','','  DIRECTORY [file-spec[,...]]','',
     '/DATE      Includes the creation date of each file.','/SIZE      Includes the size of each file, in blocks used.'],
-  TYPE:['Prints a file. TYPE README.TXT, or a list: TYPE A.TXT,B.TXT. With no file','type, the type is LIS: TYPE NOW. for a file with none.','','Format:','','  TYPE file-spec[,...]'],
-  COPY:['COPY from to. Makes a new version of to.','','Format:','','  COPY input-file-spec output-file-spec'],
-  APPEND:['Adds files to the end of another one.','','Format:','','  APPEND input-file-spec[,...] output-file-spec'],
-  DELETE:['DELETE FILE.TXT;1. The version number is required.','A wildcard may stand for the name, the type or the version: DELETE *.TMP;*.','','Format:','','  DELETE file-spec;version[,...]'],
-  PURGE:['Deletes all but the newest version of each file.','With no file-spec, PURGE purges every file in the default directory.','','Format:','','  PURGE [file-spec]'],
-  RENAME:['RENAME old new.','','Format:','','  RENAME input-file-spec output-file-spec'],
-  CREATE:['CREATE name, then type it, then ctrl-z. CREATE/DIRECTORY [.NAME].','','Format:','','  CREATE file-spec','  CREATE/DIRECTORY directory-spec','',
+  TYPE:['Prints a file. TYPE README.TXT, or a list: TYPE A.TXT,B.TXT. With no file','type, the type is LIS: TYPE NOW. for a file with none.','','Format:','','','  TYPE file-spec[,...]'],
+  COPY:['COPY from to. Makes a new version of to.','','Format:','','','  COPY input-file-spec output-file-spec'],
+  APPEND:['Adds files to the end of another one.','','Format:','','','  APPEND input-file-spec[,...] output-file-spec'],
+  DELETE:['DELETE FILE.TXT;1. The version number is required.','A wildcard may stand for the name, the type or the version: DELETE *.TMP;*.','','Format:','','','  DELETE file-spec;version[,...]'],
+  PURGE:['Deletes all but the newest version of each file.','With no file-spec, PURGE purges every file in the default directory.','','Format:','','','  PURGE [file-spec]'],
+  RENAME:['RENAME old new.','','Format:','','','  RENAME input-file-spec output-file-spec'],
+  CREATE:['CREATE name, then type it, then ctrl-z. CREATE/DIRECTORY [.NAME].','','Format:','','','  CREATE file-spec','  CREATE/DIRECTORY directory-spec','',
     '/DIRECTORY Creates a new directory or subdirectory.'],
-  EDIT:['EDT, in its line mode. I to insert, ctrl-z to stop, T WHOLE, EXIT.','QUIT leaves without writing the file. HELP lists these commands.','','Format:','','  EDIT file-spec'],
-  SEARCH:['Types the lines of files that have a string in them.','','Format:','','  SEARCH file-spec[,...] search-string[,...]'],
-  DIFFERENCES:['Compares two files, or a file and its last version, line by line.','','Format:','','  DIFFERENCES input1-file-spec [input2-file-spec]'],
-  PRINT:['Queues files for the line printer, SYS$PRINT. SHOW QUEUE lists the jobs.','','Format:','','  PRINT file-spec[,...]'],
-  DEFINE:['Gives a logical name an equivalence: DEFINE WORK DUA0:[GUEST.SRC].','ASSIGN is the same, the other way round. DEASSIGN takes it away.','','Format:','','  DEFINE logical-name equivalence-name'],
-  ASSIGN:['ASSIGN equivalence-name logical-name. See DEFINE.','','Format:','','  ASSIGN equivalence-name logical-name'],
-  DEASSIGN:['Takes away a logical name.','','Format:','','  DEASSIGN logical-name'],
-  SET:['SET DEFAULT [.NAME] or [-] to move about.','','Format:','','  SET option','',
+  EDIT:['EDT, in its line mode. I to insert, ctrl-z to stop, T WHOLE, EXIT.','QUIT leaves without writing the file. HELP lists these commands.','','Format:','','','  EDIT file-spec'],
+  SEARCH:['Types the lines of files that have a string in them.','','Format:','','','  SEARCH file-spec[,...] search-string[,...]'],
+  DIFFERENCES:['Compares two files, or a file and its last version, line by line.','','Format:','','','  DIFFERENCES input1-file-spec [input2-file-spec]'],
+  PRINT:['Queues files for the line printer, SYS$PRINT. SHOW QUEUE lists the jobs.','','Format:','','','  PRINT file-spec[,...]'],
+  DEFINE:['Gives a logical name an equivalence: DEFINE WORK DUA0:[GUEST.SRC].','ASSIGN is the same, the other way round. DEASSIGN takes it away.','','Format:','','','  DEFINE logical-name equivalence-name'],
+  ASSIGN:['ASSIGN equivalence-name logical-name. See DEFINE.','','Format:','','','  ASSIGN equivalence-name logical-name'],
+  DEASSIGN:['Takes away a logical name.','','Format:','','','  DEASSIGN logical-name'],
+  SET:['SET DEFAULT [.NAME] or [-] to move about.','','Format:','','','  SET option','',
     'DEFAULT    SET DEFAULT directory-spec','PASSWORD   Not allowed for this account.','PROMPT     SET PROMPT[=string]. In quotes for blanks or small letters;',
     '           with no string, the prompt is $ again.','PROTECTION SET PROTECTION=(S:RWED,O:RWED,G:RE,W) file-spec','TERMINAL, VERIFY and NOVERIFY are accepted, and change nothing here.'],
-  SHOW:['SHOW TIME (or DAYTIME), USERS, SYSTEM, DEFAULT, PROCESS, MEMORY, DEVICE,','QUOTA, TERMINAL, STATUS, QUEUE, LOGICAL [name]. SHOW SYMBOL name displays','a symbol; SHOW SYMBOL/ALL lists them.','','Format:','','  SHOW option'],
-  WRITE:['Writes a line to your terminal.','','Format:','','  WRITE SYS$OUTPUT text'],
-  RUN:['Runs a program. RUN [GAMES]STARTREK. DIR [GAMES] lists them.','','Format:','','  RUN file-spec'],
-  PHONE:['Talks to another user at their terminal, on a screen of its own. HELP there','lists its commands; EXIT, or CTRL/Z, leaves it.','','Format:','','  PHONE [phone-command]'],
-  '@':['Executes a command procedure. The file type is .COM unless you give one.','','Format:','','  @file-spec'],
+  SHOW:['SHOW TIME (or DAYTIME), USERS, SYSTEM, DEFAULT, PROCESS, MEMORY, DEVICE,','QUOTA, TERMINAL, STATUS, QUEUE, LOGICAL [name]. SHOW SYMBOL name displays','a symbol; SHOW SYMBOL/ALL lists them.','','Format:','','','  SHOW option'],
+  WRITE:['Writes a line to your terminal.','','Format:','','','  WRITE SYS$OUTPUT text'],
+  RUN:['Runs a program. RUN [GAMES]STARTREK. DIR [GAMES] lists them.','','Format:','','','  RUN file-spec'],
+  PHONE:['Talks to another user at their terminal, on a screen of its own. HELP there','lists its commands; EXIT, or CTRL/Z, leaves it.','','Format:','','','  PHONE [phone-command]'],
+  '@':['Executes a command procedure. The file type is .COM unless you give one.','','Format:','','','  @file-spec'],
   LOGOUT:'Ends your session.',MAIL:'Reads your mail.',ABOUT:'Who owns this machine.',
-  CONNECT:['Plugs the terminal into another machine.','With no name, lists the machines on the line.','','Format:','','  CONNECT [name]'],
+  CONNECT:['Plugs the terminal into another machine.','With no name, lists the machines on the line.','','Format:','','','  CONNECT [name]'],
   SOUND:'Keyclicks on or off.',FILL:'A bigger screen, on or off.',EFFECTS:'Tube effects. EFFECTS AUTO, FULL or LITE.',SOURCE:'Where to get this terminal.'};
 function topicNames(){return Object.keys(TOPICS).filter(function(k){return k!=='CONNECT'||P.allowed.length>1}).sort()}
 function topicList(){ /* seven columns of eleven; a longer name takes two */
-  var L=['','  Additional information available:',''],row='';
+  var L=['','','  Additional information available:',''],row='';
   topicNames().forEach(function(n){
     var w=Math.ceil((n.length+1)/11)*11;
     if(row.length+w>77){L.push('  '+row.trimEnd());row=''}
@@ -1066,11 +1131,11 @@ function topicList(){ /* seven columns of eleven; a longer name takes two */
   if(row)L.push('  '+row.trimEnd());
   return L.concat(['']);
 }
-function topicText(k){return ['',k,''].concat([].concat(TOPICS[k]).map(function(l){return l&&'     '+l}))}
+function topicText(k){return ['',k,''].concat([].concat(TOPICS[k]).map(function(l){return l&&'    '+l}))}
 P.command({names:['help'],noHelpFlag:true,terminal:true,run:function(a,raw,w){
   function topic(q){
     var ks=topicNames().filter(function(x){return x.indexOf(q)===0});
-    if(!ks.length){P.say(['','Sorry, no documentation on '+q].concat(topicList()));return}
+    if(!ks.length){P.say(['  Sorry, no documentation on  '+q].concat(topicList()));return}
     var L=[];ks.forEach(function(k){L=L.concat(topicText(k))});
     P.say(L.concat(['']));
   }

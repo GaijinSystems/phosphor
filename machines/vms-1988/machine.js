@@ -30,12 +30,15 @@ PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
 >>>B/1 @400
 SYSBOOT> CONTINUE @300
 %% @100
-    VAX/VMS Version V4.6  6-JUL-1987 17:00 @300
+
+   VAX/VMS Version V4.6  6-Jul-1987 17:00 @300
+
 
 %%%%%%%%%%%  OPCOM   1-JAN-{year} 09:12:38.71  %%%%%%%%%%% @100
-Logfile has been initialized by operator _VAXA$OPA0:
+Logfile has been initialized by operator _OPA0:
 Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1 @200
-%SET-I-INTSET, login interactive limit=64, current interactive value = 0 @200
+
+%SET-I-INTSET, login interactive limit = 64, current interactive value = 0 @200
   SYSTEM       job terminated at  1-JAN-{year} 09:12:40.00 @300
 
 == file: readme.txt ==

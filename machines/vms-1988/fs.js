@@ -19,7 +19,7 @@ Phosphor.setup(function(P){
   exe('/sys0/syshlp/helplib.hlb;1',1450*512);exe('/sys0/syshlp/edthelp.hlb;1',210*512);exe('/sys0/syshlp/mailhelp.hlb;1',96*512);
   exe('/sys0/syslib/dcltables.exe;1',356*512);exe('/sys0/syslib/librtl.exe;1',420*512);exe('/sys0/syslib/starlet.olb;1',3810*512);
   exe('/sys0/sysmsg/sysmsg.exe;1',540*512);exe('/sys0/syserr/errlog.sys;1',220*512);
-  f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _VAXA$OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
+  f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
   d('/games');
   function monsterDate(){ /* posted 30 Nov 1988: that day, or last week if the machine's calendar hasn't reached it */
     var posted=new Date(1988,10,30,12,0,0),n=P.now();
