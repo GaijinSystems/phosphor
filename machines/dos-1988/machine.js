@@ -21,8 +21,9 @@ offline:   no modem detected.
 640K OK
 ~ on serial line com1, 9600 baud
 
+
 Microsoft(R) MS-DOS(R) Version 3.30
-~ (C)Copyright Microsoft Corp 1981-1987
+~              (C)Copyright Microsoft Corp 1981-1987
 
 == file: readme.txt ==
 this is a phosphor-9 video terminal.

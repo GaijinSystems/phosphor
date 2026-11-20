@@ -4,7 +4,22 @@
 'use strict';
 
 var cmd=P.fcb.cmd,split=P.fcb.split,short=P.fcb.name,matcher=P.fcb.matcher;
-var FREE=21331968;
+/* drive C: a 20 Mb fixed disk, its space handed out in clusters of 2048 bytes (four sectors, FAT16 under 3.30) */
+var TOTAL=21309440,CLUSTER=2048;
+function clusters(b){return Math.ceil(b/CLUSTER)*CLUSTER}
+function usage(){ /* what CHKDSK counts: the hidden files (the volume label one of them), the directories under the root and the rest */
+  var u={hid:[1,0],dirs:[0,0],files:[0,0]};
+  (function walk(d){
+    Object.keys(d.kids).forEach(function(k){
+      var n=d.kids[k];
+      if(k.charAt(0)==='.'||n.dev)return;
+      if(n.type==='d'){u.dirs[0]++;u.dirs[1]+=clusters(32*(Object.keys(n.kids).length+2));walk(n);return}
+      var c=n.hidden?u.hid:u.files;c[0]++;c[1]+=clusters(P.fsize(n));
+    });
+  })(P.root);
+  u.free=Math.max(0,TOTAL-u.hid[1]-u.dirs[1]-u.files[1]);
+  return u;
+}
 function dosPath(abs){return 'C:'+abs.replace(/\//g,'\\').toUpperCase()}
 function args(words){return words.slice(1)}
 function switches(a){return a.filter(function(x){return x.charAt(0)==='/'}).join('').toLowerCase()}
@@ -14,12 +29,19 @@ function rest(raw){return raw.replace(/^\s*\S+\s?/,'')} /* the line after the co
 function stampD(d){return String(d.getMonth()+1).padStart(2)+'-'+P.p2(d.getDate())+'-'+P.p2(d.getFullYear()%100)}
 function stampT(d){var h=d.getHours();return String(h%12||12).padStart(2)+':'+P.p2(d.getMinutes())+(h<12?'a':'p')}
 var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-var echoOn=true,promptStr='$P$G';
+var echoOn=true,promptStr='$P$G',VERSION='MS-DOS Version 3.30'; /* COMMAND.COM's "MS-DOS Version %1.%2" */
+function today(){var n=P.now();return DAYS[n.getDay()]+' '+P.p2(n.getMonth()+1)+'-'+P.p2(n.getDate())+'-'+n.getFullYear()}
+function clock(){ /* the time with its hundredths, as TIME and PROMPT $T show it */
+  var n=P.now();
+  return String(n.getHours()).padStart(2)+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+'.'+P.p2(Math.floor(new Date().getMilliseconds()/10));
+}
 
 function currentPrompt(){
   return promptStr.replace(/\$(.)/g,function(m,c){
     c=c.toLowerCase();
-    return {p:dosPath(P.st.cwd),g:'>',l:'<',b:'|',q:'=',n:'C',$:'$',t:'12:00:00.00',d:'',v:'Microsoft MS-DOS Version 3.30',_:' ',e:'',h:''}[c]||'';
+    if(c==='t')return clock();
+    if(c==='d')return today();
+    return {p:dosPath(P.st.cwd),g:'>',l:'<',b:'|',q:'=',n:'C',$:'$',v:VERSION,_:' ',e:'',h:''}[c]||'';
   });
 }
 P.setup(function(){
@@ -54,9 +76,19 @@ function resolve(x){ /* what a DIR-style name means: a folder, a file or a patte
   var i=abs.lastIndexOf('/'),dirAt=P.dirOf(abs),d=P.find(dirAt,true);
   return {dir:d&&d.type==='d'?d:null,pat:abs.slice(i+1),at:dirAt};
 }
-function entries(R){
+function entries(R){ /* in directory order, as the search-first/search-next calls find them: there is no sorting before DOS 5 */
   var m=matcher(R.pat);
-  return Object.keys(R.dir.kids).sort().filter(function(k){return shown(k,R.dir.kids[k])&&m(k)});
+  return Object.keys(R.dir.kids).filter(function(k){return shown(k,R.dir.kids[k])&&m(k)});
+}
+function dots(pat){ /* does a pattern match a directory's . and .. entries? Only one whose name is all ? and * and whose extension may be blank: *.*, not ZORK1.* */
+  var s=split(pat);
+  return /^\?*\*?$/.test(s[0])&&s[0].length>0&&/^\?*\*?$/.test(s[1]);
+}
+function rekey(n,to){ /* a new name in the same directory slot, as REN leaves an entry where it was */
+  var K=n.parent.kids,ks=Object.keys(K),V=ks.map(function(k){return K[k]});
+  ks.forEach(function(k){delete K[k]});
+  ks.forEach(function(k,i){K[V[i]===n?to:k]=V[i]});
+  n.name=to;
 }
 function lookup(x){ /* a file by name, or by the eight and three a longer name is shown as */
   var n=P.find(x,true);if(n)return n;
@@ -75,20 +107,20 @@ cmd(['dir'],'list files',function(a,raw,w){
   if(!R.dir){P.typeLine('Path not found');return}
   if(R.pat.indexOf('.')<0)R.pat+='.*'; /* DIR README is DIR README.* */
   var E=entries(R),L=['',' Volume in drive C is FROBOZZ',' Directory of  '+dosPath(R.at),''];
-  if(R.at!=='/')E=['.','..'].concat(E);
+  if(R.at!=='/'&&dots(R.pat))E=['.','..'].concat(E);
   if(!E.length){L.push('File not found');P.say(L);return}
   var row=[];
   E.forEach(function(k){
     var n=k==='.'||k==='..'?R.dir:R.dir.kids[k],sz=n.type==='d'?0:P.fsize(n);
     var nm=k==='.'||k==='..'?k.padEnd(12):short(k);
     if(/w/.test(sw)){
-      row.push(nm.padEnd(15));
+      row.push(nm);
       return;
     }
     L.push(nm+(n.type==='d'?' <DIR>     ':String(sz).padStart(9)+'  ')+stampD(n.date).padStart(8)+'  '+stampT(n.date));
   });
-  P.chunk(row,4).forEach(function(r){L.push(r.join(''))});
-  L.push(String(E.length).padStart(9)+' File(s)'+String(FREE).padStart(10)+' bytes free');
+  P.chunk(row,5).forEach(function(r){L.push(r.map(function(x){return x.padEnd(16)}).join('').trimEnd())}); /* /W: five a line, a tab after each (MS-DOS 4.0's TCMD1A.ASM, WIDEPERLIN 5) */
+  L.push(String(E.length).padStart(9)+' File(s)'+String(usage().free).padStart(10)+' bytes free');
   P.say(L);
 });
 cmd(['type'],'print a file',function(a,raw,w){
@@ -147,48 +179,90 @@ cmd(['ren','rename'],null,function(a,raw,w){
   var N=names(args(w));
   if(N.length<2){P.typeLine('Required parameter missing');return}
   var n=lookup(N[0]),to=P.fcb.cut(N[1].toLowerCase());
-  if(!n||n.type==='d'){P.typeLine('File not found');return}
-  if(n.bin||n.prot||n.parent.kids[to]||/^\.|[\\\/:*?]/.test(N[1])){P.typeLine('Duplicate file name or File not found');return} /* no wildcards, and no name that is all extension, like .. */
-  delete n.parent.kids[n.name];
-  n.name=to;n.parent.kids[to]=n;
+  if(!n||n.type==='d'||n.bin||n.prot||n.parent.kids[to]||/^\.|[\\\/:*?]/.test(N[1])){P.typeLine('Duplicate file name or File not found');return} /* the FCB rename only fails, so REN has one message for every failure. No wildcards, and no name that is all extension, like .. */
+  rekey(n,to);
 });
 cmd(['copy'],null,function(a,raw,w){
   var N=names(args(w));
   if(!N.length){P.typeLine('Required parameter missing');return}
-  if(floppy(N[1]))return;
-  var from=N[0].toLowerCase(),to=N[1]||split(from.replace(/^.*[\\\/]/,'')).join('.').replace(/\.$/,'');
-  if(from===to.toLowerCase()){P.typeLine('File cannot be copied onto itself');none();return}
-  function write(L){
-    var d=P.find(to,true),at=(d&&d.type==='d'?P.norm(to)+'/'+from.replace(/^.*[\\\/]/,''):to).replace(/[^\\\/:]*$/,P.fcb.cut); /* the new name, cut to eight and three */
-    if(!P.writeFile(at,L,false)){P.typeLine('Access denied');none();return}
-    P.typeLine('        1 File(s) copied');
-  }
+  if(floppy(N[0])||floppy(N[1]))return;
+  var from=N[0].toLowerCase(),to=N[1];
   if(from==='con'){ /* copy con: typed until ctrl-z */
+    if(!to){P.typeLine('File cannot be copied onto itself');none();return}
     var got=[];
     P.queue(function(){
       return (function more(){return P.readLine().then(function(l){if(l===null)return;got.push(l);return more()})})();
     });
-    P.queue(function(){write(got)});
+    P.queue(function(){
+      var d=P.find(to,true),at=cut(d&&d.type==='d'?join(P.norm(to),'con'):P.norm(to));
+      if(!P.writeFile(at,got,false)){P.typeLine('Access denied');none();return}
+      P.typeLine('        1 File(s) copied');
+    });
     return;
   }
-  var n=lookup(from);
-  if(!n||n.type==='d'){P.typeLine('File not found - '+N[0].toUpperCase());none();return}
-  if(n.prot){P.typeLine('Access denied');return}
-  write(P.text(n));
+  var S=sources(N[0]);
+  if(!S){P.typeLine('File not found - '+N[0].toUpperCase());none();return}
+  if(to&&/^(con|nul|prn|aux):?$/i.test(to))to='/'+to.replace(/:$/,'').toLowerCase(); /* a device is found in every directory */
+  var D=to&&P.find(to,true),into=!to?P.norm('.'):D&&D.type==='d'?P.norm(to):null,tmpl=!into&&/[*?]/.test(to);
+  var count=0,whole=null;
+  for(var i=0;i<S.list.length;i++){
+    var n=S.list[i],at=into?cut(join(into,n.name)):tmpl?cut(P.norm(to).replace(/[^\/]*$/,function(t){return template(n.name,t)})):cut(P.norm(to));
+    if(S.wild)P.typeLine(S.shown(n));
+    if(n.prot){P.typeLine('Access denied');if(!S.wild)return;break}
+    if(S.wild&&!into&&!tmpl){ /* many into one named file: COPY joins them, the way COPY A+B C does */
+      if(P.find(at,true)===n&&i){P.typeLine('Content of destination lost before copy');continue}
+      whole=(whole||[]).concat(P.text(n));
+      continue;
+    }
+    if(P.find(at,true)===n){P.typeLine('File cannot be copied onto itself');break}
+    if(!put1(n,at)){P.typeLine('Access denied');break}
+    count++;
+  }
+  if(whole){var tn=P.find(to,true);if(tn&&tn.dev){if(tn.name==='con')P.say(whole);count=1}else if(P.writeFile(cut(P.norm(to)),whole,false))count=1;else P.typeLine('Access denied')}
+  P.typeLine(String(count).padStart(9)+' File(s) copied');
 });
+/* COPY's and XCOPY's sources: one file, or the files a pattern or a directory names, with how each is shown as it goes */
+function sources(x){
+  var wild=/[*?]/.test(x),d=!wild&&P.find(x,true),R,list;
+  if(d&&d.type==='d'){R={dir:d,pat:'*.*',at:P.norm(x)};wild=true}
+  else if(wild)R=resolve(x);
+  if(!wild){var n=lookup(x);return n&&n.type!=='d'?{list:[n],wild:false}:null}
+  if(!R.dir)return null;
+  list=files(R).map(function(k){return R.dir.kids[k]});
+  if(!list.length)return null;
+  var pre=d&&d.type==='d'?x.replace(/[\\\/]?$/,'\\'):x.replace(/[^\\\/:]*$/,''); /* the path as typed, then the name found */
+  return {list:list,wild:true,R:R,pre:pre,shown:function(n){return (pre+P.fcb.cut(n.name)).toUpperCase()}};
+}
+function join(d,k){return d.replace(/\/$/,'')+'/'+k}
+function cut(abs){return abs.replace(/[^\/]*$/,P.fcb.cut)} /* the new name, cut to eight and three */
+function template(name,t){ /* COPY *.TXT *.BAK: a ? keeps the source's character there, a * the rest of its name or extension */
+  var s=split(name),p=split(t),o=[0,1].map(function(i){
+    var r='',a=s[i],b=p[i];
+    for(var j=0;j<b.length;j++){var c=b.charAt(j);if(c==='*'){r+=a.slice(j);break}r+=c==='?'?a.charAt(j):c}
+    return r;
+  });
+  return o[0]+(o[1]?'.'+o[1]:'');
+}
+function put1(n,at){ /* a copy of file n made at at, with its date, as COPY keeps it; a program stays a program */
+  var c=P.find(at,true);
+  if(c&&c.dev){if(c.name==='con')P.say(P.text(n));return true} /* COPY X CON shows it; NUL takes it */
+  if(!P.writeFile(at,n.bin?[]:P.text(n),false))return false;
+  c=P.find(at,true);
+  if(n.bin){c.bin=true;c.size=P.fsize(n);c.body=null}
+  c.date=n.date;
+  return true;
+}
 cmd(['cls'],'clear the screen',function(){P.clear()});
-cmd(['ver'],null,function(){P.say(['','Microsoft MS-DOS Version 3.30',''])});
+cmd(['ver'],null,function(){P.say(['',VERSION,''])});
 cmd(['vol'],null,function(){P.say(['',' Volume in drive C is FROBOZZ',''])});
 cmd(['date'],null,function(){
-  var n=P.now();
-  P.typeLine('Current date is '+DAYS[n.getDay()]+' '+P.p2(n.getMonth()+1)+'-'+P.p2(n.getDate())+'-'+n.getFullYear());
+  P.typeLine('Current date is '+today());
   (function ask(){
     P.ask('Enter new date (mm-dd-yy): ',function(line){if(line&&!/^\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}$/.test(line.trim())){P.typeLine('Invalid date');ask()}});
   })();
 });
 cmd(['time'],null,function(){
-  var n=P.now();
-  P.typeLine('Current time is '+String(n.getHours()).padStart(2)+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+'.00');
+  P.typeLine('Current time is '+clock());
   (function ask(){
     P.ask('Enter new time: ',function(line){if(line&&!/^\d{1,2}(:\d{1,2}){0,2}(\.\d+)?$/.test(line.trim())){P.typeLine('Invalid time');ask()}});
   })();
@@ -216,36 +290,64 @@ cmd(['pause'],null,function(){
   P.queue(function(){return P.readKey('Strike a key when ready . . . ')});
 });
 cmd(['rem'],null,function(){});
-cmd(['exit'],null,function(){}); /* the first COMMAND.COM has nowhere to go */
+/* COMMAND: a second command processor, with a copy of the environment; EXIT goes back to the one before, and the first
+   (loaded with /P from CONFIG.SYS) has nowhere to go */
+var SHELLS=[];
+var BANNER=['','','Microsoft(R) MS-DOS(R) Version 3.30','             (C)Copyright Microsoft Corp 1981-1987',''];
+cmd(['command'],null,function(a,raw,w){
+  if(!onPath('command.com')){P.typeLine(P.profile.notFound);return}
+  var t=rest(raw),c=/(^|\s)\/c\s*(.*)$/i.exec(t);
+  if(c){if(c[2].trim())P.runScript([c[2]]);return} /* /C: one command, then back */
+  SHELLS.push({prompt:promptStr,echo:echoOn,env:Object.assign({},P.env),perm:/(^|\s)\/p\b/i.test(t)});
+  P.say(BANNER);
+});
+cmd(['exit'],null,function(){
+  var s=SHELLS[SHELLS.length-1];
+  if(!s||s.perm)return;
+  SHELLS.pop();
+  promptStr=s.prompt;echoOn=s.echo;
+  Object.keys(P.env).forEach(function(k){delete P.env[k]});Object.assign(P.env,s.env);
+});
+function onPath(file){ /* a program in the current directory or on the PATH, as COMMAND.COM looks for one typed by its name */
+  return ['.'].concat((P.env.PATH||'').split(';')).some(function(d){return d.trim()&&isFile(d.trim().replace(/[\\\/]+$/,'')+'\\'+file)});
+}
 cmd(['break','verify'],null,function(a,raw,w){
   var t=(w[1]||'').toLowerCase();
   if(t==='on'||t==='off')return;
   P.typeLine((w[0].toUpperCase())+' is off');
 });
-cmd(['ctty'],null,function(){P.typeLine('Invalid device')});
+cmd(['ctty'],null,function(a,raw,w){ /* any character device will do; the console moving to it is what CTTY COM1 in AUTOEXEC.BAT did to put this terminal on the line */
+  if(!/^(con|aux|nul|prn|com[1-4]|lpt[1-3]):?$/i.test(w[1]||''))P.typeLine('Invalid device');
+});
 
 /* the programs in C:\DOS */
+var MONS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 cmd(['chkdsk'],null,function(a,raw,w){
   if(floppy(names(args(w))[0]))return;
-  P.say(['','Volume FROBOZZ','',
-    '  21309440 bytes total disk space','     53248 bytes in 3 hidden files','     20480 bytes in 5 directories',
-    '    192512 bytes in 24 user files',FREE.toString().padStart(10)+' bytes available on disk','',
+  var u=usage(),d=P.root.date,b=function(n,s){return String(n).padStart(10)+' bytes '+s};
+  P.say(['','Volume '+'FROBOZZ'.padEnd(11)+' created '+MONS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'',
+    b(TOTAL,'total disk space'),b(u.hid[1],'in '+u.hid[0]+' hidden files'),b(u.dirs[1],'in '+u.dirs[0]+' directories'),
+    b(u.files[1],'in '+u.files[0]+' user files'),b(u.free,'available on disk'),'',
     '    655360 bytes total memory','    590656 bytes free','']);
 });
 cmd(['format'],null,function(a,raw,w){
   var N=names(args(w)),drv=(N[0]||'').charAt(0).toUpperCase();
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(!N.length){P.typeLine('Drive letter must be specified');return}
   if(drv==='A'||drv==='B'){
     P.typeLine('Insert new diskette for drive '+drv+':');
     P.queue(function(){return P.readKey('and strike ENTER when ready')});
     P.queue(function(){notReady(drv)});
     return;
   }
-  if(drv==='C'){ /* version 3.30 asks nothing, which is the joke; this one has mercy */
-    P.typeLine('Formatting...');
-    P.pause(1200);
-    P.typeLine('Format failure');
-    P.typeLine('(your hard disk owes this terminal a favour.)','dim');
+  if(drv==='C'){ /* a fixed disk: FORMAT warns first (MS-DOS 4.0's FORMAT message 0045, which 3.30 had too), then counts the heads and cylinders */
+    P.say(['','WARNING, ALL DATA ON NON-REMOVABLE DISK','DRIVE C: WILL BE LOST!']);
+    P.ask('Proceed with Format (Y/N)?',function(line){
+      if(!line||!/^y/i.test(line.trim()))return;
+      P.typeLine('Head: 0 Cylinder:   0');
+      P.pause(1200);
+      P.typeLine('Format failure'); /* this one has mercy */
+      P.typeLine('(your hard disk owes this terminal a favour.)','dim');
+    });
     return;
   }
   P.typeLine('Invalid drive specification');
@@ -257,8 +359,9 @@ cmd(['find'],null,function(a,raw,w){
   function run(L,head){
     var hits=[];
     L.forEach(function(l,i){if((l.indexOf(m[1])>=0)!==/v/.test(sw))hits.push((/n/.test(sw)?'['+(i+1)+']':'')+l)});
-    if(head)P.say(['',' ---------- '+head.toUpperCase()]);
-    if(/c/.test(sw))P.typeLine(String(hits.length));else P.say(hits);
+    var c=/c/.test(sw),h=head?'---------- '+head.toUpperCase():null; /* FIND's heading: a new line, ten dashes and the name; /C puts ": count" after it (MS-DOS 4.0's FIND.ASM) */
+    if(h)P.typeLine('');
+    if(c)P.typeLine((h?h+': ':'')+hits.length);else{if(h)P.typeLine(h);P.say(hits)}
   }
   if(F.length){
     F.forEach(function(x){
@@ -371,6 +474,159 @@ cmd(['edlin'],null,function(a,raw,w){
   }
   loop();
 });
+
+/* XCOPY: COPY by the whole directory. Its messages are MS-DOS 4.0's (USA-MS.MSG, XCOPY), the nearest published */
+cmd(['xcopy'],null,function(a,raw,w){
+  var W=args(w),sw=switches(W),N=names(W);
+  if(!N.length||N.length>2){P.typeLine('Invalid number of parameters');return}
+  if(floppy(N[0])||floppy(N[1]))return;
+  var to=N[1],D=to&&P.find(to,true);
+  if(!to||D&&D.type==='d')go(P.norm(to||'.'),null);
+  else if(D||/[*?]/.test(to))go(null,P.norm(to));
+  else if(/[\\\/]$/.test(to))go(P.norm(to),null);
+  else (function ask(){ /* a target that is not there: a file or a directory? */
+    var k;
+    P.say(['Does '+to.toUpperCase()+' specify a file name','or directory name on the target']);
+    P.queue(function(){return P.readKey('(F = file, D = directory)?').then(function(x){k=x.toLowerCase()})});
+    P.queue(function(){
+      P.typeLine('');
+      if(k==='f')go(null,P.norm(to));else if(k==='d')go(P.norm(to),null);else ask();
+    });
+  })();
+  function go(into,file){
+    P.typeLine('Reading source file(s)...');
+    var S=sources(N[0]),list=[],count=0;
+    if(S&&S.wild)(function walk(d,rel){ /* /S: the subdirectories too, and /E even the empty ones */
+      files({dir:d,pat:S.R.pat}).forEach(function(k){list.push({n:d.kids[k],rel:rel})});
+      if(!/s/.test(sw))return;
+      Object.keys(d.kids).forEach(function(k){var c=d.kids[k];if(c.type==='d'&&shown(k,c)){if(/e/.test(sw))list.push({dir:true,rel:rel+k+'/'});walk(c,rel+k+'/')}});
+    })(S.R.dir,'');
+    else if(S)list=[{n:S.list[0],rel:''}];
+    if(!list.some(function(x){return x.n})){P.typeLine(N[0].toUpperCase()+' File not found');P.typeLine('        0 File(s) copied');return}
+    for(var i=0;i<list.length;i++){
+      var x=list[i],base=into&&x.rel?join(into,x.rel.replace(/\/$/,'')):into;
+      if(into&&!mkdirs(base)){P.typeLine('File creation error');break}
+      if(x.dir)continue;
+      var at=into?cut(join(base,x.n.name)):file;
+      P.typeLine(S.wild?(S.pre+x.rel.replace(/\//g,'\\')+P.fcb.cut(x.n.name)).toUpperCase():N[0].toUpperCase());
+      if(P.find(at,true)===x.n){P.typeLine('File cannot be copied onto itself');break}
+      if(x.n.prot||!put1(x.n,at)){P.typeLine('Access denied');break}
+      count++;
+    }
+    P.typeLine(String(count).padStart(9)+' File(s) copied');
+  }
+});
+function mkdirs(abs){ /* the target's directories, made as XCOPY needs them */
+  var n=P.find(abs,true);
+  if(n)return n.type==='d';
+  if(!P.canWrite(abs))return false;
+  P.put(abs,'d',{owner:P.st.user,date:P.now()});
+  return true;
+}
+cmd(['diskcopy'],null,function(a,raw,w){ /* a whole diskette, track by track: only drives A: and B: will do */
+  var N=names(args(w));
+  if(N.some(function(x){return !/^[a-z]:$/i.test(x)})){P.say(['Do not specify filename(s)','Command Format: DISKCOPY d: d: [/1]']);return}
+  var s=(N[0]||'C:').charAt(0).toUpperCase(),t=(N[1]||s).charAt(0).toUpperCase();
+  if(!/[AB]/.test(s)||!/[AB]/.test(t)){P.say(['','Invalid drive specification','Specified drive does not exist','or is non-removable']);return}
+  P.say(['','Insert SOURCE diskette in drive '+s+':']);
+  if(t!==s)P.say(['','Insert TARGET diskette in drive '+t+':']);
+  P.queue(function(){return P.readKey('Strike any key when ready . . . ')});
+  P.queue(function(){notReady(s)});
+});
+cmd(['sys'],null,function(a,raw,w){ /* IO.SYS, MSDOS.SYS and COMMAND.COM from the current drive to another */
+  var N=names(args(w)),d=(N[0]||'').toUpperCase();
+  if(N.length!==1||!/^[A-Z]:$/.test(d)){P.typeLine('Invalid parameter');return}
+  if(d==='C:'){P.typeLine('Cannot specify default drive');return}
+  if(floppy(d))return;
+  P.typeLine('Invalid drive specification');
+});
+/* FDISK: its menu, and the partition it would show. The screens follow 3.30's layout; the wording is the nearest
+   published, MS-DOS 4.0's (USA-MS.MSG, FDISK) */
+cmd(['fdisk'],null,function(){
+  P.program(function(S,done){
+    var scr='menu',choice='1';
+    function mid(t){return ' '.repeat(Math.max(0,Math.floor((80-t.length)/2)))+t}
+    function draw(){
+      var L=scr==='menu'?['',mid('Fixed Disk Setup Program Version 3.30'),mid('(C)Copyright Microsoft Corp. 1983 - 1987'),'',mid('FDISK Options'),'',
+        'Current Fixed Disk Drive: 1','','Choose one of the following:','','    1. Create DOS partition','    2. Change Active Partition',
+        '    3. Delete DOS partition','    4. Display Partition Information','','Enter choice: ['+choice+']']:
+        ['',mid('Display Partition Information'),'','Current Fixed Disk Drive: 1','','Partition Status   Type    Start  End  Size',
+        '    C: 1      A    PRI DOS     0  614   615','','Total disk space is  615 cylinders.'];
+      while(L.length<23)L.push('');
+      L.push(scr==='menu'?'Press ESC to return to DOS':'Press ESC to return to FDISK Options');
+      S.draw(L,scr==='menu'?15:23,scr==='menu'?15+choice.length:36);
+    }
+    draw();
+    return {draw:draw,feed:function(k){
+      if(k==='Escape'||k==='C-c'){if(scr==='menu'||k==='C-c'){S.close();done();return}scr='menu'}
+      else if(scr==='menu'&&/^[1-4]$/.test(k))choice=k;
+      else if(scr==='menu'&&k==='Enter'&&choice==='4')scr='info';
+      draw();
+    }};
+  });
+});
+/* DEBUG: its - prompt; R, D, H and Q work, the rest of its commands are taken and do nothing here */
+cmd(['debug'],null,function(a,raw,w){
+  var f=names(args(w))[0];
+  if(f&&!lookup(f))P.typeLine('File not found');
+  var SEG='0F1C',mem=new Uint8Array(65536),at=0x100,R={AX:0,BX:0,CX:0,DX:0,SP:0xFFEE,BP:0,SI:0,DI:0,DS:0xF1C,ES:0xF1C,SS:0xF1C,CS:0xF1C,IP:0x100};
+  mem[0]=0xCD;mem[1]=0x20; /* the program segment prefix starts with INT 20 */
+  function hx(n,d){return n.toString(16).toUpperCase().padStart(d||4,'0')}
+  function err(i){P.typeLine(' '.repeat(i+1)+'^ Error')}
+  function regs(){
+    P.say(['AX='+hx(R.AX)+'  BX='+hx(R.BX)+'  CX='+hx(R.CX)+'  DX='+hx(R.DX)+'  SP='+hx(R.SP)+'  BP='+hx(R.BP)+'  SI='+hx(R.SI)+'  DI='+hx(R.DI),
+      'DS='+hx(R.DS)+'  ES='+hx(R.ES)+'  SS='+hx(R.SS)+'  CS='+hx(R.CS)+'  IP='+hx(R.IP)+'   NV UP EI PL NZ NA PO NC',
+      SEG+':'+hx(R.IP)+' 0000          ADD     [BX+SI],AL                         DS:0000='+hx(mem[0],2)]);
+  }
+  function dump(from){
+    var end=Math.min(0xFFFF,from+127),o=[];
+    for(var b=from&0xFFF0;b<=end;b+=16){
+      var h='',t='';
+      for(var j=0;j<16;j++){
+        var x=b+j,on=x>=from&&x<=end,v=mem[x];
+        h+=(on?hx(v,2):'  ')+(j===7&&on&&x<end?'-':' ');
+        t+=on?(v>=32&&v<127?String.fromCharCode(v):'.'):' ';
+      }
+      o.push(SEG+':'+hx(b)+'  '+h+'  '+t);
+    }
+    P.say(o);
+    at=(end+1)&0xFFFF;
+  }
+  function loop(){
+    P.ask('-',function(l){
+      if(l===null||l===P.INT)return loop();
+      var s=l.replace(/^\s+/,''),i=l.length-s.length,c=s.charAt(0).toLowerCase(),r=s.slice(1).trim(),m;
+      if(!s)return loop();
+      if(c==='q'){if(!r)return;err(i+1);return loop()}
+      if(c==='r'){
+        if(!r){regs();return loop()}
+        var k=r.toUpperCase();
+        if(!P.has(R,k)){P.typeLine('br Error');return loop()}
+        P.typeLine(k+' '+hx(R[k]));
+        P.ask(':',function(v){if(v&&/^[0-9a-f]{1,4}$/i.test(v.trim()))R[k]=parseInt(v.trim(),16);else if(v&&v.trim())err(0);loop()},true);
+        return;
+      }
+      if(c==='d'){
+        if(!(m=/^(?:[0-9a-f]{1,4}:)?([0-9a-f]{1,4})?$/i.exec(r))){err(i+1);return loop()}
+        dump(m[1]?parseInt(m[1],16):at);return loop();
+      }
+      if(c==='h'){
+        if(!(m=/^([0-9a-f]{1,4})[\s,]+([0-9a-f]{1,4})$/i.exec(r))){err(l.trimEnd().length);return loop()}
+        var x=parseInt(m[1],16),y=parseInt(m[2],16);
+        P.typeLine(hx((x+y)&0xFFFF)+'  '+hx((x-y)&0xFFFF));return loop();
+      }
+      if('acefgilmnopstuw'.indexOf(c)<0)err(i);
+      loop();
+    },true);
+  }
+  loop();
+});
+/* ZORK\ZORK1 reaches here as ZORK with \ZORK1 after it (the zork joke in ../shared/zork.js): any path that is not a
+   program on the disk is not found */
+P.command({names:['zork'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
+  if(/^[\\\/]/.test(w[1]||'')){if(!P.fallback('zork'+w[1],raw,a))P.typeLine(P.profile.notFound);return}
+  P.typeLine('At your service!');
+}});
 
 /* not a command: a drive letter, or a program or batch file on disk */
 P.fallback=function(word,raw){
