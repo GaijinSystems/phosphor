@@ -35,8 +35,8 @@ V.zone=function(){ /* the visitor's own zone where it has a three-letter name; C
 V.stamp=function(d){return V.hms(d)+' '+V.zone()+' '+DAYS[d.getDay()]+' '+V.mdy(d)};
 
 /* ---------- the CP directory: who may log on, with what, and their minidisks ---------- */
-V.setupDirectory=function(){
-  var root=pwOf(P.profile.rootPassword||'SYSPROG'),owner=V.owner;
+V.setupDirectory=function(){ /* MAINT's password is CPCMS, as IBM shipped VM/370 (the Release 6 starter directory, RELEASE6 DIRECT), unless the site sets its own */
+  var root=pwOf(P.profile.rootPassword||'CPCMS'),owner=V.owner;
   V.dir={
     OPERATOR:{pw:'OPERATOR',cls:'ABCDEFG',stor:'1M',on:'009'},
     MAINT:{pw:root,cls:'ABCDEFG',stor:'1M'},

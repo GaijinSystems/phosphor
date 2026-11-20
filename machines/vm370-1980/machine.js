@@ -17,7 +17,7 @@ login:         no
 prompt:        ""
 hostname:      vm370
 root login:    maint
-root password: sysprog
+root password: cpcms
 disk full:     DMSBWR107S DISK 'A(191)' IS FULL
 
 == banner ==
