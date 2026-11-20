@@ -134,7 +134,7 @@ P.modem={
         else if(c==='H'){num();hang=true}
         else if(c==='O'){num();on=true}
         else if(c==='Z'){num();M.verbose=true;M.quiet=false;M.speaker=1;M.regs=regs()}
-        else if(c==='I'){n=num();if(n===0)info.push(String(M.speed===2400?246:124));else if(n===1)info.push('063');else if(n===2){}else err=true}
+        else if(c==='I'){n=num();if(n===0)info.push(String(M.speed===2400?240:120));else if(n===1)info.push('063');else if(n===2){}else err=true}
         else if(c==='A'){ans=true;break} /* nobody is calling */
         else if(c==='&'){if(/[A-Z]/.test(s.charAt(i))){i++;num()}else err=true}
         else if(c==='S'){
@@ -145,7 +145,7 @@ P.modem={
         }
         else err=true;
       }
-      if(ans){P.pause(2000);M.result('NO CARRIER');return true}
+      if(ans){P.pause(1000*(M.regs[7]||0)); /* no carrier within S7 seconds: hang up (Hayes Technical Reference) */ M.result('NO CARRIER');return true}
       if(err){M.result('ERROR');return true}
       info.forEach(function(x){P.typeLine(x)});
       if(hang){if(M.online){M.online=false;hush()}M.result('OK');return true}
