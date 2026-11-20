@@ -118,9 +118,9 @@ V.setupDisks=function(){
   var pr=P.profile,owner=V.owner;
   V.disks={};
   function disk(o){var d=new Disk(o);V.disks[o.owner+' '+o.vaddr]=d;return d}
-  var s=disk({owner:'MAINT',vaddr:'190',label:'CMS190',cyl:41,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
+  var s=disk({owner:'MAINT',vaddr:'190',label:'CMS190',cyl:41,rpass:'ALL'});
   V.sysDisk(s);
-  var y=disk({owner:'MAINT',vaddr:'19E',label:'MNT19E',cyl:10,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
+  var y=disk({owner:'MAINT',vaddr:'19E',label:'MNT19E',cyl:10,rpass:'ALL'});
   V.yDisk(y);
   var m=disk({owner:'MAINT',vaddr:'191',label:'MNT191',cyl:5,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
   V.maintDisk(m);
