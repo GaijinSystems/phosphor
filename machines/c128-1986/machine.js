@@ -12,5 +12,6 @@ home:      /
 case:      ignore
 unix:      no
 login:     no
+destroy:   yes
 
 `);

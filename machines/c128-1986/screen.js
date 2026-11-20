@@ -186,6 +186,11 @@ P.program(function(S){
       for(var i=0;i<url.length;i+=M.scr.cols-1)say(url.slice(i,i+M.scr.cols-1)+'\r');
       ok();return true;
     }
+    if(/^DISK( BACKUP| BLANK)?$/.test(t)&&P.profile.destroy){ /* the owner's other disks: a backup of this one, made when it was new (the site's files on it, the visitor's not), and new ones from the box */
+      if(t==='DISK'){say('\rDRIVE 8 HOLDS THIS C128\'S OWN DISK.\rDISK BACKUP PUTS ITS BACKUP IN, AS IT\rCAME. DISK BLANK PUTS IN A NEW DISK,\rNEVER FORMATTED. HEADER"NAME,ID"\rFORMATS THE ONE IN THE DRIVE.\r');ok();return true}
+      if(t==='DISK BLANK'){drive.newDisk();say('\rA NEW DISK IS IN DRIVE 8.\r');ok();return true}
+      drive.backup();say('\rTHE BACKUP IS IN DRIVE 8.\r');ok();return true;
+    }
     if(t==='RESET'){M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});return true}
     if(t==='HELP'&&M.mode===64){help();ok();return true}
     return rival(t);
@@ -208,7 +213,7 @@ P.program(function(S){
       'CONNECT [NAME]   OTHER MACHINES',
       'SOURCE           WHERE THIS COMES FROM',
       'RESET            THE RESET BUTTON'
-    ];
+    ].concat(P.profile.destroy?['DISK BACKUP      THE DISK AS IT CAME','DISK BLANK       A NEW, UNFORMATTED DISK']:[]);
     if(M.mode===64)L=L.map(function(l){return l.replace(/^DIRECTORY {8}/,'LOAD"$",8        ').replace(/^DLOAD"NAME" {6}/,'LOAD"NAME",8     ').replace(/^DSAVE"NAME" {6}/,'SAVE"NAME",8     ')}).filter(function(l){return !/^(GO 64|ESC)/.test(l)});
     if(P.allowed.length<2)L=L.filter(function(l){return !/^CONNECT/.test(l)});
     M.scr.put(13);L.slice(1).forEach(function(l){say(l.replace(/\|/g,'\xdd')+'\r')}); /* PETSCII has no |: its vertical line, SHIFT and minus (221), as Commodore programs printed one */

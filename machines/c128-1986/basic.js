@@ -37,7 +37,7 @@ var ERR=[null,'TOO MANY FILES','FILE OPEN','FILE NOT OPEN','FILE NOT FOUND','DEV
   'NO GRAPHICS AREA','BAD DISK','BEND NOT FOUND','LINE NUMBER TOO LARGE','UNRESOLVED REFERENCE','UNIMPLEMENTED COMMAND','FILE READ'];
 var E={files:1,open:2,notopen:3,notfound:4,device:5,notinput:6,notoutput:7,noname:8,devnum:9,next:10,syntax:11,ret:12,data:13,
   qty:14,over:15,mem:16,undef:17,sub:18,redim:19,div:20,direct:21,type:22,long:23,fdata:24,complex:25,cont:26,fn:27,
-  verify:28,load:29,brk:30,resume:31,loopnf:32,loopwo:33,directonly:34,graphics:35,bend:37,toolarge:38,unimpl:40};
+  verify:28,load:29,brk:30,resume:31,loopnf:32,loopwo:33,directonly:34,graphics:35,baddisk:36,bend:37,toolarge:38,unimpl:40};
 function Err(n){this.n=n}
 function err(n){throw new Err(n)}
 var WAIT={wait:true}; /* a statement that has to wait for the keyboard, the drive or the clock */
@@ -1168,8 +1168,17 @@ st7[0xF1]=function(){ /* HEADER "NAME",Iid */
   var n=this.fileName(),id='',self=this;
   while(this.is(44)){if(this.at()===73){this.p++;id=b2s(this.buf,this.p,this.p+2);this.p+=2}else if(this.at()===68){this.p++;this.int(0,1)}else if(this.at()===85){this.p++;this.int(8,8)}else err(E.syntax)}
   this.need58();
-  if(this.li<0){this.ask(function(y){if(y)self.m.drive.header(n,id);self.ready()});return false}
-  this.m.drive.header(n,id);
+  if(this.li<0){this.ask(function(y){if(y)self.format(n,id);else self.ready()});return false}
+  this.format(n,id);throw WAIT;
+};
+B.format=function(n,id){ /* HEADER waits for the drive, then reads its status: an error there is BASIC's BAD DISK */
+  var self=this,drive=this.m.drive,t0=this.m.ms(),ms=drive.header(n,id);
+  this.state='wait';
+  this.waitFor=function(){
+    if(self.m.ms()-t0<ms)return false;
+    if(drive.status[0]>=20){self.state='run';self.error(E.baddisk);return false}
+    return true;
+  };
 };
 st7[0xF2]=function(){ /* SCRATCH */
   var n=this.fileName(),self=this;this.dArgs();this.need58();
