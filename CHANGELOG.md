@@ -316,3 +316,7 @@ behind gaijin.systems.
   `.` or `..`, not with `-d`, and not round a loop. V7's ls had no `-R` and skips any letter it does not know, `-F` too.
 - The C128 keeps its ROM's secret, and the Apple IIe and the Commodores have opinions about other machines.
 - The TRS-80, VM/370, Multics and the bulletin board have a few things of their own for the curious to find.
+- Tab stays in the terminal on every machine and does what that system's did: bash completes, TOPS-20's EXEC recognizes,
+  and elsewhere the line takes a tab, as the tty echoed it, to the next tab stop. Escape and then Tab (Shift-Tab to go back)
+  moves the browser's focus out of the terminal. On 4.3BSD, `set filec` makes Escape complete a file name in csh and ^D
+  list the choices.

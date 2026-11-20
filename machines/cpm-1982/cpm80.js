@@ -313,22 +313,15 @@ function conIn(echo){ /* a key: BDOS function 1 (echoed), 6 (not), or the BIOS's
   st.wait=function(){waitKey(function(k){ret(k)},echo)};
   return 'wait';
 }
-function waitKey(then,echo){ /* the program waits for a key. The glass shows it only where the BDOS echoes it (function 1) */
+function waitKey(then,echo){ /* the program waits for a key, which the terminal does not echo: the glass shows it only where the BDOS echoes it (function 1) */
   var k;
   st.con.open();
-  P.queue(function(){return P.readKey('').then(function(x){k=x})});
+  P.queue(function(){return P.readKey('',false,true).then(function(x){k=x})});
   P.queue(function(){
     var b=k==='Enter'?13:k==='C-c'?3:(k||'').charCodeAt(0)&127;
-    if(echo)st.con.key(b);else{if(k&&k.length===1)unecho(k);st.con.key(-1)}
+    st.con.key(-1);if(echo&&(b>=32||b===13||b===10||b===9||b===8))st.con.tab(b); /* function 1's echo goes out through CONOUT, as the BDOS's does */
     then(b);exec();
   });
-}
-function unecho(ch){ /* the key the terminal put on the glass, taken off again: a read that does not echo */
-  var l=document.getElementById('out'),n=l&&l.lastElementChild;
-  while(n&&n.lastChild)n=n.lastChild;
-  for(;n;n=n.previousSibling||(n.parentNode&&n.parentNode.id!=='out'?n.parentNode.previousSibling:null)){
-    if(n.nodeType===3&&n.data){if(n.data.slice(-1)===ch)n.data=n.data.slice(0,-1);return}
-  }
 }
 function readBuf(de){ /* function 10: a line, edited as the terminal edits it. CTRL-Z ends it as a character of its own */
   var max=M[de],l;

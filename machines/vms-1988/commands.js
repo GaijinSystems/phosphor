@@ -992,22 +992,27 @@ P.fallback=function(word,raw){
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").
    The site's own welcome follows the system's. SYSTEM's and FIELD's default directories are SYS$SYSROOT:[SYSMGR] and
    SYS$SYSROOT:[SYSMAINT] */
-var LAST={}; /* each user's last interactive login */
+var LAST={},FAILS={}; /* each user's last interactive login, and the wrong passwords typed for it since */
 var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+/* an idle terminal line: Username: comes only once RETURN (or CTRL/C) is pressed, after the boot, a LOGOUT or a failed login,
+   as the job controller starts LOGINOUT for a terminal's unsolicited input */
+P.loginOnReturn=true;
+P.onLoginFail=function(name){FAILS[name]=(FAILS[name]||0)+1};
 P.setup(function(){
   var site=P.profile.welcome,note=P.profile.mailNotice;
   P.profile.mailNotice='';
   Object.defineProperty(P.profile,'welcome',{configurable:true,set:function(v){site=v},get:function(){loggedIn(site,note);return []}});
 });
 function loggedIn(site,note){
-  var me=P.st.user,t=now(),prev=LAST[me];
+  var me=P.st.user,t=now(),prev=LAST[me],fails=FAILS[me]||0;
   if(!prev){prev=new Date(P.fileDate.getTime());prev.setSeconds(7,120)} /* the first time: last night, when the files were */
-  LAST[me]=t;
+  LAST[me]=t;delete FAILS[me];
   DEFDEV='DUA0:';
   if(rootish()){DEFDEV='SYS$SYSROOT:';P.st.home=P.st.cwd=me===P.profile.alsoRoot?'/sys0/sysmaint':'/sys0/sysmgr'}
   newProcess();
   P.queue(function(){
     say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'        Last interactive login on '+DAYS[prev.getDay()]+', '+absTime(prev)]);
+    if(fails)P.typeLine('        '+fails+' failure'+(fails===1?'':'s')+' since last successful login.'); /* the VMS 5.0 DCL Dictionary's LOGIN example */
     say(site||[]);
     if(P.profile.mail.length&&!rootish()&&note)P.typeLine(note);
     var r=pick('SYS$LOGIN:LOGIN.COM');

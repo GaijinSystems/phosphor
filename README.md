@@ -214,9 +214,10 @@ On the Unix machines, the commands `help` lists have a manual page (`man ls`) an
 line (`ls -h`), except that `echo -h` prints `-h`, as it should, and `fill -h` simply fills the screen; on Linux, where `-h` means
 something else to GNU's tools, the usage line is `ls --help`. The Linux machine's bash also
 completes names with tab (twice lists the choices), repeats with `!!` and takes `$(command)`, `[[ ]]`, `(( ))`,
-`let`, `printf` and `{a,b}` brace expansion; the C shell of 4.3BSD and IRIX has `!!`, `history` and `{a,b}` too. On
-4.3BSD, `sh` starts the Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. PageUp and PageDown scroll back through the output
-once it has finished typing.
+`let`, `printf` and `{a,b}` brace expansion; the C shell of 4.3BSD and IRIX has `!!`, `history` and `{a,b}` too, and on
+4.3BSD `set filec` makes Escape complete a file name and ^D list the choices, as its csh did. On 4.3BSD, `sh` starts the
+Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. PageUp and PageDown scroll back through the output
+once it has finished typing. Tab stays in the terminal on every machine; to move the browser's focus out of it, press Escape and then Tab (Shift-Tab to go back).
 
 To add a command that prints text, use a `== command: ==` section. To add one that does
 something, write a small file like the ones in `engine/commands/` and add a `<script>`

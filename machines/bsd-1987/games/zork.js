@@ -13322,21 +13322,30 @@ function* start(){
   yield* DUNGEO();
 }
 function flush(){if(o){P.say([o]);o=''}}
+var t0=Date.now(),turns=0;
+function done(){ /* the game over. On the DEC-20 its CALL EXIT goes to FOROTS, which types END OF EXECUTION, the times and EXIT, as
+                    for any FORTRAN program that ends (TOPS-20 Commands Reference Manual, the EXECUTE examples); 4.3BSD's just stops */
+  flush();
+  if(!DEC)return;
+  function f(s){var cs=Math.round(s*100),h=Math.floor(cs/360000),m=Math.floor(cs/6000)%60,x=(cs%6000)/100;
+    return (h?h+':'+P.p2(m)+':':m?m+':':'')+(h||m?(x<10?'0':''):'')+x.toFixed(2)}
+  P.say(['','END OF EXECUTION','CPU TIME: '+f(0.31+turns*0.04)+' ELAPSED TIME: '+f((Date.now()-t0)/1000),'EXIT']);
+}
 function step(v){
   for(;;){
     var r;
     try{r=G.next(v)}
     catch(e){
-      if(e===STOP){flush();return}
+      if(e===STOP){done();return}
       if(e instanceof RangeError||e instanceof TypeError){flush();P.typeLine('zork: core dumped','err');return}
       throw e;
     }
-    if(r.done){flush();return}
+    if(r.done){done();return}
     if(pipe){if(np>pipe.length+2){flush();return}v=np<pipe.length?pipe[np]:null;np++;continue} /* the end of a pipe is the end of the input, as it was */
     var p=o;o='';
     P.ask(p,function again(l){
       if(l===P.INT){if(DEC){flush();return}P.ask('',again,true);return} /* signal(2,1) */
-      step(l);
+      turns++;step(l);
     },true);
     return;
   }

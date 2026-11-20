@@ -426,11 +426,11 @@ P.dos.debug=function(N,raw,EX){
     iret();say('');regs();
     return 'stop';
   }
-  function key(then,echo,check){ /* a key from the terminal; ^C as DOS sees it */
+  function key(then,echo,check){ /* a key from the terminal; ^C as DOS sees it. The terminal does not echo it: function 01h echoes it itself, 07h and 08h not at all */
     return {wait:function(go){
       flush(false);
       var k;
-      P.queue(function(){return P.readKey('',true).then(function(x){k=x})},true);
+      P.queue(function(){return P.readKey('',true,true).then(function(x){k=x})},true);
       P.queue(function(){
         if(k==='C-c'&&check){cbreak(go);return}
         var v=k==='Enter'?13:k==='C-c'?3:k.charCodeAt(0)&255;

@@ -59,18 +59,18 @@ function stamp(ms,time){
   return time===false?s:s+'  '+P.p2(d.getHours())+':'+P.p2(d.getMinutes());
 }
 
-/* a line from the caller. ^C is an empty line; +++ is the modem's, and the call goes on (ATO) or ends (ATH) */
+/* a line from the caller. ^C is an empty line; the modem's escape (+++ and its guard time) ends it, and the call goes on (ATO) or ends (ATH) */
 function ask(p,then,hidden){
-  var l;
-  P.queue(function(){if(off())return;return P.readLine(p.replace(/\|([0-9a-f|])/gi,function(m,c){return c==='|'?c:''}),true,hidden).then(function(x){l=x})},true);
+  var l,o=S&&S.M.watch?S.M.watch():{tab:''};
+  P.queue(function(){if(off())return;return P.readLine(p.replace(/\|([0-9a-f|])/gi,function(m,c){return c==='|'?c:''}),true,hidden,o).then(function(x){l=x;if(o.done)o.done()})},true);
   P.queue(function(){
     if(off())return;
-    if(l===P.INT||l===null)l='';
-    l=clean(l,240);
-    if(l.trim()==='+++'){
+    if(l===S.M.ESC){
       S.M.escape(function(){ask(p,then,hidden)},function(){end()});
       return;
     }
+    if(l===P.INT||l===null)l='';
+    l=clean(l,240);
     return then(l);
   },true);
 }

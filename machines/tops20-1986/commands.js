@@ -1093,7 +1093,7 @@ BYNAME.QDIRECTORY.run=function(a){ /* deleted files only */
 };
 
 /* ---------- EDIT, CREATE and PERUSE: DEC's line editor EDIT (EDITOR:, SYS:EDIT). It answers "Edit:" and the file for
-   one that is there, or makes a new one: "Input:" and the file, then lines numbered by 100 until ESCAPE (here a line
+   one that is there, or makes a new one: "Input:" and the file, then lines numbered by 100 until ESCAPE (echoed as $; also a line
    that is $ alone, or CTRL/Z), then its * prompt (manual, the EDIT and CREATE examples). Here it takes P (print), I
    (insert), D (delete), E (end, writing a new generation) and EQ (quit, writing nothing); the rest of EDIT is not here. ---------- */
 function lsn(n){return ('0000'+n).slice(-5)}
@@ -1125,7 +1125,7 @@ function sos(spec,how){
       var nx=n+inc;
       if(L.some(function(x){return x.n>n&&x.n<=nx})){P.typeLine('%Wrap around');then();return} /* the next line is in the way (unverified wording) */
       input(nx,inc,then);
-    },true);
+    },true,false,{esc:'$'}); /* ESCAPE, echoed as $, ends the insertion */
   }
   function range(s){ /* "", "n", "n:m", "^", "*", "." : the lines meant */
     s=s.trim();if(!s)return L.slice();
