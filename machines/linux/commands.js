@@ -495,8 +495,13 @@ cmd('history','','display the command history','history [-c] [-d offset] [n] or 
   lines(H.slice(from).map(function(l,i){return String(from+i+1).padStart(5)+'  '+l}));
 });
 var DASHSPECIAL=['.',':','break','continue','eval','exec','exit','export','local','readonly','return','set','shift','times','trap','unset'],DASHNOT=['declare','typeset','let','history','logout','help','source']; /* dash's type: its special builtins, and bash's it does not have */
+function inPath(x){ /* is the program's folder in PATH (bin and sbin being /usr's)? */
+  var d=P.paths[x];if(P.st.user==='root')return true; /* root's PATH has sbin however root came (su's ENV_SUPATH, sudo's secure_path, /etc/profile) */
+  return (P.has(P.env,'PATH')?P.env.PATH:'').split(':').some(function(p){return p.replace(/\/+$/,'').replace(/^\/(s?bin)$/,'/usr/$1')===d});
+}
+D.inPath=inPath;
 function where(x){
-  if(P.has(P.paths,x)&&P.has(P.cmds,x))return P.paths[x]+'/'+x;
+  if(P.has(P.paths,x)&&P.has(P.cmds,x)&&inPath(x))return P.paths[x]+'/'+x;
   return null;
 }
 cmd('type','','display information about command type','type [-afptP] name [name ...]','says how each name would be read if it were typed as a command: an alias, a shell builtin, or a file, and which.',function(a,raw,w){
@@ -1089,18 +1094,7 @@ cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USE
   if(!U.length){P.typeLine((idOf(P.st.user)||{G:[]}).G.map(function(g){return g[1]}).join(' '));return}
   U.forEach(function(u){var r=idOf(u);if(!r)err("groups: '"+u+"': no such user");else P.typeLine(u+' : '+r.G.map(function(g){return g[1]}).join(' '))});
 });
-cmd(['less','more'],'/usr/bin','display the contents of a file in a terminal','less [options] [file ...]','shows each file, a screen at a time on a real terminal. this one has a long memory instead: PageUp goes back.',function(a){
-  var f=a.filter(function(x){return x.charAt(0)!=='-'});
-  if(!f.length){if(P.stdin()){lines(P.stdin());return}err('Missing filename ("less --help" for help)');return}
-  f.forEach(function(x){
-    var n=P.unread(P.find(x));
-    if(!n)err(x+': No such file or directory');
-    else if(n.type==='d')err(x+' is a directory');
-    else if(n.prot)err(x+': Permission denied');
-    else if(n.bin)err('"'+x+'" may be a binary file.  See it anyway? ');
-    else lines(P.text(n));
-  });
-});
+
 
 /* ---------- coreutils 9.7's cut and diffutils 3.10's cmp, on the bytes of each file (UTF-8) ---------- */
 var TE=new TextEncoder(),TD=new TextDecoder();
@@ -1344,6 +1338,8 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
   }
   return r;
 }
+/* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
+Object.assign(D,{gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,modeOf:modeOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD});
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
@@ -1933,7 +1929,7 @@ cmd('lscpu','/usr/bin','display information about the CPU architecture','lscpu [
     LSCPU.forEach(function(r){if(!r[1]){sec=r[0];return}R.push([r[3]||(sec==='Vulnerabilities:'?'Vulnerability '+r[0]:r[0]),r[1]==='flags'?F:r[1]])});
     var wd=R.reduce(function(m,r){return Math.max(m,r[0].length)},0)+1;lines(R.map(function(r){return r[0].padEnd(wd)+r[1]}));return;
   }
-  var lw=LSCPU.reduce(function(m,r){return Math.max(m,r[0].length+2*r[2])},0)+3,L=[],W=Math.max(80,P.columns())-lw;
+  var lw=LSCPU.reduce(function(m,r){return Math.max(m,r[0].length+2*r[2])},0)+1,L=[],W=Math.max(80,P.columns())-lw;
   LSCPU.forEach(function(r){var k=' '.repeat(2*r[2])+r[0],v=r[1]==='flags'?F:r[1],first=true;k+=' '.repeat(lw-k.length);if(!v){L.push(k);return}
     while(v.length){L.push((first?k:' '.repeat(lw))+v.slice(0,W));v=v.slice(W);first=false}});
   lines(L);
@@ -1953,6 +1949,17 @@ cmd('ss','/usr/bin','another utility to investigate sockets','ss [ options ] [ F
   var Wd=H.map(function(h,i){return rows.reduce(function(m,r){return Math.max(m,r[i].length)},h.length)});
   lines([H.map(function(h,i){return i>=H.length-2?h:h.padEnd(Wd[i])}).join(' ')+' Process'].concat(rows.map(function(r){return r.map(function(c,i){return i===H.length-3||i===H.length-4?c.padStart(Wd[i]):c.padEnd(Wd[i])}).join(' ').replace(/\s+$/,'')})));
 });
+/* systemd's unknown verb: a verb it starts, the shortest, else the nearest by Levenshtein distance, if within five edits (checked on trixie) */
+function lev(a,b){var d=[],i,j;for(i=0;i<=a.length;i++){d[i]=[i];for(j=1;j<=b.length;j++)d[i][j]=i?Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)):j}return d[a.length][b.length]}
+function unknownVerb(v,verbs){
+  var pre=verbs.filter(function(x){return x.indexOf(v)===0}),best=null,bd=6;
+  if(pre.length)best=pre.reduce(function(m,x){return x.length<m.length?x:m});
+  else verbs.forEach(function(x){var d=lev(v,x);if(d<bd){bd=d;best=x}});
+  err('Unknown command verb \''+v+'\''+(best?', did you mean \''+best+'\'?':'.'));P.status(1);
+}
+var VERBS={loginctl:['help','list-sessions','session-status','show-session','activate','lock-session','unlock-session','lock-sessions','unlock-sessions','terminate-session','kill-session','list-users','user-status','show-user','enable-linger','disable-linger','terminate-user','kill-user','list-seats','seat-status','show-seat','attach','flush-devices','terminate-seat'],
+  timedatectl:['status','show','set-time','set-timezone','list-timezones','set-local-rtc','set-ntp','timesync-status','show-timesync','ntp-servers','revert'],
+  systemctl:['list-units','list-sockets','list-timers','list-jobs','list-unit-files','list-dependencies','list-machines','list-paths','list-automounts','stop','start','reload','restart','try-restart','reload-or-restart','isolate','kill','clean','is-active','is-failed','status','show','cat','set-property','help','reset-failed','enable','disable','reenable','preset','is-enabled','mask','unmask','link','edit','daemon-reload','daemon-reexec','default','rescue','emergency','halt','poweroff','reboot','kexec','exit','suspend','hibernate','hybrid-sleep','get-default','set-default','show-environment','freeze','thaw']};
 cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OPTIONS...] COMMAND ...',['with no command, shows the local and universal time, the time zone, and whether the clock is synchronized. setting any of them needs root.'],function(a){
   var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'status',n=P.now(),u=new Date(n.getTime()+n.getTimezoneOffset()*6e4),z=-n.getTimezoneOffset(),az=Math.abs(z);
   if(v==='status'){lines(['               Local time: '+stamp(n),'           Universal time: '+WDAY[u.getDay()].slice(0,3)+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+WDAY[u.getDay()].slice(0,3)+' '+ymd(u)+' '+hms(u),
@@ -1960,15 +1967,15 @@ cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OP
   if(v==='list-timezones'){lines(['Africa/Abidjan','America/Chicago','America/New_York','Asia/Tokyo','Etc/UTC','Europe/Berlin','Europe/London'].concat(D.zone()).filter(function(x,i,A){return A.indexOf(x)===i}).sort());return}
   if(/^(set-time|set-timezone|set-local-rtc|set-ntp)$/.test(v)){if(P.st.user!=='root'){err('Failed to '+v.replace(/-/,' ').replace('timezone','time zone').replace('ntp','ntp')+': Interactive authentication required.');P.status(1)}return}
   if(v==='show'){lines(['Timezone='+D.zone(),'LocalRTC=no','CanNTP=yes','NTP=yes','NTPSynchronized=yes','TimeUSec='+stamp(n),'RTCTimeUSec='+stamp(n)]);return}
-  err('Unknown command verb \''+v+'\'.');P.status(1);
+  unknownVerb(v,VERBS.timedatectl);
 });
 cmd('loginctl','/usr/bin','Control the systemd login manager','loginctl [OPTIONS...] COMMAND ...',['with no command, lists the login sessions: here the one on the serial console. list-users lists who is logged in.'],function(a){
   var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'list-sessions',g=P.profile.user;
-  if(v==='list-sessions'){lines(['SESSION  UID USER  SEAT LEADER CLASS TTY   IDLE SINCE','      1 1001 '+g.padEnd(5)+' -    553    user  ttyS0 no   -','','1 sessions listed.']);return}
-  if(v==='list-users'){lines([' UID USER  LINGER STATE ','1001 '+g.padEnd(5)+' no     active','','1 users listed.']);return}
+  if(v==='list-sessions'){lines(['SESSION  UID USER  SEAT LEADER CLASS   TTY   IDLE SINCE','      1 1001 '+g.padEnd(5)+' -    553    user    ttyS0 no   -','      2 1001 '+g.padEnd(5)+' -    655    manager -     no   -','','2 sessions listed.']);return} /* systemd 257: the user's service manager has a session of its own, of class manager (checked on trixie) */
+  if(v==='list-users'){lines([' UID USER  LINGER STATE','1001 '+g.padEnd(5)+' no     active','','1 users listed.']);return}
   if(v==='list-seats'){lines(['SEAT','seat0','','1 seats listed.']);return}
   if(/^(terminate|kill|lock|unlock|enable-linger|disable-linger)/.test(v)&&P.st.user!=='root'){err('Could not '+v.replace(/-.*/,'')+' session: Interactive authentication required.');P.status(1);return}
-  err('Unknown command verb \''+v+'\'.');P.status(1);
+  unknownVerb(v,VERBS.loginctl);
 });
 cmd('last','/usr/bin','display a listing of last logged in users','last [options] [username...] [tty...]',['lists the logins and boots wtmpdb has kept, newest first: who, on which line, when, and for how long, or still logged in.','',
   '-n, --limit N   display only first N entries','-F, --fulltimes   display full times and dates','-x, --system   display system shutdown entries'],function(a){
@@ -2315,6 +2322,10 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
   return R;
 }
 P.procs=function(){return procs().map(function(r){return {pid:r[1],mine:r[0]===P.st.user,cmd:r[9]}})}; /* for kill and $$ */
+D.procRows=function(){ /* for lsof: [user, pid, command, its directory, its program] */
+  return procs().concat(shRows(),bgRows(),[self('lsof')]).map(function(r){var c=comm(r[9]),mine=r[0]===P.st.user;
+    return [r[0],r[1],c,mine&&r[5]==='ttyS0'?P.st.cwd:'/',c==='bash'||c==='sh'?'/usr/bin/'+(c==='sh'?'dash':c):r[9].charAt(0)==='/'?r[9].split(' ')[0]:'/usr/bin/'+c]});
+};
 function comm(c){return c.replace(/^-/,'').split(' ')[0].replace(/^.*\//,'').replace(/^\[(.*)\]$/,'$1')} /* the command's name, as ps and top show it */
 function self(c){return [P.st.user,P.pidNow()||P.newPid(),662,11076,4224,'ttyS0','R+',hm(P.now()),'0:00',c]}
 function bgRows(me){return P.jobs().filter(function(j){return j.pid!==me}).map(function(j){return [P.st.user,j.pid,662,5476,1792,'ttyS0',j.stopped?'T':'S',hm(j.start),'0:00',j.cmd]})} /* what was started with &: sleeping, or stopped */
@@ -2450,7 +2461,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     return;
   }
   if(/^(reboot|poweroff|halt|suspend|hibernate|hybrid-sleep)$/.test(verb)){power(verb);return}
-  err('Unknown command verb \''+verb+'\'.');P.status(1);
+  unknownVerb(verb,VERBS.systemctl);
 });
 function power(v){
   var call='Call to '+{poweroff:'PowerOff',reboot:'Reboot',halt:'Halt',suspend:'Suspend',hibernate:'Hibernate','hybrid-sleep':'HybridSleep'}[v]+' failed: '; /* logind's D-Bus method */
@@ -2542,24 +2553,368 @@ function sysJournal(u,kern){ /* the whole journal, as root sees it: the kernel's
 }
 
 /* packages: apt as anyone but root. Each is [name, version, description, installed size in kB if known, 'auto' if installed as a dependency] */
-var PKGS=[['apt','3.0.4','commandline package manager',4481],['base-files','13.8+deb13u7','Debian base system miscellaneous files',500],['bash','5.2.37-2+b10','GNU Bourne Again SHell',7196],
-  ['coreutils','9.7-3','GNU core utilities',18457],['cowsay','3.03+dfsg2-8','configurable talking cow',92],['cmatrix','2.0-6','simulates the display from "The Matrix"',75],['cron','3.0pl1-197','process scheduling daemon',249],
-  ['dbus','1.16.2-2','simple interprocess messaging system (system message bus)',154],['diffutils','1:3.10-4','File comparison utilities',1768],['fortune-mod','1:1.99.1-9','provides fortune cookies on demand',113],['fortunes-min','1:1.99.1-9','Data files containing selected fortune cookies',137,'auto'],['frotz','2.55+dfsg-2','interpreter of Z-code story-files',316],
-  ['libao-common','1.2.2+20180113-1.2','Cross Platform Audio Output Library (Common files)',23,'auto'],['libao4','1.2.2+20180113-1.2','Cross Platform Audio Output Library',150,'auto'],['libflac14','1.5.0+ds-2','Free Lossless Audio Codec - runtime C library',479,'auto'],['libmodplug1','1:0.8.9.0-3+b2','shared libraries for mod music based on ModPlug',373,'auto'],['libmp3lame0','3.100-6+b3','MP3 encoding library',548,'auto'],['libmpg123-0t64','1.32.10-1+deb13u1','MPEG layer 1/2/3 audio decoder (shared library)',397,'auto'],['libogg0','1.3.5-3+b2','Ogg bitstream library',62,'auto'],['libopus0','1.5.2-2','Opus codec runtime library',3494,'auto'],['libsamplerate0','0.2.2-4+b2','Audio sample rate conversion library',1494,'auto'],['libsndfile1','1.2.2-2+deb13u1','Library for reading/writing audio files',595,'auto'],['libvorbis0a','1.3.7-3','decoder library for Vorbis General Audio Compression Codec',208,'auto'],['libvorbisenc2','1.3.7-3','encoder library for Vorbis General Audio Compression Codec',698,'auto'],
-  ['grep','3.11-4','GNU grep, egrep and fgrep',1266],['iproute2','6.15.0-1','networking and traffic control tools',3774],['less','668-1','pager program similar to more',376],['librecode3','3.7.15-1','Shared library on which recode is based',1359,'auto'],
-  ['linux-image-'+D.krel,'6.12.117-1','Linux 6.12 for 64-bit PCs (signed)'],['man-db','2.13.1-1','tools for reading manual pages',3153],['nethack-common','3.6.7-1+b2','dungeon crawl game - common files',2323,'auto'],['nethack-console','3.6.7-1+b2','dungeon crawl game - text-based interface',2821],['fastfetch','2.40.4+dfsg-1','neofetch-like tool for fetching system information',1805],
-  ['openssh-server','1:10.0p1-7+deb13u4','secure shell (SSH) server, for secure access from remote machines',3429],['procps','2:4.0.4-9','/proc file system utilities',2395],['sl','5.02-1+b1','Correct you if you type \'sl\' by mistake',60],
-  ['sudo','1.9.16p2-3+deb13u2','Provide limited super user privileges to specific users',6705],['systemd','257.13-1~deb13u1','system and service manager',9944],['tar','1.35+dfsg-3.1','GNU version of the tar archiving utility',3085],
-  ['unattended-upgrades','2.12','automatic installation of security upgrades',317],['util-linux','2.41.5-0+deb13u1','miscellaneous system utilities',4986],['vim-tiny','2:9.1.1230-2+deb13u2','Vi IMproved - enhanced vi editor - compact version',1831],
-  ['python3','3.13.5-1','interactive high-level object-oriented language (default python3 version)',83,'auto'],['python3-minimal','3.13.5-1','minimal subset of the Python language (default python3 version)',112,'auto'],
-  ['python3.13','3.13.5-2+deb13u5','Interactive high-level object-oriented language (version 3.13)',830,'auto'],['python3.13-minimal','3.13.5-2+deb13u5','Minimal subset of the Python language (version 3.13)',6768,'auto'],
-  ['libpython3.13-minimal','3.13.5-2+deb13u5','Minimal subset of the Python language (version 3.13)',5452,'auto'],['libpython3.13-stdlib','3.13.5-2+deb13u5','Interactive high-level object-oriented language (standard library, version 3.13)',8898,'auto'],
-  ['libpython3-stdlib','3.13.5-1','interactive high-level object-oriented language (default python3 version)',28,'auto'],['python3-apt','3.0.0','Python 3 interface to libapt-pkg',698,'auto'],
-  ['python-apt-common','3.0.0','Python interface to libapt-pkg (locales)',532,'auto'],['python3-dbus','1.4.0-1','simple interprocess messaging system (Python 3 interface)',415,'auto'],
-  ['python3-distro-info','1.13','information about distributions\' releases (Python 3 module)',42,'auto'],['distro-info-data','0.66+deb13u2','information about the distributions\' releases (data files)',19,'auto'],
-  ['lsb-release','12.1-1','Linux Standard Base version reporting utility (minimal implementation)',17,'auto'],['ucf','3.0052','Update Configuration File(s): preserve user changes to config files',148,'auto'],
-  ['nano','8.4-1+deb13u1','small, friendly text editor inspired by Pico',2839],['perl-base','5.40.1-6+deb13u1','minimal Perl system',7815],['libc-bin','2.41-12+deb13u4','GNU C Library: Binaries',2122],
-  ['mount','2.41.5-0+deb13u1','tools for mounting and manipulating filesystems',497],['wtmpdb','0.73.0-3+deb13u1','utility to display login/logout/reboot information',74],['libpam-wtmpdb','0.73.0-3+deb13u1','wtmp database PAM module',40,'auto']];
+/* every package of the server: a minimal trixie install (Debian's installer with the SSH server and the standard system utilities)
+   and what the administrator added; from dpkg-query on trixie: name, version, description, installed size, auto (installed as a
+   dependency), and dpkg's flags for it (see PD) */
+var PKGS=[["adduser", "3.152", "add and remove users and groups", 428, 0, "mr"],
+  ["apparmor", "4.1.0-1", "user-space parser utility for AppArmor", 3068, "auto", "mr"],
+  ["apt", "3.0.4", "commandline package manager", 4481, 0, "msr"],
+  ["apt-listchanges", "4.8", "package change history notification tool", 553, 0, "mr"],
+  ["apt-utils", "3.0.4", "package management related utility programs", 1087, 0, "m"],
+  ["base-files", "13.8+deb13u7", "Debian base system miscellaneous files", 500, 0, "r"],
+  ["base-passwd", "3.6.7", "Debian base system master password and group files", 272, 0, "mr"],
+  ["bash", "5.2.37-2+b10", "GNU Bourne Again SHell", 7196, 0, "mr"],
+  ["bash-completion", "1:2.16.0-7", "programmable completion for the bash shell", 1952, 0, "mr"],
+  ["bind9-dnsutils", "1:9.20.30-1~deb13u1", "Clients provided with BIND 9", 525, 0, "m"],
+  ["bind9-host", "1:9.20.30-1~deb13u1", "DNS Lookup Utility", 141, 0, "m"],
+  ["bind9-libs", "1:9.20.30-1~deb13u1", "Shared Libraries used by BIND 9", 3649, 0, "sa"],
+  ["bsd-mailx", "8.1.2-0.20220412cvs-1.1", "simple mail user agent", 169, "auto", "mr"],
+  ["bsdextrautils", "2.41.5-0+deb13u1", "extra utilities from 4.4BSD-Lite", 339, "auto", "m"],
+  ["bsdutils", "1:2.41.5-0+deb13u1", "basic utilities from 4.4BSD-Lite", 401, 0, "m"],
+  ["busybox", "1:1.37.0-6+b9", "Tiny utilities for small and embedded systems", 875, "auto", "m"],
+  ["bzip2", "1.0.8-6", "high-quality block-sorting file compressor - utilities", 113, 0, "m"],
+  ["ca-certificates", "20250419+deb13u1", "Common CA certificates", 387, 0, "mr"],
+  ["cmatrix", "2.0-6", "simulates the display from \"The Matrix\"", 75, 0, "m"],
+  ["console-setup", "1.242~deb13u1", "console font and keymap setup program", 411, 0, "mr"],
+  ["console-setup-linux", "1.242~deb13u1", "Linux specific part of console-setup", 7283, "auto", "r"],
+  ["coreutils", "9.7-3", "GNU core utilities", 18457, 0, "m"],
+  ["cowsay", "3.03+dfsg2-8", "configurable talking cow", 92, 0, "m"],
+  ["cpio", "2.15+dfsg-2", "GNU cpio -- a program to manage archives of files", 1197, 0, "m"],
+  ["cron", "3.0pl1-197", "process scheduling daemon", 249, 0, "mr"],
+  ["cron-daemon-common", "3.0pl1-197", "process scheduling daemon's configuration files", 56, 0, "r"],
+  ["dash", "0.5.12-12", "POSIX-compliant shell", 207, 0, "mr"],
+  ["dbus", "1.16.2-2", "simple interprocess messaging system (system message bus)", 154, 0, "r"],
+  ["dbus-bin", "1.16.2-2", "simple interprocess messaging system (command line utilities)", 190, "auto", "m"],
+  ["dbus-daemon", "1.16.2-2", "simple interprocess messaging system (reference message bus)", 352, "auto", "mr"],
+  ["dbus-session-bus-common", "1.16.2-2", "simple interprocess messaging system (session bus configuration)", 80, "auto"],
+  ["dbus-system-bus-common", "1.16.2-2", "simple interprocess messaging system (system bus configuration)", 91, "auto"],
+  ["dbus-user-session", "1.16.2-2", "simple interprocess messaging system (systemd --user integration)", 84, "auto", "r"],
+  ["debconf", "1.5.91", "Debian configuration management system", 497, 0, "mr"],
+  ["debconf-i18n", "1.5.91", "full internationalization support for debconf", 842, 0, "m"],
+  ["debian-archive-keyring", "2025.1", "OpenPGP archive certificates of the Debian archive", 302, 0, "r"],
+  ["debian-faq", "12.2", "Debian Frequently Asked Questions", 798],
+  ["debianutils", "5.23.2", "Miscellaneous utilities specific to Debian", 225, 0, "mr"],
+  ["dhcpcd-base", "1:10.1.0-11+deb13u4", "DHCPv4 and DHCPv6 dual-stack client (binaries and exit hooks)", 495, 0, "msr"],
+  ["diffutils", "1:3.10-4", "File comparison utilities", 1768, 0, "m"],
+  ["discover", "2.1.2-10.1", "hardware identification system", 81, 0, "mr"],
+  ["discover-data", "2.2013.01.13+nmu1", "Data lists for Discover hardware detection system", 4270, "auto"],
+  ["distro-info-data", "0.66+deb13u2", "information about the distributions' releases (data files)", 19, "auto"],
+  ["dmidecode", "3.6-2", "SMBIOS/DMI table decoder", 229, 0, "m"],
+  ["dmsetup", "2:1.02.205-2", "Linux Kernel Device Mapper userspace library", 243, "auto", "m"],
+  ["doc-debian", "11.3+nmu1", "Debian Project documentation and other documents", 187],
+  ["dpkg", "1.22.22", "Debian package management system", 6587, 0, "mr"],
+  ["dracut-install", "106-6", "dracut is an event driven initramfs infrastructure (dracut-install)", 100, "auto"],
+  ["e2fsprogs", "1.47.2-3+b12", "ext2/ext3/ext4 file system utilities", 1537, 0, "mr"],
+  ["e2fsprogs-l10n", "1.47.2-3", "ext2/ext3/ext4 file system utilities - translations", 3467, "auto"],
+  ["efibootmgr", "18-2", "Interact with the EFI Boot Manager", 93, "auto", "m"],
+  ["exim4-base", "4.98.2-1+deb13u5", "support files for all Exim MTA (v4) packages", 1731, "auto", "mr"],
+  ["exim4-config", "4.98.2-1+deb13u5", "configuration for the Exim MTA (v4)", 908, "auto", "mr"],
+  ["exim4-daemon-light", "4.98.2-1+deb13u5", "lightweight Exim MTA (v4) daemon", 1614, "auto", "mr"],
+  ["fastfetch", "2.40.4+dfsg-1", "neofetch-like tool for fetching system information", 1805, 0, "m"],
+  ["fdisk", "2.41.5-0+deb13u1", "collection of partitioning utilities", 529, 0, "m"],
+  ["file", "1:5.46-5", "Recognize the type of data in a file using \"magic\" numbers", 79, 0, "m"],
+  ["findutils", "4.10.0-3", "utilities for finding files--find, xargs", 2160, 0, "m"],
+  ["fortune-mod", "1:1.99.1-9", "provides fortune cookies on demand", 113, 0, "m"],
+  ["fortunes-min", "1:1.99.1-9", "Data files containing selected fortune cookies", 137, "auto"],
+  ["frotz", "2.55+dfsg-2", "interpreter of Z-code story-files", 316, 0, "m"],
+  ["gcc-14-base", "14.2.0-19", "GCC, the GNU Compiler Collection (base package)", 112, 0, "a"],
+  ["gettext-base", "0.23.1-2", "GNU Internationalization utilities for the base system", 740, 0, "m"],
+  ["gir1.2-girepository-2.0", "1.84.0-1", "Introspection data for GIRepository library", 106, "auto", "a"],
+  ["gir1.2-glib-2.0", "2.84.4-3~deb13u5", "Introspection data for GLib, GObject, Gio and GModule", 779, "auto", "a"],
+  ["grep", "3.11-4", "GNU grep, egrep and fgrep", 1266, 0, "m"],
+  ["groff-base", "1.23.0-9", "GNU troff text-formatting system (base system components)", 4184, 0, "mr"],
+  ["grub-common", "2.12-9+deb13u2", "GRand Unified Bootloader (common files)", 17639, "auto", "mr"],
+  ["grub-efi-amd64", "2.12-9+deb13u2", "GRand Unified Bootloader, version 2 (EFI-AMD64 version)", 186, 0, "r"],
+  ["grub-efi-amd64-bin", "2.12-9+deb13u2", "GRand Unified Bootloader, version 2 (EFI-AMD64 modules)", 3304, "auto", "r"],
+  ["grub-efi-amd64-signed", "1+2.12+9+deb13u2", "GRand Unified Bootloader, version 2 (amd64 UEFI signed by Debian)", 9492],
+  ["grub-efi-amd64-unsigned", "2.12-9+deb13u2", "GRand Unified Bootloader, version 2 (EFI-AMD64 images)", 9487, "auto"],
+  ["grub2-common", "2.12-9+deb13u2", "GRand Unified Bootloader (common files for version 2)", 1404, "auto", "mr"],
+  ["gzip", "1.13-1+deb13u1", "GNU compression utilities", 256, 0, "m"],
+  ["hostname", "3.25", "utility to set/show the host name or domain name", 50, 0, "m"],
+  ["ifupdown", "0.8.44+deb13u1", "high level tools to configure network interfaces", 200, 0, "mr"],
+  ["inetutils-telnet", "2:2.6-3+deb13u3", "telnet client", 279, 0, "m"],
+  ["init", "1.69~deb13u1", "metapackage ensuring an init system is installed", 17],
+  ["init-system-helpers", "1.69~deb13u1", "helper tools for all init systems", 133, 0, "m"],
+  ["initramfs-tools", "0.148.4", "generic modular initramfs generator (automation)", 52, 0, "mr"],
+  ["initramfs-tools-bin", "0.148.4", "generic modular initramfs generator (binary tools)", 44, "auto", "m"],
+  ["initramfs-tools-core", "0.148.4", "generic modular initramfs generator (core tools)", 166, "auto", "mr"],
+  ["installation-report", "2.97", "system installation report", 34, 0, "mr"],
+  ["iproute2", "6.15.0-1", "networking and traffic control tools", 3774, 0, "mr"],
+  ["iputils-ping", "3:20240905-3", "Tools to test the reachability of network hosts", 187, 0, "m"],
+  ["iso-codes", "4.18.0-1", "ISO language, territory, currency, script codes and their translations", 23094, "auto"],
+  ["kbd", "2.7.1-2", "Linux console font and keytable utilities", 1874, "auto", "m"],
+  ["keyboard-configuration", "1.242~deb13u1", "system-wide keyboard preferences", 2861, 0, "mr"],
+  ["klibc-utils", "2.0.14-1", "small utilities built with klibc for early boot", 479, "auto"],
+  ["kmod", "34.2-2", "tools for managing Linux kernel modules", 255, 0, "mr"],
+  ["krb5-locales", "1.21.3-5+deb13u1", "internationalization support for MIT Kerberos", 584, "auto"],
+  ["laptop-detect", "0.16+nmu1", "system chassis type checker", 18, "auto", "m"],
+  ["less", "668-1", "pager program similar to more", 376, 0, "m"],
+  ["libacl1", "2.3.2-2+b1", "access control list - shared library", 74, 0, "sa"],
+  ["libao-common", "1.2.2+20180113-1.2", "Cross Platform Audio Output Library (Common files)", 23, "auto", "mr"],
+  ["libao4", "1.2.2+20180113-1.2", "Cross Platform Audio Output Library", 150, "auto", "sa"],
+  ["libapparmor1", "4.1.0-1", "changehat AppArmor library", 115, "auto", "sa"],
+  ["libapt-pkg7.0", "3.0.4", "package management runtime library", 3856, 0, "sa"],
+  ["libatomic1", "14.2.0-19", "support library providing __atomic built-in functions", 45, "auto", "sa"],
+  ["libattr1", "1:2.5.2-3", "extended attribute handling - shared library", 60, 0, "sar"],
+  ["libaudit-common", "1:4.0.2-2+deb13u1", "Dynamic library for security auditing - common files", 25, 0, "mr"],
+  ["libaudit1", "1:4.0.2-2+deb13u1", "Dynamic library for security auditing", 198, 0, "sa"],
+  ["libblkid1", "2.41.5-0+deb13u1", "block device ID library", 453, 0, "sa"],
+  ["libbpf1", "1:1.5.0-3", "eBPF helper library (shared library)", 452, "auto", "sa"],
+  ["libbrotli1", "1.1.0-2+deb13u1", "library implementing brotli encoder and decoder (shared libraries)", 865, "auto", "sa"],
+  ["libbsd0", "0.12.2-2", "utility functions from BSD systems - shared library", 214, 0, "sa"],
+  ["libbz2-1.0", "1.0.8-6", "high-quality block-sorting file compressor library - runtime", 96, 0, "sa"],
+  ["libc-bin", "2.41-12+deb13u4", "GNU C Library: Binaries", 2122, 0, "mr"],
+  ["libc-l10n", "2.41-12+deb13u4", "GNU C Library: localization files", 4739],
+  ["libc6", "2.41-12+deb13u4", "GNU C Library: Shared libraries", 13226, 0, "sar"],
+  ["libcap-ng0", "0.8.5-4+b1", "alternate POSIX capabilities library", 66, 0, "sa"],
+  ["libcap2", "1:2.75-10+deb13u1+b3", "POSIX 1003.1e capabilities (library)", 92, 0, "sa"],
+  ["libcap2-bin", "1:2.75-10+deb13u1+b3", "POSIX 1003.1e capabilities (utilities)", 132, 0, "m"],
+  ["libcbor0.10", "0.10.2-2", "library for parsing and generating CBOR (RFC 7049)", 94, "auto", "sa"],
+  ["libcom-err2", "1.47.2-3+b12", "common error description library", 64, "auto", "sa"],
+  ["libcrypt1", "1:4.4.38-1", "libcrypt shared library", 234, 0, "sa"],
+  ["libcryptsetup12", "2:2.7.5-2", "disk encryption support - shared library", 652, "auto", "sa"],
+  ["libdb5.3t64", "5.3.28+dfsg2-9", "Berkeley v5.3 Database Libraries [runtime]", 1854, 0, "sa"],
+  ["libdbus-1-3", "1.16.2-2", "simple interprocess messaging system (library)", 445, "auto", "sa"],
+  ["libdebconfclient0", "0.280", "Debian Configuration Management System (C-implementation library)", 38, 0, "sa"],
+  ["libdevmapper1.02.1", "2:1.02.205-2", "Linux Kernel Device Mapper userspace library", 481, "auto", "sa"],
+  ["libdiscover2", "2.1.2-10.1", "hardware identification library", 246, "auto", "msr"],
+  ["libedit2", "3.1-20250104-1", "BSD editline and history libraries", 262, "auto", "msa"],
+  ["libefiboot1t64", "38-3.1+b1", "Library to manage UEFI variables", 138, "auto", "sa"],
+  ["libefivar1t64", "38-3.1+b1", "Library to manage UEFI variables", 227, "auto", "sa"],
+  ["libelf1t64", "0.192-4", "library to read and write ELF files", 1228, "auto", "sa"],
+  ["libevent-2.1-7t64", "2.1.13-stable-1~deb13u1", "Asynchronous event notification library", 443, "auto", "sa"],
+  ["libexpat1", "2.9.0-1~deb13u1", "XML parsing C library - runtime library", 427, "auto", "sa"],
+  ["libext2fs2t64", "1.47.2-3+b12", "ext2/ext3/ext4 file system libraries", 557, "auto", "sar"],
+  ["libfdisk1", "2.41.5-0+deb13u1", "fdisk partitioning library", 588, "auto", "sa"],
+  ["libffi8", "3.4.8-2", "Foreign Function Interface library runtime", 72, "auto", "sa"],
+  ["libfido2-1", "1.15.0-1+b1", "library for generating and verifying FIDO 2.0 objects", 250, "auto", "sa"],
+  ["libfile-fcntllock-perl", "0.22-4+b4", "Perl module for file locking with fcntl(2)", 130, "auto", "ms"],
+  ["libflac14", "1.5.0+ds-2", "Free Lossless Audio Codec - runtime C library", 479, "auto", "sa"],
+  ["libfreetype6", "2.13.3+dfsg-1+deb13u1", "FreeType 2 font engine, shared library files", 963, "auto", "sa"],
+  ["libfribidi0", "1.0.16-1", "Free Implementation of the Unicode BiDi algorithm", 146, "auto", "sa"],
+  ["libfstrm0", "0.6.1-1+b3", "Frame Streams (fstrm) library", 71, "auto", "sa"],
+  ["libfuse3-4", "3.17.2-3", "Filesystem in Userspace (library) (3.x version)", 325, "auto", "sa"],
+  ["libgcc-s1", "14.2.0-19", "GCC support library", 197, 0, "sa"],
+  ["libgdbm-compat4t64", "1.24-2", "GNU dbm database routines (legacy support runtime version) ", 75, "auto", "sa"],
+  ["libgdbm6t64", "1.24-2", "GNU dbm database routines (runtime version) ", 138, "auto", "sa"],
+  ["libgirepository-1.0-1", "1.84.0-1", "Library for handling GObject introspection data (runtime library)", 322, "auto", "sa"],
+  ["libglib2.0-0t64", "2.84.4-3~deb13u5", "GLib library of C routines", 4449, "auto", "sar"],
+  ["libglib2.0-data", "2.84.4-3~deb13u5", "Common files for GLib library", 9832, "auto"],
+  ["libgmp10", "2:6.3.0+dfsg-3", "Multiprecision arithmetic library", 882, 0, "sa"],
+  ["libgnutls-dane0t64", "3.8.9-3+deb13u4", "GNU TLS library - DANE security support", 546, "auto", "sa"],
+  ["libgnutls30t64", "3.8.9-3+deb13u4", "GNU TLS library - main runtime library", 3504, "auto", "sa"],
+  ["libgpm2", "1.20.7-11+b2", "General Purpose Mouse - shared library", 45, "auto", "sa"],
+  ["libgssapi-krb5-2", "1.21.3-5+deb13u1", "MIT Kerberos runtime libraries - krb5 GSS-API Mechanism", 434, "auto", "sar"],
+  ["libhogweed6t64", "3.10.1-1", "low level cryptographic library (public-key cryptos)", 483, 0, "sa"],
+  ["libidn12", "1.43-1", "GNU Libidn library, implementation of IETF IDN specifications", 233, "auto", "sa"],
+  ["libidn2-0", "2.3.8-2", "Internationalized domain names (IDNA2008/TR46) library", 446, "auto", "sa"],
+  ["libjansson4", "2.14-2+b3", "C library for encoding, decoding and manipulating JSON data", 100, "auto", "sa"],
+  ["libjemalloc2", "5.3.0-3", "general-purpose scalable concurrent malloc(3) implementation", 876, "auto", "sa"],
+  ["libjson-c5", "0.18+ds-1", "JSON manipulation library - shared library", 112, "auto", "sa"],
+  ["libk5crypto3", "1.21.3-5+deb13u1", "MIT Kerberos runtime libraries - Crypto Library", 266, "auto", "sa"],
+  ["libkeyutils1", "1.6.3-6", "Linux Key Management Utilities (library)", 41, "auto", "sa"],
+  ["libklibc", "2.0.14-1", "minimal libc subset for use with initramfs", 98, "auto", "sa"],
+  ["libkmod2", "34.2-2", "libkmod shared library", 144, "auto", "sa"],
+  ["libkrb5-3", "1.21.3-5+deb13u1", "MIT Kerberos runtime libraries", 1074, "auto", "sa"],
+  ["libkrb5support0", "1.21.3-5+deb13u1", "MIT Kerberos runtime libraries - Support library", 137, "auto", "sa"],
+  ["liblastlog2-2", "2.41.5-0+deb13u1", "lastlog2 database shared library", 75, 0, "sa"],
+  ["liblmdb0", "0.9.31-1+b2", "Lightning Memory-Mapped Database shared library", 104, "auto", "sa"],
+  ["liblocale-gettext-perl", "1.07-7+b1", "module using libc functions for internationalization in Perl", 53, 0, "ms"],
+  ["liblockfile-bin", "1.17-2", "support binaries for and cli utilities based on liblockfile", 47, 0, "m"],
+  ["liblockfile1", "1.17-2", "NFS-safe locking library", 39, 0, "sa"],
+  ["liblsof0", "4.99.4+dfsg-2", "utility to list open files (shared library)", 229, "auto", "s"],
+  ["liblz4-1", "1.10.0-4", "Fast LZ compression algorithm library - runtime", 173, 0, "sa"],
+  ["liblzma5", "5.8.1-1+deb13u2", "XZ-format compression library", 435, 0, "sa"],
+  ["libmagic-mgc", "1:5.46-5", "File type determination library using \"magic\" numbers (compiled magic file)", 10154, "auto"],
+  ["libmagic1t64", "1:5.46-5", "Recognize the type of data in a file using \"magic\" numbers - library", 244, "auto", "msar"],
+  ["libmaxminddb0", "1.12.2-1", "IP geolocation database library", 57, "auto", "sa"],
+  ["libmd0", "1.1.0-2+b1", "message digest functions from BSD systems - shared library", 94, 0, "sa"],
+  ["libmnl0", "1.0.5-3", "minimalistic Netlink communication library", 45, "auto", "sa"],
+  ["libmodplug1", "1:0.8.9.0-3+b2", "shared libraries for mod music based on ModPlug", 373, "auto", "sa"],
+  ["libmount1", "2.41.5-0+deb13u1", "device mounting library", 565, 0, "sa"],
+  ["libmp3lame0", "3.100-6+b3", "MP3 encoding library", 548, "auto", "sa"],
+  ["libmpg123-0t64", "1.32.10-1+deb13u1", "MPEG layer 1/2/3 audio decoder (shared library)", 397, "auto", "sa"],
+  ["libncurses6", "6.5+20250216-2", "shared libraries for terminal handling", 342, "auto", "sa"],
+  ["libncursesw6", "6.5+20250216-2", "shared libraries for terminal handling (wide character support)", 419, "auto", "sa"],
+  ["libnettle8t64", "3.10.1-1", "low level cryptographic library (symmetric and one-way cryptos)", 560, 0, "sa"],
+  ["libnewt0.52", "0.52.25-1", "Not Erik's Windowing Toolkit - text mode windowing with slang", 365, "auto", "sa"],
+  ["libnftables1", "1.1.3-1", "Netfilter nftables high level userspace API library", 1054, "auto", "msa"],
+  ["libnftnl11", "1.2.9-1", "Netfilter nftables userspace API library", 244, "auto", "sa"],
+  ["libnghttp2-14", "1.64.0-1.1+deb13u1", "library implementing HTTP/2 protocol (shared library)", 229, "auto", "sa"],
+  ["libnsl2", "1.3.0-3+b3", "Public client interface for NIS(YP) and NIS+", 132, "auto", "sa"],
+  ["libnss-systemd", "257.13-1~deb13u1", "nss module providing dynamic user and group name resolution", 495, 0, "msar"],
+  ["libogg0", "1.3.5-3+b2", "Ogg bitstream library", 62, "auto", "sa"],
+  ["libopus0", "1.5.2-2", "Opus codec runtime library", 3494, "auto", "sa"],
+  ["libp11-kit0", "0.25.5-3", "library for loading and coordinating access to PKCS#11 modules - runtime", 1882, "auto", "sa"],
+  ["libpam-cap", "1:2.75-10+deb13u1+b3", "POSIX 1003.1e capabilities (PAM module)", 54, "auto", "msar"],
+  ["libpam-modules", "1.7.0-5", "Pluggable Authentication Modules for PAM", 923, 0, "sar"],
+  ["libpam-modules-bin", "1.7.0-5", "Pluggable Authentication Modules for PAM - helper binaries", 206, 0, "r"],
+  ["libpam-runtime", "1.7.0-5", "Runtime support for the PAM library", 1028, 0, "mr"],
+  ["libpam-systemd", "257.13-1~deb13u1", "system and service manager - PAM module", 700, 0, "msa"],
+  ["libpam-wtmpdb", "0.73.0-3+deb13u1", "wtmp database PAM module", 40, "auto", "msa"],
+  ["libpam0g", "1.7.0-5", "Pluggable Authentication Modules library", 194, 0, "sar"],
+  ["libpci3", "1:3.13.0-2", "PCI utilities (shared library)", 143, "auto", "sa"],
+  ["libpcre2-8-0", "10.46-1~deb13u3", "New Perl Compatible Regular Expression Library- 8 bit runtime files", 774, 0, "sa"],
+  ["libperl5.40", "5.40.1-6+deb13u1", "shared Perl library", 29322, "auto", "msa"],
+  ["libpipeline1", "1.5.8-1", "Unix process pipeline manipulation library", 101, "auto", "sa"],
+  ["libpng16-16t64", "1.6.48-1+deb13u6", "PNG library - runtime (version 1.6)", 444, "auto", "sa"],
+  ["libpopt0", "1.19+dfsg-2", "lib for parsing cmdline parameters", 245, "auto", "sa"],
+  ["libproc2-0", "2:4.0.4-9", "library for accessing process information from /proc", 237, "auto", "sa"],
+  ["libprotobuf-c1", "1.5.1-1", "Protocol Buffers C shared library (protobuf-c)", 62, "auto", "sa"],
+  ["libpsl5t64", "0.21.2-1.1+b1", "Library for Public Suffix List (shared libraries)", 100, "auto", "sa"],
+  ["libpython3-stdlib", "3.13.5-1", "interactive high-level object-oriented language (default python3 version)", 28, "auto", "a"],
+  ["libpython3.13-minimal", "3.13.5-2+deb13u5", "Minimal subset of the Python language (version 3.13)", 5452, "auto", "sar"],
+  ["libpython3.13-stdlib", "3.13.5-2+deb13u5", "Interactive high-level object-oriented language (standard library, version 3.13)", 8898, "auto", "sa"],
+  ["libreadline8t64", "8.2-6", "GNU readline and history libraries, run-time libraries", 485, "auto", "sar"],
+  ["librecode3", "3.7.15-1", "Shared library on which recode is based", 1359, "auto", "sa"],
+  ["libsamplerate0", "0.2.2-4+b2", "Audio sample rate conversion library", 1494, "auto", "sa"],
+  ["libseccomp2", "2.6.0-2", "high level interface to Linux seccomp filter", 201, 0, "sa"],
+  ["libselinux1", "3.8.1-1", "SELinux runtime shared libraries", 229, 0, "sa"],
+  ["libsemanage-common", "3.8.1-1", "Common files for SELinux policy management libraries", 21, 0, "mr"],
+  ["libsemanage2", "3.8.1-1", "SELinux policy management library", 313, 0, "sa"],
+  ["libsepol2", "3.8.1-1", "SELinux library for manipulating binary security policies", 835, 0, "sa"],
+  ["libslang2", "2.3.3-5+b2", "S-Lang programming library - runtime version", 2395, "auto", "sa"],
+  ["libsmartcols1", "2.41.5-0+deb13u1", "smart column output alignment library", 377, 0, "sa"],
+  ["libsndfile1", "1.2.2-2+deb13u1", "Library for reading/writing audio files", 595, "auto", "sa"],
+  ["libsqlite3-0", "3.46.1-7+deb13u2", "SQLite 3 shared library", 1834, 0, "sa"],
+  ["libss2", "1.47.2-3+b12", "command-line interface parsing library", 80, "auto", "sa"],
+  ["libssl3t64", "3.5.7-1~deb13u3", "Secure Sockets Layer toolkit - shared libraries", 8115, 0, "sa"],
+  ["libstdc++6", "14.2.0-19", "GNU Standard C++ Library v3", 3019, 0, "sa"],
+  ["libsystemd-shared", "257.13-1~deb13u1", "systemd shared private library", 6825, "auto", "sa"],
+  ["libsystemd0", "257.13-1~deb13u1", "systemd utility library", 1223, 0, "sa"],
+  ["libtasn1-6", "4.20.0-2+deb13u1", "Manage ASN.1 structures (runtime)", 122, "auto", "sa"],
+  ["libtext-charwidth-perl", "0.04-11+b4", "get display widths of characters on the terminal", 42, 0, "msa"],
+  ["libtext-iconv-perl", "1.7-8+b4", "module to convert between character sets in Perl", 50, 0, "msa"],
+  ["libtext-wrapi18n-perl", "0.06-10", "internationalized substitute of Text::Wrap", 26, 0, "m"],
+  ["libtinfo6", "6.5+20250216-2", "shared low-level terminfo library for terminal handling", 569, 0, "sa"],
+  ["libtirpc-common", "1.3.6+ds-1", "transport-independent RPC library - common files", 32, "auto", "mr"],
+  ["libtirpc3t64", "1.3.6+ds-1", "transport-independent RPC library", 236, "auto", "sar"],
+  ["libuchardet0", "0.0.8-1+b2", "universal charset detection library - shared library", 216, "auto", "sa"],
+  ["libudev1", "257.13-1~deb13u1", "libudev shared library", 357, 0, "sa"],
+  ["libunbound8", "1.26.2-0+deb13u1", "library implementing DNS resolution and validation", 1420, "auto", "sa"],
+  ["libunistring5", "1.3-2", "Unicode string library for C", 2092, "auto", "sa"],
+  ["liburcu8t64", "0.15.2-2", "userspace RCU (read-copy-update) library", 363, "auto", "sa"],
+  ["libusb-1.0-0", "2:1.0.28-1", "userspace USB programming library", 157, "auto", "sa"],
+  ["libuuid1", "2.41.5-0+deb13u1", "Universally Unique ID library", 98, 0, "sa"],
+  ["libuv1t64", "1.50.0-2", "asynchronous event notification library - runtime library", 321, "auto", "sa"],
+  ["libvorbis0a", "1.3.7-3", "decoder library for Vorbis General Audio Compression Codec", 208, "auto", "sa"],
+  ["libvorbisenc2", "1.3.7-3", "encoder library for Vorbis General Audio Compression Codec", 698, "auto", "sa"],
+  ["libwrap0", "7.6.q-36", "Wietse Venema's TCP wrappers library", 110, "auto", "msar"],
+  ["libwtmpdb0", "0.73.0-3+deb13u1", "wtmp database shared library", 50, "auto", "sar"],
+  ["libx11-6", "2:1.8.12-1", "X11 client-side library", 1638, "auto", "sa"],
+  ["libx11-data", "2:1.8.12-1", "X11 client-side library", 1576, "auto", "m"],
+  ["libxau6", "1:1.0.11-1", "X11 authorisation library", 42, "auto", "sa"],
+  ["libxcb1", "1.17.0-2+b1", "X C Binding", 301, "auto", "sa"],
+  ["libxdmcp6", "1:1.1.5-1", "X11 Display Manager Control Protocol library", 59, "auto", "sa"],
+  ["libxext6", "2:1.3.4-1+b3", "X11 miscellaneous extension library", 129, "auto", "sa"],
+  ["libxml2", "2.12.7+dfsg+really2.9.14-2.1+deb13u3", "GNOME XML library", 1916, "auto", "sa"],
+  ["libxmuu1", "2:1.1.3-3+b4", "X11 miscellaneous micro-utility library", 53, "auto", "sa"],
+  ["libxtables12", "1.8.11-2", "netfilter xtables library", 101, "auto", "sa"],
+  ["libxxhash0", "0.8.3-2", "shared library for xxhash", 92, 0, "sa"],
+  ["libyyjson0", "0.10.0+ds-1+b1", "high performance JSON library written in ANSI C", 229, "auto", "sa"],
+  ["libzstd1", "1.5.7+dfsg-1", "fast lossless compression algorithm", 847, 0, "sa"],
+  ["linux-base", "4.12.1", "Linux image base package", 76, "auto", "mr"],
+  ["linux-image-6.12.117+deb13-amd64", "6.12.117-1", "Linux 6.12 for 64-bit PCs (signed)", 108901, "auto", "r"],
+  ["linux-image-amd64", "6.12.117-1", "Linux for 64-bit PCs (meta-package)", 13, 0, "r"],
+  ["linux-sysctl-defaults", "4.12.1", "default sysctl configuration for Linux", 19],
+  ["locales", "2.41-12+deb13u4", "GNU C Library: National Language (locale) data [support]", 15775, 0, "mr"],
+  ["login", "1:4.16.0-2+really2.41.5-0+deb13u1", "system login tools", 287, 0, "mr"],
+  ["login.defs", "1:4.17.4-2", "system user management configuration", 214, 0, "mr"],
+  ["logrotate", "3.22.0-1", "Log rotation utility", 151, 0, "mr"],
+  ["logsave", "1.47.2-3+b12", "save the output of a command in a log file", 59, "auto", "m"],
+  ["lsb-release", "12.1-1", "Linux Standard Base version reporting utility (minimal implementation)", 17, "auto", "m"],
+  ["lsof", "4.99.4+dfsg-2", "utility to list open files", 492, 0, "m"],
+  ["man-db", "2.13.1-1", "tools for reading manual pages", 3153, 0, "msr"],
+  ["manpages", "6.9.1-1", "Manual pages about using a GNU/Linux system", 1668, 0, "m"],
+  ["mawk", "1.3.4.20250131-1", "Pattern scanning and text processing language", 292, 0, "m"],
+  ["media-types", "13.0.0", "List of standard media types and their usual file extension", 98, 0, "r"],
+  ["mokutil", "0.7.2-1", "tools for manipulating machine owner keys", 79, "auto", "m"],
+  ["mount", "2.41.5-0+deb13u1", "tools for mounting and manipulating filesystems", 497, 0, "m"],
+  ["nano", "8.4-1+deb13u1", "small, friendly text editor inspired by Pico", 2839, 0, "mr"],
+  ["ncurses-base", "6.5+20250216-2", "basic terminal type definitions", 389, 0, "r"],
+  ["ncurses-bin", "6.5+20250216-2", "terminal-related programs and man pages", 665, 0, "m"],
+  ["ncurses-term", "6.5+20250216-2", "additional terminal type definitions", 4372],
+  ["netbase", "6.5", "Basic TCP/IP networking system", 35, 0, "r"],
+  ["netcat-traditional", "1.10-50", "TCP/IP swiss army knife", 139, "auto", "m"],
+  ["nethack-common", "3.6.7-1+b2", "dungeon crawl game - common files", 2323, "auto", "mr"],
+  ["nethack-console", "3.6.7-1+b2", "dungeon crawl game - text-based interface", 2821, 0, "mr"],
+  ["nftables", "1.1.3-1", "Program to control packet filtering rules by Netfilter project", 185, 0, "mr"],
+  ["openssh-client", "1:10.0p1-7+deb13u4", "secure shell (SSH) client, for secure access to remote machines", 5011, 0, "mr"],
+  ["openssh-server", "1:10.0p1-7+deb13u4", "secure shell (SSH) server, for secure access from remote machines", 3429, 0, "mr"],
+  ["openssh-sftp-server", "1:10.0p1-7+deb13u4", "secure shell (SSH) sftp server module, for SFTP access from remote machines", 173, "auto", "m"],
+  ["openssl", "3.5.7-1~deb13u3", "Secure Sockets Layer toolkit - cryptographic utility", 2510, "auto", "mr"],
+  ["openssl-provider-legacy", "3.5.7-1~deb13u3", "Secure Sockets Layer toolkit - cryptographic utility", 424, 0, "s"],
+  ["os-prober", "1.83", "utility to detect other OSes on a set of drives", 98, "auto"],
+  ["passwd", "1:4.17.4-2", "change and administer password and group data", 4758, 0, "mr"],
+  ["pci.ids", "0.0~2025.06.09-1", "PCI ID Repository", 1509, "auto"],
+  ["pciutils", "1:3.13.0-2", "PCI utilities", 266, 0, "mr"],
+  ["perl", "5.40.1-6+deb13u1", "Larry Wall's Practical Extraction and Report Language", 841, 0, "mr"],
+  ["perl-base", "5.40.1-6+deb13u1", "minimal Perl system", 7815, 0, "ms"],
+  ["perl-modules-5.40", "5.40.1-6+deb13u1", "Core Perl modules", 19993, "auto"],
+  ["procps", "2:4.0.4-9", "/proc file system utilities", 2395, 0, "mr"],
+  ["psmisc", "23.7-2", "utilities that use the proc file system", 950, "auto", "m"],
+  ["publicsuffix", "20250328.1952-0.1", "accurate, machine-readable list of domain name suffixes", 570, "auto"],
+  ["python-apt-common", "3.0.0", "Python interface to libapt-pkg (locales)", 532, "auto"],
+  ["python3", "3.13.5-1", "interactive high-level object-oriented language (default python3 version)", 83, "auto", "mr"],
+  ["python3-apt", "3.0.0", "Python 3 interface to libapt-pkg", 698, "auto", "s"],
+  ["python3-certifi", "2025.1.31+ds-1", "root certificates for validating SSL certs and verifying TLS hosts (python3)", 41, "auto"],
+  ["python3-chardet", "5.2.0+dfsg-2", "Universal Character Encoding Detector (Python3)", 1141, "auto", "m"],
+  ["python3-charset-normalizer", "3.4.2-1", "charset, encoding and language detection (Python 3)", 495, "auto", "s"],
+  ["python3-dbus", "1.4.0-1", "simple interprocess messaging system (Python 3 interface)", 415, "auto", "s"],
+  ["python3-debconf", "1.5.91", "interact with debconf from Python 3", 19, "auto"],
+  ["python3-debian", "1.0.1", "Python 3 modules to work with Debian-related data formats", 608, "auto"],
+  ["python3-debianbts", "4.1.1", "Python interface to Debian's Bug Tracking System", 54, "auto"],
+  ["python3-distro-info", "1.13", "information about distributions' releases (Python 3 module)", 42, "auto"],
+  ["python3-gi", "3.50.0-4+b1", "Python 3 bindings for gobject-introspection libraries", 780, "auto", "s"],
+  ["python3-idna", "3.10-1+deb13u1", "Python IDNA2008 (RFC 5891) handling (Python 3)", 373, "auto"],
+  ["python3-minimal", "3.13.5-1", "minimal subset of the Python language (default python3 version)", 112, "auto", "m"],
+  ["python3-reportbug", "13.2.0", "Python modules for interacting with bug tracking systems", 374, "auto"],
+  ["python3-requests", "2.32.3+dfsg-5+deb13u1", "elegant and simple HTTP library for Python3, built for human beings", 241, "auto"],
+  ["python3-urllib3", "2.3.0-3+deb13u2", "HTTP library with thread-safe connection pooling for Python3", 471, "auto"],
+  ["python3.13", "3.13.5-2+deb13u5", "Interactive high-level object-oriented language (version 3.13)", 830, "auto", "m"],
+  ["python3.13-minimal", "3.13.5-2+deb13u5", "Minimal subset of the Python language (version 3.13)", 6768, "auto", "mr"],
+  ["readline-common", "8.2-6", "GNU readline and history libraries, common files", 89, "auto", "mr"],
+  ["reportbug", "13.2.0", "reports bugs in the Debian distribution", 191, 0, "mr"],
+  ["runit-helper", "2.16.4", "dh-runit implementation detail", 21, "auto"],
+  ["sed", "4.9-2+deb13u1", "GNU stream editor for filtering/transforming text", 991, 0, "m"],
+  ["sensible-utils", "0.0.25", "Utilities for sensible alternative selection", 63, 0, "m"],
+  ["shared-mime-info", "2.4-5+b2", "FreeDesktop.org shared MIME database and spec", 5143, "auto", "mr"],
+  ["shim-helpers-amd64-signed", "1+16.1+2~deb13u1", "boot loader to chain-load signed boot loaders (signed by Debian)", 987, "auto", "r"],
+  ["shim-signed", "1.51~1+deb13u1+16.1-2~deb13u1", "Secure Boot chain-loading bootloader (Microsoft-signed binary)", 1043, 0, "ar"],
+  ["shim-signed-common", "1.51~1+deb13u1+16.1-2~deb13u1", "Secure Boot chain-loading bootloader (common helper scripts)", 56, "auto", "r"],
+  ["shim-unsigned", "16.1-2~deb13u1", "boot loader to chain-load signed boot loaders under Secure Boot", 1993, "auto", "a"],
+  ["sl", "5.02-1+b1", "Correct you if you type `sl' by mistake", 60, 0, "m"],
+  ["sqv", "1.3.0-3+b2", "OpenPGP signature verification program from Sequoia", 1855, 0, "m"],
+  ["sudo", "1.9.16p2-3+deb13u2", "Provide limited super user privileges to specific users", 6705, 0, "mr"],
+  ["systemd", "257.13-1~deb13u1", "system and service manager", 9944, 0, "mr"],
+  ["systemd-cryptsetup", "257.13-1~deb13u1", "Provides cryptsetup, integritysetup and veritysetup utilities", 498, "auto", "ms"],
+  ["systemd-sysv", "257.13-1~deb13u1", "system and service manager - SysV compatibility symlinks", 97, 0, "m"],
+  ["systemd-timesyncd", "257.13-1~deb13u1", "minimalistic service to synchronize local time with NTP servers", 203, 0, "mr"],
+  ["sysvinit-utils", "3.14-4", "System-V-like utilities", 104, 0, "m"],
+  ["tar", "1.35+dfsg-3.1", "GNU version of the tar archiving utility", 3085, 0, "m"],
+  ["task-ssh-server", "3.81", "SSH server", 6],
+  ["tasksel", "3.81", "tool for selecting tasks for installation on Debian systems", 348, 0, "mr"],
+  ["tasksel-data", "3.81", "official tasks used for installation of Debian systems", 211, "auto"],
+  ["traceroute", "1:2.1.6-1", "Traces the route taken by packets over an IPv4/IPv6 network", 160, 0, "m"],
+  ["tzdata", "2026f-0+deb13u1", "time zone and daylight-saving time data", 1360, 0, "r"],
+  ["ucf", "3.0052", "Update Configuration File(s): preserve user changes to config files", 148, "auto", "mr"],
+  ["udev", "257.13-1~deb13u1", "/dev/ and hotplug management daemon", 10236, 0, "mr"],
+  ["unattended-upgrades", "2.12", "automatic installation of security upgrades", 317, 0, "mr"],
+  ["util-linux", "2.41.5-0+deb13u1", "miscellaneous system utilities", 4986, 0, "mr"],
+  ["util-linux-extra", "2.41.5-0+deb13u1", "interactive login tools", 1402, 0, "mr"],
+  ["vim-common", "2:9.1.1230-2+deb13u2", "Vi IMproved - Common files", 1864, 0, "mr"],
+  ["vim-tiny", "2:9.1.1230-2+deb13u2", "Vi IMproved - enhanced vi editor - compact version", 1831, 0, "r"],
+  ["wamerican", "2020.12.07-4", "American English dictionary words for /usr/share/dict", 998, 0, "mr"],
+  ["wget", "1.25.0-2", "retrieves files from the web", 3784, 0, "mr"],
+  ["whiptail", "0.52.25-1", "Displays user-friendly dialog boxes from shell scripts", 61, "auto", "m"],
+  ["wtmpdb", "0.73.0-3+deb13u1", "utility to display login/logout/reboot information", 74, 0, "mr"],
+  ["xauth", "1:1.1.2-1.1", "X authentication utility", 81, "auto", "m"],
+  ["xdg-user-dirs", "0.18-2", "tool to manage well known user directories", 375, "auto", "mr"],
+  ["xkb-data", "2.42-1", "X Keyboard Extension (XKB) configuration data", 6911, "auto", "m"],
+  ["xxd", "2:9.1.1230-2+deb13u2", "tool to make (or reverse) a hex dump", 154, "auto", "m"],
+  ["xz-utils", "5.8.1-1+deb13u2", "XZ-format compression utilities", 1424, 0, "m"],
+  ["zlib1g", "1:1.3.dfsg+really1.3.1-1+b1", "compression library - runtime", 173, 0, "sa"],
+  ["zstd", "1.5.7+dfsg-1", "fast lossless compression algorithm -- CLI tool", 2320, "auto", "m"]];
 PKGS.sort(function(x,y){return x[0]<y[0]?-1:x[0]>y[0]?1:0}); /* dpkg and apt list by name */
 var AVAIL=[['bsdgames','2.17-35','collection of classic textual unix games'],['cowsay-off','3.03+dfsg2-8','configurable talking cow (offensive cows)'],['curl','8.14.1-2+deb13u7','command line tool for transferring data with URL syntax'],
   ['fortunes','1:1.99.1-9','Data files containing fortune cookies'],['git','1:2.47.3-0+deb13u1','fast, scalable, distributed revision control system'],['htop','3.4.1-5','interactive processes viewer'],
@@ -2571,21 +2926,17 @@ function pkg(n){return BYNAME.get(n)}
 /* root's apt on this offline box (apt 3.0.4 as it ran on trixie with networking off, these packages installed): what an install of each
    package not installed would bring, and the files it would fetch. f: [what Ign: and Err: name, the file's URL, where apt's error for it comes in its list] */
 var AVX={"vim":{"a":["Installing:","  vim","","Installing dependencies:","  libgpm2  libsodium23  vim-runtime","","Suggested packages:","  gpm  ctags  vim-doc  vim-scripts"],"n":4,"dl":"8979 kB","sp":"43.9 MB","deps":["libgpm2","libsodium23","vim-runtime"],"sg":"gpm ctags vim-doc vim-scripts","f":[["http://deb.debian.org/debian trixie/main amd64 libgpm2 amd64 1.20.7-11+b2","http://deb.debian.org/debian/pool/main/g/gpm/libgpm2_1.20.7-11%2bb2_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libsodium23 amd64 1.0.18-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/libs/libsodium/libsodium23_1.0.18-1%2bdeb13u1_amd64.deb",1],["http://security.debian.org/debian-security trixie-security/main amd64 vim-runtime all 2:9.1.1230-2+deb13u2","http://security.debian.org/debian-security/pool/updates/main/v/vim/vim-runtime_9.1.1230-2%2bdeb13u2_all.deb",2],["http://security.debian.org/debian-security trixie-security/main amd64 vim amd64 2:9.1.1230-2+deb13u2","http://security.debian.org/debian-security/pool/updates/main/v/vim/vim_9.1.1230-2%2bdeb13u2_amd64.deb",3]]},"bsdgames":{"a":["Installing:","  bsdgames","","Installing dependencies:","  libfl2  wamerican","","Suggested packages:","  mailutils"],"n":3,"dl":"1242 kB","sp":"3864 kB","deps":["libfl2","wamerican"],"sg":"mailutils","f":[["http://deb.debian.org/debian trixie/main amd64 wamerican all 2020.12.07-4","http://deb.debian.org/debian/pool/main/s/scowl/wamerican_2020.12.07-4_all.deb",0],["http://deb.debian.org/debian trixie/main amd64 libfl2 amd64 2.6.4-8.2+b4","http://deb.debian.org/debian/pool/main/f/flex/libfl2_2.6.4-8.2%2bb4_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 bsdgames amd64 2.17-35","http://deb.debian.org/debian/pool/main/b/bsdgames/bsdgames_2.17-35_amd64.deb",2]]},"cowsay-off":{"a":["Installing:","  cowsay-off"],"n":1,"dl":"8392 B","sp":"23.6 kB","deps":[],"sg":"","f":[["http://deb.debian.org/debian trixie/main amd64 cowsay-off all 3.03+dfsg2-8","http://deb.debian.org/debian/pool/main/c/cowsay/cowsay-off_3.03%2bdfsg2-8_all.deb",0]]},"curl":{"a":["Installing:","  curl","","Installing dependencies:","  bash-completion  libldap2       librtmp1             libssh2-1t64","  libbrotli1       libnghttp2-14  libsasl2-2           publicsuffix","  libcurl4t64      libnghttp3-9   libsasl2-modules","  libldap-common   libpsl5t64     libsasl2-modules-db","","Suggested packages:","  libsasl2-modules-gssapi-mit        libsasl2-modules-otp","  | libsasl2-modules-gssapi-heimdal  libsasl2-modules-sql","  libsasl2-modules-ldap"],"n":15,"dl":"2459 kB","sp":"7366 kB","deps":["bash-completion","libbrotli1","libcurl4t64","libldap-common","libldap2","libnghttp2-14","libnghttp3-9","libpsl5t64","librtmp1","libsasl2-2","libsasl2-modules","libsasl2-modules-db","libssh2-1t64","publicsuffix"],"sg":"libsasl2-modules-gssapi-mit | libsasl2-modules-gssapi-heimdal libsasl2-modules-ldap libsasl2-modules-otp libsasl2-modules-sql","f":[["http://deb.debian.org/debian trixie/main amd64 bash-completion all 1:2.16.0-7","http://deb.debian.org/debian/pool/main/b/bash-completion/bash-completion_2.16.0-7_all.deb",0],["http://security.debian.org/debian-security trixie-security/main amd64 libbrotli1 amd64 1.1.0-2+deb13u1","http://security.debian.org/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2%2bdeb13u1_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules-db amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28%2bdfsg1-9_amd64.deb",2],["http://deb.debian.org/debian trixie/main amd64 libsasl2-2 amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28%2bdfsg1-9_amd64.deb",3],["http://security.debian.org/debian-security trixie-security/main amd64 libcurl4t64 amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/libcurl4t64_8.14.1-2%2bdeb13u7_amd64.deb",10],["http://security.debian.org/debian-security trixie-security/main amd64 curl amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/curl_8.14.1-2%2bdeb13u7_amd64.deb",11],["http://deb.debian.org/debian trixie/main amd64 libldap2 amd64 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10%2bdfsg-1_amd64.deb",4],["http://deb.debian.org/debian trixie/main amd64 libnghttp2-14 amd64 1.64.0-1.1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/nghttp2/libnghttp2-14_1.64.0-1.1%2bdeb13u1_amd64.deb",5],["http://deb.debian.org/debian trixie/main amd64 libnghttp3-9 amd64 1.8.0-1","http://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_amd64.deb",6],["http://deb.debian.org/debian trixie/main amd64 libpsl5t64 amd64 0.21.2-1.1+b1","http://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1%2bb1_amd64.deb",7],["http://deb.debian.org/debian trixie/main amd64 librtmp1 amd64 2.4+20151223.gitfa8646d.1-2+b5","http://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4%2b20151223.gitfa8646d.1-2%2bb5_amd64.deb",8],["http://deb.debian.org/debian trixie/main amd64 libssh2-1t64 amd64 1.11.1-1+deb13u2","http://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1%2bdeb13u2_amd64.deb",9],["http://deb.debian.org/debian trixie/main amd64 libldap-common all 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap-common_2.6.10%2bdfsg-1_all.deb",12],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules_2.1.28%2bdfsg1-9_amd64.deb",13],["http://deb.debian.org/debian trixie/main amd64 publicsuffix all 20250328.1952-0.1","http://deb.debian.org/debian/pool/main/p/publicsuffix/publicsuffix_20250328.1952-0.1_all.deb",14]]},"fortunes":{"a":["Installing:","  fortunes"],"n":1,"dl":"849 kB","sp":"2655 kB","deps":[],"sg":"","f":[["http://deb.debian.org/debian trixie/main amd64 fortunes all 1:1.99.1-9","http://deb.debian.org/debian/pool/main/f/fortune-mod/fortunes_1.99.1-9_all.deb",0]]},"git":{"a":["Installing:","  git","","Installing dependencies:","  git-man             libnghttp2-14             libsasl2-2","  libbrotli1          libnghttp3-9              libsasl2-modules","  libcurl3t64-gnutls  libngtcp2-16              libsasl2-modules-db","  liberror-perl       libngtcp2-crypto-gnutls8  libssh2-1t64","  libldap-common      libpsl5t64                patch","  libldap2            librtmp1                  publicsuffix","","Suggested packages:","  gettext-base  git-cvs                            libsasl2-modules-otp","  git-doc       git-mediawiki                      libsasl2-modules-sql","  git-email     git-svn                            ed","  git-gui       libsasl2-modules-gssapi-mit        diffutils-doc","  gitk          | libsasl2-modules-gssapi-heimdal","  gitweb        libsasl2-modules-ldap"],"n":19,"dl":"13.3 MB","sp":"58.2 MB","deps":["git-man","libbrotli1","libcurl3t64-gnutls","liberror-perl","libldap-common","libldap2","libnghttp2-14","libnghttp3-9","libngtcp2-16","libngtcp2-crypto-gnutls8","libpsl5t64","librtmp1","libsasl2-2","libsasl2-modules","libsasl2-modules-db","libssh2-1t64","patch","publicsuffix"],"sg":"gettext-base git-doc git-email git-gui gitk gitweb git-cvs git-mediawiki git-svn libsasl2-modules-gssapi-mit | libsasl2-modules-gssapi-heimdal libsasl2-modules-ldap libsasl2-modules-otp libsasl2-modules-sql ed diffutils-doc","f":[["http://security.debian.org/debian-security trixie-security/main amd64 libbrotli1 amd64 1.1.0-2+deb13u1","http://security.debian.org/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2%2bdeb13u1_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules-db amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28%2bdfsg1-9_amd64.deb",1],["http://security.debian.org/debian-security trixie-security/main amd64 libcurl3t64-gnutls amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/libcurl3t64-gnutls_8.14.1-2%2bdeb13u7_amd64.deb",11],["http://deb.debian.org/debian trixie/main amd64 libsasl2-2 amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28%2bdfsg1-9_amd64.deb",2],["http://deb.debian.org/debian trixie/main amd64 libldap2 amd64 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10%2bdfsg-1_amd64.deb",3],["http://deb.debian.org/debian trixie/main amd64 libnghttp2-14 amd64 1.64.0-1.1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/nghttp2/libnghttp2-14_1.64.0-1.1%2bdeb13u1_amd64.deb",4],["http://deb.debian.org/debian trixie/main amd64 libnghttp3-9 amd64 1.8.0-1","http://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_amd64.deb",5],["http://deb.debian.org/debian trixie/main amd64 libngtcp2-16 amd64 1.11.0-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/ngtcp2/libngtcp2-16_1.11.0-1%2bdeb13u1_amd64.deb",6],["http://deb.debian.org/debian trixie/main amd64 libngtcp2-crypto-gnutls8 amd64 1.11.0-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/ngtcp2/libngtcp2-crypto-gnutls8_1.11.0-1%2bdeb13u1_amd64.deb",7],["http://deb.debian.org/debian trixie/main amd64 libpsl5t64 amd64 0.21.2-1.1+b1","http://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1%2bb1_amd64.deb",8],["http://deb.debian.org/debian trixie/main amd64 librtmp1 amd64 2.4+20151223.gitfa8646d.1-2+b5","http://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4%2b20151223.gitfa8646d.1-2%2bb5_amd64.deb",9],["http://deb.debian.org/debian trixie/main amd64 libssh2-1t64 amd64 1.11.1-1+deb13u2","http://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1%2bdeb13u2_amd64.deb",10],["http://deb.debian.org/debian trixie/main amd64 liberror-perl all 0.17030-1","http://deb.debian.org/debian/pool/main/libe/liberror-perl/liberror-perl_0.17030-1_all.deb",12],["http://deb.debian.org/debian trixie/main amd64 git-man all 1:2.47.3-0+deb13u1","http://deb.debian.org/debian/pool/main/g/git/git-man_2.47.3-0%2bdeb13u1_all.deb",13],["http://deb.debian.org/debian trixie/main amd64 git amd64 1:2.47.3-0+deb13u1","http://deb.debian.org/debian/pool/main/g/git/git_2.47.3-0%2bdeb13u1_amd64.deb",14],["http://deb.debian.org/debian trixie/main amd64 libldap-common all 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap-common_2.6.10%2bdfsg-1_all.deb",15],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules_2.1.28%2bdfsg1-9_amd64.deb",16],["http://deb.debian.org/debian trixie/main amd64 patch amd64 2.8-2","http://deb.debian.org/debian/pool/main/p/patch/patch_2.8-2_amd64.deb",17],["http://deb.debian.org/debian trixie/main amd64 publicsuffix all 20250328.1952-0.1","http://deb.debian.org/debian/pool/main/p/publicsuffix/publicsuffix_20250328.1952-0.1_all.deb",18]]},"htop":{"a":["Installing:","  htop","","Suggested packages:","  lm-sensors  lsof  strace"],"n":1,"dl":"171 kB","sp":"434 kB","deps":[],"sg":"lm-sensors lsof strace","f":[["http://deb.debian.org/debian trixie/main amd64 htop amd64 3.4.1-5","http://deb.debian.org/debian/pool/main/h/htop/htop_3.4.1-5_amd64.deb",0]]},"nano":{"a":["Installing:","  nano","","Suggested packages:","  hunspell"],"n":1,"dl":"645 kB","sp":"2907 kB","deps":[],"sg":"hunspell","f":[["http://deb.debian.org/debian trixie/main amd64 nano amd64 8.4-1+deb13u1","http://deb.debian.org/debian/pool/main/n/nano/nano_8.4-1%2bdeb13u1_amd64.deb",0]]},"nginx":{"a":["Installing:","  nginx","","Installing dependencies:","  nginx-common","","Suggested packages:","  fcgiwrap  nginx-doc  ssl-cert"],"n":2,"dl":"725 kB","sp":"1906 kB","deps":["nginx-common"],"sg":"fcgiwrap nginx-doc ssl-cert","f":[["http://security.debian.org/debian-security trixie-security/main amd64 nginx-common all 1.26.3-3+deb13u11","http://security.debian.org/debian-security/pool/updates/main/n/nginx/nginx-common_1.26.3-3%2bdeb13u11_all.deb",0],["http://security.debian.org/debian-security trixie-security/main amd64 nginx amd64 1.26.3-3+deb13u11","http://security.debian.org/debian-security/pool/updates/main/n/nginx/nginx_1.26.3-3%2bdeb13u11_amd64.deb",1]]},"tmux":{"a":["Installing:","  tmux","","Installing dependencies:","  libevent-core-2.1-7t64  libjemalloc2"],"n":3,"dl":"897 kB","sp":"2448 kB","deps":["libevent-core-2.1-7t64","libjemalloc2"],"sg":"","f":[["http://security.debian.org/debian-security trixie-security/main amd64 libevent-core-2.1-7t64 amd64 2.1.13-stable-1~deb13u1","http://security.debian.org/debian-security/pool/updates/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1%7edeb13u1_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libjemalloc2 amd64 5.3.0-3","http://deb.debian.org/debian/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 tmux amd64 3.5a-3","http://deb.debian.org/debian/pool/main/t/tmux/tmux_3.5a-3_amd64.deb",2]]}};
-var ESSENTIAL=/^(base-files|bash|coreutils|diffutils|grep|libc-bin|perl-base|tar|util-linux)$/; /* Essential: yes, of those here */
+var ESSENTIAL=/^(base-files|base-passwd|bash|bsdutils|coreutils|dash|debianutils|diffutils|dpkg|findutils|grep|gzip|hostname|init-system-helpers|libc-bin|ncurses-base|ncurses-bin|perl-base|sed|sysvinit-utils|tar|util-linux)$/; /* Essential: yes */
 /* What is installed is kept in the file tree, as dpkg keeps it: /var/lib/dpkg/info/NAME.list while the package is there, and
    NAME.postrm while what it leaves behind after a remove is (dpkg -l's rc), so what root removes stays removed after a reload,
    as root's other changes to the files do. PD, from trixie's apt and dpkg (apt-get -s, dpkg -L, apt-cache show, and a real
    remove and purge of each): [flags: m it has manual pages, s shared libraries, a Multi-Arch: same, r it leaves its configuration;
    its files; what goes with it (what depends on it); what it leaves unneeded (installed as a dependency); its pool folder; its .deb's size] */
-var PD={"nano":["mr",203,[],[],"pool/main/n/nano/",644672],"perl-base":["",744,[],[],"pool/main/p/perl/",1666320],"libc-bin":["mr",59,[],[],"pool/main/g/glibc/",638452],"mount":["m",40,[],[],"pool/main/u/util-linux/",163208],"wtmpdb":["mr",25,["libpam-wtmpdb"],[],"pool/main/w/wtmpdb/",21800],"libpam-wtmpdb":["ma",19,[],[],"pool/main/w/wtmpdb/",10824],"apt":["msr",366,[],[],"pool/updates/main/a/apt/",1453228],"base-files":["r",100,[],[],"pool/main/b/base-files/",88296],"bash":["mr",166,[],[],"pool/main/b/bash/",1500792],"cmatrix":["m",25,[],[],"pool/main/c/cmatrix/",33880],"coreutils":["ms",463,[],[],"pool/main/c/coreutils/",3023556],"cowsay":["m",68,[],[],"pool/main/c/cowsay/",21372],"cron":["mr",48,[],[],"pool/main/c/cron/",87416],"dbus":["r",33,[],[],"pool/main/d/dbus/",71632],"diffutils":["m",53,[],[],"pool/main/d/diffutils/",386504],"distro-info-data":["",11,["unattended-upgrades","python3-distro-info","python3-apt"],["libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-dbus","python3-minimal","python3.13","python3.13-minimal"],"pool/main/d/distro-info-data/",6792],"fastfetch":["m",59,[],[],"pool/main/f/fastfetch/",542872],"fortune-mod":["m",26,[],[],"pool/main/f/fortune-mod/",38704],"fortunes-min":["",23,[],[],"pool/main/f/fortune-mod/",56456],"frotz":["m",27,[],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libsndfile1","libvorbis0a","libvorbisenc2"],"pool/main/f/frotz/",114412],"grep":["m",163,[],[],"pool/main/g/grep/",431488],"iproute2":["mr",208,[],[],"pool/main/i/iproute2/",1089184],"less":["m",27,[],[],"pool/main/l/less/",161148],"libao-common":["mr",15,["frotz","libao4"],["libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libsndfile1","libvorbis0a","libvorbisenc2"],"pool/main/liba/libao/",7912],"libao4":["sa",19,["frotz"],["libao-common","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libsndfile1","libvorbis0a","libvorbisenc2"],"pool/main/liba/libao/",33688],"libflac14":["sa",12,["frotz","libsndfile1"],["libao-common","libao4","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libvorbis0a","libvorbisenc2"],"pool/main/f/flac/",209588],"libmodplug1":["sa",16,["frotz"],["libao-common","libao4","libflac14","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libsndfile1","libvorbis0a","libvorbisenc2"],"pool/main/libm/libmodplug/",162276],"libmp3lame0":["sa",13,["frotz","libsndfile1"],["libao-common","libao4","libflac14","libmodplug1","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libvorbis0a","libvorbisenc2"],"pool/main/l/lame/",362660],"libmpg123-0t64":["sa",15,["frotz","libsndfile1"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libogg0","libopus0","libsamplerate0","libvorbis0a","libvorbisenc2"],"pool/main/m/mpg123/",149184],"libogg0":["sa",13,["frotz","libsndfile1","libflac14","libvorbisenc2","libvorbis0a"],["libao-common","libao4","libmodplug1","libmp3lame0","libmpg123-0t64","libopus0","libsamplerate0"],"pool/main/libo/libogg/",23812],"libopus0":["sa",11,["frotz","libsndfile1"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libsamplerate0","libvorbis0a","libvorbisenc2"],"pool/main/o/opus/",2851932],"libpython3-stdlib":["a",8,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3"],["distro-info-data","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3-minimal","python3.13","python3.13-minimal"],"pool/main/p/python3-defaults/",10180],"libpython3.13-minimal":["sar",322,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3","libpython3-stdlib","python3.13","libpython3.13-stdlib","python3-minimal","python3.13-minimal"],["distro-info-data","lsb-release","python-apt-common"],"pool/main/p/python3.13/",863168],"libpython3.13-stdlib":["sa",411,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3","libpython3-stdlib","python3.13"],["distro-info-data","libpython3.13-minimal","lsb-release","python-apt-common","python3-minimal","python3.13-minimal"],"pool/main/p/python3.13/",1958624],"librecode3":["sa",12,["fortune-mod"],[],"pool/main/r/recode/",234660],"libsamplerate0":["sa",13,["frotz"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsndfile1","libvorbis0a","libvorbisenc2"],"pool/main/libs/libsamplerate/",950084],"libsndfile1":["sa",12,["frotz"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libvorbis0a","libvorbisenc2"],"pool/main/libs/libsndfile/",199172],"libvorbis0a":["sa",15,["frotz","libsndfile1","libvorbisenc2"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0"],"pool/main/libv/libvorbis/",89960],"libvorbisenc2":["sa",12,["frotz","libsndfile1"],["libao-common","libao4","libflac14","libmodplug1","libmp3lame0","libmpg123-0t64","libogg0","libopus0","libsamplerate0","libvorbis0a"],"pool/main/libv/libvorbis/",75432],"lsb-release":["m",12,["unattended-upgrades"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","python-apt-common","python3","python3-apt","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/l/lsb-release-minimal/",5912],"man-db":["msr",537,[],[],"pool/main/m/man-db/",1469060],"nethack-common":["mr",58,["nethack-console"],[],"pool/main/n/nethack/",617724],"nethack-console":["mr",23,[],["nethack-common"],"pool/main/n/nethack/",1240800],"openssh-server":["msr",74,[],[],"pool/main/o/openssh/",602372],"procps":["mr",249,["openssh-server","unattended-upgrades","ucf"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-apt","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/p/procps/",882088],"python-apt-common":["",173,["unattended-upgrades","python3-apt"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python3","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/p/python-apt/",68248],"python3":["mr",35,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3-minimal","python3.13","python3.13-minimal"],"pool/main/p/python3-defaults/",28244],"python3-apt":["s",41,["unattended-upgrades"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/p/python-apt/",164280],"python3-dbus":["s",41,["unattended-upgrades"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-apt","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/d/dbus-python/",98424],"python3-distro-info":["",17,["unattended-upgrades"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-apt","python3-dbus","python3-minimal","python3.13","python3.13-minimal"],"pool/main/d/distro-info/",7736],"python3-minimal":["m",28,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3.13","python3.13-minimal"],"pool/main/p/python3-defaults/",27248],"python3.13":["m",34,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3-minimal","python3.13-minimal"],"pool/main/p/python3.13/",757492],"python3.13-minimal":["mr",21,["unattended-upgrades","python3-apt","python3-dbus","python3-distro-info","python3","python3-minimal","python3.13"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common"],"pool/main/p/python3.13/",2224552],"sl":["m",33,[],[],"pool/main/s/sl/",13172],"sudo":["msr",249,[],[],"pool/main/s/sudo/",2086456],"systemd":["msr",1051,[],[],"pool/main/s/systemd/",3093632],"tar":["m",148,[],[],"pool/main/t/tar/",814968],"ucf":["mr",33,["openssh-server","unattended-upgrades"],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-apt","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/u/ucf/",43296],"unattended-upgrades":["mr",100,[],["distro-info-data","libpython3-stdlib","libpython3.13-minimal","libpython3.13-stdlib","lsb-release","python-apt-common","python3","python3-apt","python3-dbus","python3-distro-info","python3-minimal","python3.13","python3.13-minimal"],"pool/main/u/unattended-upgrades/",66912],"util-linux":["mr",295,[],[],"pool/main/u/util-linux/",1242392],"vim-tiny":["r",26,[],[],"pool/updates/main/v/vim/",776152]};
-var DEPS={"systemd":["openssh-server depends on systemd | systemd-standalone-sysusers | systemd-sysusers; however:", "  Package systemd is to be removed.", "  Package systemd-standalone-sysusers is not installed.", "  Package systemd-sysusers is not installed.", "  Package systemd which provides systemd-sysusers is to be removed.", "cron-daemon-common depends on systemd | systemd-standalone-sysusers | systemd-sysusers; however:", "  Package systemd is to be removed.", "  Package systemd-standalone-sysusers is not installed.", "  Package systemd-sysusers is not installed.", "  Package systemd which provides systemd-sysusers is to be removed.", "openssh-server depends on systemd | systemd-standalone-sysusers | systemd-sysusers; however:", "  Package systemd is to be removed.", "  Package systemd-standalone-sysusers is not installed.", "  Package systemd-sysusers is not installed.", "  Package systemd which provides systemd-sysusers is to be removed.", "cron-daemon-common depends on systemd | systemd-standalone-sysusers | systemd-sysusers; however:", "  Package systemd is to be removed.", "  Package systemd-standalone-sysusers is not installed.", "  Package systemd-sysusers is not installed.", "  Package systemd which provides systemd-sysusers is to be removed."],"python3":["unattended-upgrades depends on python3.","python3-distro-info depends on python3:any.","python3-dbus depends on python3 (<< 3.14).","python3-dbus depends on python3 (>= 3.13~).","python3-dbus depends on python3:any.","python3-dbus depends on python3 (<< 3.14).","python3-dbus depends on python3 (>= 3.13~).","python3-dbus depends on python3:any.","python3-dbus depends on python3 (<< 3.14).","python3-dbus depends on python3 (>= 3.13~).","python3-dbus depends on python3:any.","python3-apt depends on python3 (<< 3.14).","python3-apt depends on python3 (>= 3.13~).","python3-apt depends on python3:any.","python3-apt depends on python3 (<< 3.14).","python3-apt depends on python3 (>= 3.13~).","python3-apt depends on python3:any.","python3-apt depends on python3 (<< 3.14).","python3-apt depends on python3 (>= 3.13~).","python3-apt depends on python3:any."],"python3-minimal":["python3 depends on python3-minimal (= 3.13.5-1)."],"python3.13":["python3 depends on python3.13 (>= 3.13.5-1~)."],"python3.13-minimal":["python3.13 depends on python3.13-minimal (= 3.13.5-2+deb13u5).","python3-minimal depends on python3.13-minimal (>= 3.13.5-1~)."],"libpython3.13-minimal":["python3.13-minimal depends on libpython3.13-minimal (= 3.13.5-2+deb13u5).","libpython3.13-stdlib:amd64 depends on libpython3.13-minimal (= 3.13.5-2+deb13u5)."],"libpython3.13-stdlib":["python3.13 depends on libpython3.13-stdlib (= 3.13.5-2+deb13u5).","libpython3-stdlib:amd64 depends on libpython3.13-stdlib (>= 3.13.5-1~)."],"libpython3-stdlib":["python3 depends on libpython3-stdlib (= 3.13.5-1)."],"python3-apt":["unattended-upgrades depends on python3-apt (>= 1.9.6~)."],"python-apt-common":["python3-apt depends on python-apt-common."],"python3-dbus":["unattended-upgrades depends on python3-dbus."],"python3-distro-info":["unattended-upgrades depends on python3-distro-info."],"distro-info-data":["python3-distro-info depends on distro-info-data (>= 0.46).","python3-apt depends on distro-info-data."],"lsb-release":["unattended-upgrades depends on lsb-release."],"ucf":["unattended-upgrades depends on ucf.","openssh-server depends on ucf."],"procps":["ucf depends on procps.","openssh-server depends on procps."],"libao4":["frotz depends on libao4 (>= 1.1.0)."],"libao-common":["libao4:amd64 depends on libao-common."],"libogg0":["libvorbis0a:amd64 depends on libogg0 (>= 1.1.0).","libsndfile1:amd64 depends on libogg0 (>= 1.3.0).","libflac14:amd64 depends on libogg0 (>= 1.1.0)."],"nethack-common":["nethack-console depends on nethack-common (= 3.6.7-1+b2)."],"librecode3":["fortune-mod depends on librecode3 (>= 3.7)."],"libflac14":["libsndfile1:amd64 depends on libflac14 (>= 1.5.0)."],"libmp3lame0":["libsndfile1:amd64 depends on libmp3lame0 (>= 3.100)."],"libmpg123-0t64":["libsndfile1:amd64 depends on libmpg123-0t64 (>= 1.28.0)."],"libopus0":["libsndfile1:amd64 depends on libopus0 (>= 1.1)."],"libsamplerate0":["frotz depends on libsamplerate0 (>= 0.1.7)."],"libsndfile1":["frotz depends on libsndfile1 (>= 1.0.20)."],"libvorbis0a":["libvorbisenc2:amd64 depends on libvorbis0a (= 1.3.7-3).","libsndfile1:amd64 depends on libvorbis0a (>= 1.2.3)."],"libvorbisenc2":["libsndfile1:amd64 depends on libvorbisenc2 (>= 1.1.2)."],"libmodplug1":["frotz depends on libmodplug1 (>= 1:0.8.8.5)."]}; /* what dpkg -r says depends on each */
-var INFO='/var/lib/dpkg/info/',DB0=35942; /* the files dpkg knows of, with everything here installed */
+var PD={},DEPS={}; /* filled from dpkg.js, which apt and dpkg load before they start */
+
+var INFO='/var/lib/dpkg/info/',DB0=29730; /* the files dpkg knows of, with everything here installed */
 /* the program files each package brings that this terminal has, and the commands they are; vi, view, ex and nethack are alternatives */
-var BINS={'cowsay':['/usr/games/cowsay','/usr/games/cowthink'],'cmatrix':['/usr/bin/cmatrix'],'cron':['/usr/bin/crontab','/usr/sbin/cron'],'fortune-mod':['/usr/games/fortune'],
-  'frotz':['/usr/games/frotz','/usr/games/dfrotz','/usr/games/frotz-launcher','/usr/games/zcode-interpreter'],'iproute2':['/usr/bin/ip','/usr/bin/ss'],'less':['/usr/bin/less'],'man-db':['/usr/bin/man','/usr/bin/apropos','/usr/bin/whatis'],'nethack-console':['/usr/games/nethack','/usr/games/nethack-console'],
-  'fastfetch':['/usr/bin/fastfetch'],'openssh-server':['/usr/sbin/sshd'],'procps':['/usr/bin/free','/usr/bin/pgrep','/usr/bin/pkill','/usr/bin/ps','/usr/bin/top','/usr/bin/uptime','/usr/bin/w','/usr/bin/watch'],
-  'sl':['/usr/games/sl'],'sudo':['/usr/bin/sudo','/usr/bin/sudoedit','/usr/sbin/visudo'],'unattended-upgrades':['/usr/bin/unattended-upgrade'],'vim-tiny':['/usr/bin/vi','/usr/bin/view','/usr/bin/ex','/usr/bin/vim.tiny'],
-  'diffutils':['/usr/bin/cmp'],'nano':['/usr/bin/nano','/usr/bin/rnano'],'perl-base':['/usr/bin/perl'],'libc-bin':['/usr/bin/locale'],'mount':['/usr/bin/mount'],'wtmpdb':['/usr/bin/last'],'python3-minimal':['/usr/bin/python3'],'python3.13-minimal':['/usr/bin/python3.13'],'lsb-release':['/usr/bin/lsb_release'],'apt':['/usr/bin/apt','/usr/bin/apt-get','/usr/bin/apt-cache']};
+var BINS={"adduser": ["/usr/sbin/adduser", "/usr/sbin/deluser", "/usr/sbin/addgroup", "/usr/sbin/delgroup"], "apparmor": ["/usr/bin/aa-enabled", "/usr/bin/aa-exec", "/usr/bin/aa-features-abi", "/usr/sbin/aa-load", "/usr/sbin/aa-remove-unknown", "/usr/sbin/aa-status", "/usr/sbin/aa-teardown", "/usr/sbin/apparmor_parser", "/usr/sbin/apparmor_status"], "apt": ["/usr/bin/apt", "/usr/bin/apt-cache", "/usr/bin/apt-cdrom", "/usr/bin/apt-config", "/usr/bin/apt-get", "/usr/bin/apt-mark"], "apt-listchanges": ["/usr/bin/apt-listchanges"], "apt-utils": ["/usr/bin/apt-ftparchive", "/usr/bin/apt-sortpkgs", "/usr/bin/apt-extracttemplates"], "base-passwd": ["/usr/sbin/update-passwd"], "bash": ["/usr/bin/bash", "/usr/bin/bashbug", "/usr/bin/clear_console", "/usr/bin/rbash"], "bash-completion": ["/usr/bin/dh_bash-completion"], "bind9-dnsutils": ["/usr/bin/delv", "/usr/bin/dig", "/usr/bin/dnstap-read", "/usr/bin/mdig", "/usr/bin/nslookup", "/usr/bin/nsupdate"], "bind9-host": ["/usr/bin/host"], "bsd-mailx": ["/usr/bin/bsd-mailx"], "bsdextrautils": ["/usr/bin/col", "/usr/bin/colcrt", "/usr/bin/colrm", "/usr/bin/column", "/usr/bin/hexdump", "/usr/bin/look", "/usr/bin/ul", "/usr/bin/hd"], "bsdutils": ["/usr/bin/logger", "/usr/bin/renice", "/usr/bin/script", "/usr/bin/scriptlive", "/usr/bin/scriptreplay", "/usr/bin/wall"], "busybox": ["/usr/bin/busybox"], "bzip2": ["/usr/bin/bzdiff", "/usr/bin/bzexe", "/usr/bin/bzgrep", "/usr/bin/bzip2", "/usr/bin/bzip2recover", "/usr/bin/bzmore", "/usr/bin/bunzip2", "/usr/bin/bzcat", "/usr/bin/bzcmp", "/usr/bin/bzegrep", "/usr/bin/bzfgrep", "/usr/bin/bzless"], "ca-certificates": ["/usr/sbin/update-ca-certificates"], "cmatrix": ["/usr/bin/cmatrix"], "console-setup": ["/usr/bin/ckbcomp", "/usr/bin/setupcon"], "coreutils": ["/usr/bin/[", "/usr/bin/arch", "/usr/bin/b2sum", "/usr/bin/base32", "/usr/bin/base64", "/usr/bin/basename", "/usr/bin/basenc", "/usr/bin/cat", "/usr/bin/chcon", "/usr/bin/chgrp", "/usr/bin/chmod", "/usr/bin/chown", "/usr/bin/cksum", "/usr/bin/comm", "/usr/bin/cp", "/usr/bin/csplit", "/usr/bin/cut", "/usr/bin/date", "/usr/bin/dd", "/usr/bin/df", "/usr/bin/dir", "/usr/bin/dircolors", "/usr/bin/dirname", "/usr/bin/du", "/usr/bin/echo", "/usr/bin/env", "/usr/bin/expand", "/usr/bin/expr", "/usr/bin/factor", "/usr/bin/false", "/usr/bin/fmt", "/usr/bin/fold", "/usr/bin/groups", "/usr/bin/head", "/usr/bin/hostid", "/usr/bin/id", "/usr/bin/install", "/usr/bin/join", "/usr/bin/link", "/usr/bin/ln", "/usr/bin/logname", "/usr/bin/ls", "/usr/bin/md5sum", "/usr/bin/mkdir", "/usr/bin/mkfifo", "/usr/bin/mknod", "/usr/bin/mktemp", "/usr/bin/mv", "/usr/bin/nice", "/usr/bin/nl", "/usr/bin/nohup", "/usr/bin/nproc", "/usr/bin/numfmt", "/usr/bin/od", "/usr/bin/paste", "/usr/bin/pathchk", "/usr/bin/pinky", "/usr/bin/pr", "/usr/bin/printenv", "/usr/bin/printf", "/usr/bin/ptx", "/usr/bin/pwd", "/usr/bin/readlink", "/usr/bin/realpath", "/usr/bin/rm", "/usr/bin/rmdir", "/usr/bin/runcon", "/usr/bin/seq", "/usr/bin/sha1sum", "/usr/bin/sha224sum", "/usr/bin/sha256sum", "/usr/bin/sha384sum", "/usr/bin/sha512sum", "/usr/bin/shred", "/usr/bin/shuf", "/usr/bin/sleep", "/usr/bin/sort", "/usr/bin/split", "/usr/bin/stat", "/usr/bin/stdbuf", "/usr/bin/stty", "/usr/bin/sum", "/usr/bin/sync", "/usr/bin/tac", "/usr/bin/tail", "/usr/bin/tee", "/usr/bin/test", "/usr/bin/timeout", "/usr/bin/touch", "/usr/bin/tr", "/usr/bin/true", "/usr/bin/truncate", "/usr/bin/tsort", "/usr/bin/tty", "/usr/bin/uname", "/usr/bin/unexpand", "/usr/bin/uniq", "/usr/bin/unlink", "/usr/bin/users", "/usr/bin/vdir", "/usr/bin/wc", "/usr/bin/who", "/usr/bin/whoami", "/usr/bin/yes", "/usr/sbin/chroot"], "cowsay": ["/usr/games/cowsay", "/usr/games/cowthink"], "cpio": ["/usr/bin/cpio", "/usr/bin/mt-gnu"], "cron": ["/usr/bin/crontab", "/usr/sbin/cron"], "dash": ["/usr/bin/dash", "/usr/bin/sh"], "dbus-bin": ["/usr/bin/dbus-cleanup-sockets", "/usr/bin/dbus-monitor", "/usr/bin/dbus-send", "/usr/bin/dbus-update-activation-environment", "/usr/bin/dbus-uuidgen"], "dbus-daemon": ["/usr/bin/dbus-daemon", "/usr/bin/dbus-run-session"], "debconf": ["/usr/bin/debconf", "/usr/bin/debconf-apt-progress", "/usr/bin/debconf-communicate", "/usr/bin/debconf-copydb", "/usr/bin/debconf-escape", "/usr/bin/debconf-set-selections", "/usr/bin/debconf-show", "/usr/sbin/dpkg-preconfigure", "/usr/sbin/dpkg-reconfigure"], "debianutils": ["/usr/bin/ischroot", "/usr/bin/run-parts", "/usr/bin/savelog", "/usr/bin/tempfile", "/usr/bin/which.debianutils", "/usr/sbin/add-shell", "/usr/sbin/installkernel", "/usr/sbin/remove-shell", "/usr/sbin/update-shells"], "dhcpcd-base": ["/usr/sbin/dhcpcd"], "diffutils": ["/usr/bin/cmp", "/usr/bin/diff", "/usr/bin/diff3", "/usr/bin/sdiff"], "discover": ["/usr/bin/discover-config", "/usr/sbin/discover", "/usr/sbin/discover-modprobe", "/usr/sbin/discover-pkginstall"], "dmidecode": ["/usr/sbin/biosdecode", "/usr/sbin/dmidecode", "/usr/sbin/ownership", "/usr/sbin/vpddecode"], "dmsetup": ["/usr/sbin/blkdeactivate", "/usr/sbin/dmsetup", "/usr/sbin/dmstats"], "dpkg": ["/usr/bin/dpkg", "/usr/bin/dpkg-deb", "/usr/bin/dpkg-divert", "/usr/bin/dpkg-maintscript-helper", "/usr/bin/dpkg-query", "/usr/bin/dpkg-realpath", "/usr/bin/dpkg-split", "/usr/bin/dpkg-statoverride", "/usr/bin/dpkg-trigger", "/usr/bin/update-alternatives", "/usr/sbin/start-stop-daemon"], "e2fsprogs": ["/usr/bin/chattr", "/usr/bin/lsattr", "/usr/sbin/badblocks", "/usr/sbin/debugfs", "/usr/sbin/dumpe2fs", "/usr/sbin/e2freefrag", "/usr/sbin/e2fsck", "/usr/sbin/e2image", "/usr/sbin/e2scrub", "/usr/sbin/e2scrub_all", "/usr/sbin/e2undo", "/usr/sbin/e4crypt", "/usr/sbin/e4defrag", "/usr/sbin/filefrag", "/usr/sbin/mke2fs", "/usr/sbin/mklost+found", "/usr/sbin/resize2fs", "/usr/sbin/tune2fs", "/usr/sbin/e2label", "/usr/sbin/e2mmpstatus", "/usr/sbin/fsck.ext2", "/usr/sbin/fsck.ext3", "/usr/sbin/fsck.ext4", "/usr/sbin/mkfs.ext2", "/usr/sbin/mkfs.ext3", "/usr/sbin/mkfs.ext4"], "efibootmgr": ["/usr/bin/efibootdump", "/usr/bin/efibootmgr"], "exim4-base": ["/usr/bin/mailtest", "/usr/sbin/exicyclog", "/usr/sbin/exigrep", "/usr/sbin/exim_checkaccess", "/usr/sbin/exim_convert4r4", "/usr/sbin/exim_dbmbuild", "/usr/sbin/exim_dumpdb", "/usr/sbin/exim_fixdb", "/usr/sbin/exim_id_update", "/usr/sbin/exim_lock", "/usr/sbin/exim_msgdate", "/usr/sbin/exim_tidydb", "/usr/sbin/eximstats", "/usr/sbin/exinext", "/usr/sbin/exipick", "/usr/sbin/exiqgrep", "/usr/sbin/exiqsumm", "/usr/sbin/exiwhat", "/usr/sbin/syslog2eximlog"], "exim4-config": ["/usr/sbin/update-exim4.conf", "/usr/sbin/update-exim4.conf.template"], "exim4-daemon-light": ["/usr/sbin/exim4", "/usr/bin/mailq", "/usr/bin/newaliases", "/usr/sbin/exim", "/usr/sbin/rmail", "/usr/sbin/rsmtp", "/usr/sbin/runq", "/usr/sbin/sendmail"], "fastfetch": ["/usr/bin/fastfetch"], "fdisk": ["/usr/sbin/cfdisk", "/usr/sbin/fdisk", "/usr/sbin/sfdisk"], "file": ["/usr/bin/file"], "findutils": ["/usr/bin/find", "/usr/bin/xargs"], "fortune-mod": ["/usr/bin/strfile", "/usr/bin/unstr", "/usr/games/fortune"], "frotz": ["/usr/games/dfrotz", "/usr/games/frotz", "/usr/games/frotz-launcher"], "gettext-base": ["/usr/bin/envsubst", "/usr/bin/gettext", "/usr/bin/gettext.sh", "/usr/bin/ngettext"], "grep": ["/usr/bin/egrep", "/usr/bin/fgrep", "/usr/bin/grep", "/usr/bin/rgrep"], "groff-base": ["/usr/bin/eqn", "/usr/bin/groff", "/usr/bin/grog", "/usr/bin/grops", "/usr/bin/grotty", "/usr/bin/neqn", "/usr/bin/nroff", "/usr/bin/pic", "/usr/bin/preconv", "/usr/bin/soelim", "/usr/bin/tbl", "/usr/bin/troff", "/usr/bin/geqn", "/usr/bin/gpic", "/usr/bin/gtbl"], "grub-common": ["/usr/bin/grub-editenv", "/usr/bin/grub-file", "/usr/bin/grub-fstest", "/usr/bin/grub-glue-efi", "/usr/bin/grub-kbdcomp", "/usr/bin/grub-menulst2cfg", "/usr/bin/grub-mkfont", "/usr/bin/grub-mkimage", "/usr/bin/grub-mklayout", "/usr/bin/grub-mknetdir", "/usr/bin/grub-mkpasswd-pbkdf2", "/usr/bin/grub-mkrelpath", "/usr/bin/grub-mkrescue", "/usr/bin/grub-mkstandalone", "/usr/bin/grub-mount", "/usr/bin/grub-render-label", "/usr/bin/grub-script-check", "/usr/bin/grub-syslinux2cfg", "/usr/sbin/grub-macbless", "/usr/sbin/grub-mkconfig", "/usr/sbin/grub-mkdevicemap", "/usr/sbin/grub-probe"], "grub2-common": ["/usr/sbin/grub-install", "/usr/sbin/grub-reboot", "/usr/sbin/grub-set-default", "/usr/sbin/update-grub", "/usr/sbin/update-grub2"], "gzip": ["/usr/bin/gunzip", "/usr/bin/gzexe", "/usr/bin/gzip", "/usr/bin/zcat", "/usr/bin/zcmp", "/usr/bin/zdiff", "/usr/bin/zegrep", "/usr/bin/zfgrep", "/usr/bin/zforce", "/usr/bin/zgrep", "/usr/bin/zless", "/usr/bin/zmore", "/usr/bin/znew", "/usr/bin/uncompress"], "hostname": ["/usr/bin/hostname", "/usr/bin/dnsdomainname", "/usr/bin/domainname", "/usr/bin/nisdomainname", "/usr/bin/ypdomainname"], "ifupdown": ["/usr/sbin/ifup", "/usr/sbin/ifdown", "/usr/sbin/ifquery"], "inetutils-telnet": ["/usr/bin/inetutils-telnet"], "init-system-helpers": ["/usr/bin/deb-systemd-helper", "/usr/bin/deb-systemd-invoke", "/usr/sbin/invoke-rc.d", "/usr/sbin/service", "/usr/sbin/update-rc.d"], "initramfs-tools": ["/usr/sbin/update-initramfs"], "initramfs-tools-bin": ["/usr/bin/unmkinitramfs"], "initramfs-tools-core": ["/usr/bin/lsinitramfs", "/usr/sbin/mkinitramfs"], "installation-report": ["/usr/bin/report-hw"], "iproute2": ["/usr/bin/ip", "/usr/bin/lnstat", "/usr/bin/nstat", "/usr/bin/rdma", "/usr/bin/routel", "/usr/bin/ss", "/usr/sbin/arpd", "/usr/sbin/bridge", "/usr/sbin/dcb", "/usr/sbin/devlink", "/usr/sbin/genl", "/usr/sbin/rtacct", "/usr/sbin/rtmon", "/usr/sbin/tc", "/usr/sbin/tipc", "/usr/sbin/vdpa", "/usr/bin/ctstat", "/usr/bin/rtstat", "/usr/sbin/ip"], "iputils-ping": ["/usr/bin/ping", "/usr/bin/ping4", "/usr/bin/ping6"], "kbd": ["/usr/bin/chvt", "/usr/bin/codepage", "/usr/bin/deallocvt", "/usr/bin/dumpkeys", "/usr/bin/fgconsole", "/usr/bin/getkeycodes", "/usr/bin/kbd_mode", "/usr/bin/kbdinfo", "/usr/bin/loadkeys", "/usr/bin/loadunimap", "/usr/bin/mapscrn", "/usr/bin/mk_modmap", "/usr/bin/openvt", "/usr/bin/psfxtable", "/usr/bin/resizecons", "/usr/bin/screendump", "/usr/bin/setfont", "/usr/bin/setkeycodes", "/usr/bin/setleds", "/usr/bin/setlogcons", "/usr/bin/setmetamode", "/usr/bin/setvtrgb", "/usr/bin/showconsolefont", "/usr/bin/showkey", "/usr/bin/splitfont", "/usr/bin/unicode_start", "/usr/bin/unicode_stop", "/usr/sbin/kbdrate", "/usr/sbin/setvesablank", "/usr/sbin/vcstime", "/usr/bin/psfaddtable", "/usr/bin/psfgettable", "/usr/bin/psfstriptable"], "kmod": ["/usr/bin/kmod", "/usr/bin/lsmod", "/usr/sbin/depmod", "/usr/sbin/insmod", "/usr/sbin/lsmod", "/usr/sbin/modinfo", "/usr/sbin/modprobe", "/usr/sbin/rmmod"], "laptop-detect": ["/usr/bin/laptop-detect"], "less": ["/usr/bin/less", "/usr/bin/lessecho", "/usr/bin/lesskey", "/usr/bin/lesspipe", "/usr/bin/lessfile"], "libc-bin": ["/usr/bin/getconf", "/usr/bin/getent", "/usr/bin/iconv", "/usr/bin/ldd", "/usr/bin/locale", "/usr/bin/localedef", "/usr/bin/pldd", "/usr/bin/tzselect", "/usr/bin/zdump", "/usr/sbin/iconvconfig", "/usr/sbin/ldconfig", "/usr/sbin/zic", "/usr/bin/ld.so"], "libcap2-bin": ["/usr/sbin/capsh", "/usr/sbin/getcap", "/usr/sbin/getpcaps", "/usr/sbin/setcap"], "liblockfile-bin": ["/usr/bin/dotlockfile"], "libpam-modules-bin": ["/usr/sbin/faillock", "/usr/sbin/mkhomedir_helper", "/usr/sbin/pam_namespace_helper", "/usr/sbin/pam_timestamp_check", "/usr/sbin/pwhistory_helper", "/usr/sbin/unix_chkpwd", "/usr/sbin/unix_update"], "libpam-runtime": ["/usr/sbin/pam-auth-update", "/usr/sbin/pam_getenv"], "libperl5.40": ["/usr/bin/cpan5.40-x86_64-linux-gnu", "/usr/bin/perl5.40-x86_64-linux-gnu"], "linux-base": ["/usr/bin/linux-check-removal", "/usr/bin/linux-run-hooks", "/usr/bin/linux-update-symlinks", "/usr/bin/linux-version"], "locales": ["/usr/sbin/locale-gen", "/usr/sbin/update-locale", "/usr/sbin/validlocale"], "login": ["/usr/bin/login", "/usr/bin/newgrp", "/usr/sbin/nologin", "/usr/bin/sg"], "logrotate": ["/usr/sbin/logrotate"], "logsave": ["/usr/sbin/logsave"], "lsb-release": ["/usr/bin/lsb_release"], "lsof": ["/usr/bin/lsof"], "man-db": ["/usr/bin/catman", "/usr/bin/lexgrog", "/usr/bin/man", "/usr/bin/man-recode", "/usr/bin/mandb", "/usr/bin/manpath", "/usr/bin/whatis", "/usr/sbin/accessdb", "/usr/bin/apropos"], "mawk": ["/usr/bin/mawk"], "mokutil": ["/usr/bin/mokutil"], "mount": ["/usr/bin/mount", "/usr/bin/umount", "/usr/sbin/losetup", "/usr/sbin/swapoff", "/usr/sbin/swapon"], "nano": ["/usr/bin/nano", "/usr/bin/rnano"], "ncurses-bin": ["/usr/bin/clear", "/usr/bin/infocmp", "/usr/bin/tabs", "/usr/bin/tic", "/usr/bin/toe", "/usr/bin/tput", "/usr/bin/tset", "/usr/bin/captoinfo", "/usr/bin/infotocap", "/usr/bin/reset"], "netcat-traditional": ["/usr/bin/nc.traditional"], "nethack-console": ["/usr/games/nethack-console"], "nftables": ["/usr/sbin/nft"], "openssh-client": ["/usr/bin/scp", "/usr/bin/sftp", "/usr/bin/ssh", "/usr/bin/ssh-add", "/usr/bin/ssh-agent", "/usr/bin/ssh-argv0", "/usr/bin/ssh-copy-id", "/usr/bin/ssh-keygen", "/usr/bin/ssh-keyscan"], "openssh-server": ["/usr/sbin/sshd"], "openssl": ["/usr/bin/c_rehash", "/usr/bin/openssl"], "os-prober": ["/usr/bin/linux-boot-prober", "/usr/bin/os-prober"], "passwd": ["/usr/bin/chage", "/usr/bin/chfn", "/usr/bin/chsh", "/usr/bin/expiry", "/usr/bin/gpasswd", "/usr/bin/passwd", "/usr/sbin/chgpasswd", "/usr/sbin/chpasswd", "/usr/sbin/groupadd", "/usr/sbin/groupdel", "/usr/sbin/groupmod", "/usr/sbin/grpck", "/usr/sbin/grpconv", "/usr/sbin/grpunconv", "/usr/sbin/newusers", "/usr/sbin/pwck", "/usr/sbin/pwconv", "/usr/sbin/pwunconv", "/usr/sbin/shadowconfig", "/usr/sbin/useradd", "/usr/sbin/userdel", "/usr/sbin/usermod", "/usr/sbin/vipw", "/usr/sbin/vigr"], "pciutils": ["/usr/bin/lspci", "/usr/bin/pcilmr", "/usr/bin/setpci", "/usr/sbin/update-pciids"], "perl": ["/usr/bin/corelist", "/usr/bin/cpan", "/usr/bin/enc2xs", "/usr/bin/encguess", "/usr/bin/h2ph", "/usr/bin/h2xs", "/usr/bin/instmodsh", "/usr/bin/json_pp", "/usr/bin/libnetcfg", "/usr/bin/perlbug", "/usr/bin/perldoc", "/usr/bin/perlivp", "/usr/bin/perlthanks", "/usr/bin/piconv", "/usr/bin/pl2pm", "/usr/bin/pod2html", "/usr/bin/pod2man", "/usr/bin/pod2text", "/usr/bin/pod2usage", "/usr/bin/podchecker", "/usr/bin/prove", "/usr/bin/ptar", "/usr/bin/ptardiff", "/usr/bin/ptargrep", "/usr/bin/shasum", "/usr/bin/splain", "/usr/bin/streamzip", "/usr/bin/xsubpp", "/usr/bin/zipdetails"], "perl-base": ["/usr/bin/perl", "/usr/bin/perl5.40.1"], "procps": ["/usr/bin/free", "/usr/bin/kill", "/usr/bin/pgrep", "/usr/bin/pidwait", "/usr/bin/pmap", "/usr/bin/ps", "/usr/bin/pwdx", "/usr/bin/skill", "/usr/bin/slabtop", "/usr/bin/tload", "/usr/bin/top", "/usr/bin/uptime", "/usr/bin/vmstat", "/usr/bin/w", "/usr/bin/watch", "/usr/sbin/sysctl", "/usr/bin/pkill", "/usr/bin/snice"], "psmisc": ["/usr/bin/fuser", "/usr/bin/killall", "/usr/bin/peekfd", "/usr/bin/prtstat", "/usr/bin/pslog", "/usr/bin/pstree", "/usr/bin/pstree.x11"], "python3": ["/usr/bin/pdb3", "/usr/bin/pydoc3", "/usr/bin/pygettext3"], "python3-chardet": ["/usr/bin/chardetect", "/usr/bin/chardet"], "python3-charset-normalizer": ["/usr/bin/normalizer"], "python3-debianbts": ["/usr/bin/debianbts"], "python3-minimal": ["/usr/bin/py3clean", "/usr/bin/py3compile", "/usr/bin/py3versions", "/usr/bin/python3"], "python3.13": ["/usr/bin/pydoc3.13", "/usr/bin/pygettext3.13", "/usr/bin/pdb3.13"], "python3.13-minimal": ["/usr/bin/python3.13"], "reportbug": ["/usr/bin/querybts", "/usr/bin/reportbug"], "sed": ["/usr/bin/sed"], "sensible-utils": ["/usr/bin/select-editor", "/usr/bin/sensible-browser", "/usr/bin/sensible-editor", "/usr/bin/sensible-pager", "/usr/bin/sensible-terminal"], "shared-mime-info": ["/usr/bin/update-mime-database"], "shim-signed-common": ["/usr/sbin/update-secureboot-policy"], "sl": ["/usr/games/sl"], "sqv": ["/usr/bin/sqv"], "sudo": ["/usr/bin/cvtsudoers", "/usr/bin/sudo", "/usr/bin/sudoreplay", "/usr/sbin/sudo_logsrvd", "/usr/sbin/sudo_sendlog", "/usr/sbin/visudo", "/usr/bin/sudoedit"], "systemd": ["/usr/bin/busctl", "/usr/bin/hostnamectl", "/usr/bin/journalctl", "/usr/bin/kernel-install", "/usr/bin/localectl", "/usr/bin/loginctl", "/usr/bin/networkctl", "/usr/bin/systemctl", "/usr/bin/systemd-ac-power", "/usr/bin/systemd-analyze", "/usr/bin/systemd-ask-password", "/usr/bin/systemd-cat", "/usr/bin/systemd-cgls", "/usr/bin/systemd-cgtop", "/usr/bin/systemd-creds", "/usr/bin/systemd-delta", "/usr/bin/systemd-detect-virt", "/usr/bin/systemd-escape", "/usr/bin/systemd-firstboot", "/usr/bin/systemd-id128", "/usr/bin/systemd-inhibit", "/usr/bin/systemd-machine-id-setup", "/usr/bin/systemd-mount", "/usr/bin/systemd-notify", "/usr/bin/systemd-path", "/usr/bin/systemd-run", "/usr/bin/systemd-socket-activate", "/usr/bin/systemd-stdio-bridge", "/usr/bin/systemd-sysext", "/usr/bin/systemd-sysusers", "/usr/bin/systemd-tmpfiles", "/usr/bin/systemd-tty-ask-password-agent", "/usr/bin/systemd-vpick", "/usr/bin/timedatectl", "/usr/bin/varlinkctl", "/usr/bin/run0", "/usr/bin/systemd-confext", "/usr/bin/systemd-umount"], "systemd-cryptsetup": ["/usr/bin/systemd-cryptenroll", "/usr/bin/systemd-cryptsetup"], "systemd-sysv": ["/usr/sbin/halt", "/usr/sbin/init", "/usr/sbin/poweroff", "/usr/sbin/reboot", "/usr/sbin/runlevel", "/usr/sbin/shutdown", "/usr/sbin/telinit"], "sysvinit-utils": ["/usr/sbin/fstab-decode", "/usr/sbin/killall5", "/usr/bin/pidof"], "tar": ["/usr/bin/tar", "/usr/sbin/rmt-tar", "/usr/sbin/tarcat"], "tasksel": ["/usr/bin/tasksel"], "traceroute": ["/usr/bin/lft.db", "/usr/bin/traceproto.db", "/usr/bin/traceroute-nanog", "/usr/bin/traceroute.db", "/usr/sbin/tcptraceroute.db", "/usr/bin/traceroute6.db"], "ucf": ["/usr/bin/ucf", "/usr/bin/ucfq", "/usr/bin/ucfr"], "udev": ["/usr/bin/systemd-hwdb", "/usr/bin/udevadm"], "unattended-upgrades": ["/usr/bin/unattended-upgrade", "/usr/bin/unattended-upgrades"], "util-linux": ["/usr/bin/choom", "/usr/bin/chrt", "/usr/bin/dmesg", "/usr/bin/fallocate", "/usr/bin/findmnt", "/usr/bin/flock", "/usr/bin/getopt", "/usr/bin/hardlink", "/usr/bin/ionice", "/usr/bin/ipcmk", "/usr/bin/ipcrm", "/usr/bin/ipcs", "/usr/bin/lsblk", "/usr/bin/lscpu", "/usr/bin/lsipc", "/usr/bin/lslocks", "/usr/bin/lslogins", "/usr/bin/lsmem", "/usr/bin/lsns", "/usr/bin/mcookie", "/usr/bin/more", "/usr/bin/mountpoint", "/usr/bin/namei", "/usr/bin/nsenter", "/usr/bin/partx", "/usr/bin/prlimit", "/usr/bin/rename.ul", "/usr/bin/rev", "/usr/bin/setarch", "/usr/bin/setpriv", "/usr/bin/setsid", "/usr/bin/setterm", "/usr/bin/su", "/usr/bin/taskset", "/usr/bin/uclampset", "/usr/bin/unshare", "/usr/bin/wdctl", "/usr/bin/whereis", "/usr/sbin/agetty", "/usr/sbin/blkdiscard", "/usr/sbin/blkid", "/usr/sbin/blkzone", "/usr/sbin/blockdev", "/usr/sbin/chcpu", "/usr/sbin/chmem", "/usr/sbin/findfs", "/usr/sbin/fsck", "/usr/sbin/fsfreeze", "/usr/sbin/fstrim", "/usr/sbin/isosize", "/usr/sbin/ldattach", "/usr/sbin/mkfs", "/usr/sbin/mkswap", "/usr/sbin/pivot_root", "/usr/sbin/readprofile", "/usr/sbin/rtcwake", "/usr/sbin/runuser", "/usr/sbin/sulogin", "/usr/sbin/swaplabel", "/usr/sbin/switch_root", "/usr/sbin/wipefs", "/usr/sbin/zramctl", "/usr/bin/i386", "/usr/bin/linux32", "/usr/bin/linux64", "/usr/bin/x86_64", "/usr/sbin/getty"], "util-linux-extra": ["/usr/bin/bits", "/usr/bin/coresched", "/usr/bin/enosys", "/usr/bin/exch", "/usr/bin/fadvise", "/usr/bin/fincore", "/usr/bin/lsfd", "/usr/bin/lsirq", "/usr/bin/pipesz", "/usr/bin/resizepart", "/usr/bin/waitpid", "/usr/sbin/blkpr", "/usr/sbin/ctrlaltdel", "/usr/sbin/fsck.cramfs", "/usr/sbin/fsck.minix", "/usr/sbin/hwclock", "/usr/sbin/mkfs.bfs", "/usr/sbin/mkfs.cramfs", "/usr/sbin/mkfs.minix"], "vim-common": ["/usr/bin/helpztags"], "vim-tiny": ["/usr/bin/vim.tiny"], "wget": ["/usr/bin/wget"], "whiptail": ["/usr/bin/whiptail"], "wtmpdb": ["/usr/bin/wtmpdb", "/usr/bin/last"], "xauth": ["/usr/bin/xauth"], "xdg-user-dirs": ["/usr/bin/xdg-user-dir", "/usr/bin/xdg-user-dirs-update"], "xxd": ["/usr/bin/xxd"], "xz-utils": ["/usr/bin/lzmainfo", "/usr/bin/xz", "/usr/bin/xzdiff", "/usr/bin/xzgrep", "/usr/bin/xzless", "/usr/bin/xzmore", "/usr/bin/unxz", "/usr/bin/xzcat", "/usr/bin/xzcmp", "/usr/bin/xzegrep", "/usr/bin/xzfgrep"], "zstd": ["/usr/bin/pzstd", "/usr/bin/zstd", "/usr/bin/zstdgrep", "/usr/bin/zstdless", "/usr/bin/unzstd", "/usr/bin/zstdcat", "/usr/bin/zstdmt"]};
 function installed(p){var e=typeof p==='string'?pkg(p):p;return !!e&&KNOWN.has(e)&&!!P.find(INFO+e[0]+'.list',true)}
 function residual(p,inst){var e=typeof p==='string'?pkg(p):p;return !!e&&KNOWN.has(e)&&!(inst!==undefined?inst:installed(e))&&!!P.find(INFO+e[0]+'.postrm',true)} /* inst: installed(p), when it is known */
 var RECORDED=false;
@@ -2593,7 +2944,7 @@ P.setup(function(){ /* dpkg's own record of each package installed */
   RECORDED=true;
   PKGS.forEach(function(p){
     P.sys(INFO+p[0]+'.list','f',{body:['/.'].concat(BINS[p[0]]||[],['/usr/share/doc/'+p[0]])});
-    if(/r/.test((PD[p[0]]||[''])[0]))P.sys(INFO+p[0]+'.postrm','f',{mode:'-rwxr-xr-x',body:['#!/bin/sh','set -e','# Automatically added by dh_installdeb','dpkg-maintscript-helper rm_conffile -- "$@"','# End automatically added section']});
+    if(/r/.test(p[5]||''))P.sys(INFO+p[0]+'.postrm','f',{mode:'-rwxr-xr-x',body:['#!/bin/sh','set -e','# Automatically added by dh_installdeb','dpkg-maintscript-helper rm_conffile -- "$@"','# End automatically added section']});
   });
 });
 var DROPPED={};
@@ -2838,7 +3189,13 @@ function rootApt(verb,o,get,E){ /* true if done: root on a box with no network (
   return false;
 }
 var NEED_ROOT=/^(install|remove|purge|upgrade|full-upgrade|dist-upgrade|autoremove|autoclean|clean|reinstall|satisfy|build-dep)$/;
-function apt(a,get){
+function withDb(fn){ /* what dpkg knows of each package (dpkg.js) is there first */
+  if(D.pd){PD=D.pd;DEPS=D.deps;fn();return}
+  P.queue(function(){return P.load(['dpkg.js'])});
+  P.queue(function(){if(!D.pd)return;PD=D.pd;DEPS=D.deps;fn()});
+}
+function apt(a,get){withDb(function(){apt0(a,get)})}
+function apt0(a,get){
   var o=opts(a),verb=o.ops[0]||'',E=get?'E: ':'Error: ',CONF=['Configuration options and syntax is detailed in apt.conf(5).','Information about how to configure sources can be found in sources.list(5).','Package and version choices can be expressed via apt_preferences(5).','Security details are available in apt-secure(8).'];
   if(o.has('v','version')){ /* ShowCommonHelp: the version, and for apt and apt-cache nothing more; apt-get adds the modules it was built with */
     P.typeLine('apt 3.0.4 (amd64)');
@@ -3000,7 +3357,8 @@ cmd('dpkg','/usr/bin','package manager for Debian','dpkg [option...] action',['i
   '-L, --listfiles package...   list files installed to your system from package',
   '-s, --status package...   display package status details',
   '-S, --search filename-search-pattern...   search for a filename from installed packages',
-  '--version   display dpkg version information'],function(a,raw,w){
+  '--version   display dpkg version information'],function(a,raw,w){withDb(function(){dpkg0(a,raw,w)})});
+function dpkg0(a,raw,w){
   var o=opts(a);
   if(o.has('l','list')){
     pkgSync();
@@ -3020,9 +3378,9 @@ cmd('dpkg','/usr/bin','package manager for Debian','dpkg [option...] action',['i
   if(o.has('i','install')||o.has('r','remove')||o.has('P','purge')){err('dpkg: error: requested operation requires superuser privilege');P.queue(function(){P.status(2)});return}
   if(o.L.version){P.typeLine("Debian 'dpkg' package management program version 1.22.22 (amd64).");return}
   dpkgUsage('need an action option');
-});
+}
 
-var ALL=/^(cowsay|cowsay-off|unattended-upgrades|fortunes|fortunes-min|libao-common|python-apt-common|python3-distro-info|distro-info-data|lsb-release|ucf)$/; /* packages that are the same on every architecture */
+var ALL=/^(adduser|apt-listchanges|bash-completion|ca-certificates|console-setup|console-setup-linux|cowsay|cowsay-off|cron-daemon-common|dbus-session-bus-common|dbus-system-bus-common|debconf|debconf-i18n|debian-archive-keyring|debian-faq|discover-data|distro-info-data|doc-debian|e2fsprogs-l10n|exim4-config|fortunes|fortunes-min|init-system-helpers|initramfs-tools|initramfs-tools-core|installation-report|iso-codes|keyboard-configuration|krb5-locales|laptop-detect|libao-common|libaudit-common|libc-l10n|libglib2\.0-data|libpam-runtime|libsemanage-common|libtext-wrapi18n-perl|libtirpc-common|libx11-data|linux-base|linux-sysctl-defaults|locales|login\.defs|lsb-release|manpages|media-types|ncurses-base|ncurses-term|netbase|pci\.ids|perl-modules-5\.40|publicsuffix|python-apt-common|python3-certifi|python3-chardet|python3-debconf|python3-debian|python3-debianbts|python3-distro-info|python3-idna|python3-reportbug|python3-requests|python3-urllib3|readline-common|reportbug|runit-helper|sensible-utils|shim-signed-common|task-ssh-server|tasksel|tasksel-data|tzdata|ucf|unattended-upgrades|vim-common|wamerican|xkb-data)$/; /* packages that are the same on every architecture */
 /* python3: Debian's 3.13, which unattended-upgrades runs on. This terminal runs no Python program, so it tells its version and,
    asked to run anything, says it cannot */
 cmd(['python3.13','python3'],'/usr/bin','an interactive high-level object-oriented language (python3 version)','python3 [ -c command | script | - ] [ arguments ]',[
@@ -3035,45 +3393,6 @@ cmd(['python3.13','python3'],'/usr/bin','an interactive high-level object-orient
   P.queue(function(){P.status(1)});
 });
 P.setup(function(){P.paths.python3='/usr/bin'}); /* a second name for python3.13 (fs.js makes it the same file) */
-/* perl: perl-base, which Debian needs for its own scripts. This terminal has no Perl in it: it tells its version, runs a program that only
-   prints (print and say with quoted strings and numbers), and says it cannot run anything more */
-function perlRun(code,me){
-  var out=[],ok=true,cur='';
-  code.split(/;\s*/).map(function(x){return x.trim()}).filter(Boolean).forEach(function(st){
-    if(!ok)return;
-    var m=/^(print|say)\s*\(?\s*([\s\S]*?)\s*\)?$/.exec(st);
-    if(!m){ok=false;return}
-    var items=[],rest=m[2],q;
-    while(rest.length){
-      if((q=/^"((?:[^"\\]|\\.)*)"\s*(?:[,.]\s*|$)/.exec(rest)))items.push(q[1].replace(/\\(.)/g,function(z,c){return {n:'\n',t:'\t','\\':'\\','"':'"',$:'$',e:'\x1b',a:'\x07'}[c]!==undefined?{n:'\n',t:'\t','\\':'\\','"':'"',$:'$',e:'\x1b',a:'\x07'}[c]:c}));
-      else if((q=/^'((?:[^'\\]|\\.)*)'\s*(?:[,.]\s*|$)/.exec(rest)))items.push(q[1].replace(/\\([\\'])/g,'$1'));
-      else if((q=/^(-?\d+(?:\.\d+)?)\s*(?:[,.]\s*|$)/.exec(rest)))items.push(String(+q[1]));
-      else{ok=false;return}
-      if(/\$|@/.test(q[0].charAt(0)==='"'?q[1].replace(/\\./g,''):'')){ok=false;return}
-      rest=rest.slice(q[0].length);
-    }
-    cur+=items.join('')+(m[1]==='say'?'\n':'');
-  });
-  if(!ok){err(me+': this terminal runs no Perl programs (try '+me+' -v)');P.queue(function(){P.status(1)});return}
-  var L=cur.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
-  if(L.length)lines(L);
-}
-cmd('perl','/usr/bin','The Perl 5 language interpreter','perl [ -v ] [ -e program ] [ programfile ] [ argument ]...',['perl is the language Debian\'s own scripts are written in; this machine has the minimal perl-base. this terminal runs no perl program beyond one that only prints.','',
-  '-e commandline   may be used to enter one line of program.','-v   prints the version and patchlevel of your perl executable.'],function(a,raw,w){
-  var W=w.slice(1),code=null;
-  for(var i=0;i<W.length;i++){
-    if(W[i]==='-v'||W[i]==='--version'){lines(['','This is perl 5, version 40, subversion 1 (v5.40.1) built for x86_64-linux-gnu-thread-multi','(with 70 registered patches, see perl -V for more detail)','','Copyright 1987-2025, Larry Wall','',
-      'Perl may be copied only under the terms of either the Artistic License or the','GNU General Public License, which may be found in the Perl 5 source kit.','',
-      'Complete documentation for Perl, including FAQ lists, should be found on','this system using "man perl" or "perldoc perl".  If you have access to the','Internet, point your browser at https://www.perl.org/, the Perl Home Page.','']);return}
-    if(W[i]==='-e'||W[i]==='-E'){code=(code?code+'\n':'')+(W[++i]||'');continue}
-    if(/^-[eE]./.test(W[i])){code=(code?code+'\n':'')+W[i].slice(2);continue}
-    if(W[i].charAt(0)==='-')continue;
-    if(code===null){var n=P.find(W[i]);if(!n||n.type==='d'){err('Can\'t open perl script "'+W[i]+'": '+(n?'Is a directory':'No such file or directory'));P.queue(function(){P.status(2)});return}code=P.text(n).filter(function(l){return !/^#/.test(l)}).join('\n')}
-    break;
-  }
-  if(code!==null){perlRun(code,'perl');return}
-  P.input([],function(L){perlRun(L.join('\n'),'perl')}); /* the program from the standard input, until end of file */
-});
 /* fastfetch: trixie's system summary (neofetch is no longer packaged). The logo is drawn for this terminal */
 var SWIRL=['        .-""""""-.','      .\'  .--.   \'.','     /   /    \\    \\','    |   |   ()|    |','    |   |    .\'   /','     \\   \'--\'   .\'','      \'.      .\'','        \'-.  \'','           \'-.','              \'.'];
 cmd('fastfetch','/usr/bin','A fast and feature-rich system information tool similar to neofetch','fastfetch [OPTIONS...]',['prints what this machine is, beside the logo of its distribution. -l none or --logo none leaves the logo out.'],function(a){
@@ -3089,4 +3408,29 @@ cmd('fastfetch','/usr/bin','A fast and feature-rich system information tool simi
   for(var i=0;i<Math.max(SWIRL.length,I.length);i++)R.push(((SWIRL[i]||'').padEnd(24)+(I[i]||'')).replace(/\s+$/,''));
   lines(R);
 });
+/* bash finds a program by PATH: the guest's has no sbin, so what is only there is not found by its name alone (it is by its path).
+   And a program run by the name of a link to it is that name to itself (argv[0]): /usr/sbin/reboot, a link to systemctl, reboots */
+P.setup(function(){
+  Object.keys(P.paths).forEach(function(n){
+    if(!P.has(P.cmds,n))return;
+    var f=P.cmds[n];
+    function w(a,raw,words){
+      var w0=words&&words[0]||'',b=w0.replace(/^.*\//,'');
+      if(w0.indexOf('/')>=0&&b!==n&&P.has(P.cmds,b)&&P.cmds[b]!==w){P.cmds[b](a,raw,words);return}
+      if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
+      f.apply(this,arguments);
+      P.queue(function(){var g=P.cmds[n];if(g!==w){f=g;P.cmds[n]=w}}); /* a program that loads when first run is itself from then on: it is looked for the same way */
+    }
+    P.cmds[n]=w;
+  });
+});
+/* the programs that have no more here than their first answer (progs/*.js, loaded when first run): that answer, with no arguments,
+   --help or --version; for anything else, the first. One that waited for its input then waits for it here, until ^D */
+D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
+  var V=R[n],k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k],rc=x[0];
+  var L=x[1].replace(/\u0001H/g,P.st.home).split('\n');if(L[L.length-1]==='')L.pop();
+  if(rc>0)L.forEach(function(l){err(l)});else if(L.length)lines(L);
+  if(rc<0){P.input([],function(){});return}
+  P.queue(function(){P.status(Math.max(0,rc))});
+}})})};
 })(window.Phosphor);

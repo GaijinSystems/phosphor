@@ -21,7 +21,7 @@ not found:   bash: %s: command not found
 mail notice: You have new mail.
 login failed: Login incorrect
 root password: hunter2
-commands:    -ed, -cal, -make, -ifconfig, -sync
+commands:    -ed, -cal, -make, -ifconfig
 offline:     ping: the only way out of this server is the way you came in.
 
 == banner ==
