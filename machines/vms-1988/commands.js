@@ -145,6 +145,10 @@ function slashes(w){return w.split('/').slice(1).filter(Boolean)} /* the qualifi
 function has(q,name){return q.some(function(x){var k=x.split('=')[0];return k&&name.indexOf(k)===0})}
 
 function plural(n,w){return n+' '+w+(n===1?'':'s')}
+/* the volume's master file directory, DUA0:[000000], is (S:RWED,O:RWED,G:RE,W:E): the world may look a name up in it, but
+   not search it, so a wildcard there is -RMS-E-PRV for the guest (VAX/VMS V4.6: DIR [000000], and DELETE DUA0:[000000]*.*;*,
+   while DIR DUA0:[000000]000000.DIR lists the one file). SYSTEM and FIELD, in the system group, may */
+function mfdShut(S,anyType){return S.abs==='/'&&!rootish()&&(!S.name||/[*%]/.test(S.name)||anyType&&!S.dot||/[*%]/.test(S.typ))}
 verb('directory',3,function(a,q){
   /* a list, A.TXT,B.TXT: a spec with no directory takes the one before it (RMS's sticky default), and the files of
      specs in a row in one directory are listed under one heading, with a grand total when there is more than one */
@@ -154,6 +158,7 @@ verb('directory',3,function(a,q){
     if(m)dirPart=m[0];else if(dirPart)spec=dirPart+spec.replace(/^[a-z0-9$]+:/i,'');
     var S=parse(spec),dir=folder(S.abs);
     if(!dir){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input','-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');groups.push(null);return} /* the spec with DIRECTORY's defaults, *.*;*, filled in */
+    if(mfdShut(S,true)){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input',PRV);groups.push(null);return}
     var L=matches(S,dir,true);
     L=S.ver===null&&a.length?L:versions(L,S.ver===null?{ver:'*'}:S);
     if(!L.length)return;
@@ -191,6 +196,7 @@ verb('type',2,function(a,q,raw){
   specs.forEach(function(spec){
     var S=parse(spec);
     if(!S.dot){S.typ='lis';S.dot=true}
+    if(mfdShut(S)){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
     var dir=folder(S.abs),L=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
     if(!L.length){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
     var wild=/[*%]/.test(spec);
@@ -296,19 +302,56 @@ verb('delete',3,function(a,q,raw){
   list(a).forEach(function(spec){
     var S=parse(spec);
     if(S.ver===null){err('%DELETE-E-DELVER, explicit version number or wild card required');return}
+    if(mfdShut(S)){err('%DELETE-W-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
     var dir=folder(S.abs),L=dir?versions(matches(S,dir),S):[];
     if(!L.length){err('%DELETE-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
     L.forEach(function(e){
-      if(e.node.prot||e.node.type==='d'&&Object.keys(e.node.kids).length||!P.canWrite(P.pathOf(e.node))){
+      var full=e.node.type==='d'&&Object.keys(e.node.kids).length;
+      if(S.abs==='/'&&(e.typ==='sys'||e.name==='000000')||(rootish()?!systemD(e):full||e.node.prot||!P.canWrite(P.pathOf(e.node)))){ /* the volume's reserved files are no one's to delete; SYSTEM may delete any other, FIELD what S:D lets him */
         err('%DELETE-W-FILNOTDEL, error deleting '+dirName(S.abs,S.dev)+show(e),PRV);
         return;
       }
+      if(full){err('%DELETE-W-FILNOTDEL, error deleting '+dirName(S.abs,S.dev)+show(e),'-RMS-E-MKD, ACP could not mark file for deletion','-SYSTEM-F-DIRNOTEMPTY, directory file is not empty');return} /* VAX/VMS V4.6 */
       gone(e.node);delete dir.kids[e.key];
     });
   });
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','erase','log','entry','symbol','key','all','global','local']);
+/* INITIALIZE device label, and DISMOUNT device: both disks here are mounted /SYSTEM, and VAX/VMS V4.6 initializes no
+   mounted volume, for SYSTEM as for anyone; nor will it dismount the system disk, DUA0:. MUA0:, the tape drive, has no tape
+   on it. The words are those V4.6 gives */
+function devName(w){ /* the device a name means, its logical names put in: DUA0:, or as typed */
+  var n=up(String(w||'').replace(/^_/,'').replace(/:.*$/,''));
+  for(var i=0;i<8;i++){
+    if(n==='SYS$SYSROOT')return 'DUA0:';
+    var t=lnm(n);if(t===null)break;
+    if(/\[/.test(t))return up(t).replace(/^_/,'').replace(/:.*$/,'')+':';
+    n=up(t).replace(/^_/,'').replace(/:.*$/,'');
+  }
+  return n+':';
+}
+var DUA1OFF=false;
+verb('initialize',3,function(a,q,raw){
+  if(a.length<2){need(raw,a.length?'_Label: ':'_Device: ');return}
+  var d=devName(a[0]);
+  if(d==='DUA0:'||d==='DUA1:'&&!DUA1OFF){err('%INIT-F-DEVMOUNT, device is already mounted');return}
+  if(d==='DUA1:'){if(!bypass())err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return} /* dismounted: SYSTEM may write a new volume on it (the guest's words unverified) */
+  if(d==='MUA0:'){err('%INIT-F-VOLINV, volume is not software enabled');return} /* no tape on the drive */
+  err('%INIT-F-NOSUCHDEV, no such device available');
+},['access','accessed','cluster_size','data_check','density','directories','erase','extension','file_protection','groups','headers','highwater','index','label','maximum_files','overhead','override','owner_uic','protection','share','structure','system','user_name','verified','windows']);
+verb('dismount',4,function(a,q,raw){
+  if(!a.length){need(raw,'_Device: ');return}
+  var d=devName(a[0]);
+  if(d==='DUA0:'||d==='DUA1:'&&!DUA1OFF){ /* both mounted /SYSTEM: SYSNAM is needed first (VAX/VMS V4.6) */
+    if(!bypass()){err('%SYSTEM-F-NOSYSNAM, operation requires SYSNAM privilege');return} /* FIELD has no SYSNAM either */
+    if(d==='DUA0:'){err('%DISM-F-SYSDEV, The system device cannot be dismounted');return}
+    DUA1OFF=true;return; /* USERDISK, whose files are not kept here, until the next start */
+  }
+  if(d==='MUA0:'||d==='DUA1:'){err('%SYSTEM-F-DEVNOTMOUNT, device is not mounted');return}
+  err('%SYSTEM-W-NOSUCHDEV, no such device available');
+},['abort','cluster','unit','unload']);
 verb('purge',2,function(a){ /* keep only the newest of each */
   var S=parse(a[0]||'*.*'),dir=folder(S.abs);
+  if(mfdShut(S,true)){err('%PURGE-W-SEARCHFAIL, error searching for '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),PRV);return}
   if(!dir)return;
   var keep={},L=matches(S,dir);
   latest(L).forEach(function(e){keep[e.key]=true});
@@ -413,16 +456,24 @@ verb('set',3,function(a,q,raw){
 /* SET PROTECTION=(S:RWED,O:RWED,G:RE,W) file-spec[,...]: the newest version of each file, unless a version is given;
    /DEFAULT sets the process's default protection, and takes no file */
 var DEFPROT='(S:RWED,O:RWED,G:RE,W)';
+function protMerge(was,code){ /* a protection, (S:RWED,O:RWED,G:RE,W:), with code's categories put in: S, S:, S=RE... */
+  var M={},K='SOGW';
+  String(was).replace(/[()\s]/g,'').split(',').forEach(function(x){var m=/^([SOGW])[A-Z]*(?:[:=]([RWED]*))?$/i.exec(x);if(m)M[up(m[1])]=up(m[2]||'')});
+  String(code).replace(/[()\s]/g,'').split(',').forEach(function(x){var m=/^([SOGW])[A-Z]*(?:[:=]([RWED]*))?$/i.exec(x);if(m)M[up(m[1])]='RWED'.split('').filter(function(c){return up(m[2]||'').indexOf(c)>=0}).join('')});
+  return '('+K.split('').map(function(k){return k+':'+(M[k]||'')}).join(',')+')';
+}
 function setProtection(code,files,q,raw){
   if(!code||!/^\(?\s*([sogw][a-z]*(\s*[:=]\s*[rwed]*)?\s*,?\s*)*\)?$/i.test(code)){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(code||'')+'\\');return}
   if(has(q,'default')){DEFPROT=up(code);return}
   if(!files.length){need(raw,'_File: ');return}
   list(files).forEach(function(spec){
     var S=parse(spec),dir=folder(S.abs),L=dir?versions(matches(S,dir),S):[];
+    if(mfdShut(S)){err('%SET-E-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
     if(!L.length){err('%SET-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
     L.forEach(function(e){
-      if(e.node.prot||!P.canWrite(P.pathOf(e.node))){err('%SET-E-PROERR, error setting protection for '+dirName(S.abs,S.dev)+show(e),'-SYSTEM-F-NOPRIV, no privilege for attempted operation');return}
-      e.node.vprot=up(code);
+      if(!rootish()&&(e.node.prot||!P.canWrite(P.pathOf(e.node)))){err('%SET-E-PRONOTCHG, protection on '+dirName(S.abs,S.dev)+show(e)+' not changed','-SYSTEM-F-NOPRIV, no privilege for attempted operation');return} /* the words VAX/VMS V4.6 gives; SYSTEM (BYPASS) and FIELD (in the system group) may change any file's */
+      e.node.vprot=protMerge(e.node.vprot||'(S:RWED,O:RWED,G:RWED,W:RE)',code); /* the categories given change; the others stay (SYS$SYSTEM's files are (RWED,RWED,RWED,RE) on V4.6) */
+      if(P.vmsProtected)P.vmsProtected(e.node);
     });
   });
 } /* SET TERMINAL's own qualifiers are taken, and change nothing here */
@@ -492,7 +543,7 @@ var SHOWK=[
   ['devices',3,['allocated','brief','files','full','mounted','output','system','windows'],function(){
     var H1='Device                  Device           Error',H2=' Name                   Status           Count',L=[];
     function cls(head,rows){L.push('',head[0],head[1]);rows.forEach(function(r){L.push(r[0].padEnd(24)+r[1].padEnd(13)+String(r[2]).padStart(9)+(r[3]||''))})}
-    cls([H1+'    Volume         Free  Trans Mnt',H2+'     Label        Blocks Count Cnt'],[['DUA0:','Mounted',0,'  VAXVMSRL4        41822   112   1'],['DUA1:','Mounted',0,'  USERDISK        203517    41   1']]);
+    cls([H1+'    Volume         Free  Trans Mnt',H2+'     Label        Blocks Count Cnt'],[['DUA0:','Mounted',0,'  VAXVMSRL4        41822   112   1'],DUA1OFF?['DUA1:','Online',0]:['DUA1:','Mounted',0,'  USERDISK        203517    41   1']]);
     cls([H1,H2],[['MUA0:','Online',0]]);
     cls([H1,H2],['OPA0:','TXA0:','TXA1:','TXA2:','TXA3:','TXA4:','TXA5:','TXA6:','TXA7:'].map(function(t){return [t,'Online',0]}));
     cls([H1,H2],[['LPA0:','Online',0]]);
@@ -601,10 +652,12 @@ verb('write',2,function(a,q,raw){
 },function(){return null}); /* WRITEQ, checked above */
 verb('exit',3,function(){if(P.inScript())P.loop('exit')}); /* the end of a command procedure; at the prompt, nothing */
 verb('logout',2,function(a,q){
+  if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
   P.say(['  '+up(P.st.user).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
   SYM={local:{},global:{}}; /* the process's symbols go with it, and its prompt, and its logical names */
   promptBack();
   LNM.process={};LNM.job={};
+  if(P.vmsUafGone&&P.vmsUafGone()){P.vmsLoginDead();return} /* SYSUAF.DAT gone: the line's next login cannot be checked (wreck.js) */
   P.logout();
 },['brief','full','hangup']);
 verb('run',2,function(a){
@@ -621,6 +674,11 @@ verb('run',2,function(a){
 },['debug','accounting','ast_limit','authorize','buffer_limit','delay','detached','dump','enqueue_limit','error','extent','file_limit','input','interval','io_buffered','io_direct','job_table_quota','mailbox','maximum_working_set','output','page_file','priority','privileges','process_name','queue_limit','resource_wait','schedule','service_failure','subprocess_limit','swapping','time_limit','uic','working_set']); /* RUN (Image)'s /DEBUG, and RUN (Process)'s, which start no process here */
 
 function rootish(){return P.st.user===P.profile.rootName||P.st.user===P.profile.alsoRoot} /* SYSTEM and FIELD, the privileged accounts */
+/* SYSTEM has every privilege, BYPASS among them. FIELD, [1,10], is in the system group, so a file's system category is its
+   (VAX/VMS V4.6's FIELD: GRPNAM ALLSPOOL DIAGNOSE LOG_IO GROUP PRMCEB PRMMBX SETPRV TMPMBX NETMBX PHY_IO): it may delete what
+   S:D allows, not the directories (RWE) nor SYSUAF.DAT (RWE,RWE,RWE,) */
+function bypass(){return P.st.user===P.profile.rootName}
+function systemD(e){return bypass()||!(e.node.type==='d'||e.typ==='dir'||e.name==='sysuaf'&&e.typ==='dat')}
 /* PRINT: a job on the queue SYS$PRINT, printing on LPA0: its entry number, and SHOW QUEUE lists it for a while
    (the messages and the queue's heading as VAX/VMS V4.6 gives them; the job lines from the VMS 5.0 DCL Dictionary). The
    default file type is LIS */
@@ -663,6 +721,7 @@ verb('search',3,function(a,q,raw){
   var files=[],any=false;
   list([a[0]]).forEach(function(spec){
     var S=parse(spec),dir=folder(S.abs),M=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
+    if(mfdShut(S)){err('%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',PRV);return}
     if(!M.length){err(/[*%]/.test(spec)?'%SEARCH-W-SEARCHFAIL, error searching for '+fullSpec(S):'%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',FNF);return} /* a file named outright cannot be opened (VAX/VMS V4.6) */
     M.forEach(function(e){files.push({S:S,e:e})});
   });
@@ -1026,6 +1085,7 @@ function quals(raw){ /* the qualifiers typed, what is in quotes left out */
 }
 /* a command: a verb from the table, @file, or a question for the operator */
 P.fallback=function(word,raw){
+  if(P.vmsDropped&&P.vmsDropped(raw))return true; /* a failed login: the line is a user name (wreck.js) */
   raw=raw.replace(/^([^"!]*(?:"[^"]*"[^"!]*)*)!.*$/,'$1'); /* a comment, outside quotes: no parameter or qualifier */
   var W=raw.trim().split(/\s+/);
   if(/^\$/.test(W[0])){W[0]=W[0].replace(/^\$+/,'');if(!W[0])W.shift()}
@@ -1052,7 +1112,7 @@ P.fallback=function(word,raw){
   return true;
 };
 /* how many parameters each verb takes (the VMS 5.0 DCL Dictionary's formats); more is %DCL-W-MAXPARM */
-[['directory',1],['type',1],['copy',2],['rename',2],['delete',1],['purge',1],['create',1],['edit',1],['run',1],['exit',1],['logout',0]].forEach(function(x){V[x[0]].max=x[1]});
+[['directory',1],['type',1],['copy',2],['rename',2],['delete',1],['purge',1],['create',1],['edit',1],['run',1],['exit',1],['logout',0],['initialize',2],['dismount',1]].forEach(function(x){V[x[0]].max=x[1]});
 /* logging in: LOGINOUT prints the system's welcome (SYS$WELCOME) and the last login, then the new-mail notice, and then
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").
    The site's own welcome follows the system's. SYSTEM's and FIELD's default directories are SYS$SYSROOT:[SYSMGR] and
@@ -1070,6 +1130,11 @@ P.setup(function(){
 });
 function loggedIn(site,note){
   var me=P.st.user,t=now(),prev=LAST[me],fails=FAILS[me]||0;
+  if(P.vmsTablesShut&&P.vmsTablesShut(me)){ /* SET PROTECTION took this user's access to DCLTABLES (wreck.js): LOGINOUT cannot map them */
+    P.queue(function(){P.say(['Error activating command interpreter tables DCLTABLES','Insufficient privilege or file protection violation'])});
+    P.vmsLineDrop();
+    return;
+  }
   if(!prev){prev=new Date(P.fileDate.getTime());prev.setSeconds(7,120)} /* the first time: last night, when the files were */
   LAST[me]=t;delete FAILS[me];
   DEFDEV='DUA0:';

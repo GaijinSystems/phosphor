@@ -12,9 +12,11 @@ Phosphor.setup(function(P){
     exe('/'+r[0]+';1',r[1]*512);
   });
   ['syscbi','syserr','sysexe','syshlp','syslib','sysmaint','sysmgr','sysmsg','systest','sysupd'].forEach(function(n){d('/sys0/'+n)});
-  [['authorize',96],['backup',318],['dcl',342],['directory',52],['edt',540],['loginout',112],['mail',260],['phone',98],['set',158],['show',204],['sys',2048],['sysboot',84],['sysgen',186],['type',14],['vmb',32]].forEach(function(r){
+  [['authorize',96],['backup',318],['dcl',342],['directory',52],['edt',540],['loginout',112],['mail',260],['phone',98],['set',158],['show',204],['sys',2048],['sysboot',84],['sysgen',186],['sysinit',40],['type',14],['vmb',32]].forEach(function(r){
     exe('/sys0/sysexe/'+r[0]+'.exe;1',r[1]*512);
   });
+  /* STARTUP.COM, which SYSINIT has the STARTUP process run at each boot: a short one in its form, not DIGITAL's */
+  f('/sys0/sysexe/startup.com;1',['$ ! VAX/VMS system startup','$ SET NOON','$ RUN SYS$SYSTEM:SYSGEN','AUTOCONFIGURE ALL','$ @SYS$MANAGER:VMSIMAGES INSTALL','$ RUN SYS$SYSTEM:JOBCTL','$ @SYS$MANAGER:SYSTARTUP','$ EXIT']);
   P.put('/sys0/sysexe/sysuaf.dat;1','f',{owner:'system',date:SD,bin:true,size:120*512,prot:true});
   exe('/sys0/syshlp/helplib.hlb;1',1450*512);exe('/sys0/syshlp/edthelp.hlb;1',210*512);exe('/sys0/syshlp/mailhelp.hlb;1',96*512);
   exe('/sys0/syslib/dcltables.exe;1',356*512);exe('/sys0/syslib/librtl.exe;1',420*512);exe('/sys0/syslib/starlet.olb;1',3810*512);
