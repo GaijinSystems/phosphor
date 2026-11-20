@@ -22,15 +22,18 @@ cmd('uname','print the name of the system','uname [ -snrvma ]',['prints what thi
   P.typeLine((o.length?o:['IRIX']).join(' '));
 },'/bin');
 cmd('hinv','hardware inventory','hinv','lists the hardware in this machine.',function(){
-  P.say(['1 100 MHZ IP17 Processor','FPU: MIPS R4010 Floating Point Chip Revision: 0.0','CPU: MIPS R4000 Processor Chip Revision: 2.2',
-    'On-board serial ports: 2','Data cache size: 8 Kbytes','Instruction cache size: 8 Kbytes','Secondary unified instruction/data cache size: 1 Mbyte','Main memory size: 256 Mbytes, 4-way interleaved',
-    'Integral Ethernet: ec0, version 1','Integral SCSI controller 0: Version WD33C93B, revision D','Disk drive: unit 1 on SCSI controller 0','Graphics board: VGX']);
+  /* as the Crimson Field Service Handbook's sample has it: hinv gives the 50 MHz the R4000 is fed (it runs at twice that), the four serial
+     ports, and the IO3B board in slot F with its Ethernet (et0) and its two WD33C93A SCSI channels */
+  P.say(['1 50 MHZ IP17 Processor','FPU: MIPS R4010 Floating Point Chip Revision: 0.0','CPU: MIPS R4000 Processor Chip Revision: 2.2',
+    'On-board serial ports: 4','Data cache size: 8 Kbytes','Instruction cache size: 8 Kbytes','Secondary unified instruction/data cache size: 1 Mbyte','Main memory size: 256 Mbytes',
+    'I/O board, slot F: IO3B','Integral Ethernet: et0, IO3','Integral SCSI controller 0: Version WD33C93A, revision 9','Integral SCSI controller 1: Version WD33C93A, revision 9',
+    'Disk drive: unit 1 on SCSI controller 0','Graphics board: VGX']);
 },'/bin');
 cmd('versions','list installed software','versions','lists the software installed on this machine.',function(){
   P.say(['I = Installed, R = Removed','','   Name                 Date      Description','I  eoe1                 11/20/92  Execution Only Environment 1, 4.0.5','I  eoe2                 11/20/92  Execution Only Environment 2, 4.0.5','I  dev                  11/20/92  Development System, 4.0.5','I  demos                11/20/92  Graphics Demonstrations, 4.0.5','I  4Dwm                 11/20/92  4Dwm Window Manager, 4.0.5']);
 });
 cmd('env','print the environment','env','prints the environment.',function(){
-  P.say(['HOME='+P.st.home,'LOGNAME='+P.st.user].concat(P.envRows()));
+  P.cmds.printenv([]); /* the environment in its order, as printenv shows it */
 },'/bin');
 function procs(){return [['root',0,0,'sched'],['root',1,0,'/etc/init'],['root',112,1,'/usr/etc/routed'],['root',131,1,'/usr/etc/inetd'],['root',144,1,'/usr/lib/lpsched'],['root',188,1,'/usr/bin/X11/Xsgi -bs'],[P.st.owner,201,188,'4Dwm'],[P.st.owner,233,201,'fsn'],[P.st.user,244,1,'-csh']]} /* user, pid, ppid, command */
 P.procs=function(){return procs().map(function(r){return {pid:r[1],mine:r[0]===P.st.user,cmd:r[3]}})}; /* for kill and $$ */
@@ -40,9 +43,10 @@ cmd('ps','process status','ps [ -ef ]','lists your processes. -e lists everyone\
   P.jobs().forEach(function(j){if(j.pid!==me)T.push([P.st.user,j.pid,244,j.cmd])}); /* the jobs started with & */
   T.push([P.st.user,me,244,'ps '+a.join(' ')]);
   var R=/e/.test(f)?T:T.slice(n);
+  /* SVR3's ps.c headers: COMMAND for plain ps and -f (COMD only with -l) */
   function tty(r){return (r[0]===P.st.user?'ttyd2':'?').padEnd(6)+'   0:01 '}
   if(/f/.test(f))P.say(['     UID   PID  PPID  C    STIME TTY      TIME COMMAND'].concat(R.map(function(r){return r[0].padStart(8)+String(r[1]).padStart(6)+String(r[2]).padStart(6)+'  0 '+P.short(P.st.login).slice(7).padStart(8)+' '+tty(r)+r[3]})));
-  else P.say(['   PID TTY      TIME COMD'].concat(R.map(function(r){return String(r[1]).padStart(6)+' '+tty(r)+r[3].split(' ')[0].replace(/^.*\//,'')})));
+  else P.say(['   PID TTY      TIME COMMAND'].concat(R.map(function(r){return String(r[1]).padStart(6)+' '+tty(r)+r[3].split(' ')[0].replace(/^.*\//,'')})));
 },'/bin');
 cmd('df','disk free','df [ -k ]',['shows how full each disk is, in blocks of 512 bytes.','','-k   give the sizes in kilobytes instead.'],function(a){
   var k=a.some(function(x){return /^-\w*k/.test(x)}),D=[['/dev/root',1900168,1247112,653056,'66%','/'],['/dev/usr',3808272,3056120,752152,'80%','/usr']];
@@ -51,12 +55,11 @@ cmd('df','disk free','df [ -k ]',['shows how full each disk is, in blocks of 512
     return d[0].padEnd(21)+'efs'+n(d[1],9)+n(d[2],8)+n(d[3],8)+d[4].padStart(6)+'  '+d[5];
   })));
 },'/bin');
-cmd('gr_osview','graphical system monitor','gr_osview','shows what the machine is doing, in pictures.',function(){
-  P.say(['gr_osview: cannot open display: this is a serial line.']);
-});
-P.stubs(['flight','buttonfly','dog','ideas','arena','newave','insect'],function(n){
-  P.typeLine(n+": can't open display. you are at 9600 baud; the graphics are in the other room.");
-},{hidden:true});
+/* the GL programs: with no DISPLAY set, the GL draws on the machine's own screen, the console's, where the owner's 4Dwm lets anyone's window
+   in. So the program runs there, in the other room, and says nothing here; it runs until ctrl-c */
+function onConsole(){P.queue(function(){return P.sleep(600e3)})}
+cmd('gr_osview','graphical system monitor','gr_osview','shows what the machine is doing, in pictures, in a window on the screen.',onConsole);
+P.stubs(['flight','buttonfly','dog','ideas','arena','newave','insect'],onConsole,{hidden:true});
 
 /* a brief nod to the film; ctrl-c gets you out */
 P.command({names:['access'],noHelpFlag:true,hidden:true,run:function(a){
@@ -137,6 +140,40 @@ P.command({names:['fsn'],help:'browse the files in pictures',path:'/usr/sbin',
   run:function(){
     if(P.piped()){P.typeLine("fsn: can't open display",'err');return}
     P.program(Fsn);
+  }});
+/* the programs in progs.js, which load when first run, and their manual pages */
+[['find','/bin','find files','find path-list predicate-list',['goes down each folder in the path-list, testing each file against the predicates. -print prints its name; -name pattern, -type c (d, f, c or b), -user name, -group name, -size n, -links n, -perm octal, -mtime n, -atime n, -ctime n, -newer file and -inum n test it; -exec command ; and -ok command ; run a command, {} standing for the name; -depth tests a folder after what is in it. ! negates, -o is or, and ( ) groups.']],
+ ['diff','/bin','differential file comparator','diff [ -efbh ] file1 file2',['tells what lines must be changed in two files to bring them into agreement. lines of the form n1 a n3,n4, n1,n2 d n3 and n1,n2 c n3,n4 say what to add, delete or change, followed by the lines affected: < for the first file, > for the second.','','-e   an ed script that makes file2 from file1.','-f   the same, in the opposite order (not for ed).','-b   trailing blanks are ignored, and other strings of blanks compare equal.']],
+ ['od','/bin','octal dump','od [ -bcdosx ] [ file ] [ [ + ]offset[ . ][ b ] ]',['dumps the file, a 16-bit word at a time, in the formats given: -b bytes in octal, -c bytes as characters, -d words in unsigned decimal, -o in octal (the default), -s in signed decimal, -x in hexadecimal. the offset says where to start: octal, or decimal with a ., times 512 with b.']],
+ ['pg','/usr/bin','file perusal filter for soft-copy terminals','pg [ file ... ]',['shows the files a screenful at a time. after each, at its : prompt, return or space shows the next page and q quits. at the end of a file the prompt is (EOF):.']],
+ ['more','/usr/bsd','file perusal filter for crt viewing','more [ -s ] [ name ... ]',['shows the text a screenful at a time, with --More-- at the bottom. space shows the next screen, return one more line, d half a screen, q quits.']],
+ ['id','/usr/bin','print user and group ids and names','id',['prints your user id and group id, with their names.']],
+ ['logname','/usr/bin','get login name','logname',['prints the name you logged in with, as LOGNAME has it.']],
+ ['news','/usr/bin','print news items','news [ -a ] [ -n ] [ -s ] [ items ]',['prints the items in /usr/news that are newer than your last look, newest first. -a all of them, -n their names only, -s how many.']],
+ ['lp','/usr/bin','send requests to a line printer','lp [ -d dest ] [ file ... ]',['sends the files to be printed.']],
+ ['lpstat','/usr/bin','print line printer status information','lpstat [ -t ] [ -r ] [ -d ]',['tells the state of the print service: -r whether the scheduler is running, -d the default destination, -t all of it.']],
+ ['netstat','/usr/etc','show network status','netstat [ -a ] [ -i ] [ -r ]',['shows the active connections; -a the servers too, -i the network interfaces, -r the routing tables.']],
+ ['cc','/usr/bin','MIPS C compiler','cc [ option ] ... file ...',['compiles and links the C files named, into a.out unless -o names it; -c stops at the object file. programs that use the Graphics Library link with -lgl_s.']]
+].forEach(function(c){P.later('progs.js',{names:[c[0]],path:c[1],noHelpFlag:true,man:{what:c[2],syn:c[3],desc:c[4]}})});
+
+/* /bin/csh, everyone's login shell: csh at the terminal starts another, which reads ~/.cshrc (not .login: it is no login shell) and which
+   exit or ^D ends; csh -c command and csh file [ arg ... ] run theirs with it, as a process of their own */
+P.command({names:['csh'],path:'/bin',noHelpFlag:true,
+  man:{what:'a shell (command interpreter) with C-like syntax',syn:'csh [ -c command ] [ file [ argument ... ] ]',desc:['the shell everyone here logs in to. with no arguments, a new one starts at the terminal; exit or ctrl-d ends it.','',
+    '-c command   runs the command, then ends.','file   runs the commands in the file, with the arguments as $argv.']},
+  run:function(a,raw,words){
+    var w=words.slice(1);
+    function own(fn){var back=P.keep();P.bourne.csh(fn);P.queue(back,true)}
+    if(w[0]==='-c'){if(w.length>1)own(function(){P.runScript([w[1]],['csh'].concat(w.slice(2)))});return}
+    if(w.length){
+      var n=P.unread(P.find(w[0]));
+      if(!n||n.type==='d'||n.prot){P.typeLine(w[0]+': '+(!n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'),'err');P.status(1);return}
+      own(function(){P.runScript(P.text(n),w.slice())});return;
+    }
+    if(P.stdin()||P.subshell()||P.inScript())return;
+    P.bourne.start(true);
+    var rc=P.find(P.st.home.replace(/\/$/,'')+'/.cshrc');
+    if(rc&&rc.type==='f'&&!P.unread(rc).prot)P.runScript(P.text(rc),null,{name:'.cshrc'});
   }});
 /* /bin/sh is System V's Bourne shell, not csh: sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});

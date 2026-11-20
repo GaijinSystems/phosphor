@@ -11,6 +11,8 @@ homes:     /usr/people
 # the guest's own: what csh reads at start, login and logout, and sh at login
 guest files: .cshrc, .login, .logout, .profile
 hostname:  crimson
+# getty's prompt on the serial ports, from /etc/gettydefs: a blank line, then the host's name
+login prompt: {hostname} login:
 case:      sensitive
 root password: nedry
 mail notice: You have mail.
@@ -25,7 +27,6 @@ PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
 ~ port 2, 9600 baud
 
 == boot ==
-System Maintenance Menu @200
 Starting up the system... @500
 
 IRIX Release 4.0.5 IP17 Version 06151813 System V @100
@@ -35,38 +36,33 @@ All Rights Reserved. @300
 Root on dks0d1s0, swap on dks0d1s1 @200
 The system is coming up. @300
 Mounting filesystems: / /usr @300
-Configuring ec0 as {hostname} @200
+Configuring et0 as {hostname} @200
 Network daemons: routed portmap inetd. @250
-Starting 4Dwm on the console; port 2 is yours. @300
-
-IRIS console login ({hostname}) @100
+@100
 
 == dmesg ==
 IRIX Release 4.0.5 IP17 Version 06151813 System V
 Copyright 1987-1992 Silicon Graphics, Inc.
 All Rights Reserved.
 Root on dks0d1s0, swap on dks0d1s1
-Ethernet: ec0, address 08:00:69:00:00:00
+Ethernet: et0, address 08:00:69:00:00:00
 Graphics: VGX, 24 bitplanes, 2 raster managers
 ~ port 2: phosphor-9 video terminal, 9600 baud
 
 == ifconfig ==
-ec0: flags=63<UP,BROADCAST,NOTRAILERS,RUNNING>
+et0: flags=63<UP,BROADCAST,NOTRAILERS,RUNNING>
 	inet 192.48.153.20 netmask 0xffffff00 broadcast 192.48.153.255
 lo0: flags=49<UP,LOOPBACK,RUNNING>
 	inet 127.0.0.1 netmask 0xff000000
 
-== aliases ==
-cl  = clear ; ls
-cll = clear ; ls -l
-la  = ls -a
-ll  = ls -l
-lla = ls -l -a
-
 == file: .cshrc ==
 set path=(. /usr/sbin /usr/bsd /bin /usr/bin /etc /usr/etc /usr/demos/bin)
 set history=40
+alias cl 'clear ; ls'
+alias cll 'clear ; ls -l'
+alias la 'ls -a'
 alias ll 'ls -l'
+alias lla 'ls -l -a'
 
 == file: readme ==
 this is a phosphor-9 video terminal.
