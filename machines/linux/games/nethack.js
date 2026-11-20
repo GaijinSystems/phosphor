@@ -6263,7 +6263,7 @@ P.command({names:['nethack'],run:function(a,raw,words){
         now:function(){return Date.now()/1000},random:function(k){return window.crypto.getRandomValues(new Uint8Array(k))},
         write:function(o){o.forEach(function(b){T.write(b)})},
         later:function(ms,f){return S.after(ms,function(){f();show()})},
-        exit:function(code){if(!$keepFiles($FS))lost=true;P.status(code);quit()}},parts.image,(words||['nethack']).slice(0,20).map(function(w,i){return i?String(w):'nethack'}));
+        exit:function(code){if(!$keepFiles($FS))lost=true;P.status(code);quit()}},parts.image,(words||['nethack']).slice(0,20).map(function(w,i){return i?String(w):'/usr/lib/games/nethack/nethack-console'})); /* Debian's nethack is a script that runs the real program by its full name */
       window.addEventListener('pagehide',hup); /* closing the page hangs up the terminal: NetHack saves the game */
       C.step();show();
     }

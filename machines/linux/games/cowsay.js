@@ -26,9 +26,12 @@ function cow(name){ /* the picture, from the cowfile, or null when there is none
   var path=name.indexOf('/')>=0,n=P.find(path?name:COWS+'/'+name.replace(/\.cow$/,'')+'.cow');
   if(!path&&(!n||n.type==='d'))return null;
   if(!n||n.type==='d'||n.prot||!P.may(n,'r'))return [];
-  var T=P.text(n),a=-1,b=-1;
-  T.forEach(function(l,i){if(a<0&&/<<\s*"?EOC"?\s*;/.test(l))a=i;else if(a>=0&&b<0&&/^EOC\s*$/.test(l))b=i});
-  return a<0||b<0?null:T.slice(a+1,b);
+  var T=P.text(n),a=-1,b=-1,tag=null,m;
+  T.forEach(function(l,i){if(a<0&&(m=/\$the_cow\s*=\s*<<\s*"?(\w+)"?/.exec(l))){a=i;tag=m[1]}else if(a>=0&&b<0&&l===tag)b=i}); /* the here-document, whatever it ends with */
+  if(a<0||b<0)return null;
+  var pic=T.slice(a+1,b);
+  pic.chop=T.slice(0,a).some(function(l){return /^\$extra\s*=\s*chop\(\$eyes\);/.test(l)}); /* three-eyes.cow: $eyes .= ($extra x 2), its last eye twice more */
+  return pic;
 }
 P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
   var think=/cowthink$/.test(w[0]),args=w.slice(1),eyes='oo',tongue='  ',file='default',W=40,keep=false,words=[];
@@ -38,7 +41,9 @@ P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
     if(!/^-./.test(x)||words.length){words.push(x);continue}
     if(x==='-l'){
       var d=P.find(COWS,true);
-      P.say(['Cow files in '+COWS+':',(d?Object.keys(d.kids).filter(function(k){return /\.cow$/.test(k)}).sort().map(function(k){return k.replace(/\.cow$/,'')}):[]).join(' ')]);
+      var R=['Cow files in '+COWS+':'],cur=''; /* Text::Wrap's wrap(), its 76 columns: lines of 75 at most */
+      (d?Object.keys(d.kids).filter(function(k){return /\.cow$/.test(k)}).map(function(k){return k.replace(/\.cow$/,'')}).sort():[]).forEach(function(k){if(cur&&cur.length+1+k.length>75){R.push(cur);cur=k}else cur=cur?cur+' '+k:k});
+      P.say(R.concat([cur]));
       return;
     }
     if((m=/^-([efTW])(.*)$/.exec(x))){
@@ -53,7 +58,8 @@ P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
     P.typeLine('Unknown option: '+x.slice(1),'err');return;
   }
   var pic=cow(file);
-  if(!pic){P.typeLine((think?'cowthink':'cowsay')+': Could not find '+file+' cowfile!','err');P.status(1);return}
+  if(!pic){P.typeLine((think?'cowthink':'cowsay')+': Could not find '+file+' cowfile!','err');P.status(2);return} /* die(): $! is ENOENT, 2 */
+  if(pic.chop)eyes=eyes.slice(0,-1)+eyes.slice(-1).repeat(3);
   function draw(L){
     L=keep?L.map(untab):fill(L,W);
     if(!L.length)L=[''];
@@ -64,7 +70,7 @@ P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
     });
     R.push(' '+'-'.repeat(n+2));
     var V={thoughts:think?'o':'\\',eyes:eyes,tongue:tongue}; /* Perl's escapes first, then the variables; a function, so $$ eyes stay $$ */
-    pic.forEach(function(l){R.push(l.replace(/\\(.)/g,'$1').replace(/\$(thoughts|eyes|tongue)/g,function(m,k){return V[k]}))});
+    pic.forEach(function(l){R.push(l.replace(/\\(.)/g,'$1').replace(/\$(?:\{(thoughts|eyes|tongue)\}|(thoughts|eyes|tongue))/g,function(m,k,j){return V[k||j]}))});
     P.say(R);
   }
   if(words.length)draw([words.join(' ')]);

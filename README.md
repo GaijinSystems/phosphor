@@ -605,8 +605,8 @@ machine.
 ### Keeping Linux current
 
 The other machines are fixed in their year. `linux` takes the visitor's year, but what it
-shows (Debian 13.7, kernel 6.12.111, its package versions, and the apt and
-unattended-upgrades logs, last run on 14 October 2026) was taken from Debian when this
+shows (Debian 13.7, kernel 6.12.117, its package versions, and the apt and
+unattended-upgrades logs, last run on 13 November 2026) was taken from Debian when this
 release was made. Left alone, it ages into a server nobody patches, which is believable for
 a while. Refresh it about once per Debian release, when a new major version comes out (Debian
 14 "forky" is expected around 2027), or sooner if you like. In `machines/linux/`:
@@ -843,6 +843,10 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **CP/M's DRI programs** (`machines/cpm-1982/dri.js`: ASM, LOAD, DDT, DUMP, SUBMIT and XSUB, Digital Research's own CP/M 2.2
   binaries, which the 8080 in `i8080.js` runs) are under the licence DRDOS, Inc. gave for CP/M in 2022
   (http://www.cpm.z80.de/license.html), whose notice is kept in the file.
+- **The Debian machine's texts taken from Debian 13's packages** (the cows in `machines/linux/fs.js`, the `/etc/skel` files,
+  the configuration files in `etc.js`, the package records in `dpkg.js`, nano's screens and help in `nano.js`, the
+  `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences: GPL-family, Artistic or
+  compatible, as each package's `/usr/share/doc/*/copyright` says.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten

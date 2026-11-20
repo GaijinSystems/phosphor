@@ -6,7 +6,7 @@
 function game(files,names,man,o){
   P.later(files,Object.assign({names:[].concat(names),path:'/usr/games',man:man,hidden:true},o||{}));
 }
-game(['../shared/zmachine.js','games/frotz.js'],'frotz',{what:'interpreter for Infocom and other Z-Machine games',syn:'frotz [ -h # ] [ -s # ] [ -v ] [ -w # ] file [blorb_file]',desc:[
+game(['../shared/zmachine.js','games/frotz.js'],['frotz','dfrotz','zcode-interpreter','frotz-launcher'],{what:'interpreter for Infocom and other Z-Machine games',syn:'frotz [ -h # ] [ -s # ] [ -v ] [ -w # ] file [blorb_file]',desc:[
   'plays the story files of Infocom\'s text adventures, and of the games written since for the Z-machine. type your commands in plain words; the game answers, and the line at the top says where you are and how you are doing.',
   'a story file that is not in the working directory is looked for in the directories named in INFOCOM_PATH. on this machine the administrator has put zork1.z3, zork2.z3 and zork3.z3 there, so frotz zork1.z3 starts Zork I.','',
   'save and restore keep your game in this browser, under a name you choose. ctrl-c leaves at once.','',
@@ -40,8 +40,9 @@ game('games/cmatrix.js','cmatrix',{what:'simulates the display from "The Matrix"
   'fills the screen with falling columns of characters, until q or ctrl-c. this glass shows them in the only colour it has, which happens to be the right one.','',
   '-s   screensaver: any key stops it.',
   '-u   delay between updates, 0 to 10. 4 by default.',
-  '-a   asynchronous scroll. -b bold characters on, -B all bold characters, -n no bold characters. -o old-style scrolling. -l linux mode, -x x window mode, -f force the linux $TERM type on. -m lambda mode. -C color the color of the matrix. -h print usage and exit, -V print version information and exit. all these are taken, and change nothing on this glass.']},{path:'/usr/bin'});
-game('games/nethack.js','nethack',{what:'Exploring The Mazes of Menace',syn:'nethack [ -d directory ] [ -n ] [ -p profession ] [ -r race ] [ -[DX] ] [ -u playername ] [ -dec ] [ -ibm ] [ --showpaths ] [ --version[:paste] ]',desc:[
+  '-a   asynchronous scroll. -b bold characters on, -B all bold characters, -n no bold characters. -o old-style scrolling. -l linux mode, -x x window mode, -f force the linux $TERM type on. -m lambda mode. -C color the color of the matrix. all these are taken, and change nothing on this glass.','',
+  '-h   print usage and exit.','-V   print version information and exit.']},{path:'/usr/bin'});
+game('games/nethack.js',['nethack','nethack-console'],{what:'Exploring The Mazes of Menace',syn:'nethack [ -d directory ] [ -n ] [ -p profession ] [ -r race ] [ -[DX] ] [ -u playername ] [ -dec ] [ -ibm ] [ --showpaths ] [ --version[:paste] ]',desc:[
   'nethack is a display oriented dungeons & dragons(tm) - like game. the standard tty display and command structure resemble rogue.',
   'to get started you really only need to know two commands. the command ? will give you a list of the available commands (as well as other information) and the command / will identify the things you see on the screen.',
   'to win the game (as opposed to merely playing to beat other people\'s high scores) you must locate the amulet of yendor which is somewhere below the 20th level of the dungeon and get it out. few people achieve this; most never do.',
@@ -54,4 +55,10 @@ game('games/nethack.js','nethack',{what:'Exploring The Mazes of Menace',syn:'net
   'the -s option may also be followed by -p and -r, to print the scores of particular roles and races only, by player names, by all to print out all scores, or by a number to print that many top scores. -v after -s reports on all versions present in the score file.',
   '--showpaths shows where nethack expects to find its files. --version shows the version information it was compiled with, then exits; --version:paste also leaves a copy in the paste buffer.','',
   'on this machine saved games, bones files and the list of top scorers are kept in this browser. closing the page hangs up the terminal, and nethack saves the game as it does when a line drops. ctrl-c asks whether you really want to quit. the arrow keys move as h j k l do.']},{noHelpFlag:true});
+P.later(['nano.js'],{names:['nano','rnano'],path:'/usr/bin',man:{what:'Nano\'s ANOther editor, inspired by Pico',syn:'nano [options] [[+line[,column]] file]...',desc:[
+  'a small and friendly editor. the top line shows the version, the file and whether it has been changed; the bottom two lines the commands most used, ^ being the control key.','',
+  'type to insert text. the arrow keys move; ^A and ^E go to the start and end of the line, ^Y and ^V a page up and down.',
+  '^K cuts the line the cursor is on, and ^K again the next one with it; ^U pastes what was cut.',
+  '^O writes the file out, asking for its name; ^W (or ^F) searches forward; ^C says where the cursor is; ^G shows the help.',
+  '^X leaves nano, asking first whether to save a changed buffer.']}});
 })(window.Phosphor);
