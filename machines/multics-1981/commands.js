@@ -42,6 +42,7 @@ M.names=function(n,also){ /* give a node its added names, each a key in its dire
   n.names.slice(1).forEach(function(x){n.parent.kids[x]=n});
 };
 function namesOf(n){return n.names||[n.name]}
+M.namesOf=namesOf;
 function kidsOf(d){ /* each entry once, primary name first, newest first as a directory shows them */
   var L=[];
   Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(L.indexOf(n)<0)L.push(n)});
@@ -51,11 +52,14 @@ M.kidsOf=kidsOf;
 var SEQ=0;
 function stamp(n){if(n){n.date=P.now();n.seq=--SEQ}return n}
 M.stamp=stamp;
+function noWd(){var n=node(P.st.cwd);return !n||n.type!=='d'} /* the home directory deleted: the process has no working directory (MR12.8) */
+M.noWd=noWd;
 function path(s){ /* {dir:abs of the containing directory, name, abs, shown, n, err} */
   s=String(s);
   var base,rest,shown;
   if(s.charAt(0)==='>'){base='/';rest=s.slice(1);shown=''} /* an absolute path is shown as it was typed */
   else{
+    if(noWd())return {err:'No working directory set for this process.',shown:''};
     base=P.st.cwd;rest=s;
     while(rest.charAt(0)==='<'){if(base==='/')return {err:'Entry not found.',shown:'>'};base=dirOf(base);rest=rest.slice(1)}
     shown=base==='/'?'':mp(base);
@@ -86,10 +90,14 @@ function aclMatch(pat){
 }
 function stars(pat){return (pat.match(/\*/g)||[]).length}
 function inHome(abs){return S.home&&(abs===S.home||abs.indexOf(S.home+'/')===0)}
+function inGuest(abs){return !!GUEST.home&&(abs===GUEST.home||abs.indexOf(GUEST.home+'/')===0)}
 function modes(n){
   if(!n||n.mbx)return '';
-  if(S.priv)return n.type==='d'?'sma':n.bin?'re':'rw';
-  if(n.prot)return '';
+  /* Repair.SysAdmin: what the ACLs give *.SysAdmin.* (sma on >sss, >sc1, >udd and >tools, only s on >sl1, as on MR12.8),
+     and everything in the guest's home, which a SysAdmin may give himself with set_acl, having modify on the project's
+     directory; elsewhere, where no ACL is set, all */
+  if(S.priv&&!(n.acl&&!inGuest(P.pathOf(n))))return n.type==='d'?'sma':n.bin?'re':'rw';
+  if(n.prot&&!S.priv)return '';
   if(n.acl){
     var hit=n.acl.slice().sort(function(a,b){return stars(a[1])-stars(b[1])}).filter(function(e){return aclMatch(e[1])})[0];
     return hit?(hit[0]==='null'?'':hit[0]):'';
@@ -140,7 +148,8 @@ function snap(){ /* path -> what it holds */
   return o;
 }
 M.changed=function(){
-  if(!ORIG||!S.on||S.person!==GUEST.person)return;
+  if(M.sysChanged&&S.on)M.sysChanged(); /* what Repair did to the rest of the hierarchy (wreck.js) */
+  if(!ORIG||!S.on||M.homeGone)return; /* the guest's home, whoever changed it (not once it was found deleted at the start: what was kept of it stays) */
   var now=snap(),keep={},gone=[];
   Object.keys(now).forEach(function(k){if(JSON.stringify(now[k])!==JSON.stringify(ORIG[k]))keep[k]=now[k]});
   Object.keys(ORIG).forEach(function(k){if(!P.has(now,k))gone.push(k)});
@@ -166,6 +175,7 @@ function restore(){
 }
 function ensureHome(){ /* the site's segments are there by now: note them, then put back what this browser kept */
   if(ORIG)return;
+  if(M.homeGone){ORIG={};return} /* deleted, and kept so (wreck.js): nothing made again */
   var h=node(GUEST.home);
   if(!h)h=P.put(GUEST.home,'d',{owner:GUEST.person});
   h.acl=[['sma','Guest.Guest.*'],['sma','*.SysDaemon.*']];
@@ -332,7 +342,7 @@ function exec(W){
   charge();
   if(Array.isArray(n)){err('command_processor_: Parentheses do not balance.');return}
   if(P.has(TERM,n)&&!P.has(CMD,n)){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
-  if(!P.has(CMD,n)){
+  if(!P.has(CMD,n)||libGone(n)){
     var r=path(n); /* a segment of that name in the working directory is found: a program pl1 or fortran made runs, another is not a program */
     if(!r.err&&r.n&&r.n.obj){var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
     if(!r.err&&r.n&&r.n.type==='f'&&!r.n.bin&&n.indexOf('>')<0){err('command_processor_: Linkage section not found. '+n);return}
@@ -344,6 +354,16 @@ function exec(W){
   c.run(a,n);
 }
 M.exec=exec;
+/* a command is found by the search rules, in the libraries, by the names of the bound segment it is in: once that
+   segment, or the name, or the library's directory has been deleted, it is no longer found */
+var LIBS=['/system_library_standard','/system_library_unbundled','/system_library_1','/system_library_tools'],LIB0=null;
+function libGone(n){
+  if(n.indexOf('>')>=0)return false;
+  if(!LIB0){LIB0={};LIBS.forEach(function(d){var x=node(d);if(x)Object.keys(x.kids).forEach(function(k){LIB0[k]=1})})}
+  if(!LIB0[n])return false;
+  return !LIBS.some(function(d){var x=node(d);return x&&x.type==='d'&&P.has(x.kids,n)});
+}
+M.libs0=function(){libGone('-')}; /* the libraries as they were at the start, noted before anything is deleted */
 
 /* ---------- control arguments ---------- */
 function ctl(cmd,a,known){ /* split -args from the rest; an unknown one is reported and stops the command */
@@ -411,6 +431,7 @@ cmd(['list','ls'],function(a,name){
     dirAbs=r0.root?'/':r0.abs;dirShown=r0.shown;
   }
   var groups=[]; /* [dir abs, shown, pattern] */
+  if(!o.pn&&noWd()&&(!pats.length||pats.some(function(sp){return sp.indexOf('>')<0&&sp.charAt(0)!=='<'}))){err('list: No working directory set for this process.');return}
   if(!pats.length)groups.push([dirAbs,dirShown,'**',false]);
   pats.forEach(function(sp){
     if(o.pn||sp.indexOf('>')<0&&sp.charAt(0)!=='<'){groups.push([dirAbs,dirShown,sp,true]);return}
@@ -511,7 +532,7 @@ cmd(['print','pr'],function(a){
 });
 
 /* ---------- the working directory ---------- */
-cmd(['print_wdir','pwd'],function(a){out(mp(P.st.cwd))});
+cmd(['print_wdir','pwd'],function(a){if(noWd()){err('working_dir: No working directory set for this process.');return}out(mp(P.st.cwd))});
 cmd(['change_wdir','cwd'],function(a){
   var o=ctl('change_wdir',a,{});
   if(o.bad)return;
@@ -575,7 +596,9 @@ cmd(['delete','dl'],function(a){
         if(t.n.type==='d'){bad('delete',t.shown+' is a directory. Use delete_dir.');return}
         if(t.n.mbx){bad('delete',t.shown+' is a mailbox. Use delete_mailbox.');return}
         if(!can(t.d,'m')||t.n.prot){bad('delete','Incorrect access to directory containing entry.',t.shown);return}
-        unlink(t);if(o.lg)out('Deleted file '+t.shown.replace(/^.*[<>]/,'')); /* delete.pl1: ioa_ "Deleted ^a ^a", thing and the entry name (AG92: "Deleted file <path>") */
+        function gone(){unlink(t);if(o.lg)out('Deleted file '+t.shown.replace(/^.*[<>]/,''));M.changed()} /* delete.pl1: ioa_ "Deleted ^a ^a", thing and the entry name (AG92: "Deleted file <path>") */
+        if(t.n.safety&&!o.force){P.queue(function(){query('delete: '+t.shown+' is protected by safety switch. Do you want to delete it?',function(y,l){quitHere(l);if(y)gone()})});return} /* as MR12.8's delete asks */
+        gone();
       });
       M.changed();
     });
@@ -842,7 +865,7 @@ function afn(names,f,asCmd){
   });
 }
 function bool(b){return b?'true':'false'}
-afn(['working_dir','wd'],function(){return mp(P.st.cwd)});
+afn(['working_dir','wd'],function(){if(noWd())throw new CPErr('working_dir: No working directory set for this process.');return mp(P.st.cwd)});
 afn(['home_dir','hd'],function(){return mp(S.home)});
 afn(['process_dir','pd'],function(){return '>process_dir_dir>!BbHkWqLzXgM'});
 afn(['date'],function(){return mdy(P.now())});
@@ -1961,7 +1984,6 @@ function on(person,project,U){
   ensureHome();
   S.on=true;S.person=person;S.project=project;S.priv=!!U.priv;S.home=U.home;S.level=1;S.cpu=0.9+Math.random()*0.8;S.pf=20+Math.floor(Math.random()*30);
   S.login=P.now();S.used=0;S.ready=true;S.ran=true;S.ns=false;
-  if(!node(S.home))P.put(S.home,'d',{owner:person});
   P.st.user=person.toLowerCase();P.st.home=S.home;P.st.cwd=S.home;
 }
 var LAST={},BADPW={};
@@ -1972,6 +1994,11 @@ function loginLines(){
     'Last login '+dt(last)+' from ASCII terminal "none".'];
 }
 function startUp(why,brief){ /* the start_up.ec in the home directory unless login said -no_start_up, else the message of the day (not after -brief) */
+  if(noWd()&&why==='login'){ /* the home directory has been deleted: the process has no working directory (MR12.8) */
+    err('initialize_process_: Some directory in path specified does not exist. Could not set working directory to home directory '+mp(S.home)+'.');
+    if(!brief)P.queue(function(){say(M.motd());err('print_motd: Some directory in path specified does not exist. Attempting to update message-of-the-day information in default value segment.')});
+    return;
+  }
   var su=node(S.home+'/start_up.ec');
   if(su&&su.type==='f'&&!S.ns){P.queue(function(){ecRun(mp(S.home)+'>start_up.ec',[why,'interactive'])});return}
   if(!brief&&why==='login'){P.queue(function(){S.motdSeen[S.person]=true;say(M.motd())})}

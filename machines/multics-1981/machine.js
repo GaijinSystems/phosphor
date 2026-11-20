@@ -17,6 +17,7 @@ prompt:        ""
 hostname:      multics
 root login:    repair
 root password: salvage
+destroy:       yes
 disk full:     Record quota overflow.
 mail notice:   You have mail.
 offline:       Network connection not available.

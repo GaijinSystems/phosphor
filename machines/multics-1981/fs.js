@@ -13,16 +13,17 @@ Phosphor.setup(function(P){
   function obj(p,recs,also,o){var n=P.put(p,'f',Object.assign({},SYS,{bin:true,recs:recs},o||{}));M.names(n,also);return n}
   var ALL='*.*.*',ADMIN='*.SysAdmin.*',DAEMON='*.SysDaemon.*';
 
+  P.root.acl=[['sma',DAEMON],['s',ALL]]; /* the root: a SysAdmin may not modify it (MR12.8: delete_dir >sc1 and >udd refused) */
   d('/user_dir_dir',['udd'],{acl:[['sma',ADMIN],['sma',DAEMON],['s',ALL]]});
   d('/system_library_standard',['sss'],{acl:[['sma',ADMIN],['s',ALL]]});
-  d('/system_library_1',['sl1'],{acl:[['sma',ADMIN],['s',ALL]]});
+  d('/system_library_1',['sl1'],{acl:[['sma','Initializer.SysDaemon.z'],['s',ALL]]}); /* the hardcore's library: only the Initializer may change it (MR12.8, list_acl >sl1) */
   d('/system_library_tools',['tools'],{acl:[['sma',ADMIN],['s',ALL]]});
   d('/system_library_unbundled',['unb'],{acl:[['sma',ADMIN],['s',ALL]]});
   d('/system_library_obsolete',['obs'],{acl:[['sma',ADMIN],['s',ALL]]});
   d('/documentation',['doc'],{acl:[['sma',ADMIN],['s',ALL]]});
   d('/documentation/info_segments',['info'],{acl:[['sma',ADMIN],['s',ALL]]});
   d('/system_control_1',['sc1'],{acl:[['sma',ADMIN],['sma',DAEMON]]});
-  d('/daemon_dir_dir',['ddd'],{acl:[['sma',DAEMON],['s',ADMIN]]});
+  d('/daemon_dir_dir',['ddd'],{acl:[['sma',ADMIN],['sma',DAEMON],['sma','*.Daemon.*'],['s',ALL]]}); /* MR12.8, list_acl >ddd */
   d('/process_dir_dir',['pdd'],{acl:[['sma',DAEMON],['s',ALL]]});
   d('/library_dir_dir',['ldd'],{acl:[['sma',ADMIN],['s',ALL]]});
 
@@ -49,7 +50,7 @@ Phosphor.setup(function(P){
   /* >sc1: the answering service's own, the message of the day that print_motd reads, and the help it gives before login */
   seg('/system_control_1/message_of_the_day',function(){return M.motd()},{acl:[['rw',ADMIN],['r',ALL]]});
   seg('/system_control_1/login_help',function(){return M.loginHelp()},{acl:[['rw',ADMIN],['r',ALL]]});
-  ['installation_parms','sat','pnt','cdt','ttt','mgt','whotab','answer_table','absentee_user_table','daemon_user_table'].forEach(function(x){obj('/system_control_1/'+x,x==='ttt'?42:x==='cdt'?5:1,null)});
+  ['installation_parms','sat','pnt','cdt','ttt','mgt','whotab','answer_table','absentee_user_table','daemon_user_table'].forEach(function(x){obj('/system_control_1/'+x,x==='ttt'?42:x==='cdt'?5:1,null,{safety:/^(installation_parms|sat)$/.test(x)})}); /* the SAT and the installation parameters have their safety switch on (MR12.8, status -all) */
   seg('/system_control_1/admin.ec',['&command_line off','& start_up for the operators at the console','set_proc_required 0','&quit'],{acl:[['rw',ADMIN]]});
   seg('/system_control_1/system_start_up.ec',['&command_line off','& the Initializer runs this when the answering service starts','&quit'],{acl:[['rw',ADMIN]]});
 
