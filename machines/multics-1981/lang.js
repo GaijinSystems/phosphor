@@ -82,6 +82,8 @@ var FMSG={
   37:[3,'Syntax error. A format statement must have a statement label.'],
   70:[3,'The statement label ^a has been previously defined. This definition is ignored.'],
   102:[3,'Syntax error. Unexpected occurance of ^a.'],
+  121:[3,'Exponent overflow while converting the floating point constant ^a.'],
+  122:[3,'Exponent underflow while converting the floating point constant ^a.'],
   140:[3,'The end statement is missing.']
 };
 function wrap(text,w){ /* words, a blank between, as many to a line as go in w columns */
@@ -210,6 +212,79 @@ function trig(q,cos){
   else{t=FX;s=FX;n=Z1;for(;;){t=-fmul(t,r2)/((Z2*n-Z1)*(Z2*n));if(!t)break;s+=t;n++}}
   return fq(j%4>=2?-s:s);
 }
+
+/* double_exponential_, step for step as MR12.8's library computes it on the DPS-8 (bound_library_wired_'s ALM: y = x
+   log2 e, its integer part split off, 2**fraction from the rational (q+p)/(q-p), the exponent added back), the
+   EAQ's 72-bit mantissa cut, aligned and normalized as the processor does, and stores rounded by dfstr. MR12.8:
+   dexp (1.0d0) is .2718281828459045235D+01 (octal 004533741242612127322514), one bit under e cut to 63 bits */
+var DX=(function(){
+  var B=BigInt,T71=Z1<<BigInt(71),T70=Z1<<BigInt(70),T64=Z1<<BigInt(64),T63=Z1<<BigInt(63),K8=BigInt(8);
+  function norm(r){if(r.M===Z0){r.E=-128;return r}while(r.M>=Z0?r.M<T70:r.M>=-T70){r.M<<=Z1;r.E--}return r}
+  function align(M,sh){if(!sh)return M;var r=M>>B(sh);return sh>71&&r===-Z1?Z0:r}
+  function add(r,M2,E2,nm){ /* ufa, dufa: the smaller exponent's mantissa shifted right, the sum, an overflow shifted back */
+    var M1=r.M,E3;
+    if(r.E===E2)E3=E2;else if(r.E<E2){M1=align(M1,E2-r.E);E3=E2}else{M2=align(M2,r.E-E2);E3=r.E}
+    var S=M1+M2;if(S>=T71||S<-T71){S>>=Z1;E3++}
+    r.M=S;r.E=S===Z0?-128:E3;return nm?norm(r):r;
+  }
+  function dfmp(r,y){ /* the 72-bit mantissa times the 64-bit one, cut */
+    if(r.M===Z0||y.m===Z0){r.M=Z0;r.E=-128;return r}
+    var E3=r.E+y.e,M3=(r.M*y.m)>>BigInt(63);
+    if(r.M===-T71&&y.m===-T63){M3>>=Z1;E3++}
+    r.M=M3;r.E=E3;return norm(r);
+  }
+  function dfstr(r){ /* stored rounded: 64 bits of mantissa */
+    if(r.M===Z0)return {m:Z0,e:-128};
+    var S=(r.M+BigInt(127)+(r.M>=Z0?Z1:Z0))&~BigInt(255),E=r.E;
+    if(S>=T71){S>>=Z1;E++}
+    var t=norm({M:S,E:E});return {m:t.M>>K8,e:t.E};
+  }
+  function dfad(r,y,sub){var M2=y.m<<K8,E2=y.e;if(sub&&M2!==Z0){if(M2===-T71){M2>>=Z1;E2++}else M2=-M2}return add(r,M2,E2,true)}
+  function dfdv(r,y){
+    var m1=r.M,e1=r.E,m2=y.m<<K8,e2=y.e,sg=1;
+    if(m1===Z0){r.E=-128;return r}
+    if(m1<Z0){if(m1===-T71){m1=T70;e1++}else m1=-m1;sg=-sg}
+    if(m2<Z0){if(m2===-T71){m2=T70;e2++}else m2=-m2;sg=-sg}
+    while(m1>=m2){m1>>=Z1;e1++}
+    var M3=((m1<<BigInt(55))/(m2>>K8))<<K8;
+    r.M=sg<0?-M3:M3;r.E=r.M===Z0?-128:e1-e2;return r;
+  }
+  function dbl(q){ /* a value as the nearest double: 64-bit mantissa and exponent */
+    if(!q.n)return {m:Z0,e:-128};
+    var n=q.n<Z0?-q.n:q.n,d=q.d,e=0;
+    while(n>=d){d*=Z2;e++}while(Z2*n<d){n*=Z2;e--}
+    var m=(n*T63)/d;if(Z2*((n*T63)%d)>=d)m++;
+    if(m>=T63){m>>=Z1;e++}
+    return {m:q.n<Z0?-m:m,e:e};
+  }
+  var P0=dbl(qstr('2.0803843466946630014d6')),P1=dbl(qstr('3.0286971697440362990d4')),P2=dbl(qstr('6.0614853300610808416d1')),
+    Q0=dbl(qstr('6.0027203602388325282d6')),Q1=dbl(qstr('3.2772515180829144230d5')),Q2=dbl(qstr('1.7492876890930764038d3')),
+    L2E=BigInt('0o270524354512701376056737'),LB=qstr('-8.94159862922329449148d1'),UB=qstr('8.80296919311130543d1');
+  function part(r){ /* part_exp2: 2**z for -0.5 <= z < 0.5 */
+    add(r,Z0,-128,true);
+    if(r.M===Z0)return {M:T70,E:1};
+    var z=dfstr(r);dfmp(r,z);var zz=dfstr(r);
+    dfmp(r,P2);dfad(r,P1);dfmp(r,zz);dfad(r,P0);dfmp(r,z);var p=dfstr(r);
+    r={M:zz.m<<K8,E:zz.e};dfad(r,Q2);dfmp(r,zz);dfad(r,Q1);dfmp(r,zz);dfad(r,Q0);
+    dfad(r,p,true);var qp=dfstr(r);dfad(r,p);dfad(r,p);return dfdv(r,qp);
+  }
+  return function(q){ /* e**q, or null out of range (the caller's own handling) */
+    if(qcmp(q,LB)<=0)return Q(Z0);
+    if(qcmp(q,UB)>=0)return null;
+    var r={M:L2E,E:1};dfmp(r,dbl(q));
+    add(r,T70,1,true); /* fad =1.0,du: y+1 */
+    add(r,Z0,7,false); /* ufa =7b25,du: the integer part in the top eight bits */
+    var iy=Number(r.M>>BigInt(64));
+    r.M=(r.M&(T64-Z1))-T64;r.E=7; /* ora =o776000,du: ry = y - floor(y+1) */
+    add(r,Z0,-128,true);
+    var half=r.E>=0?(r.M<<B(r.E))< -T70:r.M< -(T70<<B(-r.E));
+    if(!half)r=part(r);
+    else{add(r,T70,1,true);r=part(r);r.M=(r.M*(Z1<<BigInt(26)))>>BigInt(27);norm(r)} /* ry+1, then fmp =0.5,du */
+    r.E+=iy;
+    var m=r.M>>K8;
+    return r.E>=63?Q(m*(Z2**BigInt(r.E-63))):Q(m,Z2**BigInt(63-r.E));
+  };
+})();
 
 /* ---------- output: a line that grows until a newline ends it ---------- */
 function Stream(){
@@ -722,7 +797,7 @@ M.pl1=function(a){
 
 /* ---------- running PL/I ---------- */
 function* pl1Run(prog,st,where,args){
-  var steps=0;
+  var steps=0,REG=null; /* REG: the float binary value in the EAQ after an assignment, and the variables it is the value of */
   function tick(){return ++steps%2000===0}
   /* storage: each block activation has its variables */
   function Frame(pr,outer){
@@ -770,16 +845,19 @@ function* pl1Run(prog,st,where,args){
   function toBase(x,f){ /* an operand's exact value, a decimal one rounded to the binary mantissa when the result is binary */
     var q=qv(x);if(f.b==='b'&&(x.bs==='d'))q=qbits(q,f.p<=27?27:63,true);return q;
   }
-  /* the float result of an operation: binary in the EAQ, sums, differences and products to 71 bits and a quotient to the
-     mantissa (27 or 63 bits), the bits beyond cut off; decimal rounded to its digits */
+  /* the float result of an operation: binary in the EAQ, sums, differences and products to 71 bits, a quotient to 35 bits
+     (fdv fills the A register) or 63 (dfdv), the bits beyond cut off; decimal rounded to its digits */
   function fOut(q,f,op){
-    q=f.b==='b'?qbits(q,op==='/'?(f.p<=27?27:63):71,false):qprec(q,f.p,10,true);
+    q=f.b==='b'?qbits(q,op==='/'?(f.p<=27?35:63):71,false):qprec(q,f.p,10,true);
     return N(qval(q),true,{bs:f.b,p:f.p,q:q});
   }
   function fFn(x,name){ /* sqrt, sin and the rest: a float of the argument's base and precision */
     var f=fA(x),q=qv(x),r;
     if(f.b==='b'&&f.p<=27)r=qbits(qnum(Math[name](num(x))),27,false);
-    else{r=name==='log10'?qdiv(QM.log(q),QM.log(qstr('10'))):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
+    else{
+      if(name==='exp'&&f.b==='b')r=DX(q); /* double_exponential_, as the processor computes it */
+      if(!r){r=name==='log10'?qdiv(QM.log(q),QM.log(qstr('10'))):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
+    }
     return N(qval(r),true,{bs:f.b,p:f.p,q:r});
   }
   function num(x){
@@ -843,6 +921,7 @@ function* pl1Run(prog,st,where,args){
       if(!r.args)return {arr:v};
       return typed(v,v.a[elem(v,r.args.map(function(a){return Math.trunc(num(val(a,F)))}))]);
     }
+    if(REG&&REG.vars.indexOf(v)>=0)return N(qval(REG.q),true,{bs:'b',p:v.prec,q:REG.q}); /* still in the EAQ, longer than stored */
     return typed(v,v.v);
   }
   function set(r,F,x){
@@ -1012,6 +1091,7 @@ function* pl1Run(prog,st,where,args){
   var callDepth=0;
   function callProc(r,F,fn){
     var d=r.d||{},name=r.name,A=(r.args||[]).map(function(a){return val(a,F)});
+    REG=null;
     if(d.proc){
       if(++callDepth>200)throw new RunErr('storage',['Attempt to reference beyond end of stack.']);
       var pr=d.proc,G=Frame(pr,F);
@@ -1127,6 +1207,7 @@ function* pl1Run(prog,st,where,args){
   }
   function* one(s,F){
     if(!s)return;
+    if(s.labels&&s.labels.length||s.k!=='assign'&&s.k!=='if'&&s.k!=='null')REG=null; /* a label may be reached from elsewhere; other statements use the registers */
     try{
       switch(s.k){
         case 'null':return;
@@ -1136,7 +1217,14 @@ function* pl1Run(prog,st,where,args){
             if(i<1||l<0||i+l-1>cur2.length)throw new RunErr('stringrange');
             var ins=(str(v)+' '.repeat(l)).slice(0,l);set(base,F,cur2.slice(0,i-1)+ins+cur2.slice(i-1+l));return;
           }
-          set(t,F,v)});return}
+          set(t,F,v)});
+          /* the value stays in the EAQ, as long as the operation left it, for the statements after this one to use in
+             place of the stored variable (MR12.8: f = f/3; f = f*3 - 1 in float bin (27) gives -1.45519152e-011, the
+             35-bit quotient, where f = f/3; put list (f); f = f*3 - 1 gives -3.72529030e-009) */
+          var tv=s.targets.map(function(t){var x=!t.args&&!(t.d&&t.d.builtin)&&lookup(F,t.name);return x&&!x.a&&x.type==='float'&&x.base==='b'?x:null});
+          if(isNum(v)&&v.fl&&v.bs==='b'&&v.q&&tv.every(Boolean))REG={q:v.q,vars:(REG&&REG.q===v.q?REG.vars:[]).concat(tv)};
+          else REG=null;
+          return}
         case 'call':callProc(s.ref,F,false);return;
         case 'if':if(truth(val(s.c,F)))yield* one(s.then,F);else if(s.els)yield* one(s.els,F);return;
         case 'do':{
@@ -1184,6 +1272,7 @@ function* pl1Run(prog,st,where,args){
   function* block(L,F){ /* a do group's statements, and the gotos to its labels */
     var from=0;
     for(;;){
+      REG=null;
       try{yield* runList(L,F,from);return}
       catch(e){
         if(e instanceof Goto&&e.frame===F){var k=findLabel(L,e.label);if(k>=0){from=k;continue}}
@@ -1249,6 +1338,7 @@ function ftCompile(lines,name){
     if(ended){return}
     var r=ftStmt(s,diag);
     if(!r)return;
+    ftConsts(r,s.line,diag);
     r.line=s.line;r.label=s.label;
     if(s.label!==null){if(labels[s.label]!==undefined)diag(70,s.line,String(s.label));else labels[s.label]=stmts.length}
     if(r.k==='format'){if(s.label===null)diag(37,s.line);else fmts[s.label]=r.f;}
@@ -1276,6 +1366,23 @@ function ftCompile(lines,name){
   stmts.forEach(function(s,i){if(s.k==='do'&&s.end!==null){var e=labels[s.end];if(e!==undefined&&e<i)diag(8,s.line,String(s.end));s.endAt=e}});
   var worst=0;D.forEach(function(d){worst=Math.max(worst,(FMSG[d.n]||[3])[0])});
   return {prog:worst>=3?null:{stmts:stmts,labels:labels,fmts:fmts},D:D};
+}
+/* the floating constants of a statement, converted as the compiler converts them: rounded to the mantissa (63 bits
+   double precision, 27 single), one of 2**127 or more is ERROR 121 and one under 2**-129 ERROR 122 (MR12.8's new_fortran:
+   1.70141183460469231d38 compiles, 1.70141183460469232d38 and 1.0e39 overflow, 1.0d-99 underflows) */
+function ftConsts(r,line,diag){
+  var seen=[],BIG=Q(Z2**BigInt(127)),SMALL=Q(Z1,Z2**BigInt(129));
+  (function walk(x){
+    if(!x||typeof x!=='object'||seen.indexOf(x)>=0)return;
+    seen.push(x);
+    if(x.k==='num'&&x.real&&x.s){
+      var q=qstr(x.s);if(!q.n)return;
+      var b=qbits(q,x.dp?63:27,true);if(b.n<Z0)b=qneg(b);
+      if(qcmp(b,BIG)>=0)diag(121,line,x.s);else if(qcmp(b,SMALL)<0)diag(122,line,x.s);
+      return;
+    }
+    (Array.isArray(x)?x:Object.keys(x).map(function(k){return x[k]})).forEach(walk);
+  })(r);
 }
 var FKW=/^(integer|real|double\s*precision|logical|character|dimension|print|write|read|format|do|continue|goto|go\s*to|if|else\s*if|elseif|else|end\s*if|endif|end\s*do|enddo|stop|end|call|return|program|implicit|parameter|data|common|save|external|intrinsic|pause)\b/i;
 function ftStmt(s,diag){
@@ -1421,10 +1528,12 @@ M.fortran=function(a){
   var lines=P.text(r.n),C=ftCompile(lines,r.name.replace(/\.fortran$/,''));
   var worst=0;
   C.D.sort(function(x,y){return (x.late?1:0)-(y.late?1:0)||x.line-y.line});
+  var once={};
   C.D.forEach(function(d){
     var m=FMSG[d.n]||[3,''],sev=m[0];worst=Math.max(worst,sev);
     M.out('');
     M.out((sev===1?'WARNING ':'ERROR ')+d.n+', severity '+sev+(d.line?' on line '+d.line:''));
+    if(d.n===121||d.n===122){if(once[d.n]){M.out(d.a);return}once[d.n]=true} /* print_once: the text the first time, then the constant alone */
     var k=0,args=[d.a,d.b];
     wrap(m[1].replace(/\^a/g,function(){var v=args[k++];return v===undefined?'':v}),79).forEach(function(l){M.out(l)});
   });
@@ -1477,7 +1586,7 @@ function* ftRun(prog,st,where){
       var q=qOf(x),q2=a.length>1?qOf(a[1]):null;
       switch(dn){
         case 'sqrt':if(q.n<Z0)throw new RunErr('error',['dsqrt: argument is negative']);return D(qbits(QM.sqrt(q),63,true)); /* the square root rounded, the others cut */
-        case 'exp':return D(qbits(QM.exp(q),63,false));
+        case 'exp':{var dx=DX(q);return D(dx||qbits(QM.exp(q),63,false))}
         case 'log':case 'alog':if(q.n<=Z0)throw new RunErr('error',['dlog: argument is zero or negative']);return D(qbits(QM.log(q),63,false));
         case 'log10':case 'alog10':if(q.n<=Z0)throw new RunErr('error',['dlog10: argument is zero or negative']);return D(qbits(qdiv(QM.log(q),QM.log(qstr('10'))),63,false));
         case 'sin':return D(qbits(QM.sin(q),63,false));case 'cos':return D(qbits(QM.cos(q),63,false));

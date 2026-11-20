@@ -342,14 +342,22 @@ function exec(W){
   charge();
   if(Array.isArray(n)){err('command_processor_: Parentheses do not balance.');return}
   if(P.has(TERM,n)&&!P.has(CMD,n)){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
-  if(!P.has(CMD,n)||libGone(n)){
-    var r=path(n); /* a segment of that name in the working directory is found: a program pl1 or fortran made runs, another is not a program */
-    if(!r.err&&r.n&&r.n.obj){var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
+  /* the search rules: a name this process has already found (its initiated segments), then the working directory, then
+     the libraries. So a program in the working directory runs in place of the command of the same name, unless the
+     command was used first; it stays bound until terminate_refname or new_proc (MR12.8: who, then pl1 who, still the
+     system's who; list never used, the program list) */
+  var lib=P.has(CMD,n)&&!libGone(n),R=S.refs||(S.refs={});
+  if(!(lib&&R[n]==='lib')){
+    var r=path(n); /* a segment of that name in the working directory: a program pl1 or fortran made runs, another is not a program */
+    if(!r.err&&r.n&&r.n.obj){if(n.indexOf('>')<0)R[n]='wd';var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
     if(!r.err&&r.n&&r.n.type==='f'&&!r.n.bin&&n.indexOf('>')<0){err('command_processor_: Linkage section not found. '+n);return}
+  }
+  if(!lib){
     err('Segment '+n.split('>').pop()+' not found.');
     if(P.has(ELSEWHERE,n))out(ELSEWHERE[n]);
     return;
   }
+  R[n]='lib';
   var c=CMD[n];
   c.run(a,n);
 }
@@ -903,13 +911,21 @@ afn(['upper_case'],function(a){return a.join(' ').toUpperCase()},false);
 afn(['lower_case'],function(a){return a.join(' ').toLowerCase()},false);
 afn(['length'],function(a){return String(a.join(' ').length)},false);
 
-cmd(['where','wh'],function(a){ /* which library segment a command is in, by the search rules */
+cmd(['where','wh'],function(a){ /* where the search rules find a segment: a name this process has found in a library stays
+  there, then the working directory, then the libraries (MR12.8: where list, with a list in the working directory, gives it) */
   if(!a.length){err('where: Usage: where names');return}
+  var R=S.refs||{};
   a.forEach(function(x){
     var hit=['/system_library_standard','/system_library_1','/system_library_unbundled','/system_library_tools'].map(function(d){var n=node(d);return n&&P.has(n.kids,x)?n.kids[x]:null}).filter(Boolean)[0];
+    if(R[x]!=='lib'&&x.indexOf('>')<0){var w=node(M.join(P.st.cwd,x));if(w&&w.type==='f'){out(mp(P.pathOf(w)));return}}
     if(!hit||hit.bin&&!can(hit,'e')){bad('where','Segment not found.',x);return}
     out(mp(P.pathOf(hit)));
   });
+});
+cmd(['terminate_refname','tmr'],function(a){ /* the name no longer bound in this process: the search rules look for it again */
+  if(!a.length){err('terminate_refname: Usage: terminate_refname names');return}
+  var R=S.refs||(S.refs={});
+  a.forEach(function(x){if(!P.has(R,x)){bad('terminate_refname','The name was not found.',x);return}delete R[x]});
 });
 
 /* ---------- get_quota: the records a directory may hold and those it holds (AG92-03A; the layouts are MR12.8's) ---------- */
@@ -1557,11 +1573,11 @@ function later(file,then){
   P.queue(function(){if(ok)then();else err('Error:  Segment fault condition by '+file.replace(/\.js$/,'')+'.')});
 }
 M.later=later;
-cmd(['emacs'],function(a){later('emacs.js',function(){M.emacs(a)})});
+cmd(['emacs'],function(a){later('emacsdoc.js',function(){});later('emacs.js',function(){M.emacs(a)})});
 cmd(['calendar'],function(a){later('calendar.js',function(){M.calendar(a)})});
 
 /* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables, the terminal type Emacs was told */
-function procReset(){S.emacsTtp=null;AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
+function procReset(){S.refs={};S.emacsTtp=null;AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
 
 /* ---------- command levels: QUIT leaves one behind; release and start take it away ---------- */
 cmd(['release','rl'],function(a){
