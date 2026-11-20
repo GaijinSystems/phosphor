@@ -1,15 +1,20 @@
 /* PHOSPHOR-9 terminal: machine "cpm-1982", the commands of CP/M 2.2: DIR ERA REN TYPE USER SAVE
-   from the console processor, and STAT PIP ED DUMP ASM LOAD DDT SUBMIT XSUB SYSGEN MOVCPM from disk.
+   from the console processor, and STAT PIP ED SYSGEN MOVCPM from disk. ASM LOAD DDT DUMP SUBMIT XSUB,
+   and any program the visitor makes, are DRI's own 8080 code (dri.js), run on the 8080 (i8080.js) with
+   the BDOS and BIOS of cpm80.js, all three loaded the first time one runs. The CCP here runs SUBMIT's
+   $$$.SUB a line at a time, as OS2CCP.ASM does.
    It has one answer to anything it does not know: the word again, and a question mark. The words
    are those of DRI's 2.2 sources and programs (OS2CCP.ASM, PIP.PLM, STAT.PLM, ED.PLM, SYSGEN.ASM,
-   CPMOVE.ASM, LOAD.PLM, SUBMIT.PLM, XSUB1.ASM, ASM.COM, DDT.COM).
+   CPMOVE.ASM).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
 var cmd=P.fcb.cmd,fcb=P.fcb.name;
 var user=0,SIZE=486; /* a double-sided eight-inch disk */
-var xsub=false; /* XSUB's module, which stays below the CCP until the next cold boot */
-var JOKE='(this one wants a real processor to run on.)';
+var submit=false,fromSub=false; /* submit: the CCP's flag, set at a warm boot when a $ file is there; fromSub: this command is a line of it */
+var EMU=['i8080.js','dri.js','cpm80.js'];
+var CPM={mem:new Uint8Array(65536),cold:true,user:function(){return user},bytes:bytes,store:store,hasBytes:hasBytes,
+  warm:function(){submit=files().some(function(k){return k.charAt(0)==='$'})}}; /* ccpstart: initialize says whether a $ file is in this user area */
 function files(sorted){ /* this user area's files in directory order, as the BDOS search finds them (DIR); STAT sorts them */
   var F=Object.keys(P.root.kids).filter(function(k){var n=P.root.kids[k];return n.type!=='d'&&k.charAt(0)!=='.'&&(n.user||0)===user});
   return sorted?F.sort():F;
@@ -27,6 +32,12 @@ function write(k,L,full){ /* full: what to say when the name is another user are
   var n=P.root.kids[k];
   if(n)n.user=user;
 }
+function writeBin(k,s,full){ /* a program file, its bytes kept as they are */
+  var g=get(k),o=P.root.kids[g?g.name:P.fcb.cut(k)];
+  if(o&&!o.prot&&(o.user||0)!==user){P.typeLine(full||'NO DIRECTORY SPACE');return}
+  if(!store(g?g.name:P.fcb.cut(k),s,user))bdos('A','File R/O');
+}
+function withBytes(n,then){if(n.dri&&!P.cpmDri)emu(then);else then()} /* DRI's programs come with the 8080 */
 function matcher(pat){return P.fcb.matcher(pat.toLowerCase().replace(/^a:/,''))}
 function lines(L){L.forEach(function(l){P.typeLine(l)})}
 function key(p,then){var k;P.queue(function(){return P.readKey(p,true).then(function(x){k=x})});P.queue(function(){return then(k)})} /* one key, as BDOS function 1 reads it: ^C is a key like any other */
@@ -56,7 +67,90 @@ function image(n){ /* a program's bytes, whole 128-byte records of them. The dis
   while(s.length<len){h=(h*1103515245+12345)>>>0;s+=String.fromCharCode((h>>>16)&255)}
   return s.slice(0,len);
 }
-P.setup(function(){P.setPrompt(function(){return 'A>'});P.env={}}); /* 2.2's CCP prints the drive and > only, in every user area (OS2CCP.ASM, ccp:) */
+function own(n){return Array.isArray(n.body)&&typeof n.body[0]==='string'} /* a program file kept with its bytes: they are its one line */
+function hasBytes(n){return !n.bin||own(n)||!!(n.dri&&P.cpmDri)}
+function bytes(n){ /* a file as the disk holds it, in whole records: text with CR LF and a CTRL-Z after it (as ED and PIP leave it), a
+  program's bytes as they are; DRI's programs once dri.js is in, any other made up from its size */
+  if(n.bin)return own(n)?n.body[0]:n.dri&&P.cpmDri?P.cpmDri[n.dri]:image(n);
+  var L=P.text(n);if(!L.length)return '';
+  var s=L.join('\r\n')+(L.open?'':'\r\n');
+  while(s.length%128)s+='\u001a';
+  return s;
+}
+function store(k,s,u){ /* a file a program has written and closed: text, up to a CTRL-Z in its last record, as lines; anything else as its bytes */
+  var z=s.indexOf('\u001a'),t=z<0?s:s.slice(0,z),L=null;
+  if((z<0||z>=s.length-128)&&/^([\t\f\x20-\x7e]*\r\n)*[\t\f\x20-\x7e]*$/.test(t)){L=t.split('\r\n');if(L[L.length-1]==='')L.pop();else L.open=true}
+  if(!P.writeFile(k,L||[s],false))return false;
+  var n=P.root.kids[k];
+  n.user=u;delete n.dri;
+  if(L)delete n.bin;else n.bin=true;
+  n.size=s.length;
+  return true;
+}
+function typed(s){ /* bytes as the console shows them up to a CTRL-Z: tabs to every eighth column, the rest of the controls unseen */
+  var L=[],l='',z=s.indexOf('\u001a');
+  if(z>=0)s=s.slice(0,z);
+  for(var i=0;i<s.length;i++){
+    var c=s.charCodeAt(i);
+    if(c===10){L.push(l);l='';continue}
+    if(c===9){do l+=' ';while(l.length&7);continue}
+    if(c<32||c===127||(c>127&&c<160))continue;
+    l+=s.charAt(i);
+  }
+  L.push(l); /* ended by a line feed, or empty: a blank line before the prompt, as with text */
+  return L;
+}
+function emu(then){ /* the 8080 and DRI's programs, loaded once */
+  var ok;
+  P.queue(function(){return P.load(EMU).then(function(x){ok=x})});
+  P.queue(function(){if(!ok){P.typeLine('BAD LOAD');return}then()});
+}
+function run80(n,raw){ /* the CCP's userfunc: the program from its file, the rest of the line as its tail */
+  emu(function(){P.cpm80.run({bytes:bytes(n),tail:raw.replace(/^\s*\S+/,'')},CPM)});
+}
+function program(name,raw){ /* a command that is a .COM file of DRI's or the visitor's: run it, or NAME? when it is not on the disk */
+  var n=get(name+'.com');
+  if(!n||n.prot||!hasBytes(n)&&!n.dri){comerr(raw.trim().split(/\s+/)[0]);return}
+  run80(n,raw);
+}
+function warmBoot(){ /* a transient program that is not 8080 code here has ended: its jump to 0 */
+  if(P.cpm80&&!CPM.cold)P.cpm80.warm(CPM);else CPM.warm();
+}
+P.setup(function(){
+  P.setPrompt(function(){return 'A>'});P.env={}; /* 2.2's CCP prints the drive and > only, in every user area (OS2CCP.ASM, ccp:) */
+  Object.keys(P.cmds).forEach(function(k){ /* after each command, the next line of a SUBMIT file, if the CCP has one */
+    var f=P.cmds[k];
+    P.cmds[k]=function(a,raw){
+      var mine=fromSub;fromSub=false;
+      if(submit&&!mine)delSub(); /* a line typed while one ran: CTRL-C stopped it, as the break key at its echo does */
+      var n=INTRINSIC.indexOf(k)<0&&get(k+'.com'),r; /* the CCP knows six commands; any other name is a .COM file's */
+      if(n&&!n.prot&&!n.dri&&hasBytes(n))run80(n,raw);
+      else r=f.apply(this,arguments);
+      if(TRANSIENT.indexOf(k)>=0)P.queue(warmBoot);
+      P.queue(subNext);
+      return r;
+    };
+  });
+  var fb=P.fallback;
+  P.fallback=function(){var mine=fromSub;fromSub=false;if(submit&&!mine)delSub();var r=fb.apply(this,arguments);P.queue(subNext);return r};
+});
+var INTRINSIC=['dir','era','type','save','ren','user'],TRANSIENT=['stat','pip','ed','sysgen','term'];
+function delSub(){ /* del$sub: the file goes, and the flag */
+  submit=false;
+  var n=P.root.kids['$$$.sub'];
+  if(n&&(n.user||0)===user&&P.mayAlter(n))delete P.root.kids['$$$.sub'];
+}
+function subNext(){ /* readcom with the submit flag set: the last record of $$$.SUB, one fewer each time, echoed after the prompt */
+  if(!submit)return;
+  var n=get('$$$.sub'),s=n?bytes(n):'',r=s.length>>7;
+  if(!n||!r){delSub();return}
+  var c=s.slice(r*128-128,r*128),line=c.substr(1,c.charCodeAt(0)).replace(/\u0000[\s\S]*$/,'');
+  P.writeFile(n.name,[s.slice(0,r*128-128)],false);n.bin=true;n.size=r*128-128;
+  P.typeLine('A>'+line);
+  if(!line.trim()){P.queue(subNext);return}
+  fromSub=true;
+  P.exec(line.toUpperCase());
+}
 
 cmd(['dir'],'list files',function(a,raw,w){
   if(elsewhere(w[1]))return;
@@ -69,8 +163,9 @@ cmd(['type'],'print a file',function(a,raw,w){ /* a name it cannot open, or none
   if(elsewhere(w[1]))return;
   var n=get(arg(w,1).replace(/^a:/,''));
   if(!n||n.type==='d'||n.prot){comerr(w[1]);return}
-  if(n.bin){P.typeLine('\u00c3\u0000\u00cd\u0005\u0000\u00c9');return}
-  P.say(P.text(n));
+  if(n.bin){withBytes(n,function(){P.say(typed(bytes(n)))});return} /* a program: its bytes, up to the first CTRL-Z */
+  var L=P.text(n).map(P.detab); /* tabs to every eighth column, as the BDOS sends them */
+  P.say(L.open?L:L.concat([''])); /* after the last CR LF, the CCP's own for its prompt: a blank line */
 });
 function eraseAll(m){ /* the BDOS stops at the first read-only file: STAT NAME $R/W first */
   var F=files().filter(m),N=F.map(function(k){return P.root.kids[k]});
@@ -107,8 +202,10 @@ cmd(['user'],null,function(a,raw,w){
   user=n;
 });
 cmd(['save'],null,function(a,raw,w){
-  if(!w[2]){P.typeLine((raw.trim()+'?').toUpperCase());return}
-  write(arg(w,2),[],'NO SPACE');
+  var k=parseInt(w[1],10); /* the pages of memory from 0100H, as the last program left them (OS2CCP.ASM, save) */
+  if(!w[2]||!/^\d+$/.test(w[1])||k>255){P.typeLine((raw.trim()+'?').toUpperCase());return}
+  var s='';for(var i=0;i<k*256;i++)s+=String.fromCharCode(CPM.mem[(256+i)&65535]);
+  writeBin(arg(w,2),s,'NO SPACE');
 });
 cmd(['stat'],null,function(a,raw,w){
   if(elsewhere(w[1]))return;
@@ -142,6 +239,7 @@ function pip(line){ /* one PIP command, DEST=SOURCE. Its ERROR (PIP.PLM) starts 
   if(fl==='con:'){P.input([],function(L){write(dl,L)});return false}
   var n=get(fl);
   if(!n||n.type==='d'||n.prot)return err('NO FILE',s.slice(i));
+  if(n.bin){withBytes(n,function(){var b=bytes(n);if(dl==='con:')P.say(typed(b));else writeBin(dl,b)});return false} /* a .COM goes over whole, as its bytes */
   if(dl==='con:'){P.say(P.text(n));return false}
   write(dl,P.text(n));
   return false;
@@ -156,20 +254,6 @@ cmd(['pip'],null,function(a,raw){ /* the one that moves everything: PIP DEST=SOU
       pip(l);more();
     });
   })();
-});
-cmd(['dump'],null,function(a,raw,w){ /* DUMP.ASM: every 128-byte record of the file, sixteen bytes to a line */
-  if(!w[1]){P.typeLine('NO INPUT FILE PRESENT ON DISK');return}
-  var n=get(arg(w,1));
-  if(!n||n.type==='d'||n.prot){P.typeLine('NO INPUT FILE PRESENT ON DISK');return}
-  var t=n.bin?image(n):P.text(n).join('\r\n')+'\r\n\u001a',L=[''];
-  while(t.length%128)t+='\u001a'; /* the rest of the last record: ^Z, as ED and PIP leave it */
-  for(var i=0;i<t.length;i+=16){
-    var h=[];
-    for(var j=0;j<16;j++)h.push((t.charCodeAt(j+i)&255).toString(16).toUpperCase().padStart(2,'0'));
-    L.push(i.toString(16).toUpperCase().padStart(4,'0')+' '+h.join(' '));
-  }
-  L.push('');
-  P.say(L);
 });
 cmd(['ed'],null,function(a,raw,w){ /* a small ED: nA to bring lines in (#A all), I to type (ctrl-z ends), nT, nL, B, #D, E, Q.
   Line numbers are on, as ED starts (LINESET): the prompt has the line the cursor is on, blank at the end of the buffer */
@@ -221,39 +305,10 @@ function term(){
       'NUMBERS:'].concat(P.bbs.directory().map(function(d){return ('  '+d[0].padEnd(18)+' '+d[1]).toUpperCase()})).concat(['']),bye:['']});
   });
 }
-/* The other programs on the disk say what they said when there was nothing for them to work on. With work to do,
-   the assembler, LOAD and SUBMIT say only that they want a real processor */
-cmd(['asm'],null,function(a,raw,w){
-  P.typeLine('CP/M ASSEMBLER - VER 2.0');
-  if(elsewhere(w[1]))return;
-  if(!w[1]||!get(base(w[1])+'.asm')){lines(['NO SOURCE FILE PRESENT','']);return}
-  P.typeLine(JOKE,'dim');
-});
-cmd(['load'],null,function(a,raw,w){ /* NAME.HEX into NAME.COM */
-  if(elsewhere(w[1]))return;
-  if(!w[1]||!get(base(w[1])+'.hex')){lines(['','ERROR: CANNOT OPEN SOURCE, LOAD ADDRESS 0100']);return}
-  P.typeLine(JOKE,'dim');
-});
-cmd(['submit'],null,function(a,raw,w){
-  if(elsewhere(w[1]))return;
-  if(!w[1]||!get(base(w[1])+'.sub')){lines(['',"Error On Line 001 No 'SUB' File Present"]);return}
-  P.typeLine(JOKE,'dim');
-});
-cmd(['xsub'],null,function(){ /* it goes in below the CCP and says nothing; a second one finds the first there */
-  P.typeLine(xsub?'Xsub Already Present':'');xsub=true;
-});
-cmd(['ddt'],null,function(){ /* the debugger's sign-on and its - prompt; G0 or ^C goes back to CP/M */
-  P.typeLine('DDT VERS 2.2');
-  (function more(){
-    P.ask('-',function(l){
-      if(l===null)return;
-      var c=l.trim().toUpperCase();
-      if(/^G0+$/.test(c))return;
-      if(c)P.typeLine('?');
-      more();
-    });
-  })();
-});
+/* DRI's own programs, on the 8080: the assembler (NAME.ASM to NAME.PRN and NAME.HEX), LOAD (NAME.HEX to NAME.COM), DDT, DUMP,
+   SUBMIT (NAME.SUB, its $1 ... filled in, to $$$.SUB for the CCP) and XSUB (which stays below the CCP and gives a SUBMIT
+   file's lines to the programs that read lines) */
+['asm','load','ddt','dump','submit','xsub'].forEach(function(p){cmd([p],null,function(a,raw){program(p,raw)})});
 cmd(['sysgen'],null,function(a,raw,w){ /* SYSGEN.ASM 2.0: the system tracks from a drive (or a file) to a drive, one key at a time.
   A reads and writes; B's disk and the drives that are not there fail at every sector */
   P.typeLine('SYSGEN VER 2.0');
@@ -296,10 +351,10 @@ cmd(['movcpm'],null,function(a,raw,w){ /* CPMOVE.ASM: a system for the memory si
   var K=String(k).padStart(2,'0');
   lines(['','CONSTRUCTING '+K+'k CP/M vers 2.2']);
   if(w[2]){lines(['READY FOR "SYSGEN" OR','"SAVE 34 CPM'+K+'.COM"']);return}
-  user=0;xsub=false;
+  user=0;CPM.cold=true;CPM.warm(); /* a cold start: memory as the loader leaves it, no XSUB */
   lines(['',K+'k CP/M vers 2.2','']);
 });
-P.fallback=function(word){
+P.fallback=function(word,s){
   var w=word.toLowerCase();
   if(w==='a:')return true;
   if(/^[b-p]:$/.test(w)){bdos(w.charAt(0).toUpperCase());return true}
@@ -310,6 +365,8 @@ P.fallback=function(word){
     return true;
   }
   if(w==='a:term'&&P.has(P.cmds,'term')&&get('term.com')){term();return true} /* the drive named: the CCP still looks only in this user area */
+  var c=/^(?:a:)?([^.:*?]{1,8})$/.exec(w),n=c&&get(c[1]+'.com'); /* a program of the visitor's, or DRI's called by its drive too */
+  if(n&&!n.prot&&(hasBytes(n)||n.dri)){run80(n,s);return true}
   P.typeLine(word.toUpperCase()+'?');
   return true;
 };
