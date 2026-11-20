@@ -201,7 +201,7 @@ function delMessage(m){if(m.site)MAIL.gone=true;else MAIL.extra.splice(MAIL.extr
 /* ---------- the ready message: r 09:07 1.486 34, after every command line ---------- */
 function charge(w){S.cpu+=(w||1)*(0.008+Math.random()*0.03);S.pf+=Math.floor(Math.random()*4*(w||1))}
 M.charge=charge;
-function readyLine(){return 'r '+hm(P.now())+' '+S.cpu.toFixed(3)+' '+S.pf+(S.level>1?' level '+S.level:'')}
+function readyLine(){if(GR.fmt)return grLine(GR.fmt);return 'r '+hm(P.now())+' '+S.cpu.toFixed(3)+' '+S.pf+(S.level>1?' level '+S.level:'')}
 function ready(){
   EC.depth=0; /* back at command level: no exec_com is running, even one ^C stopped half way */
   if(!S.on||!S.ran&&!S.quit)return '';
@@ -299,6 +299,7 @@ M.cmd=cmd;
 function line(raw,fromEc){ /* one typed line, everything in it, each command in its turn */
   var s=fromEc?raw:edit(raw);
   if(/\S/.test(s))S.ran=true;
+  if(!fromEc&&S.on){s=M.abbrev(s);if(s===null)return} /* abbrev's requests, and its expansions */
   var run=EC.run; /* new_proc, logout or a stack overflow ends the process's command line: nothing after it runs */
   splitLine(s).forEach(function(c){
     P.queue(function(){if(run===EC.run)one(c,fromEc)});
@@ -785,7 +786,7 @@ function whoAll(){return others().concat(S.on?[[S.person,S.project,1,true]]:[])}
 cmd(['who'],function(a){
   var o=ctl('who',a,{lg:'-long,-lg',bf:'-brief,-bf',nm:'-name,-nm',pj:'-project,-pj'});
   if(o.bad)return;
-  var U=whoAll(),inter=U.filter(function(u){return u[2]}).length;
+  var U=whoAll();
   var sel=o.rest.length?U.filter(function(u){return o.rest.some(function(x){var p=x.split('.');return (!p[0]||p[0]==='*'||p[0]===u[0])&&(!p[1]||p[1]==='*'||p[1]===u[1])})}):U;
   if(o.rest.length&&!sel.length){out('who: User not logged in.'+' '+o.rest.join(' '));return}
   var key=a.filter(function(x){return /^-(name|nm|project|pj)$/.test(x)}).pop(),k=!key?-1:/^-(name|nm)$/.test(key)?0:1; /* sorted by login time, or by the last of -name and -project, -project then by name (who.pl1) */
@@ -794,16 +795,33 @@ cmd(['who'],function(a){
   sel=sel.slice().sort(function(x,y){return k<0?on(x)-on(y):cmp(x[k],y[k])||k===1&&cmp(x[0],y[0])||on(x)-on(y)});
   var R=[];
   if(o.lg){
-    R.push('','Multics '+VERSION+'; '+site(),'Load = '+load()+' out of 125.0 units; users = '+U.length+', '+inter+' interactive, '+(U.length-inter)+' daemons.',
-      'Absentee users = 0 background; Max background absentee users = 3','System up since '+dt(BOOTED),'Last shutdown was at '+dt(new Date(BOOTED.getTime()-(41*60+7)*6e4)),'','    Login at      TTY  Load   User ID','');
-    sel.forEach(function(u){var t=on(u);R.push(mdy(t)+'  '+hm(t)+'  none  '+(u[2]?'1.0':'0.0')+'   '+u[0]+'.'+u[1])});
+    R=whoHead(true).concat(['    Login at      TTY  Load   User ID','']);
+    sel.forEach(function(u){var t=on(u);R.push(mdy(t)+'  '+hhmm(t)+'  none  '+(u[2]?'1.0':'0.0')+'   '+u[0]+'.'+u[1])}); /* date_time_'s 0050.2 (AG92-03A's example); who.pl1 took hh:mm from date_time_$format only in 06/84 */
     R.push('');
   }else{
-    if(!o.rest.length&&!o.bf)R.push('','Multics '+VERSION+', load '+load()+'/125.0; '+U.length+' users, '+inter+' interactive, '+(U.length-inter)+' daemons.','Absentee users 0/3');
+    if(!o.rest.length&&!o.bf)R=whoHead(false);
     sel.forEach(function(u){R.push(u[0]+'.'+u[1])});
     R.push('');
   }
   say(R);
+});
+function whoHead(long){ /* the header who prints, and how_many_users alone (who.pl1, which is both) */
+  var U=whoAll(),inter=U.filter(function(u){return u[2]}).length;
+  if(long)return ['','Multics '+VERSION+'; '+site(),'Load = '+load()+' out of 125.0 units; users = '+U.length+', '+inter+' interactive, '+(U.length-inter)+' daemons.',
+    'Absentee users = 0 background; Max background absentee users = 3','System up since '+dt(BOOTED),'Last shutdown was at '+dt(new Date(BOOTED.getTime()-(41*60+7)*6e4)),''];
+  return ['','Multics '+VERSION+', load '+load()+'/125.0; '+U.length+' users, '+inter+' interactive, '+(U.length-inter)+' daemons.','Absentee users 0/3'];
+}
+cmd(['how_many_users','hmu'],function(a){ /* the header alone, or a count for each Person, .Project or Person.Project: "Smith = 1 + 0*", the * the absentee ones (AG92-03A, who.pl1) */
+  var o=ctl('how_many_users',a,{lg:'-long,-lg',bf:'-brief,-bf',as:'-absentee,-as'});
+  if(o.bad)return;
+  if(o.as&&!o.rest.length){say(o.lg?['','Absentee users = 0 background; Max background absentee users = 3','']:['','Absentee users 0/3','']);return}
+  var R=o.bf?[]:whoHead(o.lg);
+  o.rest.forEach(function(x){
+    var k=x.indexOf('.'),nm=k<0?x:x.slice(0,k),pj=k<0?'':x.slice(k+1);
+    var n=whoAll().filter(function(u){return (!nm||u[0]===nm)&&(!pj||u[1]===pj)}).length;
+    R.push((nm?nm:'')+(pj?'.'+pj:'')+' = '+n+' + 0*');
+  });
+  if(R.length)say(R);
 });
 function site(){return P.st.site||P.profile.host}
 cmd(['print_motd','pmotd'],function(){ /* only what this user has not seen: here, once a visit */
@@ -869,6 +887,682 @@ cmd(['where','wh'],function(a){ /* which library segment a command is in, by the
   });
 });
 
+/* ---------- get_quota: the records a directory may hold and those it holds (AG92-03A; the layouts are MR12.8's) ---------- */
+function quotaOf(abs){ /* [quota, used]: the home directory has its quota; a directory under it is charged to it, with none of its own */
+  var n=node(abs),u=0;
+  if(abs===S.home)return [QUOTA,used()];
+  (function walk(x){kidsOf(x).forEach(function(k){if(k.type==='d')walk(k);else if(!k.mbx)u+=recs(k)})})(n);
+  if(inHome(abs))return [0,u];
+  var Q={'/user_dir_dir':50000,'/user_dir_dir/Guest':10000,'/user_dir_dir/SysAdmin':3000,'/user_dir_dir/SysDaemon':3000,'/system_library_standard':9000,'/system_library_1':2000,'/system_library_unbundled':6000,'/system_library_tools':2000,'/documentation':1500};
+  return [P.has(Q,abs)?Q[abs]:0,abs==='/'?u+1200:u];
+}
+cmd(['get_quota','gq'],function(a){
+  var o=ctl('get_quota',a,{lg:'-long,-lg'});
+  if(o.bad)return;
+  var ps=o.rest.length?o.rest:['-wd'],R=[];
+  ps.forEach(function(p){
+    var abs,shown;
+    if(p==='-wd'||p==='-working_directory'){abs=P.st.cwd;shown=mp(abs)}
+    else{
+      var r=path(p);
+      if(r.err){bad('get_quota',r.err,r.shown);return}
+      if(!r.n&&!r.root){bad('get_quota','Entry not found.',r.shown);return}
+      abs=r.root?'/':r.abs;shown=r.shown;
+      if(node(abs).type!=='d'){bad('get_quota','Entry is not a directory.',r.shown);return}
+    }
+    var q=quotaOf(abs);
+    if(o.lg){ /* the long form: the volume, and for a directory with a quota of its own the time-record product */
+      var top=q[0]?q:quotaOf(S.home);
+      R.push('','quota for:   '+shown,'','quota:                     '+q[0]+' pages'+(q[0]?'':' (space is charged to superior directory)'),'used:                      '+q[1]+' pages',
+        'remaining:                 '+Math.max(0,top[0]-top[1])+' pages','sons volume:               root');
+      if(q[0]){var trp=q[1]*41.3+q[1]*(P.now()-BOOTED)/864e5;R.push('time-record-product:       '+trp.toFixed(3)+' record-days','trp last updated:          '+dt(P.now()),'trp price at current rate: $'+(trp/60).toFixed(2),'')}
+    }else if(ps.length===1)R.push('quota = '+q[0]+'; used = '+q[1]);
+    else R.push(String(q[0]).padStart(6)+String(q[1]).padStart(10)+'              '+(shown.slice(shown.lastIndexOf('>')+1)||'>')+'  (root)'); /* the entry name as it was typed */
+  });
+  if(!o.lg&&ps.length>1&&R.length)R=['',' quota      used              directory name',''].concat(R); /* more than one: a table */
+  if(R.length)say(R);
+});
+
+/* ---------- check_info_segs: the info segments changed since it was last asked (AG92-03A) ---------- */
+var CIS=null; /* the time it last looked, kept (as MR8 kept it in Person_id.profile) for the process */
+cmd(['check_info_segs','cis'],function(a){
+  var o=ctl('check_info_segs',a,{dt:'-date=,-dt=',lg:'-long,-lg',bf:'-brief,-bf',nud:'-no_update,-nud',pn:'-pathname=,-pn='});
+  if(o.bad)return;
+  var since=CIS;
+  if(o.dt!==undefined){var d=new Date(o.dt);if(isNaN(d)){bad('check_info_segs','Invalid date/time.',o.dt);return}since=d}
+  if(since===null){ /* the first time: it notes the time and lists nothing */
+    CIS=P.now();
+    out('check_info_segs: Initializing date stored in profile on which info segments were last checked.'); /* MR12.8's words, "profile" for its "default value segment" */
+    return;
+  }
+  var L=kidsOf(node('/documentation/info_segments')).filter(function(n){return (n.date||P.systemDate)>=since});
+  if(!o.nud&&o.dt===undefined)CIS=P.now();
+  if(!L.length){if(!o.bf)out('No changed info segments.');return}
+  if(!o.bf)say(L.map(function(n){var p='>documentation>info_segments>'+namesOf(n)[0];return o.lg?dt(n.date||P.systemDate)+' '+p:p}));
+});
+
+/* ---------- last_message: the text of the last message send_message brought (AG92-03A) ---------- */
+var LASTMSG=null;
+function lastMsg(cmdName){
+  if(!LASTMSG)throw new CPErr(cmdName+': No last message.'); /* MR12.8's words */
+  return LASTMSG;
+}
+afn(['last_message','lm'],function(){return lastMsg('last_message').text});
+afn(['last_message_sender','lms'],function(){return lastMsg('last_message_sender').from});
+afn(['last_message_time','lmt'],function(){return dt(lastMsg('last_message_time').date)});
+
+/* ---------- resource_usage: this month's charges (the layout is resource_usage.pl1's, unchanged since 1973) ---------- */
+cmd(['resource_usage','ru'],function(a){
+  if(a.length>1){err('resource_usage: Too many arguments. This command only takes one argument.');return}
+  var x=a[0],mode=x===undefined?3:/^-(long|lg)$/.test(x)?2:/^-(brief|bf)$/.test(x)?1:/^-(tt|totals|total)$/.test(x)?0:-1;
+  if(mode<0){err('resource_usage: Specified control argument is not implemented by this command. "'+x+'"');return}
+  var n=P.now(),first=new Date(n.getFullYear(),n.getMonth(),1),before=0.37+(n.getDate()-1)*0.11,now=S.used+S.cpu,month=(before+0.05+now*0.07).toFixed(2);
+  function $(v,w){return String(v).padStart(w||9)}
+  var R=[''];
+  if(mode===0){say(['','Month-to-Date: $'+$(month)+'; Limit: $'+$('open')+'; Total: $'+$((+month+14.82).toFixed(2))+';','']);return}
+  R.push(S.person+'.'+S.project+'  Report from '+dt(first).slice(0,16)+' to '+dt(S.login).slice(0,16));
+  R.push('Month-To-Date: $'+$(month)+';  Limit: $'+$('open')+';');
+  R.push('','Interactive Usage: $'+$(month,8)+';  '+String(n.getDate()+1).padStart(2)+' logins,  0 crashes.');
+  if(mode!==1){
+    if(mode===2){R.push('    shift  $charge    $limit        vcpu    connect    terminal i/o  memory/kmu');R.push('     1    '+$(month,8)+'      open'+'   '+$((now+412).toFixed(1))+'  '+$((n-first)/36e5*0.04|0)+':00'+'     '+$((now*14.2).toFixed(1),11)+' '+$((now*3.1).toFixed(1),11))}
+    else{R.push('    shift  $charge    $limit');R.push('     1    '+$(month,8)+'      open')}
+  }
+  R.push('','Absentee Usage:    none;','','IO Daemon Usage:   none;');
+  if(mode===2)R.push('','Device Usage:   none;');
+  R.push('');
+  say(R);
+});
+
+/* ---------- dprint: a segment queued for the line printer (AG92-03A; the messages are dprint.pl1's) ---------- */
+var DPQ=2; /* requests already in printer queue 3 */
+cmd(['dprint','dp'],function(a){
+  var o=ctl('dprint',a,{bf:'-brief,-bf',cp:'-copy=,-cp=',dl:'-delete,-dl',q:'-queue=,-q=',he:'-header=,-he=',ds:'-destination=,-ds=',rqt:'-request_type=,-rqt=',
+    nt:'-notify,-nt',in:'-indent=,-in=',ll:'-line_length=,-ll=',pl:'-page_length=,-pl=',nep:'-no_endpage,-nep',sg:'-single,-sg',tc:'-truncate,-tc',lbl:'-label=,-lbl=',nlbl:'-no_label,-nlbl'});
+  if(o.bad)return;
+  var q=o.q===undefined?3:+o.q;
+  if(!(q>=1&&q<=4)){err('dprint: Invalid queue number '+o.q);return}
+  if(o.rqt!==undefined&&o.rqt!=='printer'){err('dprint: Unknown request type.  '+o.rqt);return}
+  if(!o.rest.length){
+    out((q===3?DPQ:0)+' request'+((q===3?DPQ:0)===1?'':'s')+' in printer queue '+q);return;
+  }
+  var done=0;
+  o.rest.forEach(function(p){
+    var r=path(p);
+    if(r.err){bad('dprint',r.err,r.shown);return}
+    var full=r.n?mp(P.pathOf(r.n)):mp(r.abs);
+    if(!r.n){bad('dprint','Entry not found.',full);return}
+    if(r.n.type==='d'){bad('dprint','This operation is not allowed for a directory.',full);return}
+    if(r.n.bin){err('dprint: '+full+' is an object segment.');return}
+    if(!can(r.n,'r')){bad('dprint','Incorrect access on entry.',full);return}
+    done++;
+    if(o.dl&&can(node(r.dir),'m')){namesOf(r.n).forEach(function(x){delete node(r.dir).kids[x]});M.changed()}
+  });
+  if(!done){out('Request not submitted.');return}
+  if(!o.bf)out(done+' request'+(done===1?'':'s')+' signalled, '+(q===3?DPQ:0)+' already in printer queue '+q);
+  if(q===3)DPQ+=done;
+});
+
+/* ---------- the compilers and the formatter: the first thing each says (AG92-03A; the texts are MR12.8's) ---------- */
+cmd(['pl1'],function(a){
+  out('PL/I 25a'); /* MR8.0's compiler was PL/I release 25a (MTB-433); MR12.8 says "PL/1 33f" */
+  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
+  if(src===undefined)return;
+  var r=path(/\.pl1$/.test(src)?src:src+'.pl1');
+  if(r.err){bad('pl1',r.err,r.shown);return}
+  if(!r.n){bad('pl1','Entry not found.',src);return}
+  if(!can(r.n,'r')){bad('pl1','Incorrect access on entry.',src);return}
+});
+cmd(['fortran','ft'],function(a){
+  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
+  if(src===undefined){err('fortran: Usage: fortran source_path {-control_args}');return}
+  var r=path(/\.fortran$/.test(src)?src:src+'.fortran');
+  if(r.err){bad('fortran',r.err,r.shown);return}
+  if(!r.n){bad('fortran','Entry not found.',src);return}
+  if(!can(r.n,'r')){bad('fortran','Incorrect access on entry.',src);return}
+});
+cmd(['runoff','rf'],function(a){
+  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
+  if(src===undefined){say(['runoff: Pathnames of input segments expected.  Options:','-file  -stop  -wait  -chars  -no_pagination  -hyphenate  -number  -no_control  -no_fill',
+    '-from <n>  -to <n>  -start <n>  -device <n>  -pass <n>  -margin <n>']);return}
+  var name=/\.runoff$/.test(src)?src:src+'.runoff',r=path(name);
+  if(r.err){bad('runoff',r.err,r.shown);return}
+  if(!r.n){bad('runoff','Entry not found.',name);return}
+  if(!can(r.n,'r')){bad('runoff','Incorrect access on entry.',name);return}
+});
+
+/* ---------- do: a command line with &1 ... &9, &f, &n, &q, &r and && put in (AG92-03A) ---------- */
+var DO={long:false,go:true}; /* the modes stay for the process */
+function doExpand(cs,args){ /* the expanded line, or throws CPErr */
+  var o='',q=0;
+  for(var i=0;i<cs.length;i++){
+    var c=cs.charAt(i);
+    if(c==='"'){o+=c;q=q?0:1;continue} /* in quotes or not: the level the &q and &r double for */
+    if(c!=='&'){o+=c;continue}
+    var m=cs.slice(i+1).match(/^(&|n|!|[qr]?f?[1-9])/);
+    if(!m)throw new CPErr('do: Invalid parameter designator. '+cs.slice(i,i+2));
+    var k=m[1];i+=k.length;
+    if(k==='&'){o+='&';continue}
+    if(k==='n'){o+=String(args.length);continue}
+    if(k==='!'){o+='!BbHkWqLzXgMdo';continue}
+    var n=+k.slice(-1),f=k.indexOf('f')>=0,kind=k.charAt(0),L=f?args.slice(n-1):args[n-1]!==undefined?[args[n-1]]:[];
+    var dbl=Math.pow(2,q);
+    o+=L.map(function(x){
+      if(kind==='q')return x.replace(/"/g,'"'.repeat(dbl));
+      if(kind==='r')return '"'.repeat(dbl)+x.replace(/"/g,'"'.repeat(dbl*2))+'"'.repeat(dbl);
+      return x;
+    }).join(' ');
+  }
+  return o;
+}
+AF['do']=function(a){if(!a.length)throw new CPErr('do: Expected argument missing.');return doExpand(a[0],a.slice(1))};
+cmd(['do'],function(a){
+  if(!a.length||a[0].charAt(0)==='-'&&a.every(function(x){return /^-(long|lg|brief|bf|nogo|go|absentee|interactive)$/.test(x)})){ /* only control arguments: they set the modes */
+    a.forEach(function(x){if(x==='-long'||x==='-lg')DO.long=true;else if(x==='-brief'||x==='-bf')DO.long=false;else if(x==='-nogo')DO.go=false;else if(x==='-go')DO.go=true});
+    return;
+  }
+  if(a[0].charAt(0)==='-'){bad('do','Specified control argument is not implemented by this command.',a.filter(function(x){return x.charAt(0)==='-'&&!/^-(long|lg|brief|bf|nogo|go|absentee|interactive)$/.test(x)})[0]);return}
+  var x;
+  try{x=doExpand(a[0],a.slice(1))}catch(e){if(e instanceof CPErr){err(e.msg);return}throw e}
+  if(DO.long)err(x);
+  if(DO.go)line(x,true);
+});
+
+/* ---------- calc: a calculator, with + - * / **, sin cos tan atan abs ln log, and variables (AG92-03A). The value's
+   layout, the list and the messages are as MR12.8's calc gives them; the seven figures are MR8's float bin(27) ---------- */
+var CALCV={pi:3.14159265,e:2.7182818}; /* the variables are the process's: they stay from one calc to the next */
+function calcNum(x){ /* float bin(27): about seven figures, as ioa_'s ^f prints them */
+  if(!isFinite(x))return x>0?'1.701412E+38':x<0?'-1.701412E+38':'0';
+  if(x===0)return '0';
+  var a=Math.abs(x);
+  if(a>=1e7||a<1e-2){var m=x.toExponential(6).split('e'),mm=m[0].replace(/\.?0+$/,''),ex=+m[1];return mm+'E'+(ex<0?'-':'+')+Math.abs(ex)}
+  return String(+x.toPrecision(7));
+}
+function calcEval(s){ /* the value, or throws a message */
+  var i=0;
+  function sp(){while(s.charAt(i)===' '||s.charAt(i)==='\t')i++}
+  function prim(){
+    sp();var c=s.charAt(i),m;
+    if(c==='+'||c==='-'){i++;var v=power();return c==='-'?-v:v}
+    if(c==='('){i++;var v1=sum();sp();if(s.charAt(i)!==')')throw 'Too few )\'s';i++;return v1}
+    if((m=s.slice(i).match(/^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/))){i+=m[0].length;return +m[0]}
+    if((m=s.slice(i).match(/^[A-Za-z_]+/))){
+      var n=m[0];i+=n.length;sp();
+      var F={sin:Math.sin,cos:Math.cos,tan:Math.tan,atan:Math.atan,abs:Math.abs,ln:Math.log,log:Math.log10};
+      if(P.has(F,n)&&s.charAt(i)==='('){i++;var a=sum();sp();if(s.charAt(i)!==')')throw 'Too few )\'s';i++;return F[n](a)}
+      if(!P.has(CALCV,n))CALCV[n]=0; /* a variable never set is 0, and is listed from then on */
+      return CALCV[n];
+    }
+    throw 'Missing operator';
+  }
+  function power(){var v=prim();sp();while(s.substr(i,2)==='**'){i+=2;v=Math.pow(v,prim());sp()}return v} /* left to right: 2**3**4 is (2**3)**4 */
+  function prod(){var v=power();sp();for(;;){var c=s.charAt(i);if(c==='*'&&s.charAt(i+1)!=='*'||c==='/'){i++;var r=power();v=c==='*'?v*r:v/r;sp()}else return v}}
+  function sum(){var v=prod();sp();for(;;){var c=s.charAt(i);if(c==='+'||c==='-'){i++;var r=prod();v=c==='+'?v+r:v-r;sp()}else return v}}
+  var v=sum();sp();
+  if(i<s.length)throw s.charAt(i)===')'?'Too many )\'s':'Missing operator';
+  if(!isFinite(v))throw 'Divide by zero';
+  return v;
+}
+function calcLine(l){ /* one line of calculator mode */
+  var t=l.trim(),m;
+  if(!t)return;
+  if(t==='list'){say([''].concat(Object.keys(CALCV).reverse().map(function(k){return k.padEnd(9)+'=  '+calcNum(CALCV[k])})).concat(['']));return} /* the newest first */
+  try{
+    if((m=t.match(/^([A-Za-z_]+)\s*=(.*)$/))){
+      if(m[1].length>8)throw 'variable name too long';
+      CALCV[m[1]]=calcEval(m[2]);return;
+    }
+    say(['=   '+calcNum(calcEval(t)),'']);
+  }catch(e){if(typeof e==='string'){out(e);return}throw e}
+}
+AF.calc=function(a){
+  if(!a.length)throw new CPErr('calc: Expected argument missing.');
+  try{return calcNum(calcEval(a.join(' ')))}catch(e){if(typeof e==='string')throw new CPErr('calc: '+e);throw e}
+};
+cmd(['calc'],function(a){
+  if(a.length){try{say(['=   '+calcNum(calcEval(a.join(' '))),''])}catch(e){if(typeof e==='string'){err(e);return}throw e}return}
+  (function more(){
+    P.ask('',function(l){
+      if(l===null||l===P.INT){quitHere(l);return}
+      if(l.trim()==='q')return;
+      charge();calcLine(l);more();
+    },true);
+  })();
+});
+
+/* ---------- general_ready: a ready message made from keywords, once or (-set) after every command line (AG92-03A) ---------- */
+var GR={fmt:null,inc:{cpu:0,pf:0,at:0}};
+function grBuild(a,cmdName){ /* [parts] from the format arguments, or null after saying why */
+  var F=[],pre='r';
+  for(var i=0;i<a.length;i++){
+    var x=a[i],m,dig=/^[1-9]$/.test(a[i+1]||'')?+a[i+1]:null;
+    if(x==='-string'||x==='-str'){if(i+1>=a.length){bad(cmdName,'Expected argument missing.','Following '+x+'.');return null}pre=a[++i];continue}
+    if(/^-(inc|total)_(vcpu|mem_units|cost)$/.test(x)){if(dig!==null)i++;F.push({k:x.slice(1),d:dig});continue}
+    if(/^-(inc|total)_pf$/.test(x)||/^-(level|date|date_time|day|day_name|hour|minute|month|time|tm|year|zone)$/.test(x)){F.push({k:x.slice(1)});continue}
+    if(/^-(set|revert|reset)$/.test(x)){F.push({op:x.slice(1)});continue}
+    if(x==='-call'){if(i+1>=a.length){bad(cmdName,'Expected argument missing.','Following '+x+'.');return null}F.push({op:'call',v:a[++i]});continue}
+    if(x.charAt(0)==='-'){bad(cmdName,'Specified control argument is not implemented by this command.',x);return null}
+    F.push({lit:x});
+  }
+  return {pre:pre,F:F.filter(function(f){return !f.op}),ops:F.filter(function(f){return f.op})};
+}
+function grLine(g){ /* the message: values after a space, -minute -day -year without one; ^x in a literal is a space */
+  var n=P.now(),tot=S.used+S.cpu,inc=tot-GR.inc.cpu,s=g.pre;
+  g.F.forEach(function(f){
+    if(f.lit!==undefined){s+=f.lit.replace(/\^x/g,' ').replace(/\^\//g,'\n');return}
+    var k=f.k.replace(/^tm$/,'time'),d=f.d,v;
+    switch(k){
+      case 'inc_vcpu':v=' '+inc.toFixed(d||3);break;
+      case 'total_vcpu':v=' '+tot.toFixed(d||3);break;
+      case 'inc_mem_units':v=' '+(inc*3).toFixed(d||3);break;
+      case 'total_mem_units':v=' '+(tot*3).toFixed(d||3);break;
+      case 'inc_cost':v=' $'+(inc*0.07).toFixed(d||2);break;
+      case 'total_cost':v=' $'+(tot*0.07+0.05).toFixed(d||2);break;
+      case 'inc_pf':v=' 0+'+S.pf;break;
+      case 'total_pf':v=' 0+'+(S.pf+GR.inc.pf);break;
+      case 'level':v=S.level>1?' level '+S.level+',8':'';break;
+      case 'date':v=' '+mdy(n);break;
+      case 'date_time':v=' '+dt(n);break;
+      case 'day':v=P.p2(n.getDate());break;
+      case 'day_name':v=' '+DAYS[n.getDay()];break;
+      case 'hour':v=' '+P.p2(n.getHours());break;
+      case 'minute':v=P.p2(n.getMinutes());break;
+      case 'month':v=' '+P.p2(n.getMonth()+1);break;
+      case 'time':v=' '+hhmm(n);break;
+      case 'year':v=P.p2(n.getFullYear()%100);break;
+      case 'zone':v=' '+zone();break;
+    }
+    s+=v;
+  });
+  GR.inc.cpu=tot;
+  return s;
+}
+cmd(['general_ready','gr'],function(a){
+  var g=grBuild(a,'general_ready');
+  if(!g)return;
+  var op={};g.ops.forEach(function(o){op[o.op]=o.v===undefined?true:o.v});
+  if(op.set&&op.revert){err('general_ready: -set and -revert are mutually exclusive.');return}
+  if(op.reset){GR.inc.cpu=S.used+S.cpu;if(!g.F.length&&!op.set&&!op.revert)return}
+  if(op.set){GR.fmt=g;GR.call=op.call||null;return}
+  if(op.revert){GR.fmt=null;GR.call=null;if(!g.F.length&&g.pre==='r')return}
+  out(grLine(g));
+});
+AF.general_ready=AF.gr=function(a){var g=grBuild(a,'general_ready');if(!g)throw new CPErr('');return grLine(g)};
+
+/* ---------- memo: a notebook of reminders, each with the time it matures (AG92-03A; the layouts are memo.pl1's) ---------- */
+var MEMO={L:[]}; /* {n, text, t (a Date, or null: invisible), alarm, call, repeat} */
+function memoTime(d){ /* Wed 11/04/81 12:00:00 */
+  return DAYS[d.getDay()]+' '+mdy(d)+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds());
+}
+function memoDate(s){ /* a time as convert_date_to_binary_ takes it, near enough: mm/dd/yy, hhmm, or both */
+  var m,n=P.now(),d=new Date(n.getTime());
+  if((m=String(s).match(/^(\d\d?)\/(\d\d?)(?:\/(\d\d|\d{4}))?(?:\s+(\d\d)(\d\d)(?:\.\d)?)?$/))){
+    var y=m[3]?+m[3]:n.getFullYear();if(y<100)y+=1900;
+    d=new Date(y,+m[1]-1,+m[2],m[4]?+m[4]:0,m[5]?+m[5]:0,0);
+  }else if((m=String(s).match(/^(\d\d)(\d\d)(?:\.\d)?$/)))d.setHours(+m[1],+m[2],0,0);
+  else if(s==='now')return d;
+  else if(s==='tomorrow'){d.setDate(d.getDate()+1);d.setHours(0,0,0,0)}
+  else return null;
+  return d;
+}
+function memoSave(){
+  var abs=S.home+'/'+S.person+'.memo';
+  if(M.write(abs,MEMO.L.map(function(m){return JSON.stringify({n:m.n,x:m.text,t:m.t?m.t.getTime():null,a:m.alarm,c:m.call,r:m.repeat})}))!==true)return false;
+  var n=node(abs);n.bin=true;n.recs=1;M.changed();
+  return true;
+}
+function memoSeg(){ /* the memo segment, Person_id.memo in the home directory, made the first time it is needed; the memos are kept in it */
+  var abs=S.home+'/'+S.person+'.memo',n=node(abs);
+  MEMO.L=[];
+  if(n){
+    P.text(n).forEach(function(l){try{var m=JSON.parse(l);if(m&&typeof m.n==='number'&&typeof m.x==='string')MEMO.L.push({n:m.n,text:m.x,t:m.t==null?null:new Date(+m.t),alarm:!!m.a,call:!!m.c,repeat:m.r?String(m.r):null})}catch(e){}});
+    return true;
+  }
+  if(!memoSave())return false;
+  out('memo: Creating '+mp(S.home)+'>'+S.person+'.memo.');
+  return true;
+}
+cmd(['memo'],function(a){
+  var act=null,o={},words=[],i=0;
+  if(a[0]&&/^-(list|ls|print|pr|delete|dl|off|on|brief|bf)$/.test(a[0])){act=a[0].replace(/^-(ls|pr|dl|bf)$/,function(x,y){return {ls:'-list',pr:'-print',dl:'-delete',bf:'-brief'}[y]}).slice(1);i=1}
+  for(;i<a.length;i++){
+    var x=a[i];
+    if(x==='-date'||x==='-dt'||x==='-time'||x==='-tm'||x==='-repeat'||x==='-rp'){
+      if(i+1>=a.length){bad('memo','Expected argument missing.','Following '+x+'.');return}
+      var v=a[++i];
+      if(/^-r/.test(x)){o.repeat=v;continue}
+      var d=memoDate(v);
+      if(!d){bad('memo','Invalid date/time.',v);return}
+      if(/^-d/.test(x))d.setHours(0,0,0,0);
+      o.t=d;continue;
+    }
+    if(x==='-alarm'||x==='-al'){o.alarm=true;continue}
+    if(x==='-call'){o.call=true;continue}
+    if(x==='-invisible'||x==='-iv'){o.iv=true;continue}
+    if(x==='-match'){o.match=a.slice(i+1);break}
+    if(x.charAt(0)==='-'){bad('memo','Specified control argument is not implemented by this command.',x);return}
+    if(act&&/^\d+$/.test(x)){(o.nums=o.nums||[]).push(+x);continue}
+    words.push(x);
+  }
+  if(!memoSeg())return;
+  var now=P.now();
+  if(!act&&words.length){ /* set a memo */
+    var text=words.join(' ');
+    if(text.length>132){err('memo: Memo text is longer than 132 characters.');return}
+    var n=1;while(MEMO.L.some(function(m){return m.n===n}))n++;
+    MEMO.L.push({n:n,text:text,t:o.iv?null:(o.t||now),alarm:!!o.alarm,call:!!o.call,repeat:o.repeat||null});
+    MEMO.L.sort(function(x,y){return x.n-y.n});
+    memoSave();return;
+  }
+  if(act==='off'||act==='on')return;
+  function picked(){ /* the memos the optional arguments select */
+    return MEMO.L.filter(function(m){
+      if(o.nums&&o.nums.indexOf(m.n)<0)return false;
+      if(o.t&&(!m.t||m.t>o.t))return false;
+      if(o.alarm&&!m.alarm||o.call&&!m.call)return false;
+      if(o.match&&!o.match.every(function(s){return m.text.indexOf(s)>=0}))return false;
+      return true;
+    });
+  }
+  if(!act||act==='brief'){ /* the mature ones, printed, or (-call) run */
+    var due=MEMO.L.filter(function(m){return m.t&&m.t<=now});
+    if(!due.length){if(act!=='brief')err('No memos.');return}
+    due.forEach(function(m){
+      if(m.call)line(m.text,true);else out(String(m.n).padStart(3)+')  '+m.text);
+      if(m.alarm)MEMO.L.splice(MEMO.L.indexOf(m),1);
+    });
+    memoSave();return;
+  }
+  var P1=picked();
+  if(!P1.length){err('No memos selected.');return}
+  if(act==='print'){P1.forEach(function(m){out(String(m.n).padStart(3)+')  '+m.text)});return}
+  if(act==='list'){
+    say(P1.map(function(m){
+      var f=[];if(m.call)f.push('call');if(m.alarm)f.push('alarm');if(m.repeat)f.push('"'+m.repeat+'"');
+      return String(m.n).padStart(3)+') '+(m.t?memoTime(m.t):' ---- Invisible ---- ')+'  '+m.text+(f.length?'  ('+f.join(', ')+')':'');
+    }));
+    return;
+  }
+  if(act==='delete'){P1.forEach(function(m){MEMO.L.splice(MEMO.L.indexOf(m),1)});memoSave()}
+});
+
+/* ---------- abbrev: a command processor spliced in before the usual one; lines starting with a period are its requests,
+   the rest have their abbreviations expanded once (AG92-03A; the messages are abbrev.pl1's) ---------- */
+var AB={on:false,L:{},order:[],rem:false,last:null,path:null};
+var AB_BREAK=/[\s"$'`.;|()<>\[\]{}]/;
+function abPath(){return AB.path||mp(S.home)+'>'+S.person+'.profile'}
+function abProfile(){ /* the profile segment in the home directory, made the first time; it holds the abbreviations */
+  var abs=S.home+'/'+S.person+'.profile';
+  if(node(abs))return;
+  abSave();
+  out('abbrev: Profile '+abPath()+' created.');
+}
+function abSave(){
+  var abs=S.home+'/'+S.person+'.profile';
+  if(M.write(abs,AB.order.map(function(k){return (AB.L[k].b?'b':'-')+'\t'+k+'\t'+AB.L[k].v}))!==true)return;
+  var n=node(abs);n.bin=true;n.recs=1;M.changed();
+}
+function abLoad(){ /* what an earlier visit left in the profile */
+  var n=node(S.home+'/'+S.person+'.profile');
+  AB.L={};AB.order=[];
+  if(n)P.text(n).forEach(function(l){var p=String(l).split('\t');if(p.length>=3&&p[1]&&p[1].length<=8){AB.L[p[1]]={b:p[0]==='b',v:p.slice(2).join('\t')};AB.order.push(p[1])}});
+}
+function abExpand(s){ /* each word of eight characters or fewer between break characters, outside quotes, that is an abbreviation */
+  var o='',i=0,q=false,start=true; /* start: no word yet on this command (the line's start, or after a semicolon) */
+  while(i<s.length){
+    var c=s.charAt(i);
+    if(c==='"'){q=!q;o+=c;i++;start=false;continue}
+    if(q||AB_BREAK.test(c)){o+=c;if(c===';'&&!q)start=true;i++;continue}
+    var j=i;while(j<s.length&&!AB_BREAK.test(s.charAt(j))&&s.charAt(j)!=='"')j++;
+    var w=s.slice(i,j),a=w.length<=8&&P.has(AB.L,w)?AB.L[w]:null;
+    o+=a&&(!a.b||start)?a.v:w;
+    start=false;i=j;
+  }
+  return o;
+}
+function abList(names,bol){
+  var L=(names.length?names:AB.order.slice().sort()).filter(function(k){
+    if(!P.has(AB.L,k)){if(names.length)err('abbrev: "'+k+'" is not defined.');return false}
+    return true;
+  });
+  if(!names.length&&!L.length){err('abbrev: No abbreviations defined.');return}
+  say(L.map(function(k){var a=AB.L[k];return (a.b?'b':' ')+' '+k.padEnd(9)+a.v}));
+}
+function abRequest(t){ /* a request line: returns a line for the command processor, or null */
+  var m=t.match(/^\.(\S*)\s?(.*)$/),r=m[1],rest=m[2];
+  if(r===''){return rest} /* ". line": passed on as it is */
+  if(r!=='q')abProfile(); /* the profile is made when a request first needs it */
+  if(/^(a|ab|af|abf)$/.test(r)){
+    var w=rest.match(/^(\S+)\s?(.*)$/);
+    if(!w){err('abbrev:  Usage:  .'+r+' name expansion');return null}
+    var nm=w[1],v=w[2],b=r.indexOf('b')>=0,force=r.indexOf('f')>=0;
+    if(nm.length>8){err('abbrev: Maximum length of an abbreviation name is 8 characters. "'+nm+'"');return null}
+    if(AB_BREAK.test(nm)||nm.indexOf('"')>=0){err('abbrev: Abbreviation names may not contain break characters. "'+nm+'"');return null}
+    function set(){if(!P.has(AB.L,nm))AB.order.push(nm);AB.L[nm]={v:v,b:b};abSave()}
+    if(P.has(AB.L,nm)&&!force){
+      var o=AB.L[nm];
+      query('abbrev: Abbreviation is already defined as:\n   '+(o.b?'b':' ')+' '+nm.padEnd(7)+o.v+'\nDo you wish to redefine it?',function(y,l){quitHere(l);if(y)set()});
+      return null;
+    }
+    set();return null;
+  }
+  if(r==='d'){
+    var D=rest.split(/\s+/).filter(Boolean);
+    if(!D.length){err('abbrev:  Usage:  .d STRs');return null}
+    D.forEach(function(k){if(!P.has(AB.L,k)){err('abbrev: "'+k+'" is not defined.');return}delete AB.L[k];AB.order.splice(AB.order.indexOf(k),1)});
+    abSave();
+    return null;
+  }
+  if(r==='l'){abList(rest.split(/\s+/).filter(Boolean));return null}
+  if(r==='la'){var F=rest.split(/\s+/).filter(Boolean);abList(F.length?AB.order.filter(function(k){return F.some(function(x){return k.indexOf(x)===0})}).sort():[]);return null}
+  if(r==='q'){AB.on=false;return null}
+  if(r==='r'){AB.rem=true;return null}
+  if(r==='f'){AB.rem=false;AB.last=null;return null}
+  if(r==='p'){out(abPath());return null}
+  if(r==='s'){
+    if(rest){out(abExpand(rest));return null}
+    if(!AB.rem)err('abbrev: Remember mode is not enabled.');else if(AB.last===null)err('abbrev: Nothing has been remembered yet.');else out(AB.last);
+    return null;
+  }
+  if(r==='u'){var r1=path(/\.profile$/.test(rest)?rest:rest+'.profile');if(!rest||r1.err){bad('abbrev',r1.err||'Expected argument missing.',r1.shown||'');return null}AB.path=r1.shown;return null}
+  err('abbrev: Request not recognized. ".'+r+'"');
+  return null;
+}
+M.abbrev=function(s){ /* a typed line through abbrev: what the command processor gets, or null */
+  if(!AB.on)return s;
+  var t=s.replace(/^\s+/,'');
+  if(t.charAt(0)==='.')return abRequest(t);
+  var x=abExpand(s);
+  if(AB.rem)AB.last=x;
+  return x;
+};
+cmd(['abbrev','ab'],function(a){
+  if(a.length){err('abbrev: Specified control argument is not implemented by this command. "'+a[0]+'"');return}
+  if(!AB.on)abLoad();AB.on=true;
+});
+
+/* ---------- edm: the simple context editor. The text is the lines above the current line, the current line (or none:
+   "No line."), and the lines below it; the requests and their messages are edm.pl1's (AG92-03A lists them) ---------- */
+var EDM_ON=false;
+function edmStart(a){
+  if(EDM_ON){err('edm: This command cannot be called recursively.');return}
+  var B=[],cur=null,A=[],eof=false,brief=false,changed=false,last='',name=a[0]||null,abs=null,shown=null;
+  if(name!==null){
+    var r=path(name);
+    if(r.err){bad('edm',r.err,r.shown);return}
+    abs=r.abs;shown=r.shown;
+    if(r.n){
+      if(r.n.type==='d'){bad('edm','This operation is not allowed for a directory.',r.shown);return}
+      if(!can(r.n,'r')){bad('edm','Incorrect access on entry.',r.shown);return}
+      A=r.n.bin?garble(r.n,12):P.text(r.n).slice();
+    }
+  }
+  EDM_ON=true;
+  function show(){out(cur===null?'No line.':cur)}
+  function put(){if(cur!==null){B.push(cur);cur=null}}
+  function get(){if(A.length){cur=A.shift();eof=false}else{cur=null;eof=true}}
+  function E(m){this.m=m}
+  function input(then){ /* lines go in after the current one, until a line that is a period alone */
+    out('Input.');
+    (function more(){
+      P.ask('',function(l){
+        if(l===null||l===P.INT){quitHere(l);EDM_ON=false;return}
+        l=edit(String(l));
+        if(l==='.'){out('Edit.');then();return}
+        put();cur=l;changed=true;eof=false;more();
+      },true);
+    })();
+  }
+  function write(p,upper){
+    var to=abs,sh=shown;
+    if(p){var r=path(p);if(r.err)throw new E('edm: '+r.err+' '+r.shown);to=r.abs;sh=r.shown}
+    if(!to)throw new E('edm: No segment name given in '+(upper?'upwrite':'w')+' request.');
+    var L=upper?B.slice():B.concat(cur===null?[]:[cur]).concat(A),res=M.write(to,L);
+    if(res!==true)throw new E('edm: '+res+' '+mp(to));
+    if(upper)B=[];else changed=false;
+  }
+  function req(l){ /* one request; true to leave */
+    if(l==='')return false;
+    var c=l.charAt(0),rest=l.slice(1),m,n=1,arg;
+    function only(){if(l.length!==1)throw new E('edm: Text follows logical end of request, request ignored: '+l)}
+    if(c==='E'){line(rest,true);P.queue(function(){out('Edit.')});return false}
+    if(c==='w'){write(rest.trim());return false} /* all after the w is the pathname */
+    if(/^qf$/.test(l))return true;
+    if(/^merge(\s|$)/.test(l)){
+      var mp1=l.slice(5).trim();
+      if(!mp1)throw new E('edm: No default segment for merge request.');
+      var r1=path(mp1);if(r1.err||!r1.n)throw new E('edm: '+(r1.err||'Segment not found.')+' '+(r1.shown||mp1));
+      put();B=B.concat(P.text(r1.n));changed=true;return false;
+    }
+    if(/^upwrite(\s|$)/.test(l)){write(l.slice(7).trim(),true);changed=true;return false}
+    if(l==='updelete'){B=[];changed=true;return false}
+    if(/^move(\s|$)/.test(l)){
+      var mm=l.match(/^move\s+(\d+)(?:\s+(\d+))?\s*$/);
+      if(!mm)throw new E(l.trim()==='move'?'edm: Incomplete request: '+l:'edm: Text follows logical end of request, request ignored: '+l);
+      var M1=+mm[1],N1=mm[2]?+mm[2]:1,all=B.concat(cur===null?[]:[cur]).concat(A),pos=B.length+(cur===null?0:1); /* the block goes after the current line */
+      if(cur!==null&&M1<=pos&&M1+N1>pos)throw new E('edm: Text overlaps current line.');
+      if(M1>all.length)throw new E('edm: Specified lines do not exist.');
+      var blk=all.splice(M1-1,N1);if(M1-1<pos)pos-=blk.length;
+      all.splice.apply(all,[pos,0].concat(blk));pos+=blk.length;
+      B=all.slice(0,pos);A=all.slice(pos);cur=null;changed=true;return false;
+    }
+    /* the one-letter requests, with a count after some */
+    if((m=rest.match(/^\s*(\d*)/))&&m[1])n=+m[1]||1;
+    arg=rest.slice(m?m[0].length:0);
+    switch(c){
+      case 'i':put();cur=rest.replace(/^ /,'');changed=true;eof=false;return false;
+      case 'r':cur=rest.replace(/^ /,'');changed=true;eof=false;return false;
+      case 'v':only();brief=false;return false;
+      case 'k':only();brief=true;return false;
+      case '.':only();input(function(){loop()});return 'wait';
+      case 'b':only();put();B=B.concat(A);A=[];eof=false;input(function(){loop()});return 'wait';
+      case 't':only();put();A=B.concat(A);B=[];eof=false;return false;
+      case '=':only();out(String(B.length+1));return false;
+      case 'q':
+        if(l!=='q')throw new E('edm: Text follows logical end of request, request ignored: '+l);
+        if(!changed)return true;
+        query('edm: Changes to text since last "w" request will be lost if you quit;\ndo you wish to quit?',function(y,x){
+          if(x===P.INT){quitHere(x);EDM_ON=false;return}
+          if(y){EDM_ON=false;return}
+          out('Edit.');loop();
+        });
+        return 'wait';
+      case ',':only();
+        (function comment(){
+          if(eof||cur===null&&!A.length){out('EOF');loop();return}
+          if(cur===null){get();comment();return}
+          P.ask(cur,function(x){
+            if(x===null||x===P.INT){quitHere(x);EDM_ON=false;return}
+            x=edit(String(x));
+            if(x==='.'){out('Edit.');loop();return}
+            if(x){cur+=x;changed=true}
+            put();get();comment();
+          },true);
+        })();
+        return 'wait';
+    }
+    if('pn-d'.indexOf(c)>=0&&arg.trim())throw new E('edm: Non-numeric characters in numeric argument: '+l);
+    switch(c){
+      case 'n':put();for(var k=1;k<n;k++){if(!A.length){eof=true;break}B.push(A.shift())}
+        if(eof){cur=null;out('EOF');return false}
+        get();if(eof){out('EOF');return false}if(!brief)show();return false;
+      case 'p':
+        if(n===1){if(eof){out('EOF');return false}show();return false}
+        if(eof){out('EOF');return false}
+        show();put();
+        for(var k2=1;k2<n-1;k2++){if(!A.length)break;out(A[0]);B.push(A.shift())}
+        get();if(eof){out('EOF');return false}show();return false;
+      case '-':put();eof=false;
+        var t=B.length-n;
+        if(t<=0){A=B.concat(A);B=[];cur=null;if(!brief)show();return false}
+        cur=B[t-1];A=B.slice(t).concat(A);B=B.slice(0,t-1);if(!brief)show();return false;
+      case 'd':if(eof){out('EOF');return false}
+        if(cur!==null){cur=null;changed=true}
+        if(n>1){if(A.length<n-1){if(A.length)changed=true;A=[];eof=true;out('EOF');return false}A.splice(0,n-1);changed=true}
+        return false;
+      case 'l':case 'f':{
+        var s=rest.replace(/^ /,'');
+        if(s)last=s;else if(!last)throw new E('edm: Incomplete request: '+l);
+        var hit=function(x){return c==='l'?x.indexOf(last)>=0:x.indexOf(last)===0},j=A.findIndex(hit);
+        if(j>=0){put();B=B.concat(A.slice(0,j));A=A.slice(j);get()}
+        else{j=B.findIndex(hit);if(j<0)throw new E('edm: Search failed.');put();A=B.slice(j).concat(A);B=B.slice(0,j);get()}
+        if(!brief)show();return false;
+      }
+      case 'c':case 's':{
+        var d=arg.charAt(0);
+        if(!d)throw new E('edm: Incomplete request: '+l);
+        var body=arg.slice(1),i1=body.indexOf(d);
+        if(i1<0)throw new E('edm: Incomplete request: '+l);
+        var from=body.slice(0,i1),r2=body.slice(i1+1),j1=r2.indexOf(d),to=j1<0?r2:r2.slice(0,j1);
+        if(j1>=0&&j1!==r2.length-1)throw new E('edm: Text follows logical end of request, request ignored: '+l);
+        var hitAny=false;
+        for(var q=n;;q--){
+          if(cur!==null){
+            var nw=from===''?to+cur:cur.split(from).join(to);
+            if(from===''||cur.indexOf(from)>=0){
+              if(nw.length>152)throw new E('edm: Change would result in too long a line. Max length is 152. Request ignored:\n '+l);
+              cur=nw;changed=true;hitAny=true;if(!brief)show();
+            }
+          }
+          if(q<=1)break;
+          put();get();if(eof){out('EOF');return false}
+        }
+        if(!hitAny)throw new E('edm: Substitution failed.');
+        return false;
+      }
+    }
+    throw new E('edm: Not a request: '+l);
+  }
+  function loop(){
+    P.ask('',function(l){
+      if(l===null||l===P.INT){quitHere(l);EDM_ON=false;return}
+      l=edit(String(l));
+      var r;
+      try{r=req(l)}catch(e){if(e instanceof E){err(e.m);loop();return}EDM_ON=false;throw e}
+      if(r===true){EDM_ON=false;return}
+      if(r!=='wait')loop();
+    },true);
+  }
+  if(name!==null&&!node(abs)){out('Segment not found.');input(loop);return}
+  if(name===null){input(loop);return}
+  out('Edit.');loop();
+}
+cmd(['edm'],function(a){edmStart(a)});
+
+/* ---------- emacs: on this terminal (ASCII, type unknown to the editor) Emacs first asks what the terminal is, as
+   MR12.8's does; the display editor itself is not here, so it asks again until QUIT ---------- */
+cmd(['emacs'],function(a){
+  out('');
+  (function ask(){
+    P.ask('What type of terminal do you have? ',function(l){
+      if(l===null||l===P.INT){quitHere(l);return}
+      ask();
+    },true);
+  })();
+});
+
+/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables */
+function procReset(){AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
+
 /* ---------- command levels: QUIT leaves one behind; release and start take it away ---------- */
 cmd(['release','rl'],function(a){
   if(S.level<2){err('release: There are no suspended invocations of the command processor.');return}
@@ -886,6 +1580,7 @@ cmd(['ready_on','rdn'],function(){S.ready=true});
 cmd(['ready','rdy'],function(){out(readyLine());settle()});
 cmd(['new_proc'],function(){
   S.level=1;P.st.cwd=S.home;M.drop();EC.run++;EC.depth=0; /* and any exec_com that ran it stops */
+  procReset();
   out('');
   startUp('new_proc');
 });
@@ -974,11 +1669,12 @@ function known(id){ /* a Person.Project who is on, or null */
 }
 cmd(['send_message','sm'],function(a){
   if(!a.length){err('send_message: Usage: send_message Person_id.Project_id {message}');return}
-  var to=a[0],u=known(to);
+  var to=a[0],u=to.indexOf('.')>0?known(to):null; /* a Person_id.Project_id: with no project there is no mailbox to find (MR12.8: "No mailbox for Operator.") */
+  if(to.indexOf('.')<0){bad('send_message','No mailbox for '+to+'.');return}
   function deliver(text){
     if(!u){bad('send_message','User not logged in.',to);return false}
     if(!u[2]&&u[1]==='SysDaemon'){bad('send_message','Messages are not being accepted by',u[0]+'.'+u[1]);return false}
-    if(u[3]){if(S.accepting)S.msgs.push(text);else MAIL.extra.push({from:uid().slice(0,-2),date:P.now(),subject:'',body:[text],msg:true});}
+    if(u[3]){LASTMSG={text:text,from:uid().slice(0,-2),date:P.now()};if(S.accepting)S.msgs.push(text);else MAIL.extra.push({from:uid().slice(0,-2),date:P.now(),subject:'',body:[text],msg:true});}
     return true;
   }
   if(a.length>1){deliver(a.slice(1).join(' '));showMsgs();return}
@@ -1122,7 +1818,7 @@ function sendMail(a,cmdName){
   if(o.bad)return;
   if(!o.rest.length){err(cmdName+': Usage: '+cmdName+' {addresses} {-control_args}');return}
   var to=o.rest.map(function(x){return x.indexOf('.')<0?x+'.'+S.project:x});
-  var bad1=to.filter(function(x){var p=x.split('.');return !(p[0]===GUEST.person&&p[1]==='Guest'||known(x)||p[0]===repair()&&p[1]==='SysAdmin'||p[0]===owner())})[0];
+  var bad1=to.filter(function(x){var p=x.split('.');return !(p[0]===GUEST.person&&p[1]==='Guest'||known(x)||(p[0]===repair()||p[0]===owner())&&p[1]==='SysAdmin')})[0]; /* a mailbox is >udd>Project_id>Person_id>Person_id.mbx: the person on that project, no other */
   if(bad1){var p=bad1.split('.');bad(cmdName,'No mailbox for '+bad1+'.','>udd>'+p[1]+'>'+p[0]+'>'+p[0]+'.mbx');return}
   function body(subject){
     out('Message:');
@@ -1200,7 +1896,7 @@ cmd(['logout'],function(a){
   var secs=Math.round(S.used+S.cpu),units=(S.used*3+((n-S.login)/36e5)*2+0.4).toFixed(1),cost=(0.05+secs*0.07+(n-S.login)/36e5*1.9).toFixed(2);
   if(!brief)say([S.person+'.'+S.project+' logged out '+dt(n),'CPU usage '+secs+' sec, memory usage '+units+' units, cost $'+cost+'.']);
   M.changed();
-  LAST[S.person]=S.login;S.on=false;S.priv=false;S.level=1;M.drop();S.cpu=0;S.used=0;S.ready=true;S.accepting=false;EC.run++;EC.depth=0;
+  procReset();  LAST[S.person]=S.login;S.on=false;S.priv=false;S.level=1;M.drop();S.cpu=0;S.used=0;S.ready=true;S.accepting=false;EC.run++;EC.depth=0;
   P.st.user=GUEST.person.toLowerCase();P.st.cwd=P.st.home=GUEST.home;S.home='';
   if(hold){if(!brief){out('');banner()}else out('');return}
   hangup();
@@ -1318,7 +2014,7 @@ Phosphor.setup(function(Q){
   /* the first visit: the line answers, and the guest logs in */
   Q.profile.welcome=[
     ['Multics '+VERSION+': '+site()],
-    [function(){return 'Load = '+load()+' out of 125.0 units: users = '+(whoAll().length+1)+', '+dt(Q.now())}],
+    [function(){return 'Load = '+load()+' out of 125.0 units: users = '+whoAll().length+', '+dt(Q.now())}], /* those already on: the guest is not, yet */
     ['login Guest','',{hold:900,speed:2.2}],
     [function(){
       ensureHome();

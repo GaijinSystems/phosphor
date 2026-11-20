@@ -31,16 +31,17 @@ Phosphor.setup(function(P){
   [['bound_command_env_',38,['command_processor_','release','rl','start','sr','new_proc','ready','rdy','ready_on','rdn','ready_off','rdf']],
    ['bound_fscom1_',22,['list','ls','delete','dl','delete_dir','dd','rename','rn','add_name','an','delete_name','dn','create_dir','cd','print','pr',
      'print_wdir','pwd','change_wdir','cwd','working_dir','wd','home_dir','hd','status','st']],
-   ['bound_fscom2_',17,['copy','cp','move','mv','list_acl','la','set_acl','sa','delete_acl','da']],
+   ['bound_fscom2_',17,['copy','cp','move','mv','list_acl','la','set_acl','sa','delete_acl','da','get_quota','gq']],
    ['bound_exec_com_',6,['exec_com','ec']],
-   ['bound_help_',9,['help','list_help','lh']],
-   ['bound_info_rtns_',3,['who','print_motd','pmotd']],
+   ['bound_help_',11,['help','list_help','lh','check_info_segs','cis']],
+   ['bound_info_rtns_',5,['who','how_many_users','hmu','resource_usage','ru','print_motd','pmotd']],
    ['bound_mail_',26,['read_mail','rdm','send_mail','sdm','print_mail','prm','mail','have_mail']],
-   ['bound_msg_facility_',11,['send_message','sm','accept_messages','am','defer_messages','dm','print_messages','pm']],
-   ['bound_full_cp_',19,['string','equal','not','date','time','date_time','user','exists','directory','entry','path','plus']],
-   ['bound_pl1_',140,['pl1']],['bound_runoff_',31,['runoff','rf']]]
+   ['bound_msg_facility_',11,['send_message','sm','accept_messages','am','defer_messages','dm','print_messages','pm','last_message','lm','last_message_sender','lms','last_message_time','lmt']],
+   ['bound_full_cp_',21,['string','equal','not','date','time','date_time','user','exists','directory','entry','path','plus','do','general_ready','gr']],
+   ['bound_pl1_',140,['pl1']],['bound_runoff_',31,['runoff','rf']],['bound_io_commands_',12,['dprint','dp']],['bound_calc_',4,['calc']],['bound_command_loop_',9,['abbrev','ab']],['bound_memo_',7,['memo']]]
     .forEach(function(b){obj('/system_library_standard/'+b[0],b[1],b[2],{acl:RE})});
   obj('/system_library_1/bound_qedx_',14,['qedx','qx'],{acl:RE});
+  obj('/system_library_standard/edm',8,null,{acl:RE}); /* edm is a segment of its own, not bound (edm.pl1 in >sss) */
   obj('/system_library_unbundled/bound_fort_',96,['fortran','ft'],{acl:RE});
   obj('/system_library_unbundled/bound_emacs_full_',210,['emacs'],{acl:RE});
   obj('/system_library_tools/bound_admin_tools_',41,['new_user','nu','new_proj'],{acl:[['re',ADMIN]]});
