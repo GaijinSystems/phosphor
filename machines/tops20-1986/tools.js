@@ -188,9 +188,9 @@ T.dumper=function(){
     specs.forEach(function(sp){
       var S=T.parse(sp,{name:'*',ext:'*'}),any=false;
       S.dirs.forEach(function(abs){
-        var d=T.folder(abs);if(!d||d.prot)return;
+        var d=T.folder(abs);if(!d||d.prot&&!T.wheel())return;
         T.gens(T.matches(S,d),S).forEach(function(e){
-          var n=e.node;if(n.type==='d'||n.prot||seen[abs+'/'+e.key])return;seen[abs+'/'+e.key]=1;any=true;
+          var n=e.node;if(n.type==='d'||n.prot&&!T.wheel()||seen[abs+'/'+e.key])return;seen[abs+'/'+e.key]=1;any=true;
           files.push({abs:abs,name:e.name,ext:e.ext,gen:e.gen,body:n.body==null||n.bin?null:P.text(n).slice(),bin:!!n.bin,size:n.size||0,date:+(n.date||P.systemDate),pages:T.pages(n)});
         });
       });
@@ -218,6 +218,7 @@ T.dumper=function(){
   }
   function restore(t,A,check){
     if(t.pos>=t.sets.length){line(' End of Tape.');return}
+    if(!t.sets[t.pos].files){t.pos++;err('?Saveset not in DUMPER format');return} /* a program's file on the installation tape (unverified wording) */
     var z=t.sets[t.pos++],to=A[1]?T.parse(A[1].replace(/^\(TO\)\s*/i,'')):null;
     var out=[head(z)],got=0,pg=0,skip=0,dir=null;
     z.files.filter(function(f){return match(f,A)}).forEach(function(f){
@@ -259,6 +260,7 @@ T.dumper=function(){
     var out=[''];
     for(var i=t.pos;i<t.sets.length;i++){
       var z=t.sets[i];
+      if(!z.files)continue; /* a program's file, not a saveset */
       out.push(title(z),'     Filename                                               Last write date     Pages               Checksum      Page #'+(i+1),'','');
       z.files.forEach(function(f){out.push('     '+full(f.abs,f)+'\t\t\t\t    '+dstamp(f.date)+'\t'+f.pages)});
     }

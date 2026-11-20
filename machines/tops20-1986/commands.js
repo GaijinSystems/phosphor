@@ -62,6 +62,7 @@ function gens(L,S){ /* .n that one, .* all, none the newest */
   return newest(L);
 }
 function show(e){return up(e.name+'.'+e.ext+'.'+e.gen)}
+function rel(abs,e){return (abs===P.st.cwd?'':'<'+dirName(abs).slice(4))+show(e)} /* a file as DELETE and UNDELETE name it: another directory's with the directory (TOPS-20 7.1 under KLH10: " <SYSTEM>MONITR.EXE.1 [OK]") */
 function said(S){return up((S.dev?S.dev+':':'')+(S.name||'')+(S.ext!==null?'.'+S.ext:'')+(S.gen!==null?'.'+S.gen:''))}
 function find1(spec,dflt,all){ /* the one file a spec means, searching a list in order */
   var S=parse(spec,dflt);
@@ -334,8 +335,8 @@ cmd('DELETE','(FILES)','file',function(a){
       var d=folder(abs);if(!d)return;
       gens(matches(S,d),S).forEach(function(e){
         hit=true;
-        if(e.node.prot||!mine(abs)||e.node.type==='d'||!P.mayAlter(e.node)){err(' '+show(e)+' ?Delete access required');return} /* the site's and the system's files are not the guest's */
-        e.node.del=true;P.typeLine(' '+show(e)+' [OK]');
+        if(e.node.prot&&!wheel()||!mine(abs)||e.node.type==='d'||!P.mayAlter(e.node)){err(' '+rel(abs,e)+'  Delete access required');return} /* the site's and the system's files are not the guest's; an ENABLEd WHEEL may delete any */
+        e.node.del=true;P.typeLine(' '+rel(abs,e)+' [OK]');
       });
     });
     if(!hit)err('%File not found - '+said(S));
@@ -348,16 +349,17 @@ cmd('UNDELETE','(FILES)','file',function(a){
     S.dirs.forEach(function(abs){
       var d=folder(abs);if(!d)return;
       var L=matches(S,d,true).filter(function(e){return e.node.del});
-      (S.gen===null?L:gens(L,S)).forEach(function(e){hit=true;delete e.node.del;P.typeLine(' '+show(e)+' [OK]')});
+      (S.gen===null?L:gens(L,S)).forEach(function(e){hit=true;delete e.node.del;P.typeLine(' '+rel(abs,e)+' [OK]')});
     });
     if(!hit)err('?File not found - "'+said(S)+'"');
   });
 });
+function inUse(abs,e){return abs==='/system'&&e.name==='exec'&&e.ext==='exe'&&!!e.node.bin} /* the EXEC every job has mapped: a deleted SYSTEM:EXEC.EXE stays, deleted, until no job has it (TOPS-20 7.1 under KLH10: its pages are not freed, and UNDELETE brings it back) */
 cmd('EXPUNGE','(DIRECTORY)','dir',function(a){
   var abs=a[0]?parse(a[0]).dirs[0]:P.st.cwd,d=folder(abs),freed=0;
   if(!d){err('?No such directory name');return}
   if(!mine(abs)){err('?WHEEL or OPERATOR capability required');return}
-  entries(d,true).forEach(function(e){if(e.node.del){freed+=pages(e.node);delete d.kids[e.key]}});
+  entries(d,true).forEach(function(e){if(e.node.del&&!inUse(abs,e)){freed+=pages(e.node);delete d.kids[e.key]}});
   P.typeLine(' '+dirName(abs)+' ['+(freed?freed+' page'+(freed===1?'':'s'):'No pages')+' freed]');
 });
 cmd('COPY','(FROM)','file',function(a){
@@ -372,12 +374,14 @@ cmd('COPY','(FROM)','file',function(a){
   }
   var r=find1(src,{ext:''});
   if(!r.e){err('?File not found - "'+said(r.S)+'"');return}
-  if(r.e.node.prot||r.e.node.type==='d'){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
+  if(r.e.node.prot&&!wheel()||r.e.node.type==='d'){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
   var T=parse(dst);
   if(!T.name&&T.ext!==null){err('?Filename was not specified - "'+up(dst)+'"');return} /* .DOC: a type, and no name to keep */
   var dd={name:T.name==='*'||!T.name?r.e.name:T.name,ext:T.ext===null||T.ext==='*'?r.e.ext:T.ext};
-  var to=(dst.match(/^(.*?[:>\]])?/)[1]||'')+dd.name+'.'+dd.ext,got=writeNew(to,P.text(r.e.node));
-  if(got)P.typeLine(' '+show(r.e)+' => '+show(got)+' [OK]');
+  var to=(dst.match(/^(.*?[:>\]])?/)[1]||'')+dd.name+'.'+dd.ext,bin=!!r.e.node.bin,got=writeNew(to,bin?[]:P.text(r.e.node));
+  if(!got)return;
+  if(bin){var gn=P.find((T.dirs[0]==='/'?'':T.dirs[0])+'/'+got.name+'.'+got.ext+'.'+got.gen,true);if(gn){gn.bin=true;gn.size=r.e.node.size}} /* a program is copied as the words it is */
+  P.typeLine(' '+rel(r.abs,r.e)+' => '+rel(T.dirs[0],got)+' [OK]'); /* TOPS-20 7.1 under KLH10: " FTS.CMD.1 => <SYSTEM>MONITR.EXE.2 [OK]" */
 },{args:['file','file'],then:'(TO)'});
 function nextGenOf(t){var d=folder(t.dirs[0]);return d?nextGen(d,t.name,t.ext||''):1}
 cmd('RENAME','(EXISTING FILE)','file',function(a){
@@ -967,7 +971,7 @@ BYNAME.SAVE.run=saveProg;BYNAME.CSAVE.run=saveProg;
    tape stays on the shelf (execmt.mac .ASSIG, .DEASS, TAPSTG) */
 var TAPES={MTA0:{on:true,sets:[],pos:0},MTA1:{on:false,sets:[],pos:0}};
 Phosphor.setup(function(Q){var t=Q.saved('tops20/mta0');if(t&&Array.isArray(t.sets))TAPES.MTA0.sets=t.sets});
-function keepTape(){P.save('tops20/mta0',TAPES.MTA0.sets.length?{sets:TAPES.MTA0.sets}:null)}
+function keepTape(){if(TAPES.MTA0.install)return;P.save('tops20/mta0',TAPES.MTA0.sets.length?{sets:TAPES.MTA0.sets}:null)}
 var DEVS={TTY:'tty',NUL:'nul',DSK:'dsk',PS:'dsk',MTA0:'mta',MTA1:'mta',LPT:'spool',LPT0:'spool',PLT0:'spool',CDR0:'spool',CDP0:'spool',PTP0:'spool',PTR0:'spool'};
 DEVS['TTY'+TTY]='tty';
 function devOf(a){
@@ -997,7 +1001,7 @@ BYNAME.DEASSIGN.run=function(a){
   else if(k==='UNLOAD'){t.pos=0;t.on=false}
   else if(k==='BACKSPACE')t.pos=Math.max(0,t.pos-1);
   else if(k==='EOF'){t.sets=t.sets.slice(0,t.pos);if(t===TAPES.MTA0)keepTape()} /* a tape mark here: what was after it is gone */
-  else if(t.pos<t.sets.length)t.pos++;
+  else if(t.pos+(parseInt(a[1],10)||1)<=t.sets.length)t.pos+=parseInt(a[1],10)||1; /* SKIP MTA0: 4 FILES: that many */
   else P.queue(function(){return P.sleep(864e5)}); /* SKIP past the last file: the drive runs on into blank tape, until CTRL/C (TOPS-20 7.1 under KLH10) */
 }});
 BYNAME.MOUNT.run=function(a){
