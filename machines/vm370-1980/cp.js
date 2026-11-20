@@ -79,7 +79,7 @@ V.newMachine=function(user){
   V.devs['190']={kind:'DASD',disk:V.disks['MAINT 190'],rw:maint?'R/W':'R/O'};
   if(user!=='OPERATOR')V.devs['19E']={kind:'DASD',disk:V.disks['MAINT 19E'],rw:maint?'R/W':'R/O'};
   V.rdr=[];V.prtFiles=[];V.punFiles=[];
-  V.set={msg:true,wng:true,emsg:'TEXT',imsg:true,run:false};
+  V.set={msg:true,wng:true,emsg:'TEXT',imsg:true,run:false,smsg:false,timer:'ON'}; /* TIMER ON at logon, REAL only with the directory's REALTIMER option (GC20-1820, SET TIMER) */
   V.term=Object.assign({},TERM0);
   V.cpMode=false;V.state='cp';V.stor=V.dir[user].stor;
 };
@@ -120,7 +120,7 @@ var CPC=[ /* name, shortest form, privilege classes (Z: any) */
   ['DIAL',4,'Z'],['DISCONN',4,'G'],['DISPLAY',1,'G'],['DUMP',4,'G'],['ECHO',4,'G'],['EXTERNAL',3,'G'],['FORCE',5,'A'],
   ['INDICATE',2,'G'],['IPL',1,'G'],['LINK',4,'G'],['LOADVFCB',5,'G'],['LOGOFF',3,'G'],['LOGOUT',4,'G'],['MESSAGE',1,'Z'],
   ['MSG',3,'Z'],['NOTREADY',4,'G'],['ORDER',3,'DG'],['PURGE',3,'DG'],['QUERY',1,'Z'],['READY',3,'G'],['REQUEST',3,'G'],['RESET',3,'G'],
-  ['REWIND',3,'G'],['SET',2,'Z'],['SHUTDOWN',8,'A'],['SLEEP',3,'G'],['SPOOL',2,'G'],['STORE',3,'G'],['SYSTEM',3,'G'],['TAG',3,'G'],
+  ['REWIND',3,'G'],['SET',2,'Z'],['SHUTDOWN',8,'A'],['SLEEP',3,'G'],['SMSG',2,'G'],['SPOOL',2,'G'],['STORE',3,'G'],['SYSTEM',3,'G'],['TAG',3,'G'],
   ['TERMINAL',4,'G'],['TRACE',2,'G'],['TRANSFER',3,'DG'],['WARNING',1,'A'],['WNG',3,'A']
 ];
 V.cpName=function(w){return V.lookup(CPC,w)};
@@ -148,7 +148,7 @@ CP.QUERY=function(a){
   var w=a[0]||'';
   if(!w)return bad('CQG',26,'OPERAND MISSING OR INVALID');
   var k=V.lookup([['TIME',1],['USERS',1],['NAMES',1],['READER',1],['RDR',3],['PRINTER',2],['PRT',3],['PUNCH',2],['PCH',3],['FILES',1],['VIRTUAL',1],
-    ['TERMINAL',4],['SET',3],['LOGMSG',3],['LINKS',4],['DASD',4],['STORAGE',4],['CONSOLE',4],['PF',2]],w)||(/^PF\d\d?$/.test(w)?'PFNN':null);
+    ['TERMINAL',4],['SET',3],['CPUID',5],['LOGMSG',3],['LINKS',4],['DASD',4],['STORAGE',4],['CONSOLE',4],['PF',2]],w)||(/^PF\d\d?$/.test(w)?'PFNN':null);
   var n=P.now();
   switch(k){
     case 'TIME':out('TIME IS '+V.stamp(n));out(V.usage(n));return 0;
@@ -169,6 +169,7 @@ CP.QUERY=function(a){
       if(a[1]){var Lv=V.virtual(a[1]);if(!Lv)return a[1].length<=3&&vaddr(a[1])?bad('CQG',40,'DEV '+vaddr(a[1])+' DOES NOT EXIST'):bad('CQG',26,'OPERAND MISSING OR INVALID');P.say(Lv);return 0}
       P.say(V.virtual());return 0;
     case 'STORAGE':out('STORAGE = '+V.storage());return 0;
+    case 'CPUID':out('CPUID = '+V.cpuid);return 0;
     case 'CONSOLE':P.say(V.virtual('CONSOLE'));return 0;
     case 'DASD':P.say(V.virtual('DASD'));return 0;
     case 'TERMINAL':
@@ -177,7 +178,8 @@ CP.QUERY=function(a){
     case 'SET':
       var S=V.set;
       P.say(['MSG '+(S.msg?'ON ':'OFF')+', WNG '+(S.wng?'ON ':'OFF')+', EMSG '+S.emsg+', ACNT OFF, RUN '+(S.run?'ON':'OFF'),
-        'LINEDIT ON , TIMER OFF , ISAM OFF, ECMODE OFF','ASSIST OFF , PAGEX OFF, AUTOPOLL OFF','IMSG '+(S.imsg?'ON ':'OFF')+', AFFINITY NONE']);
+        'LINEDIT ON , TIMER '+S.timer.padEnd(4)+', ISAM OFF, ECMODE OFF','ASSIST OFF , PAGEX OFF, AUTOPOLL OFF',
+        'IMSG '+(S.imsg?'ON ':'OFF')+', SMSG '+(S.smsg?'ON ':'OFF')+', AFFINITY NONE   , NOTRANS OFF']); /* line 4 in the order Release 6 types it under Hercules */
       return 0;
     case 'LINKS':
       var lv=vaddr(a[1]);
@@ -196,6 +198,9 @@ CP.QUERY=function(a){
   if(o){out(w.padEnd(8)+' - '+o[1]);return 0}
   return bad('CQG',45,w.slice(0,8)+' NOT LOGGED ON');
 };
+/* QUERY CPUID: FF for a virtual machine, the real processor's serial, its model (0158), and 0000 for the machine check
+   extended logout (GC20-1820, QUERY CPUID) */
+V.cpuid='FF'+'021158'+'0158'+'0000';
 V.storage=function(){var s=V.stor;return z(/M$/.test(s)?parseInt(s,10)*1024:parseInt(s,10),5)+'K'};
 V.usage=function(n){ /* CONNECT= hh:mm:ss VIRTCPU= mmm:ss.hh TOTCPU= mmm:ss.hh */
   var c=Math.max(0,Math.floor((n-V.logon)/1000));
@@ -237,6 +242,17 @@ CP.MSG=CP.MESSAGE=function(a,w,line){
   if(to==='OPERATOR')V.operatorReply(text);
   return 0;
 };
+/* SMSG: a special message, for a virtual machine programmed to take it through VMCF. It is received only after SET SMSG ON
+   and a VMCF AUTHORIZE; nobody here has done both, CMS never authorizes, so CP answers 057W (GC20-1820, SMSG, Usage
+   Note 2; GC20-1808, DMKMSG057W). Otherwise there is no response */
+CP.SMSG=function(a){
+  var to=a[0];
+  if(!to)return bad('MSG',20,'USERID MISSING OR INVALID');
+  if(to==='*')to=V.user;
+  if(to!==V.user&&!V.others().some(function(x){return x[0]===to}))return bad('MSG',45,to+' NOT LOGGED ON');
+  err('DMKMSG057W '+to.padEnd(8)+' NOT RECEIVING;  '+(to===V.user&&V.set.smsg?'NOT AUTHORIZED':'SMSG OFF'));
+  return 57;
+};
 V.toAll=function(kind,text){ /* MSG ALL and WNG ALL: everyone, this terminal too; the disconnected cannot hear */
   V.msgFrom(V.user,text,kind);
   var dsc=V.others().filter(function(x){return x[1]==='DSC'});
@@ -257,7 +273,7 @@ V.operatorReply=function(text){
 };
 
 CP.SET=function(a){
-  var k=V.lookup([['MSG',3],['WNG',3],['EMSG',4],['IMSG',4],['RUN',3],['LINEDIT',4],['ECMODE',4],['TIMER',5],['ACNT',4],['ISAM',4],['AUTOPOLL',8],['PAGEX',5],['ASSIST',6]],a[0]||'');
+  var k=V.lookup([['MSG',3],['WNG',3],['EMSG',4],['IMSG',4],['SMSG',4],['RUN',3],['LINEDIT',4],['ECMODE',4],['TIMER',5],['ACNT',4],['ISAM',4],['AUTOPOLL',8],['PAGEX',5],['ASSIST',6]],a[0]||'');
   if(/^PF\d\d?$/.test(a[0]||''))return 0;
   if(a[0]==='LOGMSG'&&/B/.test(V.cls)){ /* the operator's log message: a line at a time, until an empty one */
     if(a[1]){err('DMKCFC041E LOGMSG '+a[1]+' DOES NOT EXIST');return 41}
@@ -271,9 +287,10 @@ CP.SET=function(a){
   }
   if(!k)return bad('CFC',3,'INVALID OPTION - '+(a[0]||''));
   var v=a[1]||'';
+  if(k==='TIMER'){if(!/^(ON|OFF|REAL)$/.test(v))return bad('CFC',26,'OPERAND MISSING OR INVALID');V.set.timer=v;return 0}
   if(k==='EMSG'){if(!/^(ON|OFF|CODE|TEXT)$/.test(v))return bad('CFC',26,'OPERAND MISSING OR INVALID');V.set.emsg=v;return 0}
   if(!/^(ON|OFF)$/.test(v))return bad('CFC',26,'OPERAND MISSING OR INVALID');
-  var m={MSG:'msg',WNG:'wng',IMSG:'imsg',RUN:'run'}[k];
+  var m={MSG:'msg',WNG:'wng',IMSG:'imsg',SMSG:'smsg',RUN:'run'}[k];
   if(m)V.set[m]=v==='ON';
   return 0;
 };
@@ -476,7 +493,24 @@ CP.INDICATE=function(a){
   P.typeLine('CPU-0'+(20+Math.floor(Math.random()*50))+'%  APU-000%  Q1-0'+Math.floor(Math.random()*4)+'  Q2-00  STORAGE-0'+(60+Math.floor(Math.random()*30))+'%  RATIO-01.'+Math.floor(Math.random()*6));
   return 0;
 };
-CP.SLEEP=function(a){var n=parseInt(a[0],10)||0;if(n)P.pause(Math.min(30,n)*(/^MIN/.test(a[1]||'')?6e4:1e3));return 0};
+/* SLEEP [nn [SEC|MIN|HRS]]: nn from 00 to 99, in minutes when no unit is given; with no interval, until attention. An
+   attention (^C) wakes it at any time (GC20-1820, SLEEP, Usage Notes 2 and 3; cms.js, P.onInterrupt) */
+CP.SLEEP=function(a){
+  var ms=null;
+  if(a[0]!==undefined){
+    if(!/^\d{1,2}$/.test(a[0]))return bad('CFC',2,'INVALID OPERAND - '+a[0]);
+    var u=a[1]===undefined?'MIN':V.lookup([['SEC',3],['MIN',3],['HRS',3]],a[1]);
+    if(!u)return bad('CFC',3,'INVALID OPTION - '+a[1]);
+    ms=+a[0]*{SEC:1e3,MIN:6e4,HRS:36e5}[u];
+  }
+  function sleep(){P.queue(function(){return new Promise(function(r){
+    var t=ms===null?null:setTimeout(wake,ms);
+    function wake(){clearTimeout(t);if(V.sleeping===wake)V.sleeping=null;r()}
+    V.sleeping=wake;
+  })})}
+  if(V.cap&&!V.inPend)V.emit(sleep);else sleep(); /* from CMS: after what it has still to type */
+  return 0;
+};
 CP.ECHO=CP.READY=CP.NOTREADY=CP.REWIND=CP.TAG=CP.RESET=CP.EXTERNAL=CP.REQUEST=CP.TRACE=CP.STORE=CP.DUMP=CP.LOADVFCB=CP.COUPLE=CP.ATTACH=function(){return 0};
 CP.DISPLAY=function(a){
   var w=a[0]||'';
