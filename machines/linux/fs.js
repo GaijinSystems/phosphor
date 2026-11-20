@@ -286,8 +286,8 @@ Phosphor.setup(function(P){
   sys('/dev/tty','c',{mode:'crw-rw-rw-',dev:[5,0],group:'tty'});
   sys('/dev/console','c',{mode:'crw--w----',dev:[5,1],group:'tty'});
   sys('/dev/ttyS0','c',{mode:'crw--w----',dev:[4,64],owner:ST.user,group:'tty'});
-  sys('/dev/vda','c',{mode:'brw-rw----',dev:[254,0],group:'disk',prot:true});
-  sys('/dev/vda1','c',{mode:'brw-rw----',dev:[254,1],group:'disk',prot:true});
+  sys('/dev/vda','c',{mode:'brw-rw----',dev:[254,0],group:'disk',prot:true,disk:'whole',blocks:41943040}); /* disk: what a write onto it wrecks (wreck.js) */
+  sys('/dev/vda1','c',{mode:'brw-rw----',dev:[254,1],group:'disk',prot:true,disk:'root',blocks:41940959});
   sys('/dev/shm','d',{mode:'drwxrwxrwt'});
 
   /* /var */

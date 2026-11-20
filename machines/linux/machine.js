@@ -21,6 +21,9 @@ not found:   bash: %s: command not found
 mail notice: You have new mail.
 login failed: Login incorrect
 root password: hunter2
+# root may wreck it (rm -rf --no-preserve-root /, a write onto the disk, mkfs -F -F), and it then does not come up until
+# installed again from the DVD image (wreck.js)
+destroy:     yes
 commands:    -ed, -cal, -make, -ifconfig
 offline:     ping: the only way out of this server is the way you came in.
 

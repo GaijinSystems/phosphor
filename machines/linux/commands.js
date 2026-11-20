@@ -1265,10 +1265,17 @@ P.setup(function(){
   if(rm)P.cmds.rm=function(a,raw,w){ /* what plainly cannot go is refused here, as GNU words it; the rest goes to the engine */
     var o=opts(a),force=o.has('f','force'),rec=/[rR]/.test(o.f)||!!o.L.recursive,keep=[];
     if(!o.ops.length){if(!force)P.tryHelp('rm','missing operand',1,true);return}
+    var wreck=P.wreck.on&&P.isRoot(); /* root, where the machine can be wrecked: nothing is held back but what the kernel holds */
     o.ops.forEach(function(x){
       var n=P.find(x,true,false,true),abs=P.norm(x); /* lstat: a symbolic link goes, not what it names */
       if(!n){if(!force){err("rm: cannot remove '"+x+"': No such file or directory");P.status(1)}return}
       if(n.type==='d'&&!rec){err("rm: cannot remove '"+x+"': Is a directory");P.status(1);return}
+      if(n===P.root&&wreck){ /* GNU's --preserve-root, on unless --no-preserve-root */
+        if(!o.L['no-preserve-root']){err("rm: it is dangerous to operate recursively on '/'");err('rm: use --no-preserve-root to override this failsafe');P.status(1);return}
+        Object.keys(n.kids).forEach(function(k){sweep(n.kids[k],'/'+k,'/'+k,n,k)});
+        P.status(1);return; /* / itself stays */
+      }
+      if(wreck&&rec&&n.type==='d'&&n.parent===P.find(P.dirOf(abs),true)){sweep(n,x,abs,P.find(P.dirOf(abs),true),abs.split('/').pop());return}
       if(n!==P.root&&!n.prot&&P.immutable(abs)){P.notPermitted('rm',x);P.status(1);return}
       if(n===P.root||n.prot||!P.canWrite(abs)){err("rm: cannot remove '"+x+"': Permission denied");P.status(1);return}
       if(rec&&n.type==='d'&&fixed(n)){sweep(n,x,abs,P.find(P.dirOf(abs),true),abs.split('/').pop());return}
@@ -1283,10 +1290,12 @@ P.setup(function(){
                                        immutable thing, and the folders it keeps, stays, named once (its folders are not tried again).
                                        shut: a locked folder above up, which nobody gets through */
     if(n.ro||up.ro){P.notPermitted('rm',x);P.status(1);return false}
-    var all=true;
+    var all=true,wreck=P.wreck.on&&P.isRoot(),mount=wreck&&n.type==='d'&&n.parent===up&&n.name===key&&P.wreck.mounts.indexOf(abs)>=0;
+    if(mount&&P.wreck.virtual.indexOf(abs)>=0){err("rm: cannot remove '"+x+"': Device or resource busy");P.status(1);return false} /* the kernel's own (proc, sysfs, devtmpfs, a tmpfs): nothing in it is on the disk */
     if(n.type==='d'&&n.parent===up&&n.name===key)Object.keys(n.kids).sort().forEach(function(k){if(!sweep(n.kids[k],x+'/'+k,abs+'/'+k,n,k,shut||up.prot))all=false});
     if(!all)return false;
-    if(n.prot||shut||n.parent===up&&n.name===key&&!P.mayAlter(n)||!P.mayPut(up)||P.inUse(abs)){err("rm: cannot remove '"+x+"': Permission denied");P.status(1);return false}
+    if(mount){err("rm: cannot remove '"+x+"': Device or resource busy");P.status(1);return false} /* another file system is mounted on it */
+    if(n.prot||shut||n.parent===up&&n.name===key&&!P.mayAlter(n)||!P.mayPut(up)||P.inUse(abs)&&!wreck){err("rm: cannot remove '"+x+"': Permission denied");P.status(1);return false}
     delete up.kids[key];return true;
   }
 });
@@ -2956,7 +2965,7 @@ function pkgSync(){ /* the commands of what has been removed are gone, this time
     (BINS[p[0]]||[]).forEach(function(f){
       var b=f.split('/').pop();
       if(P.find(f,true))P.unlink(f);
-      if(P.has(P.paths,b)&&P.paths[b]+'/'+b===f){delete P.cmds[b];delete P.paths[b];delete P.man[b]}
+      if(P.has(P.paths,b)&&P.paths[b]+'/'+b===f){if(!P.builtin(b))delete P.cmds[b];delete P.paths[b];delete P.man[b]} /* bash's own echo, kill, printf ... stay */
     });
   });
 }

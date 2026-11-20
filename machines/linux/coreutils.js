@@ -1515,6 +1515,19 @@ core('dd',function(W){
         err(sz+', '+ts+' s, '+siRate(data.length/t)+'/s')}
     }
   }
+  var dn=of!==null&&P.find(of,true);
+  if(dn&&dn.disk&&(iff==='/dev/zero'||iff==='/dev/urandom'||iff==='/dev/random')){ /* onto a disk: as much as was asked for, or to its end, at the speed of a virtual disk (unverified) */
+    var want=o.count===null?Infinity:o.count*ibs,size=Math.max(0,(dn.blocks||0)*512-o.seek*obs),len=Math.min(want,size);
+    if(!P.writeFile(of,len?['\u0000']:[])){err('dd: failed to open '+qa(of)+': Permission denied');P.status(1);return}
+    if(want>size)err('dd: error writing '+qa(of)+': No space left on device');
+    if(o.status!=='none'){
+      err(Math.floor(len/ibs)+(want>size?1:0)+'+'+(len%ibs?1:0)+' records in');err(Math.floor(len/obs)+'+'+(len%obs?1:0)+' records out');
+      var tt=len/2.26e8+1e-3;
+      if(o.status!=='noxfer')err(len+' bytes ('+(len>=1e9?(len/1e9).toFixed(len>=1e10?0:1)+' GB':(len/1e6).toFixed(len>=1e7?0:1)+' MB')+', '+(len>=1073741824?(len/1073741824).toFixed(len>=10737418240?0:1)+' GiB':(len/1048576).toFixed(len>=10485760?0:1)+' MiB')+') copied, '+tt.toPrecision(3)+' s, '+siRate(len/tt)+'/s');
+    }
+    if(want>size)P.status(1);
+    return;
+  }
   if(iff==='/dev/zero'||iff==='/dev/urandom'||iff==='/dev/random'){
     var n=Math.min(o.count===null?4194304:(o.skip+o.count)*ibs,4194304),b=new Uint8Array(n);if(iff!=='/dev/zero')for(var j=0;j<n;j++)b[j]=Math.floor(Math.random()*256);finish(b);return;
   }
