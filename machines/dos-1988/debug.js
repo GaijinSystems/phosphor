@@ -17,12 +17,15 @@ Phosphor.setup(function(P){
 'use strict';
 var X=P.dos.cpu,hx=X.hx,FL=X.flags;
 var DOSSEG=0x0273,BIOS=0xF000;
-var EXSEG=0x0B0E,EXENV=0x0B00; /* a program run from the prompt: its environment and PSP where DEBUG's own would be */
+/* Where things go in memory, with this PC's CONFIG.SYS (FILES=20, BUFFERS=20, COMMAND /P) and AUTOEXEC.BAT: MS-DOS 3.30
+   so set up puts a program typed at the prompt at 0E11, and DEBUG's own program at 11F8, or at 120F when DEBUG is given
+   a file to load (all three seen on a real MS-DOS 3.30 under qemu) */
+var EXSEG=0x0E11,EXENV=0x0E03,DBG=0x0D31; /* a program run from the prompt: its PSP and environment; COMMAND's resident part, whose handlers DEBUG's stand in for (where, unverified) */
 /* where the interrupts go: the BIOS's own entry points (the IBM PC's, which every compatible kept), and DOS's */
-var VEC={0x00:[DOSSEG,0x1400,'div'],0x03:[0x0F00,0x0400,'brk'],0x05:[BIOS,0xFF54],0x10:[BIOS,0xF065,'video'],0x11:[BIOS,0xF84D,'equip'],
+var VEC={0x00:[DOSSEG,0x1400,'div'],0x03:[DBG,0x0400,'brk'],0x05:[BIOS,0xFF54],0x10:[BIOS,0xF065,'video'],0x11:[BIOS,0xF84D,'equip'],
   0x12:[BIOS,0xF841,'mem'],0x13:[BIOS,0xEC59,'disk'],0x14:[BIOS,0xE739,'serial'],0x15:[BIOS,0xF859,'misc'],0x16:[BIOS,0xE82E,'kbd'],
-  0x17:[BIOS,0xEFD2,'lpt'],0x1A:[BIOS,0xFE6E,'clock'],0x20:[DOSSEG,0x1420,'end'],0x21:[DOSSEG,0x1460,'dos'],0x22:[0x0F00,0x0300,'end'],
-  0x23:[0x0F00,0x0310,'brk23'],0x24:[DOSSEG,0x1480,'crit'],0x27:[DOSSEG,0x14A0,'end'],0x28:[DOSSEG,0x14C0],0x2F:[DOSSEG,0x14E0,'mux']};
+  0x17:[BIOS,0xEFD2,'lpt'],0x1A:[BIOS,0xFE6E,'clock'],0x20:[DOSSEG,0x1420,'end'],0x21:[DOSSEG,0x1460,'dos'],0x22:[DBG,0x0300,'end'],
+  0x23:[DBG,0x0310,'brk23'],0x24:[DOSSEG,0x1480,'crit'],0x27:[DOSSEG,0x14A0,'end'],0x28:[DOSSEG,0x14C0],0x2F:[DOSSEG,0x14E0,'mux']};
 var REGS=['AX','BX','CX','DX','SP','BP','SI','DI','DS','ES','SS','CS','IP'],RI={AX:0,BX:3,CX:1,DX:2,SP:4,BP:5,SI:6,DI:7};
 var FLAGS=[[FL.OF,'OV','NV'],[FL.DF,'DN','UP'],[FL.IF,'EI','DI'],[FL.SF,'NG','PL'],[FL.ZF,'ZR','NZ'],[FL.AF,'AC','NA'],[FL.PF,'PE','PO'],[FL.CF,'CY','NC']];
 var running=null; /* the session whose program is running, for ^C */
@@ -32,7 +35,7 @@ P.onInterrupt=(function(was){return function(trap){
 }})(P.onInterrupt);
 
 P.dos.debug=function(N,raw,EX){
-  var SEG=EX?EXSEG:0x0F1C; /* where the program goes: after DEBUG, or where COMMAND puts it (EX: run from the prompt) */
+  var SEG=EX?EXSEG:N.length?0x120F:0x11F8; /* where the program goes: after DEBUG (further on when it was named to DEBUG), or where COMMAND puts it (EX: run from the prompt) */
   var c=new X.Cpu(),m=c.m,R=c.r,S=c.s,name=null,bps=[];
   var dump={s:SEG,o:0x100},un={s:SEG,o:0x100},asm={s:SEG,o:0x100},cmos=0;
   var me={busy:false,brk:false},cur='',quit=false;
@@ -52,9 +55,9 @@ P.dos.debug=function(N,raw,EX){
   function psp(seg){ /* the program segment prefix DEBUG makes */
     var b=[0xCD,0x20,0x00,0xA0,0x00,0x9A,0xF0,0xFE,0x1D,0xF0];
     b.forEach(function(x,i){c.wb(seg,i,x)});
-    c.ww(seg,0x0A,0x0300);c.ww(seg,0x0C,0x0F00);c.ww(seg,0x0E,0x0310);c.ww(seg,0x10,0x0F00);c.ww(seg,0x12,0x1480);c.ww(seg,0x14,DOSSEG);
-    c.ww(seg,0x16,0x0F00);[1,1,1,0,2,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF].forEach(function(x,i){c.wb(seg,0x18+i,x)});
-    c.ww(seg,0x2C,0x0F0E);c.ww(seg,0x2E,0xFFEE);c.ww(seg,0x30,seg);c.ww(seg,0x32,20);c.ww(seg,0x34,0x18);c.ww(seg,0x36,seg);
+    c.ww(seg,0x0A,0x0300);c.ww(seg,0x0C,DBG);c.ww(seg,0x0E,0x0310);c.ww(seg,0x10,DBG);c.ww(seg,0x12,0x1480);c.ww(seg,0x14,DOSSEG);
+    c.ww(seg,0x16,DBG);[1,1,1,0,2,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF].forEach(function(x,i){c.wb(seg,0x18+i,x)});
+    c.ww(seg,0x2C,EXENV);c.ww(seg,0x2E,0xFFEE);c.ww(seg,0x30,seg);c.ww(seg,0x32,20);c.ww(seg,0x34,0x18);c.ww(seg,0x36,seg);
     c.ww(seg,0x38,0xFFFF);c.ww(seg,0x3A,0xFFFF);
     c.wb(seg,0x50,0xCD);c.wb(seg,0x51,0x21);c.wb(seg,0x52,0xCB);
     fcb(seg,0x5C,'');fcb(seg,0x6C,'');c.wb(seg,0x80,0);c.wb(seg,0x81,0x0D);
@@ -91,7 +94,7 @@ P.dos.debug=function(N,raw,EX){
     say(L.trimEnd());
     un={s:S[1],o:c.ip};
   }
-  function line(s,o,I,t){ /* 0F1C:0100 B80100        MOV     AX,0001 */
+  function line(s,o,I,t){ /* 11F8:0100 B80100        MOV     AX,0001 */
     var b='';for(var i=0;i<I.n;i++)b+=hx(c.rb(s,o+i),2);
     var l=hx(s)+':'+hx(o)+' '+b.padEnd(14)+t.mn;
     return t.ops?l.padEnd(l.length+8-(t.mn.length%8))+t.ops:l;
@@ -645,7 +648,7 @@ P.dos.debug=function(N,raw,EX){
     var env=Object.keys(P.env).map(function(k){return k+'='+P.env[k]}),at=0,full=EX.path;
     env.forEach(function(e){for(var i=0;i<e.length&&at<0xD0;i++)c.wb(EXENV,at++,e.charCodeAt(i));c.wb(EXENV,at++,0)});
     c.wb(EXENV,at++,0);c.ww(EXENV,at,1);at+=2;for(var j=0;j<full.length&&at<0xDF;j++)c.wb(EXENV,at++,full.charCodeAt(j));c.wb(EXENV,at,0);
-    c.ww(SEG,0x2C,EXENV);c.ww(SEG,0x16,0x0A2E); /* the parent: COMMAND's PSP */
+    c.ww(SEG,0x2C,EXENV);c.ww(SEG,0x16,DBG); /* the parent: COMMAND's PSP */
     var t=EX.tail.slice(0,126),w=t.trim().split(/\s+/).filter(function(x){return x&&x.charAt(0)!=='/'});
     c.wb(SEG,0x80,t.length);for(var k=0;k<t.length;k++)c.wb(SEG,0x81+k,t.charCodeAt(k)&255);c.wb(SEG,0x81+t.length,13);
     fcb(SEG,0x5C,w[0]||'');fcb(SEG,0x6C,w[1]||'');
