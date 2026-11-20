@@ -7,17 +7,70 @@ var cmd=P.fcb.cmd,split=P.fcb.split,short=P.fcb.name,matcher=P.fcb.matcher;
 /* drive C: a 20 Mb fixed disk, its space handed out in clusters of 2048 bytes (four sectors, FAT16 under 3.30) */
 var TOTAL=21309440,CLUSTER=2048;
 function clusters(b){return Math.ceil(b/CLUSTER)*CLUSTER}
+/* drive A:, a 1.2 Mb diskette drive, and in it, after a start from it, the MS-DOS 3.30 diskette: kept in the tree as
+   the hidden /.a (fs.js), which no DOS name can reach; a sector to a cluster */
+var AROOT='/.a',ATOTAL=1213952,ACLUSTER=512;
+function under(p,d){return p===d||p.indexOf(d+'/')===0}
+function onA(){return under(P.st.cwd,AROOT)}
+var inA=false,aCwd=AROOT,cCwd='/'; /* the diskette in A:, and each drive's own current directory */
+function dp(x){ /* a name as typed, its drive and all, as a path in the tree */
+  if(x==null)return x;
+  var m=/^([a-zA-Z]):(.*)$/.exec(x),d=m?m[1].toUpperCase():onA()?'A':'C',r=m?m[2]:x,abs=/^[\\\/]/.test(r);
+  if(d==='A'){if(abs)return AROOT+r.replace(/\\/g,'/');var a=onA()?P.st.cwd:aCwd;return r?a+'/'+r:a}
+  if(d==='C'&&m){if(abs)return r;var c=onA()?cCwd:P.st.cwd;return r?(c==='/'?'':c)+'/'+r:c}
+  return x;
+}
+
+/* ---------- the fixed disk: its partition table, and what is on C: ----------
+   FDISK writes the master boot record (MS-DOS 4.0's DISKOUT.C, write_master_boot_to_disk), and when it looks for room
+   for a partition it writes F6 bytes over the first tracks of the free space, "so that unformatted FAT looks full"
+   (its INT13.C, verify_tracks): the boot record, both FATs and the root directory of whatever was there. So once the
+   primary DOS partition is deleted, C:'s files are gone for good, and a primary partition made after it has no file
+   system until FORMAT (blank): a root whose every entry is taken, hidden and system (F6), and a FAT with no cluster
+   free. nosys: formatted without the system. Kept in this browser, as the disk keeps it; boot: 'a' when FDISK has just
+   restarted the machine with the DOS diskette in A: */
+var DKEY='dos-1988/disk',DISK=null;
+function factory(){return {parts:[{type:'PRI',start:0,end:614,active:true}],logical:[],blank:false,nosys:false}}
+function goodDisk(s){
+  function cyl(v){return Number.isInteger(v)&&v>=0&&v<615}
+  function ext(x){return x&&typeof x==='object'&&cyl(x.start)&&cyl(x.end)&&x.start<=x.end}
+  return !!s&&typeof s==='object'&&Array.isArray(s.parts)&&s.parts.length<=4&&s.parts.every(function(p){return ext(p)&&/^(PRI|EXT)$/.test(p.type)&&typeof p.active==='boolean'})&&
+    Array.isArray(s.logical)&&s.logical.length<=23&&s.logical.every(ext)&&typeof s.blank==='boolean'&&typeof s.nosys==='boolean';
+}
+function keepDisk(){P.save(DKEY,DISK)}
+function pri(){return DISK.parts.filter(function(p){return p.type==='PRI'})[0]||null}
+function cState(){var p=pri();return !p?'none':DISK.blank?'blank':'ok'} /* C: is not there, has no file system, or is in use */
+function full(abs){return cState()==='blank'&&!under(P.norm(dp(abs)),AROOT)} /* a name on a C: FDISK has made and FORMAT has not been over: no entry is free for it */
+function crit(what,drive,then){ /* a critical error, as DOS's INT 24 handler in COMMAND asks it */
+  var again=function(){
+    P.typeLine('');
+    P.typeLine(what+' reading drive '+drive);
+    var c;
+    P.queue(function(){return P.readKey('Abort, Retry, Fail?',true).then(function(k){c=k.toLowerCase()})});
+    P.queue(function(){
+      if(c==='f'){P.typeLine('');P.typeLine('Current drive is no longer valid')}
+      else if(c==='a'){if(then)then()}
+      else again();
+    });
+  };
+  again();
+}
+function noC(){ /* C: named when the table has no primary DOS partition: true once said */
+  if(cState()!=='none')return false;
+  P.typeLine('Invalid drive specification');
+  return true;
+}
 /* the volume label: a directory entry of its own in the root, kept here as the hidden /.label (fs.js), with the date it
    was made. No DOS name starts with a dot, so nothing else finds it */
 var LABEL='/.label';
 function label(){var n=P.find(LABEL,true);return n&&n.body?String(P.text(n)[0]||''):null}
-function volLine(){var l=label();return ' Volume in drive C '+(l?'is '+l:'has no label')}
+function volLine(d){var l=d==='A'?null:label();return ' Volume in drive '+(d||'C')+' '+(l?'is '+l:'has no label')}
 function setLabel(l){
   var n=P.find(LABEL,true);if(n)delete n.parent.kids[n.name];
   if(l)P.put(LABEL,'f',{body:[l],hidden:true,date:P.now(),owner:P.st.user});
 }
-function usage(){ /* what CHKDSK counts: the hidden files (the volume label one of them), the directories under the root and the rest */
-  var u={hid:[label()?1:0,0],dirs:[0,0],files:[0,0]};
+function usage(d){ /* what CHKDSK counts: the hidden files (the volume label one of them), the directories under the root and the rest. d: 'A' for the diskette */
+  var A=d==='A',cl=A?ACLUSTER:CLUSTER,clusters=function(b){return Math.ceil(b/cl)*cl},u={hid:[!A&&label()?1:0,0],dirs:[0,0],files:[0,0],total:A?ATOTAL:TOTAL};
   (function walk(d){
     Object.keys(d.kids).forEach(function(k){
       var n=d.kids[k];
@@ -25,11 +78,11 @@ function usage(){ /* what CHKDSK counts: the hidden files (the volume label one 
       if(n.type==='d'){u.dirs[0]++;u.dirs[1]+=clusters(32*(Object.keys(n.kids).length+2));walk(n);return}
       var c=n.hidden?u.hid:u.files;c[0]++;c[1]+=clusters(P.fsize(n));
     });
-  })(P.root);
-  u.free=Math.max(0,TOTAL-u.hid[1]-u.dirs[1]-u.files[1]);
+  })(A?P.find(AROOT,true)||{kids:{}}:P.root);
+  u.free=!A&&cState()==='blank'?0:Math.max(0,u.total-u.hid[1]-u.dirs[1]-u.files[1]); /* FDISK's F6 bytes: a FAT with no cluster free */
   return u;
 }
-function dosPath(abs){return 'C:'+abs.replace(/\//g,'\\').toUpperCase()}
+function dosPath(abs){var a=under(abs,AROOT);return (a?'A:':'C:')+(a?abs.slice(AROOT.length)||'\\':abs).replace(/\//g,'\\').toUpperCase()}
 function args(words){return words.slice(1)}
 function switches(a){return a.filter(function(x){return x.charAt(0)==='/'}).join('').toLowerCase()}
 function names(a){return a.filter(function(x){return x.charAt(0)!=='/'})}
@@ -50,37 +103,67 @@ function currentPrompt(){
     c=c.toLowerCase();
     if(c==='t')return clock();
     if(c==='d')return today();
-    return {p:dosPath(P.st.cwd),g:'>',l:'<',b:'|',q:'=',n:'C',$:'$',v:VERSION,_:' ',e:'',h:''}[c]||'';
+    return {p:dosPath(P.st.cwd),g:'>',l:'<',b:'|',q:'=',n:onA()?'A':'C',$:'$',v:VERSION,_:' ',e:'',h:''}[c]||'';
   });
 }
 P.setup(function(){
   delete P.env.TERM;
   P.env.PATH='C:\\DOS;C:\\COMM';P.env.COMSPEC='C:\\COMMAND.COM';
   P.setPrompt(currentPrompt);
+  var s=P.saved(DKEY);DISK=goodDisk(s)?s:factory();
+  if(!goodDisk(s))return; /* the disk as it came: the boot the site describes (machine.js), its AUTOEXEC.BAT done */
+  var a=DISK.boot==='a';
+  if(a){delete DISK.boot;keepDisk()}
+  P.profile.raw.banner=[];P.profile.sec.banner=[]; /* typed below, once the visitor's files are back */
+  P.queue(function(){start(a)});
 });
+/* The PC starting, once the partition table or C: has been changed: the memory count; then, with the DOS diskette
+   in A: (FDISK's restart asks for it), the diskette; else the fixed disk, through its master boot record (MS-DOS 4.0's
+   FDBOOT.ASM: no active partition is INT 18h; a partition whose first sector is no boot record is "Missing operating
+   system", and it spins there) and DOS's boot record ("Non-System disk or disk error", then INT 19h on a key). INT 18h
+   is the BIOS's: an IBM PC has ROM BASIC there, and this clone's Phoenix BIOS says no boot device and waits for F1
+   (its wording here unverified). Each of those ends with the PC starting again, the owner having put the DOS
+   diskette in A: by then; the terminal on the serial line has no F1, so any key it sends will do */
+function start(fromA){
+  P.pause(900);
+  P.typeLine('640K OK','',null,{speed:.5});
+  P.typeLine('');
+  if(fromA){diskette();return}
+  var p=pri(),why=!p||!p.active?['No boot device available -','strike F1 to retry boot']:DISK.blank?['Missing operating system','']:
+    !P.find('/io.sys',true)||!P.find('/msdos.sys',true)?['','Non-System disk or disk error','Replace and strike any key when ready']:null;
+  if(!why){
+    if(!P.find('/command.com',true)){P.say(['Bad or missing Command Interpreter','']);P.queue(function(){return P.readKey('',true)});P.queue(function(){P.typeLine('');diskette()});return}
+    dos('/autoexec.bat');return;
+  }
+  P.say(why.slice(0,-1));
+  P.queue(function(){return P.readKey(why[why.length-1],true)});
+  P.queue(function(){P.typeLine('');diskette()});
+}
+function diskette(){ /* the MS-DOS 3.30 diskette in A:, which has no AUTOEXEC.BAT */
+  inA=true;aCwd=AROOT;P.st.cwd=AROOT;
+  dos(AROOT+'/autoexec.bat');
+}
+function dos(auto){ /* COMMAND.COM's start (MS-DOS 2.0's INIT.ASM, MSVER): its heading; then AUTOEXEC.BAT, or with none DATE and TIME, no PATH and the prompt it starts with */
+  P.env.COMSPEC=onA()?'A:\\COMMAND.COM':'C:\\COMMAND.COM';
+  P.say(BANNER.slice(1));
+  var n=P.find(auto,true);
+  delete P.env.PATH;promptStr='$N$G';
+  if(n&&n.type==='f'&&n.body){runBatch(n);return}
+  P.runScript(['date']);P.runScript(['time']);
+  P.queue(function(){P.typeLine('')});
+}
 
 /* a drive that is not there: the most famous prompt in the world */
-function notReady(drive,then){
-  var again=function(){
-    P.typeLine('');
-    P.typeLine('Not ready error reading drive '+drive);
-    var c;
-    P.queue(function(){return P.readKey('Abort, Retry, Fail?',true).then(function(k){c=k.toLowerCase()})});
-    P.queue(function(){
-      if(c==='f'){P.typeLine('');P.typeLine('Current drive is no longer valid')}
-      else if(c==='a'){if(then)then()}
-      else again();
-    });
-  };
-  again();
-}
-function floppy(s){ /* A: or B: named: the drive is asked, and the command goes no further */
-  if(!/^[abAB]:/.test(s||''))return false;
-  notReady(s.charAt(0).toUpperCase());
-  return true;
+function notReady(drive,then){crit('Not ready error',drive,then)}
+function floppy(s){ /* a drive named that is not there, or not ready: it is said, and the command goes no further */
+  var m=/^([a-zA-Z]):/.exec(s||''),d=m&&m[1].toUpperCase();
+  if(!m||d==='A'&&inA)return false;
+  if(d==='A'||d==='B'){notReady(d);return true}
+  if(d==='C')return noC();
+  return false;
 }
 function resolve(x){ /* what a DIR-style name means: a folder, a file or a pattern in a folder */
-  var abs=P.norm(x||'.'),n=/[*?]/.test(abs)?null:P.find(abs,true);
+  var abs=P.norm(dp(x)||'.'),n=/[*?]/.test(abs)?null:P.find(abs,true);
   if(n&&n.type==='d')return {dir:n,pat:'*.*',at:abs};
   var i=abs.lastIndexOf('/'),dirAt=P.dirOf(abs),d=P.find(dirAt,true);
   return {dir:d&&d.type==='d'?d:null,pat:abs.slice(i+1),at:dirAt};
@@ -100,7 +183,7 @@ function rekey(n,to){ /* a new name in the same directory slot, as REN leaves an
   n.name=to;
 }
 function lookup(x){ /* a file by name, or by the eight and three a longer name is shown as */
-  var abs=P.norm(x),base=abs.slice(abs.lastIndexOf('/')+1);
+  x=dp(x);var abs=P.norm(x),base=abs.slice(abs.lastIndexOf('/')+1);
   if(base.charAt(0)==='.')return null; /* the volume label's entry is no file */
   var n=P.find(x,true);if(n)return n;
   var d=P.find(P.dirOf(abs),true),c=P.fcb.cut(base);
@@ -210,17 +293,24 @@ function glass(b,end){ /* bytes written to the console as the screen shows them:
   return L;
 }
 P.dos={bytesOf:bytesOf,bytesNow:bytesNow,keepBytes:keepBytes,glass:glass,lookup:lookup,label:label,setLabel:setLabel,onPath:function(f){return onPath(f)},
-  wipe:function(){wipe()},TOTAL:TOTAL,CLUSTER:CLUSTER};
+  wipe:function(){wipe()},TOTAL:TOTAL,CLUSTER:CLUSTER,
+  table:function(){return JSON.parse(JSON.stringify({parts:DISK.parts,logical:DISK.logical}))},
+  newTable:function(T){ /* what FDISK wrote, and what it leaves of C:; the restart is from the diskette it asked for */
+    DISK.parts=T.parts.map(function(p){return {type:p.type,start:p.start,end:p.end,active:!!p.active}});
+    DISK.logical=T.logical.map(function(d){return {start:d.start,end:d.end}});
+    if(T.lost){wipe();DISK.blank=true;DISK.nosys=true} /* the primary partition deleted: its files with it */
+    DISK.boot='a';keepDisk();
+  },full:full,dp:function(x){return dp(x)},drive:function(){return onA()?0:2},cwd:function(){return P.st.cwd.slice(onA()?AROOT.length:0)}};
 function none(){P.typeLine('        0 File(s) copied')}
 
 cmd(['dir'],'list files',function(a,raw,w){
   var sw=switches(args(w)),N=names(args(w));
-  if(floppy(N[0]))return;
-  var R=resolve(N[0]);
+  if(floppy(N[0]||(onA()?'A:':'C:')))return;
+  var R=resolve(N[0]),drv=under(R.at,AROOT)?'A':'C';
   if(!R.dir){P.typeLine('Path not found');return}
   if(R.pat.indexOf('.')<0)R.pat+='.*'; /* DIR README is DIR README.* */
-  var E=entries(R),L=['',volLine(),' Directory of  '+dosPath(R.at),''];
-  if(R.at!=='/'&&dots(R.pat))E=['.','..'].concat(E);
+  var E=entries(R),L=['',volLine(drv),' Directory of  '+dosPath(R.at),''];
+  if(R.at!=='/'&&R.at!==AROOT&&dots(R.pat))E=['.','..'].concat(E);
   if(!E.length){L.push('File not found');P.say(L);return}
   var row=[];
   E.forEach(function(k){
@@ -233,7 +323,7 @@ cmd(['dir'],'list files',function(a,raw,w){
     L.push(nm+(n.type==='d'?' <DIR>     ':String(sz).padStart(9)+'  ')+stampD(n.date).padStart(8)+'  '+stampT(n.date));
   });
   P.chunk(row,5).forEach(function(r){L.push(r.map(function(x){return x.padEnd(16)}).join('').trimEnd())}); /* /W: five a line, a tab after each (MS-DOS 4.0's TCMD1A.ASM, WIDEPERLIN 5) */
-  L.push(String(E.length).padStart(9)+' File(s)'+String(usage().free).padStart(10)+' bytes free');
+  L.push(String(E.length).padStart(9)+' File(s)'+String(usage(drv).free).padStart(10)+' bytes free');
   P.say(L);
 });
 cmd(['type'],'print a file',function(a,raw,w){
@@ -251,21 +341,23 @@ cmd(['type'],'print a file',function(a,raw,w){
 });
 cmd(['cd','chdir'],'change directory',function(a,raw,w){
   var N=names(args(w));
-  if(!N.length){P.typeLine(dosPath(P.st.cwd));return}
-  var n=P.find(N[0],true);
-  if(!n||n.type!=='d'){P.typeLine('Invalid directory');return}
-  P.st.cwd=P.pathOf(n);
+  var dr=/^[a-z]:/i.test(N[0]||'')?N[0].charAt(0).toUpperCase():onA()?'A':'C';
+  if(floppy(dr+':'))return;
+  if(!N.length||/^[a-z]:$/i.test(N[0])){P.typeLine(dosPath(dr==='A'?(onA()?P.st.cwd:aCwd):onA()?cCwd:P.st.cwd));return} /* CD C: shows that drive's own directory */
+  var n=P.find(dp(N[0]),true),to=n&&P.pathOf(n);
+  if(!n||n.type!=='d'||dr==='A'&&!under(to,AROOT)||dr==='C'&&under(to,AROOT)){P.typeLine('Invalid directory');return} /* .. stops at a drive's root */
+  if(dr==='A'&&!onA())aCwd=to;else if(dr==='C'&&onA())cCwd=to;else P.st.cwd=to;
 });
 cmd(['md','mkdir'],null,function(a,raw,w){
-  var N=names(args(w)),abs=N[0]&&P.norm(N[0]);
+  var N=names(args(w)),abs=N[0]&&P.norm(dp(N[0]));
   if(!N.length){P.typeLine('Required parameter missing');return}
-  if(P.find(abs,true)||!P.canWrite(abs)){P.typeLine('Unable to create directory');return}
+  if(P.find(abs,true)||full(abs)||!P.canWrite(abs)){P.typeLine('Unable to create directory');return}
   P.put(abs,'d',{owner:P.st.user,date:P.now()});
 });
 cmd(['rd','rmdir'],null,function(a,raw,w){
-  var N=names(args(w)),n=N[0]&&P.find(N[0],true);
+  var N=names(args(w)),n=N[0]&&P.find(dp(N[0]),true);
   if(!N.length){P.typeLine('Required parameter missing');return}
-  if(!n||n.type!=='d'||n===P.root||Object.keys(n.kids).length||P.pathOf(n)===P.st.cwd){
+  if(!n||n.type!=='d'||n===P.root||P.pathOf(n)===AROOT||Object.keys(n.kids).length||P.pathOf(n)===P.st.cwd){
     P.typeLine('Invalid path, not directory,');P.typeLine('or directory not empty');return;
   }
   delete n.parent.kids[n.name];
@@ -302,7 +394,7 @@ cmd(['copy'],null,function(a,raw,w){
   var N=names(args(w));
   if(!N.length){P.typeLine('Required parameter missing');return}
   if(floppy(N[0])||floppy(N[1]))return;
-  var from=N[0].toLowerCase(),to=N[1];
+  var from=N[0].toLowerCase(),to=N[1]&&!/^(con|nul|prn|aux):?$/i.test(N[1])?dp(N[1]):N[1];
   if(from==='con'){ /* copy con: typed until ctrl-z */
     if(!to){P.typeLine('File cannot be copied onto itself');none();return}
     var got=[];
@@ -311,6 +403,7 @@ cmd(['copy'],null,function(a,raw,w){
     });
     P.queue(function(){
       var d=P.find(to,true),at=cut(d&&d.type==='d'?join(P.norm(to),'con'):P.norm(to));
+      if(full(at)){P.typeLine('File creation error');none();return} /* COPY's FULDIR */
       if(!P.writeFile(at,got,false)){P.typeLine('Access denied');none();return}
       P.typeLine('        1 File(s) copied');
     });
@@ -331,16 +424,18 @@ cmd(['copy'],null,function(a,raw,w){
       continue;
     }
     if(P.find(at,true)===n){P.typeLine('File cannot be copied onto itself');break}
+    if(full(at)){P.typeLine('File creation error');break}
     if(!put1(n,at)){P.typeLine('Access denied');break}
     count++;
   }
+  if(whole&&full(to)){P.typeLine('File creation error');whole=null}
   if(whole){var tn=P.find(to,true);if(tn&&tn.dev){if(tn.name==='con')P.say(whole);count=1}else if(P.writeFile(cut(P.norm(to)),whole,false))count=1;else P.typeLine('Access denied')}
   P.typeLine(String(count).padStart(9)+' File(s) copied');
 });
 /* COPY's and XCOPY's sources: one file, or the files a pattern or a directory names, with how each is shown as it goes */
 function sources(x){
-  var wild=/[*?]/.test(x),d=!wild&&P.find(x,true),R,list;
-  if(d&&d.type==='d'){R={dir:d,pat:'*.*',at:P.norm(x)};wild=true}
+  var wild=/[*?]/.test(x),d=!wild&&P.find(dp(x),true),R,list;
+  if(d&&d.type==='d'){R={dir:d,pat:'*.*',at:P.norm(dp(x))};wild=true}
   else if(wild)R=resolve(x);
   if(!wild){var n=lookup(x);return n&&n.type!=='d'?{list:[n],wild:false}:null}
   if(!R.dir)return null;
@@ -362,6 +457,7 @@ function template(name,t){ /* COPY *.TXT *.BAK: a ? keeps the source's character
 function put1(n,at){ /* a copy of file n made at at, with its date, as COPY keeps it; a program stays a program */
   var c=P.find(at,true);
   if(c&&c.dev){if(c.name==='con')P.say(P.text(n));return true} /* COPY X CON shows it; NUL takes it */
+  if(n.bin&&n.body){if(!keepBytes(at,bytesNow(n)))return false;P.find(at,true).date=n.date;return true} /* DEBUG's bytes, each as it is: a file's text would lose some */
   if(!P.writeFile(at,n.bin&&!n.body?[]:P.text(n),false))return false;
   c=P.find(at,true);
   if(n.bin){ /* the same bytes: DEBUG's own, or those of the program it was copied from (store) */
@@ -373,7 +469,7 @@ function put1(n,at){ /* a copy of file n made at at, with its date, as COPY keep
 }
 cmd(['cls'],'clear the screen',function(){P.clear()});
 cmd(['ver'],null,function(){P.say(['',VERSION,''])});
-cmd(['vol'],null,function(){P.say(['',volLine(),''])});
+cmd(['vol'],null,function(a,raw,w){var d=(names(args(w))[0]||(onA()?'A:':'C:')).charAt(0).toUpperCase();if(!floppy(d+':'))P.say(['',volLine(d),''])});
 cmd(['date'],null,function(){
   P.typeLine('Current date is '+today());
   (function ask(){
@@ -440,15 +536,53 @@ cmd(['ctty'],null,function(a,raw,w){ /* any character device will do; the consol
 });
 
 /* the programs in C:\DOS */
-function ext(names,file,run){ /* a program on the disk: found in the current directory or on the PATH, or not at all */
-  cmd(names,null,function(a,raw,w){if(!onPath(file)){P.typeLine(P.profile.notFound);return}run(a,raw,w)});
+function ext(names,file,run){ /* a program on the disk: found in the current directory or on the PATH, or not at all. A program
+  of the visitor's own, or a batch file, found first by that name runs instead, as COMMAND.COM takes the first it finds */
+  cmd(names,null,function(a,raw,w){
+    var n=search(w[0]);
+    if(n&&(n.body||/\.bat$/.test(n.name))){program(n,raw);return}
+    if(!onPath(file)){P.typeLine(P.profile.notFound);return}
+    run(a,raw,w);
+  });
+}
+/* a program typed by its name, as COMMAND.COM finds one (MS-DOS 2.0's TCODE): with a drive or a path, there only; else in
+   the current directory and then each directory of the PATH, trying .COM, .EXE and .BAT in each. Another extension
+   is no program */
+function search(word){
+  var w=(word||'').toLowerCase(),m=/\.(com|exe|bat)$/.test(w);
+  if(!m&&/\.[^\\\/:]*$/.test(w))return null;
+  var dirs=/[\\\/:]/.test(w)?['']:['.'].concat((P.env.PATH||'').split(';').map(function(d){return d.trim()}).filter(Boolean));
+  for(var i=0;i<dirs.length;i++){
+    var at=dirs[i]?dirs[i].replace(/[\\\/]+$/,'')+'\\':'';
+    for(var x of m?['']:['.com','.exe','.bat']){
+      var n=P.find(dp(at+w+x),true);
+      if(n&&n.type==='f')return n;
+    }
+  }
+  return null;
+}
+function runBatch(n){ /* a batch file, a line at a time, each shown after the prompt while ECHO is on */
+  P.text(n).forEach(function(l){
+    var quiet=l.charAt(0)==='@',t=quiet?l.slice(1):l;
+    P.queue(function(){
+      if(!quiet&&echoOn)P.typeLine(currentPrompt()+t);
+      P.runScript([t]);
+    });
+  });
+}
+function program(n,raw){ /* a file found as a program: a batch file read, a program with bytes of its own run on the 8086 (debug.js) */
+  if(/\.bat$/.test(n.name)){runBatch(n);return}
+  if(n.prot){P.typeLine('Access denied');return}
+  var path=dosPath(P.pathOf(n)),tail=raw.replace(/^\s*\S+/,'');
+  later(['x86.js','debug.js'],function(){P.dos.exec(n,path,tail)});
 }
 var MONS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 ext(['chkdsk'],'chkdsk.com',function(a,raw,w){
-  if(floppy(names(args(w))[0]))return;
-  var u=usage(),l=label(),b=function(n,s){return String(n).padStart(10)+' bytes '+s},L=[''];
+  var dr=(names(args(w))[0]||(onA()?'A:':'C:')).charAt(0).toUpperCase();
+  if(floppy(dr+':'))return;
+  var u=usage(dr),l=dr==='A'?null:label(),b=function(n,s){return String(n).padStart(10)+' bytes '+s},L=[''];
   if(l){var d=P.find(LABEL,true).date;L.push('Volume '+l.padEnd(11)+' created '+MONS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'')}
-  L.push(b(TOTAL,'total disk space'));
+  L.push(b(u.total,'total disk space'));
   [[u.hid,'hidden files'],[u.dirs,'directories'],[u.files,'user files']].forEach(function(x){if(x[0][0])L.push(b(x[0][1],'in '+x[0][0]+' '+x[1]))}); /* a kind there is none of is left out (CHKDSK's REPORT) */
   P.say(L.concat([b(u.free,'available on disk'),'','    655360 bytes total memory','    590656 bytes free','']));
 });
@@ -462,10 +596,11 @@ ext(['format'],'format.com',function(a,raw,w){
     return;
   }
   if(drv==='C'){ /* a fixed disk: FORMAT warns first (MS-DOS 4.0's FORMAT message 0045, which 3.30 had too), then counts the heads and cylinders */
+    if(cState()==='none'){P.typeLine('Invalid drive specification');return} /* no DOS partition: DOS has no drive C: */
     var sw=switches(args(w));
     P.say(['','WARNING, ALL DATA ON NON-REMOVABLE DISK','DRIVE C: WILL BE LOST!']);
     P.ask('Proceed with Format (Y/N)?',function(line){
-      if(/^y/i.test((line||'').trim()))formatC(/s/.test(sw));
+      if(/^y/i.test((line||'').trim()))formatC(/s/.test(sw),/v/.test(sw));
     });
     return;
   }
@@ -473,10 +608,12 @@ ext(['format'],'format.com',function(a,raw,w){
 });
 /* FORMAT C: itself. It reads every track, head by head, showing where it is in one line that it writes over (a CR
    before each), then writes a new FAT and an empty root directory: only then is what was on the disk gone, so a ^C
-   on the way leaves it all there. /S copies the system after; then the label, and the disk's space */
+   on the way leaves it all there. /S copies the system after, from the disk DOS started from; then the label, which
+   3.30 asks for only with /V (4.0 asks always: its FORLABEL.ASM, "This routine in 3.30 and prior used to check for
+   /V switch"), and the disk's space */
 var CYLS=615,HEADS=4,SYSFILES=[['io.sys',22100,true],['msdos.sys',30159,true],['command.com',25276,false]];
-function formatC(sys){
-  var line=null,keep=sys&&SYSFILES.map(function(f){var n=P.find('/'+f[0],true);return n&&n.type==='f'?n.date:null}); /* /S: the system as it was read in first, with its dates */
+function formatC(sys,vol){
+  var from=inA?AROOT+'/':'/',line=null,keep=sys&&SYSFILES.map(function(f){var n=P.find(from+f[0],true);return n&&n.type==='f'?n.date:null}); /* /S: the system as it was read in first, with its dates */
   if(keep&&keep.indexOf(null)>=0){P.typeLine('Cannot find System Files');return} /* FORMAT message 0018 */
   P.typeLine('');
   P.typeLine('Head: 0 Cylinder:   0','',null,{open:!P.piped()});
@@ -499,22 +636,27 @@ function formatC(sys){
     if(line&&line.parentNode)line.data=''; /* Format complete goes over it (FORMAT message 0004 starts with a CR) */
     wipe();
     if(sys)SYSFILES.forEach(function(f,i){P.put('/'+f[0],'f',{bin:true,size:f[1],hidden:f[2],date:keep[i],owner:P.st.user})});
+    DISK.blank=false;DISK.nosys=!sys;keepDisk();
   });
   P.typeLine('Format complete');
   if(sys)P.typeLine('System transferred');
+  function report(){
+    var used=sys?SYSFILES.reduce(function(t,f){return t+clusters(f[1])},0):0,b=function(n,x){return String(n).padStart(10)+' bytes '+x};
+    P.say(['',b(TOTAL,'total disk space')].concat(used?[b(used,'used by system')]:[],[b(TOTAL-used,'available on disk'),'']));
+  }
+  if(!vol){P.queue(report);return}
   (function name(){ /* up to eleven characters, those a file name may have, and spaces */
     P.ask('Volume label (11 characters, ENTER for none)? ',function(l){
       l=(l||'').replace(/\s+$/,'').toUpperCase();
       if(/[*?\/\\|.,;:+=<>\[\]"\u0000-\u001f]/.test(l)){P.typeLine('Invalid characters in volume label');name();return}
       setLabel(l.slice(0,11));
-      var used=sys?SYSFILES.reduce(function(t,f){return t+clusters(f[1])},0):0,b=function(n,x){return String(n).padStart(10)+' bytes '+x};
-      P.say(['',b(TOTAL,'total disk space')].concat(used?[b(used,'used by system')]:[],[b(TOTAL-used,'available on disk'),'']));
+      report();
     });
   })();
 }
-function wipe(){ /* every file and directory on C: gone; the devices are not on the disk */
-  Object.keys(P.root.kids).forEach(function(k){if(!P.root.kids[k].dev)delete P.root.kids[k]});
-  P.st.cwd='/';
+function wipe(){ /* every file and directory on C: gone; the devices are not on the disk, nor is the diskette */
+  Object.keys(P.root.kids).forEach(function(k){if(!P.root.kids[k].dev&&'/'+k!==AROOT)delete P.root.kids[k]});
+  cCwd='/';if(!onA())P.st.cwd='/';
 }
 ext(['find'],'find.exe',function(a,raw,w){
   var m=raw.match(/"([^"]*)"/),W=raw.replace(/^\s*\S+\s*/,'').replace(/"[^"]*"/,'').trim().split(/\s+/).filter(Boolean);
@@ -555,7 +697,7 @@ cmd(['term'],'terminal program for the modem',function(){
   if(!on){P.typeLine('Bad command or file name');return}
   term();
 });
-function isFile(p){var n=P.find(p,true);return !!n&&n.type!=='d'}
+function isFile(p){var n=P.find(dp(p),true);return !!n&&n.type!=='d'}
 function term(){
   var ok=false;
   P.queue(function(){return P.load(['../shared/modem.js','../shared/bbs.js']).then(function(x){ok=x})});
@@ -674,6 +816,7 @@ ext(['xcopy'],'xcopy.exe',function(a,raw,w){
       var at=into?cut(join(base,x.n.name)):file;
       P.typeLine(S.wild?(S.pre+x.rel.replace(/\//g,'\\')+P.fcb.cut(x.n.name)).toUpperCase():N[0].toUpperCase());
       if(P.find(at,true)===x.n){P.typeLine('File cannot be copied onto itself');break}
+      if(full(at)){P.typeLine('File creation error');break}
       if(x.n.prot||!put1(x.n,at)){P.typeLine('Access denied');break}
       count++;
     }
@@ -683,7 +826,7 @@ ext(['xcopy'],'xcopy.exe',function(a,raw,w){
 function mkdirs(abs){ /* the target's directories, made as XCOPY needs them */
   var n=P.find(abs,true);
   if(n)return n.type==='d';
-  if(!P.canWrite(abs))return false;
+  if(full(abs)||!P.canWrite(abs))return false;
   P.put(abs,'d',{owner:P.st.user,date:P.now()});
   return true;
 }
@@ -697,12 +840,19 @@ ext(['diskcopy'],'diskcopy.com',function(a,raw,w){ /* a whole diskette, track by
   P.queue(function(){return P.readKey('Strike any key when ready . . . ')});
   P.queue(function(){notReady(s)});
 });
-ext(['sys'],'sys.com',function(a,raw,w){ /* IO.SYS, MSDOS.SYS and COMMAND.COM from the current drive to another */
+ext(['sys'],'sys.com',function(a,raw,w){ /* IO.SYS and MSDOS.SYS from the current drive to another, as the first two entries of its root */
   var N=names(args(w)),d=(N[0]||'').toUpperCase();
   if(N.length!==1||!/^[A-Z]:$/.test(d)){P.typeLine('Invalid parameter');return}
-  if(d==='C:'){P.typeLine('Cannot specify default drive');return}
+  if(d===(onA()?'A:':'C:')){P.typeLine('Cannot specify default drive');return}
   if(floppy(d))return;
-  P.typeLine('Invalid drive specification');
+  if(d!=='C:'){P.typeLine('Invalid drive specification');return}
+  var from=SYSFILES.slice(0,2).map(function(f){return P.find(AROOT+'/'+f[0],true)});
+  if(from.indexOf(null)>=0){P.typeLine('No system on default drive');return}
+  var K=Object.keys(P.root.kids).filter(function(k){return !P.root.kids[k].dev&&'/'+k!==AROOT}),has=K.indexOf('io.sys')>=0&&K.indexOf('msdos.sys')>=0;
+  if(!has&&K.length){P.typeLine('No room for system on destination disk');return} /* the root's first two entries are taken: by a file, or the volume label */
+  SYSFILES.slice(0,2).forEach(function(f,i){var o=P.find('/'+f[0],true);if(o)delete o.parent.kids[o.name];P.put('/'+f[0],'f',{bin:true,size:f[1],hidden:true,date:from[i].date,owner:P.st.user})});
+  DISK.nosys=false;keepDisk();
+  P.typeLine('System transferred');
 });
 /* FDISK and DEBUG are programs of some size, read in when first run (fdisk.js; x86.js and debug.js) */
 function later(files,then){
@@ -720,11 +870,23 @@ P.command({names:['zork'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
   P.typeLine('At your service!');
 }});
 
+/* COMMAND.COM's own commands come first, then a program on the disk (MS-DOS 2.0's TCODE): the words this PC answers
+   that are no command of COMMAND's (Zork's, ../shared/zork.js) give way to a program or batch file of that name */
+P.defs.forEach(function(d){
+  if(!/zork\.js$/.test(d.from||'')&&(d.names||[]).indexOf('zork')<0)return;
+  var run=d.run;
+  d.run=function(a,raw,w){
+    var n=search(w[0]);
+    if(n&&(n.body||/\.bat$/.test(n.name))){program(n,raw);return}
+    return run.apply(this,arguments);
+  };
+});
 /* not a command: a drive letter, or a program or batch file on disk */
 P.fallback=function(word,raw){
   var w=word.toLowerCase();
-  if(/^[a-z]:$/.test(w)){
-    if(w==='c:')return true;
+  if(/^[a-z]:$/.test(w)){ /* the current drive changed: each keeps its own directory */
+    if(w==='c:'){if(onA()&&!noC()){aCwd=P.st.cwd;P.st.cwd=cCwd}return true}
+    if(w==='a:'&&inA){if(!onA()){cCwd=P.st.cwd;P.st.cwd=aCwd}return true}
     if(w==='a:'||w==='b:'){notReady(w.charAt(0).toUpperCase());return true}
     P.typeLine('Invalid drive specification');
     return true;
@@ -736,17 +898,8 @@ P.fallback=function(word,raw){
     return true;
   }
   if(/[:\\\/]term(?:\.exe)?$/.test(w)&&P.has(P.cmds,'term')&&isFile(w.replace(/\.exe$/,'')+'.exe')){term();return true} /* TERM.EXE by its path, C:\COMM\TERM */
-  var n=P.find(w.replace(/\.(bat|com|exe)$/,'')+'.bat',true);
-  if(n&&n.body){
-    P.text(n).forEach(function(l){
-      var quiet=l.charAt(0)==='@',t=quiet?l.slice(1):l;
-      P.queue(function(){
-        if(!quiet&&echoOn)P.typeLine(currentPrompt()+t);
-        P.runScript([t]);
-      });
-    });
-    return true;
-  }
+  var n=search(w);
+  if(n&&(n.body||/\.bat$/.test(n.name))){program(n,raw);return true} /* the disk's own programs, with no bytes but made-up ones, are found only by their commands */
   return false;
 };
 

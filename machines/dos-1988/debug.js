@@ -7,11 +7,17 @@
    DEBUG's prompt gives a new prompt; while a program runs, DOS sees a ^C only when the program next calls it for the
    console, and DEBUG then stops the program there and shows its registers (CONTC). A program that never calls DOS
    cannot be stopped: the PC has to be started again, as it did. When a program ends, Program terminated normally, and
-   the registers are as they were before it ran. */
+   the registers are as they were before it ran.
+   The same machinery runs a program typed at COMMAND's prompt (P.dos.exec): MS-DOS's EXEC loads it as MS-DOS 2.0's
+   EXEC.ASM does (an MZ header makes it an .EXE whatever its name; a .COM is read in up to 64K-1 bytes, and one that
+   fills all of that does not fit), no DEBUG between it and DOS. When it ends COMMAND comes back; ^C at a console call
+   shows ^C and goes to INT 23, which ends the program unless it has taken INT 23 itself; INT 3 is an IRET; a divide
+   overflow says so and ends it. */
 Phosphor.setup(function(P){
 'use strict';
 var X=P.dos.cpu,hx=X.hx,FL=X.flags;
-var SEG=0x0F1C,DOSSEG=0x0273,BIOS=0xF000;
+var DOSSEG=0x0273,BIOS=0xF000;
+var EXSEG=0x0B0E,EXENV=0x0B00; /* a program run from the prompt: its environment and PSP where DEBUG's own would be */
 /* where the interrupts go: the BIOS's own entry points (the IBM PC's, which every compatible kept), and DOS's */
 var VEC={0x00:[DOSSEG,0x1400,'div'],0x03:[0x0F00,0x0400,'brk'],0x05:[BIOS,0xFF54],0x10:[BIOS,0xF065,'video'],0x11:[BIOS,0xF84D,'equip'],
   0x12:[BIOS,0xF841,'mem'],0x13:[BIOS,0xEC59,'disk'],0x14:[BIOS,0xE739,'serial'],0x15:[BIOS,0xF859,'misc'],0x16:[BIOS,0xE82E,'kbd'],
@@ -25,7 +31,8 @@ P.onInterrupt=(function(was){return function(trap){
   return was?was(trap):null;
 }})(P.onInterrupt);
 
-P.dos.debug=function(N,raw){
+P.dos.debug=function(N,raw,EX){
+  var SEG=EX?EXSEG:0x0F1C; /* where the program goes: after DEBUG, or where COMMAND puts it (EX: run from the prompt) */
   var c=new X.Cpu(),m=c.m,R=c.r,S=c.s,name=null,bps=[];
   var dump={s:SEG,o:0x100},un={s:SEG,o:0x100},asm={s:SEG,o:0x100},cmos=0;
   var me={busy:false,brk:false},cur='',quit=false;
@@ -345,10 +352,12 @@ P.dos.debug=function(N,raw){
     me.held=true;me.busy=true;me.brk=false;running=me;
     function stopShow(){crlf();regs()}
     function ended(){ /* Program terminated normally, and the registers as they were */
+      if(EX){closeAll();flush(true);return} /* back to COMMAND, whose prompt starts on a line of its own */
       crlf();say('Program terminated normally');
       R.splice(0,8,...snap.r);S.splice(0,4,...snap.s);c.ip=snap.ip;c.f=snap.f;
     }
-    function finish(){me.busy=false;me.held=false;prompt()}
+    function finish(){stopped()}
+    me.ended=ended; /* for a ^C at a console read (cbreak) */
     function over(){ /* P: an instruction that comes back (CALL, INT, LOOP, a REP string): run until it has */
       var I=c.decodeAt(S[1],c.ip),k=0,b;
       while(I.prefix&&k<15){b=I.op;I=c.decodeAt(S[1],(c.ip+(++k))&0xFFFF);if(b===0xF2||b===0xF3)return c.lin(S[1],c.ip+k+I.n)}
@@ -377,6 +386,16 @@ P.dos.debug=function(N,raw){
     }
     P.queue(tick,true);
   }
+  function stopped(){me.busy=false;me.held=false;if(EX){if(running===me)running=null;return}prompt()}
+  function cbreak(go){ /* ^C typed while DOS waited at the console: as breakIn, then on (the program's own INT 23 took it) or back */
+    me.brk=true;var s=breakIn();
+    if(s===null){go();return}
+    if(s==='end')me.ended();
+    stopped();
+  }
+  function closeAll(){ /* the program's files, closed as DOS closes them when it ends */
+    Object.keys(files).forEach(function(h){var f=files[h];if(f.dirty)P.dos.keepBytes(P.pathOf(f.n),Uint8Array.from(f.b));delete files[h]});
+  }
   function hang(){flush(false);return new Promise(function(){})} /* the PC stops answering */
   function iret(fl){ /* back from a service: the return address, and the flags with what it sets */
     c.ip=c.pop();S[1]=c.pop();var f=c.pop();
@@ -397,6 +416,13 @@ P.dos.debug=function(N,raw){
   function flush(close){if(close){if(cur){P.typeLine(cur);cur=''}}else if(cur){P.typeLine(cur,'',null,{open:true});cur=''}}
   function breakIn(){ /* ^C seen by DOS: it shows ^C, and DEBUG's CONTC takes the program back */
     me.brk=false;cur+='^C';flush(true);
+    if(EX){ /* INT 23: COMMAND's ends the program; one the program set is called, and its IRET makes the call again */
+      var v=VEC[0x23],off=c.rw(0,0x8C),sg=c.rw(0,0x8E);
+      if(off===v[1]&&sg===v[0])return 'end';
+      var ip=c.pop(),cs=c.pop(),fl=c.pop();
+      c.push(fl);c.push(cs);c.push((ip-2)&0xFFFF);
+      S[1]=sg;c.ip=off;return null;
+    }
     iret();say('');regs();
     return 'stop';
   }
@@ -406,7 +432,7 @@ P.dos.debug=function(N,raw){
       var k;
       P.queue(function(){return P.readKey('',true).then(function(x){k=x})},true);
       P.queue(function(){
-        if(k==='C-c'&&check){me.brk=true;var s=breakIn();if(s==='stop'){me.busy=false;me.held=false;prompt();return}}
+        if(k==='C-c'&&check){cbreak(go);return}
         var v=k==='Enter'?13:k==='C-c'?3:k.charCodeAt(0)&255;
         then(v);go();
       },true);
@@ -415,9 +441,10 @@ P.dos.debug=function(N,raw){
   function service(h){
     var ah=R[0]>>8,al=R[0]&255;
     if(h==='end')return 'end';
+    if(EX&&(h==='brk'||h==='brk23')){if(h==='brk23')return 'end';iret();return null} /* DOS's INT 3 is an IRET; INT 23 is COMMAND's, which ends it */
     if(h==='brk'){c.ip=c.pop();S[1]=c.pop();c.f=c.pop();c.ip=(c.ip-1)&0xFFFF;crlf();regs();return 'stop'} /* INT 3: BREAKFIX, back to the CC */
     if(h==='brk23'){return breakIn()}
-    if(h==='div'){crlf();say('Divide overflow');iret();crlf();regs();return 'stop'}
+    if(h==='div'){crlf();say('Divide overflow');if(EX)return 'end';iret();crlf();regs();return 'stop'}
     if(h==='mem'){R[0]=640;iret();return null}
     if(h==='equip'){R[0]=0x4463;iret();return null}
     if(h==='clock'){if(ah===0){var t=Math.floor((Date.now()%864e5)*1193180/65536/1000);R[1]=t>>>16&0xFFFF;R[2]=t&0xFFFF;R[0]&=0xFF00}iret();return null}
@@ -456,7 +483,7 @@ P.dos.debug=function(N,raw){
         flush(false);var l;
         P.queue(function(){return P.readLine('',true).then(function(x){l=x})},true);
         P.queue(function(){
-          if(l===P.INT){me.brk=true;breakIn();me.busy=false;me.held=false;prompt();return}
+          if(l===P.INT){cbreak(go);return}
           l=(l||'').slice(0,Math.max(0,max-1));
           for(var i=0;i<l.length;i++)c.wb(S[3],buf+2+i,l.charCodeAt(i));
           c.wb(S[3],buf+2+l.length,13);c.wb(S[3],buf+1,l.length);
@@ -468,7 +495,7 @@ P.dos.debug=function(N,raw){
     case 0x0C:R[0]=R[0]&0xFF00|al;R[0]=al<<8|al;return service('dos');
     case 0x0D:return back();
     case 0x0E:R[0]=R[0]&0xFF00|5;return back();
-    case 0x19:R[0]=R[0]&0xFF00|2;return back();
+    case 0x19:R[0]=R[0]&0xFF00|P.dos.drive();return back(); /* A: 0, C: 2 */
     case 0x1A:dta={s:S[3],o:R[2]};return back();
     case 0x25:c.ww(0,al*4,R[2]);c.ww(0,al*4+2,S[3]);return back();
     case 0x35:R[3]=c.rw(0,al*4);S[0]=c.rw(0,al*4+2);return back();
@@ -481,7 +508,7 @@ P.dos.debug=function(N,raw){
     case 0x3C:case 0x3D:{
       var nm=asciiz(S[3],R[2]),n2=P.dos.lookup(nm);
       if(ah===0x3D&&(!n2||n2.type==='d')){R[0]=2;return back(CY)}
-      if(ah===0x3C){if(n2&&n2.type==='d'){R[0]=5;return back(CY)}if(!P.writeFile(P.norm(nm.replace(/\\/g,'/')),[],false)){R[0]=5;return back(CY)}n2=P.find(P.norm(nm.replace(/\\/g,'/')),true);n2.bin=true;n2.size=0;n2.body=[''];}
+      if(ah===0x3C){var at3=P.norm(P.dos.dp(nm).replace(/\\/g,'/'));if(n2&&n2.type==='d'||!n2&&P.dos.full(at3)){R[0]=5;return back(CY)}if(!P.writeFile(at3,[],false)){R[0]=5;return back(CY)}n2=P.find(at3,true);n2.bin=true;n2.size=0;n2.body=[''];} /* no free entry in the directory: access denied */
       if(n2.prot){R[0]=5;return back(CY)}
       var h2=5;while(files[h2])h2++;
       if(h2>19){R[0]=4;return back(CY)}
@@ -499,7 +526,7 @@ P.dos.debug=function(N,raw){
           flush(false);var l;
           P.queue(function(){return P.readLine('',true).then(function(x){l=x})},true);
           P.queue(function(){
-            if(l===P.INT){me.brk=true;breakIn();me.busy=false;me.held=false;prompt();return}
+            if(l===P.INT){cbreak(go);return}
             var s=(l===null?'\u001a':(l+'\r\n')).slice(0,cnt);
             for(var i=0;i<s.length;i++)c.wb(S[3],at+i,s.charCodeAt(i));
             R[0]=s.length;iret(NC);go();
@@ -519,7 +546,7 @@ P.dos.debug=function(N,raw){
     }
     case 0x41:{var dn=P.dos.lookup(asciiz(S[3],R[2]));if(!dn||dn.type==='d'){R[0]=2;return back(CY)}if(dn.bin&&!dn.body||dn.prot||!P.mayAlter(dn)){R[0]=5;return back(CY)}delete dn.parent.kids[dn.name];return back(NC)}
     case 0x42:{var fs=files[R[3]];if(!fs){R[0]=6;return back(CY)}var off=R[1]<<16|R[2],base=al===0?0:al===1?fs.pos:fs.b.length;fs.pos=Math.max(0,base+off);R[2]=fs.pos>>>16;R[0]=fs.pos&0xFFFF;return back(NC)}
-    case 0x47:{c.wb(S[3],R[6],0);var cwd=P.st.cwd.replace(/^\//,'').replace(/\//g,'\\').toUpperCase();for(var z=0;z<cwd.length;z++)c.wb(S[3],R[6]+z,cwd.charCodeAt(z));c.wb(S[3],R[6]+cwd.length,0);return back(NC)}
+    case 0x47:{c.wb(S[3],R[6],0);var cwd=P.dos.cwd().replace(/^\//,'').replace(/\//g,'\\').toUpperCase();for(var z=0;z<cwd.length;z++)c.wb(S[3],R[6]+z,cwd.charCodeAt(z));c.wb(S[3],R[6]+cwd.length,0);return back(NC)}
     case 0x48:R[0]=8;R[3]=0x9000-SEG;return back(CY);
     case 0x49:case 0x4A:return back(NC);
     case 0x4D:R[0]=0;return back();
@@ -553,13 +580,14 @@ P.dos.debug=function(N,raw){
     S[2]=(base+(b[14]|b[15]<<8))&0xFFFF;R[4]=b[16]|b[17]<<8;S[1]=(base+(b[22]|b[23]<<8))&0xFFFF;c.ip=b[20]|b[21]<<8;
     S[3]=S[0]=SEG;R[3]=mod>>>16;R[1]=mod&0xFFFF;
   }
-  function write(a){ /* W: BX:CX bytes from CS:0100 into the named file */
+  function write(a){ /* W: BX:CX bytes from CS:0100 into the named file, made first (DEBCOM2's CREATE_A_FILE, then "Writing") */
     if(!name){say('(W)rite error, no destination defined');return}
     if(/\.(exe|hex)$/i.test(name)){say('EXE and HEX files cannot be written');return}
+    var x=P.dos.lookup(name),at=x?P.pathOf(x):P.norm(P.dos.dp(name).replace(/\\/g,'/'));
+    if(!x&&P.dos.full(at)){say('File creation error');return} /* NOROOM */
     var bx=R[3]>0xF?0:R[3],n=bx*65536+R[1],b=new Uint8Array(n);
     for(var i=0;i<n;i++)b[i]=m[(a.s*16+a.o+i)&0xFFFFF];
     say('Writing '+(bx?bx.toString(16).toUpperCase():'')+hx(R[1])+' bytes');
-    var x=P.dos.lookup(name),at=x?P.pathOf(x):P.norm(name.replace(/\\/g,'/'));
     if(x&&(x.type==='d'||x.prot||!P.mayAlter(x))){say('Access denied');return}
     if(!P.dos.keepBytes(at,b))say('Insufficient space on disk');
   }
@@ -582,7 +610,7 @@ P.dos.debug=function(N,raw){
     }
     if(s===1||s===42){B[0]=0xF8;B[1]=B[2]=B[3]=0xFF;return B}
     if(s>=83&&s<115){ /* the root directory */
-      var E=Object.keys(P.root.kids).filter(function(k){return !P.root.kids[k].dev}),e0=(s-83)*16;
+      var E=Object.keys(P.root.kids).filter(function(k){return !P.root.kids[k].dev&&(k==='.label'||k.charAt(0)!=='.')}),e0=(s-83)*16;
       for(var j=0;j<16&&e0+j<E.length;j++){
         var k=E[e0+j],nd=P.root.kids[k],sp=P.fcb.split(k==='.label'?String(P.text(nd)[0]||''):k),nm=k==='.label'?(String(P.text(nd)[0]||'')+'           ').slice(0,11):(sp[0].toUpperCase()+'        ').slice(0,8)+(sp[1].toUpperCase()+'   ').slice(0,3);
         for(var q=0;q<11;q++)B[j*32+q]=nm.charCodeAt(q);
@@ -598,6 +626,7 @@ P.dos.debug=function(N,raw){
 
   /* ---------- off it goes ---------- */
   setup();
+  if(EX){go();return}
   if(N[0]){
     CMD.N(new Line(' '+raw.trim()));
     var n0=P.dos.lookup(name);
@@ -612,5 +641,31 @@ P.dos.debug=function(N,raw){
     return;
   }
   prompt();
+  function go(){ /* EXEC: the environment, the command tail and FCBs in the PSP, the file read in, and the program started */
+    var env=Object.keys(P.env).map(function(k){return k+'='+P.env[k]}),at=0,full=EX.path;
+    env.forEach(function(e){for(var i=0;i<e.length&&at<0xD0;i++)c.wb(EXENV,at++,e.charCodeAt(i));c.wb(EXENV,at++,0)});
+    c.wb(EXENV,at++,0);c.ww(EXENV,at,1);at+=2;for(var j=0;j<full.length&&at<0xDF;j++)c.wb(EXENV,at++,full.charCodeAt(j));c.wb(EXENV,at,0);
+    c.ww(SEG,0x2C,EXENV);c.ww(SEG,0x16,0x0A2E); /* the parent: COMMAND's PSP */
+    var t=EX.tail.slice(0,126),w=t.trim().split(/\s+/).filter(function(x){return x&&x.charAt(0)!=='/'});
+    c.wb(SEG,0x80,t.length);for(var k=0;k<t.length;k++)c.wb(SEG,0x81+k,t.charCodeAt(k)&255);c.wb(SEG,0x81+t.length,13);
+    fcb(SEG,0x5C,w[0]||'');fcb(SEG,0x6C,w[1]||'');
+    P.dos.bytesOf(EX.n,function(b){
+      var mz=b.length>1&&(b[0]===0x4D&&b[1]===0x5A||b[0]===0x5A&&b[1]===0x4D),free=0xA000-SEG;
+      if(mz){
+        var hp=b[8]|b[9]<<8,len=((b[4]|b[5]<<8)-1)*512+((b[2]|b[3]<<8)||512),paras=Math.ceil(Math.max(0,Math.min(b.length,len)-hp*16)/16);
+        if(0x10+paras+(b[10]|b[11]<<8)>free){say('Program too big to fit in memory');return}
+        exe(b);
+      }else{
+        if(b.length>=0xFFFF){say('Program too big to fit in memory');return} /* read 64K-1 and got all of it: EXEC's no-memory */
+        for(var i=0;i<b.length;i++)m[(SEG*16+0x100+i)&0xFFFFF]=b[i];
+        R[4]=0xFFFE;c.ww(SEG,0xFFFE,0);
+      }
+      /* the registers as DOS 3.x's EXEC left them: AX says whether the FCBs' drives are valid; the rest are not
+         documented, and programs came to find CX=00FF, DX the PSP, SI the IP, DI the SP and BP 091C */
+      R[0]=0;R[3]=0;R[1]=0x00FF;R[2]=SEG;R[6]=c.ip;R[7]=R[4];R[5]=0x091C;
+      run({});
+    });
+  }
 };
+P.dos.exec=function(n,path,tail){P.dos.debug([],'',{n:n,path:path,tail:tail})};
 });

@@ -3,13 +3,14 @@
    One fixed disk of 615 cylinders, all of it the primary DOS partition, C:, active. FDISK 3.30 counts in cylinders
    (4.0 changed to megabytes). Its screens are laid out as MS-DOS 4.0's FDISK lays them out (its FDISK.MSG, which
    carries the 3.3 changes, with each message's row and column); the words are 4.0's messages (USA-MS.MSG, FDISK), in
-   3.30's cylinders. What it changes is written when it ends, and then it restarts the machine; a primary partition
-   that is not the one the disk had leaves nothing of C: behind (commands.js, wipe) */
+   3.30's cylinders. What it changes is written when it ends (and kept, as the disk keeps it), and then it restarts
+   the machine from the DOS diskette in A:. Once the primary DOS partition has gone, C:'s files have gone with it, and
+   a partition made where it was has no file system until FORMAT (commands.js, newTable) */
 Phosphor.setup(function(P){
 'use strict';
-var CYLS=615,ORIG={start:0,end:CYLS-1};
+var CYLS=615;
 P.dos.fdisk=function(){
-  var D={parts:[{type:'PRI',start:0,end:CYLS-1,active:true}],logical:[]},changed=false; /* parts: in the table's order, 1 to 4 */
+  var D=P.dos.table(),changed=false; /* parts: in the table's order, 1 to 4 */
   P.program(function(S,done){
     var V=null; /* the screen up now: {lines, field:{row,col,val,len,ok,enter}, esc} */
     function mid(t){return ' '.repeat(Math.max(0,Math.floor((80-t.length)/2)))+t}
@@ -157,7 +158,7 @@ P.dos.fdisk=function(){
       var t='Delete Primary DOS Partition',p=pri();
       if(!p){show(t,[CUR]);say(22,'No Primary DOS partition to delete.');return}
       if(ext()){show(t,[CUR,[9,table()]]);say(22,['Cannot delete Primary DOS partition on drive 1','when an Extended DOS partition exists.']);return}
-      warn(t,'Primary DOS partition','Primary DOS partition deleted',function(){D.parts.splice(D.parts.indexOf(p),1)});
+      warn(t,'Primary DOS partition','Primary DOS partition deleted',function(){D.parts.splice(D.parts.indexOf(p),1);D.lost=true});
     }
     function delExt(){
       var t='Delete Extended DOS Partition',e=ext();
@@ -203,8 +204,7 @@ P.dos.fdisk=function(){
       draw();
     }
     function finish(){
-      var p=pri();
-      if(!p||p.start!==ORIG.start||p.end!==ORIG.end)P.dos.wipe(); /* not the partition C: was on: nothing of it is found */
+      P.dos.newTable(D);
       S.close();done();
       P.queue(function(){P.dos.restart()});
     }
