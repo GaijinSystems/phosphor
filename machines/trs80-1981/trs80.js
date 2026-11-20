@@ -249,6 +249,59 @@ var LIB=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY',
 var HELPS=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY','CREATE','DATE','DEBUG','DIR','DO','DUAL','DUMP',
   'ERROR','FSPEC','FORMS','FORMAT','FREE','HELP','KILL','LIB','LIST','LOAD','MASTER','PATCH','PAUSE','PROT','PURGE','RELO',
   'RENAME','ROUTE','SETCOM','SYNTAX','TAPE','TIME','WP'];
+/* what HELP shows for each name it knows, in the form TRSDOS 1.3's SYS8 keeps it: the syntax, then a few short lines.
+   Each starts on a new line after an empty one. The parameters are TRSDOS 1.3's; the wording is written for this
+   terminal, not Radio Shack's. Order matters: HELP compares only as many letters as each name has, in this order,
+   so HELP DIRECTORY gives DIR's text. A name not in the list gives the list. */
+var HELPTEXT={
+  APPEND:['APPEND FSPEC [TO] FSPEC','Adds the first file to the end of the second'],
+  ATTRIB:['ATTRIB FSPEC ([I][N],[ACC=name],[UPD=name],[PROT=level])','Sets a file\'s passwords and how far it is protected','',
+    'I = hide it from DIR,  N = show it again','ACC = access password, UPD = update password','PROT = what the access password allows'],
+  AUTO:['AUTO [:D] <CR> or Command','','<CR> alone: nothing runs at power up any more','Command: it runs at every RESET or power up'],
+  BACKUP:['BACKUP [:D] [:D]','Copies a whole diskette.  :D = drive numbers'],
+  BUILD:['BUILD FSPEC','Makes a file of commands for DO to carry out'],
+  CLEAR:['CLEAR [([START=aaaa,END=bbbb],[MEM=cccc])]','','<CR> alone: all user memory to zeros, top of memory reset','-else- zeros from "aaaa" up to "bbbb"','-else- MEM = the new top of memory to protect'],
+  CLOCK:['CLOCK [([ON][OFF])]','Shows the time at the top right, or stops showing it'],
+  CLS:['CLS <CR>             (Blank the screen)'],
+  COPY:['COPY FSPEC [TO] FSPEC or FSPEC :D or /EXT:D :D','Copies a file'],
+  CREATE:['CREATE FSPEC [([LRL=aaa],[REC=xxx])]','','Makes a file in advance.  LRL = record length','REC = how many records to set aside'],
+  DATE:['DATE [MM/DD/YY]','Shows today\'s date, or sets it'],
+  DEBUG:['DEBUG <CR>              (Turn on the debugger)'],
+  DIR:['DIR [([SYS],[INV],[PRT])]','','SYS = list system files, INV = list hidden files','PRT = list on the line printer'],
+  DO:['DO FSPEC','Carries out the commands in a file made by BUILD'],
+  DUAL:['DUAL [([ON][OFF])]','Sends the screen\'s output to the printer as well'],
+  DUMP:['DUMP FSPEC (START=aaaa,END=bbbb,[RELO=cccc],[TRA=dddd])','Writes part of memory to a disk file','',
+    'START = first address, END = last address','RELO = load address, TRA = start address'],
+  ERROR:['ERROR XX           (Shows what error XX means)'],
+  FSPEC:['FSPEC = FILENAME/EXT.PASSWORD:D'],
+  FORMS:['FORMS [([WIDTH=xxx],[LINES=xxx])]','','<CR> alone = advance to the top of a form','WIDTH = characters to a line','LINES = lines to a page'],
+  FORMAT:['FORMAT [:D]           (Prepare a blank diskette)'],
+  FREE:['FREE [:D] [(PRT)]     (Map of the free space)','PRT = on the line printer'],
+  HELP:['HELP [COMMAND]'],
+  KILL:['KILL FSPEC  or  /EXT:D','Removes files from a diskette'],
+  LIB:['LIB <CR>           (Lists the library commands)'],
+  LIST:['LIST FSPEC [([ASCII],[SLOW],[PRT])]','Shows a file.  PRT = on the line printer','ASCII = as text, SLOW = a line at a time'],
+  LOAD:['LOAD FSPEC         (Puts a program into memory)'],
+  MASTER:['MASTER [(DRIVE=x)]','','Makes drive x the one that reads and writes for all','<CR> alone: no drive is master any more'],
+  PATCH:['PATCH FSPEC (ADD=xxxx,FIND=xx,CHG=xx)','Changes bytes in a program file','',
+    'ADD = the address of the bytes','FIND = what should be there now','CHG = what to put there instead'],
+  PAUSE:['PAUSE [TEXT]','Stops a DO file until ENTER is pressed'],
+  PROT:['PROT [:D] [([PW],[LOCK])]','Changes a diskette\'s master password and its files\'','',
+    'PW = new master password','LOCK = give the user files the master password'],
+  PURGE:['PURGE [:D] [([SYS],[INV],[ALL])]','Removes files from a diskette, asking for each','',
+    '<CR> alone = user files only','SYS = system files','INV = hidden files','ALL = every file on the diskette'],
+  RELO:['RELO FSPEC (ADD=aaaa)','Makes a program load at another address','','The addresses inside the program stay as they were','ADD = the new load address'],
+  RENAME:['RENAME FSPEC [TO] FSPEC','Gives a file a new name'],
+  ROUTE:['ROUTE [(SOURCE=xx,DESTIN=yy)]','Sends one device\'s input or output to another','',
+    '<CR> alone = every device back as it was','DO = display, PR = printer, KB = keyboard','RI = RS-232 in, RO = RS-232 out'],
+  SETCOM:['SETCOM [([OFF][WORD=x],[BAUD=xxx],[STOP=x],[PARITY=x],[MODE])]','Sets up the RS-232 port','',
+    '<CR> alone = shows how it is set','WORD = bits to a character (5 to 8)','BAUD = speed','STOP = stop bits (1 or 2)',
+    'PARITY = 1 odd, 2 even, 3 none','MODE = WAIT or NOWAIT','OFF = RS-232 off'],
+  SYNTAX:['FSPEC = file specification, /EXT = extension','[] = may be left out, :D = drive number','<CR> = the ENTER key'],
+  TAPE:['TAPE (S=x,D=y)','Moves a program between tape, disk and memory','','S = where from, D = where to','x or y:    T = tape, D = disk, R = memory'],
+  TIME:['TIME [HH:MM:SS]','Shows the time, or sets it'],
+  WP:['WP [(DRIVE=x)]','Write protects a drive','','(A diskette with a tab on stays protected)','<CR> alone = no drive protected']
+};
 function table(words,first){ /* eight to a line, as LIB and HELP set them out */
   for(var i=0;i<words.length;i+=8){
     var l=words.slice(i,i+8).map(function(w,j){return i===0&&j===0&&first?w.padEnd(first):w.padEnd(8)}).join('');
@@ -288,8 +341,9 @@ var DOSCMD={
     }
   },
   LIB:function(){table(LIB)},
-  HELP:function(a){
-    if(a){var w=a.toUpperCase();if(HELPS.indexOf(w)<0)return 11;line(w+': see the TRSDOS manual, section '+w.charAt(0)+'.');return}
+  HELP:function(a){ /* a name it knows gives that name's text; anything else, the list */
+    var u=String(a||'').toUpperCase(),k=HELPS.filter(function(w){return u.slice(0,w.length)===w})[0];
+    if(k){line('');HELPTEXT[k].forEach(function(l){line(l)});return}
     line('Help is avaliable for the following:');
     table(HELPS,9);
     if(!hooked)return;
@@ -394,7 +448,7 @@ function dosLine(t){
   runCmd(x,rest);
 }
 function runCmd(f,args){
-  if(f.run==='zork1'||f.run==='zork2'){leave(function(){zork(f.run)},dosReady);return}
+  if(f.run==='zork1'||f.run==='zork2'){zork(f.run);return}
   if(f.run==='phosphor'){hooked=true;welcome();dosReady();return}
   dosReady();
 }
@@ -681,10 +735,78 @@ function terminal(w,args,then){
     P.cmds[name](a,(name+' '+args).trim(),[name].concat(args.split(/\s+/).filter(Boolean)));
   },then,true);
 }
-function zork(game){
-  var ok=false;
-  P.queue(function(){return P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(x){ok=x})});
-  P.queue(function(){if(ok)P.zmachine.play(game);else P.typeLine(game.toUpperCase()+': cannot execute','err')});
+/* ---------- Zork on the Model III's own screen, as Infocom's TRS-80 interpreter played it ----------
+   From the Interactive Fiction Reference Card for the TRS-80 Model III: the status line on the top row, the room and
+   the score and moves (or the time); the story below it; -MORE- at the foot when a screenful has gone by, and a key
+   for the rest. SAVE and RESTORE ask for a TRSDOS file, GAME/SAV unless another is typed; a save is a file on the
+   disk, and the game itself is kept in this browser. Where the score stands on the line, and where -MORE- shows,
+   no source gives; the card shows the words. */
+var Z=null; /* the game being played: {game,row,col,said,file} */
+function zat(){cp=Z.row*64+Math.min(Z.col,63);dirty=true}
+function zput(s){
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(Z.col<64)vram[Z.row*64+Z.col++]=c>=32&&c<127?c:32}
+  Z.said+=s;zat();
+}
+function znl(){
+  Z.col=0;Z.said+=' ';
+  if(Z.row<15)Z.row++;
+  else{vram.copyWithin(64,128);vram.fill(32,960);if(clockOn)showClock()}
+  zat();
+}
+function zstatus(room,a,b,isTime){
+  var r=isTime?'TIME: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'a.m.':'p.m.'):'Score: '+a+' Moves: '+b;
+  var s=(room.slice(0,41).padEnd(42)+r).slice(0,64).padEnd(64);
+  for(var i=0;i<64;i++)vram[i]=s.charCodeAt(i);
+  if(clockOn)showClock();
+  dirty=true;
+}
+function zkey(then){if(S&&Z.said.trim())S.say(Z.said);Z.said='';zat();waitKey(then)}
+function zread(max,then){ /* a line that may run on to the next row; the left arrow rubs out, shift-left the whole line */
+  var buf='',at=[];
+  zkey(function k(c){
+    if(c===13){znl();then(buf);return}
+    if((c===8||c===24)&&buf){
+      do{buf=buf.slice(0,-1);var p=at.pop();Z.row=p[0];Z.col=p[1];vram[Z.row*64+Z.col]=32}while(c===24&&buf);
+    }
+    else if(c>=32&&c<127&&buf.length<max){
+      if(Z.col>=64){var low=Z.row===15;znl();if(low)at.forEach(function(p){p[0]--})}
+      at.push([Z.row,Z.col]);buf+=String.fromCharCode(c);zput(String.fromCharCode(c));Z.said='';
+    }
+    zat();waitKey(k);
+  });
+}
+function zmore(then){
+  var at=Z.col;zput('-MORE-');
+  zkey(function(){vram.fill(32,Z.row*64+at,Z.row*64+at+6);Z.col=at;zat();then()});
+}
+function znamed(kind,then){
+  zput('Load SAVE disk, then enter file name, <ENTER> for default.');znl();
+  zread(63,function(l){
+    var f=spec(l.trim()||Z.file),file=f&&f.drive===0&&(f.n.indexOf('/')<0?f.n+'/SAV':f.n);
+    zput('Load DATA disk, type <ENTER> to continue>');
+    zkey(function k(c){
+      if(c!==13){waitKey(k);return}
+      znl();
+      if(!file){then(null);return}
+      Z.file=file;
+      var key=Z.game+'/save/'+file.toLowerCase().replace('/','.');
+      if(kind==='restore'){then(findFile(file)?key:null);return}
+      var old=findFile(file);
+      if(old&&!(old.t==='C'&&old.data)){then(null);return}
+      then(writeFile({n:file,t:'C',size:12800,data:true,date:mmddyy(clockNow()).replace(/\/\d\d\//,'/'),lrl:256,attr:'N*X0'})?null:key);
+    });
+  });
+}
+function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game in it */
+  mode='busy';
+  P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
+    cls();
+    Z={game:game,row:1,col:0,said:'',file:game.toUpperCase()+'/SAV'};zat();
+    if(ok&&P.zmachine.onScreen(game,{cols:64,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
+      end:function(){if(Z.col)znl();Z=null;dosReady()},
+      crash:function(e){if(Z.col)znl();Z=null;dosError(35)}}))return;
+    Z=null;cp=0;dosError(35);
+  });
 }
 function leave(what,then,hint){ /* off the Model III's screen to the terminal's own, and back on a key */
   closeScreen();

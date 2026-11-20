@@ -11,6 +11,7 @@ homes:     /usr
 # the guest's own: what csh reads at start, login and logout, and sh at login
 guest files: .cshrc, .login, .logout, .profile
 case:      sensitive
+ls columns: 9 8
 root password: vaxen
 mail notice: You have mail.
 csh:       yes
@@ -29,9 +30,10 @@ HORIZ. SYNC   | 15.734 KHZ LOCKED
 KEYBOARD      | DETECTED (YOURS)  | 200
 
 == boot ==
->>> B/3 @300
-%% @200
-loading vmunix @400
+>>> B @300
+Boot @200
+: hp(0,0)vmunix @300
+279844+80872+100324 start 0x12f8 @400
 4.3 BSD UNIX #1: Fri Jun  6 19:55:29 PDT 1986 @100
     karels@monet.Berkeley.EDU:/usr/src/sys/GENERIC
 real mem  = 8388608
@@ -50,13 +52,19 @@ de0 at uba0 csr 174510 vec 120, ipl 15 @100
 de0: hardware address 08:00:2b:00:00:00
 root on hp0 @300
 Automatic reboot in progress...
-/dev/rhp0a: 412 files, 6012 used, 667 free (35 frags, 79 blocks) @300
-/dev/rhp0g: 14021 files, 118204 used, 11330 free (602 frags, 1341 blocks) @400
-starting local daemons: syslog sendmail. @250
+{date} @100
+/dev/hp0a: 412 files, 6012 used, 667 free (35 frags, 79 blocks, 0.5% fragmentation) @300
+/dev/rhp0g: 14021 files, 118204 used, 11330 free (602 frags, 1341 blocks, 0.4% fragmentation) @400
+{date} @100
+checking quotas: done. @200
+starting system logger @100
+checking for core dump...  @200
+starting local daemons: named sendmail. @250
 preserving editor files @100
 clearing /tmp @100
 standard daemons: update cron accounting. @200
-starting network daemons: routed named inetd printer. @250
+starting network daemons: rwhod inetd printer. @250
+{date} @100
 
 4.3 BSD UNIX ({hostname}) (tty02)
 
@@ -89,6 +97,7 @@ x   66  ?   0:49  /etc/cron
 x   74  ?   0:31  /etc/syslogd
 x   83  ?   3:12  /usr/lib/sendmail -bd -q30m
 x   91  ?   0:44  /etc/inetd
+x   96  ?   0:01  /usr/lib/lpd
 a  112  co  0:12  -csh
 a  140  co  0:30  rogue
 -  144  02  0:01  -csh
@@ -113,9 +122,6 @@ uucp: no neighbours answering. try again tonight.
 == command: uux ==
 uux: no neighbours answering. try again tonight.
 
-== command: mesg ==
-is y
-
 == aliases ==
 cl  = clear ; ls
 cll = clear ; ls -l
@@ -124,7 +130,7 @@ ll  = ls -l
 lla = ls -l -a
 
 == file: .cshrc ==
-set path=(. /usr/ucb /bin /usr/bin /etc)
+set path=(. /usr/ucb /bin /usr/bin /etc /usr/games)
 set history=40
 alias cl 'clear ; ls'
 alias cll 'clear ; ls -l'

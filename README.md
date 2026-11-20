@@ -201,7 +201,7 @@ real systems. The system's files are root's, and refused the same way. On the ot
 `?Delete access required` on TOPS-20). On MS-DOS and CP/M, which have no owners, they carry the read-only
 attribute instead (`ATTRIB` shows `R`, `STAT` shows `R/O`), and `Access denied`, `File creation error` and
 `Bdos Err On A: File R/O` refuse them, but as on the real thing anyone may take it off with `ATTRIB -R NAME` or
-`STAT NAME $R/W`. The machine's privileged user (`root` after `su` on the Unix machines, `SYSTEM` on VMS, an `ENABLE`d
+`STAT NAME $R/W`. The machine's privileged user (`root` after `su` on the Unix machines, or `login root` on 4.3BSD, whose `su` admits only the wheel group, `SYSTEM` on VMS, an `ENABLE`d
 `OPERATOR` on TOPS-20) can change, overwrite or remove anything (on Debian, after `chattr -i`): root can break things. What visitors change is kept in
 their browser (see [Saves](#saves)) unless `persist: no` is set, in which case a reload puts everything back. A file
 holds at most 4 MB; past that, the write stops and the machine says its disk is full.
@@ -214,9 +214,10 @@ On the Unix machines, the commands `help` lists have a manual page (`man ls`) an
 line (`ls -h`), except that `echo -h` prints `-h`, as it should, and `fill -h` simply fills the screen; on Linux, where `-h` means
 something else to GNU's tools, the usage line is `ls --help`. The Linux machine's bash also
 completes names with tab (twice lists the choices), repeats with `!!` and takes `$(command)`, `[[ ]]`, `(( ))`,
-`let`, `printf` and `{a,b}` brace expansion; the C shell of 4.3BSD and IRIX has `!!`, `history` and `{a,b}` too. On
-4.3BSD, `sh` starts the Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. PageUp and PageDown scroll back through the output
-once it has finished typing.
+`let`, `printf` and `{a,b}` brace expansion; the C shell of 4.3BSD and IRIX has `!!`, `history` and `{a,b}` too, and on
+4.3BSD `set filec` makes Escape complete a file name and ^D list the choices, as its csh did. On 4.3BSD, `sh` starts the
+Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. PageUp and PageDown scroll back through the output
+once it has finished typing. Tab stays in the terminal on every machine; to move the browser's focus out of it, press Escape and then Tab (Shift-Tab to go back).
 
 To add a command that prints text, use a `== command: ==` section. To add one that does
 something, write a small file like the ones in `engine/commands/` and add a `<script>`
@@ -461,7 +462,7 @@ the Apple ][ title, DOS 3.3 and the `]` prompt. Caps lock is down, as the manual
 capitals. Applesoft BASIC works as it did: type numbered lines to make a program, `LIST`, `RUN`, `NEW`, `SAVE NAME`
 and `LOAD NAME`, `CATALOG` to see the disk, and the messages are the real ones, down to `?SYNTAX ERROR IN 10`. Escape
 then I, J, K or M moves the cursor about the screen, and the right arrow copies what it passes over into the line,
-which is how you mend a line you have listed. Ctrl-C stops a program (`BREAK IN 20`). `CALL -151` gives the monitor's `*`
+which is how you mend a line you have listed. Ctrl-C stops a program (`BREAK IN 20`), and is also the reset that starts the Apple again after Zork's `End of session.`, which leaves it stopped as Infocom's interpreter did. `CALL -151` gives the monitor's `*`
 (`300.30F` to look at memory, `300:A9 C1` to change it, `300L` to list it, `300G` to run it), and `3D0G` goes back to
 BASIC. The disk lives in your browser: what you save, delete or lock is still there next time, and clearing the site's
 data gives you the original disk back.
@@ -605,8 +606,8 @@ machine.
 ### Keeping Linux current
 
 The other machines are fixed in their year. `linux` takes the visitor's year, but what it
-shows (Debian 13.7, kernel 6.12.111, its package versions, and the apt and
-unattended-upgrades logs, last run on 14 October 2026) was taken from Debian when this
+shows (Debian 13.7, kernel 6.12.117, its package versions, and the apt and
+unattended-upgrades logs, last run on 13 November 2026) was taken from Debian when this
 release was made. Left alone, it ages into a server nobody patches, which is believable for
 a while. Refresh it about once per Debian release, when a new major version comes out (Debian
 14 "forky" is expected around 2027), or sooner if you like. In `machines/linux/`:
@@ -647,9 +648,10 @@ browser (`localStorage`), under keys starting `phosphor-9/` and then the game's 
 `phosphor-9/startrek/...`, `phosphor-9/empire/save`, `phosphor-9/monster/...`, `phosphor-9/conquest/common` and so on.
 A game on more than one machine keeps one set for all of them: Zork I, II and III save under
 `phosphor-9/zork1/save/...` (`zork2`, `zork3`) on every machine that has them, Adventure's saves are the same on
-4.3BSD, VMS and TOPS-20 (VMS and TOPS-20 file names have no case, so there `ADVENTURE CAVE` finds a game saved as
-`Cave`; on 4.3BSD the case must match, and VMS and TOPS-20 find a 4.3BSD save
-with capitals only when its name is typed the same way),
+4.3BSD and VMS (VMS file names have no case, so there `ADVENTURE CAVE` finds a game saved as
+`Cave`; on 4.3BSD the case must match, and VMS finds a 4.3BSD save
+with capitals only when its name is typed the same way; TOPS-20's ADVENTURE is the DEC-20's own and keeps its
+suspended game as a saved program in the guest's directory),
 and TOPS-20's DUNGEON saves under `phosphor-9/zork/dsave`, as 4.3BSD's `zork` does.
 Nothing is sent anywhere, and clearing the site's data in the browser clears them.
 The C128's disk is a save file too: what the visitor writes, renames or scratches is
@@ -831,11 +833,21 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
-- **The terminal** (`engine/`, `index.html`, and `machines/` apart from the games and V7's manual pages) is free software under the
+- **The terminal** (`engine/`, `index.html`, and `machines/` apart from the games, V7's and 4.3BSD's manual pages and CP/M's DRI programs) is free software under the
   [GNU Affero General Public License, version 3 or later](LICENSE).
 - **V7's manual pages** (the text in `machines/v7-1979/man.js`, which `man` prints) are the UNIX Programmer's Manual, Seventh
   Edition, as V7's own `nroff` formatted them. They are under Caldera's licence for Ancient UNIX, whose notice is kept in the
   file: this product includes software developed or owned by Caldera International, Inc. The program in that file that prints them is under the AGPL.
+- **4.3BSD's manual pages** (the text in `machines/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
+  Programmer's Manual, as 4.3BSD's own `nroff` formatted them. The Berkeley pages are under the Regents' BSD licence, and the pages from
+  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file, which also holds 4.3BSD's `/usr/lib/whatis` for `whatis` and `apropos`. 4.3BSD's word list (`machines/bsd-1987/dict.js`, for `look`) is the UNIX/32V one, under Caldera's licence, with its notice. The program in that file that prints them is under the AGPL.
+- **CP/M's DRI programs** (`machines/cpm-1982/dri.js`: ASM, LOAD, DDT, DUMP, SUBMIT and XSUB, Digital Research's own CP/M 2.2
+  binaries, which the 8080 in `i8080.js` runs) are under the licence DRDOS, Inc. gave for CP/M in 2022
+  (http://www.cpm.z80.de/license.html), whose notice is kept in the file.
+- **The Debian machine's texts taken from Debian 13's packages** (the cows in `machines/linux/fs.js`, the `/etc/skel` files,
+  the configuration files in `etc.js`, the package records in `dpkg.js`, nano's screens and help in `nano.js`, the
+  `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences: GPL-family, Artistic or
+  compatible, as each package's `/usr/share/doc/*/copyright` says.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
@@ -857,7 +869,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 | 4.3BSD: `doctor` | 4.3BSD's `doctor.l`, which has no notice | The Regents' four-clause BSD licence from Net/2's almost identical copy, kept | Net/2 is the release AT&T's Unix Systems Laboratories sued over |
 | 4.3BSD: `aardvark` | 4.3BSD | No notice on the game; the Regents' and UCLA's on what was around it | No grant for the game text |
 | 4.3BSD: `zork`, TOPS-20: `DUNGEON` (Dungeon) | Dungeon 2.5.6 | Infocom's notice, kept: *commercial usage strictly prohibited* | Non-commercial, and no grant to copy or change it. Microsoft's 2025 MIT release of Zork I to III does not name Dungeon |
-| Colossal Cave (4.3BSD, VMS and TOPS-20) | NetBSD | BSD licence, kept | |
+| Colossal Cave (4.3BSD and VMS) | NetBSD | BSD licence, kept | |
+| TOPS-20: `ADVENTURE` (`advent.js`) | Crowther and Woods' ADVENT.FOR and ADVENT.DAT, 350 points (1977) | No notice in the source; the credits are kept in the file | The program's data file is included as it is |
 | 4.3BSD: `number`, `primes`, `factor`, `banner`, `hangman`, `worm`, `robots`, `snake` (`games.js`, `banner-font.js`) | NetBSD | BSD licence, kept | |
 | Rogue | Rogue 5.4.4 | BSD licence, kept, with the notice for the parts based on the work of Nicholas J. Kisseberth | |
 | Zork I and II (DOS, CP/M, Linux, Apple IIe, TRS-80), Zork III (DOS, Linux, Apple IIe) | Infocom's story files, releases 119, 63 and 25 | MIT licence (Microsoft, 2025), kept | The licence covers the software, read here as including the story files; Zork is a trademark and the licence does not cover the name |

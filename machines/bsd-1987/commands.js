@@ -27,6 +27,9 @@ P.command({names:['tunefs'],path:'/etc',
     if(!a.length){P.typeLine('Usage: tunefs tuneup-options special-device','err');return}
     P.typeLine('tunefs: '+a[a.length-1]+': cannot open','err');
   }});
+/* csh's login builtin (sh.func.c dologin): the shell becomes /bin/login on this terminal; login.c lets root in on tty02, which /etc/ttys
+   marks secure, given root's password */
+P.command({names:['login'],path:'/bin',noHelpFlag:true,run:function(a){P.relogin(a[0]||'')}});
 /* /bin/sh is the Bourne shell (4.3BSD's sh is V7's): sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});
 })(window.Phosphor);

@@ -28,13 +28,15 @@ PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
 
 == boot ==
 >>>B/1 @400
-%%%%%%%%%%% @300
-VAX/VMS Version V4.6  6-Jul-1987 17:00 @300
-SYSBOOT> CONTINUE @200
-%SET-I-INTSET, login interactive limit = 64, current interactive value = 0 @200
-SYSTEM       job terminated at  01-JAN-{year} 09:12:40.00 @300
+SYSBOOT> CONTINUE @300
+%% @100
+    VAX/VMS Version V4.6  6-JUL-1987 17:00 @300
 
-Welcome to VAX/VMS version V4.6 on node VAXA @200
+%%%%%%%%%%%  OPCOM   1-JAN-{year} 09:12:38.71  %%%%%%%%%%% @100
+Logfile has been initialized by operator _VAXA$OPA0:
+Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1 @200
+%SET-I-INTSET, login interactive limit=64, current interactive value = 0 @200
+  SYSTEM       job terminated at  1-JAN-{year} 09:12:40.00 @300
 
 == file: readme.txt ==
 this is a phosphor-9 video terminal.

@@ -40,6 +40,7 @@ P.setup(function(){
   P.profile.welcome=P.sound()?[['(press return to dial.)','dim']]:[];
   P.profile.mailNotice='';
   P.setPrompt(function(){return ''});
+  P.tab=''; /* the modem's command line takes no control characters but RETURN and backspace: Tab puts nothing in it */
   M=P.modem.open({speed:2400,connect:function(m){P.bbs.call(m,hungUp)}});
   P.fallback=function(word,raw){
     if(!M.command(raw))P.typeLine('(the modem only listens to lines that start with AT.)','dim');

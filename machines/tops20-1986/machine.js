@@ -19,7 +19,6 @@ closed door:  yes
 root login:   operator
 root password: DEC-20
 root prompt:  $
-mail notice:   You have mail
 offline:      ?Host is not responding
 
 == banner ==

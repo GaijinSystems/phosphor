@@ -51,6 +51,18 @@ P.command({names:['ps'],path:'/bin',
       })));
       return;
     }
+    if(P.profile.bsd43&&/l/.test(fl)){ /* 4.3BSD's ps.c lpr(): %7x%4d%6u%6u%3d%4d%3d%5x%4d%5d, the WCHAN (6 wide; blank when running), %4.4s STAT, TT, TIME */
+      var me43=P.isRoot()?0:9;
+      P.say(['      F UID   PID  PPID CP PRI NI ADDR  SZ  RSS WCHAN  STAT TT  TIME COMMAND'].concat(R.map(function(p,i){
+        var last=i===R.length-1,k=parseInt(p[0],10)||1,c=p[3],sys=p[1]==='?',uid=sys||p[1]==='co'?0:me43,
+          pp=sys?(k<3?0:1):/^-csh$/.test(c)?1:parseInt(R[0][0],10)===k?1:parseInt(R[0][0],10),
+          t=/^(\d+):(\d+)$/.exec(p[2])||[0,0,0];
+        return (last?'1008001':sys&&k<3?'80003':'8001').padStart(7)+String(uid).padStart(4)+String(k).padStart(6)+String(pp).padStart(6)+'  0'+
+          String(last?25:p[4]?15:/csh/.test(c)?15:5).padStart(4)+'  0'+(0x1566+k*0x2f%0xfff).toString(16).padStart(5)+String(40+k*3%40).padStart(4)+String(30+k*5%40).padStart(5)+
+          ' '+(last?'':/csh/.test(c)?'pause':sys?'select':'tty').padStart(6)+' '+(last?'R':p[4]?'T':sys?'I':'S').padEnd(4)+' '+p[1].slice(0,2).padEnd(2)+String(+t[1]).padStart(3)+':'+t[2]+' '+c;
+      })));
+      return;
+    }
     if(P.profile.csh){ /* Berkeley's columns */
       P.say(['  PID TT STAT  TIME COMMAND'].concat(R.map(function(p,i){return p[0].padStart(5)+' '+tt(p,i)+p[2].padStart(5)+' '+p[3]})));
       return;
@@ -72,13 +84,31 @@ P.command({names:['ps'],path:'/bin',
     P.say(['   PID TTY TIME CMD'].concat(R.map(function(p){return p[0].padStart(6)+' '+p[1].slice(0,2).padEnd(2)+p[2].padStart(6)+' '+p[3]})));
   }});
 
+/* 4.3BSD's w.c, whose uptime is w -u: prttime() prints minutes as %3d:%02d (or %2d alone, or blanks for none), and prtat() a time of day
+   as that and am or pm when it is less than 18 hours ago, as the weekday and hour within a week, else the day, month and year */
+P.bsdTime=function(t,tail){return (t>=60?String(Math.floor(t/60)).padStart(3)+':'+P.p2(t%60):t>0?'    '+String(t).padStart(2):'      ')+tail};
+P.bsdAt=function(d,now){
+  var hr=d.getHours(),pm=hr>11,h=hr%12||12,ago=now-d;
+  if(ago<=18*36e5)return P.bsdTime(h*60+d.getMinutes(),pm?'pm':'am');
+  if(ago<=7*864e5)return ' '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+String(h).padStart(2)+(pm?'pm':'am');
+  return ' '+String(d.getDate()).padStart(2)+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+String(d.getFullYear()%100).padStart(2);
+};
+P.bsdUp=function(now,boot,L){ /* w's first line: the time, how long up (uptime += 30: to the nearest minute), the users and the load average */
+  var u=Math.floor(((now-boot)/1000+30)/60),days=Math.floor(u/1440),hrs=Math.floor(u%1440/60),mins=u%60,o=P.bsdAt(now,now)+'  up';
+  if(days>0)o+=' '+days+' day'+(days>1?'s':'')+',';
+  if(hrs>0&&mins>0)o+=' '+String(hrs).padStart(2)+':'+P.p2(mins)+',';
+  else{if(hrs>0)o+=' '+hrs+' hr'+(hrs>1?'s':'')+',';if(mins>0)o+=' '+mins+' min'+(mins>1?'s':'')+','}
+  return o+'  2 users,  load average: '+L.join(', ');
+};
 P.command({names:['uptime'],path:'/bin',
   man:{what:'show how long the system has been up',syn:'uptime',desc:[
     'prints the time, how long the machine has been running, how many users are logged in, and the load average over the last 1, 5 and 15 minutes.']},
   run:function(){ /* up since the machine was installed (or three days, early in the year) */
-    var now=P.now(),SD=P.systemDate,boot=now-SD>864e5?SD:new Date(now-(3*864e5+4*36e5+12*6e4)),
+    var now=P.now(),SD=P.systemDate,boot=P.bootAt||(now-SD>864e5?SD:new Date(now-(3*864e5+4*36e5+12*6e4))), /* bootAt: a machine that has just booted, as its boot showed */
         m=Math.floor((now-boot)/6e4),d=Math.floor(m/1440),hr=now.getHours();
     function la(){return (Math.random()*.06).toFixed(2)}
+    if(P.profile.bsd43){P.typeLine(P.bsdUp(now,boot,[la(),la(),la()]));return}
+    if(P.profile.irix){P.typeLine(P.bsdUp(now,boot,['0.08','0.03','0.01']));return} /* IRIX's /usr/bsd/uptime is 4.3BSD's w -u, with w's load in the same minute */
     var ws=P.profile.perror?'  ':' ';
     P.typeLine((P.profile.perror?' ':'')+(hr%12||12)+':'+P.p2(now.getMinutes())+(hr<12?'am':'pm')+ws+'up '+(d?d+' day'+(d>1?'s':'')+', ':'')+
       Math.floor(m%1440/60)+':'+P.p2(m%60)+','+ws+'2 users,'+ws+'load average: '+la()+', '+la()+', '+la());
@@ -219,6 +249,37 @@ P.command({names:['su'],path:'/bin',
     'you do not know the root password. yet.']},
   run:function(a){
     var word=P.profile.rootPassword;
+    if(P.profile.bsd43){ /* 4.3BSD's su.c: - and -f first; a name /etc/passwd lacks is "Unknown login"; to become a uid 0 you must be listed in
+                            group 0 (wheel) in /etc/group, or it says so without asking for the password */
+      var A=a.filter(function(x){return x!=='-'&&x!=='-f'}),who=A[0]&&A[0].charAt(0)!=='-'?A[0]:'root',pw=P.passwd(who);
+      if(!pw){P.typeLine('Unknown login: '+who,'err');P.status(1);return}
+      if(+pw[2]===0&&!P.isRoot()){
+        var g0=P.colonRows('/etc/group').filter(function(r){return +r[2]===0})[0];
+        if(g0&&(g0[3]||'').split(',').indexOf(P.st.user)<0){P.typeLine('You do not have permission to su '+who,'err');P.status(1);return}
+      }
+      if(+pw[2]!==0){ /* anyone else: their password, which is never known here (none: a shell as them, the same as this one) */
+        if(P.isRoot()||!pw[1])return;
+        P.ask('Password:',function(){P.pause(900);P.typeLine('Sorry','err');P.status(2)},false,true);
+        return;
+      }
+      a=['root'];
+    }
+    if(P.profile.irix){ /* SVR3's su.c: su [-] [name]; a name /etc/passwd lacks is "su: Unknown id", status 1; no password asked when the entry has
+                           none or root runs it; a wrong one is "su: Sorry", status 2 */
+      var B=a[0]==='-'?a.slice(1):a,nm=B[0]||'root',e=P.passwd(nm);
+      if(!e){P.typeLine('su: Unknown id: '+nm,'err');P.status(1);return}
+      if(+e[2]!==0){ /* anyone else: their password, which is never known here (none: a shell as them, the same as this one) */
+        if(P.isRoot()||!e[1])return;
+        P.ask('Password:',function(){P.pause(900);P.typeLine('su: Sorry','err');P.status(2)},false,true);
+        return;
+      }
+      if(P.isRoot())return;
+      P.ask('Password:',function(line){
+        if(word&&line!=null&&line!==P.INT&&line===word&&e[1]!=='*'){P.su(shellOf(nm));return} /* a * field (sysadm's) matches no password */
+        P.pause(900);P.typeLine('su: Sorry','err');P.status(2);
+      },false,true);
+      return;
+    }
     if(a[0]&&a[0]!=='root'&&a[0]!==P.st.owner&&a[0]!==P.st.user){P.typeLine('Unknown id: '+a[0]);return}
     if(P.st.user==='root')return;
     P.ask('Password:',function(line){
@@ -260,6 +321,7 @@ P.command({names:['rm'],path:'/bin',
     if(a[k]==='-')k++;
     if(bsd&&/[^fiRr]/.test(o)){P.typeLine('usage: rm [-rif] file ...','err');return}
     var f=a.slice(k),rec=/[rR]/.test(o),ask=/i/.test(o),quiet=/f/.test(o)||bsd&&!!P.stdin(),denied=false;
+    if(P.profile.irix&&!a.length){P.typeLine('usage: rm [-fir] file ...','err');P.status(2);return} /* SVR3's rm.c: argc <= 1 */
     if(!f.length){if(P.profile.perror&&!quiet)P.typeLine('usage: rm [-rif] file ...','err');return}
     function lockedIn(n,path,seen,up){ /* the first locked thing at or under n, by name. A link's lock is its target's, not this name's */
       if(n.prot&&n.parent===up&&n.name===path.split('/').pop())return path;
@@ -271,7 +333,7 @@ P.command({names:['rm'],path:'/bin',
     }
     function one(x){
       var n=P.find(x,true,false,true),at=n&&P.pathOf(n);
-      if(!n){if(!quiet)P.typeLine('rm: '+x+' nonexistent','err');return}
+      if(!n){if(!quiet)P.typeLine('rm: '+x+(P.profile.irix?' non-existent':' nonexistent'),'err');return} /* SVR3's rm.c: "rm: %s non-existent" */
       if(n.type==='d'&&!rec){if(!quiet)P.typeLine('rm: '+x+' directory','err');return}
       var abs=P.norm(x),up=P.find(P.dirOf(abs),true),locked=lockedIn(n,abs,[],up);
       if(n===P.root||locked||!P.canWrite(abs)||P.inUse(at)){
@@ -282,23 +344,25 @@ P.command({names:['rm'],path:'/bin',
       }
       delete up.kids[abs.split('/').pop()]; /* by the name given: a link has its own */
     }
-    if(!ask&&v7){ /* V7's rm.c: with no -f and a terminal for its input, a file it may not write is asked about first, "rm: name 644 mode ",
+    if(!ask&&(v7||P.profile.bsd43)){ /* 4.3BSD's the same: "rm: override protection 644 for name? " (not for a symbolic link) */ /* V7's rm.c: with no -f and a terminal for its input, a file it may not write is asked about first, "rm: name 644 mode ",
                      and goes on to its unlink only after a y; when its input is not a terminal, it is -f */
       if(P.stdin())quiet=true;
       (function next(i){
         if(i>=f.length)return;
         var x=f[i],n=P.find(x,true,false,true);
-        if(!quiet&&n&&n.type!=='d'&&!n.dev&&!P.mayWrite(n)){
-          P.ask('rm: '+x+' '+(parseInt(P.octMode(n),8)&511).toString(8)+' mode ',function(l){if(l!==P.INT&&l&&l.charAt(0)==='y')one(x);if(l!==P.INT)next(i+1)});
+        if(!quiet&&n&&n.type!=='d'&&!n.dev&&!(bsd&&n.type==='s')&&!P.mayWrite(n)){
+          var o=(parseInt(P.octMode(n),8)&511).toString(8);
+          P.ask(v7?'rm: '+x+' '+o+' mode ':'rm: override protection '+o+' for '+x+'? ',function(l){if(l!==P.INT&&l&&l.charAt(0)==='y')one(x);if(l!==P.INT)next(i+1)});
           return;
         }
         one(x);next(i+1);
       })(0);
       return;
     }
-    if(!ask){f.forEach(one);if(denied)P.typeLine('nice try.','dim');return}
+    var nice=!P.profile.bsd43;
+    if(!ask){f.forEach(one);if(denied&&nice)P.typeLine('nice try.','dim');return}
     (function next(i){
-      if(i>=f.length){if(denied)P.typeLine('nice try.','dim');return}
+      if(i>=f.length){if(denied&&nice)P.typeLine('nice try.','dim');return}
       var x=f[i],n=P.find(x,true,false,true);
       if(!n||n.type==='d'&&!rec){one(x);next(i+1);return}
       var S=P.stdin(),q=['rm: remove '+x+'? '];

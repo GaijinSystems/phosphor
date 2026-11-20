@@ -134,7 +134,7 @@ P.modem={
         else if(c==='H'){num();hang=true}
         else if(c==='O'){num();on=true}
         else if(c==='Z'){num();M.verbose=true;M.quiet=false;M.speaker=1;M.regs=regs()}
-        else if(c==='I'){n=num();if(n===0)info.push(String(M.speed===2400?246:124));else if(n===1)info.push('063');else if(n===2){}else err=true}
+        else if(c==='I'){n=num();if(n===0)info.push(String(M.speed===2400?240:120));else if(n===1)info.push('063');else if(n===2){}else err=true}
         else if(c==='A'){ans=true;break} /* nobody is calling */
         else if(c==='&'){if(/[A-Z]/.test(s.charAt(i))){i++;num()}else err=true}
         else if(c==='S'){
@@ -145,7 +145,7 @@ P.modem={
         }
         else err=true;
       }
-      if(ans){P.pause(2000);M.result('NO CARRIER');return true}
+      if(ans){P.pause(1000*(M.regs[7]||0)); /* no carrier within S7 seconds: hang up (Hayes Technical Reference) */ M.result('NO CARRIER');return true}
       if(err){M.result('ERROR');return true}
       info.forEach(function(x){P.typeLine(x)});
       if(hang){if(M.online){M.online=false;hush()}M.result('OK');return true}
@@ -180,14 +180,30 @@ P.modem={
       M.online=false;M.resume=null;hush();
       if(was&&!quietly){P.typeLine('');M.result('NO CARRIER')}
     };
-    /* +++ while on line: the modem listens for commands, and the call stays up until ATH. back() goes on line again (ATO) */
+    /* the escape from the line to the modem's commands, as the Hayes manual has it: S2's character (+) three times, with no
+       other key for S12's guard time (in fiftieths of a second) before the first and after the third, and less than that
+       between them. No RETURN: one after the +++ makes it a line for the board. The +++ itself goes down the line, as
+       everything typed does. o.watch for a read of the board's: a line ended by the escape is M.ESC */
+    M.ESC={};M.keyAt=-1e9;
+    M.watch=function(){
+      var o={tab:''},prev='',n=0,timer=null,live=true; /* tab: the board's line input takes no control characters */
+      o.watch=function(line){
+        var t=performance.now(),g=(M.regs[12]||0)*20,add=line.length===prev.length+1&&line.slice(0,prev.length)===prev;
+        clearTimeout(timer);
+        if(add&&line.slice(-1)==='+'&&g&&(n?n<3&&t-M.keyAt<g:t-M.keyAt>=g))n++;else n=0;
+        M.keyAt=t;prev=line;
+        if(n===3)timer=setTimeout(function(){if(live&&M.online)P.endRead(M.ESC)},g);
+      };
+      o.done=function(){live=false;clearTimeout(timer);M.keyAt=performance.now()}; /* the RETURN that ended the line is a key too */
+      return o;
+    };
+    /* the escape taken: the modem listens for commands, and the call stays up until ATH. back() goes on line again (ATO) */
     M.escape=function(back,gone){
-      P.pause(1000); /* the guard time */
       M.result('OK');
       M.resume=back;
       (function more(){
         var l;
-        P.queue(function(){return P.readLine('',true).then(function(x){l=x})},true);
+        P.queue(function(){return P.readLine('',true,false,{tab:''}).then(function(x){l=x})},true);
         P.queue(function(){
           if(l===null||l===P.INT){more();return}
           var s=String(l).trim();
@@ -210,7 +226,7 @@ P.modem.terminal=function(o){
   P.say(o.banner||[]);
   (function loop(){
     var l;
-    P.queue(function(){return P.readLine('',true).then(function(x){l=x})},true);
+    P.queue(function(){return P.readLine('',true,false,{tab:''}).then(function(x){l=x})},true); /* the modem's command line takes no control characters but RETURN and backspace */
     P.queue(function(){
       if(l===P.INT||l===null){hush();P.say(o.bye||[]);return}
       M.command(l);

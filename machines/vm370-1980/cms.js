@@ -31,6 +31,7 @@ V.stopAll=function(){ /* CMS ends (LOGOFF, IPL, a wait state, SHUTDOWN): what it
   var side=V.side&&V.side.live();
   if(side&&!P.asideNow())V.side.stop();
   V.side=null;release();
+  if(V.sleeping)V.sleeping(); /* a SLEEP it was in is over too */
   (V.execs||[]).forEach(function(S){S.stop=true}); /* an EXEC's CP LOGOFF or IPL CMS is its last line */
   if(side||V.attn||V.held){clearRun();V.busy=false} /* the lines left in V.pend are that EXEC's, not CP's to come */
   V.attn=false;V.owe=false;V.held=false;V.next=null;
@@ -106,6 +107,7 @@ V.input=function(raw){
    in is cancelled, and the read is up again (DMSCIT reissues it) */
 P.onInterrupt=function(trap){
   release();
+  if(V.sleeping)V.sleeping(); /* CP SLEEP: the attention wakes the virtual machine (GC20-1820, SLEEP, Usage Note 2) */
   var bang=V.term&&!V.term.attn?{says:'',same:true}:'!'; /* ATTN OFF: DMKCNS's CNSEXNO sends idles only, no new line, so the read goes on in the same line */
   if(trap&&V.asking==='prog'){V.typed=!!P.typed();V.asking=false;return bang} /* a program's read: see V.progRead */
   if(V.dsc){V.asking=false;P.queue(V.dark,true);return bang} /* at VM/370 ONLINE: the virtual machine is not this terminal's, and runs on */
