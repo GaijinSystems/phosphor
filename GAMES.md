@@ -81,7 +81,7 @@ during prime time they say games may not be played, and after it that execute ac
 
 | Game | |
 |---|---|
-| `ADVENTURE` | Colossal Cave, the DEC-20's own: Crowther and Woods' 350-point FORTRAN version of 1977, in capitals as its data file has it. `SUSPEND` stops it, `SAVE` keeps the stopped program and `RUN` of that file goes on; it ends as a FORTRAN program does, with `END OF EXECUTION` and `EXIT` |
+| `ADVENTURE` | Colossal Cave, the DEC-20's own: Crowther and Woods' 350-point FORTRAN version of 1977, in capitals as its data file has it. `SUSPEND` stops it, `SAVE` keeps the stopped program and `RUN` of that file goes on; it ends as a FORTRAN program does, with FOROTS's CPU and elapsed times |
 | `DUNGEON` | the same Dungeon as 4.3BSD's `zork`, opening as the DEC-20's did, with its own welcome and first room; ^C goes back to the EXEC |
 
 **Commodore 128**, on the disk in drive 8 (`DIRECTORY`; `RUN"HELLO"`, or as a C64 `LOAD"HELLO",8`

@@ -13323,13 +13323,13 @@ function* start(){
 }
 function flush(){if(o){P.say([o]);o=''}}
 var t0=Date.now(),turns=0;
-function done(){ /* the game over. On the DEC-20 its CALL EXIT goes to FOROTS, which types END OF EXECUTION, the times and EXIT, as
-                    for any FORTRAN program that ends (TOPS-20 Commands Reference Manual, the EXECUTE examples); 4.3BSD's just stops */
+function done(){ /* the game over. On the DEC-20 its CALL EXIT goes to FOROTS, which types the CPU and elapsed times, as
+                    FORTRAN-20 V11's FOROTS did for ADVENTURE on a real TOPS-20, and the EXEC's @ follows; 4.3BSD's just stops */
   flush();
   if(!DEC)return;
   function f(s){var cs=Math.round(s*100),h=Math.floor(cs/360000),m=Math.floor(cs/6000)%60,x=(cs%6000)/100;
     return (h?h+':'+P.p2(m)+':':m?m+':':'')+(h||m?(x<10?'0':''):'')+x.toFixed(2)}
-  P.say(['','END OF EXECUTION','CPU TIME: '+f(0.31+turns*0.04)+' ELAPSED TIME: '+f((Date.now()-t0)/1000),'EXIT']);
+  P.say(['','CPU time '+f(0.31+turns*0.04)+'   Elapsed time '+f((Date.now()-t0)/1000)]);
 }
 function step(v){
   for(;;){
