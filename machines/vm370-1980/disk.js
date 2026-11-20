@@ -13,9 +13,14 @@ function up(s){return String(s).toUpperCase()}
 V.up=up;
 
 /* ---------- a disk ---------- */
+/* tracks to a cylinder, and CMS's 800-byte blocks to a track: a 3330's 19 tracks hold 14 each and a 3350's 30 hold 19
+   (Release 6 under Hercules: FORMAT of a 3330 gives 246 cylinders and 65,436 blocks, 266 to a cylinder; Q DISK of the
+   3350 minidisks, 570 to a cylinder). The 2314's 7 and the 3340's 8 are from those devices' track capacity, not seen */
+var GEO={'3330':[19,14],'3350':[30,19],'2314':[20,7],'2319':[20,7],'3340':[12,8]};
+V.geo=function(t){var g=GEO[String(t||'').slice(0,4)]||GEO['3330'];return {trk:g[0],cms:g[1],cyl:g[0]*g[1]}};
 function Disk(o){
   this.owner=o.owner;this.vaddr=o.vaddr;this.label=o.label;this.cyl=o.cyl||5;this.type=o.type||'3330';
-  this.blksize=800;this.total=o.total||this.cyl*247; /* 800-byte blocks, thirteen to a 3330 track */this.files={};this.order=0;
+  this.blksize=800;this.total=o.total||this.cyl*V.geo(this.type).cyl;this.files={};this.order=0;
   this.vol=o.vol||'VMSRES';this.rpass=o.rpass||'';this.wpass=o.wpass||'';this.mpass=o.mpass||'';this.keep=!!o.keep;
 }
 V.Disk=Disk;
