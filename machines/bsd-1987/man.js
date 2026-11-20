@@ -187,10 +187,10 @@ function page(k){
   return L;
 }
 var ORDER='1nl6823457po',SECT1='1nlo'; /* man.c: the sections looked through, in order; with section 1 only these */
-function find(sec,name){
+function find(sec,name,sub){
   var K=Object.keys(PAGES),S=sec?(sec==='1'?SECT1:sec):ORDER;
   for(var i=0;i<S.length;i++){
-    var re=new RegExp('^man'+S.charAt(i)+'/'+name.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&')+'\\.'+S.charAt(i)+'[a-z]?$'),hit=K.filter(function(k){return re.test(k)})[0];
+    var re=new RegExp('^man'+S.charAt(i)+'/'+name.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&')+'\\.'+S.charAt(i)+(sub||'[a-z]?')+'$'),hit=K.filter(function(k){return re.test(k)})[0];
     if(hit)return hit;
   }
   return null;
@@ -218,17 +218,17 @@ P.command({names:['man'],path:'/usr/ucb',noHelpFlag:true,help:'the manual',
       out.push({L:L,squeeze:true,pct:true});
     }
     for(var i=0;i<A.length;i++){
-      var x=A[i],sec='';
+      var x=A[i],sec='',sub=''; /* sub: a subsection (3c), which man.c looks for as it is, and names when it is not there */
       if(/^(local|new|old|public)$/.test(x)||/^\d[a-z]?$/.test(x)){
-        sec={local:'l',new:'n',old:'o',public:'p'}[x]||x.charAt(0);
+        sec={local:'l',new:'n',old:'o',public:'p'}[x]||x.charAt(0);sub=/^\d/.test(x)&&sec!=='1'?x.charAt(1):''; /* section 1 looks through 1nlo whatever follows it */
         if(++i>=A.length){P.typeLine('But what do you want from section '+x+'?','err');P.status(1);return}
         x=A[i];
       }
-      var k=find(sec,x);
+      var k=find(sec,x,sub);
       if(k){show(page(k),k);continue}
       if(P.has(P.man,x)&&(P.own(x)||!sec)&&(P.own(x)||OWN.indexOf(x)>=0)){out.push({L:P.manPage(x),plain:nomore,pct:true});continue}
       if(!sec)P.typeLine('No manual entry for '+x+'.');
-      else P.typeLine('No entry for '+x+' in section '+sec+' of the manual.');
+      else P.typeLine('No entry for '+x+' in section '+sec+sub+' of the manual.');
     }
     if(!out.length)return;
     out.forEach(function(p){if(!p.squeeze)return;var o=[];p.L.forEach(function(l){if(l!==''||o[o.length-1]!=='')o.push(l)});p.L=o}); /* more -s: runs of blank lines squeezed to one */
