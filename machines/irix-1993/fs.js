@@ -26,7 +26,7 @@ Phosphor.setup(function(P){
   ['flight','buttonfly','dog','ideas','arena','newave','insect'].forEach(function(b){sys('/usr/demos/bin/'+b,'f',{bin:true,size:262144+b.length*4099})});
   sys('/unix','f',{bin:true,size:3408012});
   /* what else the system has where IRIX 4 keeps it: the standalone tools, the X server and the print scheduler ps shows, the shared libraries, a few headers */
-  [['/stand','sash:356352 fx:417792 ide:552960'],['/etc','init:204800 getty:73728 mount:98304 umount:61440 fsck:155648 mkfs:94208 shutdown:6144'],['/usr/etc','inetd:110592 routed:106496 portmap:61440'],
+  [['/stand','sash:356352 fx:417792 ide:552960'],['/bin','login:57344'],['/etc','init:204800 getty:73728 mount:98304 umount:61440 fsck:155648 mkfs:94208 shutdown:6144'],['/usr/etc','inetd:110592 routed:106496 portmap:61440'],
    ['/lib','libc_s:327680'],['/usr/lib','libgl_s:983040 libX11_s:466944 lpsched:139264 cron:65536 sendmail:258048'],['/usr/bin/X11','Xsgi:1294336 xterm:245760 xclock:57344 4Dwm:282624']].forEach(function(D){
     D[1].split(' ').forEach(function(e){var f=e.split(':');if(P.find(D[0]+'/'+f[0],true))return;sys(D[0]+'/'+f[0],'f',{bin:true,size:+f[1],mode:'-rwxr-xr-x'})});
   });
@@ -48,8 +48,13 @@ Phosphor.setup(function(P){
     sys('/dev/ttyd'+t,'c',t===2?{mode:'crw--w--w-',dev:[0,t],owner:ST.user}:{mode:'crw--w--w-',dev:[0,t]});
     sys('/dev/ttym'+t,'c',{mode:'crw--w--w-',dev:[0,64+t]});sys('/dev/ttyf'+t,'c',{mode:'crw--w--w-',dev:[0,128+t]});
   }
-  sys('/dev/root','b',{mode:'brw-------',dev:[22,16]});sys('/dev/usr','b',{mode:'brw-------',dev:[22,22]});sys('/dev/swap','b',{mode:'brw-------',dev:[22,17]});
-  ['0','1','6','7'].forEach(function(p){sys('/dev/dsk/dks0d1s'+p,'b',{mode:'brw-------',dev:[22,16+ +p]});sys('/dev/rdsk/dks0d1s'+p,'c',{mode:'crw-------',dev:[22,16+ +p]})});
+  /* the disk: s0 the root, s1 swap, s6 /usr, s7 the whole volume (its header, with sash, first). disk: what a write onto it wrecks (wreck.js) */
+  sys('/dev/root','b',{mode:'brw-------',dev:[22,16],disk:'root'});sys('/dev/rroot','c',{mode:'crw-------',dev:[22,16],disk:'root'});
+  sys('/dev/usr','b',{mode:'brw-------',dev:[22,22]});sys('/dev/swap','b',{mode:'brw-------',dev:[22,17]});
+  ['0','1','6','7'].forEach(function(p){
+    var o=p==='0'?{disk:'root',blocks:81920}:p==='7'?{disk:'vol',blocks:1954536}:{};
+    sys('/dev/dsk/dks0d1s'+p,'b',Object.assign({mode:'brw-------',dev:[22,16+ +p]},o));sys('/dev/rdsk/dks0d1s'+p,'c',Object.assign({mode:'crw-------',dev:[22,16+ +p]},o));
+  });
   sys('/etc/group','f',{body:['sys::0:root,bin,sys,adm','root::0:root','daemon::1:root,daemon','bin::2:root,bin,daemon','adm::3:root,adm,daemon','mail::4:root','uucp::5:uucp','rje::8:rje,shqer','lp::9:','nuucp::10:nuucp','user::20:','other::995:','demos::997:','guest::998:']});
   sys('/etc/fstab','f',{body:['/dev/root / efs rw,raw=/dev/rroot 0 0','/dev/usr /usr efs rw,raw=/dev/rusr 0 0']});
   sys('/etc/sys_id','f',{body:function(){return [ST.hostname]}});
