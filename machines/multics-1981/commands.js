@@ -134,7 +134,7 @@ function snap(){ /* path -> what it holds */
   if(!h)return o;
   (function walk(d){kidsOf(d).forEach(function(n){
     var a=P.pathOf(n);if(n.mbx)return;
-    o[a.slice(GUEST.home.length+1)]=n.type==='d'?{t:'d',nm:namesOf(n).slice(1),acl:n.acl||null}:{t:'f',b:P.text(n),nm:namesOf(n).slice(1),d:+(n.date||0),acl:n.acl||null};
+    o[a.slice(GUEST.home.length+1)]=n.type==='d'?{t:'d',nm:namesOf(n).slice(1),acl:n.acl||null}:{t:'f',b:P.text(n),nm:namesOf(n).slice(1),d:+(n.date||0),acl:n.acl||null,ob:n.obj||undefined};
     if(n.type==='d')walk(n);
   })})(h);
   return o;
@@ -161,6 +161,7 @@ function restore(){
     if(!n)return;
     if(Array.isArray(e.acl))n.acl=e.acl.filter(function(a){return Array.isArray(a)&&a.length===2}).map(function(a){return [String(a[0]),String(a[1])]});
     if(Array.isArray(e.nm))M.names(n,e.nm.map(String).filter(function(x){return /^[\w.$-]{1,32}$/.test(x)}));
+    if(e.ob&&typeof e.ob==='object'&&/^(pl1|fortran)$/.test(e.ob.lang)&&Array.isArray(e.ob.src)){n.bin=true;n.recs=1;n.obj={lang:e.ob.lang,src:e.ob.src.map(String),name:String(e.ob.name||k)}} /* an object segment pl1 or fortran made */
   });
 }
 function ensureHome(){ /* the site's segments are there by now: note them, then put back what this browser kept */
@@ -332,7 +333,8 @@ function exec(W){
   if(Array.isArray(n)){err('command_processor_: Parentheses do not balance.');return}
   if(P.has(TERM,n)&&!P.has(CMD,n)){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
   if(!P.has(CMD,n)){
-    var r=path(n); /* a segment of that name in the working directory is found, and is not a program */
+    var r=path(n); /* a segment of that name in the working directory is found: a program pl1 or fortran made runs, another is not a program */
+    if(!r.err&&r.n&&r.n.obj){var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
     if(!r.err&&r.n&&r.n.type==='f'&&!r.n.bin&&n.indexOf('>')<0){err('command_processor_: Linkage section not found. '+n);return}
     err('Segment '+n.split('>').pop()+' not found.');
     if(P.has(ELSEWHERE,n))out(ELSEWHERE[n]);
@@ -1002,33 +1004,10 @@ cmd(['dprint','dp'],function(a){
   if(q===3)DPQ+=done;
 });
 
-/* ---------- the compilers and the formatter: the first thing each says (AG92-03A; the texts are MR12.8's) ---------- */
-cmd(['pl1'],function(a){
-  out('PL/I 25a'); /* MR8.0's compiler was PL/I release 25a (MTB-433); MR12.8 says "PL/1 33f" */
-  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
-  if(src===undefined)return;
-  var r=path(/\.pl1$/.test(src)?src:src+'.pl1');
-  if(r.err){bad('pl1',r.err,r.shown);return}
-  if(!r.n){bad('pl1','Entry not found.',src);return}
-  if(!can(r.n,'r')){bad('pl1','Incorrect access on entry.',src);return}
-});
-cmd(['fortran','ft'],function(a){
-  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
-  if(src===undefined){err('fortran: Usage: fortran source_path {-control_args}');return}
-  var r=path(/\.fortran$/.test(src)?src:src+'.fortran');
-  if(r.err){bad('fortran',r.err,r.shown);return}
-  if(!r.n){bad('fortran','Entry not found.',src);return}
-  if(!can(r.n,'r')){bad('fortran','Incorrect access on entry.',src);return}
-});
-cmd(['runoff','rf'],function(a){
-  var src=a.filter(function(x){return x.charAt(0)!=='-'})[0];
-  if(src===undefined){say(['runoff: Pathnames of input segments expected.  Options:','-file  -stop  -wait  -chars  -no_pagination  -hyphenate  -number  -no_control  -no_fill',
-    '-from <n>  -to <n>  -start <n>  -device <n>  -pass <n>  -margin <n>']);return}
-  var name=/\.runoff$/.test(src)?src:src+'.runoff',r=path(name);
-  if(r.err){bad('runoff',r.err,r.shown);return}
-  if(!r.n){bad('runoff','Entry not found.',name);return}
-  if(!can(r.n,'r')){bad('runoff','Incorrect access on entry.',name);return}
-});
+/* ---------- the compilers, in lang.js: pl1 and fortran make an object segment, which runs when its name is typed ---------- */
+cmd(['pl1'],function(a){later('lang.js',function(){M.pl1(a)})});
+cmd(['fortran','ft'],function(a){later('lang.js',function(){M.fortran(a)})});
+cmd(['runoff','rf'],function(a){later('runoff.js',function(){M.runoff(a)})});
 
 /* ---------- do: a command line with &1 ... &9, &f, &n, &q, &r and && put in (AG92-03A) ---------- */
 var DO={long:false,go:true}; /* the modes stay for the process */
@@ -1548,20 +1527,18 @@ function edmStart(a){
 }
 cmd(['edm'],function(a){edmStart(a)});
 
-/* ---------- emacs: on this terminal (ASCII, type unknown to the editor) Emacs first asks what the terminal is, as
-   MR12.8's does; the display editor itself is not here, so it asks again until QUIT ---------- */
-cmd(['emacs'],function(a){
-  out('');
-  (function ask(){
-    P.ask('What type of terminal do you have? ',function(l){
-      if(l===null||l===P.INT){quitHere(l);return}
-      ask();
-    },true);
-  })();
-});
+/* ---------- programs whose code loads the first time one of them runs: emacs.js, calendar.js, runoff.js, lang.js ---------- */
+function later(file,then){
+  var ok;
+  P.queue(function(){return P.load(file).then(function(x){ok=x})});
+  P.queue(function(){if(ok)then();else err('Error:  Segment fault condition by '+file.replace(/\.js$/,'')+'.')});
+}
+M.later=later;
+cmd(['emacs'],function(a){later('emacs.js',function(){M.emacs(a)})});
+cmd(['calendar'],function(a){later('calendar.js',function(){M.calendar(a)})});
 
-/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables */
-function procReset(){AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
+/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables, the terminal type Emacs was told */
+function procReset(){S.emacsTtp=null;AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
 
 /* ---------- command levels: QUIT leaves one behind; release and start take it away ---------- */
 cmd(['release','rl'],function(a){

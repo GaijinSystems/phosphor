@@ -38,7 +38,7 @@ Phosphor.setup(function(P){
    ['bound_mail_',26,['read_mail','rdm','send_mail','sdm','print_mail','prm','mail','have_mail']],
    ['bound_msg_facility_',11,['send_message','sm','accept_messages','am','defer_messages','dm','print_messages','pm','last_message','lm','last_message_sender','lms','last_message_time','lmt']],
    ['bound_full_cp_',21,['string','equal','not','date','time','date_time','user','exists','directory','entry','path','plus','do','general_ready','gr']],
-   ['bound_pl1_',140,['pl1']],['bound_runoff_',31,['runoff','rf']],['bound_io_commands_',12,['dprint','dp']],['bound_calc_',4,['calc']],['bound_command_loop_',9,['abbrev','ab']],['bound_memo_',7,['memo']]]
+   ['bound_pl1_',140,['pl1']],['bound_runoff_',31,['runoff','rf']],['bound_io_commands_',12,['dprint','dp']],['bound_calc_',4,['calc']],['bound_command_loop_',9,['abbrev','ab']],['bound_memo_',7,['memo']],['bound_printing_cmds_',9,['calendar']]]
     .forEach(function(b){obj('/system_library_standard/'+b[0],b[1],b[2],{acl:RE})});
   obj('/system_library_1/bound_qedx_',14,['qedx','qx'],{acl:RE});
   obj('/system_library_standard/edm',8,null,{acl:RE}); /* edm is a segment of its own, not bound (edm.pl1 in >sss) */
