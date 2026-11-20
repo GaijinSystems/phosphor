@@ -13,7 +13,9 @@ var WELCOME=[],MAILNOTE='',graphics=false,booted=false,booting=false;
 var CH=0x24,CV=0x25,WL=0x20,WW=0x21,WT=0x22,WB=0x23,INV=0x32;
 function freshDos(){return {slot:6,drive:1,cap:null,lastCR:true,pend:null,w:null,r:null,open:{},exec:null,on:true}}
 var DOS=freshDos();
-var disk=null;
+var disk=null,dosIn=false; /* dosIn: DOS 3.3 is in memory (booted from a disk); without it, Applesoft from the ROM alone */
+var FORMATMS=25000,WRITEMS=4000,IOMS=4300; /* IOMS: an unformatted disk's I/O ERROR, from the command to the message (MAME) */ /* INIT's formatting and its writing: about 29 seconds in all, as on an emulated IIe */
+function destroy(){return !!P.profile.destroy} /* destroy: yes, in machine.js: the disk can be lost as the real one could */
 
 /* ---------- the text screen: the bytes at $400-$7FF, as the IIe keeps them ---------- */
 function base(r){return 0x400+0x80*(r%8)+0x28*(r>>3)}
@@ -188,8 +190,14 @@ function glKey(c){
 var TYPES={A:1,I:1,T:1,B:1};
 function loadDisk(){
   var d=P.saved(KEY);
-  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(function(f){return f===null||f&&typeof f.n==='string'&&TYPES[f.t]})){disk=d;return}
-  disk={v:1,vol:254,files:P.a2disk().map(function(f){
+  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(function(f){return f===null||f&&typeof f.n==='string'&&TYPES[f.t]})){
+    disk=d;
+    if(typeof disk.hello!=='string'||!/^[A-Z]/.test(disk.hello))disk.hello='HELLO';
+    if(!(disk.bad>=1&&disk.bad<=35))delete disk.bad;
+    if(disk.blank!==true||disk.bad>=18)delete disk.blank;
+    return;
+  }
+  disk={v:1,vol:254,hello:'HELLO',files:P.a2disk().map(function(f){
     if(f.t==='A')return {n:f.n,t:'A',l:!!f.l,d:basicLines(f.src)};
     return {n:f.n,t:f.t,l:!!f.l,d:f.d};
   })};
@@ -201,6 +209,7 @@ function saveDisk(){return P.save(KEY,disk)}
 function put(f,n,t,d){ /* SAVE and BSAVE: file f, or a new one named n, of type t now holds d. The browser's storage full is a full disk, and the file is not written. A browser that keeps nothing still has this visit's disk */
   if(!f){create(n,t,d);return}
   if(f.l)throw {dos:10};if(f.t!==t)throw {dos:13};
+  if(disk.bad>=18)throw {dos:9};
   var keep=f.d,undo=function(){f.d=keep};f.d=d;
   if(used()>496){undo();throw {dos:9}}
   commit(undo,9);
@@ -223,7 +232,7 @@ function sectors(f){return Math.ceil(bytesOf(f)/256)+1}
 function used(){return disk.files.reduce(function(a,f){return a+(f?sectors(f):0)},0)}
 function findFile(n){for(var i=0;i<disk.files.length;i++)if(disk.files[i]&&disk.files[i].n===n)return disk.files[i];return null}
 function addFile(f){
-  if(used()+sectors(f)>496)throw {dos:9};
+  if(used()+sectors(f)>496||disk.bad>=18)throw {dos:9}; /* a VTOC formatted empty (all zeros) has no sector free */
   var i=disk.files.indexOf(null);
   if(i<0){if(disk.files.length>=105)throw {dos:9};disk.files.push(f)}else disk.files[i]=f;
 }
@@ -270,6 +279,7 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
   if(D.opt.V!==undefined&&D.opt.V>254)throw {dos:2};
   function drive(){
     if(DOS.slot!==6||DOS.drive!==1)return {job:function(done){sleep(DOS.slot!==6?2500:1800,function(){done({dos:8})})}};
+    if(disk.blank&&c!=='INIT')return {job:function(done){sleep(IOMS,function(){done({dos:8})})}}; /* no sector RWTS can find: its retries, then I/O ERROR */
     if(D.opt.V&&D.opt.V!==disk.vol&&c!=='INIT')throw {dos:7};
     return null;
   }
@@ -291,12 +301,7 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
   f=findFile(D.name);
   switch(c){
   case 'INIT':
-    return {job:function(done){sleep(2500,function(){
-      var was=disk;disk={v:1,vol:D.opt.V||254,files:[]};
-      try{addFile({n:D.name,t:'A',l:false,d:basic.program()})}catch(e){}
-      try{commit(function(){disk=was},8)}catch(e){done(e);return} /* the browser's storage full: the format fails, and the old disk stays */
-      done();
-    })}};
+    return {job:function(done){init(D,done)}};
   case 'LOAD':case 'RUN':case 'CHAIN':
     if(!f)throw {dos:6};
     if(f.t!=='A')throw {dos:13};
@@ -348,6 +353,36 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
     DOS.r=o;return 'ok';
   }
   throw {dos:11};
+}
+/* INIT: RWTS formats the 35 tracks one after another, from track 0 in, each sector's data all zeros; then DOS writes
+   the VTOC and the empty catalog on track 17, its own image on tracks 0 to 2 (the greeting program's name in it), and
+   saves the program in memory under that name. The reset key (here Ctrl-C) during the formatting stops it there: the
+   tracks done so far hold zeros, the rest what they held before. DOS is still in memory, and comes back to ]. Seen on
+   an emulated IIe: with tracks 0 to 5 zeroed the catalog and the files are still there (DOS put them from track 18
+   on); with track 17 zeroed too CATALOG shows DISK VOLUME 254 and nothing, and SAVE says DISK FULL (a VTOC of zeros
+   has no sector free). Either way the disk no longer boots. */
+var TRACKMS=FORMATMS/35;
+function init(D,done){
+  var t=0,inProg=basic.running();brkFlag=false;
+  (function track(){
+    if(brkFlag&&destroy()){ /* reset part way: from track 0 to the one being formatted, empty sectors */
+      brkFlag=false;
+      var was=JSON.stringify(disk);disk.bad=Math.max(disk.bad||0,Math.min(35,t+1));
+      if(disk.bad>=18){disk.files=[];delete disk.blank} /* the catalog's track among them, formatted now */
+      try{commit(function(){disk=JSON.parse(was)},8)}catch(e){}
+      if(inProg)basic.stop();
+      DOS.w=null;DOS.r=null;DOS.open={};
+      basicPrompt();return;
+    }
+    if(t<35){t++;sleep(TRACKMS,track);return}
+    brkFlag=false;
+    sleep(WRITEMS,function(){
+      var was=disk;disk={v:1,vol:D.opt.V||254,hello:D.name,files:[]};
+      try{addFile({n:D.name,t:'A',l:false,d:basic.program()})}catch(e){}
+      try{commit(function(){disk=was},8)}catch(e){done(e);return} /* the browser's storage full: the format fails, and the old disk stays */
+      done();
+    });
+  })();
 }
 function readFileLine(){ /* INPUT while DOS reads a text file */
   var o=DOS.r,t=o.f.d||'';
@@ -553,8 +588,9 @@ function immediate(text){
   var w=(text.match(/^[A-Z]+/)||[''])[0],rest=text.slice(w.length);
   if(phosphor()&&w&&TERMINAL[w]&&!/^\s*=/.test(rest)){terminal(w,rest.trim(),function(){prompt()});return}
   if(joke(text))return;
-  var r;
-  try{r=dos(text,false)}catch(e){if(e&&e.dos!==undefined){dosMessage(e.dos);basicPrompt();return}throw e}
+  if(/^ *D *I *S *K *($| [A-Z])/.test(text)&&destroy()){disks(text.replace(/^ *D *I *S *K */,'').trim());return}
+  var r=null;
+  if(dosIn)try{r=dos(text,false)}catch(e){if(e&&e.dos!==undefined){dosMessage(e.dos);basicPrompt();return}throw e}
   if(r!==null){afterDos(r,false,function(){prompt()});return}
   var b=basic.enter(text);
   if(b==='stored'||b==='error'){basicPrompt();return}
@@ -858,18 +894,82 @@ function boot(){
   mode='busy';
   loadDisk();
   resetMemory();
+  dosIn=false;
   var t='Apple ][';for(var i=0;i<t.length;i++)mem[base(0)+15+i]=t.charCodeAt(i)|0x80;
   basic=P.applesoft(MACH);
   dirty=true;
   booting=true;
+  if(disk.bad){DOS.on=false;mem.fill(0,0x3D0,0x3D6);sleep(booted?900:1300,brk);return}
+  if(disk.blank){DOS.on=false;mem.fill(0,0x3D0,0x3D6);mode='spin';return} /* see spin() */
   sleep(booted?900:1300,function(){
-    booted=true;booting=false;
+    booted=true;booting=false;dosIn=true;
     say('\r\r]');cr();
-    var f=findFile('HELLO');
-    if(f&&f.t==='A'){basic.load(f.d||[]);basic.run();mode='run';return}
-    if(f){dosMessage(13);basicPrompt();return} /* DOS RUNs the greeting: a binary or text HELLO is a FILE TYPE MISMATCH */
-    prompt();
+    greet();
   });
+}
+function greet(){ /* DOS RUNs the greeting program whose name INIT wrote into its image */
+  var f=findFile(disk.hello);
+  if(f&&f.t==='A'){basic.load(f.d||[]);basic.run();mode='run';return}
+  if(f){dosMessage(13);basicPrompt();return} /* a binary or text file of that name is a FILE TYPE MISMATCH */
+  dosMessage(6);basicPrompt(); /* none: FILE NOT FOUND */
+}
+/* A disk whose track 0 an INIT stopped part way left all zeros: the Disk II's boot ROM reads sector 0 into $800 and
+   jumps to $801, where a zero is a BRK. The monitor shows where and the registers, under the title, and waits at its
+   * (so an emulated IIe does it, with the boot ROM's X=60 for slot 6). There is no DOS in memory: Ctrl-C and RETURN
+   at the * give Applesoft, from the ROM, and its commands only. */
+function brk(){
+  booted=true;booting=false;kq=[];brkFlag=false;
+  mem.set([0x01,0x60,0x00,0x35,0xF9],0x45); /* where the monitor keeps the registers it shows, for ^E */
+  mem[CV]=0;mem[CH]=0;cr();
+  say('0803-    '+regs());
+  monitor();
+}
+
+/* A disk never formatted: the Disk II's boot ROM finds no sector 0 and looks for it for ever, the drive running, the
+   title on the screen. Only reset stops it (Ctrl-Reset; here Ctrl-C): the screen clears and Applesoft, from the ROM,
+   gives its ] at the bottom, with no DOS (so an emulated IIe does it). */
+function spin(){
+  brkFlag=false;booted=true;booting=false;kq=[];dosIn=false;
+  home();mem[CV]=23;dirty=true;prompt();
+}
+
+/* ---------- the owner's other disks: the terminal's own word DISK (destroy: yes) ----------
+   What the owner of 1984 did with a disk that no longer booted: boot the DOS 3.3 System Master that came with the
+   drive, put the disk back in drive 1, and INIT it (an empty DOS 3.3 disk with only the greeting program); or put in
+   the backup made of the disk while it was good. Here the backup is the disk as it came: the site's files on it, the
+   visitor's gone. */
+function disks(a){
+  if(a==='MASTER'){
+    resetMemory();home();
+    var t='Apple ][';for(var i=0;i<t.length;i++)mem[base(0)+15+i]=t.charCodeAt(i)|0x80;
+    basic=P.applesoft(MACH);booting=true;dirty=true;
+    function at(v,l){mem[CV]=v-1;mem[CH]=Math.max(1,Math.floor(20-l.length/2))-1;say(l)}
+    sleep(6000,function(){ /* the master's HELLO, as an emulated IIe shows it: each line centred (HTAB 20-LEN/2) at its VTAB, Integer BASIC loaded into the language card meanwhile, then the IIe's caps lock reminder in inverse, and FP */
+      home();
+      [[2,'APPLE II'],[4,'DOS VERSION 3.3  SYSTEM MASTER'],[7,'JANUARY 1, 1983'],[12,'LOADING INTEGER BASIC'],[14,'INTO MEMORY.']].forEach(function(l){at(l[0],l[1])});
+      sleep(3000,function(){
+        booting=false;dosIn=true;clearRows(11,14);
+        at(10,'COPYRIGHT APPLE COMPUTER,INC. 1980,1982');
+        mem[INV]=0x3F;at(12,'BE SURE CAPS LOCK IS DOWN');mem[INV]=0xFF;
+        mem[CV]=13;mem[CH]=0;cr();
+        loadDisk(); /* the owner takes the master out, and puts this Apple's own disk back in drive 1 */
+        prompt();
+      });
+    });
+    return;
+  }
+  if(a==='BACKUP'){
+    P.save(KEY,null);booted=false;
+    boot();return;
+  }
+  if(a==='BLANK'){ /* a new diskette from the box, never formatted, in drive 1 in place of this one */
+    var was=disk;disk={v:1,vol:254,hello:'HELLO',files:[],blank:true};
+    try{commit(function(){disk=was},8)}catch(e){dosMessage(8);basicPrompt();return}
+    cr();say('A NEW DISK IS IN DRIVE 1.');cr();basicPrompt();return;
+  }
+  cr();
+  ['DRIVE 1 HOLDS THIS APPLE\'S OWN DISK.','DISK MASTER BOOTS THE DOS 3.3 SYSTEM','MASTER AND PUTS THIS DISK BACK IN, FOR','INIT HELLO. DISK BACKUP PUTS IN ITS','BACKUP, AS THE DISK CAME, AND BOOTS IT.','DISK BLANK PUTS IN A NEW DISK, NEVER','FORMATTED.'].forEach(function(l){say(l);cr()});
+  basicPrompt();
 }
 
 /* ---------- the screen program, and the clock that runs it ---------- */
@@ -879,6 +979,7 @@ function tick(){
     else if(mode==='cpu')cpuTick();
     else if(mode==='waitmem')waitMem();
     else if(mode==='tape'&&brkFlag){brkFlag=false;basic.stop();basicPrompt()}
+    else if(mode==='spin'&&brkFlag)spin();
     else if(mode==='sleep'&&performance.now()>=sleepUntil){mode='busy';var f=sleepCb;sleepCb=null;f()}
   }catch(e){
     if(e&&e.dos!==undefined){dosMessage(e.dos);if(basic)basic.stop();basicPrompt()}

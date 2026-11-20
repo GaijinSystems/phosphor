@@ -15,5 +15,6 @@ unix:      no
 login:     no
 hostname:  apple
 offline:   no modem detected.
+destroy:   yes
 
 `);
