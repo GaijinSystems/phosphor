@@ -193,11 +193,70 @@ verb('type',2,function(a,q,raw){
     L.forEach(function(e){
       var F=Object.assign({},S,{name:e.name,typ:e.typ,ver:String(e.ver)});
       if(e.node.prot){err('%TYPE-E-OPENIN, error opening '+fullSpec(F)+' as input',PRV);return}
-      if(e.node.bin){err('%TYPE-W-READERR, error reading '+fullSpec(F),'-RMS-F-RTB, record too large for user\'s buffer');return}
+      if(e.node.bin){typeBinary(e);return}
       say(P.text(e.node));
     });
   });
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','output','page']);
+/* TYPE of an image or another binary file: its 512-byte fixed-length records, each written to the terminal as it is, with a
+   carriage return and line feed after it. The terminal is No Eightbit, so the eighth bit is dropped; the VT100 ignores the
+   other control characters but for the carriage return, the line feed (which keeps the column), the backspace, the tab and
+   ESC's sequences; the driver wraps at 80. What shows is the image header's names (the image's own, its ident, the linker's,
+   the shareable images it is linked with) among the stray characters of the code */
+var SHARED={moria:['PASRTL','LIBRTL','MTHRTL','SMGSHR'],conquest:['PASRTL','LIBRTL','MTHRTL','SMGSHR'],monster:['PASRTL','LIBRTL','MTHRTL'],
+  startrek:['FORRTL','LIBRTL','MTHRTL'],empire:['VAXCRTL','LIBRTL','MTHRTL'],adventure:['FORRTL','LIBRTL','MTHRTL']};
+function rng(seed){var h=seed>>>0;return function(){h=(Math.imul(h,1103515245)+12345)>>>0;return h>>>16}}
+function imageHeader(e,R){ /* block 0 of an executable image: the fixed part, the image ident, and the image section descriptors */
+  var B=new Array(512).fill(0),at=0,name=up(e.name);
+  function w(n){B[at++]=n&255;B[at++]=(n>>8)&255}
+  function l(n){w(n&65535);w(n>>>16)}
+  function c(t,len){var s=at;B[at++]=t.length;for(var i=0;i<t.length;i++)B[at++]=t.charCodeAt(i);at=s+len}
+  w(0x30);w(0x30);w(0x78);w(0x3c);w(0);w(0);
+  B[at++]=0x30;B[at++]=0x32;B[at++]=0x30;B[at++]=0x32; /* the header's major and minor ids, '02' and '02' */
+  B[at++]=1;B[at++]=1;w(0);l(-1);l(-1);w(0);w(0);l(0);l(0);
+  l(0x200);l(0x7fff0000);l(0);
+  at=0x3c;c(name,40);c(/^(moria|monster|conquest)$/.test(e.name)?'V4.8':'01',16);l(R()<<16|R());l(0x0094a7c3);c('04-13',16);
+  var vbn=2;
+  ['',''].concat(SHARED[e.name]||['LIBRTL']).forEach(function(lib,i){
+    if(at>480)return;
+    var pages=lib?0:8+(R()%400);
+    w(lib?0x28:0x10);w(pages||(16+R()%300));l(lib?0x7fe00:(i?0x200+pages*512:0x200)>>>9);B[at++]=0;B[at++]=lib?0x8a:i?0x05:0x0c;w(0);
+    if(!lib){l(vbn);vbn+=pages;return}
+    l(0);c(lib+'_001',24);
+  });
+  w(0x10);w(1);l(0x7fff0);l(0x10);l(0);
+  w(0);w(0xffff);
+  return B;
+}
+function record(e,i){ /* one 512-byte block: the header, or code and data, many of whose bytes are 0 */
+  var R=rng(P.hash(e.name+'.'+e.typ+';'+i,1<<30));
+  if(i===0&&e.typ==='exe')return imageHeader(e,R);
+  var B=[];
+  for(var k=0;k<512;k++){var r=R();B.push(r%7<3?0:r%5===0?(r>>3)&15:(r>>4)&255)}
+  return B;
+}
+function screenOf(B){ /* what the terminal shows of one record: its lines */
+  var L=[],row=[],col=0;
+  function nl(){L.push(row.join('').trimEnd());row=[]}
+  for(var k=0;k<B.length;k++){
+    var b=B[k]&127;
+    if(b>=32&&b<127){if(col>=80){col=0;nl()}while(row.length<col)row.push(' ');row[col++]=String.fromCharCode(b);continue}
+    if(b===10||b===11||b===12)nl();
+    else if(b===13)col=0;
+    else if(b===8)col=Math.max(0,col-1);
+    else if(b===9)col=Math.min(79,(col>>3)+1<<3);
+    else if(b===27){ /* ESC and what follows it: a CSI sequence to its final character, else one character */
+      if((B[k+1]&127)===91){k++;while(k+1<B.length&&!((B[k+1]&127)>=64&&(B[k+1]&127)<127))k++}
+      k++;
+    }
+  }
+  L.push(row.join('').trimEnd());
+  return L;
+}
+function typeBinary(e){
+  var n=Math.ceil(P.fsize(e.node)/512)||1,i=0;
+  (function next(){P.queue(function(){if(i>=n)return;say(screenOf(record(e,i++)));next()})})();
+}
 verb('copy',2,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
   var r=pick(a[0]);
@@ -596,13 +655,150 @@ verb('differences',3,function(a,q,raw){
   L.push('Number of difference sections found: '+secs.length,'Number of difference records found: '+recs,'DIFFERENCES/MERGED=1-','       '+nA+'-','       '+nB);
   say(L);
 },['change_bar','comment_delimiter','ignore','match','maximum_differences','merged','mode','number','output','parallel','separated','slp','width','window']);
-/* PHONE: the utility's own screen takes over the terminal; here its heading and its % prompt, in line mode. EXIT or
-   ctrl-Z leaves it */
-verb('phone',2,function(){
-  var d=now();
-  P.say(['','                          VAX/VMS Phone Facility'.padEnd(64)+absTime(d).slice(0,11).trim(),'']);
-  (function loop(){P.ask('%',function(l){if(l===null||l===P.INT)return;var c=up(l.trim());if(/^(EXIT|QUIT|EX|QU)/.test(c))return;loop()})})();
+/* PHONE: the Phone Utility takes the whole screen (the VMS 5.0 Phone Utility Manual, which is V4.0's unchanged). The first
+   line is its heading and the date, the second the command line, the switch-hook character (%) in column 1, the third the
+   message line; below the line of dashes each person in the call has a viewport: the name, NODE::USER, centred, the text,
+   and a line of dashes under it. A word that is not a command is a person to DIAL. OPERATOR is the only other person
+   logged in, and does not answer: the call rings until a key is pressed. The messages on the message line, the DIRECTORY
+   layout and the HELP texts are this terminal's own (no copy of PHONE's own was found) */
+var PHONEC=['answer','dial','directory','exit','facsimile','hangup','help','hold','mail','phone','reject','unhold'];
+var PHONEHELP={
+  PHONE:['Lets you talk to another user, at their terminal, a line at a time. Type','a command, or the name of the person to call. During a conversation, a','command begins with the switch-hook character, %.'],
+  ANSWER:['Answers the call that is ringing your terminal.','','Format:','','  ANSWER'],
+  DIAL:['Calls a user, on this node or another. The call rings until it is','answered or rejected, or until you press a key.','','Format:','','  DIAL [node::]user-name'],
+  DIRECTORY:['Lists the users you could call on a node, and whether each one can be','called now.','','Format:','','  DIRECTORY [node[::]]'],
+  EXIT:['Hangs up, and leaves PHONE. CTRL/Z does the same when no one is on','the line.','','Format:','','  EXIT'],
+  FACSIMILE:['Sends a file to everyone in the conversation, as if you typed it.','','Format:','','  FACSIMILE file-spec'],
+  HANGUP:['Ends every link you have, held ones too, and stays in PHONE.','','Format:','','  HANGUP'],
+  HELP:['Shows these texts. Press any key to go back to the conversation.','','Format:','','  HELP [topic]'],
+  HOLD:['Puts everyone you are talking to on hold.','','Format:','','  HOLD'],
+  MAIL:['Leaves a one-line message for someone who does not answer.','','Format:','','  MAIL [node::]user-name "message"'],
+  REJECT:['Turns down the call that is ringing your terminal. REJECT EXIT also','leaves PHONE.','','Format:','','  REJECT [EXIT]'],
+  UNHOLD:['Takes back the last HOLD.','','Format:','','  UNHOLD']};
+var PHUSERS=['FIELD','GUEST','OPERATOR','SYSTEM']; /* the authorized users, for MAIL */
+var INSF='%DCL-W-INSFPRM, missing command parameters - supply all required parameters'; /* a command short of its parameter */
+verb('phone',2,function(a,q,raw){
+  var hook='%',size=10,scroll=true;
+  slashes(raw.replace(/"(?:[^"]|"")*"/g,function(x){return x.replace(/\//g,'\u0001')})).forEach(function(x){
+    var k=x.split('=')[0].toLowerCase(),v=x.indexOf('=')>0?x.slice(x.indexOf('=')+1).replace(/\u0001/g,'/'):'';
+    if(abbr(k,'switch_hook',2)&&v){v=v.replace(/^"(.*)"$/,'$1');if(v&&!/[a-z0-9]/i.test(v.charAt(0)))hook=v.charAt(0)}
+    else if(abbr(k,'viewport_size',2)&&/^\d+$/.test(v))size=Math.max(3,Math.min(10,+v));
+    else if(abbr(k,'noscroll',3))scroll=false;
+  });
+  var first=raw.trim().replace(/^\$\s*/,'').replace(/"(?:[^"]|"")*"|\/[^\s\/]*/g,function(x){return x.charAt(0)==='"'?x:' '}).trim().split(/\s+/).slice(1).join(' ');
+  phone(hook,size,scroll,first);
 },['scroll','switch_hook','viewport_size']);
+function phone(hook,size,scroll,first){
+  var me=up(P.st.user),node=nodeName(),meName=node+'::'+me;
+  P.program(function(S,done){
+    var cmd='',msg='',over=null,ring=null,shut=false,vp=[{name:meName,text:[''],top:0}];
+    function centre(t){return ' '.repeat(Math.max(0,Math.floor((80-t.length)/2)))+t}
+    function dashes(){return '-'.repeat(80)}
+    function draw(){
+      var L=[],d=absTime(now()).slice(0,11).trim();
+      L.push(('                             VAX/VMS Phone Facility').padEnd(54)+d);
+      L.push(hook+cmd);
+      L.push(msg);
+      L.push(dashes());
+      if(over)L=L.concat(over);
+      else vp.forEach(function(v){
+        var n=Math.max(1,size-2),T=v.text.slice(-n);
+        L.push(centre(v.name));
+        if(!scroll)T=v.text.slice(Math.floor((v.text.length-1)/n)*n); /* /NOSCROLL: a full viewport starts again at its top */
+        for(var i=0;i<n;i++)L.push(T[i]||'');
+        L.push(dashes());
+      });
+      while(L.length<24)L.push('');
+      S.draw(L.slice(0,Math.max(24,S.rows)).map(function(l){return l.slice(0,80)}),1,Math.min(79,1+cmd.length));
+    }
+    function quit(){if(shut)return;shut=true;if(ring)S.cancel(ring.t);S.close();done()}
+    function cancelCall(){if(!ring)return;S.cancel(ring.t);vp=vp.filter(function(v){return v!==ring.v});ring=null;msg=''}
+    function who(w){ /* [node::]user: the node, and the user, in capitals */
+      var m=up(w).replace(/^_/,'').match(/^(?:([A-Z0-9$_]+)::)?([A-Z0-9$_]+)$/);
+      return m?{node:m[1]||node,user:m[2]}:null;
+    }
+    function dial(w){
+      var p=w&&who(w);
+      if(!w){msg=INSF;return}
+      if(!p)p={node:node,user:up(w)};
+      if(p.node!==node){msg=P.profile.offline;return}
+      if(p.user===me){msg='You cannot call yourself.';return}
+      if(p.user!=='OPERATOR'){msg=p.node+'::'+p.user+' is not currently logged in.';return}
+      cancelCall();
+      var v={name:p.node+'::'+p.user,text:['']};vp.push(v);
+      ring={v:v,t:S.every(10000,function(){msg='Ringing '+v.name+'...     (Press any key to cancel call and continue.)';draw()})};
+      msg='Ringing '+v.name+'...     (Press any key to cancel call and continue.)';
+    }
+    function facsimile(spec){
+      if(!spec){msg=INSF;return}
+      var r=pick(spec);
+      if(!r.e||r.e.node.type==='d'){msg=r.dir?'%RMS-E-FNF, file not found':'%RMS-E-DNF, directory not found';return}
+      if(r.e.node.prot){msg='%RMS-E-PRV, insufficient privilege or file protection violation';return}
+      var T=r.e.node.bin?screenOf(record(r.e,0)):P.text(r.e.node),own=vp[0];
+      own.text=own.text.slice(0,-1).concat(T.map(function(l){return l.replace(/\t/g,'        ').slice(0,79)}),['']);
+    }
+    function help(t){
+      var keys=Object.keys(PHONEHELP).sort(),L=[],k=t?keys.filter(function(x){return x.indexOf(up(t))===0}):['PHONE'];
+      if(!k.length)L.push('','Sorry, no documentation on '+up(t));
+      k.forEach(function(x){L.push('',x,'');PHONEHELP[x].forEach(function(l){L.push(l&&'     '+l)})});
+      if(!t||!k.length){
+        var row='';L.push('','  Additional information available:','');
+        keys.forEach(function(n){if(row.length+11>77){L.push('  '+row.trimEnd());row=''}row+=n.padEnd(11)});
+        L.push('  '+row.trimEnd());
+      }
+      over=L.slice(0,20);
+    }
+    function directory(w){
+      var n=w?up(w).replace(/::?$/,''):node;
+      if(n!==node){msg=P.profile.offline;return}
+      over=['','Process Name     User Name        Terminal         Phone Status','',
+        'OPERATOR'.padEnd(17)+'OPERATOR'.padEnd(17)+'TXA0:'.padEnd(17)+'available',
+        me.slice(0,15).padEnd(17)+me.padEnd(17)+'TXA2:'.padEnd(17)+'available'];
+    }
+    function run(line){
+      msg='';
+      line=line.trim();
+      if(line.charAt(0)===hook)line=line.slice(1).trim();
+      if(!line)return;
+      var m=line.match(/^(\S+)\s*([\s\S]*)$/),w=m[1].toLowerCase(),rest=m[2].trim(),c=PHONEC.filter(function(x){return x.indexOf(w)===0});
+      if(c.length>1&&c.indexOf(w)<0)c=[]; /* DI, H: no one command, so a name */
+      switch(c[0]){
+        case 'dial':case 'phone':dial(rest.split(/\s+/)[0]);break;
+        case 'answer':msg='No one is calling you.';break;
+        case 'reject':msg='No one is calling you.';if(/^ex/i.test(rest))quit();break;
+        case 'directory':directory(rest.split(/\s+/)[0]);break;
+        case 'exit':quit();break;
+        case 'hangup':cancelCall();break;
+        case 'hold':case 'unhold':break;
+        case 'facsimile':facsimile(rest.split(/\s+/)[0]);break;
+        case 'help':help(rest);break;
+        case 'mail':
+          var mm=rest.match(/^(\S+)\s*(?:"((?:[^"]|"")*)"?)?\s*$/),p=mm&&who(mm[1]);
+          if(!p||mm[2]===undefined){msg=INSF;break}
+          if(p.node!==node){msg=P.profile.offline;break}
+          if(PHUSERS.indexOf(p.user)<0){msg='%MAIL-E-NOSUCHUSR, no such user '+p.user;break}
+          msg='Your message has been sent to '+p.node+'::'+p.user+'.';break;
+        default:dial(m[1]); /* a word that is no command: the person to call */
+      }
+    }
+    function feed(k){
+      if(shut)return;
+      if(over){over=null;draw();return} /* HELP and DIRECTORY stay up until a key is pressed */
+      if(ring&&k!=='C-w'){cancelCall();draw();return} /* any key cancels a call */
+      if(k==='C-c'||k==='C-y'||k==='C-z'&&!ring){quit();return}
+      if(k==='C-w'){draw();return}
+      if(k==='C-u'){cmd='';draw();return}
+      if(k==='C-l'){vp[0].text=[''];draw();return}
+      if(k==='Backspace'){cmd=cmd.slice(0,-1);draw();return}
+      if(k==='Enter'||k===hook&&cmd.trim()){var l=cmd;cmd='';run(l);if(!shut)draw();return}
+      if(k===hook&&!cmd)return; /* the switch hook is always there, in column 1 */
+      if(k.length===1&&cmd.length<78){cmd+=k;draw()}
+    }
+    draw();
+    if(first)S.after(0,function(){run(first);if(!shut)draw()});
+    return {feed:feed,draw:draw,resize:draw};
+  },{fit:[80,24]});
+}
 function diffSections(X,Y){ /* the runs where the files differ, by their longest common run of records */
   var n=X.length,m=Y.length,T=[],i,j;
   for(i=n;i>=0;i--){T[i]=[];for(j=m;j>=0;j--)T[i][j]=i===n||j===m?0:X[i]===Y[j]?T[i+1][j+1]+1:Math.max(T[i+1][j],T[i][j+1])}
@@ -716,13 +912,36 @@ function substitute(s){
 }
 var DONE='\uE0F5'; /* at the start of a line its 'NAME's have been put in: when it runs (queued) they are not put in again */
 P.symbols=function(line){ /* the engine gives a line here first: MORIA :== RUN MORIA defines a symbol, though MORIA is a command. True: done; a string: the line to run */
-  if(line.charAt(0)===DONE){line=line.slice(1);return assign(line.trim())||line}
+  if(line.charAt(0)===DONE){line=line.slice(1);return assign(line.trim())||verbSym(line)||line}
   if(line.indexOf("'")>=0){
     var s=substitute(line);
     if(s!==line){P.exec(DONE+s);return true}
   }
-  return assign(line.trim());
+  return assign(line.trim())||verbSym(line);
 };
+/* the first word of a command is looked up as a symbol before it is taken as a verb. A value that begins with $ makes it a
+   foreign command: the image the value names runs, with the rest of the line as its parameters (MORIA :== $DUA0:[GAMES]MORIA);
+   any other value takes the word's place (DIR :== DIRECTORY/SIZE). The images in [GAMES] have no verb of their own: with
+   no symbol, a name alone is not a command (the VMS 5.0 DCL Dictionary, RUN (Image) and :=; DCL Concepts, foreign commands) */
+var IMAGES=['adventure','conquest','empire','monster','moria','startrek'];
+function verbSym(line){
+  var m=line.match(/^\s*\$?\s*([A-Za-z_$][\w$]*)([\s\S]*)$/);
+  if(!m)return false;
+  var y=lookupSym(m[1]),rest=m[2];
+  if(!y){
+    if(IMAGES.indexOf(m[1].toLowerCase())>=0&&/^(\s|\/|$)/.test(rest)){err('%DCL-W-IVVERB, unrecognized command verb - check validity and spelling',' \\'+up(m[1])+'\\');return true}
+    return false;
+  }
+  var v=String(y.v);
+  if(v.charAt(0)!=='$')return v+rest;
+  var spec=v.slice(1).trim().split(/\s+/)[0],more=v.slice(1).trim().slice(spec.length),r=pick(/\./.test(spec.replace(/^.*[\]:]/,''))?spec:spec+'.exe');
+  if(r.e&&r.e.node.type!=='d'){
+    if(r.S.abs==='/games'&&P.has(P.cmds,r.e.name))return r.e.name+more+rest;
+    if(P.has(V,r.e.name))return r.e.name+more+rest; /* a verb's own image: DIR*ECTORY :== $SYS$SYSTEM:DIRECTORY */
+  }
+  V.run.run([spec],[],'RUN '+spec); /* any other image: what RUN says of it */
+  return true;
+}
 function symLine(name,y){
   var v=y.v,n=v>>>0;
   return '  '+up(name)+' '+(y.g?'==':'=')+' '+(typeof v==='number'?v+'   Hex = '+n.toString(16).toUpperCase().padStart(8,'0')+'  Octal = '+n.toString(8).padStart(11,'0'):'"'+v+'"'); /* a quote in it shown as it is: TEST = "this is a "test" string" (VMS 5.0 DCL Dictionary, :=) */
@@ -826,7 +1045,7 @@ var TOPICS={ /* each: its lines, as HELP prints them under the name */
   SHOW:['SHOW TIME (or DAYTIME), USERS, SYSTEM, DEFAULT, PROCESS, MEMORY, DEVICE,','QUOTA, TERMINAL, STATUS, QUEUE, LOGICAL [name]. SHOW SYMBOL name displays','a symbol; SHOW SYMBOL/ALL lists them.','','Format:','','  SHOW option'],
   WRITE:['Writes a line to your terminal.','','Format:','','  WRITE SYS$OUTPUT text'],
   RUN:['Runs a program. RUN [GAMES]STARTREK. DIR [GAMES] lists them.','','Format:','','  RUN file-spec'],
-  PHONE:['Talks to another user at their terminal. EXIT leaves it.','','Format:','','  PHONE [command]'],
+  PHONE:['Talks to another user at their terminal, on a screen of its own. HELP there','lists its commands; EXIT, or CTRL/Z, leaves it.','','Format:','','  PHONE [phone-command]'],
   '@':['Executes a command procedure. The file type is .COM unless you give one.','','Format:','','  @file-spec'],
   LOGOUT:'Ends your session.',MAIL:'Reads your mail.',ABOUT:'Who owns this machine.',
   CONNECT:['Plugs the terminal into another machine.','With no name, lists the machines on the line.','','Format:','','  CONNECT [name]'],
