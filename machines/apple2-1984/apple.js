@@ -718,10 +718,12 @@ function terminal(w,args,then){ /* the terminal's own commands: some answer here
   },then,true);
 }
 /* ---------- Zork on the Apple's own screen, as Infocom's Apple II interpreter (revisions F to M) played it ----------
-   From Eric Smith's disassembly of that interpreter (github.com/brouhaha/a2zip, zip-late.asm): on a IIe it asks
+   From Eric Smith's disassembly of that interpreter (github.com/brouhaha/a2zip, zip-late.asm), and as revision K
+   (Zork I release 88) draws it on an emulated Apple IIe, in 40 and 80 columns: on a IIe it asks
    80-COLUMN DISPLAY? (Y/N) first. In 40 columns everything shows in capitals; in 80, as the story has it. The status
    line is the top row in inverse: the room, and from column 24 (61 in 80 columns) Score: n/m, or Time: h:mm am.
-   [MORE] in inverse when a screenful has gone by; SAVE and RESTORE ask for a position, drive and slot. At the end,
+   When a screenful has gone by, the status line is drawn afresh and [MORE], in normal letters, waits on the bottom
+   row for a key (op_new_line); SAVE and RESTORE ask for a position, drive and slot. At the end,
    End of session., and the interpreter hangs (JMP *): the Apple does nothing more, whatever is typed, until it is
    reset (here Ctrl-C, as for a cassette that never comes) or switched off and on (here a reload). */
 var Z=null; /* {game,w,top,row,col,said,pos,drv,slot} */
@@ -770,7 +772,7 @@ function zread(max,then){ /* up to 77 characters, running on to the next line as
     zat();waitKey(k);
   });
 }
-function zmore(then){zput('[MORE]',true);zkey(function(){Z.col=0;for(var c=0;c<6;c++)zset(Z.row,c,' ');zat();then()})}
+function zmore(then){zput('[MORE]');zkey(function(){Z.col=0;for(var c=0;c<6;c++)zset(Z.row,c,' ');zat();then()})}
 function zchoose(ok,then){zkey(function k(c){if(ok(c)){then(c);return}bell();waitKey(k)})}
 function znamed(kind,then){ /* the interpreter's own questions; the game itself is kept in this browser, a key for each position */
   var save=kind==='save';
@@ -817,7 +819,9 @@ function zork(game){ /* RUN ZORK I and the like: the game, booted, takes the who
       zclear(0);Z.row=10;Z.col=col80?27:8;zput('The story is loading ...');
       sleep(1500,function(){
         Z.top=1;zclear(0);Z.row=1;Z.col=0;zat();
-        if(ok&&P.zmachine.onScreen(game,{cols:Z.w,rows:23,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
+        if(ok&&P.zmachine.onScreen(game,{cols:Z.w,rows:23,statusAtMore:true,
+          count:{start:0,more:1,read:function(l){return Z.w===40&&l.length>=40?2:1}}, /* the row count op_new_line keeps (Ze0) */
+          status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
           end:function(){zstop('End of session.')},crash:function(){zstop('Internal error 00.')}}))return;
         zstop('Internal error 00.');
       });

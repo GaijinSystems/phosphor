@@ -405,7 +405,8 @@ function create(story,io,seed){
   function settled(ok){branch(ok)}
   function maxInput(){return Math.max(0,mem[textBuf]-1)}
   reset();
-  return {run:run,answer:answer,state:state,load:load,settled:settled,maxInput:maxInput};
+  return {run:run,answer:answer,state:state,load:load,settled:settled,maxInput:maxInput,
+    statusNow:function(){return [roomName(),s16(getv(17)),s16(getv(18)),!!(mem[1]&2)]}};
 }
 
 /* ---------- what is common to both ways of playing ---------- */
@@ -614,31 +615,36 @@ function play(game){
      read(max,then): a line typed on the screen, ending on the next line; then(text), or then(null) to stop
      named(kind,then): 'save' or 'restore' asked its own way; then(key in this browser, or null)
      end(): the game is over                                  crash(error)
+     count: where the count of lines towards a MORE starts: {start, read(text): after a line typed, more: after a MORE};
+       0 for each when not given
+     statusAtMore: the status line drawn afresh, as things stand when the line was printed, before each MORE (the
+       Apple II interpreter's op_new_line calls op_show_status there; the TRS-80's leaves it until the next input)
    False if the game is not loaded. */
 function onScreen(game,D){
-  var b64=P.zstory&&P.zstory[game],story,vm,q=[],col=0,word='',lines=0,N={n:1};
+  var b64=P.zstory&&P.zstory[game],story,vm,q=[],col=0,word='',C=D.count||{},lines=C.start||0,N={n:1};
+  function nl(){return D.statusAtMore&&vm?{n:1,st:vm.statusNow()}:N} /* a new line, with the status as it stands then */
   if(typeof b64!=='string')return false;
   try{story=bytes(b64);vm=create(story,{print:print,status:function(r,a,b,t){emit();q.push({s:[r,a,b,t]})}},Math.floor(Math.random()*0x7fffffff))}catch(e){return false}
   function emit(){
     if(!word)return;
-    if(col&&col+word.length>D.cols){q.push(N);col=0}
+    if(col&&col+word.length>D.cols){q.push(nl());col=0}
     q.push(word);col+=word.length;word='';
   }
   function print(s){
     for(var i=0;i<s.length;i++){
       var c=s.charAt(i);
-      if(c==='\n'){emit();q.push(N);col=0}
-      else if(c===' '){emit();if(col<D.cols){q.push(' ');col++}else{q.push(N);col=0}}
-      else{word+=c;if(word.length>=D.cols){if(col){q.push(N);col=0}q.push(word);col=D.cols;word=''}}
+      if(c==='\n'){emit();q.push(nl());col=0}
+      else if(c===' '){emit();if(col<D.cols){q.push(' ');col++}else{q.push(nl());col=0}}
+      else{word+=c;if(word.length>=D.cols){if(col){q.push(nl());col=0}q.push(word);col=D.cols;word=''}}
     }
   }
   function flush(then){ /* what is waiting, onto the screen, with a MORE each time the window has filled */
     emit();
     while(q.length){
       var x=q.shift();
-      if(x===N){
+      if(x.n){
         D.nl();
-        if(++lines>=D.rows-1){D.more(function(){lines=0;flush(then)});return}
+        if(++lines>=D.rows-1){if(x.st)D.status.apply(null,x.st);D.more(function(){lines=C.more||0;flush(then)});return}
       }
       else if(x.s)D.status.apply(null,x.s);
       else D.put(x);
@@ -648,7 +654,7 @@ function onScreen(game,D){
   drive(vm,game,{
     print:print,
     later:function(fn){flush(function(){setTimeout(fn,0)})},
-    line:function(cb,n){flush(function(){D.read(n,function(l){col=0;lines=0;cb(l)})})},
+    line:function(cb,n){flush(function(){D.read(n,function(l){col=0;lines=C.read?C.read(l):0;cb(l)})})},
     named:function(kind,then){flush(function(){D.named(kind,function(k){col=0;lines=0;then(k)})})},
     end:function(){flush(D.end)},
     crash:function(e){q=[];D.crash(e)}
