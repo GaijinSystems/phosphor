@@ -414,8 +414,9 @@ function bytes(b64){
   for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
   return u;
 }
-function drive(vm,game,host){ /* host: line(cb, longest), later(fn), print(text), end(), crash(error) */
+function drive(vm,game,host){ /* host: line(cb, longest), later(fn), print(text), end(), crash(error), and named(kind, then) if it asks for a save its own way */
   function named(prompt,then){
+    if(host.named){host.named(/^Save/.test(prompt)?'save':'restore',then);return}
     host.print(prompt+' (default is '+game.toUpperCase()+'): ');
     host.line(function(l){
       if(l===null){host.end();return}
@@ -603,7 +604,58 @@ function play(game){
   if(P.stdin()||P.piped())plain(game,story,seed);
   else screen(game,story,seed);
 }
-P.zmachine={create:create,play:play};
+
+/* ---------- on a machine's own screen: the TRS-80's or the Apple's, as Infocom's interpreter for it drew there ----------
+   Words are not split: one that does not fit goes to the next line. After a screenful since the player last typed,
+   the machine shows its MORE and waits for a key. D, from the machine:
+     cols, rows: the text window below the status line
+     status(room,a,b,isTime): draws the status line          put(text): text on the current line, never past cols
+     nl(): to the next line, the window scrolling            more(then): its MORE, a key, then MORE taken away
+     read(max,then): a line typed on the screen, ending on the next line; then(text), or then(null) to stop
+     named(kind,then): 'save' or 'restore' asked its own way; then(key in this browser, or null)
+     end(): the game is over                                  crash(error)
+   False if the game is not loaded. */
+function onScreen(game,D){
+  var b64=P.zstory&&P.zstory[game],story,vm,q=[],col=0,word='',lines=0,N={n:1};
+  if(typeof b64!=='string')return false;
+  try{story=bytes(b64);vm=create(story,{print:print,status:function(r,a,b,t){emit();q.push({s:[r,a,b,t]})}},Math.floor(Math.random()*0x7fffffff))}catch(e){return false}
+  function emit(){
+    if(!word)return;
+    if(col&&col+word.length>D.cols){q.push(N);col=0}
+    q.push(word);col+=word.length;word='';
+  }
+  function print(s){
+    for(var i=0;i<s.length;i++){
+      var c=s.charAt(i);
+      if(c==='\n'){emit();q.push(N);col=0}
+      else if(c===' '){emit();if(col<D.cols){q.push(' ');col++}else{q.push(N);col=0}}
+      else{word+=c;if(word.length>=D.cols){if(col){q.push(N);col=0}q.push(word);col=D.cols;word=''}}
+    }
+  }
+  function flush(then){ /* what is waiting, onto the screen, with a MORE each time the window has filled */
+    emit();
+    while(q.length){
+      var x=q.shift();
+      if(x===N){
+        D.nl();
+        if(++lines>=D.rows-1){D.more(function(){lines=0;flush(then)});return}
+      }
+      else if(x.s)D.status.apply(null,x.s);
+      else D.put(x);
+    }
+    then();
+  }
+  drive(vm,game,{
+    print:print,
+    later:function(fn){flush(function(){setTimeout(fn,0)})},
+    line:function(cb,n){flush(function(){D.read(n,function(l){col=0;lines=0;cb(l)})})},
+    named:function(kind,then){flush(function(){D.named(kind,function(k){col=0;lines=0;then(k)})})},
+    end:function(){flush(D.end)},
+    crash:function(e){q=[];D.crash(e)}
+  });
+  return true;
+}
+P.zmachine={create:create,play:play,onScreen:onScreen};
 /* zork.js starts it from the machine's disk; declaring the names here is how a loaded file says it arrived */
 P.command({names:['zork1','zork2','zork3'],run:function(a,raw,w){play(P.fold?P.fold(w[0]):w[0])}});
 })(window.Phosphor);
