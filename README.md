@@ -853,6 +853,10 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences: GPL-family, Artistic or
   compatible, as each package's `/usr/share/doc/*/copyright` says. The word list in `machines/linux/dict.js` is wamerican's,
   from SCOWL, under SCOWL's own permissive licence.
+- **4.3BSD's own programs ported from its sources** (`machines/bsd-1987/calc.js`: bc and dc, with bc's `lib.b`;
+  `roff.js`: nroff, tbl, eqn, col and the rest, with the -man and -me macros; `ucb.js`: compress, units, spell and the
+  others, with units', spell's and eign's data) keep their origins' terms: the Regents' BSD licence for the Berkeley code,
+  and Caldera's licence for Ancient UNIX for what came from AT&T (lib.b, the units, spell and eign data), as each file notes.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
