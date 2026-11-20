@@ -736,11 +736,13 @@ function terminal(w,args,then){
   },then,true);
 }
 /* ---------- Zork on the Model III's own screen, as Infocom's TRS-80 interpreter played it ----------
-   From the Interactive Fiction Reference Card for the TRS-80 Model III: the status line on the top row, the room and
-   the score and moves (or the time); the story below it; -MORE- at the foot when a screenful has gone by, and a key
-   for the rest. SAVE and RESTORE ask for a TRSDOS file, GAME/SAV unless another is typed; a save is a file on the
-   disk, and the game itself is kept in this browser. Where the score stands on the line, and where -MORE- shows,
-   no source gives; the card shows the words. */
+   As Infocom's Model III interpreter of 1982 draws it (ZORK/CMD with Zork I release 25, on TRSDOS 1.3, run on an
+   emulated Model III): the status line on the top row, on a bar of graphics blocks (143, the top two thirds of the
+   cell lit), Room: at column 7 with the room after it, Score: at column 36 and Moves: at column 48 (or Time: at
+   column 37), each value on the bar's blocks, drawn when the game next asks for a line; the story below it; --More--
+   in the middle of a bottom row of the same blocks when a screenful has gone by, and a key for the rest. SAVE and
+   RESTORE ask for a TRSDOS file, the game's /SAV file unless another is typed, then for the data disk again; a save is
+   a file on the disk, and the game itself is kept in this browser. */
 var Z=null; /* the game being played: {game,row,col,said,file} */
 function zat(){cp=Z.row*64+Math.min(Z.col,63);dirty=true}
 function zput(s){
@@ -753,18 +755,22 @@ function znl(){
   else{vram.copyWithin(64,128);vram.fill(32,960);if(clockOn)showClock()}
   zat();
 }
+var ZBAR=143;
 function zstatus(room,a,b,isTime){
-  var r=isTime?'TIME: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'a.m.':'p.m.'):'Score: '+a+' Moves: '+b;
-  var s=(room.slice(0,41).padEnd(42)+r).slice(0,64).padEnd(64);
-  for(var i=0;i<64;i++)vram[i]=s.charCodeAt(i);
+  vram.fill(ZBAR,0,64);
+  function at(c,t){for(var i=0;i<t.length&&c+i<64;i++)vram[c+i]=t.charCodeAt(i)}
+  at(7,'Room: '+room.slice(0,isTime?24:23));
+  if(isTime)at(37,'Time: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'a.m.':'p.m.'));
+  else{at(36,'Score: '+String(a).slice(0,5));at(48,'Moves: '+String(b).slice(0,9))}
   if(clockOn)showClock();
   dirty=true;
 }
 function zkey(then){if(S&&Z.said.trim())S.say(Z.said);Z.said='';zat();waitKey(then)}
-function zread(max,then){ /* a line that may run on to the next row; the left arrow rubs out, shift-left the whole line */
+function zread(max,then,stay){ /* a line that may run on to the next row; the left arrow rubs out, shift-left the whole line.
+  stay: ENTER on an empty line leaves the cursor where it is, as the file name question does */
   var buf='',at=[];
   zkey(function k(c){
-    if(c===13){znl();then(buf);return}
+    if(c===13){if(buf||!stay)znl();then(buf);return}
     if((c===8||c===24)&&buf){
       do{buf=buf.slice(0,-1);var p=at.pop();Z.row=p[0];Z.col=p[1];vram[Z.row*64+Z.col]=32}while(c===24&&buf);
     }
@@ -775,19 +781,20 @@ function zread(max,then){ /* a line that may run on to the next row; the left ar
     zat();waitKey(k);
   });
 }
-function zmore(then){
-  var at=Z.col;zput('-MORE-');
-  zkey(function(){vram.fill(32,Z.row*64+at,Z.row*64+at+6);Z.col=at;zat();then()});
+function zmore(then){ /* the row the next line would go on: a bar of blocks with --More-- at column 28 */
+  var r=Z.row*64;vram.fill(ZBAR,r,r+64);for(var i=0;i<8;i++)vram[r+28+i]='--More--'.charCodeAt(i);Z.col=0;
+  if(S)S.say('--More--');
+  zkey(function(){vram.fill(32,r,r+64);Z.col=0;zat();then()});
 }
 function znamed(kind,then){
-  zput('Load SAVE disk, then enter file name, <ENTER> for default.');znl();
+  zput('Load SAVE disk then enter file name, <ENTER> for default.');znl();
   zread(63,function(l){
     var f=spec(l.trim()||Z.file),file=f&&f.drive===0&&(f.n.indexOf('/')<0?f.n+'/SAV':f.n);
-    zput('Load DATA disk, type <ENTER> to continue>');
+    if(!file){then(null);return} /* a name TRSDOS cannot open here: Failed. at once */
+    zput('Load DATA disk, type <ENTER> to continue >');
     zkey(function k(c){
       if(c!==13){waitKey(k);return}
       znl();
-      if(!file){then(null);return}
       Z.file=file;
       var key=Z.game+'/save/'+file.toLowerCase().replace('/','.');
       if(kind==='restore'){then(findFile(file)?key:null);return}
@@ -795,7 +802,7 @@ function znamed(kind,then){
       if(old&&!(old.t==='C'&&old.data)){then(null);return}
       then(writeFile({n:file,t:'C',size:12800,data:true,date:mmddyy(clockNow()).replace(/\/\d\d\//,'/'),lrl:256,attr:'N*X0'})?null:key);
     });
-  });
+  },true);
 }
 function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game in it */
   mode='busy';
