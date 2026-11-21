@@ -1041,14 +1041,20 @@ PP.stmts=function(top){
   return L;
 };
 PP.block=function(){this.expect('{');var b=this.stmts();this.expect('}');return b};
-PP.statement=function(){
+PP.statement=function(){ /* a statement, with the label before it (glabel) for goto */
+  var ls=this.labs||(this.labs=[]);ls.push(null);
+  var r;try{r=this.statement0()}finally{var lab=ls.pop()}
+  if(r&&lab)r.glabel=lab;
+  return r;
+};
+PP.statement0=function(){
   this.ws();var ln=this.line(),c=this.s.charAt(this.i);
   if(c===';'){this.i++;return false}
   if(c==='{'&&!/^\{\s*(\w+|'[^']*'|"[^"]*"|\$\w+)\s*(=>|,)/.test(this.s.slice(this.i,this.i+200))&&!/^\{\s*\}/.test(this.s.slice(this.i,this.i+10))){var b=this.block();return node('bare',{body:b},ln)}
   var w=this.wordAt(),label=null;
   if(w&&!KEYWORDS.has(w)&&/^[A-Za-z_]\w*$/.test(w)){
     var rest=this.s.slice(this.i+w.length,this.i+w.length+3);
-    if(/^\s*:(?!:)/.test(rest)&&!/^\s*:\s*$/.test(rest)&&w!=='default'){this.i+=w.length;this.ws();this.i++;label=w;this.ws();w=this.wordAt();ln=this.line();
+    if(/^\s*:(?!:)/.test(rest)&&!/^\s*:\s*$/.test(rest)&&w!=='default'){this.i+=w.length;this.ws();this.i++;label=w;this.labs[this.labs.length-1]=w;this.ws();w=this.wordAt();ln=this.line();
       if(this.peek()==='{'){var bb=this.block();return node('bare',{body:bb,label:label},ln)}}
   }
   if(w==='__END__'||w==='__DATA__'){var nl=this.s.indexOf('\n',this.i);this.data=nl<0?'':this.s.slice(nl+1);this.i=this.s.length;return null}
@@ -1561,7 +1567,7 @@ function interpParts(t,delim,re,par){ /* a string's literal pieces, variables, a
       if(isVar){var r=interpVar(t,i,re,par);if(r){flush();parts.push(r[0]);i=r[1];continue}}
       buf+=c;i++;continue;
     }
-    if(c==='@'&&i+1<n&&(/[A-Za-z_{$:]/.test(t.charAt(i+1))||t.charAt(i+1)==='_')){
+    if(c==='@'&&i+1<n&&(/[A-Za-z_{$:\d]/.test(t.charAt(i+1))||t.charAt(i+1)==='_')){ /* @5 too: the array of that name, empty, as perl interpolates it */
       var r2=interpVar(t,i,re,par);if(r2){flush();parts.push({join:r2[0]});i=r2[1];continue}
     }
     buf+=c;i++;
@@ -1680,7 +1686,8 @@ PP.wordTerm=function(ln){
         if(gw){this.i+=gw.length;return node('return',{e:node('call',{name:gw,args:null,amp:true,ln:ln}),ln:ln})}
         if(this.s.charAt(this.i)==='$'){this.i++;var gv=this.wordAt();if(gv){this.i+=gv.length;return node('return',{e:node('callref',{code:node('var',{sig:'$',name:gv}),args:null}),ln:ln})}}
       }
-      this.err("Can't find label "+(this.wordAt()||''));
+      var gl=this.wordAt();if(!gl)this.err();this.i+=gl.length;
+      return node('goto',{label:gl,ln:ln}); /* goto LABEL: to a labelled statement of this block or one around it, in the same sub */
     }
     case 'new':{ /* new Class(args): the indirect object syntax */
       var cw=this.wordAt();
@@ -1833,7 +1840,9 @@ CP.declare=function(sig,name,kind){
   this.scopes[this.scopes.length-1].vars.set(sig+name,js);
   var init=sig==='$'?'new Box(undefined)':sig==='@'?'[]':'new Map()';
   if(kind==='state'){this.gdecl.push(js+'='+init);return js}
-  this.decls[this.decls.length-1].push('let '+js+'='+init+';');
+  var hz=this.hoist&&this.hoist[this.hoist.length-1];
+  if(hz&&hz.fn===this.fns.length-1){hz.names.push(js);this.decls[this.decls.length-1].push(js+'='+init+';');} /* in a block goto may go round: declared before it */
+  else this.decls[this.decls.length-1].push('let '+js+'='+init+';');
   return js;
 };
 CP.full=function(name){
@@ -2307,9 +2316,12 @@ CP.stmts=function(L,tail){
   var self=this,out=[],savePkg=this.pkg;
   var hasLocal=hasLocalIn(L);
   var lastReal=-1;for(var i=L.length-1;i>=0;i--){if(L[i].k!=='subdef'&&L[i].k!=='endblock'&&L[i].k!=='use'&&L[i].k!=='nop'){lastReal=i;break}}
+  var at=null;L.forEach(function(st,i){if(st&&st.glabel){at=at||{};if(!Object.prototype.hasOwnProperty.call(at,st.glabel))at[st.glabel]=i}});
+  var gf=null;if(at){var F=this.fn();F.gotos=F.gotos||[];gf={at:at,pc:this.tmp(),g:'g'+(++UID),names:[],fn:this.fns.length-1};F.gotos.push(gf);(this.hoist=this.hoist||[]).push(gf)}
   L.forEach(function(st,i){out.push(self.stmt(st,tail&&i===lastReal))});
+  if(gf){this.fn().gotos.pop();this.hoist.pop()}
   this.pkg=savePkg;
-  var code=out.join('\n');
+  var code=gf?(gf.names.length?'let '+gf.names.join(',')+';':'')+gf.pc+'=0;'+gf.g+':for(;;){'+this.tick()+'switch('+gf.pc+'){'+out.map(function(c,i){return 'case '+i+':'+c}).join('\n')+'}break}':out.join('\n'); /* labels to go to: the statements as cases, goto sets which and goes round */
   if(hasLocal){var m=this.tmp();code=m+'=R.LS.length;try{'+code+'}finally{R.unwind('+m+')}'}
   return code;
 };
@@ -2322,12 +2334,17 @@ function hasLocalIn(x){ /* a local in these statements (not inside a sub of thei
   return false;
 }
 CP.block=function(L,tail){this.push();var c=this.stmts(L,tail);this.pop();return c};
-function isCtl(n){return n&&(n.k==='loopctl'||n.k==='return'||n.k==='logop'&&isCtl(n.r)||n.k==='cond'&&(isCtl(n.a)||isCtl(n.b)))}
+function isCtl(n){return n&&(n.k==='loopctl'||n.k==='return'||n.k==='goto'||n.k==='logop'&&isCtl(n.r)||n.k==='cond'&&(isCtl(n.a)||isCtl(n.b)))}
 CP.ctl=function(n){ /* last, next, redo, return, and those behind or/and/?: */
   if(n.k==='return'){
     if(!this.inSub()&&!this.fn().closure)return 'R.die("Can\'t return outside a subroutine");';
     if(!n.e)return 'return W===1?[]:undefined;';
     return 'return W===1?'+this.L(n.e)+':'+this.S(n.e)+';';
+  }
+  if(n.k==='goto'){
+    var G=this.fn().gotos||[];
+    for(var gi=G.length-1;gi>=0;gi--)if(Object.prototype.hasOwnProperty.call(G[gi].at,n.label))return G[gi].pc+'='+G[gi].at[n.label]+';continue '+G[gi].g+';';
+    return 'R.die("Can\'t find label '+n.label+'");';
   }
   if(n.k==='loopctl'){
     var loops=this.fn().loops,lp=null;
