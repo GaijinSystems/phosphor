@@ -312,6 +312,17 @@ P.dos={bytesOf:bytesOf,bytesNow:bytesNow,keepBytes:keepBytes,glass:glass,lookup:
     if(T.lost){wipe();DISK.blank=true;DISK.nosys=true;delete DISK.chk} /* the primary partition deleted: its files with it */
     DISK.boot='a';keepDisk();
   },locked:locked,full:full,dp:function(x){return dp(x)},drive:function(){return onA()?0:2},cwd:function(){return P.st.cwd.slice(onA()?AROOT.length:0)}};
+/* the engine's hooks for > and >> (and 2>): a name with a drive letter is that drive's (A: is the diskette's tree), and COMMAND's
+   redirection makes its file with function 3Ch, which fails on a C: FORMAT has not been over or that FDISK has not made
+   ("File creation error", COMMAND's message), and on an empty drive A: (the critical error) */
+P.drive=function(x){return /^[ab]:/i.test(x)&&!inA?null:dp(x)};
+P.mayCreate=function(abs,name){
+  if(/^([a-z]:)?(nul|con|prn|aux|lpt[1-3]|com[1-4])(\.[^\\\/]*)?:?$/i.test(name||''))return null; /* a device: no file to make */
+  var m=/^([a-zA-Z]):/.exec(name||''),d=m?m[1].toUpperCase():onA()?'A':'C';
+  if(d==='A'||d==='B'){if(d==='A'&&inA)return null;notReady(d);return true}
+  if(cState()!=='ok')return 'File creation error';
+  return null;
+};
 function none(){P.typeLine('        0 File(s) copied')}
 var PROGS={}; /* each program that came on the disks, by the name it came as: a copy or a renamed one is still that program */
 

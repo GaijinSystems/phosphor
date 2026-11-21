@@ -1,7 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "tops20-1986", DEC's line editor EDIT (SYS:EDIT, run by EDIT, CREATE and PERUSE, and by
    R EDIT): a file of numbered lines in pages, the * prompt, and its commands: I insert, R replace, D delete, P print,
-   F find, S substitute, C copy, T transfer, J join, X extend, A alter (with its own commands, read here a line at a
-   time), N renumber, M and K page marks, L list, . move, = and / parameters, ? and H, @ indirect files, ; comments, and
+   F find, S substitute, C copy, T transfer, J join, X extend, A alter (with its own commands, each acted on as its key is typed), N renumber, M and K page marks, L list, . move, = and / parameters, ? and H, @ indirect files, ; comments, and
    E, B and G with their variants. Loaded the first time EDIT runs.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The prompts, messages and layouts are EDIT's, as it runs under TOPS-20 7.1 on KLH10 (the panda distribution); the
@@ -365,7 +364,7 @@ T.edit=function(spec,how,outSpec){
     var R=sc.end()?{a:{n:0,p:1},b:{n:1e9,p:pages()}}:range(sc);if(!sc.end())throw 'bad';
     if(!lines(R).length){oops('%No such line(s)');return}
   }
-  /* ---------- A: alter. Its commands are read a line at a time; RETURN ends them (finishing the line), as do E and Q ---------- */
+  /* ---------- A: alter. Each key is a command as it is typed; RETURN ends them (finishing the line), as do E and Q ---------- */
   function cmdA(sc){
     if(!need())return;
     var R=sc.end()?{a:cur,b:cur}:range(sc);if(!sc.end())throw 'bad';
@@ -373,53 +372,67 @@ T.edit=function(spec,how,outSpec){
     var go=later(),i=0;
     (function next(){if(i>=X.length)return go();var x=X[i++];cur={n:x.n,p:x.p};alter(x,next)})();
   }
-  function alter(x,done,ext){
-    var orig=x.t,t=x.t,ptr=ext?t.length:0;
-    (function chunk(){
-      P.ask(lsn(x.n)+'\t'+t.slice(0,ptr),function(l){
-        if(l===null||l===P.INT){x.t=orig;return done()}
-        var s=l,k=0,endWith=null,more=true;
-        var esc=/\u001b$/.test(s);s=s.replace(/\u001b$/,'');
-        if(ext){ /* X: what is typed goes in, up to ESCAPE */
-          var e0=s.indexOf('$'),add=e0<0?s:s.slice(0,e0);t=t.slice(0,ptr)+add+t.slice(ptr);ptr+=add.length;
-          if(e0<0&&esc){ext=false;return chunk()}
-          if(e0<0){x.t=t;if(t!==orig)dirty=true;return done()}
-          ext=false;k=e0+1;
-        }
-        function count(){var neg=false;if(s.charAt(k)==='-'){neg=true;k++}var m=s.slice(k).match(/^\d+/);var n=1;if(m){n=+m[0];k+=m[0].length}return neg?-n:n}
-        function text(){var e=s.indexOf('$',k);var r=e<0?s.slice(k):s.slice(k,e);k=e<0?s.length:e+1;return r}
-        while(k<s.length){
-          var n=count(),c=up(s.charAt(k++));
-          if(c===' '){ptr=Math.max(0,Math.min(t.length,ptr+n));continue}
-          if(c==='D'){if(n<0){var a=Math.max(0,ptr+n);t=t.slice(0,a)+t.slice(ptr);ptr=a}else t=t.slice(0,ptr)+t.slice(ptr+n);continue}
-          if(c==='C'){var rep=s.slice(k,k+Math.abs(n));k+=rep.length;t=t.slice(0,ptr)+rep+t.slice(ptr+rep.length);ptr+=rep.length;continue}
-          if(c==='I'){var ins1=text();t=t.slice(0,ptr)+ins1+t.slice(ptr);ptr+=ins1.length;continue}
-          if(c==='R'){var rr=text();t=t.slice(0,ptr)+rr+t.slice(ptr+Math.abs(n));ptr+=rr.length;continue}
-          if(c==='X'){var w=t.slice(ptr).match(/^\s*\S*/)[0];var xx=text();t=t.slice(0,ptr)+xx+t.slice(ptr+w.length);ptr+=xx.length;continue}
-          if(c==='F'||c==='K'){
-            var target=s.charAt(k++),j=ptr,found=-1;
-            for(var z=0;z<Math.abs(n);z++){found=n>0?t.indexOf(target,j+(z?1:1)):t.lastIndexOf(target,j-1);if(found<0)break;j=found}
-            if(found<0){P.click&&P.click(1,880);continue}
-            if(c==='F'){ptr=n>0?found:found}else{if(n>0){t=t.slice(0,ptr)+t.slice(found);}else{t=t.slice(0,found)+t.slice(ptr);ptr=found}}
-            continue;
-          }
-          if(c==='W'){for(var y=0;y<n;y++){var m=t.slice(ptr).match(/^\S*\s*/);ptr+=m?m[0].length||1:1;if(ptr>t.length)ptr=t.length}continue}
-          if(c==='\t'){ptr=n<0?0:t.length;continue}
-          if(c==='L'){say([lsn(x.n)+'\t'+t]);ptr=0;continue}
-          if(c==='P'){say([lsn(x.n)+'\t'+t]);continue}
-          if(c==='J'){var restT=t.slice(ptr);t=t.slice(0,ptr);var nl=after(x.n,x.p);if(nl)nl.t=restT+nl.t;else L.push({n:x.n+V.increment,t:restT,p:x.p});sort();endWith='E';break}
-          if(c==='Q'){t=orig;endWith='E';break}
-          if(c==='E'){endWith='E';break}
-          if(c==='?'){say(['','Alter commands are: C, D, E, I, J, K, L, P, Q, R, F, W, ','X, space, <CR>, Rubout, Backspace, Tab, and CTRL/U.','']);continue}
-          if(c==='U'&&s.charAt(k-1)==='\u0015'){t=orig;ptr=0;continue}
-          P.click&&P.click(1,880); /* not an alter command: the bell */
-        }
-        if(endWith!=='E'&&esc){chunk();return} /* ESCAPE where no text needed it: more commands to come */
-        if(t!==orig)dirty=true;
-        x.t=t;
-        if(endWith!=='E')say([lsn(x.n)+'\t'+t]);
-        done();
-      },true,false,{esc:'$'});
+  function alter(x,done,ext){ /* each key is an alter command as it is typed (no RETURN needed): what the pointer passes over is typed,
+    what is deleted is typed between backslashes; n before a command repeats it, -n goes backwards. X starts at the end, inserting */
+    var orig=x.t,t=x.t,ptr=0,num='',mode=null,want=0,arg=null,inDel=false,ended=false;
+    function put(s){if(s)P.say(Object.assign([s],{open:true}))}
+    function del(s){if(!s)return;put((inDel?'':'\\')+s);inDel=true}
+    function plainOut(s){if(inDel){put('\\');inDel=false}put(s)}
+    function n1(){var v=num===''?1:num==='-'?-1:+num;num='';return v}
+    function start(){put(lsn(x.n)+'\t');ptr=0}
+    function finish(rest){if(rest)plainOut(t.slice(ptr));else if(inDel)put('\\');P.say(['']);if(t!==orig)dirty=true;x.t=t;ended=true;done()}
+    function bell(){P.click&&P.click(1,880)}
+    function move(n){var a=Math.max(0,Math.min(t.length,ptr+n));if(a>ptr)plainOut(t.slice(ptr,a));else if(a<ptr)del(t.slice(a,ptr).split('').reverse().join(''));ptr=a}
+    function cut(a,b){del(t.slice(a,b));t=t.slice(0,a)+t.slice(b);ptr=a}
+    function key(k){
+      if(k==='C-c'){x.t=orig;if(inDel)put('\\');P.say(['']);ended=true;return done()}
+      if(mode==='ins'){ /* I, R and X: text goes in up to ESCAPE (RETURN finishes the line) */
+        if(k==='Escape'){mode=null;return}
+        if(k==='Enter'){mode=null;return finish(true)}
+        if(k==='Backspace'||k==='Delete'){if(want>0){want--;ptr--;del(t.charAt(ptr));t=t.slice(0,ptr)+t.slice(ptr+1)}else bell();return}
+        if(k.length!==1)return bell();
+        plainOut(k);t=t.slice(0,ptr)+k+t.slice(ptr);ptr++;want++;return;
+      }
+      if(mode==='chg'){ /* nC: the next n characters typed take the place of those there */
+        if(k.length!==1)return bell();
+        plainOut(k);t=t.slice(0,ptr)+k+t.slice(ptr+1);ptr++;if(--want<=0)mode=null;return;
+      }
+      if(mode==='F'||mode==='K'){ /* nF<ch>, nK<ch>: to the nth next (or -nth previous) <ch> */
+        var cm=mode;mode=null;if(k.length!==1)return bell();
+        var j=ptr,found=-1;
+        for(var z=0;z<Math.abs(want);z++){found=want>0?t.indexOf(k,j+1):t.lastIndexOf(k,j-1);if(found<0)break;j=found}
+        if(found<0)return bell();
+        if(cm==='F')move(found-ptr);else if(found>ptr)cut(ptr,found);else cut(found,ptr);
+        return;
+      }
+      if(/^[0-9]$/.test(k)||k==='-'&&num===''){num+=k;return}
+      var n=n1(),c=k.length===1?up(k):k;
+      if(c===' ')return move(n);
+      if(c==='Backspace'||c==='Delete')return move(-Math.abs(n));
+      if(c==='Tab')return n<0?(plainOut(''),P.say(['']),start()):move(t.length-ptr);
+      if(c==='D')return n<0?cut(Math.max(0,ptr+n),ptr):cut(ptr,Math.min(t.length,ptr+n));
+      if(c==='C'){mode='chg';want=Math.abs(n);return}
+      if(c==='F'||c==='K'){mode=c;want=n;return}
+      if(c==='I'){mode='ins';want=0;return}
+      if(c==='R'){cut(ptr,Math.min(t.length,ptr+Math.abs(n)));mode='ins';want=0;return}
+      if(c==='X'){var w=t.slice(ptr).match(/^\s*\S*/)[0];cut(ptr,ptr+w.length);mode='ins';want=0;return}
+      if(c==='W'){var a=ptr;for(var y=0;y<n;y++){var m=t.slice(a).match(/^\S*\s*/);a+=m&&m[0].length?m[0].length:1;if(a>t.length){a=t.length;break}}return move(a-ptr)}
+      if(c==='L'){plainOut(t.slice(ptr));P.say(['']);return start()}
+      if(c==='P'){var at=ptr;plainOut(t.slice(ptr));P.say(['']);start();plainOut(t.slice(0,at));ptr=at;return}
+      if(c==='Enter')return finish(true);
+      if(c==='E')return finish(false);
+      if(c==='Q'){t=orig;return finish(false)}
+      if(c==='J'){var restT=t.slice(ptr);t=t.slice(0,ptr);var nl=after(x.n,x.p);if(nl)nl.t=restT+nl.t;else L.push({n:x.n+V.increment,t:restT,p:x.p});sort();return finish(false)}
+      if(c==='C-u'){t=orig;if(inDel){put('\\');inDel=false}P.say(['']);return start()}
+      if(c==='?'){if(inDel){put('\\');inDel=false}P.say(['','Alter commands are: C, D, E, I, J, K, L, P, Q, R, F, W, ','X, space, <CR>, Rubout, Backspace, Tab, and CTRL/U.','']);start();plainOut(t.slice(0,ptr));return}
+      bell(); /* not an alter command: the bell */
+    }
+    start();
+    if(ext){plainOut(t);ptr=t.length;mode='ins';want=0}
+    (function next(){
+      var k;
+      P.queue(function(){return P.readKey('',true,true,{all:true}).then(function(v){k=v})});
+      P.queue(function(){key(k);if(!ended)next()});
     })();
   }
   /* ---------- = gives a parameter, / sets one ---------- */
