@@ -1246,10 +1246,34 @@ cmd('cmp','/usr/bin','compare two files byte by byte','cmp [OPTION]... FILE1 [FI
 /* ---------- cat, rm and mkdir, with GNU's messages; the work is the engine's ---------- */
 function why(n){return !n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'}
 cmd('cat','/usr/bin','concatenate files and print on the standard output','cat [OPTION]... [FILE]...',['prints each file in turn, or its standard input. -n numbers the lines. with no file, or when file is -, it reads standard input.','',
-  '-n, --number   number all output lines'],function(a){
-  var o=opts(a),num=o.has('n','number'),k=0,bad=false,cont=false;
+  '-A, --show-all   equivalent to -vET','-b, --number-nonblank   number nonempty output lines, overrides -n','-e   equivalent to -vE','-E, --show-ends   display $ at end of each line',
+  '-n, --number   number all output lines','-s, --squeeze-blank   suppress repeated empty output lines','-t   equivalent to -vT','-T, --show-tabs   display TAB characters as ^I',
+  '-v, --show-nonprinting   use ^ and M- notation, except for LFD and TAB'],function(a){
+  var o=opts(a),all=o.has('A','show-all'),nb=o.has('b','number-nonblank'),num=nb||o.has('n','number'),k=0,bad=false,cont=false,blank=false;
+  var V=all||o.has('v','show-nonprinting')||o.has('e')||o.has('t'),E=all||o.has('E','show-ends')||o.has('e'),T=all||o.has('T','show-tabs')||o.has('t'),sq=o.has('s','squeeze-blank');
+  function vis(l){ /* cat.c's -v: each byte as ^X, ^? or M- before it. A line already of UTF-8 bytes (printf '\303\251') is its bytes; other text, its UTF-8 */
+    if(!V&&!T)return l;
+    var b=l,r='';
+    if(V&&/[^\x00-\x7f]/.test(l)){var asBytes=!/[^\x00-\xff]/.test(l);if(asBytes)try{decodeURIComponent(escape(l))}catch(e){asBytes=false}if(!asBytes)b=unescape(encodeURIComponent(l))}
+    for(var i=0;i<b.length;i++){
+      var c=b.charCodeAt(i);
+      if(c===9){r+=T?'^I':'\t';continue}
+      if(!V){r+=b.charAt(i);continue}
+      if(c>=128){r+='M-';c-=128}
+      r+=c<32?'^'+String.fromCharCode(c+64):c===127?'^?':String.fromCharCode(c);
+    }
+    return r;
+  }
   function put(L){ /* a last line with no newline stays open, and the next file goes on in it without a number of its own */
-    var R=num?L.map(function(l,i){return i||!cont?String(++k).padStart(6)+'\t'+l:l}):L;R.open=L.open;if(L.length)cont=!!L.open;P.say(R)}
+    var R=[];
+    L.forEach(function(l,i){
+      var first=i===0&&cont,last=i===L.length-1&&L.open;
+      if(sq&&l===''&&!first){if(blank)return;blank=true}else if(l!==''||first)blank=false;
+      var x=vis(l)+(E&&!last?'$':'');
+      if(num&&!first&&!(nb&&l===''))x=String(++k).padStart(6)+'\t'+x;
+      R.push(x);
+    });
+    R.open=L.open;if(L.length)cont=!!L.open;P.say(R)}
   if(!o.ops.length){P.input([],put);return}
   var kb=false; /* once - has read the keyboard, the rest waits for it */
   o.ops.forEach(function(x){
