@@ -14,6 +14,7 @@ var CH=0x24,CV=0x25,WL=0x20,WW=0x21,WT=0x22,WB=0x23,INV=0x32;
 function freshDos(){return {slot:6,drive:1,cap:null,lastCR:true,pend:null,w:null,r:null,open:{},exec:null,on:true}}
 var DOS=freshDos();
 var disk=null,dosIn=false; /* dosIn: DOS 3.3 is in memory (booted from a disk); without it, Applesoft from the ROM alone */
+var intIn=false,fpBasic=null; /* intIn: Integer BASIC is in the language card (the System Master's HELLO put it there); fpBasic: Applesoft, kept while Integer BASIC has the keyboard */
 var FORMATMS=25000,WRITEMS=4000,IOMS=4300; /* IOMS: an unformatted disk's I/O ERROR, from the command to the message (MAME) */ /* INIT's formatting and its writing: about 29 seconds in all, as on an emulated IIe */
 function destroy(){return !!P.profile.destroy} /* destroy: yes, in machine.js: the disk can be lost as the real one could */
 
@@ -286,8 +287,8 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
   var f,x;
   switch(c){
   case 'MON':case 'NOMON':case 'MAXFILES':return 'ok';
-  case 'FP':basic.newProg();return 'restart';
-  case 'INT':throw {dos:1};
+  case 'FP':toFP();basic.newProg();return 'restart';
+  case 'INT':if(!intIn)throw {dos:1};toInt();return 'restart'; /* LANGUAGE NOT AVAILABLE without Integer BASIC in the language card; with it, a cold start of Integer BASIC, its program empty */
   case 'PR#':case 'IN#':
     if(!/^\d+$/.test(D.name))throw {dos:11};
     x=+D.name;if(x>7)throw {dos:2};
@@ -304,13 +305,15 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
     return {job:function(done){init(D,done)}};
   case 'LOAD':case 'RUN':case 'CHAIN':
     if(!f)throw {dos:6};
-    if(f.t!=='A')throw {dos:13};
+    if(f.t!=='A'&&f.t!=='I')throw {dos:13};
+    if(f.t==='I'&&!intIn)throw {dos:1};
     return {job:function(done){sleep(350,function(){
+      if(f.t==='I'&&!isInt()){if(inProg)basic.stop();toInt()}else if(f.t==='A'&&isInt()){if(inProg)basic.stop();toFP()} /* DOS changes to the file's own BASIC */
       basic.load(f.d||[],c==='CHAIN');
       done(c==='LOAD'?'loaded':c==='CHAIN'?'chain':'run');
     })}};
   case 'SAVE':
-    put(f,D.name,'A',basic.program());
+    put(f,D.name,isInt()?'I':'A',basic.program());
     return {job:function(done){sleep(400,function(){done()})}};
   case 'DELETE':
     if(!f)throw {dos:6};if(f.l)throw {dos:10};
@@ -378,7 +381,7 @@ function init(D,done){
     brkFlag=false;
     sleep(WRITEMS,function(){
       var was=disk;disk={v:1,vol:D.opt.V||254,hello:D.name,files:[]};
-      try{addFile({n:D.name,t:'A',l:false,d:basic.program()})}catch(e){}
+      try{addFile({n:D.name,t:isInt()?'I':'A',l:false,d:basic.program()})}catch(e){}
       try{commit(function(){disk=was},8)}catch(e){done(e);return} /* the browser's storage full: the format fails, and the old disk stays */
       done();
     });
@@ -571,8 +574,11 @@ function afterMonCpu(why){
 }
 
 /* ---------- BASIC: the ] prompt, and running ---------- */
-function basicPrompt(){cr();prompt()}
-function prompt(){mode='busy';getln(']',immediate)}
+function basicPrompt(){if(!isInt()||mem[CH])cr();prompt()} /* Integer BASIC gives its > on a new line, without a blank one */
+function prompt(){mode='busy';getln(isInt()?'>':']',immediate)}
+function isInt(){return !!basic&&basic.lang==='I'}
+function toInt(){if(!isInt()){fpBasic=basic;basic=P.intbasic(MACH)}else basic.newProg()}
+function toFP(){if(isInt()){basic=fpBasic||P.applesoft(MACH);fpBasic=null}}
 /* the terminal's own jokes, typed at the ] prompt only (in a program, BASIC has them as it always did):
    the line, its spaces ignored, and what is said instead */
 var JOKES=[
@@ -894,7 +900,7 @@ function boot(){
   mode='busy';
   loadDisk();
   resetMemory();
-  dosIn=false;
+  dosIn=false;intIn=false;fpBasic=null;
   var t='Apple ][';for(var i=0;i<t.length;i++)mem[base(0)+15+i]=t.charCodeAt(i)|0x80;
   basic=P.applesoft(MACH);
   dirty=true;
@@ -910,6 +916,7 @@ function boot(){
 function greet(){ /* DOS RUNs the greeting program whose name INIT wrote into its image */
   var f=findFile(disk.hello);
   if(f&&f.t==='A'){basic.load(f.d||[]);basic.run();mode='run';return}
+  if(f&&f.t==='I'){dosMessage(1);basicPrompt();return} /* an Integer BASIC greeting, and no Integer BASIC in the language card */
   if(f){dosMessage(13);basicPrompt();return} /* a binary or text file of that name is a FILE TYPE MISMATCH */
   dosMessage(6);basicPrompt(); /* none: FILE NOT FOUND */
 }
@@ -929,7 +936,7 @@ function brk(){
    title on the screen. Only reset stops it (Ctrl-Reset; here Ctrl-C): the screen clears and Applesoft, from the ROM,
    gives its ] at the bottom, with no DOS (so an emulated IIe does it). */
 function spin(){
-  brkFlag=false;booted=true;booting=false;kq=[];dosIn=false;
+  brkFlag=false;booted=true;booting=false;kq=[];dosIn=false;toFP();
   home();mem[CV]=23;dirty=true;prompt();
 }
 
@@ -942,13 +949,13 @@ function disks(a){
   if(a==='MASTER'){
     resetMemory();home();
     var t='Apple ][';for(var i=0;i<t.length;i++)mem[base(0)+15+i]=t.charCodeAt(i)|0x80;
-    basic=P.applesoft(MACH);booting=true;dirty=true;
+    basic=P.applesoft(MACH);fpBasic=null;intIn=false;booting=true;dirty=true;
     function at(v,l){mem[CV]=v-1;mem[CH]=Math.max(1,Math.floor(20-l.length/2))-1;say(l)}
     sleep(6000,function(){ /* the master's HELLO, as an emulated IIe shows it: each line centred (HTAB 20-LEN/2) at its VTAB, Integer BASIC loaded into the language card meanwhile, then the IIe's caps lock reminder in inverse, and FP */
       home();
       [[2,'APPLE II'],[4,'DOS VERSION 3.3  SYSTEM MASTER'],[7,'JANUARY 1, 1983'],[12,'LOADING INTEGER BASIC'],[14,'INTO MEMORY.']].forEach(function(l){at(l[0],l[1])});
       sleep(3000,function(){
-        booting=false;dosIn=true;clearRows(11,14);
+        booting=false;dosIn=true;intIn=true;clearRows(11,14);
         at(10,'COPYRIGHT APPLE COMPUTER,INC. 1980,1982');
         mem[INV]=0x3F;at(12,'BE SURE CAPS LOCK IS DOWN');mem[INV]=0xFF;
         mem[CV]=13;mem[CH]=0;cr();
