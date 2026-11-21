@@ -211,6 +211,11 @@ P.dos.fdisk=function(){
       restart();
     }
     function restart(){ /* what changed is written, and the machine starts again from a diskette in A: */
+      if(P.dos.locked()){ /* destroy: no (commands.js, locked): the master boot record will not be written. FDISK clears
+        the screen, says so on line 22 (MS-DOS 4.0's INT13.C, write_boot_record, and FDISK.SKL's "Error writing fixed
+        disk"; 3.30's wording unverified) and ends, the table on the disk as it was */
+        S.close();P.typeLine('');P.typeLine('Error writing fixed disk.');done();return;
+      }
       V={lines:['','','','','','','','','','','','','','','','','','','','','','','','',''],field:null,esc:null,any:true};
       V.lines[13]='System will now restart';V.lines[15]='Insert DOS diskette in drive A:';V.lines[16]='Press any key when ready . . .';
       S.draw(V.lines,16,30);

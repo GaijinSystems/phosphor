@@ -18,6 +18,7 @@ login:     no
 hostname:  pc
 not found: Bad command or file name
 offline:   no modem detected.
+destroy:   yes
 
 == banner ==
 640K OK

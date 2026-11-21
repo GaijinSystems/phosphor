@@ -30,6 +30,10 @@ function dp(x){ /* a name as typed, its drive and all, as a path in the tree */
    free. nosys: formatted without the system; chk: what CHKDSK /F has put right on such a C: (nonDos). Kept in this
    browser, as the disk keeps it; boot: 'a' when FDISK has just restarted the machine with the DOS diskette in A: */
 var DKEY='dos-1988/disk',DISK=null;
+/* destroy: no (site/config.js) keeps the disk as it came: whatever writes on the fixed disk from below DOS (FORMAT's
+   tracks, FDISK's master boot record, DEBUG's absolute sectors) gets the answer a write-protected disk gives, BIOS
+   status 03h, and DOS's extended error 19, "Write protect error"; files written through DOS are not touched by it */
+function locked(){return !P.profile.destroy}
 function factory(){return {parts:[{type:'PRI',start:0,end:613,active:true}],logical:[],blank:false,nosys:false}} /* 614 cylinders: the AT's type 2 drive, its last cylinder the BIOS's own */
 function goodDisk(s){
   function cyl(v){return Number.isInteger(v)&&v>=0&&v<614}
@@ -113,7 +117,7 @@ P.setup(function(){
   delete P.env.TERM;
   P.env.PATH='C:\\DOS;C:\\COMM';P.env.COMSPEC='C:\\COMMAND.COM';
   P.setPrompt(currentPrompt);
-  var s=P.saved(DKEY);DISK=goodDisk(s)?s:factory();
+  var s=locked()?null:P.saved(DKEY);DISK=goodDisk(s)?s:factory(); /* locked: nothing kept from a time it was not */
   if(!goodDisk(s))return; /* the disk as it came: the boot the site describes (machine.js), its AUTOEXEC.BAT done */
   var a=DISK.boot==='a';
   if(a){delete DISK.boot;keepDisk()}
@@ -307,7 +311,7 @@ P.dos={bytesOf:bytesOf,bytesNow:bytesNow,keepBytes:keepBytes,glass:glass,lookup:
     DISK.logical=T.logical.map(function(d){return {start:d.start,end:d.end}});
     if(T.lost){wipe();DISK.blank=true;DISK.nosys=true;delete DISK.chk} /* the primary partition deleted: its files with it */
     DISK.boot='a';keepDisk();
-  },full:full,dp:function(x){return dp(x)},drive:function(){return onA()?0:2},cwd:function(){return P.st.cwd.slice(onA()?AROOT.length:0)}};
+  },locked:locked,full:full,dp:function(x){return dp(x)},drive:function(){return onA()?0:2},cwd:function(){return P.st.cwd.slice(onA()?AROOT.length:0)}};
 function none(){P.typeLine('        0 File(s) copied')}
 var PROGS={}; /* each program that came on the disks, by the name it came as: a copy or a renamed one is still that program */
 
@@ -653,7 +657,9 @@ ext(['format'],'format.com',function(a,raw,w){
     var sw=switches(args(w));
     P.say(['','WARNING, ALL DATA ON NON-REMOVABLE DISK','DRIVE C: WILL BE LOST!']);
     P.ask('Proceed with Format (Y/N)?',function(line){
-      if(/^y/i.test((line||'').trim()))formatC(/s/.test(sw),/v/.test(sw));
+      if(!/^y/i.test((line||'').trim()))return;
+      if(locked()){protectedC();return}
+      formatC(/s/.test(sw),/v/.test(sw));
     });
     return;
   }
@@ -708,6 +714,13 @@ function formatC(sys,vol){
       P.typeLine('');report();
     });
   })();
+}
+/* FORMAT C: on a disk that will not be written: the first track it formats fails, and FORMAT says why and stops, the
+   disk as it was (MS-DOS 4.0's FORMAT.ASM, CheckError: two CRLFs, the extended error's text, then msgFormatFailure,
+   "Format terminated", which starts with a CR; 3.30's wording for this case unverified) */
+function protectedC(){
+  var p=pri();
+  P.say(['','Head:   0 Cylinder: '+String(p.start).padStart(4),'','Write protect error','Format terminated']);
 }
 function wipe(){ /* every file and directory on C: gone; the devices are not on the disk, nor is the diskette */
   Object.keys(P.root.kids).forEach(function(k){if(!P.root.kids[k].dev&&'/'+k!==AROOT)delete P.root.kids[k]});
