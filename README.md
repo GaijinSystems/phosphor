@@ -111,7 +111,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `year:` | One year for every machine, its clock and `{year}`, in place of each machine's own (Debian's too, which otherwise takes the visitor's). Best left unset. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
-| `destroy:` | `no` stops visitors wrecking the machines, as described in [Wrecking a machine](#wrecking-a-machine); each machine that allows it has `destroy: yes` in its `machine.js`. MS-DOS's FORMAT and FDISK and the board's sysop menu do not yet heed it. |
+| `destroy:` | `no` stops visitors wrecking the machines, as described in [Wrecking a machine](#wrecking-a-machine); each machine that allows it has `destroy: yes` in its `machine.js`. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
 A machine's year lives in `machines/machines.js` (unless `year:` is set), and `{year}` in any text follows it.

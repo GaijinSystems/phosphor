@@ -697,12 +697,14 @@ function os(){return year()<1983?'CP/M':'DOS'} /* what the board runs on: a CP/M
    stay, empty) and the file area (the lists and the files; the areas stay, empty). What is deleted stays deleted, on
    every machine that calls the board. The board's nightly event copies the data files to its backup disk, and the menu
    can copy them back: what callers did since is lost, as with any restore. Remote DOS, the way to the board's own
-   prompt, is switched off on this node */
+   prompt, is switched off on this node. With destroy: no in the site's settings the deletions are switched off too:
+   the menu does not offer them, and the restore is still there for what was deleted before */
 var DATA=[['users','the user file','USERS.DAT',['users']],['msgs','the message base','MESSAGES.DAT',['posts','comments']],
   ['files','the file area','FILES.BBS and the files',[]]];
+function keepAll(){return P.profile.destroy===false} /* destroy: no, said outright; a machine that says nothing leaves the board as it is */
 function sysopMenu(){
-  showMenu('Sysop menu',[['1','Read comments'],['2','Delete the user file'],['3','Delete the message base'],['4','Delete the file area'],
-    ['5','Restore from the backup'],['6','Drop to '+os()],['Q','Back']]);
+  showMenu('Sysop menu',[['1','Read comments']].concat(keepAll()?[]:[['2','Delete the user file'],['3','Delete the message base'],['4','Delete the file area']],
+    [['5','Restore from the backup'],['6','Drop to '+os()],['Q','Back']]));
   ask('Sysop command: ',function(l){
     var c=l.trim().toLowerCase();
     if(c==='1'){
@@ -713,6 +715,7 @@ function sysopMenu(){
       paged(L,sysopMenu);
       return;
     }
+    if(/^[234]$/.test(c)&&keepAll()){put('|7Deleting the data files is switched off on this node. You set it that way.');sysopMenu();return}
     if(/^[234]$/.test(c)){wipe(DATA[+c-2]);return}
     if(c==='5'){restore();return}
     if(c==='6'){put('|7Remote '+os()+' is switched off on this node. You set it that way.');sysopMenu();return}
