@@ -1102,7 +1102,13 @@ cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USE
 
 /* ---------- coreutils 9.7's cut and diffutils 3.10's cmp, on the bytes of each file (UTF-8) ---------- */
 var TE=new TextEncoder(),TD=new TextDecoder();
-function bytesOf(L){return TE.encode(L.join('\n')+(L.length&&!L.open?'\n':''))} /* a file's lines as its bytes */
+function bytesOf(L){ /* a file's lines as its bytes: text as its UTF-8; what a program wrote as bytes (the engine's raw, or characters
+                       that are all bytes and already make UTF-8, as printf '\303\251' leaves them) as they are */
+  var s=L.join('\n')+(L.length&&!L.open?'\n':'');
+  var raw=!/[^\x00-\xff]/.test(s)&&(L.raw||/[\x80-\xff]/.test(s)&&(function(){try{decodeURIComponent(escape(s));return true}catch(e){return false}})());
+  if(!raw)return TE.encode(s);
+  var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;
+}
 function openOr(me,x){ /* the file x to read, or null after me: x: why not */
   var n=P.unread(P.find(x));
   if(!n||n.prot||n.type==='d'){err(me+': '+x+': '+(!n&&P.shut(x)?'Permission denied':why(n)));return null}
