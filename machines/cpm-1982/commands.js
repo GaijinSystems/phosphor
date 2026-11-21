@@ -253,8 +253,11 @@ function pip(line){ /* one PIP command, DEST=SOURCE. Its ERROR (PIP.PLM) starts 
   if(onB(dl)&&!onB(fl))return toB(dl.slice(2),fl.replace(/^a:/,''),s.slice(i));
   if(elsewhere(dl)||elsewhere(fl))return false;
   dl=dl.replace(/^a:/,'');fl=fl.replace(/^a:/,'');
+  var po=/\[([^\]]*)\]?$/.exec(fl),gu=null; /* the source's parameters in [ ]: Gn reads it from user area n (PIP.PLM) */
+  if(po){fl=fl.slice(0,po.index).trim();var gm=/g(\d+)/.exec(po[1]);if(gm){gu=+gm[1];if(gu>15)return err('INVALID USER NUMBER',s.slice(i))}}
   if(fl==='con:'){P.input([],function(L){write(dl,L)});return false}
-  var n=get(fl);
+  var was=user;if(gu!==null)user=gu;
+  var n=get(fl);user=was;
   if(!n||n.type==='d'||n.prot)return err('NO FILE',s.slice(i));
   if(n.bin){withBytes(n,function(){var b=bytes(n);if(dl==='con:')P.say(typed(b));else writeBin(dl,b)});return false} /* a .COM goes over whole, as its bytes */
   if(dl==='con:'){P.say(P.text(n));return false}
