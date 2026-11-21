@@ -2976,6 +2976,7 @@ var PKGS=[["adduser", "3.152", "add and remove users and groups", 428, 0, "mr"],
   ["zlib1g", "1:1.3.dfsg+really1.3.1-1+b1", "compression library - runtime", 173, 0, "sa"],
   ["zstd", "1.5.7+dfsg-1", "fast lossless compression algorithm -- CLI tool", 2320, "auto", "m"]];
 PKGS.sort(function(x,y){return x[0]<y[0]?-1:x[0]>y[0]?1:0}); /* dpkg and apt list by name */
+D.pkgList=PKGS; /* for apt-mark (sysargs.js) */
 var AVAIL=[['bsdgames','2.17-35','collection of classic textual unix games'],['cowsay-off','3.03+dfsg2-8','configurable talking cow (offensive cows)'],['curl','8.14.1-2+deb13u7','command line tool for transferring data with URL syntax'],
   ['fortunes','1:1.99.1-9','Data files containing fortune cookies'],['git','1:2.47.3-0+deb13u1','fast, scalable, distributed revision control system'],['htop','3.4.1-5','interactive processes viewer'],
   ['nginx','1.26.3-3+deb13u11','small, powerful, scalable web/proxy server'],['tmux','3.5a-3','terminal multiplexer'],['vim','2:9.1.1230-2+deb13u2','Vi IMproved - enhanced vi editor']];
@@ -3552,14 +3553,17 @@ P.setup(function(){
    --help or --version, and those to -h, -V, -v, -Z, --bogus and a file that is not there (nosuchfile) where they differ; for anything
    else, the first, unless progargs.js has more of it. One that waited for its input then waits for it here, until ^D */
 D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
+  var w0=w&&w[0]||''; /* loaded with another program of its file, it is still not found by its name alone when it lives in sbin */
+  if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
   var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0;
   /* the few that do more with their arguments (progargs.js), for any line but the captured ones */
-  if((a.length||/^(shasum|envsubst)$/.test(n))&&!(a.length===1&&(k||P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))))&&ARGP.test(n)){ /* those two read their input with none */
+  if((a.length||NOARG.test(n))&&!(a.length===1&&(k||P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))))&&ARGP.test(n)){ /* those read their input, or say more, with none */
     var IN=P.stdin(); /* a pipe's lines, kept: by the time the files have loaded the pipe is no longer to be had */
-    P.queue(function(){if(!D.progArgs)return P.load(['progargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
+    P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
   first(V,a);
 }});FIRST[n]=R[n]})};
-var FIRST={},ARGP=/^(lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query)$/;
+var FIRST={},ARGP=/^(lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo)$/,
+  NOARG=/^(shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci)$/; /* those with more to say than their first answer even with no arguments */
 D.progFirst=function(n,a){first(FIRST[n],a)};
 function first(V,a){ /* the captured answer to these arguments */
   var X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];

@@ -4,7 +4,7 @@
    Written for this terminal: a compressed file holds real bytes in the program's format, kept as one character a byte
    (bytes 1 to 5, which the terminal keeps for itself, as U+E001 to U+E005). gzip's data is real deflate, through the
    browser's own compressor; bzip2's a real Burrows-Wheeler block; xz's is liblzma's own LZMA2 encoder, ported, so it matches the
-   real xz byte for byte; zstd's frames are real compressed blocks from a simpler search than zstd's own.
+   real xz byte for byte; zstd's is libzstd 1.5.7's compressor, ported (zstd.js), so it matches the real zstd byte for byte too.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
@@ -55,25 +55,6 @@ function crc64(u){ /* xz's CRC64 (ECMA-182, reflected) */
   if(!C64){C64=[];var P64=0xC96C5795D7870F42n;for(var n=0;n<256;n++){var c=BigInt(n);for(var k=0;k<8;k++)c=c&1n?P64^(c>>1n):c>>1n;C64.push(c)}}
   var c=0xFFFFFFFFFFFFFFFFn;for(var i=0;i<u.length;i++)c=C64[Number((c^BigInt(u[i]))&255n)]^(c>>8n);
   return c^0xFFFFFFFFFFFFFFFFn;
-}
-function xxh64(u){ /* zstd's content checksum */
-  var M=(1n<<64n)-1n,P1=11400714785074694791n,P2=14029467366897019727n,P3=1609587929392839161n,P4=9650029242287828579n,P5=2870177450012600261n;
-  function rl(x,r){return ((x<<BigInt(r))|(x>>BigInt(64-r)))&M}
-  function r64(i){var v=0n;for(var k=7;k>=0;k--)v=(v<<8n)|BigInt(u[i+k]);return v}
-  function r32(i){return BigInt((u[i]|u[i+1]<<8|u[i+2]<<16|u[i+3]<<24)>>>0)}
-  function round(a,x){a=(a+x*P2)&M;a=rl(a,31);return (a*P1)&M}
-  function merge(a,v){v=round(0n,v);a^=v;return (a*P1+P4)&M}
-  var n=u.length,i=0,h;
-  if(n>=32){var v1=(P1+P2)&M,v2=P2,v3=0n,v4=(0n-P1)&M;
-    for(;i+32<=n;i+=32){v1=round(v1,r64(i));v2=round(v2,r64(i+8));v3=round(v3,r64(i+16));v4=round(v4,r64(i+24))}
-    h=(rl(v1,1)+rl(v2,7)+rl(v3,12)+rl(v4,18))&M;h=merge(h,v1);h=merge(h,v2);h=merge(h,v3);h=merge(h,v4);
-  }else h=P5;
-  h=(h+BigInt(n))&M;
-  for(;i+8<=n;i+=8){h^=round(0n,r64(i));h=(rl(h,27)*P1+P4)&M}
-  if(i+4<=n){h^=(r32(i)*P1)&M;h=(rl(h,23)*P2+P3)&M;i+=4}
-  for(;i<n;i++){h^=(BigInt(u[i])*P5)&M;h=(rl(h,11)*P1)&M}
-  h^=h>>33n;h=(h*P2)&M;h^=h>>29n;h=(h*P3)&M;h^=h>>32n;
-  return h;
 }
 
 /* ---------- gzip: RFC 1952 around the browser's deflate (zlib's level 6, gzip's own default) ---------- */
@@ -256,122 +237,10 @@ function unlzma2(u,i){ /* {data, end} from the LZMA2 chunks at i, or throws */
   }
   return {data:new Uint8Array(D),end:i};
 }
-/* ---------- zstd: a frame of compressed blocks (matches found by the same kind of hash chain, the sequences coded with the
-   format's predefined FSE tables, the literals as they are), a block that does not shrink kept raw; and the content checksum.
-   zstd's own level 3 also Huffman-codes the literals, so its frames are smaller ---------- */
-var ZLLB=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,2,2,3,3,4,6,7,8,9,10,11,12,13,14,15,16],
-  ZLL0=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,18,20,22,24,28,32,40,48,64,128,256,512,1024,2048,4096,8192,16384,32768,65536],
-  ZMLB=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,2,2,3,3,4,4,5,7,8,9,10,11,12,13,14,15,16],
-  ZML0=[3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,37,39,41,43,47,51,59,67,83,99,131,259,515,1027,2051,4099,8195,16387,32771,65539],
-  ZLLN=[4,3,2,2,2,2,2,2,2,2,2,2,2,1,1,1,2,2,2,2,2,2,2,2,2,3,2,1,1,1,1,1,-1,-1,-1,-1],
-  ZMLN=[1,4,3,2,2,2,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,-1,-1,-1,-1,-1,-1,-1],
-  ZOFN=[1,1,1,1,1,1,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,-1,-1,-1,-1,-1];
-function fseTable(norm,log){ /* FSE's decoding table: each state's symbol, the bits it reads and the base it adds them to */
-  var size=1<<log,sym=new Int32Array(size),hi=size-1,next=[];
-  norm.forEach(function(c,s){if(c===-1){sym[hi--]=s;next[s]=1}else next[s]=c});
-  var step=(size>>1)+(size>>3)+3,pos=0;
-  norm.forEach(function(c,s){for(var k=0;k<c;k++){sym[pos]=s;do pos=(pos+step)&(size-1);while(pos>hi)}});
-  var T=[];for(var u=0;u<size;u++){var s=sym[u],n=next[s]++,nb=log-(31-Math.clz32(n));T.push({s:s,nb:nb,base:(n<<nb)-size})}
-  return T;
-}
-var ZT=null;
-function zTables(){if(!ZT)ZT={ll:fseTable(ZLLN,6),ml:fseTable(ZMLN,6),of:fseTable(ZOFN,5)};return ZT}
-function codeOf(v,B,N){for(var c=B.length-1;c>=0;c--)if(v>=B[c])return c;return 0}
-function zBlock(u,a,z,H,PV){ /* one block's content: the literals section, then the sequences */
-  function hash(i){return ((u[i]<<8^u[i+1]<<4^u[i+2]^u[i+3]<<12)*2654435761>>>16)&0xFFFF}
-  function ins(i){if(i+3>=u.length)return;var h=hash(i);PV[i]=H[h];H[h]=i}
-  var lit=[],seq=[],i=a,run=a;
-  while(i<z){
-    var best=0,bd=0;
-    if(i+3<z){var c=H[hash(i)],tries=32,lim=Math.min(z-i,131074);while(c>=0&&tries-->0){if(u[c]===u[i]&&u[c+best]===u[i+best]){var l=0;while(l<lim&&u[c+l]===u[i+l])l++;if(l>best){best=l;bd=i-c}}c=PV[c]}}
-    if(best>=4){for(var k=run;k<i;k++)lit.push(u[k]);seq.push([i-run,bd,best]);for(k=0;k<best;k++)ins(i+k);i+=best;run=i;continue}
-    ins(i);i++;
-  }
-  for(k=run;k<z;k++)lit.push(u[k]);
-  var n=lit.length,hd=n<32?[n<<3]:n<4096?[(n&15)<<4|4,n>>4]:[(n&15)<<4|12,n>>4&255,n>>12];
-  var out=hd.concat(lit),ns=seq.length;
-  out=out.concat(ns<128?[ns]:ns<0x7F00?[(ns>>8)+0x80,ns&255]:[255,(ns-0x7F00)&255,(ns-0x7F00)>>8]);
-  if(!ns)return out;
-  out.push(0); /* the predefined tables for all three */
-  var T=zTables(),bits=[],acc=0,nacc=0,bytes=[];
-  function put(v,nb){for(var q=0;q<nb;q++){acc|=((v>>>q)&1)<<nacc;if(++nacc===8){bytes.push(acc);acc=0;nacc=0}}}
-  function pick(Tab,s,nx){for(var d=0;d<Tab.length;d++){var e=Tab[d];if(e.s===s&&nx>=e.base&&nx<e.base+(1<<e.nb))return d}return -1}
-  var C=seq.map(function(q){var ov=q[1]+3,oc=31-Math.clz32(ov),llc=codeOf(q[0],ZLL0),mlc=codeOf(q[2],ZML0);return {ll:q[0],llc:llc,ml:q[2],mlc:mlc,ov:ov,oc:oc}});
-  var sLL,sML,sOF;
-  for(var j=ns-1;j>=0;j--){
-    var x=C[j];
-    if(j===ns-1){sLL=pick(T.ll,x.llc,-1);sML=pick(T.ml,x.mlc,-1);sOF=pick(T.of,x.oc,-1);
-      if(sLL<0)sLL=T.ll.findIndex(function(e){return e.s===x.llc});if(sML<0)sML=T.ml.findIndex(function(e){return e.s===x.mlc});if(sOF<0)sOF=T.of.findIndex(function(e){return e.s===x.oc})}
-    else{
-      var dO=pick(T.of,x.oc,sOF),dM=pick(T.ml,x.mlc,sML),dL=pick(T.ll,x.llc,sLL);
-      put(sOF-T.of[dO].base,T.of[dO].nb);put(sML-T.ml[dM].base,T.ml[dM].nb);put(sLL-T.ll[dL].base,T.ll[dL].nb);
-      sOF=dO;sML=dM;sLL=dL;
-    }
-    put(x.ll-ZLL0[x.llc],ZLLB[x.llc]);put(x.ml-ZML0[x.mlc],ZMLB[x.mlc]);put(x.ov-(1<<x.oc),x.oc);
-  }
-  put(sML,6);put(sOF,5);put(sLL,6);put(1,1);if(nacc)bytes.push(acc);
-  return out.concat(bytes);
-}
-function zstdOf(u){
-  var n=u.length,h=[0x28,0xB5,0x2F,0xFD];
-  if(n<256){h.push(0x24,n)}else if(n<65792){h.push(0x64,(n-256)&255,(n-256)>>8)}else{h.push(0xA4);h=h.concat(le32(n))}
-  var parts=[new Uint8Array(h)],i=0,H=new Int32Array(65536).fill(-1),PV=new Int32Array(n+1);
-  do{
-    var m=Math.min(131072,n-i),last=i+m>=n?1:0,b=m?zBlock(u,i,i+m,H,PV):[];
-    if(b.length&&b.length<m){var hd=last|2<<1|b.length<<3;parts.push(new Uint8Array([hd&255,hd>>8&255,hd>>16&255]),new Uint8Array(b))}
-    else{hd=last|(m<<3);parts.push(new Uint8Array([hd&255,hd>>8&255,hd>>16&255]),u.subarray(i,i+m))}
-    i+=m;
-  }while(i<n);
-  var x=xxh64(u);parts.push(new Uint8Array(le32(Number(x&0xFFFFFFFFn))));
-  return concat(parts);
-}
-function unzstdOf(u){
-  if(u.length<5||u[0]!==0x28||u[1]!==0xB5||u[2]!==0x2F||u[3]!==0xFD)return {bad:'magic'};
-  var fd=u[4],i=5,single=fd&0x20,fcsf=fd>>6,did=fd&3,ck=fd&4,out=[],rep=[1,4,8];
-  if(!single)i++;i+=[0,1,2,4][did];i+=[single?1:0,2,4,8][fcsf];
-  try{
-    for(;;){
-      if(i+3>u.length)throw 'data';var hd=u[i]|u[i+1]<<8|u[i+2]<<16,last=hd&1,type=hd>>1&3,sz=hd>>3;i+=3;
-      if(type===0){for(var k=0;k<sz;k++)out.push(u[i+k]);i+=sz}
-      else if(type===1){for(k=0;k<sz;k++)out.push(u[i]);i+=1}
-      else if(type===2){zDecode(u.subarray(i,i+sz),out,rep);i+=sz}
-      else throw 'data';
-      if(last)break;
-    }
-  }catch(e){return {bad:'data'}}
-  return {data:new Uint8Array(out)};
-}
-function zDecode(b,out,rep){ /* a compressed block: raw or RLE literals, sequences with predefined or RLE tables */
-  var i=0,lt=b[0]&3,sf=b[0]>>2&3,n,L;
-  if(lt>1)throw 'data'; /* Huffman-coded literals: not made here */
-  if(sf===0||sf===2){n=b[0]>>3;i=1}else if(sf===1){n=(b[0]>>4)+(b[1]<<4);i=2}else{n=(b[0]>>4)+(b[1]<<4)+(b[2]<<12);i=3}
-  if(lt===0){L=b.subarray(i,i+n);i+=n}else{L=new Uint8Array(n).fill(b[i]);i+=1}
-  var ns=b[i++];if(ns===undefined)throw 'data';
-  if(ns>=128){if(ns<255){ns=((ns-0x80)<<8)+b[i++]}else{ns=b[i]+(b[i+1]<<8)+0x7F00;i+=2}}
-  var li=0;
-  if(ns){
-    var modes=b[i++],T=zTables(),tabs=[];
-    [[modes>>6&3,T.ll,ZLLB.length],[modes>>4&3,T.of,32],[modes>>2&3,T.ml,ZMLB.length]].forEach(function(m){
-      if(m[0]===0)tabs.push(m[1]);else if(m[0]===1){var s=b[i++];tabs.push([{s:s,nb:0,base:0}])}else throw 'data';
-    });
-    var e=b.length-1,last=b[e];if(!last)throw 'data';
-    var pos=e*8+(31-Math.clz32(last)); /* bits are read from here down */
-    function rd(nb){var v=0;for(var q=nb-1;q>=0;q--){pos--;var bit=pos<i*8?0:(b[pos>>3]>>(pos&7))&1;v|=bit<<q}return v}
-    function log(t){return Math.round(Math.log2(t.length))}
-    var sL=rd(log(tabs[0])),sO=rd(log(tabs[1])),sM=rd(log(tabs[2]));
-    for(var s=0;s<ns;s++){
-      var llc=tabs[0][sL].s,oc=tabs[1][sO].s,mlc=tabs[2][sM].s;
-      var ov=(1<<oc)+rd(oc),ml=ZML0[mlc]+rd(ZMLB[mlc]),ll=ZLL0[llc]+rd(ZLLB[llc]),off;
-      if(ov>3){off=ov-3;rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}
-      else{var r=ll===0?ov:ov-1;if(r===0)off=rep[0];else{off=r===3?rep[0]-1:rep[r];if(r>1)rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}}
-      for(var q=0;q<ll;q++)out.push(L[li++]);
-      if(off>out.length||!off)throw 'data';
-      for(q=0;q<ml;q++)out.push(out[out.length-off]);
-      if(s<ns-1){var a=tabs[0][sL],c=tabs[2][sM],d=tabs[1][sO];sL=a.base+rd(a.nb);sM=c.base+rd(c.nb);sO=d.base+rd(d.nb)}
-    }
-  }
-  while(li<L.length)out.push(L[li++]);
-}
+/* ---------- zstd: libzstd 1.5.7's own compressor and a decoder for any frame, in zstd.js, loaded when first needed ---------- */
+function zstdJs(fn){return P.load(['zstd.js']).then(function(ok){if(!ok||!D.zstdFrame)throw new Error('zstd.js did not load');return fn()})}
+function zstdOf(u,lv,piped){return zstdJs(function(){return D.zstdFrame(u,lv,piped)})}
+function unzstdOf(u){return zstdJs(function(){return D.unzstd(u)})}
 
 /* ---------- xz's own LZMA2 encoder: liblzma 5.8.1's lz_encoder_mf.c (hc3, hc4 and bt4 match finders), lzma_encoder.c,
    lzma_encoder_optimum_normal.c and _fast.c and lzma2_encoder.c (BSD Zero Clause License), so that a file comes out as the real xz
@@ -827,7 +696,7 @@ var KIND={
   gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:gzHead(u)?'data':'magic'}})}},
   bzip2:{suf:/\.(bz2|bz|tbz2|tbz)$/,ext:'.bz2',pack:function(u,n,m,lv){return Promise.resolve(bzip2Of(u,lv))},unpack:function(u){return Promise.resolve(bunzip2Of(u))}},
   xz:{suf:/\.(xz|txz|lzma|tlz)$/,ext:'.xz',pack:function(u,n,m,lv,o){return Promise.resolve(xzOf(u,lv,o&&o.extreme,!(o&&o.t1)))},unpack:function(u){return Promise.resolve(unxzOf(u))}},
-  zstd:{suf:/\.(zst|tzst)$/,ext:'.zst',pack:function(u){return Promise.resolve(zstdOf(u))},unpack:function(u){return Promise.resolve(unzstdOf(u))}}
+  zstd:{suf:/\.(zst|tzst)$/,ext:'.zst',pack:function(u,n,m,lv,o){return zstdOf(u,lv,!!(o&&o.piped))},unpack:function(u){return unzstdOf(u)}}
 };
 function unSuffix(k,x){var m=KIND[k].suf.exec(x);if(!m)return null;var b=x.slice(0,-m[0].length);return /^\.t/.test(m[0])?b+'.tar':b}
 function pct(a,b){return b?(100*(b-a)/b):0}
@@ -947,7 +816,7 @@ function gzHelp(){say(['Usage: gzip [OPTION]... [FILE]...','Compress or uncompre
 
 /* bzip2 1.0.8, xz 5.8.1 and zstd 1.5.7: the same work, each in its own words */
 function packMain(kind,me,a,raw,w){
-  var W=w.slice(1),dec=/^(bunzip2|bzcat|unxz|xzcat|unlzma|lzcat|unzstd|zstdcat)$/.test(me),out=/cat$/.test(me),keep=kind==='zstd',force=false,verbose=false,test=false,list=false,lv=kind==='bzip2'?9:6,ops=[],end=false,rc=0,quiet=false,extreme=false,t1=false;
+  var W=w.slice(1),dec=/^(bunzip2|bzcat|unxz|xzcat|unlzma|lzcat|unzstd|zstdcat)$/.test(me),out=/cat$/.test(me),keep=kind==='zstd',force=false,verbose=false,test=false,list=false,lv=kind==='bzip2'?9:kind==='zstd'?3:6,ops=[],end=false,rc=0,quiet=false,extreme=false,t1=false,ultra=false;
   function p0(){return me==='unxz'||me==='xzcat'?me:'xz'}
   for(var i=0;i<W.length;i++){
     var x=W[i];
@@ -958,16 +827,24 @@ function packMain(kind,me,a,raw,w){
     if(x==='--version'){packVersion(kind,me);return}
     if(kind==='xz'&&x==='--extreme')x='-e';
     if(kind==='xz'&&/^--threads(=|$)/.test(x)){var tv=x.indexOf('=')>0?x.slice(10):W[++i];if(tv===undefined){err(p0()+": option '--threads' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tv===1;continue}
-    if(LO[x])x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
+    if(kind==='zstd'){ /* zstd 1.5.7's own: --ultra opens levels 20 to 22, --fast[=#] the negative ones; it has no --best */
+      if(x==='--ultra'){ultra=true;continue}
+      var fm=/^--fast(?:=(\d+))?$/.exec(x);if(fm){lv=-(fm[1]===undefined?1:Math.max(1,+fm[1]));continue}
+      if(x==='--fast'||x==='--best'){badOpt(kind,me,x);return}
+    }
+    if(LO[x]&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(kind==='xz'&&c==='e'){extreme=true;continue}
       if(kind==='xz'&&c==='T'){var tn=x.slice(j+1)||W[++i];if(tn===undefined){err(p0()+": option requires an argument -- 'T'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tn===1;break} /* -T1: the single-threaded encoder */
       if(c==='c')out=true;else if(c==='d')dec=true;else if(c==='z')dec=false;else if(c==='f')force=true;else if(c==='k')keep=true;else if(c==='t')test=true;else if(c==='R')keep=false;
-      else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;else if(/[0-9]/.test(c))lv=kind==='xz'?+c:Math.max(1,+c);
+      else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;
+      else if(/[0-9]/.test(c)&&kind==='zstd'){var dg=/^\d+/.exec(x.slice(j))[0];lv=+dg||3;j+=dg.length-1} /* -19: one number; -0 is the default */
+      else if(/[0-9]/.test(c))lv=kind==='xz'?+c:Math.max(1,+c);
       else if(c==='V'){packVersion(kind,me);return}else if(c==='h'){packHelp(kind,me);return}
       else{badOpt(kind,me,'-'+c);return}}
   }
   var p=kind==='xz'?(me==='xz'||me==='xzcat'||me==='unxz'?me:'xz'):me;
+  if(kind==='zstd'&&lv>(ultra?22:19)){lv=ultra?22:19;if(!quiet)err('Warning : compression level higher than max, reduced to '+lv+' ')}
   function bzName(){return me}
   if(!ops.length)ops=['-'];
   ops.forEach(function(x){
@@ -996,7 +873,7 @@ function packMain(kind,me,a,raw,w){
           if(dest===null&&!out&&!test){
             if(kind==='bzip2'){dest=x+'.out';err(me+': Can\'t guess original name for '+x+' -- using '+dest)}
             else if(kind==='xz'){var u0=rawBytes(n);if(unxzOf(u0).bad==='magic'){err(p+': '+x+': File format not recognized');rc=1;skip=true;return}err(p+': '+x+': Filename has an unknown suffix, skipping');rc=Math.max(rc,2);skip=true;return}
-            else{err('zstd: '+x+': unknown suffix ('+'.zst/.tzst/.gz/.tgz/.xz/.txz/.lzma/.tlz/.lz4/.tlz4 expected). Can\'t derive the output file name. Specify it with -o dstFileName. Ignoring.');rc=1;skip=true;return}
+            else{err('zstd: '+x+': unknown suffix ('+'.zst/.tzst/.gz/.tgz/.lzma/.xz/.txz/.lz4/.tlz4 expected). Can\'t derive the output file name. Specify it with -o dstFileName. Ignoring.');rc=1;skip=true;return}
           }
           u=rawBytes(n);
         }else{
@@ -1009,7 +886,7 @@ function packMain(kind,me,a,raw,w){
           dest=x+KIND[kind].ext;u=nodeBytes(n);
         }
       }
-      return (dec||test?KIND[kind].unpack(u):KIND[kind].pack(u,'',0,lv,{extreme:extreme,t1:t1}).then(function(d){return {data:d}})).then(function(r){res=r});
+      return (dec||test?KIND[kind].unpack(u):KIND[kind].pack(u,'',0,lv,{extreme:extreme,t1:t1,piped:x==='-'}).then(function(d){return {data:d}})).then(function(r){res=r});
     });
     P.queue(function(){
       if(skip||!res)return;
@@ -1017,7 +894,8 @@ function packMain(kind,me,a,raw,w){
         var nm=x==='-'?'(stdin)':x;
         if(kind==='bzip2')err(res.bad==='magic'?me+': '+nm+' is not a bzip2 file.':me+': Data integrity error when decompressing.');
         else if(kind==='xz')err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':'Compressed data is corrupt'));
-        else err('zstd: '+nm+': '+(res.bad==='magic'?'unsupported format':'Data corruption detected'));
+        else if(res.bad==='magic')err('zstd: '+nm+': unsupported format');
+        else err(nm+' : Decoding error (36) : '+(res.bad==='checksum'?"Restored data doesn't match checksum":'Data corruption detected')+' ');
         rc=Math.max(rc,kind==='bzip2'&&res.bad==='magic'?2:1);return;
       }
       if(test){if(verbose)err(kind==='bzip2'?'  '+x+': ok':x+': OK');return}
@@ -1224,7 +1102,7 @@ function tarMain(a,raw,w){
       var t=concat(blocks),pad=(10240-t.length%10240)%10240;t=concat([t,new Uint8Array(pad)]);
       if(verb)(file==='-'?err:function(l){say([l])})(listed.join('\n'));
       if(!comp){outBytes=t;return}
-      return KIND[comp].pack(t,'',0,comp==='bzip2'?9:6).then(function(d){outBytes=d});
+      return KIND[comp].pack(t,'',0,comp==='bzip2'?9:comp==='zstd'?3:6,{piped:true}).then(function(d){outBytes=d}); /* tar pipes the archive to zstd at its own level, 3 */
     });
     P.queue(function(){
       if(file==='-'){emit(outBytes)}
