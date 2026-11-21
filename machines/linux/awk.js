@@ -644,6 +644,7 @@ function parse(T){
   }
   function cmpE(noGT){
     var a=pipeE(noGT),t=tk().t;
+    if(t==='>='&&noGT){var g=tk();throw cerr(g.line,'syntax error at or near =')} /* mawk's scanner: in print's list > is the redirection, so >= is > and then = */
     if(t==='<'||t==='<='||t==='!='||t==='=='||t==='>='||(t==='>'&&!noGT)){next();var b=pipeE(noGT);a={k:'cmp',op:t,a:a,b:b}}
     return a;
   }
