@@ -11,6 +11,8 @@ P.setup(function(){P.setPrompt(function(){ /* csh's \!: the next history event, 
   var h=P.hist();
   if(!seen||h.length!==seen.length||h.some(function(x,i){return x!==seen[i]}))count++;
   seen=h;
+  var pv=P.shvars.prompt;
+  if(typeof pv==='string')return pv.replace(/\\!|!/g,function(m){return m==='!'?String(count):'!'}); /* $prompt as .cshrc set it: each ! the event number (sh.c printprompt) */
   return P.st.hostname+' '+count+'% ';
 })});
 
@@ -153,6 +155,9 @@ P.command({names:['fsn'],help:'browse the files in pictures',path:'/usr/sbin',
  ['news','/usr/bin','print news items','news [ -a ] [ -n ] [ -s ] [ items ]',['prints the items in /usr/news that are newer than your last look, newest first. -a all of them, -n their names only, -s how many.']],
  ['lp','/usr/bin','send requests to a line printer','lp [ -d dest ] [ file ... ]',['sends the files to be printed.']],
  ['lpstat','/usr/bin','print line printer status information','lpstat [ -t ] [ -r ] [ -d ]',['tells the state of the print service: -r whether the scheduler is running, -d the default destination, -t all of it.']],
+ ['tset','/bin','terminal dependent initialization','tset [ - ] [ -hrsuIQS ] [ -e[c] ] [ -k[c] ] [ -m [ident][test speed]:type ] [ type ]',['works out what terminal this is and sets the line up for it. the type is the one given, or what TERM says, or what /etc/ttytype gives for this line (a ? in front of it asks: return takes it); -m ident test speed:type maps a kind of line, at a speed (> = < @ !, 9600 and the like), to a type. a type /usr/lib/terminfo does not know is unknown.','',
+  '-     print the type on the standard output.','-r    tell the type on the diagnostic output.','-s    print the commands that put TERM in the environment, for csh if SHELL ends in csh, otherwise for sh: eval `tset -s` uses them.','-S    print just the type.',
+  '-e[c] set the erase character to c (default backspace); -k[c] the line kill character (default control-x). ^x is a control character, ^? delete.','-Q    do not say "Erase set to" and "Kill set to".','-I    send no initialization to the terminal.','-h    do not take the type from TERM.']],
  ['netstat','/usr/etc','show network status','netstat [ -a ] [ -i ] [ -r ]',['shows the active connections; -a the servers too, -i the network interfaces, -r the routing tables.']]
 ].forEach(function(c){P.later('progs.js',{names:[c[0]],path:c[1],noHelpFlag:true,man:{what:c[2],syn:c[3],desc:c[4]}})});
 /* cc and what it makes (cc.js): the C compiler of the Development Option, C 3.10.1 */
@@ -220,6 +225,33 @@ P.command({names:['csh'],path:'/bin',noHelpFlag:true,
     var rc=P.find(P.st.home.replace(/\/$/,'')+'/.cshrc');
     if(rc&&rc.type==='f'&&!P.unread(rc).prot)P.runScript(P.text(rc),null,{name:'.cshrc'});
   }});
+/* stty as SVR3's stty.c (IRIX's): -g prints the line's modes for a later stty to set again, in hexadecimal: the input, output, control and
+   local modes, the 31 control characters (SVR3's 8, room for 7, SGI's 16) and the line discipline, as port 2 has them after the guest's
+   .login (co_9600, intr ^C, echoe). The modes and characters its words name are taken; a speed runs the glass at it, as before */
+P.setup(function(){
+  var stty=P.cmds.stty;if(!stty)return;
+  var MODES=/^-?(parenb|parodd|cs[5-8]|cstopb|hupcl|hup|cread|clocal|loblk|ignbrk|brkint|ignpar|parmrk|inpck|istrip|inlcr|igncr|icrnl|iuclc|ixon|ixany|ixoff|isig|icanon|xcase|echo|echoe|echok|echonl|noflsh|opost|olcuc|onlcr|ocrnl|onocr|onlret|ofill|ofdel|evenp|parity|oddp|raw|cooked|nl|lcase|LCASE|tabs|ek|sane|cr[0-3]|nl[01]|tab[0-3]|bs[01]|vt[01]|ff[01])$/;
+  P.cmds.stty=function(a,raw,words){
+    if(!a.length||P.teletype&&P.teletype())return stty.apply(this,arguments);
+    if(a.length===1&&a[0]==='-g'){P.typeLine('506:1805:cbd:3b:3:1c:8:15:4:0:0:0:0:0:0:0:0:0:0:16:17:12:f:13:11:0:0:0:0:0:0:0:0:0:0:1');return}
+    var speed=null;
+    for(var i=0;i<a.length;i++){
+      var m=a[i];
+      if(/^(intr|quit|erase|kill|eof|eol|swtch|lnext|werase|rprnt|flush|stop|start)$/.test(m)){if(i+1<a.length)i++;continue}
+      if(/^(0|50|75|110|134|150|200|300|600|1200|1800|2400|4800|9600|19200|38400|exta|extb)$/.test(m)){speed=m;continue}
+      if(!MODES.test(m)){P.typeLine('unknown mode: '+m,'err');P.status(1);return}
+    }
+    if(speed!==null)stty.call(this,[speed],'stty '+speed,['stty',speed]);
+  };
+  /* hostname -s: the name without its domain (/usr/bsd/hostname, hostname.c 5.3 as SGI has it) */
+  var hn=P.cmds.hostname;
+  if(hn)P.cmds.hostname=function(a,raw,words){
+    if(a[0]==='-s'){if(a.length>1)return hn.call(this,a.slice(1),raw,[words[0]].concat(words.slice(2)));P.typeLine(P.st.hostname.split('.')[0]);return}
+    return hn.apply(this,arguments);
+  };
+  /* csh's eval: the words, read again as a command line (the guest's .login does eval `tset -s -Q`) */
+  if(!P.cmds.eval)P.cmds.eval=function(a,raw,words){if(words.length>1)P.exec(words.slice(1).join(' '))};
+});
 /* /bin/sh is System V's Bourne shell, not csh: sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});
 })(window.Phosphor);

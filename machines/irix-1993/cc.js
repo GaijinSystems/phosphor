@@ -1,12 +1,13 @@
 /* PHOSPHOR-9 terminal: machine "irix-1993", the C compiler of the IRIS Development Option (C 3.10.1, the ANSI C of IRIX 4.0.5), and
    the programs it makes. cc is the driver: acpp (the preprocessor), accom (the front end, which by default takes ANSI C without
    __STDC__ defined: -xansi), then ugen, as1 and ld. The language is a subset of C that covers what small programs use: the base types
-   (char is unsigned, as on the MIPS; short 2 bytes, int, long and pointers 4, float 4, double 8), pointers, arrays, structs, unions,
-   enums and typedefs, functions and function pointers, every operator, if, while, do, for, switch, break, continue, return and goto,
+   (char is unsigned, as on the MIPS; short 2 bytes, int, long and pointers 4, float 4, double 8; long long 8, accom's extension), pointers,
+   arrays, structs, unions and their bit-fields, enums and typedefs, functions and function pointers, variable argument lists through
+   <stdarg.h> and <varargs.h>, every operator, if, while, do, for, switch (its case labels anywhere in its body), break, continue, return and goto,
    with the C library a program commonly calls (stdio, string, stdlib, ctype; math with -lm; the Graphics Library with -lgl_s). The
    program it makes runs as a MIPS process would: big-endian memory with the data at 0x10000000 and the stack below 0x80000000, a word
    read at an odd address a Bus error, a null pointer a Segmentation fault, an integer divided by 0 a Floating exception, each with a
-   core file, as csh or sh says it.
+   core file, as csh or sh says it. cc -v tells each pass as the driver runs it, and its times.
    The diagnostics are accom's own, from its message table (accom of C 3.10.1, by number, warnings with theirs: "accom: Warning 201: f.c,
    line 12: possible precedence confusion, ops | and ==", the source line, and a line of dashes up to the place, as the C 3.10 release
    notes show it); acpp's are GNU cpp's ("f.c:2: foo.h: No such file or directory"); ld's list what is undefined after "Undefined:".
@@ -24,14 +25,16 @@ var MSG={4:'%s undefined',18:"can't take & of %s",20:'case not in switch',23:'in
   117:'void type for %s',118:'void type illegal in expression',143:'illegal use of void. void specifies that the function has no parameters(ANSI 3.5.4.3)',
   201:'possible precedence confusion, ops %s and %s',229:'modifiable lvalue (3.2.2.1) required for assignment operators (3.3.16) and increment and decrement(ANSI 3.3.2.1,3.3.2.4)',
   235:'Non-portable character constant (more than 1 character)(ANSI 3.1.3.4)',249:'Actual parameters count %d while formal parameter count is %d',
-  259:'lhs of assignment is not an lvalue. A modifiable lvalue is required',336:'Only one function body named %s allowed'};
+  259:'lhs of assignment is not an lvalue. A modifiable lvalue is required',336:'Only one function body named %s allowed',
+  39:'field too big',56:'illegal field size',57:'illegal field type',72:'illegal use of field (ANSI 3.5.2.1)',120:'zero size field',232:'sizeof is illegal on a bit field(ANSI 3.3.3.4)',
+  309:'Only int, signed int, unsigned int bit-fields defined in ANSI C. char, short, and long versions are allowed as an extension (ANSI C 3.5.2.1)',324:'long long in case or switch statement may be truncated'};
 function fmtMsg(n,args){var i=0;return MSG[n].replace(/%[sd]/g,function(){var v=args[i++];return v===undefined?'':String(v)})}
 function Stop(){} /* compilation given up: what was said is said */
 
 /* ---------- the headers: what each declares, for the compiler. The files themselves are in /usr/include ---------- */
 var HDR={
   'stdio.h':'typedef struct {int _cnt;unsigned char *_ptr;unsigned char *_base;char _flag;char _file;} FILE;extern FILE _iob[];\n#define stdin (&_iob[0])\n#define stdout (&_iob[1])\n#define stderr (&_iob[2])\n#define EOF (-1)\n#define NULL 0\n#define BUFSIZ 1024\n#define L_tmpnam 25\ntypedef unsigned int size_t;'+
-    'int printf(const char *,...);int fprintf(FILE *,const char *,...);int sprintf(char *,const char *,...);int scanf(const char *,...);int fscanf(FILE *,const char *,...);int sscanf(const char *,const char *,...);'+
+    'int printf(const char *,...);int fprintf(FILE *,const char *,...);int sprintf(char *,const char *,...);int vprintf(const char *,char *);int vfprintf(FILE *,const char *,char *);int vsprintf(char *,const char *,char *);int scanf(const char *,...);int fscanf(FILE *,const char *,...);int sscanf(const char *,const char *,...);'+
     'int getchar(void);int putchar(int);int getc(FILE *);int putc(int,FILE *);int fgetc(FILE *);int fputc(int,FILE *);char *gets(char *);char *fgets(char *,int,FILE *);int puts(const char *);int fputs(const char *,FILE *);int ungetc(int,FILE *);'+
     'FILE *fopen(const char *,const char *);int fclose(FILE *);int fflush(FILE *);int feof(FILE *);int ferror(FILE *);void clearerr(FILE *);void rewind(FILE *);void perror(const char *);size_t fread(void *,size_t,size_t,FILE *);size_t fwrite(const void *,size_t,size_t,FILE *);int fileno(FILE *);',
   'stdlib.h':'#define NULL 0\n#define EXIT_SUCCESS 0\n#define EXIT_FAILURE 1\n#define RAND_MAX 32767\ntypedef unsigned int size_t;int atoi(const char *);long atol(const char *);double atof(const char *);long strtol(const char *,char **,int);unsigned long strtoul(const char *,char **,int);double strtod(const char *,char **);'+
@@ -53,7 +56,9 @@ var HDR={
   'signal.h':'#define SIGINT 2\n#define SIGSEGV 11\n','sys/signal.h':'#define SIGINT 2\n#define SIGSEGV 11\n','sys/errno.h':'#define ENOENT 2\n#define EACCES 13\n',
   'assert.h':'#define assert(e) ((e)?(void)0:__assert(#e,__FILE__,__LINE__))\nvoid __assert(const char *,const char *,int);',
   'malloc.h':'void *malloc(unsigned);void free(void *);void *realloc(void *,unsigned);void *calloc(unsigned,unsigned);',
-  'stdarg.h':'',
+  /* <stdarg.h> and <varargs.h>: their macros as IRIX's headers have them, on the arguments laid out in memory */
+  'stdarg.h':'#ifndef _VA_LIST_\n#define _VA_LIST_\ntypedef char *va_list;\n#endif\n#define va_end(__list)\n#define va_start(__list, __parmN) (__list = (char *) ( (__builtin_alignof(__parmN) == 8) ? (((int)&__parmN + sizeof(__parmN) + 8 - 1) & -8 ) : (((int)&__parmN + ((sizeof(__parmN) > 4)?sizeof(__parmN):4) + 4 - 1) & -4) ) )\n#define va_arg(__list, __mode) ((__mode *)(__list = (char *) ( (__builtin_alignof(__mode) == 8) ? (((int)__list + sizeof(__mode) + 8 - 1) & -8 ) : (((int)__list + ((sizeof(__mode) > 4)?sizeof(__mode):4) + 4 - 1) & -4) ) )) [-1]\n',
+  'varargs.h':'#ifndef _VA_LIST_\n#define _VA_LIST_\ntypedef char *va_list;\n#endif\n#define va_dcl int va_alist;\n#define va_start(__list) __list = (char *) &va_alist\n#define va_end(__list)\n#ifdef mips\n#define va_arg(__list, __mode) ((__mode *)(__list = (char *) ( (__builtin_alignof(__mode) == 8) ? (((int)__list + sizeof(__mode) + 8 - 1) & -8 ) : (((int)__list + sizeof(__mode) + 4 - 1) & -4) ) )) [-1]\n#else\n#define va_arg(list, mode) ((mode *)(list += sizeof(mode)))[-1]\n#endif\n',
   'gl/gl.h':'#define BLACK 0\n#define RED 1\n#define GREEN 2\n#define YELLOW 3\n#define BLUE 4\n#define MAGENTA 5\n#define CYAN 6\n#define WHITE 7\n#define TRUE 1\n#define FALSE 0\ntypedef unsigned short Colorindex;typedef float Coord;typedef short Scoord;typedef long Icoord;typedef short Device;typedef unsigned char Boolean;'+
     'long winopen(char *);void winclose(long);void prefsize(long,long);void prefposition(long,long,long,long);void color(Colorindex);void clear(void);void swapbuffers(void);void doublebuffer(void);void singlebuffer(void);void gconfig(void);void qdevice(Device);void unqdevice(Device);long qread(short *);long qtest(void);void qreset(void);'+
     'void rectf(Coord,Coord,Coord,Coord);void rect(Coord,Coord,Coord,Coord);void circf(Coord,Coord,Coord);void circ(Coord,Coord,Coord);void move2(Coord,Coord);void draw2(Coord,Coord);void v2f(float *);void v3f(float *);void bgnline(void);void endline(void);void bgnpolygon(void);void endpolygon(void);'+
@@ -74,7 +79,7 @@ function libOf(name,libs){
 /* ---------- types ---------- */
 function I(sz,u,n){return {k:'i',sz:sz,u:!!u,n:n}}
 var T={void:{k:'v',sz:1,n:'void'},char:I(1,1,'char'),schar:I(1,0,'signed char'),uchar:I(1,1,'unsigned char'),short:I(2,0,'short'),ushort:I(2,1,'unsigned short'),
-  int:I(4,0,'int'),uint:I(4,1,'unsigned int'),long:I(4,0,'long'),ulong:I(4,1,'unsigned long'),float:{k:'f',sz:4,n:'float'},double:{k:'f',sz:8,n:'double'}};
+  int:I(4,0,'int'),uint:I(4,1,'unsigned int'),long:I(4,0,'long'),ulong:I(4,1,'unsigned long'),llong:I(8,0,'long long'),ullong:I(8,1,'unsigned long long'),float:{k:'f',sz:4,n:'float'},double:{k:'f',sz:8,n:'double'}};
 function ptr(t){return {k:'p',to:t,sz:4}}
 function arr(t,n){return {k:'a',of:t,n:n,sz:n==null?0:n*t.sz}}
 function fnT(ret,params,va,proto){return {k:'fn',ret:ret,params:params,va:!!va,proto:!!proto,sz:1}}
@@ -87,6 +92,7 @@ function promote(t){return t.k==='i'&&t.sz<4?T.int:t}
 function arith2(a,b){ /* the usual arithmetic conversions */
   if(a.k==='f'||b.k==='f')return (a.k==='f'&&a.sz===8)||(b.k==='f'&&b.sz===8)||a.k!=='f'||b.k!=='f'?T.double:T.float;
   a=promote(a);b=promote(b);
+  if(a.sz===8||b.sz===8)return (a.sz===8&&a.u)||(b.sz===8&&b.u)?T.ullong:T.llong; /* long long, accom's extension: 64 bits */
   return a.u||b.u?(a.n==='unsigned long'||b.n==='unsigned long'?T.ulong:T.uint):(a.n==='long'||b.n==='long'?T.long:T.int);
 }
 function same(a,b){
@@ -359,6 +365,7 @@ function compileUnit(toks,diag,unitName){
       else if(n.double)base=T.double;
       else if(n.char)base=n.unsigned?T.uchar:n.signed?T.schar:T.char;
       else if(n.short)base=n.unsigned?T.ushort:T.short;
+      else if(n.long>1)base=n.unsigned?T.ullong:T.llong;
       else if(n.long)base=n.unsigned?T.ulong:T.long;
       else base=n.unsigned?T.uint:T.int;
     }
@@ -370,24 +377,34 @@ function compileUnit(toks,diag,unitName){
       S=tag&&Object.prototype.hasOwnProperty.call(tags[tags.length-1],tag)?tags[tags.length-1][tag]:null;
       if(!S||S.done){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};if(tag)tags[tags.length-1][tag]=S}
       p++;
-      var off=0;
+      var bit=0; /* where the next member goes, in bits from the start */
       while(!isOp('}')){
         var sp=specs();if(!sp)syn();
         do{
-          var d=declarator(sp.type,false);
-          if(acc(':')){condExpr()}
+          var d=isOp(':')?{name:null,type:sp.type,tk:pk()}:declarator(sp.type,false),t=d.type,al=align(t),off;
+          if(acc(':')){ /* a bit-field: as the MIPS lays them out, from the high-order end of a unit of its type, never across a unit's end */
+            var wt=pk(),w=constInt(condExpr(),wt),us=t.sz*8;
+            if(t.k!=='i'||t.sz>4){diag.at(wt,57);throw new Stop()}
+            if(w<0||w===0&&d.name){diag.at(wt,w<0?56:120);throw new Stop()}
+            if(w>us){diag.at(wt,39);throw new Stop()}
+            if(uni){if(d.name){S.fields.push({name:d.name,type:t,off:0,bits:{w:w,sh:us-w}});S.sz=Math.max(S.sz,t.sz);S.al=Math.max(S.al,al)}continue}
+            if(!w||Math.floor(bit/us)!==Math.floor((bit+w-1)/us))bit=Math.ceil(bit/us)*us;
+            if(!w)continue;
+            var at0=Math.floor(bit/us)*us;
+            if(d.name){S.fields.push({name:d.name,type:t,off:at0/8,bits:{w:w,sh:us-(bit-at0)-w}});S.al=Math.max(S.al,al)}
+            bit+=w;continue;
+          }
           if(d.name){
-            var t=d.type,al=align(t);
             if(t.k==='fn'){diag.at(d.tk,'function illegal in structure or union(ANSI 3.5.2.1)')}
             if(uni){S.fields.push({name:d.name,type:t,off:0});S.sz=Math.max(S.sz,t.sz)}
-            else{off=Math.ceil(off/al)*al;S.fields.push({name:d.name,type:t,off:off});off+=t.sz}
+            else{off=Math.ceil(Math.ceil(bit/8)/al)*al;S.fields.push({name:d.name,type:t,off:off});bit=(off+t.sz)*8}
             S.al=Math.max(S.al,al);
           }
         }while(acc(','));
         exp(';');
       }
       p++;
-      S.sz=Math.ceil((uni?S.sz:off)/S.al)*S.al;S.done=true;
+      S.sz=Math.ceil((uni?S.sz:Math.ceil(bit/8))/S.al)*S.al;S.done=true;
       return S;
     }
     if(!tag)syn();
@@ -470,6 +487,10 @@ function compileUnit(toks,diag,unitName){
       var f=/[fF]$/.test(s),v=parseFloat(s.replace(/[fFlL]$/,''));
       return num(f?Math.fround(v):v,f?T.float:T.double,t);
     }
+    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?(?:ll|LL)|(?:ll|LL)[uU])$/.exec(s))){ /* 10LL, 10ull: long long */
+      var B=/^0[xX]/.test(m[1])?BigInt(m[1]):/^0./.test(m[1])?BigInt('0o'+m[1].slice(1)):BigInt(m[1]),lu=/[uU]/.test(m[2])||B>9223372036854775807n;
+      return num(lu?BigInt.asUintN(64,B):BigInt.asIntN(64,B),lu?T.ullong:T.llong,t);
+    }
     if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]?|[lL][uU])$/.exec(s))){
       var d=m[1],v2=/^0[xX]/.test(d)?parseInt(d,16):/^0/.test(d)?parseInt(d,8)||0:parseInt(d,10),u=/[uU]/.test(m[2]),dec=/^[1-9]/.test(d);
       var ty=u?(/[lL]/.test(m[2])?T.ulong:T.uint):v2>2147483647?(dec?T.ulong:T.uint):(/[lL]/.test(m[2])?T.long:T.int);
@@ -544,7 +565,7 @@ function compileUnit(toks,diag,unitName){
         if(!base.ty.done){diag.at(t,112);throw new Stop()}
         var f=base.ty.fields.filter(function(x){return x.name===nt.v})[0];
         if(!f){diag.at(nt,63,[nt.v]);throw new Stop()}
-        e=N('mem',f.type,nt,{a:base,off:f.off,lv:base.lv!==false});continue;
+        e=N('mem',f.type,nt,{a:base,off:f.off,lv:base.lv!==false,bits:f.bits});continue;
       }
       if(acc('++')||acc('--')){e=incdec(e,t.v,true,t);continue}
       return e;
@@ -598,6 +619,7 @@ function compileUnit(toks,diag,unitName){
       if(acc('&')){
         var e=unary();
         if(e.o==='var'&&e.sym.reg){diag.at(t,18,[e.sym.name]);throw new Stop()}
+        if(e.o==='mem'&&e.bits){diag.at(t,72);throw new Stop()}
         if(!(e.lv||e.ty.k==='fn'||e.ty.k==='a')){diag.at(t,110);throw new Stop()}
         return N('addr',ptr(e.ty),t,{a:e});
       }
@@ -610,10 +632,15 @@ function compileUnit(toks,diag,unitName){
         return t.v==='+'?a:fold(N('neg',a.ty,t,{a:a,op:t.v}));
       }
     }
+    if(t.t==='id'&&t.v==='__builtin_alignof'){ /* the front end's own, which <stdarg.h> and <varargs.h> use: the alignment of a type or an expression's type */
+      p++;var at;
+      if(isOp('(')&&isTypeName(pk(1))){p++;at=typeName();exp(')')}else at=unary().ty;
+      return num(align(at),T.uint,t);
+    }
     if(t.t==='id'&&t.v==='sizeof'){
       p++;var ty;
       if(isOp('(')&&isTypeName(pk(1))){p++;ty=typeName();exp(')')}
-      else ty=unary().ty;
+      else{var se=unary();ty=se.ty;if(se.o==='mem'&&se.bits){diag.at(t,232);throw new Stop()}}
       if(ty.k==='fn'){diag.at(t,'taking size of function (even indirectly or implicitly) is illegal(ANSI 3.3.3.4, and other sections)');throw new Stop()}
       if(ty.k==='s'&&!ty.done||ty.k==='a'&&ty.n==null){diag.at(t,114);throw new Stop()}
       return num(ty.sz,T.uint,t);
@@ -716,7 +743,7 @@ function compileUnit(toks,diag,unitName){
     while(isOp(',')){var t=nx();var b=assign();e=N('comma',b.ty,t,{a:e,b:rv(b)})}
     return e;
   }
-  function constInt(e,t){e=rv(e);if(e.o!=='num'||e.ty.k!=='i'){diag.at(t||e.tk,23);return 1}return e.v}
+  function constInt(e,t){e=rv(e);if(e.o!=='num'||e.ty.k!=='i'){diag.at(t||e.tk,23);return 1}return typeof e.v==='bigint'?Number(BigInt.asIntN(32,e.v)):e.v}
 
   /* ---------- statements ---------- */
   var loops=0,switches=[],labels={},gotos=[];
@@ -736,6 +763,7 @@ function compileUnit(toks,diag,unitName){
       case 'switch':{
         p++;exp('(');var e=rv(expr());exp(')');
         if(!isInt(e.ty)){diag.at(t,'expression must have integral type');throw new Stop()}
+        if(e.ty.sz===8){diag.at(t,324,null,true);e=cast(e,e.ty.u?T.uint:T.int)}
         e=cast(e,promote(e.ty));
         var sw={cases:[],def:false};switches.push(sw);loops+=0;
         var s4=stmt();switches.pop();
@@ -831,7 +859,7 @@ function compileUnit(toks,diag,unitName){
   }
   function initializer(ty,tk){ /* {list} or an expression, laid out as ty: a list of {off, ty, e} and how many array items */
     var items=[],count=0;
-    function one(ty,off,braced){
+    function one(ty,off,braced,bits){
       if(ty.k==='a'){
         var n=0;
         if(ty.of.k==='i'&&ty.of.sz===1&&pk().t==='str'){
@@ -854,14 +882,14 @@ function compileUnit(toks,diag,unitName){
         var br2=acc('{');
         if(!br2&&!braced){var e0=rv(assign());if(e0.ty!==ty){diag.at(tk,61);throw new Stop()}items.push({off:off,ty:ty,e:e0});return 1}
         var fi=0;
-        while(!isOp('}')&&fi<(ty.uni?1:ty.fields.length)){one(ty.fields[fi].type,off+ty.fields[fi].off,true);fi++;if(!acc(','))break;if(!br2&&fi>=ty.fields.length)break}
+        while(!isOp('}')&&fi<(ty.uni?1:ty.fields.length)){one(ty.fields[fi].type,off+ty.fields[fi].off,true,ty.fields[fi].bits);fi++;if(!acc(','))break;if(!br2&&fi>=ty.fields.length)break}
         if(br2){if(!isOp('}')){diag.at(pk(),108);throw new Stop()}exp('}')}
         return 1;
       }
       var b3=acc('{');
       var e=assign();
       if(b3){acc(',');exp('}')}
-      items.push({off:off,ty:ty,e:conv(e,ty,'init',e.tk||tk)});
+      items.push({off:off,ty:ty,e:conv(e,ty,'init',e.tk||tk),bits:bits});
       return 1;
     }
     count=one(ty,0,false);
@@ -904,7 +932,17 @@ function compileUnit(toks,diag,unitName){
 /* ---------- the program: memory, the library, and the code ---------- */
 function Sig(n,a){this.sig=n;this.addr=a}
 function Exit(c){this.code=c}
-function cvt(v,t){ /* a number made the given type's */
+function cvt(v,t){ /* a number made the given type's; a long long is a BigInt */
+  if(typeof v==='bigint'){
+    if(t.k==='i'&&t.sz===8)return t.u?BigInt.asUintN(64,v):BigInt.asIntN(64,v);
+    if(t.k==='f')return t.sz===4?Math.fround(Number(v)):Number(v);
+    v=Number(BigInt.asIntN(32,v));
+  }
+  if(t.k==='i'&&t.sz===8){
+    if(typeof v!=='number'||v!==v)v=0;
+    if(!isFinite(v)||Math.abs(v)>=9223372036854775807)return t.u?0x8000000000000000n:-0x8000000000000000n; /* an overflowing convert: the largest negative */
+    var B=BigInt(Math.trunc(v));return t.u?BigInt.asUintN(64,B):BigInt.asIntN(64,B);
+  }
   if(t.k==='i'){
     if(typeof v!=='number'||v!==v)v=0;
     if(!isFinite(v)||Math.abs(v)>=4294967296*2){v=v>0?2147483647:-2147483648} /* the MIPS gives the largest int for an overflowing convert */
@@ -918,6 +956,18 @@ function cvt(v,t){ /* a number made the given type's */
   return v;
 }
 function arith(op,a,b,t){
+  if(t.k==='i'&&t.sz===8){ /* long long: 64 bits, in BigInts */
+    a=BigInt(a);b=BigInt(b);
+    switch(op){
+      case '+':return cvt(a+b,t);case '-':return cvt(a-b,t);case '*':return cvt(a*b,t);
+      case '/':if(!b)throw new Sig(8);return cvt(a/b,t);
+      case '%':if(!b)throw new Sig(8);return cvt(a%b,t);
+      case '<<':return cvt(a<<(b&63n),t);
+      case '>>':return cvt((t.u?BigInt.asUintN(64,a):a)>>(b&63n),t);
+      case '&':return cvt(a&b,t);case '|':return cvt(a|b,t);case '^':return cvt(a^b,t);
+    }
+    return undefined;
+  }
   if(t.k==='f'){var r=op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:op==='/'?a/b:undefined;return r===undefined?r:cvt(r,t)}
   switch(op){
     case '+':return cvt(a+b,t);case '-':return cvt(a-b,t);
@@ -950,6 +1000,7 @@ function Machine(){
   M.L8=function(a){var o=at(a,1);return W.getUint8(o)};
   M.S8=function(a,v){var o=at(a,1);W.setUint8(o,v&255)};
   M.ld=function(t){
+    if(t.k==='i'&&t.sz===8)return t.u?function(a){var o=at(a,8);return W.getBigUint64(o)}:function(a){var o=at(a,8);return W.getBigInt64(o)};
     if(t.k==='p'||t.k==='i'&&t.sz===4&&t.u)return function(a){var o=at(a,4);return W.getUint32(o)};
     if(t.k==='i'){
       if(t.sz===4)return function(a){var o=at(a,4);return W.getInt32(o)};
@@ -960,6 +1011,7 @@ function Machine(){
     return function(a){return a}; /* a struct: its address stands for it */
   };
   M.st=function(t){
+    if(t.k==='i'&&t.sz===8)return function(a,v){var o=at(a,8);W.setBigInt64(o,BigInt.asIntN(64,BigInt(typeof v==='bigint'?v:Math.trunc(+v||0))))};
     if(t.k==='p'||t.k==='i'&&t.sz===4)return function(a,v){var o=at(a,4);W.setUint32(o,v>>>0)};
     if(t.k==='i')return t.sz===2?function(a,v){var o=at(a,2);W.setUint16(o,v&65535)}:function(a,v){var o=at(a,1);W.setUint8(o,v&255)};
     if(t.k==='f')return t.sz===4?function(a,v){var o=at(a,4);W.setFloat32(o,v)}:function(a,v){var o=at(a,8);W.setFloat64(o,v)};
@@ -989,19 +1041,21 @@ function Words(vals){ /* the arguments as the MIPS lays them out for a varargs f
   var w=[];
   vals.forEach(function(x){
     if(x.t.k==='f'){if(w.length&1)w.push(0);var b=new DataView(new ArrayBuffer(8));b.setFloat64(0,x.v);w.push(b.getUint32(0),b.getUint32(4))}
+    else if(typeof x.v==='bigint'){if(w.length&1)w.push(0);var q=BigInt.asUintN(64,x.v);w.push(Number(q>>32n),Number(q&0xffffffffn))}
     else w.push(x.v>>>0);
   });
   var i=0;
   return {skip:function(n){i+=n},
     word:function(){return i<w.length?w[i++]:0},
-    dbl:function(){if(i&1)i++;var b=new DataView(new ArrayBuffer(8));b.setUint32(0,i<w.length?w[i]:0);b.setUint32(4,i+1<w.length?w[i+1]:0);i+=2;return b.getFloat64(0)}};
+    dbl:function(){if(i&1)i++;var b=new DataView(new ArrayBuffer(8));b.setUint32(0,i<w.length?w[i]:0);b.setUint32(4,i+1<w.length?w[i+1]:0);i+=2;return b.getFloat64(0)},
+    ll:function(){if(i&1)i++;var h=i<w.length?w[i]:0,l=i+1<w.length?w[i+1]:0;i+=2;return BigInt.asIntN(64,(BigInt(h)<<32n)|BigInt(l))}};
 }
 function format(fmt,A,M){ /* SVR3's _doprnt, for the conversions programs use */
   var o='',i=0;
   while(i<fmt.length){
     var c=fmt.charAt(i++);
     if(c!=='%'){o+=c;continue}
-    var m=/^([-+ #0]*)(\*|\d+)?(?:\.(\*|\d*))?([hlL]?)([diouxXcsfeEgGp%n])/.exec(fmt.slice(i));
+    var m=/^([-+ #0]*)(\*|\d+)?(?:\.(\*|\d*))?(ll|[hlL]?)([diouxXcsfeEgGp%n])/.exec(fmt.slice(i));
     if(!m){o+='%';continue}
     i+=m[0].length;
     var fl=m[1],w=m[2]==='*'?A.word()|0:m[2]?+m[2]:null,pr=m[3]==='*'?A.word()|0:m[3]!==undefined?+(m[3]||0):null,cv=m[5],s;
@@ -1011,10 +1065,14 @@ function format(fmt,A,M){ /* SVR3's _doprnt, for the conversions programs use */
     if(cv==='c')s=String.fromCharCode(A.word()&255);
     else if(cv==='s'){var sa=A.word();s=sa?M.str(sa,pr===null?undefined:pr):'(null)';}
     else if(/[diouxXp]/.test(cv)){
-      var v=A.word();if(m[4]==='h')v=cv==='d'||cv==='i'?v<<16>>16:v&65535;
       var neg=false;
+      if(m[4]==='ll'&&cv!=='p'){ /* a long long: two words */
+        var q=A.ll();if(cv==='d'||cv==='i'){if(q<0n){neg=true;q=-q}}else q=BigInt.asUintN(64,q);
+        v=q===0n?0:1;s=cv==='o'?q.toString(8):cv==='x'||cv==='X'?q.toString(16):q.toString();if(cv==='X')s=s.toUpperCase();
+      }
+      else{var v=A.word();if(m[4]==='h')v=cv==='d'||cv==='i'?v<<16>>16:v&65535;
       if(cv==='d'||cv==='i'){v|=0;if(v<0){neg=true;v=-v}s=String(v)}
-      else{v>>>=0;s=cv==='o'?v.toString(8):cv==='u'?String(v):cv==='p'?v.toString(16):v.toString(16);if(cv==='X')s=s.toUpperCase()}
+      else{v>>>=0;s=cv==='o'?v.toString(8):cv==='u'?String(v):cv==='p'?v.toString(16):v.toString(16);if(cv==='X')s=s.toUpperCase()}}
       if(pr!==null){if(pr===0&&v===0)s='';while(s.length<pr)s='0'+s}
       if(fl.indexOf('#')>=0){if(cv==='o'&&s.charAt(0)!=='0')s='0'+s;else if((cv==='x'||cv==='X')&&v)s=(cv==='x'?'0x':'0X')+s}
       var sg=neg?'-':(cv==='d'||cv==='i')?(fl.indexOf('+')>=0?'+':fl.indexOf(' ')>=0?' ':''):'';
@@ -1130,6 +1188,14 @@ lib('unlink','i',function(a,X){var n=X.M.str(V(a,0)),x=P.find(n);if(!x||x.type==
 lib('printf','i',function(a,X){var s=format(X.M.str(V(a,0)),fw(a),X.M);X.out(1,s);return s.length});
 lib('fprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);return X.fout(V(a,0),s)?s.length:-1});
 lib('sprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);X.M.put(V(a,0),s);return s.length});
+/* vprintf, vfprintf and vsprintf: the arguments from where a va_list points, a word at a time, doubles and long longs on an 8-byte boundary */
+function memWords(M,ap){
+  return {skip:function(n){ap+=4*n},word:function(){var v=M.ld(T.uint)(ap);ap+=4;return v},
+    dbl:function(){ap=(ap+7)&~7;var v=M.ld(T.double)(ap);ap+=8;return v},ll:function(){ap=(ap+7)&~7;var v=M.ld(T.llong)(ap);ap+=8;return v}};
+}
+lib('vprintf','i',function(a,X){var s=format(X.M.str(V(a,0)),memWords(X.M,V(a,1)),X.M);X.out(1,s);return s.length});
+lib('vfprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);return X.fout(V(a,0),s)?s.length:-1});
+lib('vsprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);X.M.put(V(a,0),s);return s.length});
 function fw(a,n){var A=Words(a);A.skip(1+(n||0));if(n)A.skip(0);return A}
 lib('puts','i',function(a,X){X.out(1,X.M.str(V(a,0))+'\n');return 0});
 lib('fputs','i',function(a,X){return X.fout(V(a,1),X.M.str(V(a,0)))?0:-1});
@@ -1186,6 +1252,17 @@ function build(units,X){
   function libAddr(name){if(!LADDR[name]){LADDR[name]=LNEXT;FADDR[LNEXT]={lib:name};LNEXT+=0x40}return LADDR[name]}
 
   function S(f){return {s:f}}
+  /* a bit-field: its unit read whole, the field taken out (sign-extended unless unsigned) or put in with the rest of the unit kept */
+  function bitLd(b,t){
+    var ld=M.ld(t.sz===1?T.uchar:t.sz===2?T.ushort:T.uint),P2=Math.pow(2,b.sh),W2=Math.pow(2,b.w);
+    return function(a){var x=Math.floor(ld(a)/P2)%W2;if(!t.u&&x>=W2/2)x-=W2;return x};
+  }
+  function bitSt(b,t){
+    var ld=M.ld(t.sz===1?T.uchar:t.sz===2?T.ushort:T.uint),st=M.st(t.sz===1?T.uchar:t.sz===2?T.ushort:T.uint),P2=Math.pow(2,b.sh),W2=Math.pow(2,b.w);
+    return function(a,v){var cur=ld(a),old=Math.floor(cur/P2)%W2,n=((Math.trunc(Number(v))%W2)+W2)%W2;st(a,cur-old*P2+n*P2)};
+  }
+  function LD(e){return e.bits?bitLd(e.bits,e.ty):M.ld(e.ty)}
+  function ST(e){if(!e.bits)return M.st(e.ty);var st=bitSt(e.bits,e.ty),ld=bitLd(e.bits,e.ty);return function(a,v){st(a,v);return ld(a)}}
   function G(e){return e.g||function*(){return e.s()}}
   function lift(es,f){
     if(es.every(function(e){return e.s})){
@@ -1217,7 +1294,7 @@ function build(units,X){
       case 'num':{var v=e.v;return S(function(){return v})}
       case 'var':case 'deref':case 'mem':case 'str':{
         if(e.o==='var'&&e.sym.local&&t.k!=='s'&&t.k!=='a'){var L=M.ld(t),off=e.sym.off;return S(function(){return L(FP+off)})}
-        var ld=M.ld(t);return lift([addrOf(e,u)],ld);
+        var ld=LD(e);return lift([addrOf(e,u)],ld);
       }
       case 'addr':return addrOf(e.a,u);
       case 'cast':{var to=t,from=e.a.ty;if(to.k==='v')return cx(e.a,u);return lift([cx(e.a,u)],from.k==='f'&&to.k==='i'?function(v){return cvt(v,to)}:function(v){return cvt(v,to)})}
@@ -1244,20 +1321,22 @@ function build(units,X){
       case 'asg':{
         var st=M.st(t),tt=t;
         if(e.a.o==='var'&&e.a.sym.local&&t.k!=='s'){var o3=e.a.sym.off,R=cx(e.b,u);return lift([R],function(v){st(FP+o3,v);return v})}
+        if(e.a.bits){var sb=ST(e.a);return lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){return sb(a,v)})}
         return lift([addrOf(e.a,u),cx(e.b,u)],tt.k==='s'?function(a,v){st(a,v);return a}:function(a,v){st(a,v);return v});
       }
       case 'opasg':{
-        var ld2=M.ld(t),st2=M.st(t),op3=e.op,ct=e.ct;
+        var ld2=LD(e.a),st2=ST(e.a),op3=e.op,ct=e.ct;
         return lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){
           var cur=ld2(a),r;
           if(t.k==='p')r=op3==='+'?(cur+v)>>>0:(cur-v)>>>0;
           else r=cvt(arith(op3,cvt(cur,ct),v,ct),t);
-          st2(a,r);return r;
+          var r2=st2(a,r);return e.a.bits?r2:r;
         });
       }
       case 'incdec':{
-        var ld3=M.ld(t),st3=M.st(t),d=e.d,post=e.post;
-        return lift([addrOf(e.a,u)],function(a){var cur=ld3(a),n=t.k==='p'?(cur+d)>>>0:cvt(cur+d,t);st3(a,n);return post?cur:n});
+        var ld3=LD(e.a),st3=ST(e.a),d=e.d,post=e.post;
+        if(t.k==='i'&&t.sz===8)d=BigInt(d);
+        var bits=!!e.a.bits;return lift([addrOf(e.a,u)],function(a){var cur=ld3(a),n=t.k==='p'?(cur+d)>>>0:cvt(cur+d,t),r=st3(a,n);return post?cur:bits?r:n});
       }
       case 'call':return callx(e,u);
     }
@@ -1291,24 +1370,37 @@ function build(units,X){
   var DEPTH=0;
   function* invoke(F,vals,types){
     if(!F.run)prepare(F);
-    var oFP=FP,oSP=SP;
-    SP=(SP-F.frame)&~7;
+    var oFP=FP,oSP=SP,lay=null,extra=0;
+    if(F.va){ /* a function that takes a variable list (... or va_alist): every argument in memory, one after another, as the MIPS's calling
+                 convention leaves them (words; doubles and long longs on an 8-byte boundary), where <stdarg.h> and <varargs.h> look for them */
+      lay=[];var run=F.argBase;
+      for(var k=0;k<vals.length;k++){var tk=(types&&types[k])||T.int,al=tk.k==='s'?Math.max(4,tk.al||4):tk.sz===8?8:4;run=Math.ceil(run/al)*al;lay.push(run);run+=tk.k==='s'?Math.ceil(tk.sz/4)*4:Math.max(4,tk.sz)}
+      extra=Math.max(0,run-F.argEnd);
+    }
+    SP=(SP-F.frame-extra)&~7;
     if(SP<SB+256)throw new Sig(11,SP);
     FP=SP;
+    function raw(t,o,v){
+      if(t.k==='s')M.copy(FP+o,v,t.sz);
+      else if(t.k==='f'||t.k==='i'&&t.sz===8)M.st(t)(FP+o,v);
+      else M.st(T.uint)(FP+o,v);
+    }
     for(var i=0;i<F.params.length;i++){
       var p=F.params[i],v=vals[i]===undefined?0:vals[i],at=types&&types[i];
+      if(lay&&at&&i<vals.length&&((at.k==='f')!==(p.type.k==='f')||(at.sz===8)!==(p.type.sz===8))){raw(at,lay[i],v);continue} /* va_alist given a double */
       if(p.type.k==='s'){M.copy(FP+p.off,v,p.type.sz);continue}
       if(at&&at.k==='f'&&p.type.k!=='f')v=0; /* a double went where the function looks for an int */
       else if(at&&at.k!=='f'&&p.type.k==='f')v=0;
       F.pst[i](FP+p.off,cvt(v,p.type));
     }
+    if(lay)for(var j=F.params.length;j<vals.length;j++)raw((types&&types[j])||T.int,lay[j],vals[j]);
     if(++TICK>=4000){TICK=0;yield 0}
     if(++DEPTH>20000)throw new Sig(11,SP);
     var r;
     try{r=yield* F.run()}finally{DEPTH--;FP=oFP;SP=oSP}
     if(r&&r.ret!==undefined){
       if(F.type.ret.k==='s'){M.copy(F.retbuf,r.ret,F.type.ret.sz);return F.retbuf}
-      if(F.type.ret.k!=='f')LAST=r.ret|0;
+      if(F.type.ret.k!=='f')LAST=typeof r.ret==='bigint'?Number(BigInt.asIntN(32,r.ret)):r.ret|0;
       return r.ret;
     }
     return F.type.ret.k==='s'?F.retbuf:F.type.ret.k==='f'?0:cvt(LAST,F.type.ret); /* no return: the caller gets whatever the result register held, often what the last call gave back */
@@ -1316,7 +1408,9 @@ function build(units,X){
   function prepare(F){
     var off=0;
     function place(l){var al=Math.max(4,align(l.type));off=Math.ceil(off/al)*al;l.off=off;off+=Math.max(4,l.type.sz)}
-    F.params.forEach(place);F.locals.forEach(place);
+    F.va=F.type.va||F.params.some(function(p){return p.name==='va_alist'});
+    if(F.va){F.locals.forEach(place);off=Math.ceil(off/8)*8;F.argBase=off;F.params.forEach(place);F.argEnd=off} /* the arguments last, so that what follows them can be reached */
+    else{F.params.forEach(place);F.locals.forEach(place)}
     F.frame=Math.ceil((off+8)/8)*8;
     F.pst=F.params.map(function(p){return M.st(p.type)});
     if(F.type.ret.k==='s')F.retbuf=M.sbrk(F.type.ret.sz);
@@ -1330,7 +1424,7 @@ function build(units,X){
       case 'init':{
         var sym=s.sym,parts=s.ini.items.map(function(it){
           if(it.str!==undefined){var sa=u.strAddr[it.str],n=it.max,b=u.strs[it.str];return S(function(){for(var i=0;i<n;i++)M.S8(FP+sym.off+it.off+i,i<b.length?b[i]:0)})}
-          var st=M.st(it.ty),o=it.off,v=cx(it.e,u);return lift([v],function(x){st(FP+sym.off+o,x)});
+          var st=it.bits?bitSt(it.bits,it.ty):M.st(it.ty),o=it.off,v=cx(it.e,u);return lift([v],function(x){st(FP+sym.off+o,x)});
         });
         var zero=sym.type.k==='a'||sym.type.k==='s',n2=sym.type.sz;
         var z=S(function(){if(zero)for(var i=0;i<n2;i++)M.S8(FP+sym.off+i,0)});
@@ -1358,16 +1452,64 @@ function build(units,X){
           }
         }};
       }
-      case 'switch':{
-        var E=cx(s.e,u),L=s.s.o==='block'?s.s.L:[s.s],idx={},def=-1;
-        var flat=[];
-        L.forEach(function(st){var x=st;while(x.o==='case'||x.o==='default'){if(x.o==='case')idx[x.v]=flat.length;else def=flat.length;x=x.s}flat.push(x)});
-        var run=flat.map(function(x){return G(cs(x,u,ctx))});
-        var labs={};flat.forEach(function(x,i){if(x.o==='label')labs[x.name]=i});
+      case 'switch':{ /* a jump to the case label, wherever it stands in the body: inside a block, a loop or an if as well (Duff's device) */
+        var E=cx(s.e,u),idx={},def=null,sets=new Map(),entered=new Map();
+        var kids=function(st){return st.o==='block'?st.L:st.o==='if'?[st.a,st.b]:/^(while|for|do|label|case|default)$/.test(st.o)?[st.s]:[]};
+        var cset=function(st){ /* the case and default labels inside st, not those of a switch inside it */
+          if(!st)return new Set();
+          if(sets.has(st))return sets.get(st);
+          var c=new Set();sets.set(st,c);
+          if(st.o==='case'||st.o==='default')c.add(st);
+          if(st.o!=='switch')kids(st).forEach(function(k){cset(k).forEach(function(x){c.add(x)})});
+          return c;
+        };
+        cset(s.s).forEach(function(x){if(x.o==='case')idx[x.v]=x;else def=x});
+        var loopRest=function(st,C2,BG,ST2,isDo){ /* a loop entered in its body: what is left of that pass, then on as ever */
+          return function*(r){
+            for(var first=true;;first=false){
+              if(!first){r=yield* BG()}
+              if(r===BRK)return;
+              if(r&&r!==CNT)return r;
+              if(ST2){if(ST2.s)ST2.s();else yield* ST2.g()}
+              var v=C2.s?C2.s():yield* C2.g();if(!v)return;
+              if(++TICK>=4000){TICK=0;yield 0}
+            }
+          };
+        };
+        var entry=function(st,T){ /* st, started at the label T inside it */
+          if(st===T)return G(cs(st,u,ctx));
+          var key=entered.get(st);if(!key){key=new Map();entered.set(st,key)}
+          if(key.has(T))return key.get(T);
+          var f;
+          if(st.o==='case'||st.o==='default'||st.o==='label')f=entry(st.s,T);
+          else if(st.o==='if')f=entry(cset(st.a).has(T)?st.a:st.b,T);
+          else if(st.o==='while'||st.o==='for'||st.o==='do'){
+            var EB=entry(st.s,T),rest=loopRest(st,st.c?cx(st.c,u):S(function(){return 1}),G(cs(st.s,u,ctx)),st.st?cx(st.st,u):null,st.o==='do');
+            f=function*(){var r=yield* EB();return yield* rest(r)};
+          }
+          else if(st.o==='block'){
+            var labs={},flat=[];
+            st.L.forEach(function(x){var y=x;while(y.o==='label'){labs[y.name]=flat.length;y=y.s}flat.push({top:x,st:y})});
+            var at=-1;flat.forEach(function(x,i){if(at<0&&(x.top===T||cset(x.top).has(T)))at=i});
+            var EN=entry(flat[at].top,T),R=flat.map(function(x){return G(cs(x.st,u,ctx))});
+            f=function*(){
+              var r=yield* EN();
+              for(var i=at+1;;i++){
+                if(r){if(r.go!==undefined&&Object.prototype.hasOwnProperty.call(labs,r.go)){i=labs[r.go];r=yield* R[i]();continue}return r}
+                if(i>=R.length)return;
+                r=yield* R[i]();
+              }
+            };
+          }
+          else f=G(cs(st,u,ctx));
+          key.set(T,f);return f;
+        };
         return {g:function*(){
-          var v=E.s?E.s():yield* E.g(),i=Object.prototype.hasOwnProperty.call(idx,v)?idx[v]:def;
-          if(i<0)return;
-          for(;i<run.length;i++){var r=yield* run[i]();if(r===BRK)return;if(r&&r.go!==undefined&&labs[r.go]!==undefined){i=labs[r.go]-1;continue}if(r)return r}
+          var v=E.s?E.s():yield* E.g(),T=Object.prototype.hasOwnProperty.call(idx,v)?idx[v]:def;
+          if(!T)return;
+          var r=yield* entry(s.s,T)();
+          if(r===BRK)return;
+          if(r)return r;
         }};
       }
       case 'case':case 'default':return cs(s.s,u,ctx);
@@ -1401,7 +1543,7 @@ function build(units,X){
       var base=g.addr.a;
       g.init.items.forEach(function(it){
         if(it.str!==undefined){var b=u.strs[it.str];for(var i=0;i<it.max;i++)M.S8(base+it.off+i,i<b.length?b[i]:0);return}
-        var v=cx(it.e,u),st=M.st(it.ty);inits.push(function*(){st(base+it.off,v.s?v.s():yield* v.g())});
+        var v=cx(it.e,u),st=it.bits?bitSt(it.bits,it.ty):M.st(it.ty);inits.push(function*(){st(base+it.off,v.s?v.s():yield* v.g())});
       });
     });
   });
@@ -1600,20 +1742,23 @@ P.ccObject=unpack;
 /* ---------- the driver ---------- */
 function err(t){P.typeLine(t,'err')}
 function driver(a,raw,words){
-  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,nowarn=false;
+  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,nowarn=false,verbose=false,gl='0',ol='1',lflags=[];
   for(var i=0;i<A.length;i++){
     var x=A[i];
     if(x==='-o'){out=A[++i];if(out===undefined){err('cc: Error: -o must have an argument');P.status(1);return}if(/\.[cs]$/.test(out)){err('cc: Error: -o '+out+' resembles the name of a source file, disallowed');P.status(1);return}continue}
     if(x==='-c'){conly=true;continue}
     if(x==='-E'||x==='-P'){E=true;continue}
     if(x==='-w'){nowarn=true;continue}
+    if(x==='-v'){verbose=true;continue}
+    if(/^-g[0-3]?$/.test(x)){gl=x==='-g'?'2':x.slice(2);continue}
+    if(/^-O[0-3]?$/.test(x)){ol=x==='-O'?'2':x.slice(2);continue}
     if(/^-D/.test(x)){opts.defs.push(x.slice(2)||A[++i]);continue}
     if(/^-U/.test(x)){opts.undefs.push(x.slice(2)||A[++i]);continue}
     if(/^-I/.test(x)){opts.inc.push(x.slice(2)||A[++i]);continue}
-    if(/^-l/.test(x)){var ln=x.slice(2);if(ln==='m')libs.m=true;else if(ln==='gl_s'||ln==='gl')libs.gl=true;else if(!/^(c|c_s|sun|bsd|malloc|X11_s|X11|fm_s|fm|Xt|Xm|curses|termcap|mpc|y|l|PW|ld|mld|gen)$/.test(ln)){err('ld: Can\'t locate file for: -l'+ln);P.status(1);return}continue}
+    if(/^-l/.test(x)){lflags.push(x);var ln=x.slice(2);if(ln==='m')libs.m=true;else if(ln==='gl_s'||ln==='gl')libs.gl=true;else if(!/^(c|c_s|sun|bsd|malloc|X11_s|X11|fm_s|fm|Xt|Xm|curses|termcap|mpc|y|l|PW|ld|mld|gen)$/.test(ln)){err('ld: Can\'t locate file for: -l'+ln);P.status(1);return}continue}
     if(x==='-ansi'||x==='-ansiposix'){opts.ansi=true;continue}
     if(x==='-cckr'||x==='-xansi'){opts.ansi=false;continue}
-    if(/^-(v|g[0-3]?|O[0-3]?|p[0-2]?|s|mips[12]|fullwarn|prototypes|non_shared|call_shared|nostdinc|L.*|G\d*|Olimit|woff|Wf,.*|Wl,.*|signed|float)$/.test(x)){if(x==='-Olimit'||x==='-woff')i++;continue}
+    if(/^-(p[0-2]?|s|mips[12]|fullwarn|prototypes|non_shared|call_shared|nostdinc|L.*|G\d*|Olimit|woff|Wf,.*|Wl,.*|signed|float)$/.test(x)){if(x==='-Olimit'||x==='-woff')i++;continue}
     if(x.charAt(0)==='-'){err('cc: Warning: Unknown flag: '+x);continue}
     if(/\.c$/.test(x))srcs.push(x);
     else if(/\.[oa]$/.test(x))objs.push(x);
@@ -1621,15 +1766,38 @@ function driver(a,raw,words){
     else{err('cc: Error: '+x+': passed a name with no suffix');P.status(1);return}
   }
   if(!srcs.length&&!objs.length){err('cc: no source, object or ucode file specified');P.status(1);return}
-  var units=[],bad=false,made=[];
+  var units=[],bad=false,made=[],pid=P.newPid(),tmpN=0;
   function say(l){err(l)}
+  /* -v: each pass as the driver runs it, its arguments, the files it reads and writes (its temporaries /tmp/ctm..., from mktemp), then the
+     time it took, in the driver's own form ("%.2fu %.2fs %u:%04.1f %.0f%%") */
+  function tmp(k){return '/tmp/ctm'+k+String.fromCharCode(97+(tmpN++%26))+String(pid).padStart(5,'0')}
+  function times(cost){
+    var u=cost*0.01,sy=Math.max(0.01,cost*0.006),el=Math.max(0.1,Math.round((u+sy+0.04)*10)/10);
+    err(u.toFixed(2)+'u '+sy.toFixed(2)+'s 0:'+el.toFixed(1).padStart(4,'0')+' '+Math.min(99,Math.round((u+sy)/el*100))+'%');
+  }
+  function pass(line,cost){if(verbose){err(line);times(cost)}}
+  function cppLine(f){
+    var D=(opts.ansi?['-D__STDC__=1','-D_LANGUAGE_C','-D_MIPSEB','-D_SYSTYPE_SYSV','-D__host_mips','-D__mips','-D__sgi','-D__unix','-D__SVR3']:
+      ['-D__EXTENSIONS__','-Dsgi','-DSVR3','-D__sgi','-D__SVR3','-Dhost_mips','-Dmips','-Dunix','-D__host_mips','-D__mips','-D__unix','-DSYSTYPE_SYSV','-D_SYSTYPE_SYSV','-D_MIPSEB','-DMIPSEB','-DLANGUAGE_C','-D_LANGUAGE_C']);
+    return ['/usr/lib/acpp'].concat(D,opts.defs.map(function(d){return '-D'+d}),opts.undefs.map(function(d){return '-U'+d}),opts.inc.map(function(d){return '-I'+d}),['-I/usr/include',f]);
+  }
   srcs.forEach(function(f){
     if(bad&&!conly)return;
     var n=P.find(f);
     if(!n||n.type==='d'){err('cc: Error: '+f+': No such file or directory');bad=true;return}
     if(P.unread(n).prot||!P.may(n,'r')){err('cc: Error: '+f+': Permission denied');bad=true;return}
     if(/\.s$/.test(f)){err('as0: Error: '+f+', line 1: Syntax error');bad=true;return}
+    var tp=tmp('p'),tu=tmp('u'),ts=tmp('st'),tb=tmp('b'),o=f.replace(/^.*\//,'').replace(/\.c$/,'.o');
+    if(verbose&&E)err(cppLine(f).join(' '));
+    else{pass(cppLine(f).join(' ')+' > '+tp,2);if(verbose)err(['/usr/lib/accom','-Xxansi'.replace('xansi',opts.ansi?'ansi':'xansi'),'-Xg'+gl,tp,'-o',tu,'-t',ts].join(' '))}
     var u=compileFile(f,opts,say,nowarn,E);
+    if(!E&&verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
+    if(u&&!E){
+      if(ol!=='0'&&ol!=='1'){var tu2=tmp('u');pass(['/usr/lib/uopt','-G','8',tu,'-o',tu2,'-t',ts].join(' '),3);tu=tu2}
+      pass(['/usr/lib/ugen','-G','8','-g'+gl,'-O'+ol,tu,'-o',tb,'-t',ts].join(' '),3);
+      pass(['/usr/lib/as1','-G','8','-g'+gl,'-O'+ol,tb,'-o',o,'-t',ts].join(' '),2);
+      u.obj=o;
+    }
     if(E){if(u)u.forEach(function(l){P.typeLine(l)});return}
     if(!u){bad=true;return}
     units.push(u);
@@ -1649,7 +1817,9 @@ function driver(a,raw,words){
     ob.units.forEach(function(s){srcUnits.push(s)});
   }
   /* ld: every name used must be defined somewhere, in the program or a library it names */
+  if(verbose)err(['/usr/bin/ld'].concat(out?['-o',out]:[],['/usr/lib/crt1.o'],srcs.map(function(f){return f.replace(/^.*\//,'').replace(/\.c$/,'.o')}),objs,lflags,['-lc','/usr/lib/crtn.o']).join(' '));
   var linked=link(srcUnits,libs);
+  if(verbose)times(3);
   if(!linked)return;
   if(linked.undef.length){err('ld:');err('Undefined:');linked.undef.forEach(function(n){err(n)});P.status(1);return}
   var size=linked.units.reduce(function(s,u){return s+u.size},0);

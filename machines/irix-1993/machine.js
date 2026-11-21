@@ -57,15 +57,6 @@ et0: flags=63<UP,BROADCAST,NOTRAILERS,RUNNING>
 lo0: flags=49<UP,LOOPBACK,RUNNING>
 	inet 127.0.0.1 netmask 0xff000000
 
-== file: .cshrc ==
-set path=(. /usr/sbin /usr/bsd /bin /usr/bin /etc /usr/etc /usr/demos/bin)
-set history=40
-alias cl 'clear ; ls'
-alias cll 'clear ; ls -l'
-alias la 'ls -a'
-alias ll 'ls -l'
-alias lla 'ls -l -a'
-
 == file: readme ==
 this is a phosphor-9 video terminal.
 it is plugged into a crimson, which cost more than your house.

@@ -365,4 +365,99 @@ cmd('od','/bin',function(a){
   if(file!==null)dump(n.type==='d'?'':P.bytes(n));
   else P.input([],function(L){dump(P.joined(L))});
 });
+/* ---------- tset: SGI's tset (tset.c 1.7, 1992), the 4.3BSD program on terminfo. The type: the one named, else TERM (not with -h), else
+   /etc/ttytype's for the line (port 2: ?vt100, the ? asking "TERM = (vt100) " and taking Return for it); a -m mapping may change it. A type
+   terminfo does not know is "Type x unknown", and with -s or -S asked for again from "unknown". It then sets the erase and kill
+   characters (-e, -k) and tells them unless -Q ("Erase set to control-X"; nothing when they stay what IRIX's termio.h has, ^H and ^U),
+   sends the type's initialization (not with -I) and lets the terminal settle a second. -s writes the commands that put TERM in the
+   environment, for csh when SHELL ends in csh; -S just the type; - writes the type, -r tells it. The guest's .login does eval `tset -s -Q` ---------- */
+var TERMINFO=null; /* the names in /usr/lib/terminfo as IRIX 4.0.5 ships it, and p9, this terminal's own entry */
+function knownTerm(t){
+  if(!TERMINFO){TERMINFO=new Set('100 1520 1521 1620 1620-m8 1640 1640-m8 1700 1line 1linepty 2300 2300-x40 2350 2350-x40 2397 2397a 2500 2621 2621-48 2621-a 2621a 2621A 2621b 2621-ba 2621b-kx 2621b-kx-p 2621b-p 2621-fl 2621k45 2621-nl 2621nl 2621-nt 2621nt 2621p 2621P 2621p-a 2621-pb 2621-wl 2621wl 2622 2622a 2623 2623a 2624 2624-10p 2624-4p 2624a 2624a-10p 2624b 2624b-10p 2626 2626-12 2626-12-s 2626-12x40 2626a 2626A 2626-ns 2626p 2626P 2626-s 2626-x40 2640 2640a 2640b 2644a 2645 2648 2648a 2648A 300 300s 3045 31 3101 33 333 35 36 37 380 382 386at 386AT 386at-m 386AT-M 3a 3a+ 40 400 4012 4013 4014 4014-sm 4015 4015-sm 4023 4024 4025 4025-17 4025-17-ws 4025-17ws 4025cu 4025-ex 4025ex 4027 4027-17 4027-17-ws 4027cu 4027-ex 4080 4105 4105-30 4107 4109 4112 4112-5 4112-d 4112-nd 4113 4114 4115 42 4205 42-nl 43 4410 4410-nfk 4410-nsl 4410v1 4410v1-w 4410-w 4415 4415+nl 4415-nl 4415-rv 4415-rv-nl 4415-w 4415-w-nl 4415-w-rv 4415-w-rv-nl 4418 4418-w 4420 4424 4424-1 4424-3 4425 4425-fk 4425-nl 4425-nl-w 4425-w 4425-w-fk 4426 450 500 505 5051 505-22 505-24 510a 510A 510d 510D 513 513bct 513-page 5310 5320 5410 5410-nfk 5410-nsl 5410v1 5410v1-w 5410-w 5418 5418-w 5420 5420_2 5420_2-w 5420+nl 5420-nl 5420-rv 5420-rv-nl 5420-w 5420-w-nl 5420-w-rv 5420-w-rv-nl 5425 5425-fk 5425-nl 5425-nl-w 5425-w 5425-w-fk 5430 5430-22 5430-24 5520 5620 5620-24 5620-34 5630 5630-24 5630DMD 5630DMD-24 605 605bct 605bct-w 605-w 610 610-103k 610-103k-w 610bct 610bct-103k 610bct-103k-w 610bct-w 610-w 615 615-103k 615-103k-w 615mt 615mt-103k 615mt-103k-w 615mt-w 615-w 620 620-103k 620-103k-w 620mtg 620mtg-103k 620mtg-103k-w 620mtg-w 620-w 630 6300+ 6300plus 6300PLUS 630-24 630MTG 630MTG-24 7300 735 743 745 7900 7900i 7900i-na 7900iv 7900-na 7901 8001 8510 912 9122p 912-2p 912b 912c 912cc 920 9202p 920-2p 920b 920c 925 950 9502p 950-2p 9504p 950-4p 950-rv 950rv 950-rv-2p 950rv2p 950-rv-4p 950rv4p a980 aa aaa aaa-18 aaa18 aaa-18-rv aaa-20 aaa20 aaa-22 aaa22 aaa-24 aaa24 aaa-24-rv aaa-26 aaa26 aaa-28 aaa28 aaa-29 aaa29 aaa-29-ctxt aaa-29-np aaa-29-rv aaa-29-rv-ctxt aaa-30 aaa30 aaa-30-ctxt aaa-30-rv aaa-30-rv-ctxt aaa-30-s aaa-30-s-ctxt aaa-30-s-rv aaa-30-s-rv-ct aaa-30-srvctxt aaa-36 aaa36 aaa-36-rv aaa-40 aaa40 aaa-40-rv aaa-48 aaa48 aaa-48-rv aaa-59 aaa59 aaa-60 aaa60 aaa-60-rv aaa-60-s aaa-60-s-rv aaa-60-s-rv-de aaa-60-s-rvdec aaa-ctxt aaa-db aaadb aaa+dec aaa+rv aaa-rv aaa-rv-ctxt aaa-rv-unk aaa-s aaa-s-ctxt aaa-s-rv aaa-s-rv-ctxt aaa+unk aaa-unk act4 act5 act5-s act5s addrinfo adm1 adm1a adm2 adm21 adm3 adm31 adm36 adm3a adm3a+ adm3aplus adm42 adm42-nl adm5 aed aed512 agile agiles aj aj830 aj832 alto-h19 altoh19 alto-heath altoheath ambas ambassador ampex ampex175 ampex175-b annarbor ansi ansi+arrows ansi+cup ansi+erase ansi+idc ansi+idl ansi+idl1 ansi+inittabs ansi+local ansi+local1 ansi+pp ansi+rca ansi+rep ansi+sgr ansi+sgrbold ansi+sgrdim ansi+sgrso ansi+sgrul ansi+tabs apple apple-soroc apple-v80 arpanet at386 AT386 at386-m AT386-M att2300 ATT2300 att2300-x40 ATT2300-x40 att2350 ATT2350 att2350-x40 ATT2350-x40 att4410 ATT4410 att4410-nfk ATT4410-nfk att4410-nsl ATT4410-nsl att4410v1 ATT4410v1 att4410v1-w ATT4410v1-w att4410-w att4415 ATT4415 att4415+nl att4415-nl ATT4415+nl ATT4415-nl att4415-rv ATT4415-rv att4415-rv-nl ATT4415-rv-nl att4415-w ATT4415-w att4415-w-nl ATT4415-w-nl att4415-w-rv ATT4415-w-rv att4415-w-rv-n ATT4415-w-rv-n att4418 ATT4418 att4418-w ATT4418-w att4424 ATT4424 att4424-1 ATT4424-1 att4425 ATT4425 att4425-fk att4425-nl ATT4425-nl att4425-nl-w ATT4425-nl-w att4425-w ATT4425-w att4425-w-fk ATT4425-w-fk att4426 ATT4426 att500 ATT500 att510a att510d att513 ATT513 att513-page att5310 ATT5310 att5320 ATT5320 att5410 ATT5410 att5410-nfk ATT5410-nfk att5410-nsl ATT5410-nsl att5410v1 ATT5410v1 att5410v1-w ATT5410v1-w att5410-w ATT5410-w att5418 ATT5418 att5418-w ATT5418-w att5420 ATT5420 att5420_2 ATT5420_2 att5420_2-w ATT5420_2-w att5420+nl att5420-nl ATT5420+nl ATT5420-nl att5420-rv ATT5420-rv att5420-rv-nl ATT5420-rv-nl att5420-w ATT5420-w att5420-w-nl ATT5420-w-nl att5420-w-rv ATT5420-w-rv att5420-w-rv-n ATT5420-w-rv-n att5425 ATT5425 att5425-nl ATT5425-nl att5425-nl-w ATT5425-nl-w att5425-w ATT5425-w att5425-w-fk ATT5425-w-fk att5620 ATT5620 att5620-24 ATT5620-24 att5620-34 ATT5620-34 att605 ATT605 att605-w ATT605-w att610 ATT610 att610-103k ATT610-103k att610-103k-w ATT610-103k-w att610-w ATT610-w att615 ATT615 att615-103k ATT615-103k att615-103k-w ATT615-103k-w att615-w ATT615-w att620 ATT620 att620-103k ATT620-103k att620-103k-w ATT620-103k-w att620-w ATT620-w att630 att630-24 attgeneric attis513-pfk avt avt-ns avt-rv avt-rv-ns avt-rv-s avt-rv-w avt+s avt-s avt-s-rv avt-w avt-w-ns avt-w-rv avt-w-rv-ns avt-w-rv-s avt-w-s avt-w-s-rv bantam bc bct500 BCT500 bct510a bct510d beacon beacon-s beehive4 beehiveIIIm bg1.25 bg1.25nv bg1.25rv bg2.0 bg2.0nv bg2.0rv bg3.10 bg3.10nv bg3.10rv bgn bgnv bgrv bh3m bh4 bitgraph blit blitlayer bussiplexer c100 c100-1p c1004p c100-4p c100-rv c100rv c100-rv-4p c100rv4p c100-rv-4p-na c100rv4pna c100-rv-4p-pp c100rv4ppp c100-rv-na c100rvna c100-rv-pp c100rvpp c100rvs c100s c104 c108 c108-4 c108-4p c108-4p-acs c108-8 c108-8p c108-8p-acs c108-8p-na c108-8p-rv-na c108+acs c108-na c108-na-8p c108-na-acs c108-rv c108-rv-4p c108-rv-4p-acs c108-rv-8p c108-rv-8p-acs c108-rv-na c108-rv-na-8p c108-rv-na-acs c108-w c108-w-8p c108-w-acs c5 c721 c721-w ca22851 carlock cbblit cb-unix cbunix cdc cdc456 cdc456tst cdc721 cdc721-w cdc722 cdc722-30 cdi cdi1203 cg7900 chromatics ci8510 citoh citoh-6lpi citoh-8lpi citoh-comp citoh-elite citoh-pica citoh-prop citoh-ps coherent colorscan compucolor2 concept concept100 concept100-rv concept108 concept108-4p concept108-8p concept108-na- concept108na8p concept108-rv- concept108rv4p concept108-w-8 concept108-w8p concept-avt conceptavt cops cops-10 cops10 cs10 cs10-w ct82 ct8500 ctrm d100 d132 d200 d80 d800 datagraphix datakit datamedia2500 datapoint dataspeed40 dd5000 de decwriter delta de-nroff deroff dg dg6053 diablo diablo-m8 dialogue dialogue80 dialup digilog direct direct800 dm1520 dm1521 dm2500 dm3025 dm3045 dm80 dm80-w dmd dmd-24 dmd-34 dmdt80 dmdt80-w dp3 dp3360 ds40 ds40-2 dt80 dt80-w dtc dtc300s dtc382 dumb dw dw1 dw2 dw3 dw4 emots env230 envision230 ep40 ep4000 ep4080 ep48 ergo4000 esprit ethernet ex3000 exidy exidy2500 f100 f100-rv f110 f110-14 f110-14w f110-w f1720 f1720a f200 f200vi f200vi-w f200-w falco falco-p falco-tsl-1sp fixterm fortune fox freedom freedom100 freedom110 freedom200 freedom-rv fviewpoint gigi gs5430 gs5430-22 gs5430-24 gs6300 gsi gt100 gt100a gt40 gt42 guru guru-24 guru-33 guru-33-rv guru-33-s guru-44 guru-44-s guru-76 guru-76-lp guru-76-s guru-76-w guru-76-wm guru-76-w-s guru-lp guru-nctxt guru+rv guru-rv guru+s guru-s guru+unk h1000 h1420 h1500 h1510 h1510t h1520 h1552 h1552-rv h19 h19-a h19a h19A h19-b h19b h19-bs h19bs h19-pb h19-smul h19-u h19u h2000 h89 heath heath-19 heath-ansi heathkit heathkit-a hewlett-packar hewlettpackard hp hp110 hp150 hp2382 hp2382a hp2397 hp2397a hp2621 hp2621-48 hp2621-a hp2621a hp2621A hp2621a-a hp2621b hp2621-ba hp2621b-kx hp2621b-kx-p hp2621b-p hp2621-fl hp2621-k45 hp2621k45 hp2621-nl hp2621nl hp2621-nt hp2621nt hp2621p hp2621p-a hp2621-pb hp2621-wl hp2621wl hp2622 hp2622a hp2623 hp2623a hp2624 hp2624-10p hp2624a hp2624a-10p hp2624b hp2624b-10p hp2624b-10p-p hp2624b-4p hp2624b-4p-p hp2624b-p hp2626 hp2626-12 hp2626-12-s hp2626-12x40 hp2626a hp2626-ns hp2626p hp2626-s hp2626-x40 hp262x hp2640a hp2640b hp2644a hp2645 hp2648 hp2648a hp45 hp+arrows hp+color hp+labels hp+pfk+arrows hp+pfk+cr hp+pfk-cr hp+printer i100 i3101 i400 ibm ibm3101 ibm5051 ibm-pc ibmpc ibm-system1 infoton infotonKAS intertec intertube intertube2 intext intext2 intextii ips iq120 iq140 iris iris40 iris-ansi iris-ansi-24 iris-ansi-24-net iris-ansi-66 iris-ansi-66-net iris-ansi-net iris-ansi-nowrap iris-tp isc isc8001 it it2 jerq k45 klc ktm la120 lp lpr m-100 m100 m8 mdl110 megatek memhp microb microbee microkit microterm microterm5 mime mime1 mime2 mime2a mime2a-s mime2as mime2a-v mime2av mime314 mime-3a mime-3ax mime-adm3a mime-adm3ax mime-fb mimefb mime-hb mimehb mimei mimeii mime-na mime-pb minansi mkt mm3 mm314 mransi mw2 MZ ncr7900 ncr7900i ncr7900i-na ncr7900iv ncr7900-na ncr7901 nec net netronics netty netty-Tabs netty-vi network netx newhp newhpkeyboard nuc nucterm o31 oadm31 oblit oc100 oconcept ofortune ofos ojerq omron one_line one_linepty osborne osborne1 otty5410 otty5420 ovi300 owl ozzie patch patchboard pbox pc pc52 pc6300plus PC6300PLUS pc7300 PC7300 pc-coherent pc-venix pcz19 pe1100 pe1200 pe1251 pe550 pe6100 pe6300 pe6312 pe7000c pe7000m plasma plugboard print printer printerbox printing ps pt505 pt505-22 pt505-24 pty qms-diablo qume qume5 ramtek rayterm reach regent regent100 regent20 regent200 regent25 regent40 regent40+ regent40-s regent60 regent60-na rwsiris rwsiris24 s1500 sb sb1 sb2 sb3 sbg sbi sc410 sc415 scanset scanset-n screwpoint scrhp sexidy simterm smarterm smarterm-s smartvid smiris sol sol1 sol2 soroc spinwriter sun sun1 sun2 superbee superbrain sv40 sv80 switch swtp synertek system1 t10 t1061 t1061f t16 t3700 t3800 t500 tab tab132 tab132-rv tab132-w tab132-w-rv tec tec400 tec500 tek tek4012 tek4013 tek4014 tek4014-sm tek4015 tek4015-sm tek4023 tek4024 tek4025 tek4025-17 tek4025-17-ws tek4025-ex tek4027 tek4105 tek4105-30 tek4107 tek4109 tek4112 tek4112-5 tek4112-d tek4115 tek4205 teleray teleray3700 teletec televideo950 terak terminet terminet1200 terminet300 tex ti ti700 ti733 ti735 ti745 ti800 tn1200 tn300 trs-100 trs100 trs16 trs-80 trs80 trs80-1 trs80-100 trs80-16 ts-1 ts1 ts100 ts100-ctxt ts100-sp tty tty33 tty35 tty37 tty40 tty43 tty4420 tty4424 tty4424-1 tty4426 tty5410 tty5410-nfk tty5410-nsl tty5410v1 tty5410v1-w tty5410-w tty5420 tty5420+nl tty5420-nl tty5420-rv tty5420-rv-nl tty5420-w tty5420-w-nl tty5420-w-rv tty5420-w-rv-n tty5425 tty5425-fk tty5425-nl tty5425-nl-w tty5425-w tty5425-w-fk tty5620 ttydmd ttywilliams tvi tvi-2p tvi2p tvi803 tvi912 tvi9122p tvi912-2p tvi912b tvi912c tvi912cc tvi920 tvi9202p tvi920-2p tvi920b tvi920c tvi925 tvi950 tvi9502p tvi950-2p tvi9504p tvi950-4p tvi950-ap tvi950-b tvi950b tvi950-ns tvi950ns tvi950-rv tvi950rv tvi950-rv-2p tvi950rv2p tvi950-rv-4p tvi950rv4p ubell ubellchar unitrm18 unix_pc unixpc unknown uts30 v50am v5410 v90 vanilla vc103 vc203 vc303 vc303-a vc403a vc404 vc404-na vc404-s vc404-s-na vc415 venix vi200 vi200-f vi200-ic vi200-rv vi200-rv-ic vi300 vi300-aw vi300-rv vi300-ss vi50 vi550 vic vic20 viewpoint viewpoint-90 virtual visual visual50 vitty vk100 vs100 vs100s vt100 vt100-am vt100am vt100-bot-s vt100-nam vt100nam vt100-nam-w vt100-nav vt100-nav-w vt100-np vt100-s vt100s vt100-s-bot vt100-s-top vt100-top-s vt100-w vt100w vt100-w-am vt100-w-nam vt100-w-nav vt125 vt132 vt220 vt50 vt50h vt52 vt-61 vt61 vt61.5 wsiris wsiris24 wy100 wy-50 wy50 wyse-50 wyse50 x1700 x1720 x1750 x820 xitex xl83 xtalk xterm xterms ya z19 z29 z29b z30 zen30 zenith zenith29'.split(' '));TERMINFO.add('p9')}
+  return TERMINFO.has(t);
+}
+cmd('tset','/bin',function(a,raw,words){
+  var w=words.slice(1),USAGE='usage: tset [-] [-hrsuIQS] [-eC] [-kC] [-m [ident][test speed]:type] [type]',o={maps:[]},type=null,def=null,i,bad=null;
+  function fatal(m,x){bad=[m+x,USAGE]}
+  function ch(s,dflt){ /* -e and -k: ^X a control character, ^? delete */
+    if(!s)return dflt;
+    if(s.charAt(0)==='^'&&s.length>1)return s.charAt(1)==='?'?'\x7f':String.fromCharCode(s.charCodeAt(1)&31);
+    return s.charAt(0);
+  }
+  function next(){if(i+1>=w.length){fatal('Too few args: ',w[i]);return null}if(w[i+1].charAt(0)==='-'){fatal('Unexpected arg: ',w[i+1]);return null}return w[++i]}
+  for(i=0;i<w.length&&!bad;i++){
+    var p=w[i];
+    if(p.charAt(0)!=='-'){def=p;continue}
+    if(p==='-'){o.report=true;continue}
+    for(var k=1;k<p.length&&!bad;k++){
+      var f=p.charAt(k),rest=p.slice(k+1);
+      if(/[hrsuIQS]/.test(f)){o[f]=true;continue}
+      if(f==='e'||f==='E'||f==='k'){
+        var c=rest.charAt(0)==='^'&&rest.length>1?rest.slice(0,2):rest.charAt(0);
+        o[f==='k'?'kill':'erase']=ch(c,f==='k'?'\x18':-1);if(f==='E')o.special=true;
+        k+=c.length;continue;
+      }
+      if(f==='m'||f==='d'||f==='p'||f==='a'){
+        var m=rest||next();if(m===null)break;
+        if(f!=='m'){o.maps.push({id:{d:'dialup',p:'plugboard',a:'arpanet'}[f],test:'',type:m});k=p.length;continue}
+        var mm=/^([A-Za-z0-9]*)([<>=@!]*)(B?[\d.]*|exta|extb)(?::(.*))?$/.exec(m);
+        if(mm&&mm[4]===undefined){var t2=next();if(t2===null)break;mm[4]=t2.replace(/^:/,'')}
+        if(mm)o.maps.push({id:mm[1],test:mm[2],speed:mm[3].replace(/^B/,''),type:mm[4]});
+        k=p.length;continue;
+      }
+      fatal('Bad flag -',f);
+    }
+  }
+  if(bad){P.say(bad.map(function(l){return [l,'err']}));P.status(1);return}
+  var sh=P.env.SHELL||'',csh=/csh$/.test(sh),set=o.s||o.S;
+  type=def&&!o.maps.length?def:(!o.h&&P.env.TERM)||null;
+  if(!type){ /* /etc/ttytype: the line's own */
+    var tt=P.find('/etc/ttytype',true);
+    (tt&&tt.type==='f'?P.text(tt):[]).forEach(function(l){var x=l.trim().split(/\s+/);if(!type&&x[1]==='ttyd2')type=x[0]});
+  }
+  if(!type)type='unknown';
+  if(o.maps.length){ /* the first mapping that holds: its identifier (none: any) and its test of the line's speed */
+    if(def)o.maps.push({id:'',test:'',type:def});
+    var sp=P.baud()||9600,ask=type.charAt(0)==='?',bare=type.replace(/^\?/,'');
+    o.maps.some(function(m){
+      if(m.id&&m.id!==bare)return false;
+      if(m.test&&m.speed){var n=parseFloat(m.speed),not=/!/.test(m.test),r=(/>/.test(m.test)&&sp>n)||(/[=@]/.test(m.test)&&sp===n)||(/</.test(m.test)&&sp<n);if(not?r:!r)return false}
+      type=m.type;return true;
+    });
+    if(ask&&type===bare)type='?'+type;
+  }
+  var asked=false;
+  function settle(){
+    var erase0='\b',kill0='\x15';
+    function rep(name,n,old){
+      if(o.Q||(n===old&&n===(name==='Erase'?erase0:kill0)))return;
+      P.typeLine(name+(n===old?' is ':' set to ')+(n==='\x7f'?'delete':n<' '?'control-'+String.fromCharCode(n.charCodeAt(0)^64):n),'err');
+    }
+    if(!o.report||o.r||set){
+      var e=o.erase===-1?'\b':o.erase||erase0,kl=o.kill||kill0;
+      rep('Erase',e,erase0);rep('Kill',kl,kill0);
+      if(!o.I)P.pause(1000); /* the initialization sent, a carriage return, and a second for the terminal to settle */
+    }
+    if(set){
+      if(o.s)P.say(csh?['set noglob;','setenv TERM '+type+';','unset noglob;']:['export TERM;','TERM='+type+';']);
+      else P.typeLine(type);
+    }
+    else if(o.report)P.typeLine(type);
+    if(o.r)P.typeLine('Terminal type is '+type,'err');
+  }
+  (function check(){
+    if(type.charAt(0)==='?'||asked){
+      var t0=type.replace(/^\?/,'')||'unknown';
+      P.ask('TERM = ('+t0+') ',function(l){
+        if(l===P.INT)return;
+        type=l&&l.trim()?l.trim():t0;asked=false;
+        if(!knownTerm(type)){P.typeLine('Type '+type+' unknown','err');if(!set){P.status(1);return}type='unknown';asked=true;check();return}
+        settle();
+      });
+      return;
+    }
+    if(!knownTerm(type)){P.typeLine('Type '+type+' unknown','err');if(!set){P.status(1);return}type='unknown';asked=true;check();return}
+    settle();
+  })();
+});
 })(window.Phosphor);
