@@ -306,6 +306,10 @@ function Stream(){
   }
 }
 function RunErr(name,extra){this.name=name;this.extra=extra}
+/* a result past the largest the processor holds (2**127 less a bit): the exponent overflow fault, taken in the
+   library operator named, if any (MR12.8: dexp (100.0d0) in double_exponential_, a float bin (27) exp in exponential_,
+   a real to an integer power in single_power_integer_) */
+function ovf(v,op){if(!isFinite(v)||Math.abs(v)>=1.7014118346046923e38){var e=new RunErr('overflow');e.op=op;throw e}return v}
 
 /* ---------- the object segments ---------- */
 function objectFor(srcN,srcName,lang,prog){
@@ -321,7 +325,7 @@ M.runObject=function(n,args,typed){ /* a program that pl1 or fortran made: it ru
   var o=n.obj,prog;
   try{prog=o.lang==='pl1'?pl1Compile(o.src,o.name).prog:ftCompile(o.src,o.name).prog}catch(e){prog=null}
   if(!prog){M.err('Error:  Bad object segment. '+M.mp(P.pathOf(n)));return}
-  var where=M.mp(P.pathOf(n)),st=Stream();
+  var where=M.mp(P.pathOf(n))+(o.lang==='pl1'?'':'$main_'),st=Stream(); /* a FORTRAN program's entry is main_ (MR12.8: de$main_|61) */
   var gen=o.lang==='pl1'?pl1Run(prog,st,where,args):ftRun(prog,st,where);
   drive(gen,st,where);
 };
@@ -355,7 +359,8 @@ function drive(gen,st,where){
           if(e instanceof RunErr){
             S.level++;
             M.err('');
-            M.err('Error:  '+e.name+' condition by '+where+(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
+            M.err('Error:  '+(e.name==='overflow'?'Exponent overflow':e.name+' condition')+' by '+where+(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
+            if(e.op)M.err('(while in operator '+e.op+')');
             if(e.extra)e.extra.forEach(function(x){M.err(x)});
             M.err('system handler for error returns to command level');
             res();return;
@@ -853,9 +858,9 @@ function* pl1Run(prog,st,where,args){
   }
   function fFn(x,name){ /* sqrt, sin and the rest: a float of the argument's base and precision */
     var f=fA(x),q=qv(x),r;
-    if(f.b==='b'&&f.p<=27)r=qbits(qnum(Math[name](num(x))),27,false);
+    if(f.b==='b'&&f.p<=27)r=qbits(qnum(name==='exp'?ovf(Math.exp(num(x)),'exponential_'):Math[name](num(x))),27,false);
     else{
-      if(name==='exp'&&f.b==='b')r=DX(q); /* double_exponential_, as the processor computes it */
+      if(name==='exp'&&f.b==='b'){r=DX(q);if(!r)ovf(Infinity,'double_exponential_')} /* double_exponential_, as the processor computes it */
       if(!r){r=name==='log10'?qdiv(QM.log(q),QM.log(qstr('10'))):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
     }
     return N(qval(r),true,{bs:f.b,p:f.p,q:r});
@@ -1399,6 +1404,8 @@ function ftStmt(s,diag){
     if((m=low.match(/^dimension\s+(.*)$/)))return {k:'decl',type:null,items:splitTop(t.slice(9)).map(function(x){var mm=x.trim().match(/^([a-z][a-z0-9_$]*)\s*\((.*)\)$/i);if(!mm)throw ['syntax',x];return {name:mm[1].toLowerCase(),dims:splitTop(mm[2]).map(fexpr)}})};
     if(/^(implicit|common|save|external|intrinsic|program|data)\b/.test(low))return {k:'null'};
     if((m=low.match(/^print\s*(\*|\d+)\s*(?:,(.*))?$/)))return {k:'print',fmt:m[1]==='*'?'*':+m[1],items:m[2]?splitTop(t.slice(t.indexOf(',')+1)).map(fexpr):[]};
+    /* print, list: list-directed, as print * (MR12.8: print, x prints .165163625499400186D+39 for dexp (88.0d0)) */
+    if((m=low.match(/^print\s*,(.*)$/)))return {k:'print',fmt:'*',items:splitTop(t.slice(t.indexOf(',')+1)).map(fexpr)};
     if((m=low.match(/^(write|read)\s*\(\s*([^,)]+)\s*(?:,\s*([^)]*))?\)\s*(.*)$/))){
       var f=m[3]===undefined?'*':m[3].trim().replace(/^fmt\s*=\s*/,'');
       return {k:m[1],unit:m[2],fmt:f==='*'?'*':/^\d+$/.test(f)?+f:f,items:m[4]?splitTop(t.slice(t.length-m[4].length)).map(fexpr):[]};
@@ -1586,7 +1593,7 @@ function* ftRun(prog,st,where){
       var q=qOf(x),q2=a.length>1?qOf(a[1]):null;
       switch(dn){
         case 'sqrt':if(q.n<Z0)throw new RunErr('error',['dsqrt: argument is negative']);return D(qbits(QM.sqrt(q),63,true)); /* the square root rounded, the others cut */
-        case 'exp':{var dx=DX(q);return D(dx||qbits(QM.exp(q),63,false))}
+        case 'exp':{var dx=DX(q);if(!dx)ovf(Infinity,'double_exponential_');return D(dx)}
         case 'log':case 'alog':if(q.n<=Z0)throw new RunErr('error',['dlog: argument is zero or negative']);return D(qbits(QM.log(q),63,false));
         case 'log10':case 'alog10':if(q.n<=Z0)throw new RunErr('error',['dlog10: argument is zero or negative']);return D(qbits(qdiv(QM.log(q),QM.log(qstr('10'))),63,false));
         case 'sin':return D(qbits(QM.sin(q),63,false));case 'cos':return D(qbits(QM.cos(q),63,false));
@@ -1609,7 +1616,7 @@ function* ftRun(prog,st,where){
       case 'abs':case 'iabs':return isInt(x)?I(Math.abs(num(x))):R(Math.abs(num(x)));
       case 'sqrt':{if(num(x)<0)throw new RunErr('error',['sqrt: argument is negative']);return R(Math.sqrt(num(x)))}
       case 'sin':return R(Math.sin(num(x)));case 'cos':return R(Math.cos(num(x)));case 'tan':return R(Math.tan(num(x)));
-      case 'atan':return R(Math.atan(num(x)));case 'exp':return R(Math.exp(num(x)));
+      case 'atan':return R(Math.atan(num(x)));case 'exp':return R(ovf(Math.exp(num(x)),'exponential_'));
       case 'alog':case 'log':return R(Math.log(num(x)));case 'alog10':case 'log10':return R(Math.log10(num(x)));
       case 'int':case 'ifix':return I(isDp(x)?Number(qtrunc(x.q)):Math.trunc(num(x)));case 'nint':return I(Math.round(num(x)));
       case 'real':case 'float':return R(isDp(x)?qval(qbits(x.q,27,false)):num(x));
@@ -1661,7 +1668,7 @@ function* ftRun(prog,st,where){
         switch(e.op){
           case '+':r=u+w;break;case '-':r=u-w;break;case '*':r=u*w;break;
           case '/':if(w===0)throw new RunErr(ii?'zerodivide':'zerodivide');r=ii?Math.trunc(u/w):sgl(u/w,false);break; /* fdv: a 27-bit quotient */
-          case '**':r=Math.pow(u,w);if(ii)r=Math.trunc(r);break;
+          case '**':r=Math.pow(u,w);if(ii)r=Math.trunc(r);else ovf(r,isInt(y)?'single_power_integer_':null);break;
         }
         if(ii&&Math.abs(r)>34359738367)throw new RunErr('fixedoverflow');
         return ii?I(r):R(r,isDp(x)||isDp(y));
