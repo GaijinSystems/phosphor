@@ -29,9 +29,10 @@ function sysLogicals(){
   return T;
 }
 LNM.system=sysLogicals();
+function tt(){return P.vmsTT||'TXA2'} /* the terminal this process has: the visitor's own line, or the console, OPA0: (wreck.js) */
 function newProcess(){ /* a login: the process's and the job's own names, and the default device */
-  var home=dirName(P.st.home,DEFDEV),dev=home.replace(/\[.*$/,'');
-  LNM.process={'SYS$COMMAND':'_TXA2:','SYS$DISK':DEFDEV,'SYS$ERROR':'_TXA2:','SYS$INPUT':'_TXA2:','SYS$OUTPUT':'_TXA2:','TT':'TXA2:'};
+  var home=dirName(P.st.home,DEFDEV),dev=home.replace(/\[.*$/,''),t=tt();
+  LNM.process={'SYS$COMMAND':'_'+t+':','SYS$DISK':DEFDEV,'SYS$ERROR':'_'+t+':','SYS$INPUT':'_'+t+':','SYS$OUTPUT':'_'+t+':','TT':t+':'};
   LNM.job={'SYS$LOGIN':home,'SYS$LOGIN_DEVICE':dev,'SYS$SCRATCH':home};
 }
 function lnm(name){ /* the translation, or null */
@@ -498,7 +499,9 @@ function showKey(w){
   var k=SHOWK.filter(function(x){return abbr(w,x[0],x[1])})[0];
   return k||(SHOWK.some(function(x){return x[0].indexOf(w)===0})?'ambiguous':'unknown');
 }
-var PID_OPER='0000008B',PID_ME='00000094'; /* VAX/VMS V4 PIDs: eight hex digits, the low ones the process slot */
+var PID_OPER='0000008B',PID_ME='00000094',PID_CON='00000096'; /* VAX/VMS V4 PIDs: eight hex digits, the low ones the process slot */
+function pid(t){return t==='OPA0'?PID_CON:PID_ME} /* the visitor's process on TXA2:, or the one logged in at the console */
+function others(){return P.vmsOther&&P.vmsOther()||[]} /* the visitor's process on the other terminal, logged in there too: [{user, tt}] */
 var SHOWK=[
   ['time',2,[],function(){P.typeLine('  '+timeStr(now()))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()))}],
   ['default',3,[],function(){P.typeLine('  '+dirName(P.st.cwd,DEFDEV))}],
@@ -506,8 +509,9 @@ var SHOWK=[
      so OPERATOR's is OPERATOR and yours is yours. Their layouts, and the PIDs' form, are VAX/VMS V4.6's own, as it shows
      them run under SIMH (SHOW SYSTEM lists the NULL process too) */
   ['users',1,['output'],function(me){
-    say(['          VAX/VMS Interactive Users','           '+absTime(now()),'    Total number of interactive users = 2','',' Username     Process Name      PID     Terminal',
-      ' '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(16)+PID_OPER+'  TXA0:',' '+me.slice(0,12).padEnd(13)+me.slice(0,15).padEnd(16)+PID_ME+'  TXA2:']);
+    var U=[{user:me,tt:tt()}].concat(others());
+    say(['          VAX/VMS Interactive Users','           '+absTime(now()),'    Total number of interactive users = '+(1+U.length),'',' Username     Process Name      PID     Terminal',
+      ' '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(16)+PID_OPER+'  TXA0:'].concat(U.map(function(u){return ' '+up(u.user).slice(0,12).padEnd(13)+up(u.user).slice(0,15).padEnd(16)+pid(u.tt)+'  '+u.tt+':'})));
   }],
   ['system',3,['batch','full','network','output','process','subprocess'],function(me){
     var T=now();
@@ -520,10 +524,11 @@ var SHOWK=[
       '00000086 JOB_CONTROL     HIB      9      690   0 00:00:03.67        96     88',
       '00000087 SYMBIONT_0001   HIB      4       42   0 00:00:00.51        65     44',
       PID_OPER+' OPERATOR        LEF      4     3120   0 00:02:12.40      2714    301',
-      PID_ME+' '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02       402    187']);
+      pid(tt())+' '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02       402    187'].concat(others().map(function(u){
+        return pid(u.tt)+' '+up(u.user).slice(0,15).padEnd(16)+'LEF      4       27   0 00:00:00.84       388    181'}))); /* the other one waits for its terminal */
   }],
   ['process',1,['accounting','all','continuous','identification','memory','output','privileges','quotas','subprocesses'],function(me){
-    say(['',absTime(now())+'   '+'TXA2:'.padEnd(19)+'User: '+me,'Pid: '+PID_ME+'   Proc. name: '+me.slice(0,15).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: TXA2:']);
+    say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+me,'Pid: '+pid(tt())+'   Proc. name: '+me.slice(0,15).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: '+tt()+':']);
   }],
   /* SHOW MEMORY and SHOW DEVICES in VAX/VMS V4.6's layouts: each count right-aligned in a column of twelve; the devices
      by class, disks, tapes, terminals, printers, each class under its own heading */
@@ -557,7 +562,7 @@ var SHOWK=[
     say(['  Status on  '+absTime(now())+'     Elapsed CPU :   0 00:00:01.02','  Buff. I/O :'+r(31,9)+'    Cur. ws. :'+r(200,8)+'    Open files :'+r(0,10),'  Dir. I/O :'+r(12,10)+'    Phys. Mem. :'+r(187,8)+'    Page Faults :'+r(402,9)]);
   }],
   ['symbol',3,['all','global','local','log'],function(me,a,q,raw){showSymbol(a[1],q,raw)}],
-  ['terminal',2,['output','permanent'],function(me){say(['Terminal: _TXA2:      Device_Type: VT100         Owner: '+me,'','   Input:    9600      LFfill:  0      Width:  80      Parity: None','   Output:   9600      CRfill:  0      Page:   24','',
+  ['terminal',2,['output','permanent'],function(me){say(['Terminal: _'+tt()+':      Device_Type: VT100         Owner: '+me,'','   Input:    9600      LFfill:  0      Width:  80      Parity: None','   Output:   9600      CRfill:  0      Page:   24','',
     'Terminal Characteristics:', /* the table, as VAX/VMS V4.6's SHOW TERMINAL shows it for a VT100 */
     '   Interactive        Echo               Type_ahead         No Escape',
     '   No Hostsync        TTsync             Lowercase          Tab',
@@ -652,11 +657,13 @@ verb('write',2,function(a,q,raw){
 },function(){return null}); /* WRITEQ, checked above */
 verb('exit',3,function(){if(P.inScript())P.loop('exit')}); /* the end of a command procedure; at the prompt, nothing */
 verb('logout',2,function(a,q){
-  if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
+  if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
   P.say(['  '+up(P.st.user).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
   SYM={local:{},global:{}}; /* the process's symbols go with it, and its prompt, and its logical names */
   promptBack();
   LNM.process={};LNM.job={};
+  if(P.vmsConsoleOut&&P.vmsConsoleOut())return; /* at the console, OPA0: its line is idle again (wreck.js) */
+  OUT=true;
   if(P.vmsUafGone&&P.vmsUafGone()){P.vmsLoginDead();return} /* SYSUAF.DAT gone: the line's next login cannot be checked (wreck.js) */
   P.logout();
 },['brief','full','hangup']);
@@ -876,7 +883,7 @@ function phone(hook,size,scroll,first){
       if(n!==node){msg=P.profile.offline;return}
       over=['Process Name    User Name       Terminal        Phone Status','',
         'OPERATOR'.padEnd(16)+'OPERATOR'.padEnd(16)+'TXA0:'.padEnd(16)+'available',
-        me.slice(0,15).padEnd(16)+me.slice(0,15).padEnd(16)+'TXA2:'.padEnd(16)+'available','','2 persons listed.'];
+        me.slice(0,15).padEnd(16)+me.slice(0,15).padEnd(16)+(tt()+':').padEnd(16)+'available','','2 persons listed.'];
       msg='Press any key to cancel the directory listing and continue.';
     }
     function run(line){
@@ -938,6 +945,11 @@ function diffSections(X,Y){ /* the runs where the files differ, by their longest
 /* symbols: NAME = expression and NAME := string define a local one, == and :== a global one; SHOW SYMBOL shows them.
    An expression here is integers, "strings" and symbols, with + - * / and parentheses */
 var SYM={local:{},global:{}};
+P.vmsProcess=function(s){ /* what a process has of its own, to put aside while the visitor is at the other terminal (wreck.js), and to give back */
+  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt]};
+  SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
+};
+P.vmsNewProcess=function(){SYM={local:{},global:{}};promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
 function symErr(name){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling',' \\'+up(name)+'\\')}
 function lookupSym(name,which){
   var n=up(name);
@@ -1117,6 +1129,8 @@ P.fallback=function(word,raw){
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").
    The site's own welcome follows the system's. SYSTEM's and FIELD's default directories are SYS$SYSROOT:[SYSMGR] and
    SYS$SYSROOT:[SYSMAINT] */
+var OUT=false; /* the visitor's line, TXA2:, has no one logged in since a LOGOUT */
+P.vmsOut=function(){return OUT};
 var LAST={},FAILS={}; /* each user's last interactive login, and the wrong passwords typed for it since */
 var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 /* an idle terminal line: Username: comes only once RETURN (or CTRL/C) is pressed, after the boot, a LOGOUT or a failed login,
@@ -1126,7 +1140,7 @@ P.onLoginFail=function(name){FAILS[name]=(FAILS[name]||0)+1};
 P.setup(function(){
   var site=P.profile.welcome,note=P.profile.mailNotice;
   P.profile.mailNotice='';
-  Object.defineProperty(P.profile,'welcome',{configurable:true,set:function(v){site=v},get:function(){loggedIn(site,note);return []}});
+  Object.defineProperty(P.profile,'welcome',{configurable:true,set:function(v){site=v},get:function(){if(!P.vmsQuiet)loggedIn(site,note);return []}}); /* vmsQuiet: the shell taken up again, not a login (wreck.js) */
 });
 function loggedIn(site,note){
   var me=P.st.user,t=now(),prev=LAST[me],fails=FAILS[me]||0;
@@ -1135,6 +1149,7 @@ function loggedIn(site,note){
     P.vmsLineDrop();
     return;
   }
+  if(P.vmsTT!=='OPA0')OUT=false;
   if(!prev){prev=new Date(P.fileDate.getTime());prev.setSeconds(7,120)} /* the first time: last night, when the files were */
   LAST[me]=t;delete FAILS[me];
   DEFDEV='DUA0:';
@@ -1184,8 +1199,9 @@ var TOPICS={ /* each: its lines, as HELP prints them under the name */
   '@':['Executes a command procedure. The file type is .COM unless you give one.','','Format:','','','  @file-spec'],
   LOGOUT:'Ends your session.',MAIL:'Reads your mail.',ABOUT:'Who owns this machine.',
   CONNECT:['Plugs the terminal into another machine.','With no name, lists the machines on the line.','','Format:','','','  CONNECT [name]'],
+  CONSOLE:['Walks to the VAX\'s console terminal, OPA0:, in the machine room, and back','again to your own, TXA2:. CTRL/P at your own terminal walks there and types','CTRL/P on it, which gives the console program, >>>.','','Format:','','','  CONSOLE'],
   SOUND:'Keyclicks on or off.',FILL:'A bigger screen, on or off.',EFFECTS:'Tube effects. EFFECTS AUTO, FULL or LITE.',SOURCE:'Where to get this terminal.'};
-function topicNames(){return Object.keys(TOPICS).filter(function(k){return k!=='CONNECT'||P.allowed.length>1}).sort()}
+function topicNames(){return Object.keys(TOPICS).filter(function(k){return k==='CONNECT'?P.allowed.length>1:k!=='CONSOLE'||!!P.profile.destroy}).sort()}
 function topicList(){ /* seven columns of eleven; a longer name takes two */
   var L=['','','  Additional information available:',''],row='';
   topicNames().forEach(function(n){

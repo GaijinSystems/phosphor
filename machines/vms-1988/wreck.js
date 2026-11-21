@@ -10,13 +10,16 @@
      log out, the guest among them. (On SYSUAF.DAT it changes nothing.)
    - INITIALIZE of DUA0:, the system disk, is refused while it is mounted, and it cannot be dismounted (commands.js).
    - the next start (a reload) fails where the real one did. ^P then gets the console (>>>).
+   - the console terminal, OPA0:, is in the machine room, and the terminal's word CONSOLE walks there and back; ^P at the
+     visitor's own terminal, TXA2:, walks there and types ^P on it. At OPA0: one may log in as on any line, SYSTEM among
+     them, which is how the owner mends what a guest cannot (a LOGINOUT.EXE no one may run); see the console section below.
    - the way back is the era's: at the console, B CS1 boots stand-alone BACKUP from the console floppy, and
      BACKUP MUA0:REQUIRED/SAVE_SET DUA0: restores the system from the distribution tape; the console's B then starts it,
      the installation asks the date, and the machine comes up as the kit has it: the site's files there, the visitor's gone. */
 (function(P){
 'use strict';
 var W=null;
-function dim(t){P.typeLine(t,'dim')}
+function dim(t){P.typeLine(t,'dim',null,{speed:.12})}
 function ask(m,p,then,hidden){ /* a line read in mode m: dropped if the mode has changed (^P) before it starts or after */
   MODE=m;
   P.queue(function(){if(MODE===m)P.ask(p,function(l){if(MODE===m)then(l===null||l===P.INT?'':String(l))},true,hidden)});
@@ -58,6 +61,7 @@ P.setup(function(){
   W=P.wreck;
   W.boot=start;
   W.ctrl=ctrl;
+  P.vmsTT='TXA2';
 });
 P.vmsProtected=function(n){ /* SET PROTECTION on a file: kept with the damage, so the next start finds it */
   if(!W||!W.on)return;
@@ -85,6 +89,7 @@ P.vmsUafGone=function(){return !!W&&W.on&&!there('sysuaf')}; /* LOGINOUT, at the
 var MODE=null,TOOK=false,LOGOUT=null; /* MODE: what reads the terminal now. TOOK: this start is the machine's */
 var BANNER=/^\s*VAX\/VMS Version /;
 function start(){
+  PROT=[];(function walk(n){if(n.prot)PROT.push(n);if(n.type==='d')Object.keys(n.kids).forEach(function(k){if(n.kids[k]!==n&&n.kids[k].parent===n)walk(n.kids[k])})})(P.root); /* the site's locked files, as a login other than SYSTEM's finds them */
   var s=W.state();
   if(s&&s.prot)Object.keys(s.prot).forEach(function(p){var n=P.find(p,true);if(n)n.vprot=s.prot[p]}); /* the protection SET PROTECTION gave */
   var lo=newest(F.loginout);LOGOUT=lo&&lo.vprot||null; /* its protection as INSTALL found it at this start */
@@ -97,14 +102,14 @@ function start(){
 }
 function upTo(re){var seen=false;W.bootLines(function(t){if(seen)return null;if(re.test(t))seen=true;return true})} /* the boot lines, to the one re matches */
 function before(re){W.bootLines(function(t){return re.test(t)?null:true})} /* the boot lines before the one re matches */
-function halted(){MODE=null;dim('(the VAX has halted. ^P gets the console.)')}
-function hung(){MODE=null;dim('(nothing more comes. ^P gets the console.)')}
+function halted(){MODE=null;HALTED=DEAD=true;RESUME=null;dim('(the VAX has halted. ^P gets the console.)')}
+function hung(){MODE=null;RESUME=function(){MODE=null};dim('(nothing more comes. ^P gets the console.)')}
 function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, and the STARTUP process */
   var g=stage();
   if(g==='restored'){ /* the REQUIRED save set's system, at its first start, goes on with the installation: it asks the date
     (VAX/VMS V4.6, under SIMH); the rest of the kit's questions are not asked here, and the machine comes up as installed */
     upTo(/^Logfile is /);P.typeLine('');
-    ask('date','Please enter the date and time (DD-MMM-YYYY HH:MM): ',function(){W.reinstall()});
+    (function date(quiet){RESUME=function(){date(true)};ask('date',quiet?'':'Please enter the date and time (DD-MMM-YYYY HH:MM): ',function(){W.reinstall()})})();
     return;
   }
   if(g==='vmb'){before(/^SYSBOOT>/);P.typeLine('%BOOT-F-Unable to locate BOOT file');halted();return} /* VMB, with no SYSBOOT.EXE (VAX/VMS V4.6) */
@@ -117,13 +122,15 @@ function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, a
   }
   MODE=null;
   W.bootLines(); /* 'uaf': the system comes up whole, but no login gets through */
-  idle();
+  if(WHERE==='OPA0')opaIdle();else idle();
 }
 /* the system up, but no login gets through: with no SYSUAF.DAT, RETURN wakes the line, Username: is asked, LOGINOUT says it
    cannot read the file and the line is idle again (VAX/VMS V4.6, on a terminal other than the console) */
 function idle(){
-  ask('idle','',function(){
+  ask('idle','',function(l){
+    if(word(l)){toOpa0(GO);return}
     ask('idle',P.profile.loginPrompt,function(name){
+      if(word(name)){toOpa0(GO);return}
       if(!name.trim()){idle();return}
       P.typeLine('Error accessing system authorization file');
       P.typeLine('File not found');
@@ -133,39 +140,245 @@ function idle(){
 }
 P.vmsLoginDead=function(){TOOK=true;idle()}; /* LOGOUT with SYSUAF.DAT gone: the next login fails the same way */
 
-/* ---------- the console (^P), and stand-alone BACKUP ---------- */
-function ctrl(k){ /* ^P: the console takes the terminal */
-  if(k!=='p'||!TOOK)return false;
-  if(MODE==='console')return true;
-  MODE='console';
-  P.endRead('');
-  P.typeLine('^P');
-  consoleAsk();
+/* ---------- the console terminal, OPA0:, and the console program (^P) ----------
+   The visitor's terminal is TXA2:. The VAX-11/785's console terminal, OPA0:, is in the machine room: the terminal's word
+   CONSOLE walks there, and back again, and ^P at TXA2: walks there and types ^P on it. On OPA0: VMS takes a login as on any
+   line, and the visitor's process on TXA2: waits meanwhile. ^P on OPA0: puts the console program (the console LSI-11's,
+   from the console floppy) in console I/O mode, >>>; the VAX goes on running. Until it halts, the console takes SHOW, SET,
+   CLEAR, HELP and HALT; what needs the processor is refused, with ?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED. HALT stops
+   it, HALTED AT and its PC, and then nothing runs: no terminal is answered, not even with an echo. CONTINUE goes on from
+   there, and SET TERMINAL PROGRAM gives the terminal back to VMS. B runs DEFBOO.CMD, whose first command halts the VAX, and
+   boots it again: here, a reload. A command the console does not know is ?'TEXT' IS INCORRECT. (DEC, VAX-11/780 Diagnostic
+   System User's Guide, EK-DS780-UG-002, 1979: the console's modes, its command list and abbreviations, and its error
+   messages; the PC, 80008B1F, is where an idle VAX/VMS V4.6 halts, its idle loop's BRB, seen under SIMH. The layout of SHOW's
+   second line, and what B prints before VMB's own lines, are not known here: unverified) */
+var TXOUT=false,PARK=false,WHERE='TXA2',CIO=false,HALTED=false,DEAD=false,INCMD=false,PENDP=false,OPA0IN=false,RESUME=null,PROT=[],TOLD=false;
+/* WHERE: the terminal the visitor is at. CIO: the console program has OPA0: (console I/O mode). HALTED: the VAX has halted;
+   DEAD: in a start that failed. INCMD: the walk began with the word CONSOLE, whose end gives TXA2:'s prompt back. PENDP: ^P
+   typed while a command ran on OPA0:. OPA0IN: someone is logged in there. RESUME: what VMS was reading on OPA0:, read on
+   (no prompt again) once the console gives the terminal back. AWAY: each terminal's process, while the visitor is at the other */
+var AWAY={TXA2:null,OPA0:null};
+var GO='(you go to the machine room, to the VAX\'s console terminal, OPA0:. CONSOLE takes you back.)',
+  GOP='(you go to the machine room, to the VAX\'s console terminal, OPA0:, and type ^P on it. CONSOLE takes you back.)';
+function word(l){return /^\s*console\s*$/i.test(l||'')} /* the terminal's own word, which no system there reads */
+function walk(){if(WHERE==='OPA0')toTxa2();else toOpa0(GO)}
+function rootish(u){return u===P.profile.rootName||u===P.profile.alsoRoot}
+function grab(){return {user:P.st.user,home:P.st.home,cwd:P.st.cwd,login:P.st.login,proc:P.vmsProcess()}}
+function become(s){ /* the process the visitor is at now: s, or none (a line no one is logged in at) */
+  var want=!!s&&rootish(s.user);
+  if(want&&!P.rootHeld())P.su();
+  else if(!want&&P.suNow())P.unsu();
+  if(P.rootHeld())PROT.forEach(function(n){n.prot=!want}); /* SYSTEM logged in at TXA2:, and someone else at OPA0: */
+  if(!s)return;
+  P.st.user=s.user;P.st.home=s.home;P.st.cwd=s.cwd;P.st.login=s.login;
+  if(s.proc)P.vmsProcess(s.proc);
+}
+function shellBack(login){ /* TXA2:'s DCL prompt again, the process as it was; login: a new one, LOGINOUT's welcome first */
+  var n=P.profile.noLogin;P.profile.noLogin=true;P.vmsQuiet=!login;
+  try{W.resume(function(){return null})}finally{P.profile.noLogin=n;P.vmsQuiet=false}
+}
+function atShell(){ /* TXA2: is at DCL's prompt, no program reading it, or its line is waiting for a login */
+  var t=document.getElementById('term'),o=document.getElementById('out'),l=o&&o.lastElementChild,p=rootish(P.st.user)?P.profile.rootPrompt:P.profile.prompt;
+  if(MODE!==null||!t||!l||!t.classList.contains('idle'))return false;
+  return P.vmsOut()||l.textContent.indexOf(p)===0||l.textContent.indexOf(p.toUpperCase())===0;
+}
+function unpark(){if(PARK){PARK=false;P.queue(function(){P.endRead('')})}} /* the read that kept TXA2:'s prompt from taking what was typed: done with */
+function toOpa0(note,p){ /* p: ^P is typed on it at once */
+  if(WHERE==='OPA0')return;
+  TXOUT=!TOOK&&P.vmsOut();
+  AWAY.TXA2=TOOK||TXOUT?null:grab(); /* a start that failed has no process on TXA2:, nor has a line no one is logged in at */
+  WHERE='OPA0';P.vmsTT='OPA0';MODE=null;
+  dim(note);
+  var s=OPA0IN?AWAY.OPA0:null;AWAY.OPA0=null;
+  become(s);
+  if(CIO||HALTED&&DEAD){CIO=true;unpark();consoleAsk();return}
+  if(p){ /* what VMS was doing there, to go on with once the console gives it back */
+    RESUME=HALTED?null:TOOK?(stage()==='uaf'?opaIdle:RESUME):s?function(){dcl()}:opaIdle;
+    console_();return;
+  }
+  if(HALTED){gone(true);return}
+  if(TOOK){if(stage()==='uaf')opaIdle();else if(RESUME)RESUME();else MODE=null;return} /* the start's own: a failed start's console, or stand-alone BACKUP */
+  if(s)dcl();else opaIdle();
+}
+function toTxa2(){
+  if(WHERE==='TXA2')return;
+  if(OPA0IN)AWAY.OPA0=grab();
+  WHERE='TXA2';P.vmsTT='TXA2';MODE=null;
+  dim('(you go back to your own terminal, TXA2:.)');
+  var s=AWAY.TXA2;AWAY.TXA2=null;
+  become(s);
+  if(HALTED&&!DEAD){gone(true);return}
+  if(TOOK){if(stage()==='uaf')idle();else MODE=null;return}
+  if(TXOUT){opaIdle();return} /* the line no one was logged in at: idle, as it was */
+  if(INCMD){INCMD=false;return} /* the word CONSOLE's command ends, and DCL prompts */
+  shellBack();
+}
+P.vmsOther=function(){ /* the visitor's process on the other terminal, for SHOW USERS and SHOW SYSTEM */
+  var s=WHERE==='TXA2'?(OPA0IN?AWAY.OPA0:null):AWAY.TXA2;
+  return s?[{user:s.user,tt:WHERE==='TXA2'?'OPA0':'TXA2'}]:[];
+};
+P.vmsConsoleOut=function(){ /* LOGOUT at OPA0: its line idle again */
+  if(WHERE!=='OPA0'||!OPA0IN)return false;
+  OPA0IN=false;become(null);
+  return true;
+};
+P.vmsStuck=function(){ /* LOGOUT refused at TXA2: where the owner would go */
+  if(TOLD||WHERE!=='TXA2'||!W||!W.on)return;
+  TOLD=true;dim('(the console terminal, OPA0:, is in the machine room: CONSOLE, or ^P, takes you there.)');
+};
+P.command({names:['console'],help:"the VAX's console terminal, in the machine room",terminal:true,noHelpFlag:true,enabled:function(p){return !!p.destroy},run:function(){
+  if(!W.on||WHERE!=='TXA2')return;
+  INCMD=true;toOpa0(GO);
+}});
+/* OPA0:'s line, while VMS has it: RETURN wakes it, then Username: and Password:, as at TXA2:. TXA2:'s own, logged out,
+   once the visitor has been to the console and back */
+function opaIdle(){
+  if(WHERE==='OPA0')RESUME=opaIdle;
+  ask('o-idle','',function(l){if(word(l)){walk();return}opaUser()},true);
+}
+function opaUser(quiet){
+  if(WHERE==='OPA0')RESUME=function(){opaUser(true)};
+  ask('o-user',quiet?'':P.profile.loginPrompt,function(name){
+    if(word(name)){walk();return}
+    var n=name.trim().toLowerCase(),R=P.profile;
+    if(!n){opaUser();return}
+    if(WHERE==='OPA0'&&P.vmsUafGone&&P.vmsUafGone()){uafLogin(0);return}
+    if(n===R.user){logIn(n);return} /* the guest, with no password */
+    opaWord(n,n===R.rootName?R.rootPassword:n===R.alsoRoot?R.alsoRootWord:null);
+  });
+}
+function opaWord(n,w,quiet){
+  if(WHERE==='OPA0')RESUME=function(){opaWord(n,w,true)};
+  ask('o-word',quiet?'':'Password: ',function(l){
+    if(w&&l.toLowerCase()===String(w).toLowerCase()){logIn(n);return}
+    P.pause(1400);P.typeLine(P.profile.loginFailed);
+    if(P.onLoginFail)P.onLoginFail(n);
+    opaIdle();
+  },true);
+}
+/* With SYSUAF.DAT gone, LOGINOUT lets the console in: it asks the password twice, and DCL's prompt follows, with no welcome
+   (VAX/VMS V4.6, under SIMH, Username: SYSTEM on OPA0:). The process is taken as SYSTEM's whatever the name: unverified */
+function uafLogin(k,quiet){
+  RESUME=function(){uafLogin(k,true)};
+  ask('o-word',quiet?'':'Password: ',function(){
+    if(!k){uafLogin(1);return}
+    become({user:P.profile.rootName,home:'/sys0/sysmgr',cwd:'/sys0/sysmgr',login:P.now()});
+    P.vmsNewProcess();OPA0IN=true;dcl();
+  },true);
+}
+function logIn(n){
+  if(P.vmsTablesShut&&P.vmsTablesShut(n)){ /* as at TXA2: LOGINOUT cannot map DCLTABLES, and Username: comes again */
+    P.say(['Error activating command interpreter tables DCLTABLES','Insufficient privilege or file protection violation','']);
+    opaUser();return;
+  }
+  var h=P.profile.home||P.profile.homes+'/'+n;
+  become({user:n,home:h,cwd:h,login:P.now()});
+  P.vmsNewProcess();
+  if(WHERE==='TXA2'){MODE=null;shellBack(true);return} /* LOGINOUT's welcome, LOGIN.COM, and DCL's prompt there */
+  OPA0IN=true;
+  P.say(P.profile.welcome); /* LOGINOUT's welcome and LOGIN.COM (commands.js) */
+  dcl();
+}
+function dcl(quiet){ /* DCL at OPA0: */
+  if(PENDP){PENDP=false;console_();return}
+  RESUME=function(){dcl(true)};
+  ask('o-dcl',quiet?'':rootish(P.st.user)?P.profile.rootPrompt:P.profile.prompt,function(l){
+    if(word(l)){toTxa2();return}
+    MODE='o-busy';
+    if(l.trim())P.exec(l);
+    P.queue(function(){
+      if(WHERE!=='OPA0'||MODE!=='o-busy')return;
+      MODE=null;
+      if(OPA0IN)dcl();else opaIdle();
+    });
+  });
+}
+/* the VAX halted: the terminal reads, and nothing answers or echoes */
+function gone(first){
+  if(first&&MODE!=='gone')dim('(the VAX has halted: nothing answers here.)');
+  ask('gone','',function(l){
+    if(word(l)){walk();return}
+    gone();
+  },true);
+}
+function ctrl(k){ /* ^P */
+  if(k!=='p'||!W||!W.on)return false;
+  if(CIO)return true; /* the console has the terminal already */
+  if(WHERE==='TXA2'){
+    var shell=!TOOK&&MODE===null;
+    if(shell&&!atShell())return true; /* a program has TXA2:, which takes ^P as nothing */
+    if(shell){ /* from DCL's prompt (or Username:): what was typed there goes, and what is typed until the console reads is no one's */
+      var kb=document.getElementById('kb');if(kb){kb.value='';kb.dispatchEvent(new Event('input',{bubbles:true}))}
+      INCMD=false;PARK=true;P.readLine('',true,true);
+    }
+    toOpa0(GOP,true);
+    if(!shell)P.endRead(''); /* TXA2:'s own read, a failed start's line or a halted VAX's: dropped */
+    return true;
+  }
+  if(MODE==='o-busy'){PENDP=true;return true} /* a command is running there: the console has it once DCL reads again */
+  console_();
   return true;
 }
-function consoleAsk(){ /* the 11/785's console: B boots as DEFBOO.CMD does, from DUA0; B CS1 from the console floppy */
+function console_(){ /* ^P on OPA0: console I/O mode */
+  CIO=true;MODE='console';
+  if(PARK){PARK=false;P.queue(function(){P.endRead('')})}else P.endRead('');
+  P.typeLine('^P');
+  consoleAsk();
+}
+function consoleAsk(){
   ask('console','>>>',function(l){
+    if(word(l)){toTxa2();return}
     l=l.trim().toUpperCase().replace(/\s+/g,' ');
-    if(!l||/^(H|HALT|I|INIT|INITIALIZE|UNJAM)$/.test(l)){consoleAsk();return}
-    if(/^B(OOT)?(\/[0-9A-F]+)?( DUA0:?)?$/.test(l)){MODE=null;diskBoot();return}
-    if(/^B(OOT)?(\/[0-9A-F]+)? CSA?1:?$/.test(l)){MODE=null;standalone();return}
-    P.typeLine('?ILL CMD'); /* unverified wording */
+    var w=l.split(' ')[0];
+    if(!l){consoleAsk();return}
+    if(/^B(OOT)?(\/[0-9A-F]+)?( DUA0:?)?$/.test(l)){ /* DEFBOO.CMD: it halts the VAX and boots it from DUA0 */
+      CIO=HALTED=DEAD=false;MODE=null;
+      if(TOOK){diskBoot();return}
+      P.pause(600);P.queue(function(){location.reload()});return;
+    }
+    if(/^B(OOT)?(\/[0-9A-F]+)? CSA?1:?$/.test(l)){CIO=HALTED=DEAD=false;TOOK=true;MODE=null;standalone();return}
+    if(/^HALT?$|^H$/.test(l)){HALTED=true;P.typeLine('HALTED AT 80008B1F');consoleAsk();return} /* H is HALT; HELP needs HE */
+    if(/^SH(OW?)?$/.test(l)){P.say(['CPU '+(HALTED?'HALTED':'RUNNING')+', SOMM CLEAR, STEP=NONE, CLOCK=NORM','RAD=HEX, ADD=PHYS, DAT=LONG, FILL=00, REL=00000000']);consoleAsk();return}
+    if(/^HE(LP?)?$/.test(l)){P.say(['!VAX-11/785 CONSOLE COMMANDS (THIS SITE\'S SHORT LIST)','!  HALT          STOPS THE PROCESSOR','!  CONTINUE      GOES ON FROM WHERE IT STOPPED',
+      '!  BOOT          BOOTS FROM THE DEFAULT DEVICE (BOOT CS1: FROM THE CONSOLE FLOPPY)','!  SHOW          THE CONSOLE\'S AND THE PROCESSOR\'S STATE',
+      '!  SET TERMINAL PROGRAM   GIVES THE TERMINAL BACK TO THE PROGRAM RUNNING','!  ^P            FROM THE PROGRAM BACK TO THE CONSOLE']);consoleAsk();return} /* in the help file's form; the text is this site's */
+    if(/^SE(T)? T(E(R(M(I(N(A(L)?)?)?)?)?)?)? PR(O(G(R(A(M)?)?)?)?)?$/.test(l)){toVms();return}
+    if(/^C(O(N(T(I(N(U(E)?)?)?)?)?)?)?$/.test(l)){
+      if(!HALTED){P.typeLine('?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED');consoleAsk();return}
+      if(DEAD){consoleAsk();return} /* a start that failed halts again where it did: unverified */
+      HALTED=false;toVms();return;
+    }
+    if(/^(I(N(I(T(I(A(L(I(Z(E)?)?)?)?)?)?)?)?)?|U(N(J(AM?)?)?)?)$/.test(l)){consoleAsk();return}
+    if(/^(E|EX|EXA|EXAM|EXAMI|EXAMIN|EXAMINE|D|DE|DEP|DEPO|DEPOS|DEPOSI|DEPOSIT|S|ST|STA|STAR|START|N|NE|NEX|NEXT)(\/|$)/.test(w)&&!HALTED){P.typeLine('?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED');consoleAsk();return}
+    if(/^(E|EX|EXA|EXAM|EXAMI|EXAMIN|EXAMINE|D|DE|DEP|DEPO|DEPOS|DEPOSI|DEPOSIT|S|ST|STA|STAR|START|N|NE|NEX|NEXT)(\/|$)/.test(w)){consoleAsk();return} /* the processor's registers and memory are not kept here */
+    P.typeLine('?\''+w+'\' IS INCORRECT');
     consoleAsk();
   });
 }
+function toVms(){ /* program I/O mode: the terminal is VMS's again, reading on where it was */
+  CIO=false;MODE=null;
+  if(HALTED){gone(true);return}
+  if(TOOK&&!RESUME&&stage()==='uaf'){opaIdle();return}
+  if(RESUME){RESUME();return}
+  if(OPA0IN)dcl(true);else opaIdle();
+}
+
+/* ---------- stand-alone BACKUP ---------- */
 function stamp(){ /* $ASCTIM's absolute time: the day padded with a blank, hundredths of a second */
   var d=P.now(),M=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
   return String(d.getDate()).padStart(2,' ')+'-'+M[d.getMonth()]+'-'+d.getFullYear()+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())+'.'+P.p2(Math.floor(d.getMilliseconds()/10));
 }
 function standalone(){ /* stand-alone BACKUP V4.6, as it starts (seen under SIMH from the V4.6 kit) */
+  RESUME=null;
   P.typeLine('');P.typeLine('');
   P.typeLine('   VAX/VMS Version V4.6  6-Jul-1987 17:00');
   P.typeLine('');P.typeLine('');
   P.pause(4000);
   P.queue(function(){P.typeLine('%BACKUP-I-IDENT, Stand-alone BACKUP V4.6; the date is '+stamp());sa()});
 }
-function sa(){
-  ask('backup','$ ',function(l){
+function sa(quiet){
+  RESUME=function(){sa(true)};
+  ask('backup',quiet?'':'$ ',function(l){
     l=l.trim();
     if(!l){sa();return}
     backup(l);
@@ -197,8 +410,9 @@ function backup(l){
     });
   });
 }
-function again(){
-  ask('backup','Enter "YES" to continue: ',function(l){
+function again(quiet){
+  RESUME=function(){again(true)};
+  ask('backup',quiet?'':'Enter "YES" to continue: ',function(l){
     if(/^Y(E(S)?)?$/i.test(l.trim())){standalone();return}
     again();
   });
