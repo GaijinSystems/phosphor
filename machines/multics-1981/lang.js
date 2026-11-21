@@ -359,7 +359,7 @@ function drive(gen,st,where){
           if(e instanceof RunErr){
             S.level++;
             M.err('');
-            M.err('Error:  '+(e.name==='overflow'?'Exponent overflow':e.name+' condition')+' by '+where+(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
+            M.err('Error:  '+(e.name==='overflow'?'Exponent overflow by ':e.name==='zerodivide'?'Attempt to divide by zero at ':e.name+' condition by ')+where+ /* MR12.8's words for the zerodivide fault */(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
             if(e.op)M.err('(while in operator '+e.op+')');
             if(e.extra)e.extra.forEach(function(x){M.err(x)});
             M.err('system handler for error returns to command level');
