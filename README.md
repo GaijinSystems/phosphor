@@ -111,6 +111,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `year:` | One year for every machine, its clock and `{year}`, in place of each machine's own (Debian's too, which otherwise takes the visitor's). Best left unset. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
+| `destroy:` | `no` stops visitors wrecking the machines, as described in [Wrecking a machine](#wrecking-a-machine); each machine that allows it has `destroy: yes` in its `machine.js`. MS-DOS's FORMAT and FDISK and the board's sysop menu do not yet heed it. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
 A machine's year lives in `machines/machines.js` (unless `year:` is set), and `{year}` in any text follows it.
@@ -544,6 +545,30 @@ modem is a 2400 and the CP/M machine's a 1200, so the board comes up at that spe
 the machine's to ask for: `\u0005` and a hex digit in a line types the rest of it in that colour, which the
 machine's CSS gives as `.k0` to `.kf`, and `\u0005` with anything else goes back to plain. A few words the main
 menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
+
+### Wrecking a machine
+
+The machines can be wrecked the way the real ones could, by whoever has the power to do it there, and they stay
+wrecked across reloads until they are put right the way their owners would have done it. Clearing the site's data in
+the browser also puts every machine back as it came. A guest can only harm what was a guest's to harm.
+
+| Machine | What wrecks it | The way back |
+|---|---|---|
+| V7, 4.3BSD, IRIX, Debian | root: `rm -rf /` (Debian's needs `--no-preserve-root`), removing the kernel, `init`, the shell or `/etc/passwd`, writing onto the disk devices, a new file system on the root | V7: the distribution tape's `mkfs` and `restor`; 4.3BSD: the console's copy of the miniroot, then `xtr`; IRIX: an install from the CD; Debian: a reinstall from the DVD |
+| MS-DOS | `FORMAT C:`, FDISK, DEBUG writing over the disk's system sectors | boot the DOS diskette in A:, FDISK, `FORMAT C: /S` |
+| CP/M | `ERA *.*`, SYSGEN of a bad image, a program writing raw sectors | `DISK DIST` (the distribution diskette), SYSGEN and PIP, then `DISK OWN` |
+| VMS | SYSTEM deleting the files the system starts from, or shutting their protection | ^P for the console, `B CS1` for stand-alone BACKUP, restore the save set |
+| TOPS-20 | an `ENABLE`d OPERATOR deleting or replacing the monitor or the EXEC | Ctrl-\ for the front end, KLINIT and MTBOOT from the installation tape, DUMPER |
+| VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | DDR from the installation's own dump; MAINT's `RESTORE NOTES` gives the steps |
+| Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | BOS's `restor`, then `boot` |
+| TRS-80 | `FORMAT` or `BACKUP` over drive 0, `PURGE (SYS)` with the master password | hold BREAK at power-on (Escape in the first second) for ROM BASIC; `DISK BACKUP` puts the backup diskette in |
+| Apple IIe | `DELETE HELLO`, `INIT`, a disk left unformatted | `DISK MASTER` boots the DOS 3.3 System Master; `DISK BACKUP` gives the disk as it came |
+| Commodore 128 | `HEADER`, `SCRATCH`, a disk left unformatted | `DISK BACKUP` |
+| Bulletin board | the sysop, from the `*` menu: the user file, the message bases, the file area | the menu's restore from the nightly backup |
+
+`DISK` on the CP/M machine, the TRS-80, the Apple and the Commodore stands for the owner's hand at the drive: `DISK`
+alone says what it can do (`BLANK` puts an unformatted disk in, where the real drive could have one). The Commodore,
+the Apple and the TRS-80 still start from their ROMs with nothing usable on the disk, as the real ones did.
 
 ### Choosing machines
 
