@@ -132,7 +132,7 @@ ll  = ls -l
 lla = ls -l -a
 
 == file: .cshrc ==
-set path=(. /usr/ucb /bin /usr/bin /etc /usr/games)
+set path=(. /usr/ucb /bin /usr/bin /usr/games)
 set history=40
 alias cl 'clear ; ls'
 alias cll 'clear ; ls -l'

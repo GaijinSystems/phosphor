@@ -1,7 +1,7 @@
 /* PHOSPHOR-9 terminal: machine "bsd-1987", the rest of the programs of 4.3BSD's /bin, /usr/bin, /usr/ucb and /etc (later.js lists
    them). Each does what its 4.3BSD source (bin, usr.bin, ucb, etc) does, in its words, within what the file system here has: the
-   small ones whole, the large ones (the compilers, Franz Lisp, window, systat, learn) as far as their first answers. The machine is
-   on no network: hosts are looked up in /etc/hosts, and nothing answers there.
+   small ones whole, the large ones as far as their first answers (the compilers, Franz Lisp, learn, window, systat and the writing
+   tools have files of their own: cc.js, f77.js, lisp.js, learn.js, tools.js). The machine is on no network: hosts are looked up in /etc/hosts, and nothing answers there.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The data of units (/usr/lib/units), of spell (its american, british, local and stop lists) and of ptx (/usr/lib/eign) are
    UNIX/32V's, from the 4.3BSD distribution, under this notice:
@@ -1568,8 +1568,6 @@ var SAYS={
   spellout:['/usr/bin',['spellout: arg count'],1,1],
   symorder:['/usr/ucb',['Usage: symorder orderlist file'],1,1],
   vgrind:['/usr/ucb',['vtroff: Command not found.'],1,1],
-  diction:['/usr/bin',['','number of sentences 0 number of phrases found 0'],0,0,1],
-  style:['/usr/bin',[' '],0,0,1],
   ratfor:['/usr/bin',[],0,0,1],spline:['/usr/bin',[],0,0,1],struct:['/usr/bin',[],0,0,1],pmerge:['/usr/ucb',[],0,0,1],roffbib:['/usr/bin',[],0,0,1],spellin:['/usr/bin',[],0,0,1],
   arff:['/etc',['usage: ar [vfbcm][rxtd] archive files ...'],1,1],
   bad144:['/etc',['usage: bad144 [ -f ] type disk [ snum [ bn ... ] ]','to read or overwrite bad-sector table, e.g.: bad144 rk07 hk0','or bad144 -a [ -f ] [ -c ] type disk  bn ...','where options are:','\t-a  add new bad sectors to the table','\t-f  reformat listed sectors as bad','\t-c  copy original sector to replacement'],1,1],
@@ -1620,38 +1618,9 @@ Object.keys(SAYS).forEach(function(n){
 /* ntalkd: no newline after it */
 cmd('ntalkd','/etc',function(a,raw,w){if(isRoot()){P.status(0);return}P.say(open(w[0]+': getuid: not super-user'));P.status(1)});
 
-/* ---------- the compilers and their kin: cc, f77, lint, as, ld, strip, ranlib, lex, ratfor, efl, struct, cb. What each says about
-   the files it is given that are not there, as the real ones said it; a file that is there is not compiled here ---------- */
+/* ---------- the compilers' kin: strip, ranlib, lex, ratfor, efl, struct, cb. What each says about the files it is given that are not
+   there, as the real ones said it; a file that is there is not compiled here ---------- */
 function exists(f){return !!P.named(f)}
-cmd('cc','/bin',function(a){
-  var F=a.filter(function(x){return x.charAt(0)!=='-'&&/\.[csfo]$/.test(x)}),bad=false,o=a.indexOf('-o')>=0?a[a.indexOf('-o')+1]:'a.out',c=a.indexOf('-c')>=0;
-  F.forEach(function(f){if(!exists(f)){err('0: No source file '+f);bad=true}});
-  if(bad||!F.length){P.status(bad?1:0);return}
-  if(c)F.forEach(function(f){if(/\.c$/.test(f))P.writeFile(f.replace(/^.*\//,'').replace(/\.c$/,'.o'),[],false)});
-  else{P.writeFile(o,[],false);var n=P.named(o);if(n){delete n.body;n.bin=true;n.unstripped=true;n.size=4096;n.mode='-rwxr-xr-x'}}
-});
-cmd('f77','/usr/bin',function(a){
-  var F=a.filter(function(x){return x.charAt(0)!=='-'});
-  if(!F.length){P.say(['Undefined:','_MAIN_']);P.status(1);return} /* ld, with no main program */
-  var bad=F.filter(function(f){return !exists(f)});
-  bad.forEach(function(f){err('Error: Cannot read file '+f)});
-  P.status(bad.length?1:0);
-});
-cmd('lint','/usr/bin',function(a){
-  var F=a.filter(function(x){return x.charAt(0)!=='-'}),o=[];
-  F.forEach(function(f){o.push(f+':');if(!exists(f))o.push('0: No source file '+f)});
-  P.say(o);
-});
-cmd('as','/bin',function(a){
-  var F=a.filter(function(x){return x.charAt(0)!=='-'});
-  for(var i=0;i<F.length;i++)if(!readable(F[i])){P.say(['Assembler:','"'+F[i]+'", line 1: Can\'t open source file '+F[i],'']);P.status(1);return}
-  function done(){P.writeFile('a.out',[],false);var n=P.named('a.out');if(n){delete n.body;n.bin=true;n.size=36;n.mode='-rw-r--r--'}}
-  if(F.length)done();else stdinStream(done);
-});
-cmd('ld','/bin',function(a){
-  var F=a.filter(function(x){return x.charAt(0)!=='-'});
-  for(var i=0;i<F.length;i++)if(!readable(F[i])){err('ld:'+F[i]+': cannot open');P.status(1);return}
-});
 cmd('strip','/bin',function(a){
   a.forEach(function(f){
     var n=readable(f);
@@ -1727,68 +1696,6 @@ cmd('adb','/bin',function(a){
   })();
 });
 
-/* ---------- Franz Lisp (lisp, liszt, lxref): ucb/lisp. Its banner and its -> prompt, and a reader and evaluator for the first
-   things one types: numbers, quote, car, cdr, cons, list, atom, null, eq, + - * quotient, setq; an unbound variable is an
-   error that takes it a break level down (<1>:); (exit) or end of file leaves it ---------- */
-function franz(banner){
-  return function(){
-    var env={t:'t',nil:null},lev=0,buf='',rd=reader();
-    P.say([banner]);
-    function parse(s){
-      var t=s.replace(/\(/g,' ( ').replace(/\)/g,' ) ').replace(/'/g,' \' ').trim().split(/\s+/).filter(Boolean),p=0;
-      function rd1(){if(p>=t.length)throw 'eof';var x=t[p++];if(x==='\'')return ['quote',rd1()];if(x==='('){var L=[];while(t[p]!==')'){if(p>=t.length)throw 'eof';L.push(rd1())}p++;return L}if(x===')')throw 'paren';return /^-?\d+$/.test(x)?+x:x.toLowerCase()}
-      var o=[];while(p<t.length)o.push(rd1());return o;
-    }
-    function pr(x){if(x===null)return 'nil';if(Array.isArray(x))return x.length?'('+x.map(pr).join(' ')+')':'nil';return String(x)}
-    function ev(x){
-      if(typeof x==='number')return x;
-      if(typeof x==='string'){if(x in env)return env[x];throw 'Unbound Variable: '+x}
-      if(!x.length)return null;
-      var f=x[0],A=x.slice(1);
-      if(f==='quote')return A[0];
-      if(f==='setq'){var v=null;for(var i=0;i<A.length;i+=2)v=env[A[i]]=ev(A[i+1]);return v}
-      if(f==='exit'||f==='quit')throw 'exit';
-      var V=A.map(ev),L=function(y){return Array.isArray(y)?y:[]};
-      switch(f){
-      case '+':case 'plus':case 'add':return V.reduce(function(s,y){return s+y},0);
-      case '*':case 'times':return V.reduce(function(s,y){return s*y},1);
-      case '-':case 'difference':return V.length===1?-V[0]:V.slice(1).reduce(function(s,y){return s-y},V[0]);
-      case '/':case 'quotient':return V.slice(1).reduce(function(s,y){return Math.trunc(s/y)},V[0]);
-      case 'car':return L(V[0]).length?L(V[0])[0]:null;
-      case 'cdr':var r=L(V[0]).slice(1);return r.length?r:null;
-      case 'cons':return [V[0]].concat(L(V[1]));
-      case 'list':return V.length?V:null;
-      case 'atom':return Array.isArray(V[0])&&V[0].length?null:'t';
-      case 'null':case 'not':return V[0]===null?'t':null;
-      case 'eq':case 'equal':return pr(V[0])===pr(V[1])?'t':null;
-      }
-      throw 'Undefined function called from lisp: '+f;
-    }
-    (function loop(){
-      rd(lev?'<'+lev+'>: ':buf?'':'-> ',function(l){
-        if(l===null){P.status(0);return}
-        buf+=l+'\n';var forms;
-        try{forms=parse(buf)}catch(e){if(e==='eof'){loop();return}buf='';P.say(['Error: read: read a right paren when expecting an s-expression']);lev++;loop();return}
-        buf='';
-        for(var i=0;i<forms.length;i++){
-          try{P.say([pr(ev(forms[i]))])}
-          catch(e){if(e==='exit'){P.status(0);return}P.say(['Error: '+e]);lev++}
-          if(i<forms.length-1)P.say(open(lev?'<'+lev+'>: ':'-> ')); /* it prompts before reading each */
-        }
-        loop();
-      });
-    })();
-  };
-}
-cmd('lisp','/usr/ucb',franz('Franz Lisp, Opus 38.92'));
-cmd('liszt','/usr/ucb',franz('Liszt vax version 8.39a [.92]'));
-cmd('lxref','/usr/ucb',franz('Lxref - lisp cross reference program'));
-/* fp: ucb/fp, the functional programming language, which runs in Franz Lisp: its banner, then its own blank prompt */
-cmd('fp','/usr/ucb',function(){
-  P.say(['','FP, v. 4.2, (4/28/83)']);var rd=reader();
-  (function loop(){rd('      ',function(l){if(l===null){P.say(['']);P.status(0);return}loop()})})();
-});
-
 /* ---------- lock: ucb/lock.c. A key, twice (no echo); then the terminal is held until it is typed again (or root's password), 15
    minutes (or -n) at most. An interrupt at the first Key: leaves it; later it only says what to do ---------- */
 cmd('lock','/usr/ucb',function(a){
@@ -1817,42 +1724,6 @@ cmd('enroll','/usr/bin',function(){
   function go(k){if(k===P.INT){P.status(1);return}err('/usr/spool/secretmail/'+P.st.user+'.key: No such file or directory');P.status(1)}
   if(P.stdin()){P.say(['Gimme key: ']);P.queue(function(){go('')});return} /* with its input redirected it does not wait */
   P.ask('Gimme key: ',go,true,true);
-});
-/* explain: usr.bin/diction/explain.sh asks for a phrase and looks it up in /usr/lib/explain.d, which is not kept here */
-cmd('explain','/usr/bin',function(){
-  var rd=reader();
-  (function loop(){P.say(['phrase?']);rd('',function(l){if(l===null){P.status(0);return}loop()})})();
-});
-
-/* ---------- learn: usr.bin/learn (selsub.c). The courses (/usr/lib/learn/Linfo); RETURN for what each is (Xinfo); a course's name
-   then asks where to start. The lessons themselves are not here ---------- */
-var LEARN=['files','editor','vi','morefiles','macros','eqn','C'];
-cmd('learn','/usr/bin',function(a){
-  var rd=reader();
-  function level(s){
-    if(LEARN.indexOf(s)<0){P.say(['Sorry, there is no subject or lesson named '+s+'.','Bye.']);P.status(0);return}
-    P.say(['If you were in the middle of this subject','and want to start where you left off, type','the last lesson number the computer printed.','If you don\'t know the number, type in a word','you think might appear in the lesson you want,','and I will look for the first lesson containing it.','To start at the beginning, just hit RETURN.']);
-    rd('',function(){P.say(['Bye.']);P.status(0)});
-  }
-  if(a.length){level(a[0]);return}
-  P.say(['These are the available courses -'].concat(LEARN.map(function(c){return '  '+c}),['If you want more information about the courses,','or if you have never used \'learn\' before,','press RETURN; otherwise type the name of','the course you want, followed by RETURN.']));
-  rd('',function(l){
-    if(l===null){P.status(0);return}
-    if(l){level(l.trim());return}
-    P.say(['files     - basic file handling commands','editor    - text editor; must know about files first','vi        - screen-oriented text editor; must know files first','morefiles - more on file manipulations and other useful stuff','macros    - "-ms" macros for BTL memos & papers;  must know editor','eqn       - typing mathematics;  must know editor','C         - writing programs in the C language;  must know editor','','This is probably the proper order, but after you have the "files" course','and know the basics of "editor", try anything you like.']);
-    (function ask(){rd('\nWhich subject?  ',function(s){if(s===null){P.status(0);return}if(!s){ask();return}level(s.trim())})})();
-  });
-});
-
-/* window: ucb/window needs a terminal termcap can drive, and this one (TERM) is not in it */
-cmd('window','/usr/ucb',function(){err('Can\'t run window on this terminal.');P.status(1)});
-/* systat: ucb/systat, its first display (the load average and the processes using the processor); q or an interrupt ends it */
-cmd('systat','/usr/ucb',function(){
-  var L=['','','','                    /0   /1   /2   /3   /4   /5   /6   /7   /8   /9   /10','     Load Average','','                    /0   /10  /20  /30  /40  /50  /60  /70  /80  /90  /100                    '];
-  for(var i=0;i<19;i++)L.push('');
-  L.push('                    ','','','             <idle> XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX');
-  P.say(L);
-  var rd=reader();(function loop(){rd('',function(l){if(l===null||/^:?q/.test(l||'')){P.status(0);return}loop()})})();
 });
 /* tn3270: ucb/tn3270, a telnet of its own with its own commands; here as on an unconnected machine */
 var TN3C=[['open','connect to a site'],['close','close current connection'],['quit','exit telnet'],['z','suspend telnet'],['suspend',null],['escape',null],['status','print status information'],['options',null],['crmod',null],['?','print help information']];

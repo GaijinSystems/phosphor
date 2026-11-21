@@ -882,6 +882,10 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   `roff.js`: nroff, tbl, eqn, col and the rest, with the -man and -me macros; `ucb.js`: compress, units, spell and the
   others, with units', spell's and eign's data) keep their origins' terms: the Regents' BSD licence for the Berkeley code,
   and Caldera's licence for Ancient UNIX for what came from AT&T (lib.b, the units, spell and eign data), as each file notes.
+- **4.3BSD's /usr/lib texts and the programs' data** (`machines/bsd-1987/libdata.js`: the -ms, -me and -man macros and the
+  other files of /usr/lib/tmac and /usr/lib/ms, units' table, lib.b, diction's and explain's tables; `learndata.js`: learn's
+  lessons; `tools.js`: style's and diction's dictionaries) are the distribution's own files, under the Regents' BSD licence for
+  the Berkeley ones and Caldera's licence for Ancient UNIX for those from AT&T's UNIX/32V, with the notices kept in each file.
 - **The games** keep the notices they came with, in their own files, and each is under
   those terms, not the AGPL; the new code written for them (the Z-machine, the DDL
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten

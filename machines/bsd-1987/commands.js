@@ -71,6 +71,61 @@ P.command({names:['csh'],path:'/bin',noHelpFlag:true,
     var rc=P.find(P.st.home.replace(/\/$/,'')+'/.cshrc');
     if(rc&&rc.type==='f'&&!P.unread(rc).prot)P.runScript(P.text(rc),null,{name:'.cshrc'});
   }});
+/* ---------- a.out: what cc, f77 and ld make. The file is a binary (bin, mode -rwxr-xr-x, no text) whose program is kept under its
+   store key in this browser (P.save), as an object {lang:'c'|'f77'|..., ...} that the compiler's file (cc.js, f77.js) runs. csh runs it
+   when its name is typed: a name with a / in it is that file, any other is looked for in each folder of PATH in turn (sh.exec.c), the
+   first file of that name deciding. The engine runs a binary only by a command of its name, so each such name gets one here (sync),
+   which runs the program, or what the name ran before when the file found first is not one of these. The programs themselves run in
+   the 'a.out' command (cc.js), which loads with cc.js and f77.js the first time one runs ---------- */
+var AOUT={},AKEY='bsd-aout/',WRAPPED={};
+function aoutObj(n){
+  if(!n||n.type!=='f'||!n.bin||typeof n.store!=='string'||n.store.indexOf(AKEY)!==0)return null;
+  if(Object.prototype.hasOwnProperty.call(AOUT,n.store))return AOUT[n.store];
+  var o=P.saved(n.store);return o&&typeof o==='object'?(AOUT[n.store]=o):null;
+}
+function aoutFind(word){ /* the file the word names, as csh finds it: null when there is none */
+  if(word.indexOf('/')>=0){var n=P.find(word,true);return n&&n.type==='f'?n:null}
+  var D=String(P.env.PATH==null?'':P.env.PATH).split(':');
+  for(var i=0;i<D.length;i++){var x=P.find((D[i]||'.')+'/'+word,true);if(x&&x.type==='f'&&(x.bin||/x/.test(P.modeOf(x))))return x}
+  return null;
+}
+function aoutKeep(n,obj){ /* n becomes the a.out holding obj */
+  var j=JSON.stringify(obj),h=0;for(var i=0;i<j.length;i++)h=(h*31+j.charCodeAt(i))|0;
+  var k=AKEY+(h>>>0).toString(36)+j.length.toString(36);
+  AOUT[k]=obj;P.save(k,obj);
+  n.body=null;n.bin=true;n.store=k;delete n.raw;delete n.unstripped;
+  sync();
+}
+function aoutWrap(name){
+  if(WRAPPED[name]&&P.cmds[name]===WRAPPED[name])return;
+  var before=P.cmds[name];
+  var w=WRAPPED[name]=function(a,raw,words){
+    var n=aoutFind(words&&words[0]||name);
+    if(aoutObj(n)||!before){P.cmds['a.out'](a,raw,words);return}
+    before(a,raw,words);
+  };
+  P.cmds[name]=w;
+}
+function sync(){ /* a command for the name of each a.out in the file system */
+  (function walk(d,depth){
+    if(depth>40)return;
+    Object.keys(d.kids).forEach(function(k){
+      var n=d.kids[k];
+      if(n.type==='d'&&n.kids&&n!==d)walk(n,depth+1);
+      else if(n.type==='f'&&n.bin&&typeof n.store==='string'&&n.store.indexOf(AKEY)===0&&k!=='a.out')aoutWrap(k);
+    });
+  })(P.find('/',true),0);
+}
+P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync};
+P.setup(function(){
+  setTimeout(sync,0); /* once the visitor's own files are back */
+  ['mv','cp','ln'].forEach(function(c){var f=P.cmds[c];if(f)P.cmds[c]=function(){var r=f.apply(this,arguments);P.queue(sync);return r}});
+  var fb=P.fallback;
+  P.fallback=function(word,raw,args,typed){ /* a name no command has: an a.out found in PATH */
+    if(aoutObj(aoutFind(word))){P.cmds['a.out'](args,raw,[word].concat(args),typed);return true}
+    return fb?fb.apply(this,arguments):false;
+  };
+});
 /* /bin/sh is the Bourne shell (4.3BSD's sh is V7's): sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});
 })(window.Phosphor);

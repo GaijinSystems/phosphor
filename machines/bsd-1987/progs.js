@@ -2617,6 +2617,8 @@ function dirNames(d){ /* what readdir gives: the disk's order for what the tape 
   var real=WHERE[d]?WHERE[d].split(' '):[],n=P.find(d,true);
   if(!n||n.type!=='d')return /^\/usr\/man\//.test(d)||!n&&real.length?real:[];
   var K=Object.keys(n.kids),at=function(k){var i=real.indexOf(k);return i<0?real.length:i};
+  if(d==='/usr/lib'){var G=(n.gone||[]).map(function(g){return g.k});real.forEach(function(k){if(K.indexOf(k)<0&&G.indexOf(k)<0)K.push(k)})} /* fs.js holds only part of
+    /usr/lib: the rest of the tape's entries are there too, unless removed */
   return K.map(function(k,i){return [at(k),i,k]}).sort(function(x,y){return x[0]-y[0]||x[1]-y[1]}).map(function(x){return x[2]});
 }
 function itsit(cp,dp){
