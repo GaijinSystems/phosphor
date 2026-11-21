@@ -29,8 +29,9 @@ cmd('hinv','hardware inventory','hinv','lists the hardware in this machine.',fun
     'I/O board, slot F: IO3B','Integral Ethernet: et0, IO3','Integral SCSI controller 0: Version WD33C93A, revision 9','Integral SCSI controller 1: Version WD33C93A, revision 9',
     'Disk drive: unit 1 on SCSI controller 0','Graphics board: VGX']);
 },'/bin');
+/* the C compiler is the separate product "c", Ansi C 3.10.1 (May 1993), installed after the system */
 cmd('versions','list installed software','versions','lists the software installed on this machine.',function(){
-  P.say(['I = Installed, R = Removed','','   Name                 Date      Description','I  eoe1                 11/20/92  Execution Only Environment 1, 4.0.5','I  eoe2                 11/20/92  Execution Only Environment 2, 4.0.5','I  dev                  11/20/92  Development System, 4.0.5','I  demos                11/20/92  Graphics Demonstrations, 4.0.5','I  4Dwm                 11/20/92  4Dwm Window Manager, 4.0.5']);
+  P.say(['I = Installed, R = Removed','','   Name                 Date      Description','I  eoe1                 11/20/92  Execution Only Environment 1, 4.0.5','I  eoe2                 11/20/92  Execution Only Environment 2, 4.0.5','I  dev                  11/20/92  Development System, 4.0.5','I  c                    06/02/93  Ansi C, 3.10.1','I  demos                11/20/92  Graphics Demonstrations, 4.0.5','I  4Dwm                 11/20/92  4Dwm Window Manager, 4.0.5']);
 });
 cmd('env','print the environment','env','prints the environment.',function(){
   P.cmds.printenv([]); /* the environment in its order, as printenv shows it */
@@ -152,9 +153,53 @@ P.command({names:['fsn'],help:'browse the files in pictures',path:'/usr/sbin',
  ['news','/usr/bin','print news items','news [ -a ] [ -n ] [ -s ] [ items ]',['prints the items in /usr/news that are newer than your last look, newest first. -a all of them, -n their names only, -s how many.']],
  ['lp','/usr/bin','send requests to a line printer','lp [ -d dest ] [ file ... ]',['sends the files to be printed.']],
  ['lpstat','/usr/bin','print line printer status information','lpstat [ -t ] [ -r ] [ -d ]',['tells the state of the print service: -r whether the scheduler is running, -d the default destination, -t all of it.']],
- ['netstat','/usr/etc','show network status','netstat [ -a ] [ -i ] [ -r ]',['shows the active connections; -a the servers too, -i the network interfaces, -r the routing tables.']],
- ['cc','/usr/bin','MIPS C compiler','cc [ option ] ... file ...',['compiles and links the C files named, into a.out unless -o names it; -c stops at the object file. programs that use the Graphics Library link with -lgl_s.']]
+ ['netstat','/usr/etc','show network status','netstat [ -a ] [ -i ] [ -r ]',['shows the active connections; -a the servers too, -i the network interfaces, -r the routing tables.']]
 ].forEach(function(c){P.later('progs.js',{names:[c[0]],path:c[1],noHelpFlag:true,man:{what:c[2],syn:c[3],desc:c[4]}})});
+/* cc and what it makes (cc.js): the C compiler of the Development Option, C 3.10.1 */
+P.later('cc.js',{names:['cc'],path:'/usr/bin',noHelpFlag:true,man:{what:'C compiler',syn:'cc [ option ] ... file ...',desc:[
+  'compiles the C programs named (.c), through acpp, accom, ugen and as1, and links them with ld into a.out, which runs when its name is typed. by default the compiler takes ANSI C with the extensions (-xansi).','',
+  '-c   suppress the loading phase: each .c leaves its .o.','-o output   name the final output file output instead of a.out.','-g   produce the symbol table information for full symbolic debugging.','-O   invoke the global optimizer, uopt.',
+  '-w   suppress warning messages.','-E   run only the preprocessor on the C files, and send the result to the standard output.','-Dname=def   define name to the preprocessor; -Uname removes it, -Idir looks for #include files in dir as well.',
+  '-cckr, -ansi, -xansi   traditional K&R C, pure ANSI C (__STDC__ defined), ANSI C with the extensions (the default).','-lx   search the library libx.a: -lm the math library, -lgl_s the Graphics Library.']}});
+var CCMAGIC='\u0001`\u0000\u0003'; /* what cc writes at the front of an a.out or .o: 0x0160, the MIPS big-endian magic number */
+function ccMade(n){var L=n&&n.type==='f'&&n.bin&&P.body(n);return !!(L&&L.length&&L[0].slice(0,4)===CCMAGIC)}
+P.runBin=function(n,words){ /* a program cc made: the kernel runs it, if it may */
+  if(!ccMade(n))return false;
+  if(!P.may(n,'x')){P.typeLine(words[0]+(P.bourne.sh()?': cannot execute':': Permission denied.'),'err');P.status(1);return true}
+  var ok=false;
+  P.queue(function(){return P.load(['cc.js']).then(function(x){ok=x})});
+  P.queue(function(){if(!ok||!P.ccRun){P.typeLine(words[0]+': cannot execute','err');P.status(1);return}P.ccRun(n,words)});
+  return true;
+};
+/* file: as /etc/magic has it. A MIPS a.out: "mipseb", its kind by the optional header's magic (0413 demand paged, 0407 executable), stripped
+   or not, and its version stamp, the two bytes printed apart (- version 2. 10): IRIX 4.0.5's own programs are stripped, stamped 2.10 by
+   the ld that built them; what the C 3.10.1 ld makes is stamped 3.12 (its stamp.h) and keeps its symbols. A core: "IRIX core dump" */
+P.fileType=function(n){
+  if(n.type!=='f'||n.dev)return null;
+  if(ccMade(n))return P.body(n)[0].charCodeAt(7)===7?'mipseb executable not stripped - version 3. 12':'mipseb demand paged not stripped - version 3. 12';
+  if(n.name==='core'&&n.bin)return 'IRIX core dump';
+  if(n.bin)return 'mipseb demand paged stripped - version 2. 10';
+  if(!P.fsize(n))return 'empty';
+  return null;
+};
+/* login: the accounts IRIX shipped with nothing in the password field (/etc/passwd) come in without a password, each at its own home. lp's
+   shell is sh; nuucp's is uucico, which as the called machine (HDB uucp's cico.c) sends its "Shere=" name, takes no notice of what is
+   typed (no echo: the line is raw), and after 2 * MAXMSGTIME (66 seconds) with no uucp at the other end gives up, and the line hangs up */
+P.openLogin=function(name){
+  var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===name})[0];
+  if(!r||r[1]!==''||r[0]==='root'||!r[5])return null;
+  var home=r[5],shell=r[6]||'/bin/sh',o={name:name,home:P.find(home,true)&&P.find(home,true).type==='d'?home:'/'};
+  if(/uucico$/.test(shell))o.run=function(){
+    P.typeLine('Shere='+P.st.hostname);
+    P.queue(function(){return new Promise(function(res){
+      var over=false,t=setTimeout(function(){over=true;P.endRead(null)},66e3);
+      (function again(){P.readLine('',true,true).then(function(){if(over){clearTimeout(t);res();return}again()})})();
+    })});
+    P.queue(function(){P.logout()});
+  };
+  else if(/\/sh$/.test(shell))o.after=function(){var d=P.bourne.depth();P.bourne.start();P.bourne.later(d,null,function(){P.logout()})};
+  return o;
+};
 
 /* /bin/csh, everyone's login shell: csh at the terminal starts another, which reads ~/.cshrc (not .login: it is no login shell) and which
    exit or ^D ends; csh -c command and csh file [ arg ... ] run theirs with it, as a process of their own */

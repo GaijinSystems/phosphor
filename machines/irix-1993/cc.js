@@ -1,0 +1,1727 @@
+/* PHOSPHOR-9 terminal: machine "irix-1993", the C compiler of the IRIS Development Option (C 3.10.1, the ANSI C of IRIX 4.0.5), and
+   the programs it makes. cc is the driver: acpp (the preprocessor), accom (the front end, which by default takes ANSI C without
+   __STDC__ defined: -xansi), then ugen, as1 and ld. The language is a subset of C that covers what small programs use: the base types
+   (char is unsigned, as on the MIPS; short 2 bytes, int, long and pointers 4, float 4, double 8), pointers, arrays, structs, unions,
+   enums and typedefs, functions and function pointers, every operator, if, while, do, for, switch, break, continue, return and goto,
+   with the C library a program commonly calls (stdio, string, stdlib, ctype; math with -lm; the Graphics Library with -lgl_s). The
+   program it makes runs as a MIPS process would: big-endian memory with the data at 0x10000000 and the stack below 0x80000000, a word
+   read at an odd address a Bus error, a null pointer a Segmentation fault, an integer divided by 0 a Floating exception, each with a
+   core file, as csh or sh says it.
+   The diagnostics are accom's own, from its message table (accom of C 3.10.1, by number, warnings with theirs: "accom: Warning 201: f.c,
+   line 12: possible precedence confusion, ops | and ==", the source line, and a line of dashes up to the place, as the C 3.10 release
+   notes show it); acpp's are GNU cpp's ("f.c:2: foo.h: No such file or directory"); ld's list what is undefined after "Undefined:".
+   Which messages count as errors and which as warnings follows pcc, from which accom comes.
+   Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
+(function(P){
+'use strict';
+
+/* ---------- accom's messages, by number (its message table) ---------- */
+var MSG={4:'%s undefined',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
+  33:'duplicate case in switch, %d',34:'duplicate default in switch',36:'empty character constant illegal(ANSI 3.1.3.4)',50:'illegal break',53:'illegal combination of pointer and integer, op %s',
+  55:'illegal continue',58:'illegal function',60:'illegal indirection',61:'illegal initialization',63:'illegal member use: %s',66:'illegal pointer combination',67:'illegal pointer subtraction',
+  76:'member of structure or union required',85:'null dimension',89:'operands of %s have 1) incompatible types or 2) disallowed type(s)',90:'pointer required',96:'redeclaration of %s',
+  103:'struct/union or struct/union pointer required',108:'too many initializers',110:'unacceptable operand of &',112:'undefined structure or union',114:'unknown size',116:'void function %s cannot return value',
+  117:'void type for %s',118:'void type illegal in expression',143:'illegal use of void. void specifies that the function has no parameters(ANSI 3.5.4.3)',
+  201:'possible precedence confusion, ops %s and %s',229:'modifiable lvalue (3.2.2.1) required for assignment operators (3.3.16) and increment and decrement(ANSI 3.3.2.1,3.3.2.4)',
+  235:'Non-portable character constant (more than 1 character)(ANSI 3.1.3.4)',249:'Actual parameters count %d while formal parameter count is %d',
+  259:'lhs of assignment is not an lvalue. A modifiable lvalue is required',336:'Only one function body named %s allowed'};
+function fmtMsg(n,args){var i=0;return MSG[n].replace(/%[sd]/g,function(){var v=args[i++];return v===undefined?'':String(v)})}
+function Stop(){} /* compilation given up: what was said is said */
+
+/* ---------- the headers: what each declares, for the compiler. The files themselves are in /usr/include ---------- */
+var HDR={
+  'stdio.h':'typedef struct {int _cnt;unsigned char *_ptr;unsigned char *_base;char _flag;char _file;} FILE;extern FILE _iob[];\n#define stdin (&_iob[0])\n#define stdout (&_iob[1])\n#define stderr (&_iob[2])\n#define EOF (-1)\n#define NULL 0\n#define BUFSIZ 1024\n#define L_tmpnam 25\ntypedef unsigned int size_t;'+
+    'int printf(const char *,...);int fprintf(FILE *,const char *,...);int sprintf(char *,const char *,...);int scanf(const char *,...);int fscanf(FILE *,const char *,...);int sscanf(const char *,const char *,...);'+
+    'int getchar(void);int putchar(int);int getc(FILE *);int putc(int,FILE *);int fgetc(FILE *);int fputc(int,FILE *);char *gets(char *);char *fgets(char *,int,FILE *);int puts(const char *);int fputs(const char *,FILE *);int ungetc(int,FILE *);'+
+    'FILE *fopen(const char *,const char *);int fclose(FILE *);int fflush(FILE *);int feof(FILE *);int ferror(FILE *);void clearerr(FILE *);void rewind(FILE *);void perror(const char *);size_t fread(void *,size_t,size_t,FILE *);size_t fwrite(const void *,size_t,size_t,FILE *);int fileno(FILE *);',
+  'stdlib.h':'#define NULL 0\n#define EXIT_SUCCESS 0\n#define EXIT_FAILURE 1\n#define RAND_MAX 32767\ntypedef unsigned int size_t;int atoi(const char *);long atol(const char *);double atof(const char *);long strtol(const char *,char **,int);unsigned long strtoul(const char *,char **,int);double strtod(const char *,char **);'+
+    'void *malloc(size_t);void *calloc(size_t,size_t);void *realloc(void *,size_t);void free(void *);void exit(int);void abort(void);int abs(int);long labs(long);int rand(void);void srand(unsigned);char *getenv(const char *);int system(const char *);'+
+    'void qsort(void *,size_t,size_t,int (*)(const void *,const void *));',
+  'string.h':'#define NULL 0\ntypedef unsigned int size_t;size_t strlen(const char *);char *strcpy(char *,const char *);char *strncpy(char *,const char *,size_t);char *strcat(char *,const char *);char *strncat(char *,const char *,size_t);int strcmp(const char *,const char *);int strncmp(const char *,const char *,size_t);'+
+    'char *strchr(const char *,int);char *strrchr(const char *,int);char *strstr(const char *,const char *);char *strdup(const char *);void *memset(void *,int,size_t);void *memcpy(void *,const void *,size_t);void *memmove(void *,const void *,size_t);int memcmp(const void *,const void *,size_t);',
+  'strings.h':'char *index(const char *,int);char *rindex(const char *,int);',
+  'memory.h':'void *memset(void *,int,unsigned);void *memcpy(void *,const void *,unsigned);int memcmp(const void *,const void *,unsigned);',
+  'ctype.h':'int isalpha(int);int isupper(int);int islower(int);int isdigit(int);int isxdigit(int);int isalnum(int);int isspace(int);int ispunct(int);int isprint(int);int isgraph(int);int iscntrl(int);int isascii(int);int toupper(int);int tolower(int);int toascii(int);',
+  'math.h':'#define M_PI 3.14159265358979323846\n#define M_E 2.7182818284590452354\n#define HUGE_VAL 1.8e308\ndouble sqrt(double);double pow(double,double);double exp(double);double log(double);double log10(double);double sin(double);double cos(double);double tan(double);double asin(double);double acos(double);double atan(double);double atan2(double,double);'+
+    'double sinh(double);double cosh(double);double tanh(double);double floor(double);double ceil(double);double fabs(double);double fmod(double,double);double hypot(double,double);double ldexp(double,int);',
+  'time.h':'typedef long time_t;typedef long clock_t;\n#define CLOCKS_PER_SEC 1000000\ntime_t time(time_t *);char *ctime(const time_t *);clock_t clock(void);',
+  'unistd.h':'unsigned sleep(unsigned);int getpid(void);int getppid(void);int getuid(void);int geteuid(void);int getgid(void);char *getlogin(void);int isatty(int);int unlink(const char *);',
+  'sys/types.h':'typedef long time_t;typedef unsigned int size_t;typedef unsigned char u_char;typedef unsigned short u_short;typedef unsigned int u_int;typedef unsigned long u_long;typedef int pid_t;',
+  'limits.h':'#define CHAR_BIT 8\n#define CHAR_MAX 255\n#define CHAR_MIN 0\n#define SCHAR_MAX 127\n#define SCHAR_MIN (-128)\n#define UCHAR_MAX 255\n#define SHRT_MAX 32767\n#define SHRT_MIN (-32768)\n#define USHRT_MAX 65535\n#define INT_MAX 2147483647\n#define INT_MIN (-2147483647-1)\n#define UINT_MAX 4294967295U\n#define LONG_MAX 2147483647\n#define LONG_MIN (-2147483647-1)\n#define ULONG_MAX 4294967295U\n',
+  'float.h':'#define FLT_MAX 3.40282347e+38F\n#define FLT_MIN 1.17549435e-38F\n#define FLT_EPSILON 1.19209290e-07F\n#define DBL_MAX 1.7976931348623157e+308\n#define DBL_MIN 2.2250738585072014e-308\n#define DBL_EPSILON 2.2204460492503131e-16\n#define FLT_DIG 6\n#define DBL_DIG 15\n',
+  'errno.h':'extern int errno;\n#define ENOENT 2\n#define EACCES 13\n',
+  'signal.h':'#define SIGINT 2\n#define SIGSEGV 11\n','sys/signal.h':'#define SIGINT 2\n#define SIGSEGV 11\n','sys/errno.h':'#define ENOENT 2\n#define EACCES 13\n',
+  'assert.h':'#define assert(e) ((e)?(void)0:__assert(#e,__FILE__,__LINE__))\nvoid __assert(const char *,const char *,int);',
+  'malloc.h':'void *malloc(unsigned);void free(void *);void *realloc(void *,unsigned);void *calloc(unsigned,unsigned);',
+  'stdarg.h':'',
+  'gl/gl.h':'#define BLACK 0\n#define RED 1\n#define GREEN 2\n#define YELLOW 3\n#define BLUE 4\n#define MAGENTA 5\n#define CYAN 6\n#define WHITE 7\n#define TRUE 1\n#define FALSE 0\ntypedef unsigned short Colorindex;typedef float Coord;typedef short Scoord;typedef long Icoord;typedef short Device;typedef unsigned char Boolean;'+
+    'long winopen(char *);void winclose(long);void prefsize(long,long);void prefposition(long,long,long,long);void color(Colorindex);void clear(void);void swapbuffers(void);void doublebuffer(void);void singlebuffer(void);void gconfig(void);void qdevice(Device);void unqdevice(Device);long qread(short *);long qtest(void);void qreset(void);'+
+    'void rectf(Coord,Coord,Coord,Coord);void rect(Coord,Coord,Coord,Coord);void circf(Coord,Coord,Coord);void circ(Coord,Coord,Coord);void move2(Coord,Coord);void draw2(Coord,Coord);void v2f(float *);void v3f(float *);void bgnline(void);void endline(void);void bgnpolygon(void);void endpolygon(void);'+
+    'void ortho2(Coord,Coord,Coord,Coord);void cmov2(Coord,Coord);void charstr(char *);void foreground(void);void RGBmode(void);void cpack(unsigned long);long getbutton(Device);long getvaluator(Device);void sleep(unsigned);void keepaspect(long,long);void winconstraints(void);void reshapeviewport(void);void finish(void);',
+  'gl/device.h':'#define LEFTMOUSE 103\n#define MIDDLEMOUSE 102\n#define RIGHTMOUSE 101\n#define MOUSEX 266\n#define MOUSEY 267\n#define KEYBD 513\n#define REDRAW 528\n#define INPUTCHANGE 534\n#define WINQUIT 537\n#define WINSHUT 538\n#define ESCKEY 7\n#define LEFTARROWKEY 73\n#define RIGHTARROWKEY 80\n#define UPARROWKEY 81\n#define DOWNARROWKEY 74\n',
+  'gl.h':'#include <gl/gl.h>\n','device.h':'#include <gl/device.h>\n'
+};
+/* which library each function is in, and what it gives back (for a call with no declaration in scope): c the C library, m -lm, gl -lgl_s */
+var LIBM='sqrt pow exp log log10 sin cos tan asin acos atan atan2 sinh cosh tanh floor ceil fabs fmod hypot ldexp'.split(' ');
+var GLF='winopen winclose prefsize prefposition color clear swapbuffers doublebuffer singlebuffer gconfig qdevice unqdevice qread qtest qreset rectf rect circf circ move2 draw2 v2f v3f bgnline endline bgnpolygon endpolygon ortho2 cmov2 charstr foreground RGBmode cpack getbutton getvaluator keepaspect winconstraints reshapeviewport finish'.split(' ');
+function libOf(name,libs){
+  if(LIBM.indexOf(name)>=0)return libs.m?'m':null;
+  if(GLF.indexOf(name)>=0)return libs.gl?'gl':null;
+  if(name==='sleep')return 'c';
+  return Object.prototype.hasOwnProperty.call(LIBC,name)?'c':null;
+}
+
+/* ---------- types ---------- */
+function I(sz,u,n){return {k:'i',sz:sz,u:!!u,n:n}}
+var T={void:{k:'v',sz:1,n:'void'},char:I(1,1,'char'),schar:I(1,0,'signed char'),uchar:I(1,1,'unsigned char'),short:I(2,0,'short'),ushort:I(2,1,'unsigned short'),
+  int:I(4,0,'int'),uint:I(4,1,'unsigned int'),long:I(4,0,'long'),ulong:I(4,1,'unsigned long'),float:{k:'f',sz:4,n:'float'},double:{k:'f',sz:8,n:'double'}};
+function ptr(t){return {k:'p',to:t,sz:4}}
+function arr(t,n){return {k:'a',of:t,n:n,sz:n==null?0:n*t.sz}}
+function fnT(ret,params,va,proto){return {k:'fn',ret:ret,params:params,va:!!va,proto:!!proto,sz:1}}
+function align(t){return t.k==='a'?align(t.of):t.k==='s'?(t.al||1):t.k==='fn'?4:t.sz}
+function isInt(t){return t.k==='i'}
+function isArith(t){return t.k==='i'||t.k==='f'}
+function isPtr(t){return t.k==='p'}
+function isScalar(t){return t.k==='i'||t.k==='f'||t.k==='p'}
+function promote(t){return t.k==='i'&&t.sz<4?T.int:t}
+function arith2(a,b){ /* the usual arithmetic conversions */
+  if(a.k==='f'||b.k==='f')return (a.k==='f'&&a.sz===8)||(b.k==='f'&&b.sz===8)||a.k!=='f'||b.k!=='f'?T.double:T.float;
+  a=promote(a);b=promote(b);
+  return a.u||b.u?(a.n==='unsigned long'||b.n==='unsigned long'?T.ulong:T.uint):(a.n==='long'||b.n==='long'?T.long:T.int);
+}
+function same(a,b){
+  if(a===b)return true;if(a.k!==b.k)return false;
+  if(a.k==='i')return a.sz===b.sz&&a.u===b.u;if(a.k==='f')return a.sz===b.sz;
+  if(a.k==='p')return same(a.to,b.to)||a.to.k==='v'||b.to.k==='v';
+  if(a.k==='a')return same(a.of,b.of);
+  if(a.k==='s')return a===b;
+  if(a.k==='fn')return same(a.ret,b.ret);
+  return true;
+}
+
+/* ---------- acpp: the preprocessor, which makes the tokens ---------- */
+var PUNCT=['...','<<=','>>=','->','++','--','<<','>>','<=','>=','==','!=','&&','||','+=','-=','*=','/=','%=','&=','^=','|=','##'];
+function lexLine(s,file,line,diag,src){ /* the tokens of one line (comments gone) */
+  var out=[],i=0,n=s.length;
+  while(i<n){
+    var c=s.charAt(i),st=i,ws=false;
+    while(i<n&&/[ \t\f\v\r]/.test(s.charAt(i))){i++;ws=true}
+    if(i>=n)break;
+    c=s.charAt(i);st=i;
+    var tk={file:file,line:line,col:st,ws:ws||st===0,src:src};
+    if(/[A-Za-z_$]/.test(c)){while(i<n&&/[A-Za-z0-9_$]/.test(s.charAt(i)))i++;tk.t='id';tk.v=s.slice(st,i)}
+    else if(/\d/.test(c)||c==='.'&&/\d/.test(s.charAt(i+1))){
+      while(i<n&&(/[A-Za-z0-9_.]/.test(s.charAt(i))||/[eE]/.test(s.charAt(i-1))&&/[+-]/.test(s.charAt(i))&&!/^0[xX]/.test(s.slice(st,i))))i++;
+      tk.t='pnum';tk.v=s.slice(st,i);
+    }
+    else if(c==='"'||c==="'"){
+      var j=i+1;while(j<n&&s.charAt(j)!==c){if(s.charAt(j)==='\\')j++;j++}
+      if(j>=n){diag.cpp(file,line,'unterminated string or character constant');tk.t=c==='"'?'str':'chr';tk.v=s.slice(i+1);i=n}
+      else{tk.t=c==='"'?'str':'chr';tk.v=s.slice(i+1,j);i=j+1}
+    }
+    else{
+      var p=null;for(var k=0;k<PUNCT.length;k++)if(s.substr(i,PUNCT[k].length)===PUNCT[k]){p=PUNCT[k];break}
+      tk.t='op';tk.v=p||c;i+=tk.v.length;
+    }
+    out.push(tk);
+  }
+  return out;
+}
+function Diag(say,name){ /* the messages of one compilation: say(line) prints, to the error output */
+  var D={errs:0,warns:0,nowarn:false};
+  D.cpp=function(file,line,m,warn){if(warn){if(!D.nowarn)say(file+':'+line+': warning: '+m);return}D.errs++;say(file+':'+line+': '+m)};
+  D.at=function(tk,n,args,warn){ /* accom: the message, the source line, and dashes up to the place */
+    if(warn&&D.nowarn)return;
+    if(warn)D.warns++;else D.errs++;
+    var m=typeof n==='number'?fmtMsg(n,args||[]):n;
+    say('accom: '+(warn?'Warning '+String(n).padStart(3)+': ':'Error: ')+(tk?tk.file+', line '+tk.line+': ':'')+m);
+    if(tk&&tk.src!=null){
+      var L=detab(tk.src),col=detab(tk.src.slice(0,tk.col)).length,lead=(/^\s*/.exec(L)[0]).length;
+      say(L);
+      say(' '.repeat(Math.max(0,Math.min(lead,col)-1))+'-'.repeat(Math.max(0,col-Math.max(0,Math.min(lead,col)-1)))+'^');
+    }
+    if(!warn&&D.errs>=30){say('accom: Error: too many errors');throw new Stop()}
+  };
+  return D;
+}
+function detab(s){var o='';for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c==='\t')o+=' '.repeat(8-o.length%8);else o+=c}return o}
+
+/* the preprocessor: files is a function name -> lines or null; it gives the tokens, or null after an error */
+function preprocess(mainName,files,opts,diag){
+  var macros=Object.create(null),out=[],now=new Date();
+  function def(n,body){macros[n]={body:lexLine(body,'',0,diag,null),fn:false}}
+  ['sgi','__sgi','mips','__mips','host_mips','__host_mips','unix','__unix','SVR3','__SVR3','SYSTYPE_SYSV','_SYSTYPE_SYSV','MIPSEB','_MIPSEB','LANGUAGE_C','_LANGUAGE_C','__EXTENSIONS__','__ANSI_CPP__'].forEach(function(m){def(m,'1')});
+  if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
+  (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
+  (opts.undefs||[]).forEach(function(u){delete macros[u]});
+  var depth=0;
+  function doFile(name,lines,shown){
+    if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
+    var cond=[],i=0,chunk=[];
+    function live(){return cond.every(function(c){return c.on})}
+    function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
+    var inComment=false,cline=0;
+    while(i<lines.length){
+      var ln=i+1,raw=lines[i++],text=raw;
+      while(/\\$/.test(text)&&i<lines.length){text=text.slice(0,-1)+lines[i++]}
+      /* comments become a blank */
+      var s='',k=0,q=null;
+      while(k<text.length){
+        var c=text.charAt(k);
+        if(inComment){if(text.substr(k,2)==='*/'){inComment=false;k+=2;s+=' '}else k++;continue}
+        if(q){s+=c;if(c==='\\'){s+=text.charAt(k+1);k+=2;continue}if(c===q)q=null;k++;continue}
+        if(c==='"'||c==="'"){q=c;s+=c;k++;continue}
+        if(text.substr(k,2)==='/*'){inComment=true;cline=ln;k+=2;continue}
+        s+=c;k++;
+      }
+      var d=/^\s*#\s*(\w*)\s*(.*)$/.exec(s);
+      if(d&&!(inComment&&!/^\s*#/.test(text))){
+        flush();
+        var dir=d[1],rest=d[2].trim(),on=live();
+        if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
+        if(dir==='if'){var v=on?ifExpr(rest,name,ln):false;cond.push({on:on&&v,done:on&&v,line:ln});continue}
+        if(dir==='elif'){var C=cond[cond.length-1];if(!C){diag.cpp(name,ln,'#elif not within a conditional');continue}var up=cond.slice(0,-1).every(function(c){return c.on});if(C.done)C.on=false;else{C.on=up&&ifExpr(rest,name,ln);C.done=C.on}continue}
+        if(dir==='else'){var E=cond[cond.length-1];if(!E){diag.cpp(name,ln,'#else not within a conditional');continue}var up2=cond.slice(0,-1).every(function(c){return c.on});E.on=up2&&!E.done;E.done=true;continue}
+        if(dir==='endif'){if(!cond.length)diag.cpp(name,ln,'unbalanced #endif');else cond.pop();continue}
+        if(!on)continue;
+        if(dir==='define'){
+          var m=/^([A-Za-z_$][\w$]*)(\(([^)]*)\))?\s*(.*)$/.exec(rest);
+          if(!m){diag.cpp(name,ln,rest?'macro name in #define starts with an inappropriate character':'#define has no identifier (no macro name is present)');continue}
+          var params=m[2]?m[3].split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''}):null;
+          macros[m[1]]={fn:!!m[2],params:params,body:lexLine(m[4],name,ln,diag,null)};
+          continue;
+        }
+        if(dir==='undef'){delete macros[(/^\w+/.exec(rest)||[''])[0]];continue}
+        if(dir==='include'){
+          var hm=/^<([^>]+)>/.exec(rest)||/^"([^"]+)"/.exec(rest);
+          if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),{}).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
+          if(!hm){diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
+          var got=files(hm[1],hm[0].charAt(0)==='<',name);
+          if(!got){diag.cpp(name,ln,hm[1]+': No such file or directory');continue}
+          doFile(got.name,got.lines,got.name);
+          continue;
+        }
+        if(dir==='error'){diag.cpp(name,ln,'#error '+rest);continue}
+        continue; /* #pragma, #line, #ident and the like */
+      }
+      if(!live())continue;
+      lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});
+    }
+    flush();
+    if(inComment)diag.cpp(name,cline,'unterminated comment');
+    if(cond.length)diag.cpp(name,cond[cond.length-1].line,'unterminated #'+'if conditional');
+    depth--;
+  }
+  function expand(toks,hide){ /* macros replaced, again and again, but none inside its own replacement */
+    var o=[];
+    for(var i=0;i<toks.length;i++){
+      var t=toks[i];
+      if(t.t!=='id'){o.push(t);continue}
+      if(t.v==='__LINE__'){o.push(Object.assign({},t,{t:'pnum',v:String(t.line)}));continue}
+      if(t.v==='__FILE__'){o.push(Object.assign({},t,{t:'str',v:t.file}));continue}
+      if(t.v==='__DATE__'){o.push(Object.assign({},t,{t:'str',v:now.toDateString().slice(4,10).replace(/ 0/,'  ')+' '+now.getFullYear()}));continue}
+      if(t.v==='__TIME__'){o.push(Object.assign({},t,{t:'str',v:now.toTimeString().slice(0,8)}));continue}
+      var m=macros[t.v];
+      if(!m||hide[t.v]||t.noexp){o.push(t);continue}
+      var h=Object.assign({},hide);h[t.v]=1;
+      if(!m.fn){o.push.apply(o,expand(m.body.map(function(b){return Object.assign({},b,{file:t.file,line:t.line,col:t.col,src:t.src})}),h));continue}
+      if(!toks[i+1]||toks[i+1].v!=='('||toks[i+1].t!=='op'){o.push(t);continue}
+      var args=[[]],dp=0,j=i+2;
+      for(;j<toks.length;j++){
+        var a=toks[j];
+        if(a.t==='op'&&a.v==='('){dp++}
+        else if(a.t==='op'&&a.v===')'){if(!dp)break;dp--}
+        else if(a.t==='op'&&a.v===','&&!dp){args.push([]);continue}
+        args[args.length-1].push(a);
+      }
+      if(j>=toks.length){diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
+      if(args.length===1&&!args[0].length&&!m.params.length)args=[];
+      if(args.length!==m.params.length){diag.cpp(t.file,t.line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");o.push(t);i=j;continue}
+      var body=[],B=m.body;
+      for(var b=0;b<B.length;b++){
+        var x=B[b],pi=x.t==='id'?m.params.indexOf(x.v):-1;
+        if(x.t==='op'&&x.v==='#'&&B[b+1]&&B[b+1].t==='id'&&m.params.indexOf(B[b+1].v)>=0){
+          body.push({t:'str',v:args[m.params.indexOf(B[b+1].v)].map(function(q,qi){return (qi&&q.ws?' ':'')+(q.t==='str'?'"'+q.v.replace(/["\\]/g,'\\$&')+'"':q.t==='chr'?"'"+q.v+"'":q.v)}).join('')});b++;continue;
+        }
+        if(x.t==='op'&&x.v==='##'&&body.length&&B[b+1]){
+          var nx=B[++b],np=nx.t==='id'?m.params.indexOf(nx.v):-1,R=np>=0?args[np]:[nx],L=body.pop(),glued=lexLine((L.t==='str'?'"'+L.v+'"':L.v)+(R[0]?(R[0].t==='str'?'"'+R[0].v+'"':R[0].v):''),t.file,t.line,diag,null);
+          body.push.apply(body,glued.concat(R.slice(1)));continue;
+        }
+        if(pi>=0){var nextPaste=B[b+1]&&B[b+1].v==='##';body.push.apply(body,nextPaste?args[pi]:expand(args[pi],hide));continue}
+        body.push(x);
+      }
+      o.push.apply(o,expand(body.map(function(q){return Object.assign({},q,{file:t.file,line:t.line,col:t.col,src:t.src})}),h));
+      i=j;
+    }
+    return o;
+  }
+  function ifExpr(s,file,line){
+    var T0=lexLine(s,file,line,diag,null),X=[];
+    for(var i=0;i<T0.length;i++){
+      var t=T0[i];
+      if(t.t==='id'&&t.v==='defined'){
+        var n=T0[i+1],par=n&&n.v==='(';if(par)n=T0[i+2];
+        if(!n||n.t!=='id'){diag.cpp(file,line,"`defined' must be followed by ident or (ident)");return false}
+        X.push({t:'pnum',v:(n.v in macros)?'1':'0'});i+=par?3:1;continue;
+      }
+      X.push(t);
+    }
+    X=expand(X,{}).map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
+    if(!X.length){diag.cpp(file,line,'empty #if expression');return false}
+    var p=0;
+    function nx(){return X[p]}
+    function prim(){
+      var t=X[p++];
+      if(!t)throw 'e';
+      if(t.v==='('&&t.t==='op'){var v=cond();if(!X[p]||X[p].v!==')')throw 'e';p++;return v}
+      if(t.v==='!'&&t.t==='op')return prim()?0:1;
+      if(t.v==='-'&&t.t==='op')return -prim();
+      if(t.v==='+'&&t.t==='op')return prim();
+      if(t.v==='~'&&t.t==='op')return ~prim();
+      if(t.t==='pnum')return parseInt(t.v.replace(/[uUlL]+$/,''),/^0[xX]/.test(t.v)?16:/^0/.test(t.v)?8:10)||0;
+      if(t.t==='chr')return charVal(t.v);
+      throw 'e';
+    }
+    var OPS=[['||'],['&&'],['|'],['^'],['&'],['==','!='],['<','>','<=','>='],['<<','>>'],['+','-'],['*','/','%']];
+    function bin(l){
+      if(l>=OPS.length)return prim();
+      var a=bin(l+1);
+      while(nx()&&nx().t==='op'&&OPS[l].indexOf(nx().v)>=0){
+        var o=X[p++].v,b=bin(l+1);
+        if((o==='/'||o==='%')&&!b){diag.cpp(file,line,'division by zero in #if');return 0}
+        a=o==='||'?(a||b?1:0):o==='&&'?(a&&b?1:0):o==='|'?a|b:o==='^'?a^b:o==='&'?a&b:o==='=='?+(a===b):o==='!='?+(a!==b):o==='<'?+(a<b):o==='>'?+(a>b):o==='<='?+(a<=b):o==='>='?+(a>=b):o==='<<'?a<<b:o==='>>'?a>>b:o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:o==='/'?Math.trunc(a/b):a%b;
+      }
+      return a;
+    }
+    function cond(){var c=bin(0);if(nx()&&nx().v==='?'){p++;var a=cond();if(!nx()||nx().v!==':')throw 'e';p++;var b=cond();return c?a:b}return c}
+    try{var v=cond();if(p<X.length){diag.cpp(file,line,'Junk after end of expression.');return false}return !!v}catch(e){if(e!=='e')throw e;diag.cpp(file,line,'syntax error');return false}
+  }
+  var M=files(mainName,false,null,true);
+  doFile(mainName,M.lines,mainName);
+  return diag.errs?null:out;
+}
+function charVal(s){ /* the value of a character constant's text */
+  var v=decode(s);
+  if(!v.length)return 0;
+  var r=0;for(var i=0;i<v.length;i++)r=(r<<8)|(v[i]&255);
+  return r;
+}
+function decode(s){ /* escapes: the bytes */
+  var o=[];
+  for(var i=0;i<s.length;i++){
+    var c=s.charAt(i);
+    if(c!=='\\'){o.push(s.charCodeAt(i)&255);continue}
+    c=s.charAt(++i);
+    var E={n:10,t:9,r:13,b:8,f:12,v:11,a:7,'\\':92,"'":39,'"':34,'?':63};
+    if(c in E){o.push(E[c]);continue}
+    if(/[0-7]/.test(c)){var m=/^[0-7]{1,3}/.exec(s.slice(i))[0];o.push(parseInt(m,8)&255);i+=m.length-1;continue}
+    if(c==='x'){var h=/^[0-9a-fA-F]+/.exec(s.slice(i+1));if(h){o.push(parseInt(h[0],16)&255);i+=h[0].length}else o.push(120);continue}
+    o.push(s.charCodeAt(i)&255);
+  }
+  return o;
+}
+
+/* ---------- accom: the parser and the checks, giving each expression its type ---------- */
+function compileUnit(toks,diag,unitName){
+  var p=0,EOF={t:'eof',v:'',file:unitName,line:toks.length?toks[toks.length-1].line:1,col:0,src:null};
+  if(toks.length){var lt=toks[toks.length-1];EOF.src=lt.src;EOF.col=lt.src?lt.src.length:0}
+  function pk(o){return toks[p+(o||0)]||EOF}
+  function nx(){return toks[p++]||EOF}
+  function isOp(v,o){var t=pk(o);return t.t==='op'&&t.v===v}
+  function acc(v){if(isOp(v)){p++;return true}return false}
+  function syn(t){diag.at(t||pk(),'syntax error');throw new Stop()}
+  function exp(v){if(!acc(v))syn()}
+  var KW={'auto':1,'break':1,'case':1,'char':1,'const':1,'continue':1,'default':1,'do':1,'double':1,'else':1,'enum':1,'extern':1,'float':1,'for':1,'goto':1,'if':1,'int':1,'long':1,'register':1,'return':1,'short':1,'signed':1,'sizeof':1,'static':1,'struct':1,'switch':1,'typedef':1,'union':1,'unsigned':1,'void':1,'volatile':1,'while':1};
+  var scopes=[{}],tags=[{}],U={globals:[],funcs:{},strs:[],refs:{},defined:{}},fnNow=null;
+  function look(n){for(var i=scopes.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(scopes[i],n))return scopes[i][n];return null}
+  function lookTag(n){for(var i=tags.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(tags[i],n))return tags[i][n];return null}
+  function isTypeName(t){t=t||pk();if(t.t!=='id')return false;if(KW[t.v])return /^(char|short|int|long|float|double|signed|unsigned|void|struct|union|enum|const|volatile)$/.test(t.v);var s=look(t.v);return !!s&&s.kind==='typedef'}
+  function isDeclStart(t){t=t||pk();return isTypeName(t)||t.t==='id'&&/^(typedef|extern|static|auto|register)$/.test(t.v)}
+
+  /* declaration specifiers */
+  function specs(){
+    var st=null,base=null,n={},tk=pk(),any=false;
+    for(;;){
+      var t=pk();
+      if(t.t!=='id')break;
+      if(/^(typedef|extern|static|auto|register)$/.test(t.v)){st=t.v;p++;any=true;continue}
+      if(/^(const|volatile)$/.test(t.v)){p++;any=true;continue}
+      if(/^(char|short|int|long|float|double|signed|unsigned|void)$/.test(t.v)){n[t.v]=(n[t.v]||0)+1;p++;any=true;continue}
+      if(t.v==='struct'||t.v==='union'){p++;base=structSpec(t.v==='union');any=true;continue}
+      if(t.v==='enum'){p++;base=enumSpec();any=true;continue}
+      if(!base&&!Object.keys(n).length&&!KW[t.v]){var s=look(t.v);if(s&&s.kind==='typedef'){p++;base=s.type;any=true;continue}}
+      break;
+    }
+    if(!any)return null;
+    if(!base){
+      if(n.void)base=T.void;
+      else if(n.float)base=T.float;
+      else if(n.double)base=T.double;
+      else if(n.char)base=n.unsigned?T.uchar:n.signed?T.schar:T.char;
+      else if(n.short)base=n.unsigned?T.ushort:T.short;
+      else if(n.long)base=n.unsigned?T.ulong:T.long;
+      else base=n.unsigned?T.uint:T.int;
+    }
+    return {st:st,type:base,tk:tk,implicit:!Object.keys(n).length&&!base};
+  }
+  function structSpec(uni){
+    var tag=pk().t==='id'&&!KW[pk().v]?nx().v:null,S;
+    if(isOp('{')){
+      S=tag&&Object.prototype.hasOwnProperty.call(tags[tags.length-1],tag)?tags[tags.length-1][tag]:null;
+      if(!S||S.done){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};if(tag)tags[tags.length-1][tag]=S}
+      p++;
+      var off=0;
+      while(!isOp('}')){
+        var sp=specs();if(!sp)syn();
+        do{
+          var d=declarator(sp.type,false);
+          if(acc(':')){condExpr()}
+          if(d.name){
+            var t=d.type,al=align(t);
+            if(t.k==='fn'){diag.at(d.tk,'function illegal in structure or union(ANSI 3.5.2.1)')}
+            if(uni){S.fields.push({name:d.name,type:t,off:0});S.sz=Math.max(S.sz,t.sz)}
+            else{off=Math.ceil(off/al)*al;S.fields.push({name:d.name,type:t,off:off});off+=t.sz}
+            S.al=Math.max(S.al,al);
+          }
+        }while(acc(','));
+        exp(';');
+      }
+      p++;
+      S.sz=Math.ceil((uni?S.sz:off)/S.al)*S.al;S.done=true;
+      return S;
+    }
+    if(!tag)syn();
+    S=lookTag(tag);
+    if(!S){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};tags[tags.length-1][tag]=S}
+    return S;
+  }
+  function enumSpec(){
+    var tag=pk().t==='id'&&!KW[pk().v]?nx().v:null;
+    if(acc('{')){
+      var v=0;
+      while(!isOp('}')){
+        var t=nx();if(t.t!=='id')syn(t);
+        if(acc('='))v=constInt(condExpr(),t);
+        scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;
+        if(!acc(','))break;
+      }
+      exp('}');
+      if(tag)tags[tags.length-1][tag]={k:'i',sz:4,u:false,n:'int',en:true};
+    }
+    return T.int;
+  }
+  /* a declarator: the name it declares (or none) and its type, built on base */
+  function declarator(base,abstract){
+    var res={name:null,tk:null,params:null};
+    var t=(function inner(){
+      var stars=0;
+      while(acc('*')){stars++;while(pk().t==='id'&&/^(const|volatile)$/.test(pk().v))p++}
+      var nested=null,suf=[];
+      if(isOp('(')&&(isOp('*',1)||isOp('(',1)||(pk(1).t==='id'&&!isTypeName(pk(1))&&!abstract)||(abstract&&isOp('[',1)))){p++;nested=inner();exp(')')}
+      else if(pk().t==='id'&&!KW[pk().v]){if(abstract===true&&isTypeName())syn();var nt=nx();res.name=nt.v;res.tk=nt}
+      else if(!abstract)syn();
+      for(;;){
+        if(acc('[')){var n=null;if(!isOp(']')){var e=condExpr();n=constInt(e,pk());if(n<=0)diag.at(pk(),n<0?'zero or negative subscript':'Illegal zero sized array definition (ANSI C 3.5.4.2)')}exp(']');suf.push({a:n});continue}
+        if(isOp('(')){p++;suf.push(params());continue}
+        break;
+      }
+      return function(b){
+        for(var i=0;i<stars;i++)b=ptr(b);
+        for(var j=suf.length-1;j>=0;j--){
+          var s=suf[j];
+          if(s.a!==undefined){if(b.k==='fn')diag.at(res.tk||pk(),'array of functions is illegal (ANSI 3.1.2.5)');b=arr(b,s.a)}
+          else{if(b.k==='a'||b.k==='fn')diag.at(res.tk||pk(),'function returns illegal type (ANSI 3.3.2.2, 3.5.4.3)');b=fnT(b,s.types,s.va,s.proto);b.names=s.names;b.knr=s.knr;if(!res.params)res.params=s}
+        }
+        return nested?nested(b):b;
+      };
+    })();
+    res.type=t(base);
+    return res;
+  }
+  function params(){ /* after the (: a prototype, an identifier list, or nothing */
+    var r={types:[],names:[],tks:[],va:false,proto:false,knr:false};
+    if(acc(')'))return r;
+    if(pk().t==='id'&&!isTypeName()&&!KW[pk().v]){ /* K&R: names only */
+      r.knr=true;
+      do{var t=nx();if(t.t!=='id')syn(t);r.names.push(t.v);r.tks.push(t);r.types.push(T.int)}while(acc(','));
+      exp(')');return r;
+    }
+    r.proto=true;
+    do{
+      if(acc('...')){r.va=true;break}
+      var sp=specs();if(!sp)syn();
+      var d=declarator(sp.type,'maybe'),ty=d.type;
+      if(ty.k==='v'&&!d.name&&r.types.length===0&&isOp(')'))break;
+      if(ty.k==='v')diag.at(d.tk||pk(),143);
+      if(ty.k==='a')ty=ptr(ty.of);else if(ty.k==='fn')ty=ptr(ty);
+      r.types.push(ty);r.names.push(d.name);r.tks.push(d.tk||sp.tk);
+    }while(acc(','));
+    exp(')');
+    return r;
+  }
+  function typeName(){var sp=specs();if(!sp)syn();return declarator(sp.type,true).type}
+
+  /* ---------- expressions ---------- */
+  function N(o,ty,tk,x){x=x||{};x.o=o;x.ty=ty;x.tk=tk;return x}
+  function num(v,ty,tk){return N('num',ty||T.int,tk,{v:v})}
+  function pnum(t){
+    var s=t.v,m;
+    if(/^(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?[fFlL]?$/.test(s)&&/[.eE]/.test(s.replace(/^0[xX].*/,''))){
+      var f=/[fF]$/.test(s),v=parseFloat(s.replace(/[fFlL]$/,''));
+      return num(f?Math.fround(v):v,f?T.float:T.double,t);
+    }
+    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]?|[lL][uU])$/.exec(s))){
+      var d=m[1],v2=/^0[xX]/.test(d)?parseInt(d,16):/^0/.test(d)?parseInt(d,8)||0:parseInt(d,10),u=/[uU]/.test(m[2]),dec=/^[1-9]/.test(d);
+      var ty=u?(/[lL]/.test(m[2])?T.ulong:T.uint):v2>2147483647?(dec?T.ulong:T.uint):(/[lL]/.test(m[2])?T.long:T.int);
+      if(v2>4294967295){diag.at(t,'Value does not fit in 32 bits: truncated',null,true);v2=v2%4294967296}
+      return num(ty.u?v2>>>0:v2|0,ty,t);
+    }
+    if(/^0[0-7]*[89]/.test(s)){diag.at(t,'bad octal digit '+/[89]/.exec(s)[0]);return num(0,T.int,t)}
+    syn(t);
+  }
+  function primary(){
+    var t=nx();
+    if(t.t==='pnum')return pnum(t);
+    if(t.t==='chr'){var b=decode(t.v);if(!b.length)diag.at(t,36);else if(b.length>1)diag.at(t,235,null,true);return num(charVal(t.v)|0,T.int,t)}
+    if(t.t==='str'){
+      var bytes=decode(t.v);
+      while(pk().t==='str')bytes=bytes.concat(decode(nx().v));
+      bytes.push(0);
+      var id=U.strs.length;U.strs.push(bytes);
+      return N('str',arr(T.char,bytes.length),t,{id:id,lv:true});
+    }
+    if(t.t==='op'&&t.v==='('){
+      var e=expr();exp(')');return e;
+    }
+    if(t.t==='id'&&!KW[t.v]){
+      var s=look(t.v);
+      if(!s){
+        if(isOp('(')){ /* a function no declaration names: int f() */
+          s={kind:'fn',type:fnT(T.int,[],false,false),name:t.v,ext:true,implicit:true};scopes[0][t.v]=s;
+          U.refs[t.v]=U.refs[t.v]||t;return N('var',s.type,t,{sym:s});
+        }
+        diag.at(t,4,[t.v]);s={kind:'var',type:T.int,name:t.v,glob:true,dummy:true};scopes[scopes.length-1][t.v]=s;
+      }
+      if(s.kind==='enumc')return num(s.v,T.int,t);
+      if(s.kind==='typedef')syn(t);
+      if(s.kind==='fn'||s.glob&&s.ext)U.refs[s.name]=U.refs[s.name]||t;
+      return N('var',s.type,t,{sym:s,lv:s.kind!=='fn'});
+    }
+    syn(t);
+  }
+  function rv(e){ /* an expression used for its value: arrays and functions become pointers */
+    if(e.ty.k==='a')return N('addr',ptr(e.ty.of),e.tk,{a:e});
+    if(e.ty.k==='fn')return N('addr',ptr(e.ty),e.tk,{a:e});
+    return e;
+  }
+  function cast(e,ty){
+    e=rv(e);
+    if(e.ty===ty||e.ty.k==='i'&&ty.k==='i'&&e.ty.sz===ty.sz&&e.ty.u===ty.u||e.ty.k==='f'&&ty.k==='f'&&e.ty.sz===ty.sz)return e;
+    if(e.o==='num'&&(ty.k==='i'||ty.k==='f'))return num(cvt(e.v,ty),ty,e.tk);
+    return N('cast',ty,e.tk,{a:e});
+  }
+  function postfix(){
+    var e=primary();
+    for(;;){
+      var t=pk();
+      if(acc('[')){
+        var i=expr();exp(']');
+        var a=rv(e),b=rv(i);
+        if(!isPtr(a.ty)&&isPtr(b.ty)){var x=a;a=b;b=x}
+        if(!isPtr(a.ty)||!isInt(b.ty)){diag.at(t,60);throw new Stop()}
+        e=deref(N('bin',a.ty,t,{op:'+',a:a,b:scale(b,a.ty.to,t)}),t);continue;
+      }
+      if(acc('(')){
+        var args=[];
+        if(!isOp(')'))do{args.push(assign())}while(acc(','));
+        exp(')');
+        e=call(e,args,t);continue;
+      }
+      if(acc('.')||acc('->')){
+        var arrow=t.v==='->',nt=nx();if(nt.t!=='id')syn(nt);
+        var base=arrow?deref(rv(e),t,true):e;
+        if(base.ty.k!=='s'){diag.at(t,103);throw new Stop()}
+        if(!base.ty.done){diag.at(t,112);throw new Stop()}
+        var f=base.ty.fields.filter(function(x){return x.name===nt.v})[0];
+        if(!f){diag.at(nt,63,[nt.v]);throw new Stop()}
+        e=N('mem',f.type,nt,{a:base,off:f.off,lv:base.lv!==false});continue;
+      }
+      if(acc('++')||acc('--')){e=incdec(e,t.v,true,t);continue}
+      return e;
+    }
+  }
+  function deref(a,t,quiet){
+    a=rv(a);
+    if(!isPtr(a.ty)){diag.at(t,quiet?103:60);throw new Stop()}
+    if(a.ty.to.k==='v'){diag.at(t,118);throw new Stop()}
+    return N('deref',a.ty.to,t,{a:a,lv:true});
+  }
+  function scale(i,to,t){
+    if(to.k==='v'||to.k==='fn'||to.k==='s'&&!to.done){diag.at(t,114);throw new Stop()}
+    i=cast(i,T.int);
+    return to.sz===1?i:i.o==='num'?num(i.v*to.sz|0,T.int,t):N('bin',T.int,t,{op:'*',a:i,b:num(to.sz,T.int,t)});
+  }
+  function lvalue(e,t,n){if(!e.lv||e.ty.k==='a'||e.ty.k==='fn'){diag.at(t,n||229);throw new Stop()}}
+  function incdec(e,op,post,t){
+    lvalue(e,t);
+    if(!isScalar(e.ty)){diag.at(t,89,[op]);throw new Stop()}
+    var step=isPtr(e.ty)?e.ty.to.sz:1;
+    return N('incdec',e.ty,t,{a:e,d:op==='++'?step:-step,post:post});
+  }
+  function call(f,args,t){
+    var fn=f.ty.k==='p'&&f.ty.to.k==='fn'?f.ty.to:f.ty;
+    if(fn.k!=='fn'){diag.at(t,58);throw new Stop()}
+    var A=[];
+    if(fn.proto&&!fn.va&&args.length!==fn.params.length||fn.proto&&fn.va&&args.length<fn.params.length){diag.at(t,249,[args.length,fn.params.length]);throw new Stop()}
+    args.forEach(function(a,i){
+      a=rv(a);
+      if(a.ty.k==='v'){diag.at(a.tk||t,118);throw new Stop()}
+      if(fn.proto&&i<fn.params.length)A.push(conv(a,fn.params[i],'arg',a.tk||t));
+      else A.push(a.ty.k==='f'?cast(a,T.double):a.ty.k==='i'?cast(a,promote(a.ty)):a);
+    });
+    return N('call',fn.ret,t,{f:f.ty.k==='fn'?f:rv(f),args:A,fn:fn});
+  }
+  function conv(e,ty,why,t){ /* assignment conversion, with accom's warnings */
+    e=rv(e);
+    if(ty.k==='s'){if(e.ty!==ty){diag.at(t,89,['=']);throw new Stop()}return e}
+    if(isArith(ty)&&isArith(e.ty))return cast(e,ty);
+    if(isPtr(ty)&&isPtr(e.ty)){if(!same(ty,e.ty)&&!(ty.to.k==='v'||e.ty.to.k==='v'))diag.at(t,66,null,true);return e.ty===ty?e:N('cast',ty,e.tk,{a:e})}
+    if(isPtr(ty)&&isInt(e.ty)){if(!(e.o==='num'&&e.v===0))diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
+    if(isInt(ty)&&isPtr(e.ty)){diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
+    if(ty.k==='v'||e.ty.k==='v'){diag.at(t,118);throw new Stop()}
+    diag.at(t,89,['=']);throw new Stop();
+  }
+  function unary(){
+    var t=pk();
+    if(t.t==='op'){
+      if(acc('++')||acc('--'))return incdec(unary(),t.v,false,t);
+      if(acc('&')){
+        var e=unary();
+        if(e.o==='var'&&e.sym.reg){diag.at(t,18,[e.sym.name]);throw new Stop()}
+        if(!(e.lv||e.ty.k==='fn'||e.ty.k==='a')){diag.at(t,110);throw new Stop()}
+        return N('addr',ptr(e.ty),t,{a:e});
+      }
+      if(acc('*'))return deref(unary(),t);
+      if(acc('-')||acc('+')||acc('~')||acc('!')){
+        var a=rv(unary());
+        if(t.v==='!'){if(!isScalar(a.ty)){diag.at(t,89,['!']);throw new Stop()}return fold(N('not',T.int,t,{a:a}))}
+        if(t.v==='~'?!isInt(a.ty):!isArith(a.ty)){diag.at(t,89,[t.v]);throw new Stop()}
+        a=cast(a,promote(a.ty));
+        return t.v==='+'?a:fold(N('neg',a.ty,t,{a:a,op:t.v}));
+      }
+    }
+    if(t.t==='id'&&t.v==='sizeof'){
+      p++;var ty;
+      if(isOp('(')&&isTypeName(pk(1))){p++;ty=typeName();exp(')')}
+      else ty=unary().ty;
+      if(ty.k==='fn'){diag.at(t,'taking size of function (even indirectly or implicitly) is illegal(ANSI 3.3.3.4, and other sections)');throw new Stop()}
+      if(ty.k==='s'&&!ty.done||ty.k==='a'&&ty.n==null){diag.at(t,114);throw new Stop()}
+      return num(ty.sz,T.uint,t);
+    }
+    if(t.t==='op'&&t.v==='('&&isTypeName(pk(1))){
+      p++;var ct=typeName();exp(')');
+      var x=rv(unary());
+      if(ct.k==='v')return N('cast',T.void,t,{a:x});
+      if(ct.k==='s'||x.ty.k==='s'){diag.at(t,'Cast of struct/union is illegal (ANSI 3.3.4)');throw new Stop()}
+      if(x.ty.k==='f'&&ct.k==='p'){diag.at(t,89,['cast']);throw new Stop()}
+      return x.o==='num'&&ct.k!=='p'?num(cvt(x.v,ct),ct,t):N('cast',ct,t,{a:x});
+    }
+    return postfix();
+  }
+  var PREC={'*':10,'/':10,'%':10,'+':9,'-':9,'<<':8,'>>':8,'<':7,'>':7,'<=':7,'>=':7,'==':6,'!=':6,'&':5,'^':4,'|':3,'&&':2,'||':1};
+  function binary(min){
+    var a=unary();
+    for(;;){
+      var t=pk(),pr=t.t==='op'?PREC[t.v]:0;
+      if(!pr||pr<min)return a;
+      p++;
+      var b=binary(pr+1);
+      a=mkbin(t.v,a,b,t);
+    }
+  }
+  function mkbin(op,a,b,t){
+    if(op==='&&'||op==='||'){a=rv(a);b=rv(b);if(!isScalar(a.ty)||!isScalar(b.ty)){diag.at(t,89,[op]);throw new Stop()}return fold(N(op==='&&'?'and':'or',T.int,t,{a:a,b:b}))}
+    if((op==='&'||op==='|'||op==='^')&&(isCmp(a)||isCmp(b)))diag.at(pk(),201,[op,isCmp(a)?a.op:b.op],true); /* a comparison beside a bit operator, in parentheses or not (the C 3.10 release notes: "z = (x==y)|k[y+1].j;" draws it, the caret under the ;) */
+    a=rv(a);b=rv(b);
+    if(a.ty.k==='v'||b.ty.k==='v'){diag.at(t,118);throw new Stop()}
+    if(op==='+'||op==='-'){
+      if(isPtr(a.ty)&&isInt(b.ty))return N('bin',a.ty,t,{op:op,a:a,b:scale(b,a.ty.to,t)});
+      if(op==='+'&&isInt(a.ty)&&isPtr(b.ty))return N('bin',b.ty,t,{op:op,a:b,b:scale(a,b.ty.to,t)});
+      if(op==='-'&&isPtr(a.ty)&&isPtr(b.ty)){if(!same(a.ty.to,b.ty.to))diag.at(t,67,null,true);return N('pdiff',T.int,t,{a:a,b:b,sz:Math.max(1,a.ty.to.sz)})}
+    }
+    if(/^(==|!=|<|>|<=|>=)$/.test(op)){
+      if(isPtr(a.ty)||isPtr(b.ty)){
+        if(isPtr(a.ty)&&isPtr(b.ty)){if(!same(a.ty,b.ty))diag.at(t,66,null,true)}
+        else if(!((a.o==='num'&&a.v===0)||(b.o==='num'&&b.v===0)))diag.at(t,53,[op],true);
+        return N('cmp',T.int,t,{op:op,a:cast(a,T.uint),b:cast(b,T.uint)});
+      }
+      if(!isArith(a.ty)||!isArith(b.ty)){diag.at(t,89,[op]);throw new Stop()}
+      var ct=arith2(a.ty,b.ty);
+      return fold(N('cmp',T.int,t,{op:op,a:cast(a,ct),b:cast(b,ct)}));
+    }
+    var ints=/^(%|<<|>>|&|\||\^)$/.test(op);
+    if(ints?!isInt(a.ty)||!isInt(b.ty):!isArith(a.ty)||!isArith(b.ty)){diag.at(t,89,[op]);throw new Stop()}
+    if(op==='<<'||op==='>>'){var lt=promote(a.ty);return fold(N('bin',lt,t,{op:op,a:cast(a,lt),b:cast(b,T.int)}))}
+    var rt=arith2(a.ty,b.ty);
+    var r=N('bin',rt,t,{op:op,a:cast(a,rt),b:cast(b,rt)});
+    if((op==='/'||op==='%')&&r.b.o==='num'&&r.b.v===0&&rt.k==='i'){diag.at(t,31,null,true);return r}
+    return fold(r);
+  }
+  function isCmp(e){return e.o==='cmp'}
+  function fold(e){ /* constants worked out as the compiler does */
+    try{
+      if(e.o==='bin'&&e.a.o==='num'&&e.b.o==='num'){var v=arith(e.op,e.a.v,e.b.v,e.ty);if(v!==undefined)return num(v,e.ty,e.tk)}
+      if(e.o==='cmp'&&e.a.o==='num'&&e.b.o==='num')return num(cmpv(e.op,e.a.v,e.b.v)?1:0,T.int,e.tk);
+      if(e.o==='neg'&&e.a.o==='num')return num(e.op==='-'?cvt(-e.a.v,e.ty):cvt(~e.a.v,e.ty),e.ty,e.tk);
+      if(e.o==='not'&&e.a.o==='num')return num(e.a.v?0:1,T.int,e.tk);
+      if(e.o==='and'&&e.a.o==='num'&&e.b.o==='num')return num(e.a.v&&e.b.v?1:0,T.int,e.tk);
+      if(e.o==='or'&&e.a.o==='num'&&e.b.o==='num')return num(e.a.v||e.b.v?1:0,T.int,e.tk);
+    }catch(x){if(!(x instanceof Sig))throw x}
+    return e;
+  }
+  function condExpr(){
+    var c=binary(1),t=pk();
+    if(!acc('?'))return c;
+    c=rv(c);
+    var a=rv(expr());exp(':');var b=rv(condExpr()),ty;
+    if(isArith(a.ty)&&isArith(b.ty)){ty=arith2(a.ty,b.ty);a=cast(a,ty);b=cast(b,ty)}
+    else if(isPtr(a.ty)&&isPtr(b.ty))ty=a.ty.to.k==='v'?b.ty:a.ty;
+    else if(isPtr(a.ty)&&b.o==='num'&&b.v===0){ty=a.ty;b=N('cast',ty,b.tk,{a:b})}
+    else if(isPtr(b.ty)&&a.o==='num'&&a.v===0){ty=b.ty;a=N('cast',ty,a.tk,{a:a})}
+    else if(a.ty.k==='s'&&a.ty===b.ty||a.ty.k==='v'&&b.ty.k==='v')ty=a.ty;
+    else if(isPtr(a.ty)&&isInt(b.ty)||isInt(a.ty)&&isPtr(b.ty)){diag.at(t,53,[':'],true);ty=isPtr(a.ty)?a.ty:b.ty;a=cast(a,ty);b=cast(b,ty)}
+    else{diag.at(t,'illegal types in :');throw new Stop()}
+    if(c.o==='num')return c.v?a:b;
+    return N('cond',ty,t,{c:c,a:a,b:b});
+  }
+  var AOPS=['=','+=','-=','*=','/=','%=','<<=','>>=','&=','^=','|='];
+  function assign(){
+    var a=condExpr(),t=pk();
+    if(t.t==='op'&&AOPS.indexOf(t.v)>=0){
+      p++;
+      var b=assign();
+      if(!a.lv||a.ty.k==='a'||a.ty.k==='fn'){diag.at(t,259);throw new Stop()}
+      if(t.v==='=')return N('asg',a.ty,t,{a:a,b:conv(b,a.ty,'=',t)});
+      var op=t.v.slice(0,-1),bb=rv(b);
+      if((op==='+'||op==='-')&&isPtr(a.ty)){if(!isInt(bb.ty)){diag.at(t,89,[t.v]);throw new Stop()}return N('opasg',a.ty,t,{op:op,a:a,b:scale(bb,a.ty.to,t),ct:a.ty})}
+      var ints=/^(%|<<|>>|&|\||\^)$/.test(op);
+      if(ints?!isInt(a.ty)||!isInt(bb.ty):!isArith(a.ty)||!isArith(bb.ty)){diag.at(t,89,[t.v]);throw new Stop()}
+      var ct=op==='<<'||op==='>>'?promote(a.ty):arith2(a.ty,bb.ty);
+      return N('opasg',a.ty,t,{op:op,a:a,b:cast(bb,op==='<<'||op==='>>'?T.int:ct),ct:ct});
+    }
+    return a;
+  }
+  function expr(){
+    var e=assign();
+    while(isOp(',')){var t=nx();var b=assign();e=N('comma',b.ty,t,{a:e,b:rv(b)})}
+    return e;
+  }
+  function constInt(e,t){e=rv(e);if(e.o!=='num'||e.ty.k!=='i'){diag.at(t||e.tk,23);return 1}return e.v}
+
+  /* ---------- statements ---------- */
+  var loops=0,switches=[],labels={},gotos=[];
+  function stmt(){
+    var t=pk();
+    if(t.t==='op'&&t.v==='{')return block(true);
+    if(t.t==='op'&&t.v===';'){p++;return {o:'nop'}}
+    if(t.t==='id'&&!KW[t.v]&&isOp(':',1)){p+=2;if(labels[t.v]){diag.at(t,'redeclaration of '+t.v)}labels[t.v]=1;return {o:'label',name:t.v,s:stmt(),tk:t}}
+    if(t.t==='id')switch(t.v){
+      case 'if':{p++;exp('(');var c=cond();exp(')');var a=stmt(),b=null;if(pk().t==='id'&&pk().v==='else'){p++;b=stmt()}return {o:'if',c:c,a:a,b:b}}
+      case 'while':{p++;exp('(');var c2=cond();exp(')');loops++;var s=stmt();loops--;return {o:'while',c:c2,s:s}}
+      case 'do':{p++;loops++;var s2=stmt();loops--;var w=nx();if(w.v!=='while')syn(w);exp('(');var c3=cond();exp(')');exp(';');return {o:'do',c:c3,s:s2}}
+      case 'for':{
+        p++;exp('(');var i=isOp(';')?null:expr();exp(';');var c4=isOp(';')?null:cond();exp(';');var st=isOp(')')?null:expr();exp(')');
+        loops++;var s3=stmt();loops--;return {o:'for',i:i,c:c4,st:st,s:s3};
+      }
+      case 'switch':{
+        p++;exp('(');var e=rv(expr());exp(')');
+        if(!isInt(e.ty)){diag.at(t,'expression must have integral type');throw new Stop()}
+        e=cast(e,promote(e.ty));
+        var sw={cases:[],def:false};switches.push(sw);loops+=0;
+        var s4=stmt();switches.pop();
+        return {o:'switch',e:e,s:s4,sw:sw};
+      }
+      case 'case':{
+        p++;var v=constInt(condExpr(),t);exp(':');
+        var cur=switches[switches.length-1];
+        if(!cur)diag.at(t,20);
+        else{if(cur.cases.indexOf(v)>=0)diag.at(t,33,[v]);cur.cases.push(v)}
+        return {o:'case',v:v,s:stmt()};
+      }
+      case 'default':{
+        p++;exp(':');var cd=switches[switches.length-1];
+        if(!cd)diag.at(t,29);else{if(cd.def)diag.at(t,34);cd.def=true}
+        return {o:'default',s:stmt()};
+      }
+      case 'break':p++;exp(';');if(!loops&&!switches.length)diag.at(t,50);return {o:'break'};
+      case 'continue':p++;exp(';');if(!loops)diag.at(t,55);return {o:'continue'};
+      case 'return':{
+        p++;var r=null;
+        if(!isOp(';')){
+          r=expr();
+          if(fnNow.type.ret.k==='v'){diag.at(t,116,[fnNow.name]);r=null}
+          else r=conv(r,fnNow.type.ret,'return',t);
+        }
+        exp(';');return {o:'return',e:r};
+      }
+      case 'goto':{p++;var lt=nx();if(lt.t!=='id')syn(lt);exp(';');gotos.push(lt);return {o:'goto',name:lt.v}}
+    }
+    if(isDeclStart()){diag.at(t,'syntax error');throw new Stop()}
+    var x=expr();exp(';');return {o:'expr',e:x};
+  }
+  function cond(){var e=rv(expr());if(!isScalar(e.ty)){diag.at(e.tk,89,['?']);throw new Stop()}return e}
+  function block(scope){
+    p++;
+    if(scope){scopes.push({});tags.push({})}
+    var L=[];
+    while(isDeclStart())L=L.concat(declaration(false));
+    while(!isOp('}')){if(pk().t==='eof')syn();L.push(stmt())}
+    p++;
+    if(scope){scopes.pop();tags.pop()}
+    return {o:'block',L:L};
+  }
+
+  /* ---------- declarations ---------- */
+  function newLocal(name,ty,tk,st){
+    var sc=scopes[scopes.length-1];
+    if(Object.prototype.hasOwnProperty.call(sc,name)&&!(st==='extern'&&sc[name].ext))diag.at(tk,96,[name]);
+    if(st==='extern'||ty.k==='fn'){var g=globalSym(name,ty,tk,'extern',true);sc[name]=g;return g}
+    if(st==='static'){var s={kind:'var',type:ty,name:name,glob:true,stat:true,id:U.globals.length};U.globals.push(s);sc[name]=s;return s}
+    var l={kind:'var',type:ty,name:name,local:true,reg:st==='register'};fnNow.locals.push(l);sc[name]=l;return l;
+  }
+  function globalSym(name,ty,tk,st,fromBlock){
+    var old=scopes[0][name];
+    if(old&&old.kind!=='typedef'&&old.kind!=='enumc'){
+      if(old.implicit){old.type=ty;old.implicit=false;old.kind=ty.k==='fn'?'fn':'var';return old}
+      if(old.kind==='fn'&&ty.k==='fn'){if(ty.proto&&!old.type.proto)old.type=ty;else if(ty.proto&&old.type.proto&&!same(old.type.ret,ty.ret))diag.at(tk,96,[name]);return old}
+      if(old.kind!=='fn'&&ty.k!=='fn'){if(old.type.k==='a'&&old.type.n==null&&ty.k==='a')old.type=ty;else if(!same(old.type,ty))diag.at(tk,96,[name]);if(st!=='extern'){old.ext=false}return old}
+      diag.at(tk,96,[name]);return old;
+    }
+    var s=ty.k==='fn'?{kind:'fn',type:ty,name:name,ext:true,stat:st==='static'}:{kind:'var',type:ty,name:name,glob:true,ext:st==='extern',stat:st==='static',id:U.globals.length};
+    if(s.kind==='var')U.globals.push(s);
+    if(!fromBlock||!scopes[0][name])scopes[0][name]=s;
+    return s;
+  }
+  function declaration(top){
+    var sp=specs(),out=[];
+    if(!sp){
+      if(top&&pk().t==='id'&&isOp('(',1))sp={st:null,type:T.int,tk:pk(),implicit:true}; /* main() { ... } */
+      else syn();
+    }
+    if(acc(';'))return out;
+    for(;;){
+      var d=declarator(sp.type,false),ty=d.type,name=d.name;
+      if(sp.st==='typedef'){scopes[scopes.length-1][name]={kind:'typedef',type:ty};if(acc(','))continue;exp(';');return out}
+      if(ty.k==='v'){diag.at(d.tk,117,[name]);throw new Stop()}
+      if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart())){funcDef(d,sp);return out}
+      var sym=top?globalSym(name,ty,d.tk,sp.st):newLocal(name,ty,d.tk,sp.st);
+      if(acc('=')){
+        if(ty.k==='fn'){diag.at(d.tk,61);throw new Stop()}
+        if(sym.ext&&!top){diag.at(d.tk,'Block scope extern declaration may not have an initializer (ANSI 3.5.7)')}
+        var ini=initializer(sym.type,d.tk);
+        if(sym.type.k==='a'&&sym.type.n==null){sym.type=arr(sym.type.of,ini.count);}
+        if(sym.glob){if(sym.init)diag.at(d.tk,'Redeclaration of external or static '+name+': duplicate initializers');sym.init=ini;sym.ext=false;U.defined[name]=true}
+        else out.push({o:'init',sym:sym,ini:ini});
+      }else if(sym.glob&&!sym.ext&&ty.k!=='fn'){U.defined[name]=true}
+      if(sym.type.k==='a'&&sym.type.n==null&&sym.local){diag.at(d.tk,"size of array "+name+" is required unless 'extern' specified");throw new Stop()}
+      if(sym.type.k==='s'&&!sym.type.done&&!sym.ext&&ty.k!=='p'){diag.at(d.tk,'Tentative definition with internal linkage must not be an incomplete type. (ANSI C 3.7.2)');throw new Stop()}
+      if(acc(','))continue;
+      exp(';');return out;
+    }
+  }
+  function initializer(ty,tk){ /* {list} or an expression, laid out as ty: a list of {off, ty, e} and how many array items */
+    var items=[],count=0;
+    function one(ty,off,braced){
+      if(ty.k==='a'){
+        var n=0;
+        if(ty.of.k==='i'&&ty.of.sz===1&&pk().t==='str'){
+          var s=primary();var b=U.strs[s.id];
+          if(ty.n!=null&&b.length-1>ty.n)diag.at(s.tk,108);
+          items.push({off:off,str:s.id,max:ty.n==null?b.length:ty.n});return ty.n==null?b.length:ty.n;
+        }
+        var br=acc('{');
+        if(!br&&!braced){diag.at(pk(),61);throw new Stop()}
+        while(!isOp('}')&&(ty.n==null||n<ty.n||br)){
+          if(ty.n!=null&&n>=ty.n){diag.at(pk(),108);throw new Stop()}
+          one(ty.of,off+n*ty.of.sz,br||braced);n++;
+          if(!acc(','))break;
+          if(!br&&ty.n!=null&&n>=ty.n)break;
+        }
+        if(br)exp('}');
+        return n;
+      }
+      if(ty.k==='s'){
+        var br2=acc('{');
+        if(!br2&&!braced){var e0=rv(assign());if(e0.ty!==ty){diag.at(tk,61);throw new Stop()}items.push({off:off,ty:ty,e:e0});return 1}
+        var fi=0;
+        while(!isOp('}')&&fi<(ty.uni?1:ty.fields.length)){one(ty.fields[fi].type,off+ty.fields[fi].off,true);fi++;if(!acc(','))break;if(!br2&&fi>=ty.fields.length)break}
+        if(br2){if(!isOp('}')){diag.at(pk(),108);throw new Stop()}exp('}')}
+        return 1;
+      }
+      var b3=acc('{');
+      var e=assign();
+      if(b3){acc(',');exp('}')}
+      items.push({off:off,ty:ty,e:conv(e,ty,'init',e.tk||tk)});
+      return 1;
+    }
+    count=one(ty,0,false);
+    return {items:items,count:count};
+  }
+  function funcDef(d,sp){
+    var ty=d.type,ps=d.params||{types:[],names:[],tks:[]};
+    if(ty.knr){ /* the parameters' types, declared before the { */
+      var kt={};
+      while(isDeclStart()){var s=specs();do{var pd=declarator(s.type,false),pt=pd.type;if(ps.names.indexOf(pd.name)<0)diag.at(pd.tk,'"'+pd.name+'" in argument declaration list is not in list of argument names');kt[pd.name]=pt.k==='a'?ptr(pt.of):pt.k==='fn'?ptr(pt):pt}while(acc(','));exp(';')}
+      ty=fnT(ty.ret,ps.names.map(function(n){return kt[n]||T.int}),false,false);ty.knr=true;
+    }
+    var sym=globalSym(d.name,ty,d.tk,sp.st);
+    if(U.funcs[d.name]){diag.at(d.tk,336,[d.name]);throw new Stop()}
+    if(!sym.type.proto&&ty.proto)sym.type=ty;
+    U.defined[d.name]=true;
+    var F={name:d.name,type:ty,params:[],locals:[],tk:d.tk,stat:sp.st==='static'};
+    fnNow=F;labels={};gotos=[];
+    scopes.push({});tags.push({});
+    ps.names.forEach(function(n,i){
+      if(!n)return;
+      var pt=ty.params[i],l={kind:'var',type:pt,name:n,local:true,param:true};
+      if(ty.knr&&pt.k==='f'&&pt.sz===4)l.fromDouble=true; /* a K&R float parameter came as a double */
+      F.params.push(l);scopes[scopes.length-1][n]=l;
+    });
+    F.body=block(false);
+    scopes.pop();tags.pop();
+    gotos.forEach(function(g){if(!labels[g.v])diag.at(g,'goto label '+g.v+' undefined')});
+    U.funcs[d.name]=F;fnNow=null;
+  }
+  try{
+    while(pk().t!=='eof'){
+      if(acc(';'))continue;
+      declaration(true);
+    }
+  }catch(e){if(!(e instanceof Stop))throw e}
+  return U;
+}
+
+/* ---------- the program: memory, the library, and the code ---------- */
+function Sig(n,a){this.sig=n;this.addr=a}
+function Exit(c){this.code=c}
+function cvt(v,t){ /* a number made the given type's */
+  if(t.k==='i'){
+    if(typeof v!=='number'||v!==v)v=0;
+    if(!isFinite(v)||Math.abs(v)>=4294967296*2){v=v>0?2147483647:-2147483648} /* the MIPS gives the largest int for an overflowing convert */
+    else v=Math.trunc(v);
+    if(t.sz===4)return t.u?v>>>0:v|0;
+    if(t.sz===2)return t.u?v&65535:v<<16>>16;
+    return t.u?v&255:v<<24>>24;
+  }
+  if(t.k==='f')return t.sz===4?Math.fround(v):+v;
+  if(t.k==='p')return v>>>0;
+  return v;
+}
+function arith(op,a,b,t){
+  if(t.k==='f'){var r=op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:op==='/'?a/b:undefined;return r===undefined?r:cvt(r,t)}
+  switch(op){
+    case '+':return cvt(a+b,t);case '-':return cvt(a-b,t);
+    case '*':return cvt(t.u?(Math.imul(a,b)>>>0):Math.imul(a,b),t);
+    case '/':if(!b)throw new Sig(8);return cvt(a/b,t);
+    case '%':if(!b)throw new Sig(8);return cvt(a%b,t);
+    case '<<':return cvt(a<<(b&31),t);
+    case '>>':return t.u?cvt(a>>>(b&31),t):cvt(a>>(b&31),t);
+    case '&':return cvt(a&b,t);case '|':return cvt(a|b,t);case '^':return cvt(a^b,t);
+  }
+}
+function cmpv(op,a,b){return op==='=='?a===b:op==='!='?a!==b:op==='<'?a<b:op==='>'?a>b:op==='<='?a<=b:a>=b}
+
+var DB=0x10000000,STOP=0x80000000,SSZ=4<<20,SB=STOP-SSZ,TEXT=0x400000;
+function Machine(){
+  var M={dsz:1<<18,brk:DB},buf=new ArrayBuffer(M.dsz),dv=new DataView(buf),sv=new DataView(new ArrayBuffer(SSZ));
+  function grow(n){
+    if(n<=M.dsz)return;
+    var z=M.dsz;while(z<n)z*=2;
+    if(z>(64<<20))throw new Sig(11,DB+n);
+    var nb=new ArrayBuffer(z);new Uint8Array(nb).set(new Uint8Array(buf));buf=nb;dv=new DataView(buf);M.dsz=z;
+  }
+  M.sbrk=function(n){var a=M.brk;n=(n+7)&~7;grow(a+n-DB);M.brk+=n;return a};
+  function at(a,n){ /* the view and offset for n bytes at a; the MIPS's faults otherwise */
+    if(n>1&&a%n)throw new Sig(10,a);
+    if(a>=SB){var o=a-SB;if(o+n>SSZ)throw new Sig(11,a);W=sv;return o}
+    var d=a-DB;if(d<0||d+n>M.brk-DB)throw new Sig(11,a);W=dv;return d;
+  }
+  var W=null;
+  M.L8=function(a){var o=at(a,1);return W.getUint8(o)};
+  M.S8=function(a,v){var o=at(a,1);W.setUint8(o,v&255)};
+  M.ld=function(t){
+    if(t.k==='p'||t.k==='i'&&t.sz===4&&t.u)return function(a){var o=at(a,4);return W.getUint32(o)};
+    if(t.k==='i'){
+      if(t.sz===4)return function(a){var o=at(a,4);return W.getInt32(o)};
+      if(t.sz===2)return t.u?function(a){var o=at(a,2);return W.getUint16(o)}:function(a){var o=at(a,2);return W.getInt16(o)};
+      return t.u?function(a){var o=at(a,1);return W.getUint8(o)}:function(a){var o=at(a,1);return W.getInt8(o)};
+    }
+    if(t.k==='f')return t.sz===4?function(a){var o=at(a,4);return W.getFloat32(o)}:function(a){var o=at(a,8);return W.getFloat64(o)};
+    return function(a){return a}; /* a struct: its address stands for it */
+  };
+  M.st=function(t){
+    if(t.k==='p'||t.k==='i'&&t.sz===4)return function(a,v){var o=at(a,4);W.setUint32(o,v>>>0)};
+    if(t.k==='i')return t.sz===2?function(a,v){var o=at(a,2);W.setUint16(o,v&65535)}:function(a,v){var o=at(a,1);W.setUint8(o,v&255)};
+    if(t.k==='f')return t.sz===4?function(a,v){var o=at(a,4);W.setFloat32(o,v)}:function(a,v){var o=at(a,8);W.setFloat64(o,v)};
+    var n=t.sz;return function(a,v){M.copy(a,v,n)};
+  };
+  M.copy=function(d,s,n){if(d===s)return;var B=[];for(var i=0;i<n;i++)B.push(M.L8(s+i));for(var j=0;j<n;j++)M.S8(d+j,B[j])};
+  M.str=function(a,max){ /* a C string */
+    var s='';if(!a)throw new Sig(11,0);
+    for(var i=0;max===undefined||i<max;i++){var c=M.L8(a+i);if(!c)break;s+=String.fromCharCode(c)}
+    return s;
+  };
+  M.put=function(a,s,nul){for(var i=0;i<s.length;i++)M.S8(a+i,s.charCodeAt(i));if(nul!==false)M.S8(a+s.length,0)};
+  /* malloc: SVR3's, in spirit: blocks from sbrk, each with its size in the word before it */
+  var free=[];
+  M.malloc=function(n){
+    n=Math.max(8,(n+7)&~7);
+    for(var i=0;i<free.length;i++)if(free[i].n>=n){var f=free.splice(i,1)[0];return f.a}
+    var a=M.sbrk(n+8);M.st(T.uint)(a+4,n);return a+8;
+  };
+  M.free=function(a){if(!a)return;var n=M.ld(T.uint)(a-4);free.push({a:a,n:n})};
+  M.size=function(a){return M.ld(T.uint)(a-4)};
+  return M;
+}
+
+/* ---------- printf and scanf ---------- */
+function Words(vals){ /* the arguments as the MIPS lays them out for a varargs function: words, doubles on an even word */
+  var w=[];
+  vals.forEach(function(x){
+    if(x.t.k==='f'){if(w.length&1)w.push(0);var b=new DataView(new ArrayBuffer(8));b.setFloat64(0,x.v);w.push(b.getUint32(0),b.getUint32(4))}
+    else w.push(x.v>>>0);
+  });
+  var i=0;
+  return {skip:function(n){i+=n},
+    word:function(){return i<w.length?w[i++]:0},
+    dbl:function(){if(i&1)i++;var b=new DataView(new ArrayBuffer(8));b.setUint32(0,i<w.length?w[i]:0);b.setUint32(4,i+1<w.length?w[i+1]:0);i+=2;return b.getFloat64(0)}};
+}
+function format(fmt,A,M){ /* SVR3's _doprnt, for the conversions programs use */
+  var o='',i=0;
+  while(i<fmt.length){
+    var c=fmt.charAt(i++);
+    if(c!=='%'){o+=c;continue}
+    var m=/^([-+ #0]*)(\*|\d+)?(?:\.(\*|\d*))?([hlL]?)([diouxXcsfeEgGp%n])/.exec(fmt.slice(i));
+    if(!m){o+='%';continue}
+    i+=m[0].length;
+    var fl=m[1],w=m[2]==='*'?A.word()|0:m[2]?+m[2]:null,pr=m[3]==='*'?A.word()|0:m[3]!==undefined?+(m[3]||0):null,cv=m[5],s;
+    if(w!==null&&w<0){fl+='-';w=-w}
+    if(cv==='%'){o+='%';continue}
+    if(cv==='n'){var na=A.word();try{M.st(T.int)(na,o.length)}catch(e){}continue}
+    if(cv==='c')s=String.fromCharCode(A.word()&255);
+    else if(cv==='s'){var sa=A.word();s=sa?M.str(sa,pr===null?undefined:pr):'(null)';}
+    else if(/[diouxXp]/.test(cv)){
+      var v=A.word();if(m[4]==='h')v=cv==='d'||cv==='i'?v<<16>>16:v&65535;
+      var neg=false;
+      if(cv==='d'||cv==='i'){v|=0;if(v<0){neg=true;v=-v}s=String(v)}
+      else{v>>>=0;s=cv==='o'?v.toString(8):cv==='u'?String(v):cv==='p'?v.toString(16):v.toString(16);if(cv==='X')s=s.toUpperCase()}
+      if(pr!==null){if(pr===0&&v===0)s='';while(s.length<pr)s='0'+s}
+      if(fl.indexOf('#')>=0){if(cv==='o'&&s.charAt(0)!=='0')s='0'+s;else if((cv==='x'||cv==='X')&&v)s=(cv==='x'?'0x':'0X')+s}
+      var sg=neg?'-':(cv==='d'||cv==='i')?(fl.indexOf('+')>=0?'+':fl.indexOf(' ')>=0?' ':''):'';
+      if(fl.indexOf('0')>=0&&fl.indexOf('-')<0&&pr===null&&w!==null){var pre=/^0[xX]/.test(s)?s.slice(0,2):'';s=pre+s.slice(pre.length).padStart(w-sg.length-pre.length,'0')}
+      s=sg+s;
+    }
+    else{ /* f e E g G */
+      var d=A.dbl();s=fnum(d,cv,pr===null?6:pr,fl);
+      if(fl.indexOf('0')>=0&&fl.indexOf('-')<0&&w!==null&&isFinite(d)){var sg2=/^[-+ ]/.test(s)?s.charAt(0):'';s=sg2+s.slice(sg2.length).padStart(w-sg2.length,'0')}
+    }
+    if(w!==null&&s.length<w)s=fl.indexOf('-')>=0?s.padEnd(w):s.padStart(w);
+    o+=s;
+  }
+  return o;
+}
+function fnum(d,cv,pr,fl){
+  var sg=d<0||(d===0&&1/d<0)?'-':fl.indexOf('+')>=0?'+':fl.indexOf(' ')>=0?' ':'';
+  d=Math.abs(d);
+  if(!isFinite(d))return sg+(d!==d?'nan':'inf');
+  var s;
+  function ex(x,p){var t=x.toExponential(Math.min(p,100)),k=t.indexOf('e'),m=t.slice(0,k),e=+t.slice(k+1);if(fl.indexOf('#')>=0&&m.indexOf('.')<0)m+='.';return m+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(2,'0')}
+  if(cv==='f'){s=d.toFixed(Math.min(pr,100));if(fl.indexOf('#')>=0&&pr===0)s+='.'}
+  else if(cv==='e'||cv==='E'){s=ex(d,pr);if(cv==='E')s=s.toUpperCase()}
+  else{
+    var P0=pr===0?1:pr,X=d===0?0:+d.toExponential(P0-1).split('e')[1];
+    if(X<-4||X>=P0)s=ex(d,P0-1);else s=d.toFixed(P0-1-X);
+    if(fl.indexOf('#')<0){if(s.indexOf('e')>=0)s=s.replace(/\.?0+e/,'e');else if(s.indexOf('.')>=0)s=s.replace(/\.?0+$/,'')}
+    if(cv==='G')s=s.toUpperCase();
+  }
+  return sg+s;
+}
+
+/* ---------- the C library ---------- */
+var LIBC={}; /* name: {r: what it gives back ('i' int, 'd' double, 'p' pointer, 'v' nothing), f: the function (vals, ctx), g: it may wait (a generator)} */
+function lib(names,r,f,g){names.split(' ').forEach(function(n){LIBC[n]={r:r,f:f,g:!!g}})}
+function V(a,i){return a[i]?a[i].v:0}
+lib('strlen','i',function(a,X){return X.M.str(V(a,0)).length});
+lib('strcpy','p',function(a,X){X.M.put(V(a,0),X.M.str(V(a,1)));return V(a,0)});
+lib('strncpy','p',function(a,X){var s=X.M.str(V(a,1)),n=V(a,2);for(var i=0;i<n;i++)X.M.S8(V(a,0)+i,i<s.length?s.charCodeAt(i):0);return V(a,0)});
+lib('strcat','p',function(a,X){var d=V(a,0);X.M.put(d+X.M.str(d).length,X.M.str(V(a,1)));return d});
+lib('strncat','p',function(a,X){var d=V(a,0);X.M.put(d+X.M.str(d).length,X.M.str(V(a,1)).slice(0,V(a,2)));return d});
+lib('strcmp','i',function(a,X){return scmp(X.M.str(V(a,0)),X.M.str(V(a,1)))});
+lib('strncmp','i',function(a,X){var n=V(a,2);return scmp(X.M.str(V(a,0)).slice(0,n),X.M.str(V(a,1)).slice(0,n))});
+function scmp(x,y){for(var i=0;;i++){var a=i<x.length?x.charCodeAt(i):0,b=i<y.length?y.charCodeAt(i):0;if(a!==b||!a)return a-b}}
+lib('strchr index','p',function(a,X){var p=V(a,0),c=V(a,1)&255;for(;;p++){var v=X.M.L8(p);if(v===c)return p;if(!v)return 0}});
+lib('strrchr rindex','p',function(a,X){var p=V(a,0),c=V(a,1)&255,r=0;for(;;p++){var v=X.M.L8(p);if(v===c)r=p;if(!v)return r}});
+lib('strstr','p',function(a,X){var s=X.M.str(V(a,0)),k=s.indexOf(X.M.str(V(a,1)));return k<0?0:V(a,0)+k});
+lib('strdup','p',function(a,X){var s=X.M.str(V(a,0)),p=X.M.malloc(s.length+1);X.M.put(p,s);return p});
+lib('memset','p',function(a,X){for(var i=0;i<V(a,2);i++)X.M.S8(V(a,0)+i,V(a,1));return V(a,0)});
+lib('memcpy memmove','p',function(a,X){X.M.copy(V(a,0),V(a,1),V(a,2));return V(a,0)});
+lib('memcmp','i',function(a,X){for(var i=0;i<V(a,2);i++){var d=X.M.L8(V(a,0)+i)-X.M.L8(V(a,1)+i);if(d)return d}return 0});
+lib('atoi atol','i',function(a,X){var m=/^\s*([-+]?\d+)/.exec(X.M.str(V(a,0)));return m?cvt(+m[1],T.int):0});
+lib('atof','d',function(a,X){return strtod(X.M.str(V(a,0))).v});
+lib('strtod','d',function(a,X){var s=X.M.str(V(a,0)),r=strtod(s);if(V(a,1))X.M.st(T.uint)(V(a,1),V(a,0)+r.n);return r.v});
+lib('strtol strtoul','i',function(a,X){
+  var s=X.M.str(V(a,0)),b=V(a,2),m=/^(\s*)([-+]?)(0[xX])?/.exec(s),i=m[0].length,base=b||(m[3]?16:s.charAt(i)==='0'?8:10);
+  if(m[3]&&b&&b!==16)i-=m[3].length-1;
+  var v=0,st=i;for(;i<s.length;i++){var d=parseInt(s.charAt(i),36);if(isNaN(d)||d>=base)break;v=v*base+d}
+  if(V(a,1))X.M.st(T.uint)(V(a,1),V(a,0)+(i===st?0:i));
+  return cvt(m[2]==='-'?-v:v,T.int);
+});
+function strtod(s){var m=/^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(s);return m?{v:parseFloat(m[0]),n:m[0].length}:{v:0,n:0}}
+lib('abs labs','i',function(a){var v=V(a,0)|0;return v<0?-v|0:v});
+lib('malloc','p',function(a,X){return X.M.malloc(V(a,0))});
+lib('calloc','p',function(a,X){var n=V(a,0)*V(a,1),p=X.M.malloc(n);for(var i=0;i<n;i++)X.M.S8(p+i,0);return p});
+lib('realloc','p',function(a,X){var o=V(a,0),n=V(a,1);if(!o)return X.M.malloc(n);var p=X.M.malloc(n);X.M.copy(p,o,Math.min(n,X.M.size(o)));X.M.free(o);return p});
+lib('free','v',function(a,X){X.M.free(V(a,0))});
+lib('exit','v',function(a,X){throw new Exit(V(a,0))});
+lib('abort','v',function(){throw new Sig(6)});
+lib('__assert','v',function(a,X){X.err('Assertion failed: '+X.M.str(V(a,0))+', file '+X.M.str(V(a,1))+', line '+V(a,2)+'\n');throw new Sig(6)});
+lib('rand','i',function(a,X){X.seed=(Math.imul(X.seed,1103515245)+12345)>>>0;return (X.seed>>>16)&32767}); /* SVR3's rand */
+lib('srand','v',function(a,X){X.seed=V(a,0)>>>0});
+lib('getenv','p',function(a,X){var k=X.M.str(V(a,0)),v=P.env[k];if(v===undefined){if(k==='HOME')v=P.st.home;else if(k==='LOGNAME'||k==='USER')v=P.st.user;else return 0}var p=X.M.malloc(v.length+1);X.M.put(p,v);return p});
+lib('system','i',function*(a,X){return yield {sys:X.M.str(V(a,0))}},true);
+lib('qsort','v',function*(a,X){
+  var base=V(a,0),n=V(a,1),sz=V(a,2),f=V(a,3),items=[];
+  for(var i=0;i<n;i++){var B=[];for(var j=0;j<sz;j++)B.push(X.M.L8(base+i*sz+j));items.push(B)}
+  var tmp=X.M.malloc(sz*2);
+  /* a merge sort, calling the program's own comparison */
+  function* ms(L){if(L.length<2)return L;var h=L.length>>1,A=yield* ms(L.slice(0,h)),Bs=yield* ms(L.slice(h)),o=[];
+    while(A.length&&Bs.length){for(var k=0;k<sz;k++){X.M.S8(tmp+k,A[0][k]);X.M.S8(tmp+sz+k,Bs[0][k])}var r=yield* X.callPtr(f,[{v:tmp,t:ptr(T.void)},{v:tmp+sz,t:ptr(T.void)}]);o.push((r|0)<=0?A.shift():Bs.shift())}
+    return o.concat(A,Bs)}
+  var S=yield* ms(items);
+  S.forEach(function(B,i){for(var j=0;j<sz;j++)X.M.S8(base+i*sz+j,B[j])});
+  X.M.free(tmp);
+},true);
+'isalpha isupper islower isdigit isxdigit isalnum isspace ispunct isprint isgraph iscntrl isascii'.split(' ').forEach(function(n){
+  var R={isalpha:/[A-Za-z]/,isupper:/[A-Z]/,islower:/[a-z]/,isdigit:/[0-9]/,isxdigit:/[0-9A-Fa-f]/,isalnum:/[A-Za-z0-9]/,isspace:/[ \t\n\r\f\v]/,ispunct:/[!-\/:-@\[-`{-~]/,isprint:/[ -~]/,isgraph:/[!-~]/,iscntrl:/[\x00-\x1f\x7f]/,isascii:/[\x00-\x7f]/}[n];
+  lib(n,'i',function(a){var c=V(a,0);return c>=0&&c<128&&R.test(String.fromCharCode(c))?1:0});
+});
+lib('toupper','i',function(a){var c=V(a,0);return c>=97&&c<=122?c-32:c});
+lib('tolower','i',function(a){var c=V(a,0);return c>=65&&c<=90?c+32:c});
+lib('toascii','i',function(a){return V(a,0)&127});
+var MF={sqrt:Math.sqrt,exp:Math.exp,log:Math.log,log10:Math.log10,sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,floor:Math.floor,ceil:Math.ceil,fabs:Math.abs};
+Object.keys(MF).forEach(function(n){lib(n,'d',function(a){return MF[n](V(a,0))})});
+lib('pow','d',function(a){return Math.pow(V(a,0),V(a,1))});
+lib('atan2','d',function(a){return Math.atan2(V(a,0),V(a,1))});
+lib('fmod','d',function(a){return V(a,0)%V(a,1)});
+lib('hypot','d',function(a){return Math.hypot(V(a,0),V(a,1))});
+lib('ldexp','d',function(a){return V(a,0)*Math.pow(2,V(a,1))});
+lib('time','i',function(a,X){var t=Math.floor(P.now().getTime()/1000);if(V(a,0))X.M.st(T.int)(V(a,0),t);return t});
+lib('clock','i',function(a,X){return Math.floor((Date.now()-X.t0)*1000)});
+lib('ctime','p',function(a,X){var d=new Date(X.M.ld(T.int)(V(a,0))*1000),s=P.ctime(d)+' '+d.getFullYear()+'\n';if(!X.ctbuf)X.ctbuf=X.M.malloc(32);X.M.put(X.ctbuf,s);return X.ctbuf});
+lib('sleep','i',function*(a){yield {sleep:V(a,0)*1000};return 0},true);
+lib('getpid','i',function(a,X){return X.pid});
+lib('getppid','i',function(){return 244});
+lib('getuid geteuid','i',function(){var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===(P.isRoot()?'root':P.st.user)})[0];return r?+r[2]:1001});
+lib('getgid','i',function(){return 20});
+lib('getlogin','p',function(a,X){var p=X.M.malloc(9);X.M.put(p,P.st.user.slice(0,8));return p});
+lib('isatty','i',function(a,X){var f=V(a,0);return f===0?(X.IN?0:1):f===1?(X.piped?0:1):1});
+lib('unlink','i',function(a,X){var n=X.M.str(V(a,0)),x=P.find(n);if(!x||x.type==='d'){X.errno=2;return -1}P.unlink(P.norm(n));return 0});
+/* stdio */
+lib('printf','i',function(a,X){var s=format(X.M.str(V(a,0)),fw(a),X.M);X.out(1,s);return s.length});
+lib('fprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);return X.fout(V(a,0),s)?s.length:-1});
+lib('sprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);X.M.put(V(a,0),s);return s.length});
+function fw(a,n){var A=Words(a);A.skip(1+(n||0));if(n)A.skip(0);return A}
+lib('puts','i',function(a,X){X.out(1,X.M.str(V(a,0))+'\n');return 0});
+lib('fputs','i',function(a,X){return X.fout(V(a,1),X.M.str(V(a,0)))?0:-1});
+lib('putchar','i',function(a,X){X.out(1,String.fromCharCode(V(a,0)&255));return V(a,0)&255});
+lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255))?V(a,0)&255:-1});
+lib('getchar','i',function*(a,X){return yield* X.getc(X.iob(0))},true);
+lib('getc fgetc','i',function*(a,X){return yield* X.getc(V(a,0))},true);
+lib('ungetc','i',function(a,X){var f=X.file(V(a,0));if(!f||V(a,0)===-1)return -1;f.buf=String.fromCharCode(V(a,0)&255)+f.buf;f.eof=false;return V(a,0)&255});
+lib('gets','p',function*(a,X){var s='',c;for(;;){c=yield* X.getc(X.iob(0));if(c<0||c===10)break;s+=String.fromCharCode(c)}if(c<0&&!s)return 0;X.M.put(V(a,0),s);return V(a,0)},true);
+lib('fgets','p',function*(a,X){var s='',n=V(a,1),c=0;while(s.length<n-1){c=yield* X.getc(V(a,2));if(c<0)break;s+=String.fromCharCode(c);if(c===10)break}if(!s)return 0;X.M.put(V(a,0),s);return V(a,0)},true);
+lib('scanf','i',function*(a,X){return yield* X.scan(X.iob(0),X.M.str(V(a,0)),fw(a))},true);
+lib('fscanf','i',function*(a,X){return yield* X.scan(V(a,0),X.M.str(V(a,1)),fw(a,1))},true);
+lib('sscanf','i',function*(a,X){var f={buf:X.M.str(V(a,0)),str:true};return yield* X.scan(f,X.M.str(V(a,1)),fw(a,1))},true);
+lib('fopen','p',function(a,X){return X.fopen(X.M.str(V(a,0)),X.M.str(V(a,1)))});
+lib('fclose','i',function(a,X){return X.fclose(V(a,0))});
+lib('fflush','i',function(a,X){X.flushAll(V(a,0));return 0});
+lib('feof','i',function(a,X){var f=X.file(V(a,0));return f&&f.eof?1:0});
+lib('ferror','i',function(){return 0});
+lib('clearerr','v',function(a,X){var f=X.file(V(a,0));if(f)f.eof=false});
+lib('rewind','v',function(a,X){var f=X.file(V(a,0));if(f&&f.all!==undefined){f.buf=f.all;f.eof=false}});
+lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
+lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
+lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));X.fout(V(a,3),s);return V(a,2)});
+lib('perror','v',function(a,X){var s=V(a,0)?X.M.str(V(a,0)):'';X.err((s?s+': ':'')+({2:'No such file or directory',13:'Permission denied',21:'Is a directory',0:'Error 0'}[X.errno]||'Error '+X.errno)+'\n')});
+/* the Graphics Library, with -lgl_s: the window opens on the console, in the other room; here it only takes time */
+GLF.forEach(function(n){LIBC['gl.'+n]={r:n==='winopen'?'i':n==='qread'||n==='qtest'||n==='getbutton'||n==='getvaluator'?'i':'v',f:function(a,X){if(n==='winopen'){X.gl=true;return 1}return 0},g:false}});
+LIBC['gl.qread']={r:'i',g:true,f:function*(){for(;;)yield {sleep:600e3}}};
+
+/* ---------- the code: each expression and statement made into a function ---------- */
+var BRK={b:1},CNT={c:1};
+function build(units,X){
+  var M=X.M,FP=0,SP=STOP-4096,TICK=0,LAST=0; /* LAST: what the last call left in the result register */
+  var GL={},FUN={},FADDR={},FLIST=[];
+  /* the data: string constants, then the globals, as ld lays them out */
+  units.forEach(function(u){
+    u.strAddr=u.strs.map(function(b){var a=M.sbrk(b.length);for(var i=0;i<b.length;i++)M.S8(a+i,b[i]);return a});
+  });
+  var iob=M.sbrk(16*20);X.iobBase=iob;
+  units.forEach(function(u){
+    u.globals.forEach(function(g){
+      var key=g.stat?u.name+'\u0000'+g.name+'\u0000'+g.id:g.name;
+      if(g.dummy)return;
+      if(!GL[key]){var al=align(g.type);M.sbrk((al-((M.brk-DB)%al))%al);GL[key]={a:M.sbrk(Math.max(g.type.sz,1)),type:g.type}}
+      else if(g.type.sz>GL[key].type.sz)GL[key]=Object.assign(GL[key],{a:M.sbrk(g.type.sz),type:g.type});
+      g.addr=GL[key];
+    });
+  });
+  if(GL._iob)GL._iob.a=iob;
+  if(GL.errno)X.errnoAt=GL.errno.a;
+  units.forEach(function(u){Object.keys(u.funcs).forEach(function(n){var F=u.funcs[n];var key=F.stat?u.name+'\u0000'+n:n;F.addr=TEXT+0x1a0+FLIST.length*0x60;FLIST.push(F);FADDR[F.addr]=F;if(!F.stat)FUN[n]=F;F.key=key;F.unit=u})});
+  function fnFor(u,name){var s=u.funcs[name];return s||FUN[name]||null}
+  function libFn(name){var L=X.libs.gl&&LIBC['gl.'+name]||LIBC[name];return L||null}
+  var LADDR={},LNEXT=TEXT+0x20000;
+  function libAddr(name){if(!LADDR[name]){LADDR[name]=LNEXT;FADDR[LNEXT]={lib:name};LNEXT+=0x40}return LADDR[name]}
+
+  function S(f){return {s:f}}
+  function G(e){return e.g||function*(){return e.s()}}
+  function lift(es,f){
+    if(es.every(function(e){return e.s})){
+      if(es.length===1){var a=es[0].s;return S(function(){return f(a())})}
+      if(es.length===2){var x=es[0].s,y=es[1].s;return S(function(){return f(x(),y())})}
+      return S(function(){return f.apply(null,es.map(function(e){return e.s()}))});
+    }
+    return {g:function*(){var v=[];for(var i=0;i<es.length;i++){var e=es[i];v.push(e.s?e.s():yield* e.g())}return f.apply(null,v)}};
+  }
+  function addrOf(e,u){ /* the address of an lvalue */
+    switch(e.o){
+      case 'var':{
+        var s=e.sym;
+        if(s.local){var off=s.off;return S(function(){return FP+off})}
+        if(s.kind==='fn'){var F=fnFor(u,s.name);if(F){var fa=F.addr;return S(function(){return fa})}var la=libAddr(s.name);return S(function(){return la})}
+        var g=s.addr;if(!g)return S(function(){throw new Sig(11,0)});
+        return S(function(){return g.a});
+      }
+      case 'str':{var sa=u.strAddr[e.id];return S(function(){return sa})}
+      case 'deref':return cx(e.a,u);
+      case 'mem':{var off2=e.off;return lift([e.a.o==='call'||e.a.o==='asg'||e.a.o==='cond'||e.a.o==='comma'?cx(e.a,u):addrOf(e.a,u)],function(a){return a+off2})}
+      case 'call':case 'asg':case 'cond':case 'comma':return cx(e,u); /* a struct value: its address */
+    }
+    throw new Error('not an lvalue '+e.o);
+  }
+  function cx(e,u){ /* the value of an expression */
+    var t=e.ty;
+    switch(e.o){
+      case 'num':{var v=e.v;return S(function(){return v})}
+      case 'var':case 'deref':case 'mem':case 'str':{
+        if(e.o==='var'&&e.sym.local&&t.k!=='s'&&t.k!=='a'){var L=M.ld(t),off=e.sym.off;return S(function(){return L(FP+off)})}
+        var ld=M.ld(t);return lift([addrOf(e,u)],ld);
+      }
+      case 'addr':return addrOf(e.a,u);
+      case 'cast':{var to=t,from=e.a.ty;if(to.k==='v')return cx(e.a,u);return lift([cx(e.a,u)],from.k==='f'&&to.k==='i'?function(v){return cvt(v,to)}:function(v){return cvt(v,to)})}
+      case 'neg':return lift([cx(e.a,u)],e.op==='-'?function(v){return cvt(-v,t)}:function(v){return cvt(~v,t)});
+      case 'not':return lift([cx(e.a,u)],function(v){return v?0:1});
+      case 'bin':{var op=e.op;
+        if(t.k==='p'){return lift([cx(e.a,u),cx(e.b,u)],op==='+'?function(a,b){return (a+b)>>>0}:function(a,b){return (a-b)>>>0})}
+        if(t.k==='i'&&op==='+'&&t.sz===4&&!t.u)return lift([cx(e.a,u),cx(e.b,u)],function(a,b){return (a+b)|0});
+        return lift([cx(e.a,u),cx(e.b,u)],function(a,b){return arith(op,a,b,t)});
+      }
+      case 'pdiff':{var sz=e.sz;return lift([cx(e.a,u),cx(e.b,u)],function(a,b){return ((a-b)|0)/sz|0})}
+      case 'cmp':{var o2=e.op;return lift([cx(e.a,u),cx(e.b,u)],o2==='<'?function(a,b){return a<b?1:0}:o2==='>'?function(a,b){return a>b?1:0}:o2==='<='?function(a,b){return a<=b?1:0}:o2==='>='?function(a,b){return a>=b?1:0}:o2==='=='?function(a,b){return a===b?1:0}:function(a,b){return a!==b?1:0})}
+      case 'and':case 'or':{
+        var A=cx(e.a,u),B=cx(e.b,u),and=e.o==='and';
+        if(A.s&&B.s){var as=A.s,bs=B.s;return S(and?function(){return as()&&bs()?1:0}:function(){return as()||bs()?1:0})}
+        return {g:function*(){var x=A.s?A.s():yield* A.g();if(and?!x:x)return and?0:1;var y=B.s?B.s():yield* B.g();return y?1:0}};
+      }
+      case 'cond':{
+        var C=cx(e.c,u),Ta=cx(e.a,u),Fa=cx(e.b,u);
+        if(C.s&&Ta.s&&Fa.s){var cs=C.s,ts=Ta.s,fs=Fa.s;return S(function(){return cs()?ts():fs()})}
+        return {g:function*(){var c=C.s?C.s():yield* C.g();var r=c?Ta:Fa;return r.s?r.s():yield* r.g()}};
+      }
+      case 'comma':return lift([cx(e.a,u),cx(e.b,u)],function(a,b){return b});
+      case 'asg':{
+        var st=M.st(t),tt=t;
+        if(e.a.o==='var'&&e.a.sym.local&&t.k!=='s'){var o3=e.a.sym.off,R=cx(e.b,u);return lift([R],function(v){st(FP+o3,v);return v})}
+        return lift([addrOf(e.a,u),cx(e.b,u)],tt.k==='s'?function(a,v){st(a,v);return a}:function(a,v){st(a,v);return v});
+      }
+      case 'opasg':{
+        var ld2=M.ld(t),st2=M.st(t),op3=e.op,ct=e.ct;
+        return lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){
+          var cur=ld2(a),r;
+          if(t.k==='p')r=op3==='+'?(cur+v)>>>0:(cur-v)>>>0;
+          else r=cvt(arith(op3,cvt(cur,ct),v,ct),t);
+          st2(a,r);return r;
+        });
+      }
+      case 'incdec':{
+        var ld3=M.ld(t),st3=M.st(t),d=e.d,post=e.post;
+        return lift([addrOf(e.a,u)],function(a){var cur=ld3(a),n=t.k==='p'?(cur+d)>>>0:cvt(cur+d,t);st3(a,n);return post?cur:n});
+      }
+      case 'call':return callx(e,u);
+    }
+    throw new Error('expression '+e.o);
+  }
+  function callx(e,u){
+    var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty;
+    var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
+    function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
+    if(direct&&!F){ /* the library */
+      var L=libFn(direct),noProto=!e.fn.proto;
+      return {g:function*(){
+        var vals=[];for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
+        if(++TICK>=4000){TICK=0;yield 0}
+        var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);
+        if(noProto&&L.r==='d'&&ret.k==='i')return LAST; /* a double where an int was expected: the register the caller reads has none of it */
+        if(L.r!=='v'&&L.r!=='d')LAST=r|0;
+        return ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret);
+      }};
+    }
+    var fe=F?null:cx(e.f,u);
+    return {g:function*(){
+      var f=F,vals=[];
+      if(!f){var fa=fe.s?fe.s():yield* fe.g();f=FADDR[fa];if(!f)throw new Sig(fa<TEXT||fa>LNEXT?11:4,fa)}
+      for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
+      if(f.lib){var L=libFn(f.lib);var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);if(L.r!=='v'&&L.r!=='d')LAST=r|0;return ret.k==='v'?r:cvt(r===undefined?LAST:r,ret)}
+      return yield* invoke(f,vals,types);
+    }};
+  }
+  X.callPtr=function*(fa,vals){var f=FADDR[fa];if(!f)throw new Sig(11,fa);if(f.lib){var L=libFn(f.lib);return L.g?yield* L.f(vals,X):L.f(vals,X)}return yield* invoke(f,vals.map(function(x){return x.v}),vals.map(function(x){return x.t}))};
+  var DEPTH=0;
+  function* invoke(F,vals,types){
+    if(!F.run)prepare(F);
+    var oFP=FP,oSP=SP;
+    SP=(SP-F.frame)&~7;
+    if(SP<SB+256)throw new Sig(11,SP);
+    FP=SP;
+    for(var i=0;i<F.params.length;i++){
+      var p=F.params[i],v=vals[i]===undefined?0:vals[i],at=types&&types[i];
+      if(p.type.k==='s'){M.copy(FP+p.off,v,p.type.sz);continue}
+      if(at&&at.k==='f'&&p.type.k!=='f')v=0; /* a double went where the function looks for an int */
+      else if(at&&at.k!=='f'&&p.type.k==='f')v=0;
+      F.pst[i](FP+p.off,cvt(v,p.type));
+    }
+    if(++TICK>=4000){TICK=0;yield 0}
+    if(++DEPTH>20000)throw new Sig(11,SP);
+    var r;
+    try{r=yield* F.run()}finally{DEPTH--;FP=oFP;SP=oSP}
+    if(r&&r.ret!==undefined){
+      if(F.type.ret.k==='s'){M.copy(F.retbuf,r.ret,F.type.ret.sz);return F.retbuf}
+      if(F.type.ret.k!=='f')LAST=r.ret|0;
+      return r.ret;
+    }
+    return F.type.ret.k==='s'?F.retbuf:F.type.ret.k==='f'?0:cvt(LAST,F.type.ret); /* no return: the caller gets whatever the result register held, often what the last call gave back */
+  }
+  function prepare(F){
+    var off=0;
+    function place(l){var al=Math.max(4,align(l.type));off=Math.ceil(off/al)*al;l.off=off;off+=Math.max(4,l.type.sz)}
+    F.params.forEach(place);F.locals.forEach(place);
+    F.frame=Math.ceil((off+8)/8)*8;
+    F.pst=F.params.map(function(p){return M.st(p.type)});
+    if(F.type.ret.k==='s')F.retbuf=M.sbrk(F.type.ret.sz);
+    var body=cs(F.body,F.unit,{});
+    F.run=body.g||function*(){return body.s()};
+  }
+  function cs(s,u,ctx){ /* a statement: undefined, or BRK, CNT, {ret}, {go} */
+    switch(s.o){
+      case 'nop':return S(function(){});
+      case 'expr':{var e=cx(s.e,u);return e.s?S(function(){e.s()}):{g:function*(){yield* e.g()}}}
+      case 'init':{
+        var sym=s.sym,parts=s.ini.items.map(function(it){
+          if(it.str!==undefined){var sa=u.strAddr[it.str],n=it.max,b=u.strs[it.str];return S(function(){for(var i=0;i<n;i++)M.S8(FP+sym.off+it.off+i,i<b.length?b[i]:0)})}
+          var st=M.st(it.ty),o=it.off,v=cx(it.e,u);return lift([v],function(x){st(FP+sym.off+o,x)});
+        });
+        var zero=sym.type.k==='a'||sym.type.k==='s',n2=sym.type.sz;
+        var z=S(function(){if(zero)for(var i=0;i<n2;i++)M.S8(FP+sym.off+i,0)});
+        return seq([z].concat(parts));
+      }
+      case 'block':return blockx(s.L,u,ctx);
+      case 'label':return blockx([s],u,ctx);
+      case 'if':{
+        var C=cx(s.c,u),A=cs(s.a,u,ctx),B=s.b?cs(s.b,u,ctx):null;
+        if(C.s&&A.s&&(!B||B.s)){var c=C.s,a=A.s,b=B?B.s:null;return S(function(){if(c())return a();if(b)return b()})}
+        var ga=G(A),gb=B?G(B):null;
+        return {g:function*(){var v=C.s?C.s():yield* C.g();if(v)return yield* ga();if(gb)return yield* gb()}};
+      }
+      case 'while':case 'for':case 'do':{
+        var C2=s.c?cx(s.c,u):S(function(){return 1}),B=cs(s.s,u,ctx),bs=B.s,bg=B.g,I=s.i?cx(s.i,u):null,ST=s.st?cx(s.st,u):null,isDo=s.o==='do';
+        return {g:function*(){
+          if(I){if(I.s)I.s();else yield* I.g()}
+          for(var first=true;;first=false){
+            if(!(isDo&&first)){var v=C2.s?C2.s():yield* C2.g();if(!v)return}
+            var r=bs?bs():yield* bg();
+            if(r===BRK)return;
+            if(r&&r!==CNT)return r;
+            if(ST){if(ST.s)ST.s();else yield* ST.g()}
+            if(++TICK>=4000){TICK=0;yield 0}
+          }
+        }};
+      }
+      case 'switch':{
+        var E=cx(s.e,u),L=s.s.o==='block'?s.s.L:[s.s],idx={},def=-1;
+        var flat=[];
+        L.forEach(function(st){var x=st;while(x.o==='case'||x.o==='default'){if(x.o==='case')idx[x.v]=flat.length;else def=flat.length;x=x.s}flat.push(x)});
+        var run=flat.map(function(x){return G(cs(x,u,ctx))});
+        var labs={};flat.forEach(function(x,i){if(x.o==='label')labs[x.name]=i});
+        return {g:function*(){
+          var v=E.s?E.s():yield* E.g(),i=Object.prototype.hasOwnProperty.call(idx,v)?idx[v]:def;
+          if(i<0)return;
+          for(;i<run.length;i++){var r=yield* run[i]();if(r===BRK)return;if(r&&r.go!==undefined&&labs[r.go]!==undefined){i=labs[r.go]-1;continue}if(r)return r}
+        }};
+      }
+      case 'case':case 'default':return cs(s.s,u,ctx);
+      case 'break':return S(function(){return BRK});
+      case 'continue':return S(function(){return CNT});
+      case 'return':{
+        if(!s.e)return S(function(){return {ret:undefined}});
+        var R=cx(s.e,u);return lift([R],function(v){return {ret:v}});
+      }
+      case 'goto':{var g={go:s.name};return S(function(){return g})}
+    }
+    throw new Error('statement '+s.o);
+  }
+  function seq(parts){
+    if(parts.every(function(p){return p.s}))return S(function(){for(var i=0;i<parts.length;i++)parts[i].s()});
+    return {g:function*(){for(var i=0;i<parts.length;i++){var p=parts[i];if(p.s)p.s();else yield* p.g()}}};
+  }
+  function blockx(L,u,ctx){
+    var labs={},flat=[];
+    L.forEach(function(st){while(st.o==='label'){labs[st.name]=flat.length;st=st.s}flat.push(st)});
+    var C=flat.map(function(st){return cs(st,u,ctx)}),anyLab=Object.keys(labs).length>0;
+    if(!anyLab&&C.every(function(c){return c.s})){var F=C.map(function(c){return c.s});return S(function(){for(var i=0;i<F.length;i++){var r=F[i]();if(r)return r}})}
+    /* a statement that cannot wait runs as it is; one that can, as a generator */
+    return {g:function*(){for(var i=0;i<C.length;i++){var c=C[i],r=c.s?c.s():yield* c.g();if(r){if(r.go!==undefined&&Object.prototype.hasOwnProperty.call(labs,r.go)){i=labs[r.go]-1;continue}return r}}}};
+  }
+  /* the globals' first values */
+  var inits=[];
+  units.forEach(function(u){
+    u.globals.forEach(function(g){
+      if(!g.init||!g.addr)return;
+      var base=g.addr.a;
+      g.init.items.forEach(function(it){
+        if(it.str!==undefined){var b=u.strs[it.str];for(var i=0;i<it.max;i++)M.S8(base+it.off+i,i<b.length?b[i]:0);return}
+        var v=cx(it.e,u),st=M.st(it.ty);inits.push(function*(){st(base+it.off,v.s?v.s():yield* v.g())});
+      });
+    });
+  });
+  var main=FUN.main;
+  return function*(argv){
+    for(var i=0;i<inits.length;i++)yield* inits[i]();
+    /* argc, argv and the environment, at the top of the stack */
+    var env=Object.keys(P.env).map(function(k){return k+'='+P.env[k]}),strs=argv.concat(env),at=STOP-16,ptrs=[];
+    strs.forEach(function(s){at-=s.length+1;ptrs.push(at)});
+    at&=~7;
+    var vec=at-4*(strs.length+2);
+    SP=vec-64;
+    strs.forEach(function(s,i){M.put(ptrs[i],s)});
+    for(var j=0;j<argv.length;j++)M.st(T.uint)(vec+4*j,ptrs[j]);
+    M.st(T.uint)(vec+4*argv.length,0);
+    var envp=vec+4*(argv.length+1);
+    return yield* invoke(main,[argv.length,vec,envp],[T.int,ptr(ptr(T.char)),ptr(ptr(T.char))]);
+  };
+}
+
+/* ---------- running a.out ---------- */
+function run(prog,words,node){
+  var M=Machine(),IN=P.stdin(),piped=P.piped(),csh=!P.bourne.sh||!P.bourne.sh();
+  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false};
+  var outb=['',''],nextFile=3;
+  X.out=function(fd,s){
+    var k=fd===2?1:0;outb[k]+=s;
+    var cut=outb[k].lastIndexOf('\n');
+    if(cut<0)return;
+    if(k===0&&piped&&outb[0].length<1024)return; /* a pipe or a file gets the stdio buffer when it is full */
+    var L=outb[k].slice(0,cut).split('\n');outb[k]=outb[k].slice(cut+1);
+    L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
+  };
+  X.err=function(s){X.out(2,s)};
+  function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
+  function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
+    lines(1);var s=outb[1];outb[1]='';
+    if(!piped){lines(0);s=outb[0]+s;outb[0]=''}
+    return s;
+  }
+  function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)P.typeLine(s,k?'err':undefined)}
+  X.iob=function(i){return X.iobBase+16*i};
+  X.file=function(a){
+    if(a===X.iob(0))return X.files[0]||(X.files[0]={fd:0,buf:'',rd:true,tty:!IN});
+    if(a===X.iob(1))return X.files[1]||(X.files[1]={fd:1,wr:true});
+    if(a===X.iob(2))return X.files[2]||(X.files[2]={fd:2,wr:true});
+    return X.files[a]||null;
+  };
+  X.fout=function(a,s){
+    var f=X.file(a);
+    if(!f)throw new Sig(11,a);
+    if(!f.wr)return false;
+    if(f.fd===1||f.fd===2){X.out(f.fd,s);return true}
+    f.text+=s;return true;
+  };
+  X.getc=function*(a){
+    var f=typeof a==='object'?a:X.file(a);
+    if(!f)throw new Sig(11,a);
+    if(!f.rd)return -1;
+    while(!f.buf.length){
+      if(f.eof||f.str)return -1;
+      if(f.fd!==0){f.eof=true;return -1}
+      if(IN){if(!IN.length){f.eof=true;return -1}var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
+      if(outb[0]&&outb[0].indexOf('\n')<0||outb[1]){} /* what is waiting on the line is the prompt */
+      var got=yield {read:true};
+      if(got===null){f.eof=true;return -1}
+      f.buf=got+'\n';
+    }
+    var c=f.buf.charCodeAt(0)&255;f.buf=f.buf.slice(1);return c;
+  };
+  X.scan=function*(a,fmt,A){ /* SVR3's doscan, for the common conversions */
+    var f=typeof a==='object'?a:X.file(a),n=0,i=0,pend=-2;
+    if(!f)throw new Sig(11,a);
+    function* gc(){if(pend!==-2){var c=pend;pend=-2;return c}return yield* X.getc(f)}
+    function ug(c){pend=c}
+    while(i<fmt.length){
+      var fc=fmt.charAt(i);
+      if(/\s/.test(fc)){i++;var c;do{c=yield* gc()}while(c>=0&&/\s/.test(String.fromCharCode(c)));ug(c);continue}
+      if(fc!=='%'||fmt.charAt(i+1)==='%'){var c2=yield* gc();if(fc==='%')i++;i++;if(c2!==fc.charCodeAt(0)){ug(c2);break}continue}
+      var m=/^%(\*)?(\d+)?([hlL]?)([dioxXufeEgsc\[n])/.exec(fmt.slice(i));
+      if(!m)break;
+      i+=m[0].length;
+      var skip=!!m[1],w=m[2]?+m[2]:Infinity,cv=m[4],set=null;
+      if(cv==='['){var k=fmt.indexOf(']',i+(fmt.charAt(i)===']'||fmt.charAt(i)==='^'&&fmt.charAt(i+1)===']'?2:0));set=fmt.slice(i,k<0?fmt.length:k);i=k<0?fmt.length:k+1}
+      if(cv==='n'){if(!skip)M.st(T.int)(A.word(),0);continue}
+      var c3;
+      if(cv!=='c'&&cv!=='['){do{c3=yield* gc()}while(c3>=0&&/\s/.test(String.fromCharCode(c3)));}else c3=yield* gc();
+      if(c3<0){if(!n)n=-1;break}
+      var s='';
+      if(cv==='c'){if(w===Infinity)w=1;while(c3>=0&&s.length<w){s+=String.fromCharCode(c3);if(s.length<w)c3=yield* gc()}if(!skip){M.put(A.word(),s,false);n++}continue}
+      var ok;
+      if(cv==='s'){ok=function(ch){return !/\s/.test(ch)}}
+      else if(cv==='['){var neg=set.charAt(0)==='^',body=neg?set.slice(1):set;ok=function(ch){var inSet=body.indexOf(ch)>=0||body.split('').some(function(x,j){return x==='-'&&j>0&&j<body.length-1&&ch>=body.charAt(j-1)&&ch<=body.charAt(j+1)});return neg?!inSet:inSet}}
+      else if(/[feEg]/.test(cv)){ok=function(ch,sofar){return /^[-+]?(\d*\.?\d*([eE][-+]?\d*)?)$/.test(sofar+ch)}}
+      else{var base=cv==='o'?8:cv==='x'||cv==='X'?16:10;ok=function(ch,sofar){if(sofar===''&&/[-+]/.test(ch))return true;if(base===16&&/^[-+]?0$/.test(sofar)&&/[xX]/.test(ch))return true;var d=parseInt(ch,16);return !isNaN(d)&&d<base}}
+      while(c3>=0&&s.length<w&&ok(String.fromCharCode(c3),s)){s+=String.fromCharCode(c3);c3=yield* gc()}
+      ug(c3);
+      if(!s||/^[-+]$/.test(s)){break}
+      if(skip)continue;
+      var dst=A.word();
+      if(cv==='s'||cv==='['){M.put(dst,s)}
+      else if(/[feEg]/.test(cv)){var v=parseFloat(s)||0;if(m[3]==='l'||m[3]==='L')M.st(T.double)(dst,v);else M.st(T.float)(dst,v)}
+      else{var iv=parseInt(s,cv==='o'?8:cv==='x'||cv==='X'?16:10)||0;if(m[3]==='h')M.st(T.short)(dst,iv);else M.st(T.int)(dst,cvt(iv,T.int))}
+      n++;
+    }
+    if(pend>=0&&f.buf!==undefined)f.buf=String.fromCharCode(pend)+f.buf;
+    return n;
+  };
+  X.fopen=function(name,mode){
+    var n=P.find(name);
+    if(/^r/.test(mode)){
+      if(!n){X.errno=2;return 0}
+      if(n.type==='d'&&/\+/.test(mode)){X.errno=21;return 0}
+      if(n.type==='d'||P.unread(n).prot||!P.may(n,'r')){X.errno=n.type==='d'?21:13;if(n.type!=='d')return 0}
+    }
+    var text=n&&n.type==='f'?P.joined(P.text(n)):'';
+    if(/^[wa]/.test(mode)){
+      if(n&&n.type==='d'){X.errno=21;return 0}
+      if(!P.writeFile(name,mode.charAt(0)==='a'&&n?P.text(n):[],false)){X.errno=13;return 0}
+    }
+    var a=X.iob(nextFile++);
+    if(nextFile>20){X.errno=24;return 0}
+    X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:mode.charAt(0)==='a'?text+(text?'\n':''):'',eof:false};
+    return a;
+  };
+  function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}
+  X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];return 0};
+  X.flushAll=function(a){if(!a||a===X.iob(1)){if(!piped&&outb[0]){} }Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
+  var main;
+  try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
+  var gen=main([words[0]].concat(words.slice(1))),input;
+  function finish(code){
+    Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});
+    lines(0);lines(1);
+    var t0=outb[0],t1=outb[1];outb[0]=outb[1]='';
+    if(t0)P.typeLine(t0);
+    if(t1)P.typeLine(t1,'err');
+    if(t1||t0&&!piped)P.joinLast(); /* a last line with no newline: the shell's prompt follows it there */
+    P.status((code|0)&255);
+  }
+  function killed(e){ /* the process ends on a signal: what stdio still held is lost; the shell says how it ended, and the kernel leaves a core */
+    var names={4:'Illegal instruction',6:'Abort',8:'Floating exception',10:'Bus error',11:csh?'Segmentation fault':'Memory fault'};
+    outb[0]=''; /* stdout's buffer: a terminal's unfinished line, or a pipe's whole buffer */
+    drain(1);
+    var core=P.writeFile('core',[],false),cn=core&&P.find('core',true);
+    if(cn){cn.bin=true;cn.size=Math.max(65536,M.brk-DB+SSZ/4);cn.mode='-rw-r--r--'}
+    P.typeLine(names[e.sig]+(cn?csh?' (core dumped)':' - core dumped':''),'err');
+    P.status(128+e.sig);
+  }
+  function slice(){
+    var t=Date.now(),n=0;
+    try{
+      for(;;){
+        var r=gen.next(input);input=undefined;
+        if(r.done){finish(r.value===undefined?0:r.value);return}
+        var y=r.value;
+        if(y&&y.read){
+          var pr=partial();
+          P.ask(pr,function(l){if(l===P.INT)return;input=l;more()});
+          return;
+        }
+        if(y&&y.sleep){P.queue(function(){return P.sleep(y.sleep)});more();return}
+        if(y&&y.sys){
+          var back=P.keep();
+          P.exec(y.sys);
+          P.queue(function(){var s=P.statusNow();back();input=(s&255)<<8;more()},true);
+          return;
+        }
+        if(Date.now()-t>40||++n>=64){P.queue(function(){return P.sleep(0)});more();return} /* a slice of the program, then the terminal has its turn (a ^C) */
+      }
+    }catch(e){
+      if(e instanceof Exit){finish(e.code);return}
+      if(e instanceof Sig){killed(e);return}
+      if(e instanceof RangeError){killed(new Sig(11));return}
+      throw e;
+    }
+  }
+  function more(){P.queue(slice)}
+  more();
+}
+
+/* ---------- the object files: what cc keeps in a.out and in .o ---------- */
+var MAGIC='\u0001`\u0000\u0003'; /* 0x0160, the MIPS big-endian magic number, at the front as in a real one */
+function pack(o){
+  var s=btoa(unescape(encodeURIComponent(JSON.stringify(o)))),L=[MAGIC+'\u0000\u0038\u0001'+(o.kind==='exe'?'\u000b':'\u0007')]; /* then the optional header's magic: 0413 a demand paged a.out, 0407 an object */
+  for(var i=0;i<s.length;i+=64)L.push(s.slice(i,i+64));
+  return L;
+}
+function unpack(n){
+  var L=P.body(n)||[];
+  if(!L.length||L[0].slice(0,4)!==MAGIC)return null;
+  try{return JSON.parse(decodeURIComponent(escape(atob(L.slice(1).join('')))))}catch(e){return null}
+}
+P.ccObject=unpack;
+
+/* ---------- the driver ---------- */
+function err(t){P.typeLine(t,'err')}
+function driver(a,raw,words){
+  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,nowarn=false;
+  for(var i=0;i<A.length;i++){
+    var x=A[i];
+    if(x==='-o'){out=A[++i];if(out===undefined){err('cc: Error: -o must have an argument');P.status(1);return}if(/\.[cs]$/.test(out)){err('cc: Error: -o '+out+' resembles the name of a source file, disallowed');P.status(1);return}continue}
+    if(x==='-c'){conly=true;continue}
+    if(x==='-E'||x==='-P'){E=true;continue}
+    if(x==='-w'){nowarn=true;continue}
+    if(/^-D/.test(x)){opts.defs.push(x.slice(2)||A[++i]);continue}
+    if(/^-U/.test(x)){opts.undefs.push(x.slice(2)||A[++i]);continue}
+    if(/^-I/.test(x)){opts.inc.push(x.slice(2)||A[++i]);continue}
+    if(/^-l/.test(x)){var ln=x.slice(2);if(ln==='m')libs.m=true;else if(ln==='gl_s'||ln==='gl')libs.gl=true;else if(!/^(c|c_s|sun|bsd|malloc|X11_s|X11|fm_s|fm|Xt|Xm|curses|termcap|mpc|y|l|PW|ld|mld|gen)$/.test(ln)){err('ld: Can\'t locate file for: -l'+ln);P.status(1);return}continue}
+    if(x==='-ansi'||x==='-ansiposix'){opts.ansi=true;continue}
+    if(x==='-cckr'||x==='-xansi'){opts.ansi=false;continue}
+    if(/^-(v|g[0-3]?|O[0-3]?|p[0-2]?|s|mips[12]|fullwarn|prototypes|non_shared|call_shared|nostdinc|L.*|G\d*|Olimit|woff|Wf,.*|Wl,.*|signed|float)$/.test(x)){if(x==='-Olimit'||x==='-woff')i++;continue}
+    if(x.charAt(0)==='-'){err('cc: Warning: Unknown flag: '+x);continue}
+    if(/\.c$/.test(x))srcs.push(x);
+    else if(/\.[oa]$/.test(x))objs.push(x);
+    else if(/\.s$/.test(x))srcs.push(x);
+    else{err('cc: Error: '+x+': passed a name with no suffix');P.status(1);return}
+  }
+  if(!srcs.length&&!objs.length){err('cc: no source, object or ucode file specified');P.status(1);return}
+  var units=[],bad=false,made=[];
+  function say(l){err(l)}
+  srcs.forEach(function(f){
+    if(bad&&!conly)return;
+    var n=P.find(f);
+    if(!n||n.type==='d'){err('cc: Error: '+f+': No such file or directory');bad=true;return}
+    if(P.unread(n).prot||!P.may(n,'r')){err('cc: Error: '+f+': Permission denied');bad=true;return}
+    if(/\.s$/.test(f)){err('as0: Error: '+f+', line 1: Syntax error');bad=true;return}
+    var u=compileFile(f,opts,say,nowarn,E);
+    if(E){if(u)u.forEach(function(l){P.typeLine(l)});return}
+    if(!u){bad=true;return}
+    units.push(u);
+    if(conly||srcs.length+objs.length>1){
+      var o=f.replace(/^.*\//,'').replace(/\.c$/,'.o');
+      if(!writeBin(o,{kind:'o',units:[u.src],libs:{}},4096+u.size)){err('cc: Error: can\'t create output file: '+o);bad=true;return}
+      made.push(o);
+    }
+  });
+  if(E||bad||conly){P.status(bad?1:0);return}
+  var srcUnits=units.map(function(u){return u.src});
+  for(var j=0;j<objs.length;j++){
+    var on=P.find(objs[j]);
+    if(!on){err('ld:');err('Can\'t open: '+objs[j]+' (No such file or directory)');P.status(1);return}
+    var ob=on.type==='f'?unpack(on):null;
+    if(!ob||ob.kind!=='o'){err('ld:');err(objs[j]+': not an object file');P.status(1);return}
+    ob.units.forEach(function(s){srcUnits.push(s)});
+  }
+  /* ld: every name used must be defined somewhere, in the program or a library it names */
+  var linked=link(srcUnits,libs);
+  if(!linked)return;
+  if(linked.undef.length){err('ld:');err('Undefined:');linked.undef.forEach(function(n){err(n)});P.status(1);return}
+  var size=linked.units.reduce(function(s,u){return s+u.size},0);
+  if(!writeBin(out||'a.out',{kind:'exe',units:srcUnits,libs:libs},(libs.gl?28672:20480)+size*2)){err('ld:');err('Can\'t create output file: '+(out||'a.out'));P.status(1);return}
+  if(srcs.length===1&&!objs.length)made.forEach(function(o){P.unlink(P.norm(o))}); /* one source compiled and loaded: its .o goes */
+  P.status(0);
+}
+function writeBin(name,o,size){
+  if(!P.writeFile(name,pack(o),false))return false;
+  var n=P.find(name,true);if(!n)return false;
+  n.bin=true;n.size=Math.ceil(size/16)*16;if(o.kind==='exe')n.mode='-rwxr-xr-x';
+  return true;
+}
+/* one source file through acpp and accom; its text and the files it included are kept, to be built again when the program runs */
+function compileFile(f,opts,say,nowarn,E){
+  var keep={},diag=Diag(say,f);diag.nowarn=nowarn;
+  function files(name,sys,from,main){
+    if(main){var L=P.text(P.find(f));keep[f]=L.slice();return {name:f,lines:L}}
+    var dirs=sys?opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(opts.inc,['/usr/include']);
+    for(var i=0;i<dirs.length;i++){
+      var path=(dirs[i]==='.'?'':dirs[i]+'/')+name,n=P.find(path,true);
+      if(n&&n.type==='f'&&!n.prot){
+        if(dirs[i]==='/usr/include'&&HDR[name]!==undefined)return {name:path,lines:HDR[name].split('\n'),sys:true};
+        var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2};
+      }
+    }
+    return null;
+  }
+  var toks;
+  try{toks=preprocess(f,files,opts,diag)}catch(e){if(e instanceof Stop)return null;throw e}
+  if(!toks)return null;
+  if(E){var o=[],line=0,cur='',last=null;toks.forEach(function(t){if(t.file!==last||t.line!==line){if(cur)o.push(cur);cur='';if(t.file!==last)o.push('# '+t.line+' "'+t.file+'"');else for(var k=line+1;k<t.line&&k<line+8;k++)o.push('');last=t.file;line=t.line}cur+=(cur&&t.ws?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v)});if(cur)o.push(cur);return o}
+  var U=compileUnit(toks,diag,f);
+  if(diag.errs)return null;
+  return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
+}
+function rebuild(src,say){ /* a unit again from what was kept */
+  var diag=Diag(say||function(){},src.name);diag.nowarn=true;
+  function files(name,sys,from,main){
+    if(main)return {name:src.name,lines:src.files[src.name]||[]};
+    var dirs=sys?src.opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(src.opts.inc,['/usr/include']);
+    for(var i=0;i<dirs.length;i++){var path=(dirs[i]==='.'?'':dirs[i]+'/')+name;if(src.files[path])return {name:path,lines:src.files[path]};if(dirs[i]==='/usr/include'&&HDR[name]!==undefined)return {name:path,lines:HDR[name].split('\n')}}
+    return null;
+  }
+  var toks=preprocess(src.name,files,src.opts,diag);
+  if(!toks)return null;
+  var U=compileUnit(toks,diag,src.name);
+  if(diag.errs)return null;
+  U.name=src.name;
+  return U;
+}
+function link(srcUnits,libs){
+  var units=[],defined={},undef=[];
+  for(var i=0;i<srcUnits.length;i++){var U=rebuild(srcUnits[i]);if(!U){err('ld:');err('Object file format error in: '+srcUnits[i].name.replace(/\.c$/,'.o'));P.status(1);return null}U.size=200;units.push(U)}
+  units.forEach(function(U){Object.keys(U.funcs).forEach(function(n){if(!U.funcs[n].stat)defined[n]=true});U.globals.forEach(function(g){if(!g.ext&&!g.stat)defined[g.name]=true})});
+  if(!defined.main)undef.push('main');
+  units.forEach(function(U){Object.keys(U.refs).forEach(function(n){
+    if(defined[n]||undef.indexOf(n)>=0)return;
+    if(U.funcs[n])return;
+    if(n==='_iob'||n==='errno')return;
+    if(!libOf(n,libs))undef.push(n);
+  })});
+  return {units:units,undef:undef};
+}
+
+P.command({names:['cc'],path:'/usr/bin',noHelpFlag:true,run:driver});
+/* a program cc made, run by name */
+P.ccRun=function(n,words){
+  var o=unpack(n);
+  if(!o||o.kind!=='exe'){err(words[0]+': Exec format error. Wrong Architecture.');P.status(1);return}
+  var units=[];
+  for(var i=0;i<o.units.length;i++){var U=rebuild(o.units[i]);if(!U){err(words[0]+': Exec format error. Wrong Architecture.');P.status(1);return}units.push(U)}
+  run({units:units,libs:o.libs||{}},words,n);
+};
+})(window.Phosphor);

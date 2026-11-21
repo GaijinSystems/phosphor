@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "irix-1993", programs of IRIX that only load when first run (commands.js lists them): System V's
-   find, diff, od, pg, id, logname, news, lp and lpstat, as their SVR3 sources do them, and from /usr/bsd more and netstat, and the C
-   compiler's driver. Each in its own words, within what the file system here has.
+   find, diff, od, pg, id, logname, news, lp and lpstat, as their SVR3 sources do them, and from /usr/bsd more and netstat.
+   Each in its own words, within what the file system here has.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
@@ -364,23 +364,5 @@ cmd('od','/bin',function(a){
   if(A.length)offset(A[0]);
   if(file!==null)dump(n.type==='d'?'':P.bytes(n));
   else P.input([],function(L){dump(P.joined(L))});
-});
-
-/* ---------- cc: the MIPS C compiler's driver (the dev option is installed): a file it cannot find is said the way the driver says it;
-   a source that is there is compiled and linked to a.out (or -o's name, -c an object), where the Graphics Library's calls are undefined
-   unless -lgl_s is given. The program it makes is no more than a file here ---------- */
-cmd('cc','/usr/bin',function(a){
-  var src=a.filter(function(x){return /\.[cos]$/.test(x)});
-  if(!src.length){err('cc: no source, object or ucode file specified');P.status(1);return}
-  for(var i=0;i<src.length;i++){var n=P.find(src[i]);if(!n||n.type==='d'){err('cc: Error: '+src[i]+': No such file or directory');P.status(1);return}}
-  var gl=src.some(function(f){return P.text(P.find(f)).some(function(l){return /gl\/gl\.h|winopen\s*\(/.test(l)})});
-  if(gl&&a.indexOf('-lgl_s')<0){
-    var U=[];src.forEach(function(f){P.text(P.find(f)).forEach(function(l){var re=/\b(prefsize|winopen|color|clear|swapbuffers|qread|qdevice|gconfig|doublebuffer|rectf|v3f|bgnline|endline)\s*\(/g,m;while((m=re.exec(l)))if(U.indexOf(m[1])<0)U.push(m[1])})});
-    P.say([['ld:','err'],['Undefined:','err']].concat(U.map(function(u){return [u,'err']})));P.status(1);return;
-  }
-  var o=a.indexOf('-o'),out=o>=0&&a[o+1]?a[o+1]:'a.out';
-  if(a.indexOf('-c')>=0){src.forEach(function(f){if(/\.c$/.test(f))P.writeFile(f.replace(/^.*\//,'').replace(/\.c$/,'.o'),[],false)});return}
-  if(!P.writeFile(out,[],false)){err('ld: cannot create '+out);P.status(1);return}
-  var made=P.find(out,true);if(made){made.bin=true;made.size=gl?28672:12288;made.mode='-rwxr-xr-x';made.cc=gl?'gl':'c'}
 });
 })(window.Phosphor);
