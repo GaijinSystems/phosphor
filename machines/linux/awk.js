@@ -472,7 +472,7 @@ function lex(src){
 
 /* ---------- the grammar ---------- */
 function parse(T){
-  var p=0,brace=0,paren=0,FN=null,inLoop=0,ctx='main',prog={begin:[],end:[],rules:[],funcs:{}},calls=[];
+  var p=0,brace=0,paren=0,FN=null,inLoop=0,ctx='main',prog={begin:[],end:[],rules:[],funcs:{},items:[]},calls=[];
   /* yacc's error recovery, as mawk's grammar has it: a statement that goes wrong is reported; at a } the block ends there, else the
      tokens up to the next ; or newline are thrown away and parsing goes on. In the three tokens after that, a token that does not fit
      is thrown away without a word. Five reported errors end it (compile_error's MAX_COMPILE_ERRORS), and so does the end of the
@@ -516,8 +516,8 @@ function parse(T){
   }
   function item(){
     var t=tk();
-    if(t.t==='BEGIN'){next();if(!is('{'))err();ctx='begin';prog.begin.push(block());ctx='main';return}
-    if(t.t==='END'){next();if(!is('{'))err();ctx='end';prog.end.push(block());ctx='main';return}
+    if(t.t==='BEGIN'){next();if(!is('{'))err();ctx='begin';var bb=block();prog.begin.push(bb);prog.items.push({k:'begin',b:bb});ctx='main';return}
+    if(t.t==='END'){next();if(!is('{'))err();ctx='end';var eb=block();prog.end.push(eb);prog.items.push({k:'end',b:eb});ctx='main';return}
     if(t.t==='function'){func();return}
     var r={pat:null,pat2:null,act:null};
     if(!is('{')){
@@ -525,7 +525,7 @@ function parse(T){
       if(is(',')){next();nls();r.pat2=expr()}
     }
     if(is('{'))r.act=block();
-    prog.rules.push(r);
+    prog.rules.push(r);prog.items.push({k:'rule',r:r});
   }
   function func(){
     next();var n=tk();
@@ -545,7 +545,7 @@ function parse(T){
     var f={name:n.v,params:params,body:null,isArr:params.map(function(){return false})};
     prog.funcs[n.v]=f;FN=f;ctx='func';
     if(!is('{'))err();
-    f.body=block();
+    f.body=block();prog.items.push({k:'func',f:f});
     FN=null;ctx='main';
   }
   function block(){
@@ -623,8 +623,8 @@ function parse(T){
     }
   }
   function exprList(){var L=[expr()];while(is(',')){next();nls();L.push(expr())}return L}
-  function lvalOf(t){var li=FN?FN.params.indexOf(t.v):-1;return li>=0?{k:'var',local:li,name:t.v}:{k:'var',name:t.v}}
-  function arrRef(t){var li=FN?FN.params.indexOf(t.v):-1;if(li>=0)FN.isArr[li]=true;return li>=0?{local:li,name:t.v}:{name:t.v}}
+  function lvalOf(t){var li=FN?FN.params.indexOf(t.v):-1;return li>=0?{k:'var',local:li,name:t.v,line:t.line}:{k:'var',name:t.v,line:t.line}}
+  function arrRef(t){var li=FN?FN.params.indexOf(t.v):-1;if(li>=0)FN.isArr[li]=true;return li>=0?{local:li,name:t.v,line:t.line}:{name:t.v,line:t.line}}
   function isLval(n){return n.k==='var'||n.k==='idx'||n.k==='fld'}
   /* expr(noGT): in print's arguments a > is the redirection, unless in ( ) */
   function expr(noGT){return ternary(noGT)}
@@ -780,7 +780,7 @@ function parse(T){
     c.args=c.args.map(function(a,i){
       if(!f.isArr[i])return a;
       if(a.k!=='var')throw cerr(c.line,'type error in arg('+(i+1)+') in call to '+c.name);
-      return {k:'aref',arr:a.local!==undefined?{local:a.local,name:a.name}:{name:a.name}};
+      return {k:'aref',arr:a.local!==undefined?{local:a.local,name:a.name,line:a.line}:{name:a.name,line:a.line}};
     });
   });
   return prog;
@@ -1542,6 +1542,669 @@ function cmdline(A,me){
   return {src:src,fname:fname,args:A.slice(i),assigns:assigns,fs:fsv};
 }
 
+/* ---------- -W dump: mawk's listing of the code it compiled (parse.y's code generation, jmp.c, fcall.c and da.c), with its own
+   regular expression machines (rexp.c, rexp0.c, rexp1.c) as rexpdb.c prints them. The grammar above gives the tree; the code is
+   laid out from it the way mawk's parser actions lay it out, moves and jumps included. mawk prints its regular expressions' heap
+   addresses; these come from a heap at a random address (as ASLR puts it), with mawk's zmalloc pieces counted out of it ---------- */
+var M_STR=0,M_CLASS=1,M_ANY=2,M_START=3,M_END=4,M_U=5,M_1J=6,M_2JA=7,M_2JB=8,M_SAVE_POS=9,M_2JC=10,M_ENTER=11,M_LOOP=12,M_ACCEPT=13,U_ON=14,END_ON=28;
+var T_NONE=0,T_OR=1,T_CAT=2,T_STAR=3,T_PLUS=4,T_Q=5,T_LP=6,T_RP=7,T_LB=8,T_RB=9,T_START=10,T_END=11,T_ANY=12,T_CLASS=13,T_SLASH=14,T_CHAR=15,T_STR=16,T_U=17;
+var MAXI=0x7fffffff,OP_L=0,OP_EQ=1,OP_G=2;
+var RE_ERRS=[null,"missing '('","missing ')'",'bad class -- [], [^] or [','missing operand','resource exhaustion -- regular expression too large','syntax error ^* or ^+','bad interval expression'];
+var RE_TABLE=[ /* the operator precedence parser's table, with intervals */
+  [0,OP_L,OP_L,OP_L,OP_L,OP_L,OP_L,-1,-7,OP_L],
+  [OP_G,OP_G,OP_L,OP_L,OP_L,OP_L,OP_L,OP_G,OP_G,OP_G],
+  [OP_G,OP_G,OP_G,OP_L,OP_L,OP_L,OP_L,OP_G,OP_L,OP_G],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,OP_G,OP_G],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,OP_G,OP_G],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,OP_G,OP_G],
+  [-2,OP_L,OP_L,OP_L,OP_L,OP_L,OP_L,OP_EQ,OP_G,OP_G],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,-7,OP_G],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,OP_G,OP_EQ],
+  [OP_G,OP_G,OP_G,OP_G,OP_G,OP_G,-7,OP_G,-7,OP_G]];
+function ReErr(n,panic){this.n=n;this.panic=panic}
+function DumpCrash(msg,st){this.msg=msg;this.st=st} /* mawk stopping short: a panic (100), or a null or stray machine read (139) */
+var plusIsStar=0,reErrno=0; /* rexp0.c keeps the first between expressions; REerrno stays from the last error */
+function reCompile(re){ /* REcompile: the machine (an array of states, up to its M_ACCEPT) for the bytes re */
+  var len=re.length,pos=0,prev=-1,nest=0,imin=0,imax=0,usedLoop=0;
+  function code(i){return i<len?re.charCodeAt(i):0}
+  function isdig(c){return c>=48&&c<=57}
+  function c2t(c){switch(c){case 36:return T_END;case 40:return T_LP;case 41:return T_RP;case 42:return T_STAR;case 43:return T_PLUS;case 46:return T_ANY;
+    case 63:return T_Q;case 91:return T_CLASS;case 92:return T_SLASH;case 94:return T_START;case 123:return T_LB;case 124:return T_OR;case 125:return T_RB}return T_CHAR}
+  function trap(n){reErrno=n;throw new ReErr(n)}
+  function St(t){return {t:t,s:'',j:0,bv:null,en:0,mn:1,mx:MAXI,cnt:0}}
+  function cl(s){return s&&Object.assign({},s)}
+  function two(t){return {a:[St(t),St(M_ACCEPT)],stop:1}}
+  var ZERO={zero:true}; /* a machine slot memset to 0: RE_cat takes it as empty; anything else reads through its null pointer */
+  function ok(m){if(!m||m.zero)throw new DumpCrash('Segmentation fault',139);return m}
+  function cat(m,n){if(!m)ok(m);ok(n);var a=m.zero?[]:m.a.slice(0,m.stop);for(var i=0;i<=n.stop;i++)a.push(n.a[i]);return {a:a,stop:a.length-1}}
+  function or(m,n){ok(m);ok(n);var szm=m.stop+1,szn=n.stop+1,j=St(M_2JA);j.j=szm+1;var a=[j];for(var i=0;i<szm;i++)a.push(m.a[i]);for(i=0;i<szn;i++)a.push(n.a[i]);
+    a[szm].t=M_1J;a[szm].j=szn;a[szm+szn].t=M_ACCEPT;return {a:a,stop:szm+szn}}
+  function starStar(m,sz){ /* ignore_star_star: true leaves m as it is */
+    if(sz!==5)return false;var ps=m.a;
+    if(ps[0].t%U_ON!==M_2JA||ps[0].j!==4||ps[1].t%U_ON!==M_SAVE_POS)return false;
+    var t2=ps[2].t%U_ON;if(t2!==M_CLASS&&t2!==M_STR&&t2!==M_U)return false;
+    return !(ps[3].t===M_2JC||ps[3].t===M_LOOP);
+  }
+  function close(m){ok(m);var sz=m.stop+1;if(starStar(m,sz))return m;var j=St(M_2JA);j.j=sz+2;var a=[j,St(M_SAVE_POS)];for(var i=0;i<sz;i++)a.push(m.a[i]);
+    var e=a[sz+1];e.t=M_2JC;e.mn=1;e.mx=MAXI;e.j=-sz;a.push(St(M_ACCEPT));return {a:a,stop:sz+2}}
+  function poscl(m){ok(m);var sz=m.stop+1;if(starStar(m,sz))return m;var a=[St(M_SAVE_POS)];for(var i=0;i<sz;i++)a.push(m.a[i]);
+    var e=a[sz];e.t=M_2JC;e.mn=1;e.mx=MAXI;e.j=-sz;a.push(St(M_ACCEPT));return {a:a,stop:sz+1}}
+  function q01(m){ok(m);var sz=m.stop+1,j=St(M_2JB);j.j=sz;var a=[j];for(var i=0;i<sz;i++)a.push(m.a[i]);return {a:a,stop:sz}}
+  function setLimit(m,mn,mx){ /* RE_set_limit: the last loop made becomes a counted one */
+    ok(m);var p=m.a,i=0,last1=-1,lastEnd=-1,nests=0;
+    if(p[i].t===M_2JA)++i;
+    if(p[i].t===M_SAVE_POS){var depth=0,t=i;do{switch(p[t].t){case M_SAVE_POS:if(depth++===0)last1=t;break;case M_2JC:if(depth>1)++nests;/* falls through */
+      case M_LOOP:if(--depth===0)lastEnd=t;break;case M_ACCEPT:depth=-1;break}++t}while(depth>0)}
+    if(lastEnd<0)return;
+    var ln=m.stop+2,base=last1,offset=lastEnd;
+    p[lastEnd].t=M_LOOP;p[lastEnd].mn=mn;p[lastEnd].mx=mx;p[lastEnd].en=-(offset+1)+base;
+    m.stop=ln-1;ln-=base;while(--ln!==0)p[base+ln]=cl(p[base+ln-1]);
+    p[base].t=M_ENTER;p[base].j=offset+1-base;usedLoop=1;
+    if(base)for(var n=0;n<base;++n)if((p[n].t===M_1J||p[n].t===M_2JA||p[n].t===M_2JB)&&n+p[n].j>base)p[n].j++;
+    while(nests>0){
+      var oldlen=m.stop+1;
+      for(var probe=oldlen;probe!==0;--probe){
+        if(p[probe-1].t!==M_2JC)continue;
+        --probe;var inner=probe+p[probe].j,outer,ender;
+        if(inner!==0&&p[inner].t===M_SAVE_POS&&p[inner-1].t===M_2JA){nests--;continue}
+        for(outer=0;outer<oldlen&&outer<probe;++outer)if(p[outer].t===M_ENTER){ender=outer+p[outer].j;if(ender>probe&&ender+p[ender].en===outer){p[outer].j++;p[ender].en--}}
+        for(outer=probe+1;outer<oldlen;++outer)if(p[outer].t===M_LOOP){ender=outer+p[outer].j;if(ender<probe)p[outer].j--}
+        p[probe].t=M_LOOP;p[probe].mn=1;p[probe].mx=MAXI;p[probe].en=inner-probe-1;
+        for(outer=oldlen+1;outer!==inner;--outer)p[outer]=cl(p[outer-1]);
+        p[inner].t=M_ENTER;p[inner].j=probe-inner+1;m.stop++;
+        while(inner!==0){var ti=p[inner].t;if((ti===M_1J||ti===M_2JA||ti===M_2JB||ti===M_2JC)&&inner+p[inner].j>=probe)p[inner].j++;--inner}
+        break;
+      }
+      --nests;
+    }
+    for(i=0,nests=0;i!==m.stop;++i){if(p[i].t===M_ENTER)p[i].cnt=++nests;else if(p[i].t===M_LOOP)--nests}
+  }
+  function markup(m){
+    if(usedLoop){var level=0;for(var q=0;q!==m.stop&&m.a[q].t!==M_ACCEPT;++q){if(m.a[q].t===M_ENTER)m.a[q].cnt=++level;else if(m.a[q].t===M_LOOP)level--}}
+    return m.a;
+  }
+  function esc(p){ /* escape(): [the character, where the next one is]; p is just after the backslash */
+    var c=code(p);
+    switch(c){case 110:return [10,p+1];case 116:return [9,p+1];case 102:return [12,p+1];case 98:return [8,p+1];case 114:return [13,p+1];case 97:return [7,p+1];case 118:return [11,p+1];case 0:return [92,p]}
+    if(c>=48&&c<=55){var x=c-48;p++;if(code(p)>=48&&code(p)<=55){x=(x<<3)+code(p++)-48;if(code(p)>=48&&code(p)<=55)x=(x<<3)+code(p++)-48}return [x&255,p]}
+    if(c===120){
+      var hx=function(d){return isdig(d)?d-48:d>=65&&d<=70?d-55:d>=97&&d<=102?d-87:16};
+      ++p;var v=hx(code(p));if(v===16)return [120,p];var w=hx(code(++p));if(w!==16){v=(v<<4)+w;p++}return [v,p];
+    }
+    return [c,p+1];
+  }
+  function doStr(c,mi){
+    var p=pos,pt=-1,s=[c],n=1;
+    while(p<len){var t=c2t(code(p));if(t===T_CHAR){pt=p;s.push(code(p++))}else if(t===T_SLASH){pt=p;var e=esc(p+1);s.push(e[0]);p=e[1]}else break;n++}
+    var d=code(p);if(n>1&&(d===42||d===43||d===63||d===123)){n--;p=pt;s.pop()}
+    pos=p;var m=two(M_STR);m.a[0].s=String.fromCharCode.apply(null,s);M[mi]=m;return T_STR;
+  }
+  var CC={alnum:function(c){return isdig(c)||CC.alpha(c)},alpha:function(c){return c>=65&&c<=90||c>=97&&c<=122},blank:function(c){return c===32||c===9},
+    cntrl:function(c){return c<32||c===127},digit:isdig,graph:function(c){return c>32&&c<127},lower:function(c){return c>=97&&c<=122},print:function(c){return c>=32&&c<127},
+    punct:function(c){return c>32&&c<127&&!CC.alnum(c)},space:function(c){return c===32||c>=9&&c<=13},upper:function(c){return c>=65&&c<=90},xdigit:function(c){return isdig(c)||c>=65&&c<=70||c>=97&&c<=102}};
+  function cclass(p){ /* get_cclass at p: null, or [the test, where the class goes on] */
+    if(code(p)!==91||code(p+1)!==58)return null;
+    var name=p+2,colon=re.indexOf(':',name);if(colon<0||code(colon+1)!==93)trap(3);
+    var size=colon-name;if(size<5||size>6)trap(3);
+    var nm=re.slice(name,colon);if(!CC.hasOwnProperty(nm))trap(3);
+    return [CC[nm],colon+2];
+  }
+  function doClass(mi){
+    var start=pos,p=start+1,q,level;
+    function lit(i){return code(i)===91&&!cclass(i)}
+    if(lit(p)||code(p)===93)p++;else if(code(p)===94&&(lit(p+1)||code(p+1)===93))p+=2;
+    for(level=0,q=p;;++q){
+      if(code(q)===91&&code(q+1)===58){if(++level>1)trap(3)}
+      else if(code(q)===93){if(level===0)break;if(code(q-1)!==58)trap(3);--level}
+      else if(code(q)===92)++q;
+      if(q>=len)trap(3);
+    }
+    p=start+1;pos=q+1;
+    var bv=new Uint8Array(32),comp=0,prevc=-1,cc;
+    function on(c){bv[c>>3]|=1<<(c&7)}
+    function block(x,y){for(var c=x;c<=y;c++)on(c)}
+    if(code(p)===94){comp=1;p++}
+    while(p<q){
+      var c=code(p),e;
+      if(c===92){e=esc(p+1);prevc=e[0];p=e[1];on(prevc)}
+      else if(c===91){if((cc=cclass(p))){for(var k=0;k<256;k++)if(cc[0](k))on(k);p=cc[1]}else{prevc=code(p++);on(prevc)}}
+      else if(c===45){
+        if(prevc===-1||p+1===q){prevc=45;on(45);p++}
+        else{var mark=++p,d;if(code(p)!==92)d=code(p++);else{e=esc(p+1);d=e[0];p=e[1]}
+          if(prevc<=d){block(prevc,d);prevc=-1}else{p=mark;prevc=45;on(45)}}
+      }
+      else{prevc=code(p++);on(prevc)}
+    }
+    if(comp)for(var b=0;b<32;b++)bv[b]=~bv[b]&255;
+    var m=two(M_CLASS);m.a[0].bv=bv;M[mi]=m;return T_CLASS;
+  }
+  function okIntervals(p){var comma=0,c;while((c=code(++p))!==0){if(c===125)return 1;if(isdig(c))continue;if(c===44){if(++comma>1)break}else break}return 0}
+  function doIntervals(){
+    var p=pos;imin=0;imax=0;
+    if(!isdig(code(p))&&code(p)!==44)trap(7);
+    if(code(p)!==44){
+      imin=code(p++)-48;
+      while(p<len){var c=code(p);
+        if(isdig(c))imin=imin*10+code(p++)-48;
+        else if(c===125){p++;pos=p;imax=imin;return T_RB}
+        else if(c===44){if(code(++p)===125){p++;pos=p;imax=MAXI;return T_RB}break}
+        else{p++;pos=p;trap(7)}}
+    }else p++;
+    while(p<len){var d=code(p);if(isdig(d))imax=imax*10+code(p++)-48;else if(d===125){if(imax<imin)trap(7);p++;break}else{p++;pos=p;trap(7)}}
+    pos=p;return T_RB;
+  }
+  function lexOne(mi){ /* RE_lex: the next token; an operand's machine goes in M[mi] */
+    if(pos>=len)return 0;
+    var c=c2t(code(pos));
+    if(c===T_LB&&!okIntervals(pos))c=T_CHAR;
+    switch(c){
+    case T_PLUS:case T_STAR:if(prev===T_START)trap(6);/* falls through */
+    case T_OR:case T_Q:pos++;return prev=c;
+    case T_LB:pos++;prev=T_LB;break;
+    case T_RP:if(!nest){c=T_CHAR;break}nest--;pos++;return prev=c;
+    case T_LP:
+      if([T_RB,T_CHAR,T_STR,T_ANY,T_CLASS,T_START,T_RP,T_PLUS,T_STAR,T_Q,T_U].indexOf(prev)>=0)return prev=T_CAT;
+      nest++;pos++;return prev=T_LP;
+    }
+    switch(prev){
+    case -1:case T_OR:case T_LP:case T_CAT:
+      switch(c){
+      case T_ANY:
+        if(code(++pos)===42){pos++;M[mi]=two(M_U);return prev=T_U}
+        else if(code(pos)===43){if(plusIsStar){pos++;M[mi]=two(M_U);plusIsStar=0;return prev=T_U}plusIsStar=1;pos--;M[mi]=two(M_ANY);return prev=T_ANY}
+        M[mi]=two(M_ANY);prev=T_ANY;break;
+      case T_SLASH:var e=esc(pos+1);pos=e[1];prev=doStr(e[0],mi);break;
+      case T_LB:case T_RB:case T_CHAR:prev=doStr(code(pos++),mi);break;
+      case T_CLASS:prev=doClass(mi);break;
+      case T_START:M[mi]=two(M_START);pos++;prev=T_START;break;
+      case T_END:pos++;M[mi]=two(M_END);return prev=T_END;
+      default:throw new DumpCrash('REcompile() - panic:  bad switch in RE_lex: '+c,100);
+      }
+      break;
+    case T_LB:prev=doIntervals();return prev=T_RB;
+    default:return prev=T_CAT;
+    }
+    if(code(pos)===36){M[mi].a[0].t+=END_ON;pos++}
+    return prev;
+  }
+  if(len===0)return [{t:M_ACCEPT}];
+  var M=[],mi=0,ops=[{token:0,prec:0}],oi=0,t;
+  t=lexOne(1);M[0]=ZERO;
+  for(;;){
+    var sw=true;
+    switch(t){
+    case T_STR:case T_ANY:case T_U:case T_START:case T_END:case T_CLASS:mi++;sw=false;break;
+    case T_RB:
+      if(mi<64)M[mi+1]=ZERO;
+      if(imin===0){
+        if(imax===0){
+          if(mi===0){t=lexOne(++mi);if(t!==T_NONE)continue;M[1]=two(M_ANY);mi=1}
+          else if(oi!==0){mi--;
+            if(ops[oi].token===T_RP){while(oi!==0){--oi;if(ops[oi].token===T_LP){if(oi===0)ops[oi].token=T_NONE;break}}oi=1}
+            else if(ops[oi].token!==T_LP)oi--;}
+          else if(pos>=len)ok(M[mi]).a[0].t=M_ACCEPT;
+          else mi--;
+        }else if(imax===1)M[mi]=q01(M[mi]);
+        else{M[mi]=close(M[mi]);setLimit(M[mi],imin,imax)}
+      }else if(!M[mi].zero&&ok(M[mi]).stop>1||imin===1){M[mi]=poscl(M[mi]);setLimit(M[mi],imin,imax)}
+      else if(!M[mi].zero){
+        if(imin===imax){var res=M[mi],dup=function(x){return {a:[cl(x.a[0]),cl(x.a[1])],stop:1}},cm=dup(res),nm=dup(res);
+          for(var r=2;r<=imin;r++){res=cat(res,cm);cm=dup(nm)}M[mi]=res}
+        else{M[mi]=poscl(M[mi]);setLimit(M[mi],imin,imax)}
+      }
+      sw=false;break;
+    case T_NONE:
+      if(ops[oi].token===0){if(mi===1)return M[1].zero?null:markup(ok(M[1])); /* an empty machine: REcompile gives NULL with no error of its own */
+throw new DumpCrash('REcompile() - panic:  values still on machine stack for '+re,100)}
+    }
+    if(sw){ /* an operator */
+      if((ops[oi].prec=RE_TABLE[ops[oi].token][t])===OP_G){
+        do{
+          var tok=ops[oi].token;
+          if(tok<=T_CAT){if(mi===1&&tok===T_CAT){oi--;continue}mi--}
+          if(mi===0)trap(4);
+          switch(tok){case T_CAT:M[mi]=cat(M[mi],M[mi+1]);break;case T_OR:M[mi]=or(M[mi],M[mi+1]);break;
+            case T_STAR:M[mi]=close(M[mi]);break;case T_PLUS:M[mi]=poscl(M[mi]);break;case T_Q:M[mi]=q01(M[mi]);break}
+          oi--;
+        }while(ops[oi].prec!==OP_L);
+        continue;
+      }
+      if(ops[oi].prec<0){if(ops[oi].prec===-7)throw new DumpCrash('REcompile() - panic:  parser returns ERR_7',100);trap(-ops[oi].prec)}
+      if(++oi===64)trap(5);
+      ops[oi]={token:t,prec:0};
+    }
+    if(mi>=64)trap(5);
+    t=lexOne(mi+1);
+  }
+}
+function daStr(s,delim){ /* da_string2 */
+  var o=delim;
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);
+    switch(c){case 92:o+='\\';break;case 7:o+='\\\\';break;case 8:o+='\\b';break;case 9:o+='\\t';break;case 10:o+='\\n';break;case 11:o+='\\v';break;case 12:o+='\\f';break;case 13:o+='\\r';break;
+    default:o+=c===delim.charCodeAt(0)?'\\'+delim:c>=32&&c<127?s.charAt(i):'\\'+('00'+c.toString(8)).slice(-3)}}
+  return o+delim;
+}
+function p3(n){var s=String(n);return n<0?s:('00'+s).slice(-3)}
+function reLines(a){ /* REmprint */
+  var NM=['M_STR','M_CLASS','M_ANY','M_START','M_END','M_U','M_1J','M_2JA','M_2JB','M_SAVE_POS','M_2JC','M_ENTER','M_LOOP','M_ACCEPT'],L=[];
+  for(var i=0;;i++){
+    var s=a[i],t=s.t,end=false,o=p3(i)+' .\t';
+    if(t>=END_ON){t-=END_ON;end=true}
+    if(t<0||t>=END_ON){L.push(o+'unknown STATE type '+t);return L}
+    o+=NM[t%U_ON];
+    switch(t){
+    case M_STR:o+='\t'+daStr(s.s,'"');break;
+    case M_1J:case M_2JA:case M_2JB:case M_2JC:o+='\t'+p3(i+s.j);break;
+    case M_ENTER:o+='\t'+p3(i+s.j)+'\t# level '+s.cnt;break;
+    case M_LOOP:o+='\t'+p3(i+s.j)+' {'+(s.mn!==0?s.mn:'')+(s.mx!==s.mn?','+(s.mx!==MAXI?s.mx:''):'')+'}\t# level '+a[i+s.en].cnt;break;
+    case M_CLASS:
+      o+='\t[';
+      for(var c=0;c<256;c++)if(s.bv[c>>3]&(1<<(c&7)))o+=c<32||c>=128?'\\'+('00'+c.toString(8)).slice(-3):('\\[]'.indexOf(String.fromCharCode(c))>=0?'\\':'')+String.fromCharCode(c);
+      o+=']';break;
+    }
+    if(end)o+='\t$';
+    L.push(o);
+    if(t===M_ACCEPT)return L;
+  }
+}
+var PFIELDS={NF:1,RS:1,FS:1,CONVFMT:1,OFMT:1};
+var TYPE_STR={none:'untyped variable','var':'variable',array:'array',lvar:'local variable',lnone:'local untyped variable',larray:'local array'};
+function mawkDump(prog,toks,src){ /* the lines mawk -W dump prints for this program; throws CErr for a regular expression that does not compile */
+  /* ---- a heap for the addresses: zmalloc's pieces of 8 bytes, cut from chunks of 2048 that malloc gives ---- */
+  reErrno=0;
+  var heap=0x550000000000+Math.floor(Math.random()*0x110000000)*0x1000;
+  var Z={pool:[],avail:heap+0xc00+8*(src.length%13),amt:180,end:heap+0x1800};
+  function mal(n){var a=Z.end+16;Z.end=a+((n+15)&~15);return a}
+  function zal(n){
+    var b=Math.max(1,(n+7)>>3);if(b>16)return mal(b*8);
+    if(Z.pool[b]&&Z.pool[b].length)return Z.pool[b].pop();
+    if(b>Z.amt){if(Z.amt)(Z.pool[Z.amt]=Z.pool[Z.amt]||[]).push(Z.avail);Z.avail=mal(2048);Z.amt=256}
+    var p=Z.avail;Z.avail+=b*8;Z.amt-=b;return p;
+  }
+  function zfr(a,n){var b=Math.max(1,(n+7)>>3);if(b<=16)(Z.pool[b]=Z.pool[b]||[]).push(a)}
+  function strSize(s){return 16+Math.max(s.length,1)-1}
+  /* ---- the symbol table ---- */
+  var SYM=Object.create(null),FB=Object.create(null),RE_LIST=[],NRflag=false;
+  function sym(n){var s=SYM[n];if(!s){s=SYM[n]={name:n,type:'none'};zal(32);zal(n.length+1)}return s}
+  ['NR','FNR','FILENAME','SUBSEP','OFS','ORS','RSTART','RLENGTH','ARGC'].forEach(function(n){SYM[n]={name:n,type:'var'}});
+  SYM.ARGV={name:'ARGV',type:'array'};SYM.ENVIRON={name:'ENVIRON',type:'array'};
+  toks.forEach(function(t){if((t.t==='NAME'||t.t==='FUNC_NAME')&&t.v==='NR')NRflag=true});
+  var DUMMY={dummy:true},FS_SHADOW={shadow:true};
+  function reNode(s,lit){ /* re_compile, with its list of the expressions compiled so far */
+    var sa=lit?zal(strSize(s)):0;
+    for(var i=0;i<RE_LIST.length;i++)if(RE_LIST[i].src===s){if(lit)zfr(sa,strSize(s));return RE_LIST[i]}
+    var m;
+    try{m=reCompile(s)}catch(e){if(e instanceof ReErr)throw new CErr([[curLine,'regular expression compile failed ('+RE_ERRS[e.n]+')\n'+s]]);if(e instanceof TypeError)throw new DumpCrash('Segmentation fault',139);throw e}
+    if(!m)throw new CErr([[curLine,'regular expression compile failed ('+(RE_ERRS[reErrno]||'(null)')+')\n'+s]]);
+    var nd={src:s,m:m,addr:zal(32)};mal(48*m.length);RE_LIST.push(nd);return nd;
+  }
+  var curLine=1;
+  /* ---- the code being laid out ---- */
+  var A=null,scope='main',FN=null,FSYMS=null,JS=[],BCS=[],MCS=[],RESOLVE=[];
+  var MAINC=[{o:'omain'}],BEGINC=null,ENDC=null,FDUMP=[];
+  function off(){return A.length}
+  function c1(o){A.push({o:o})}
+  function c2(o,v){A.push({o:o},{o:v})}
+  function cjmp(t,target){if(target!==undefined)c2(t,target-(A.length+1));else{c2(t,0);JS.push([A.length-1,zal(16)])}}
+  function pjmp(target){var j=JS.pop();A[j[0]].o=target-j[0];zfr(j[1],16)}
+  function bcIns(t,addr){BCS.push({t:t,s:addr,z:zal(16)})}
+  function bcClear(B,C){var p;while((p=BCS.pop()).t){A[p.s].o=(p.t==='B'?B:C)-p.s;zfr(p.z,16)}zfr(p.z,16)}
+  function cpush(from){var c=from===null?[]:A.slice(from);var z=zal(48),zc=c.length?zal(8*c.length):0;MCS.push({c:c,z:z,zc:zc})}
+  function cpop(){var m=MCS.pop();m.c.forEach(function(s){A.push(s)});if(m.c.length)zfr(m.zc,8*m.c.length);zfr(m.z,48);return m.c.length}
+  function cut(n){A.length=n}
+  /* ---- symbols as the grammar meets them ---- */
+  var ERRS=[];
+  function cerror(m,line){if(ERRS.length<5)ERRS.push([line||curLine,m])}
+  function typeError(s){cerror('illegal reference to '+TYPE_STR[s.type]+' '+s.name)}
+  function symOf(r){if(r.line)curLine=r.line;return r.local!==undefined&&FSYMS?FSYMS[r.local]:sym(r.name)}
+  function isLocal(s){return s.type==='lnone'||s.type==='lvar'||s.type==='larray'}
+  function isPF(r){return r.local===undefined&&PFIELDS[r.name]}
+  function checkVar(s){if(s.type==='none'){s.type='var';zal(24)}else if(s.type==='lnone'){s.type='lvar';FN.typev[s.off]='lvar'}else if(s.type!=='var'&&s.type!=='lvar')typeError(s)}
+  function checkArr(s){if(s.type==='none'){s.type='array';zal(48)}else if(s.type==='lnone'){s.type='larray';FN.typev[s.off]='larray'}else if(s.type!=='array'&&s.type!=='larray')typeError(s)}
+  function codeArray(s){if(isLocal(s))c2('la_pusha',s.off);else c2('a_pusha',{arr:s})}
+  function codeAddress(s){if(isLocal(s))c2('l_pusha',s.off);else c2('pusha',{cell:s})}
+  function fb(n){return FB[n]||(FB[n]={name:n,code:null,typev:[],nargs:0})}
+  /* ---- expressions: each returns where its code starts ---- */
+  function num(v){if(v!==0&&v!==1)zal(8);c2('pushd',v)}
+  function pushs(s){zal(strSize(s));c2('pushs',{str:s})}
+  function E(n){
+    var st=off();
+    switch(n.k){
+    case 'num':num(n.v);break;
+    case 'str':pushs(n.v);break;
+    case 're':curLine=n.line||curLine;c2('match0',reNode(n.src,true));break;
+    case 'grp':E(n.e);break;
+    case 'var':
+      if(isPF(n)){field(n);fieldA2I();break}
+      var s=symOf(n);checkVar(s);if(isLocal(s))c2('l_pushi',s.off);else c2('pushi',{cell:s});break;
+    case 'idx':{subs(n.subs);var as=symOf(n.arr);checkArr(as);if(isLocal(as))c2('lae_pushi',as.off);else c2('ae_pushi',{arr:as});break}
+    case 'fld':field(n);fieldA2I();break;
+    case 'asg':{var f=lval(n.lv);E(n.e);c1((f?'f_':'')+{'=':'assign','+=':'add_asg','-=':'sub_asg','*=':'mul_asg','/=':'div_asg','%=':'mod_asg','^=':'pow_asg'}[n.op]);break}
+    case 'cond':{E(n.c);cjmp('jz');E(n.a);cjmp('jmp');var p7=E(n.b);pjmp(off());pjmp(p7);break}
+    case 'or':case 'and':E(n.a);c1('test');cjmp(n.k==='or'?'ljnz':'ljz');E(n.b);c1('test');pjmp(off());break;
+    case 'in':{subs(n.subs);var ia=symOf(n.arr);checkArr(ia);codeArray(ia);c1('a_test');break}
+    case 'match':{
+      E(n.e);var q=E(n.re);
+      if(q===off()-2&&A[q].o==='match0')A[q].o='match1';
+      else if(q===off()-2&&A[q].o==='pushs'){var rs=A[q+1].o.str,cz=zal(24);cut(q);c2('match1',reNode(rs,false));zfr(cz,24)}
+      else c1('match2');
+      if(n.neg)c1('not');
+      break;
+    }
+    case 'cmp':E(n.a);E(n.b);c1({'==':'eq','!=':'neq','<':'lt','<=':'lte','>':'gt','>=':'gte'}[n.op]);break;
+    case 'cat':E(n.a);E(n.b);c1('cat');break;
+    case 'bin':E(n.a);E(n.b);c1({'+':'add','-':'sub','*':'mul','/':'div','%':'mod','^':'pow'}[n.op]);break;
+    case 'not':E(n.e);c1('not');break;
+    case 'neg':E(n.e);c1('uminus');break;
+    case 'pos':E(n.e);c1('uplus');break;
+    case 'pre':{var pf=lval(n.lv);c1((pf?'f_':'')+(n.op>0?'pre_inc':'pre_dec'));break}
+    case 'post':{var qf=lval(n.lv);c1((qf?'f_':'')+(n.op>0?'post_inc':'post_dec'));break}
+    case 'getline':
+      if(n.mode==='simple'){if(n.lv)lval(n.lv);else c2('f_pusha',{fld:0});c2('pushint',0)}
+      else if(n.mode==='file'){if(n.lv)lval(n.lv);else c2('f_pusha',{fld:0});E(n.src);c2('pushint',-5)}
+      else{E(n.src);if(n.lv)lval(n.lv);else c2('f_pusha',{fld:0});c2('pushint',-4)}
+      c2('builtin','getline');break;
+    case 'call':if(n.line)curLine=n.line;call(n);break;
+    case 'bi':if(n.line)curLine=n.line;builtin(n);break;
+    case 'glist':n.L.forEach(E);break;
+    case 'aref':{var ar=symOf(n.arr);codeArray(ar);break}
+    case 'lenarg':E(n.v);break;
+    default:throw new Error('mawk -W dump: '+n.k);
+    }
+    return st;
+  }
+  function subs(L){L.forEach(E);if(L.length>1)c2('a_cat',L.length)}
+  function field(n){ /* the field itself, as an address (F_PUSHA, or FE_PUSHA after its index) */
+    if(n.k==='var'){c2('f_pusha',{pf:n.name});return}
+    if(n.e.k==='num'){var i=Math.trunc(n.e.v);c2('f_pusha',{fld:i});return}
+    E(n.e);c1('fe_pusha');
+  }
+  function fieldA2I(){ /* field_A2I */
+    var last=A[off()-1];
+    if(last.o==='fe_pusha'){last.o='fe_pushi';return}
+    var cp=last.o;
+    if(cp.fld===0||cp.pf&&cp.pf!=='NF')A[off()-2].o='pushi';
+    else if(cp.pf==='NF'){A[off()-2].o='nf_pushi';cut(off()-1)}
+    else{A[off()-2].o='f_pushi';c1(cp.fld)}
+  }
+  function lval(n){ /* an lvalue or a field as an address: true for a field */
+    if(n.k==='grp')return lval(n.e);
+    if(n.k==='fld'||n.k==='var'&&isPF(n)){field(n);return true}
+    if(n.k==='var'){var s=symOf(n);checkVar(s);codeAddress(s);return false}
+    if(n.k==='idx'){subs(n.subs);var as=symOf(n.arr);checkArr(as);if(isLocal(as))c2('lae_pusha',as.off);else c2('ae_pusha',{arr:as});return false}
+    E(n);return false;
+  }
+  function reArg(n){ /* re_arg */
+    var p=E(n);
+    if(p===off()-2){
+      if(A[p].o==='match0'){var re=A[p+1].o;cut(p);c2('pushc',{re:re,z:zal(24)})}
+      else if(A[p].o==='pushs'){var s=A[p+1].o.str,z=zal(24);A[p].o='pushc';A[p+1].o={re:reNode(s,false),z:z}}
+    }
+  }
+  function builtin(n){
+    var name=n.name,a=n.args;
+    switch(name){
+    case 'length':
+      if(!a.length){c2('pushi',{fld:0});c2('builtin','length');return}
+      if(a[0].k==='lenarg'&&!isPF(a[0].v)){
+        var s=symOf(a[0].v);
+        switch(s.type){
+        case 'var':c2('pushi',{cell:s});c2('builtin','length');break;
+        case 'array':c2('a_pusha',{arr:s});c2('builtin','alength');break;
+        case 'lvar':c2('l_pushi',s.off);c2('builtin','length');break;
+        case 'larray':c2('la_pusha',s.off);c2('builtin','alength');break;
+        case 'none':c2('defer_alen',s);c2('builtin','length');break;
+        case 'lnone':zal(16);c2('defer_len',{fb:FN,off:s.off});c2('builtin','length');break;
+        }
+        return;
+      }
+      E(a[0].k==='lenarg'?a[0].v:a[0]);c2('builtin','length');return;
+    case 'split':{
+      E(a[0]);var sa=symOf(a[1].arr);checkArr(sa);codeArray(sa);
+      if(a.length<3)c2('pushi',FS_SHADOW);
+      else{
+        var p=E(a[2]);
+        if(p===off()-2&&A[p].o==='match0'){var re=A[p+1].o;cut(p);c2('pushc',{re:re,z:zal(24)})}
+        else if(p===off()-2&&A[p].o==='pushs'){
+          var t=A[p+1].o.str,cz=zal(24),cell;
+          if(t===' ')cell={space:true,z:cz};else if(t==='')cell={snull:true,z:cz};
+          else{if(t.length===1&&'^$.*+?|[](){}'.indexOf(t)>=0)t='\\'+t;cell={re:reNode(t,false),z:cz}}
+          A[p].o='pushc';A[p+1].o=cell;
+        }
+      }
+      c2('builtin','split');return;
+    }
+    case 'match':E(a[0]);reArg(a[1]);c2('builtin','match');return;
+    case 'sub':case 'gsub':{
+      reArg(a[0]);var p5=E(a[1]),p6=off();lval(a[2]);
+      if(p6-p5===2&&A[p5].o==='pushs'){var rs=A[p5+1].o.str;A[p5].o='pushc';A[p5+1].o={repl:rs,v:replV(rs),z:zal(24)}}
+      c2('builtin',name);return;
+    }
+    }
+    a.forEach(E);
+    var lim=BI[name];if(lim[0]!==lim[1])c2('pushint',a.length);
+    c2('builtin',name);
+  }
+  function replV(s){ /* REPL_compile: does the replacement have a & in it (C_REPLV), or is it one string (C_REPL) */
+    var count=0,piece=false,amp=false;
+    for(var i=0;i<s.length;){
+      var c=s.charAt(i);
+      if(c==='\\'&&s.charAt(i+1)==='\\'){var merge=false;for(var r=i+2;r<s.length;r++){if(s.charAt(r)==='&'){merge=true}else if(s.charAt(r)!=='\\')break}
+        piece=true;i+=merge?2:2;continue}
+      if(c==='\\'&&s.charAt(i+1)==='&'){piece=true;i+=2;continue}
+      if(c==='&'){if(piece)count++;count++;amp=true;piece=false;i++;continue}
+      piece=true;i++;
+    }
+    if(piece||count===0)count++;
+    return amp||count!==1;
+  }
+  function call(n){
+    var f=fb(n.name),L=[];
+    n.args.forEach(function(a,i){
+      var r={num:i};
+      var bare=a.k==='aref'?a.arr:a.k==='var'&&!isPF(a)?a:null;
+      if(bare){
+        var s=symOf(bare),opi=off();r.op=opi;
+        switch(s.type){
+        case 'var':r.type='lvar';c2('pushi',{cell:s});break;
+        case 'lvar':r.type='lvar';c2('l_pushi',s.off);break;
+        case 'array':r.type='larray';c2('a_pusha',{arr:s});break;
+        case 'larray':r.type='larray';c2('la_pusha',s.off);break;
+        case 'none':r.type='none';r.sym=s;c2('pushi',DUMMY);break;
+        case 'lnone':r.type='lnone';r.tv=FN.typev;r.toff=s.off;c2('l_pushi',s.off);break;
+        }
+        r.opS=A[opi];r.valS=A[opi+1];
+      }else{E(a);r.type='lvar'}
+      r.z=zal(48);r.line=n.line;L.unshift(r);
+    });
+    c2('call',f);c1(n.args.length);
+    if(!f.code)RESOLVE.unshift({callee:f,args:L});
+    else if(L.length){L=argCheck(f,L);if(L.length)RESOLVE.unshift({callee:f,args:L})}
+  }
+  var progress=0;
+  function argCheck(callee,list){ /* call_arg_check */
+    var exit=[];progress=0;
+    list.forEach(function(q){
+      if(q.type==='none'){
+        if(q.sym.type==='var'){q.type='lvar';q.valS.o={cell:q.sym}}
+        else if(q.sym.type==='array'){q.type='larray';q.opS.o='a_pusha';q.valS.o={arr:q.sym}}
+        else if(callee.typev[q.num]==='lvar'){q.type='lvar';q.sym.type='var';q.valS.o={cell:q.sym}}
+        else if(callee.typev[q.num]==='larray'){q.type='larray';q.sym.type='array';q.opS.o='a_pusha';q.valS.o={arr:q.sym}}
+      }else if(q.type==='lnone'){
+        if(q.tv[q.toff]==='lvar')q.type='lvar';
+        else if(q.tv[q.toff]==='larray'){q.type='larray';q.opS.o='la_pusha'}
+        else if(callee.typev[q.num]==='lvar'){q.type='lvar';q.tv[q.toff]='lvar'}
+        else if(callee.typev[q.num]==='larray'){q.type='larray';q.tv[q.toff]='larray';q.opS.o='la_pusha'}
+      }
+      if(q.type==='none'||q.type==='lnone')exit.unshift(q);
+      else{if(callee.typev[q.num]==='lnone')callee.typev[q.num]=q.type;
+        else if(q.type!==callee.typev[q.num])cerror('type error in arg('+(q.num+1)+') in call to '+callee.name+' (actual '+TYPE_STR[q.type]+' vs '+TYPE_STR[callee.typev[q.num]]+')',q.line);
+        zfr(q.z,48);progress=1}
+    });
+    return exit;
+  }
+  function resolveAll(){ /* resolve_fcalls */
+    var old=RESOLVE.filter(function(p){return p.callee.code&&p.args.length&&p.args[0].num<p.callee.nargs}),nw=[],prog=0;
+    for(;;){
+      if(!old.length){old=nw;if(!old.length||!prog)return;nw=[];prog=0}
+      var p=old.shift();p.args=argCheck(p.callee,p.args);
+      if(p.args.length){prog|=progress;nw.unshift(p)}else prog=1;
+    }
+  }
+  /* ---- statements: each returns where its code starts ---- */
+  function S(n){
+    var st=off();
+    switch(n.k){
+    case 'block':n.L.forEach(S);break;
+    case 'expr':E(n.e);c1('pop');break;
+    case 'print':case 'printf':
+      n.args.forEach(E);c2('pushint',n.args.length);
+      if(n.dest){E(n.dest.e);c2('pushint',n.dest.mode==='>'?-1:n.dest.mode==='>>'?-2:-3)}
+      c2('print',n.k);break;
+    case 'if':
+      E(n.c);cjmp('jz');S(n.a);
+      if(n.b){cjmp('jmp');var p4=S(n.b);pjmp(off());pjmp(p4)}else pjmp(off());
+      break;
+    case 'while':{
+      var p1=E(n.c);BCS.push({t:0,z:zal(16)});
+      if(off()-2===p1&&A[p1].o==='pushd'&&A[p1+1].o!==0)cut(p1);
+      else{cpush(p1);cut(p1);c2('jmp',0)}
+      var p2=S(n.s);
+      if(p1!==p2){A[p1+1].o=off()-(p1+1);var saved=off();cpop();cjmp('jnz',p2);bcClear(off(),saved)}
+      else{cjmp('jmp',p1);bcClear(off(),p2)}
+      break;
+    }
+    case 'do':{BCS.push({t:0,z:zal(16)});var d2=S(n.s),d5=E(n.c);cjmp('jnz',d2);bcClear(off(),d5);break}
+    case 'for':{
+      if(n.init){E(n.init);c1('pop')}
+      var f2=off();
+      if(n.c){E(n.c);if(off()-2===f2&&A[f2].o==='pushd'&&A[f2+1].o!==0)cut(f2);else{cpush(f2);cut(f2);c2('jmp',0)}}
+      if(n.step){var s1=E(n.step);BCS.push({t:0,z:zal(16)});c1('pop');cpush(s1);cut(s1)}
+      else{BCS.push({t:0,z:zal(16)});cpush(null)}
+      var f4=S(n.s),cont=off();cpop();
+      if(f2!==f4){A[f4-1].o=off()-(f4-1);cpop();cjmp('jnz',f4)}else cjmp('jmp',f4);
+      bcClear(off(),cont);
+      break;
+    }
+    case 'forin':{
+      BCS.push({t:0,z:zal(16)});
+      var vs=symOf(n.v);checkVar(vs);codeAddress(vs);var as=symOf(n.arr);checkArr(as);codeArray(as);c2('set_al',0);
+      var b2=S(n.s);A[b2-1].o=off()-(b2-1);bcClear(off()+2,off());cjmp('aloop',b2);c1('pop_al');
+      break;
+    }
+    case 'break':case 'continue':bcIns(n.k==='break'?'B':'C',off()+1);c2('jmp',0);break;
+    case 'next':c1('next');break;
+    case 'nextfile':c1('nextfile');break;
+    case 'exit':if(n.e){E(n.e);c1('exit')}else c1('exit0');break;
+    case 'return':if(n.e){E(n.e);c1('ret')}else c1('ret0');break;
+    case 'delete':{if(n.subs)subs(n.subs);var ds=symOf(n.arr);checkArr(ds);codeArray(ds);c1(n.subs?'a_del':'del_a');break}
+    default:throw new Error('mawk -W dump: '+n.k);
+    }
+    return st;
+  }
+  /* ---- the program, item by item ---- */
+  A=MAINC;
+  prog.items.forEach(function(it){
+    if(it.k==='begin'||it.k==='end'){
+      if(it.k==='begin'){if(!BEGINC){BEGINC=[];mal(4096)}A=BEGINC}else{if(!ENDC){ENDC=[];mal(4096)}A=ENDC}
+      scope=it.k;S(it.b);A=MAINC;scope='main';return;
+    }
+    if(it.k==='func'){
+      var f=fb(it.f.name),ps=it.f.params;
+      f.nargs=ps.length;f.typev=ps.map(function(){return 'lnone'});
+      FSYMS=ps.map(function(nm,i){return {name:nm,type:'lnone',off:i}});
+      for(var i=0;i<ps.length;i++){ /* improve_arglist */
+        var got=null;
+        for(var r=0;r<RESOLVE.length&&!got;r++){var q=RESOLVE[r];if(q.callee.name!==f.name)continue;
+          q.args.forEach(function(c){if(c.num===i&&c.type!=='none'&&c.type!=='lnone')got=c.type})}
+        if(got){FSYMS[i].type=got;break}
+      }
+      FN=f;scope='func';A=[];mal(4096);
+      S(it.f.body);c1('ret0');
+      f.code=A;FDUMP.unshift(f);
+      A=MAINC;FN=null;FSYMS=null;scope='main';return;
+    }
+    var rl=it.r;
+    if(!rl.pat){S(rl.act);return}
+    if(!rl.pat2){
+      E(rl.pat);cjmp('jz');
+      if(rl.act)S(rl.act);else{c2('pushint',0);c2('print','print')}
+      pjmp(off());return;
+    }
+    var r1=E(rl.pat);cpush(r1);cut(r1);c2('range',1);c1(0);c1(0);c1(0);cpop();c1('stop');A[r1+2].o=off()-(r1+1);
+    E(rl.pat2);c1('stop');
+    var r6=off();if(rl.act)S(rl.act);else{c2('pushint',0);c2('print','print')}
+    A[r1+3].o=r6-(r1+1);A[r1+4].o=off()-(r1+1);
+  });
+  if(ERRS.length)throw new CErr(ERRS);
+  /* set_code */
+  var hasMain=ENDC||MAINC.length>1;
+  if(hasMain)c1(NRflag?'ol_gl_nr':'ol_gl');
+  if(ENDC)ENDC.push({o:'exit0'});
+  if(BEGINC)BEGINC.push({o:hasMain?'jmain':'exit0'});
+  if(!BEGINC&&!hasMain&&!ENDC)BEGINC=[{o:'exit0'}];
+  resolveAll();
+  if(ERRS.length)throw new CErr(ERRS);
+  /* ---- da.c ---- */
+  var OUT=[],DUMPED=[];
+  function nm(v){
+    if(v.fld===0)return '$0';
+    if(v.shadow)return '@fs_shadow';
+    if(v.pf)return v.pf;
+    if(v.cell)return v.cell.type==='var'?v.cell.name:'unknown';
+    if(v.arr)return v.arr.type==='array'?v.arr.name:'unknown';
+    return 'unknown';
+  }
+  function hex(a){return '0x'+a.toString(16)}
+  function da(C){
+    var BN={};
+    for(var i=0;i<C.length;){
+      var s=C[i],o=p3(i)+' .\t',op=s.o,v=i+1<C.length?C[i+1].o:null;
+      switch(op){
+      case 'pushc':
+        if(v.re){DUMPED.unshift(v.re);o+='pushc\t'+hex(v.re.addr)+'\t'+daStr(v.re.src,'/')}
+        else if(v.space)o+='pushc\tspace split';else if(v.snull)o+='pushc\tnull split';
+        else o+='pushc\t'+(v.v?'replv':'repl')+'\t'+daStr(v.repl,'"');
+        i+=2;break;
+      case 'pushd':o+='pushd\t'+cfmt('%.6g',[v]);i+=2;break;
+      case 'pushs':o+='pushs\t'+daStr(v.str,'"');i+=2;break;
+      case 'match0':case 'match1':DUMPED.unshift(v);o+=op+'\t'+hex(v.addr)+'\t'+daStr(v.src,'/');i+=2;break;
+      case 'pusha':case 'pushi':case 'ae_pusha':case 'ae_pushi':case 'a_pusha':o+=op+'\t'+nm(v);i+=2;break;
+      case 'l_pusha':case 'l_pushi':case 'lae_pushi':case 'lae_pusha':case 'la_pusha':case 'pushint':case 'a_cat':o+=op+'\t'+v;i+=2;break;
+      case 'f_pusha':o+='f_pusha\t'+(v.pf?v.pf:'$'+v.fld);i+=2;break;
+      case 'f_pushi':o+='f_pushi\t$'+C[i+2].o;i+=3;break;
+      case 'defer_alen':
+        o+='# patching '+TYPE_STR[v.type]+'\n    .\t';
+        if(v.type==='var')o+='pushi\t'+v.name+'\t# defer_alen';
+        else if(v.type==='array'){o+='a_pusha\t'+v.name+'\t# defer_alen';BN[i+3]='alength'}
+        else o+='pushi\t@missing\t# defer_alen';
+        i+=2;break;
+      case 'defer_len':{
+        var ty=v.fb.typev[v.off];
+        o+='# patching '+TYPE_STR[ty]+'\n    .\t';
+        if(ty==='lvar')o+='l_pushi\t@'+v.off+'\t# defer_len';
+        else if(ty==='larray'){o+='la_pusha\t@'+v.off+'\t# defer_len';BN[i+3]='alength'}
+        else o+='pushi\t@missing\t# defer_len';
+        i+=2;break;
+      }
+      case 'builtin':o+=BN[i+1]||v;i+=2;break;
+      case 'print':o+='print';i+=2;break;
+      case 'jmp':case 'jnz':case 'jz':case 'ljz':case 'ljnz':case 'set_al':case 'aloop':o+=op+'\t'+p3(i+1+v);i+=2;break;
+      case 'call':o+='call\t'+v.name+'\t'+C[i+2].o;i+=3;break;
+      case 'range':o+='range\t'+p3(i+1+C[i+2].o)+' '+p3(i+1+C[i+3].o)+' '+p3(i+1+C[i+4].o);i+=5;break;
+      default:o+=op;i++;
+      }
+      o.split('\n').forEach(function(l){OUT.push(l)});
+    }
+  }
+  FDUMP.forEach(function(f){OUT.push('function '+f.name);da(f.code)});
+  if(BEGINC){OUT.push('BEGIN');da(BEGINC)}
+  if(ENDC){OUT.push('END');da(ENDC)}
+  if(hasMain){OUT.push('MAIN');da(MAINC)}
+  DUMPED.forEach(function(r){OUT.push('# regex '+hex(r.addr));reLines(r.m).forEach(function(l){OUT.push(l)})});
+  return OUT;
+}
+
 /* the driver: runs the program in slices, so that the page goes on and ^C stops it, and does what it asks of the shell */
 function awk(a,raw,w){
   function ST(n){P.queue(function(){P.status(n)})} /* after its messages, which set their own */
@@ -1550,18 +2213,19 @@ function awk(a,raw,w){
   var cl=cmdline(w.slice(1),me);
   if(typeof cl==='number'){ST(cl);return}
   if(!RAND.fixed){RAND.seed=initialSeed();srandom(seed32(RAND.seed))}
-  var prog;
-  try{prog=parse(lex(cl.src))}
+  var prog,toks;
+  try{toks=lex(cl.src);prog=parse(toks);if(RAND.dump)prog.dump=mawkDump(prog,toks,cl.src)}
   catch(e){
+    if(e instanceof DumpCrash){P.typeLine(e.msg,'err');ST(e.st);return}
     if(e instanceof CErr){
       var pre=cl.fname?cl.fname+': ':'';
       if(e.raw){var cc=e.raw[1].charCodeAt(0);P.typeLine(me+': '+e.raw[0]+': unexpected character '+(cc>32&&cc<127?"'"+e.raw[1]+"'":'0x'+cc.toString(16).padStart(2,'0')),'err')}
-      e.msgs.forEach(function(m){P.typeLine(me+': '+pre+'line '+m[0]+': '+m[1],'err')});
+      e.msgs.forEach(function(m){(me+': '+pre+'line '+m[0]+': '+m[1]).split('\n').forEach(function(l){P.typeLine(l,'err')})}); /* a regular expression's message has the expression on a line of its own */
       ST(2);return;
     }
     throw e;
   }
-  if(RAND.dump){ST(0);return} /* -W dump: mawk's listing of its own code is not kept here */
+  if(RAND.dump){P.say(prog.dump);ST(0);return} /* -W dump: the listing, and nothing is run */
   var r;
   try{
     r=compile(prog,me,cl.args);
