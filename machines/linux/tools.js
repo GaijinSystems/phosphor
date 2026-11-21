@@ -3,8 +3,8 @@
    Their messages are the real programs' (GNU GPL, BSD-style and public-domain licences; see /usr/share/doc/<package>/copyright).
    Written for this terminal: a compressed file holds real bytes in the program's format, kept as one character a byte
    (bytes 1 to 5, which the terminal keeps for itself, as U+E001 to U+E005). gzip's data is real deflate, through the
-   browser's own compressor; bzip2's a real Burrows-Wheeler block; xz keeps its data in LZMA2's uncompressed chunks and
-   zstd in raw blocks, which both programs write and read, so those two save no room here.
+   browser's own compressor; bzip2's a real Burrows-Wheeler block; xz's is liblzma's own LZMA2 encoder, ported, so it matches the
+   real xz byte for byte; zstd's frames are real compressed blocks from a simpler search than zstd's own.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
@@ -203,19 +203,8 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
   return {data:concat(out)};
 }
 
-/* ---------- xz: one block of LZMA2 chunks kept uncompressed, CRC64 ---------- */
+/* ---------- xz: the stream, its blocks of LZMA2 and their CRC64 ---------- */
 function vli(x){var o=[];while(x>=0x80){o.push(x&0x7f|0x80);x=Math.floor(x/128)}o.push(x);return o}
-/* ---------- LZMA (lc=3 lp=0 pb=2), as LZMA2 carries it in .xz: a range coder over adaptive bits; literals, matches, rep0 matches
-   and short reps, found by a hash chain over three bytes (greedy, one step of lazy look-ahead). xz's own encoder searches harder
-   (preset 6's binary tree and optimum parsing), so its files come out a little smaller; both decode the same way ---------- */
-function RcEnc(){this.low=0;this.range=0xFFFFFFFF;this.cache=0;this.csize=1;this.out=[]}
-RcEnc.prototype.shift=function(){
-  if(this.low<0xFF000000||this.low>=0x100000000){var carry=this.low>=0x100000000?1:0,t=this.cache;do{this.out.push((t+carry)&255);t=255}while(--this.csize!==0);this.cache=Math.floor(this.low/0x1000000)&255}
-  this.csize++;this.low=(this.low%0x1000000)*256;
-};
-RcEnc.prototype.bit=function(p,i,b){var v=p[i],bound=(this.range>>>11)*v;if(!b){this.range=bound;p[i]=v+((2048-v)>>5)}else{this.low+=bound;this.range=(this.range-bound)>>>0;p[i]=v-(v>>5)}while(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.shift()}};
-RcEnc.prototype.direct=function(v,n){for(var i=n-1;i>=0;i--){this.range>>>=1;if(v>>>i&1)this.low+=this.range;while(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.shift()}}};
-RcEnc.prototype.finish=function(){for(var i=0;i<5;i++)this.shift();return this.out};
 function RcDec(u,i){this.u=u;this.i=i+1;this.range=0xFFFFFFFF;this.code=0;for(var k=0;k<4;k++)this.code=((this.code<<8)|u[this.i++])>>>0}
 RcDec.prototype.bit=function(p,i){var v=p[i],bound=(this.range>>>11)*v,b;if(this.code<bound){this.range=bound;p[i]=v+((2048-v)>>5);b=0}else{this.code=(this.code-bound)>>>0;this.range=(this.range-bound)>>>0;p[i]=v-(v>>5);b=1}
   if(this.range<0x1000000){this.range=(this.range<<8)>>>0;this.code=((this.code<<8)|(this.u[this.i++]||0))>>>0}return b};
@@ -224,61 +213,6 @@ function lzProbs(){ /* every probability at its start, 1024 of 2048 */
   function a(n){return new Uint16Array(n).fill(1024)}
   function len(){return {c1:a(1),c2:a(1),lo:[a(8),a(8),a(8),a(8)],mid:[a(8),a(8),a(8),a(8)],hi:a(256)}}
   return {isMatch:a(192),isRep:a(12),g0:a(12),g1:a(12),g2:a(12),rep0Long:a(192),lit:a(0x300*8),slot:[a(64),a(64),a(64),a(64)],spec:a(115),align:a(16),len:len(),rep:len()};
-}
-function slotOf(d){if(d<4)return d;var n=31-Math.clz32(d);return 2*n+((d>>>(n-1))&1)}
-function lzmaChunk(u,a,z,S,rc){ /* the bytes a..z of u through one fresh range coder; S: the state, probabilities and the hash chains, which go on */
-  var p=S.p,H=S.head,PV=S.prev;
-  function tree(pr,n,v){var m=1;for(var i=n-1;i>=0;i--){var b=v>>>i&1;rc.bit(pr,m,b);m=m<<1|b}}
-  function rtree(pr,base,n,v){var m=1;for(var i=0;i<n;i++){var b=v&1;v>>>=1;rc.bit(pr,base+m,b);m=m<<1|b}}
-  function lenc(L,len,ps){len-=2;if(len<8){rc.bit(L.c1,0,0);tree(L.lo[ps],3,len)}else if(len<16){rc.bit(L.c1,0,1);rc.bit(L.c2,0,0);tree(L.mid[ps],3,len-8)}else{rc.bit(L.c1,0,1);rc.bit(L.c2,0,1);tree(L.hi,8,len-16)}}
-  function hash(i){return ((u[i]<<8^u[i+1]<<4^u[i+2])*2654435761>>>16)&0xFFFF}
-  function insert(i){if(i+2>=u.length)return;var h=hash(i);PV[i]=H[h];H[h]=i}
-  function longest(i,lim){ /* [length, distance] of the longest match before i, at most lim long */
-    if(i+2>=z)return [0,0];
-    var h=hash(i),c=H[h],best=0,bd=0,tries=48;
-    while(c>=0&&tries-->0&&i-c<=0x800000){
-      if(u[c+best]===u[i+best]){var l=0;while(l<lim&&u[c+l]===u[i+l])l++;if(l>best){best=l;bd=i-c;if(l>=lim)break}}
-      c=PV[c];
-    }
-    return best>=3?[best,bd]:[0,0];
-  }
-  function repLen(i,d,lim){if(d>i)return 0;var l=0;while(l<lim&&u[i-d+l]===u[i+l])l++;return l}
-  var i=a;
-  while(i<z){
-    var ps=i&3,lim=Math.min(273,z-i),st=S.state,rl=repLen(i,S.rep[0],lim),m=longest(i,lim);
-    if(m[0]&&m[0]<lim&&i+1<z){var m2=longest(i+1,Math.min(273,z-i-1));if(m2[0]>m[0]+1)m=[0,0]} /* a longer match one byte on: a literal first */
-    if(rl>=2&&rl+1>=m[0]){ /* a rep0 match */
-      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,1);rc.bit(p.g0,st,0);rc.bit(p.rep0Long,st*4+ps,1);lenc(p.rep,rl,ps);
-      S.state=st<7?8:11;for(var k=0;k<rl;k++)insert(i+k);i+=rl;continue;
-    }
-    if(m[0]){
-      var d=m[1]-1,len=m[0];
-      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,0);lenc(p.len,len,ps);
-      var sl=slotOf(d);tree(p.slot[Math.min(len-2,3)],6,sl);
-      if(sl>=4){var fb=(sl>>>1)-1,base=(2|(sl&1))<<fb,red=d-base;if(sl<14)rtree(p.spec,base-sl-1,fb,red);else{rc.direct(red>>>4,fb-4);rtree(p.align,0,4,red&15)}}
-      S.rep=[m[1],S.rep[0],S.rep[1],S.rep[2]];S.state=st<7?7:10;
-      for(k=0;k<len;k++)insert(i+k);i+=len;continue;
-    }
-    var b=u[i],prev=i?u[i-1]:0,base2=0x300*(prev>>5);
-    if(st>=7&&S.rep[0]<=i&&u[i-S.rep[0]]===b){ /* a short rep: one byte, the same as rep0's */
-      rc.bit(p.isMatch,st*4+ps,1);rc.bit(p.isRep,st,1);rc.bit(p.g0,st,0);rc.bit(p.rep0Long,st*4+ps,0);S.state=st<7?9:11;insert(i);i++;continue;
-    }
-    rc.bit(p.isMatch,st*4+ps,0);
-    if(st<7){var sym=1;for(var j=7;j>=0;j--){var bt=b>>>j&1;rc.bit(p.lit,base2+sym,bt);sym=sym<<1|bt}}
-    else{var mb=(S.rep[0]<=i?u[i-S.rep[0]]:0)<<1,off=0x100,sy=1;for(j=7;j>=0;j--){var bit=b>>>j&1,mbit=mb&off;mb<<=1;rc.bit(p.lit,base2+off+mbit+sy,bit);sy=sy<<1|bit;off=bit?mbit:off&~mbit}}
-    S.state=st<4?0:st<10?st-3:st-6;insert(i);i++;
-  }
-}
-function lzma2Of(u){ /* LZMA2 chunks: each up to 32 KiB of input, the first resetting the dictionary, each the state */
-  var out=[],S={head:new Int32Array(65536).fill(-1),prev:new Int32Array(u.length+1)};
-  for(var a=0;a<u.length;a+=32768){
-    var z=Math.min(u.length,a+32768);S.p=lzProbs();S.state=0;S.rep=[1,1,1,1];
-    var rc=new RcEnc();lzmaChunk(u,a,z,S,rc);var c=rc.finish(),n=z-a;
-    if(c.length>=n){out.push(new Uint8Array([a?2:1,(n-1)>>8,(n-1)&255]),u.subarray(a,z));continue} /* it does not shrink: stored */
-    out.push(new Uint8Array([(a?0xC0:0xE0)|((n-1)>>>16),(n-1)>>8&255,(n-1)&255,(c.length-1)>>8,(c.length-1)&255,0x5D]),new Uint8Array(c));
-  }
-  out.push(new Uint8Array([0]));
-  return concat(out);
 }
 function unlzma2(u,i){ /* {data, end} from the LZMA2 chunks at i, or throws */
   var D=[],p=null,S=null,lc=3,lp=0,pb=2;
@@ -439,13 +373,432 @@ function zDecode(b,out,rep){ /* a compressed block: raw or RLE literals, sequenc
   while(li<L.length)out.push(L[li++]);
 }
 
-function xzOf(u){
-  var head=[0xFD,0x37,0x7A,0x58,0x5A,0,0,4].concat(le32(crc32(new Uint8Array([0,4])))),parts=[new Uint8Array(head)],recs=[];
-  if(u.length){
-    var bh=[2,0,0x21,1,0x16,0,0,0];bh=bh.concat(le32(crc32(new Uint8Array(bh))));
-    var data=lzma2Of(u),pad=(4-data.length%4)%4,c=crc64(u),ck=[];for(var k=0;k<8;k++)ck.push(Number((c>>BigInt(8*k))&255n));
-    parts.push(new Uint8Array(bh),data,new Uint8Array(pad),new Uint8Array(ck));
-    recs.push([bh.length+data.length+8,u.length]);
+/* ---------- xz's own LZMA2 encoder: liblzma 5.8.1's lz_encoder_mf.c (hc3, hc4 and bt4 match finders), lzma_encoder.c,
+   lzma_encoder_optimum_normal.c and _fast.c and lzma2_encoder.c (BSD Zero Clause License), so that a file comes out as the real xz
+   writes it, byte for byte (its hash is the CRC32 table, as liblzma's). The whole input is in the window at once, as when liblzma
+   is given it all and told to finish ---------- */
+var XZ_PRICE=(function(){var t=new Uint32Array(128);for(var i=8;i<2048;i+=16){var w=i,bc=0;for(var j=0;j<4;j++){w*=w;bc<<=1;while(w>=65536){w>>>=1;bc++}}t[i>>4]=176-15-bc}return t})();
+function xzP(p,b){return XZ_PRICE[(p^((-b)&2047))>>4]}
+function xzP0(p){return XZ_PRICE[p>>4]}
+function xzP1(p){return XZ_PRICE[(p^2047)>>4]}
+function xzTreeP(pr,o,bits,s){var r=0;s+=1<<bits;do{var b=s&1;s>>>=1;r+=xzP(pr[o+s],b)}while(s!==1);return r}
+function xzRevP(pr,o,bits,s){var r=0,m=1;do{var b=s&1;s>>>=1;r+=xzP(pr[o+m],b);m=(m<<1)+b}while(--bits!==0);return r}
+function xzSlot(d){if(d<4)return d;var i=31-Math.clz32(d);return i+i+((d>>>(i-1))&1)}
+var XZ_PRESET=[[18,1,3,128,4],[20,1,4,128,8],[21,1,4,273,24],[22,1,4,273,48],[22,0,4,16,0],[23,0,4,32,0],[23,0,4,64,0],[24,0,4,64,0],[25,0,4,64,0],[26,0,4,64,0]]; /* dict 2^n, fast mode, hash bytes (hc3/hc4, else bt4), nice_len, depth */
+function xzOptions(level,extreme){
+  var p=XZ_PRESET[level],o={dictPow:p[0],fast:!!p[1],hb:p[2],bt:!p[1],nice:p[3],depth:p[4]};
+  if(extreme){o.fast=false;o.bt=true;o.hb=4;if(level===3||level===5){o.nice=192;o.depth=0}else{o.nice=273;o.depth=512}}
+  return o;
+}
+function XzRc(){this.low=0;this.cacheSize=1;this.range=0xFFFFFFFF;this.cache=0;this.out=[];this.q=[]}
+/* rc_bit and rc_direct only queue a symbol; rc_encode codes the queue after each symbol of the stream, so a price table worked out
+   meanwhile (length_update_prices) sees the probabilities as they were before it */
+XzRc.prototype.bit=function(pr,i,b){this.q.push(pr,i,b)};
+XzRc.prototype.run=function(){var q=this.q;for(var k=0;k<q.length;k+=3){if(q[k]===null)this.dbit(q[k+2]);else this.ebit(q[k],q[k+1],q[k+2])}this.q=[]};
+XzRc.prototype.shift=function(){
+  var lo=this.low%4294967296,hi=Math.floor(this.low/4294967296);
+  if(lo<0xFF000000||hi!==0){do{this.out.push((this.cache+hi)&255);this.cache=255}while(--this.cacheSize!==0);this.cache=Math.floor(this.low/16777216)&255}
+  this.cacheSize++;this.low=(this.low%16777216)*256;
+};
+XzRc.prototype.norm=function(){if(this.range<16777216){this.shift();this.range=this.range*256}};
+XzRc.prototype.ebit=function(pr,i,b){this.norm();var p=pr[i];if(!b){this.range=(this.range>>>11)*p;pr[i]=p+((2048-p)>>5)}else{var bound=p*(this.range>>>11);this.low+=bound;this.range-=bound;pr[i]=p-(p>>5)}};
+XzRc.prototype.tree=function(pr,o,bits,s){var m=1;do{var b=(s>>>--bits)&1;this.bit(pr,o+m,b);m=(m<<1)+b}while(bits!==0)};
+XzRc.prototype.rev=function(pr,o,bits,s){var m=1;do{var b=s&1;s>>>=1;this.bit(pr,o+m,b);m=(m<<1)+b}while(--bits!==0)};
+XzRc.prototype.direct=function(v,bits){do{this.q.push(null,0,(v>>>--bits)&1)}while(bits!==0)};
+XzRc.prototype.dbit=function(b){this.norm();this.range=this.range>>>1;if(b)this.low+=this.range};
+XzRc.prototype.flush=function(){this.run();this.norm();this.range=0xFFFFFFFF;for(var i=0;i<5;i++)this.shift();var o=this.out;this.low=0;this.cacheSize=1;this.range=0xFFFFFFFF;this.cache=0;this.out=[];return o};
+XzRc.prototype.pending=function(){return this.cacheSize+4};
+
+function xzMf(u,o){ /* the match finder over u: lz_encoder_prepare and lz_encoder_init */
+  var n=u.length,cyc=Math.pow(2,o.dictPow)+1,hs=Math.pow(2,o.dictPow)-1;
+  hs|=hs>>>1;hs|=hs>>>2;hs|=hs>>>4;hs|=hs>>>8;hs>>>=1;hs|=0xFFFF;if(hs>16777216)hs=o.hb===3?16777215:hs>>>1;
+  var nice=Math.max(o.hb,o.nice),cnt=hs+1+1024+(o.hb>3?65536:0),sons=Math.min(cyc,n+1)*(o.bt?2:1);
+  var buf=new Uint8Array(n+16);buf.set(u);
+  return {buf:buf,readPos:0,readAhead:0,writePos:n,pending:0,offset:cyc,cyc:cyc,cpos:0,mask:hs,hb:o.hb,bt:o.bt,
+    depth:o.depth||(o.bt?16+(nice>>>1):4+(nice>>>2)),nice:nice,hash:new Uint32Array(cnt),son:new Uint32Array(sons),
+    mLen:new Uint32Array(275),mDist:new Uint32Array(275)};
+}
+function xzCmp(b,a1,a2,len,lim){while(len<lim&&b[a1+len]===b[a2+len])len++;return len}
+function xzMovePos(mf){if(++mf.cpos===mf.cyc)mf.cpos=0;mf.readPos++}
+function xzHcFind(mf,lim,pos,cur,cm,mc,best){
+  var son=mf.son,b=mf.buf,depth=mf.depth,cp=mf.cpos;son[cp]=cm;
+  for(;;){
+    var delta=pos-cm;if(depth--===0||delta>=mf.cyc)return mc;
+    var pb=cur-delta;cm=son[cp-delta+(delta>cp?mf.cyc:0)];
+    if(b[pb+best]===b[cur+best]&&b[pb]===b[cur]){var len=xzCmp(b,pb,cur,1,lim);if(best<len){best=len;mf.mLen[mc]=len;mf.mDist[mc]=delta-1;mc++;if(len===lim)return mc}}
+  }
+}
+function xzBtFind(mf,lim,pos,cur,cm,mc,best,find){
+  var son=mf.son,b=mf.buf,depth=mf.depth,cp=mf.cpos,p0=(cp<<1)+1,p1=cp<<1,len0=0,len1=0;
+  for(;;){
+    var delta=pos-cm;
+    if(depth--===0||delta>=mf.cyc){son[p0]=0;son[p1]=0;return mc}
+    var pair=(cp-delta+(delta>cp?mf.cyc:0))<<1,pb=cur-delta,len=Math.min(len0,len1);
+    if(b[pb+len]===b[cur+len]){
+      len=xzCmp(b,pb,cur,len+1,lim);
+      if(!find){if(len===lim){son[p1]=son[pair];son[p0]=son[pair+1];return mc}}
+      else if(best<len){best=len;mf.mLen[mc]=len;mf.mDist[mc]=delta-1;mc++;if(len===lim){son[p1]=son[pair];son[p0]=son[pair+1];return mc}}
+    }
+    if(b[pb+len]<b[cur+len]){son[p1]=cm;p1=pair+1;cm=son[p1];len1=len}
+    else{son[p0]=cm;p0=pair;cm=son[p0];len0=len}
+  }
+}
+function xzHash(mf,cur){ /* hash_3_calc / hash_4_calc: [h2, h3, h] */
+  var b=mf.buf,t=CRCT[b[cur]]^b[cur+1],h2=t&1023,t3=t^(b[cur+2]<<8);
+  if(mf.hb===3)return [h2,0,(t3&mf.mask)>>>0];
+  return [h2,t3&0xFFFF,((t3^(CRCT[b[cur+3]]<<5))&mf.mask)>>>0];
+}
+function xzFind(mf){ /* lzma_mf_hc3_find, _hc4_find, _bt4_find: the number of matches in mLen and mDist */
+  var lim=mf.writePos-mf.readPos,lmin=mf.hb;
+  if(mf.nice<=lim)lim=mf.nice;else if(lim<lmin){mf.readPos++;mf.pending++;return 0}
+  var cur=mf.readPos,pos=mf.readPos+mf.offset,h=xzHash(mf,cur),H=mf.hash,b=mf.buf,mc=0,best,F3=1024,F4=1024+65536;
+  if(mf.hb===3){
+    var d2=pos-H[h[0]],cm=H[F3+h[2]];H[h[0]]=pos;H[F3+h[2]]=pos;best=2;
+    if(d2<mf.cyc&&b[cur-d2]===b[cur]){best=xzCmp(b,cur-d2,cur,best,lim);mf.mLen[0]=best;mf.mDist[0]=d2-1;mc=1;if(best===lim){mf.son[mf.cpos]=cm;xzMovePos(mf);return 1}}
+    mc=xzHcFind(mf,lim,pos,cur,cm,mc,best);xzMovePos(mf);return mc;
+  }
+  var e2=pos-H[h[0]],d3=pos-H[F3+h[1]],cm4=H[F4+h[2]];H[h[0]]=pos;H[F3+h[1]]=pos;H[F4+h[2]]=pos;best=1;
+  if(e2<mf.cyc&&b[cur-e2]===b[cur]){best=2;mf.mLen[0]=2;mf.mDist[0]=e2-1;mc=1}
+  if(e2!==d3&&d3<mf.cyc&&b[cur-d3]===b[cur]){best=3;mf.mDist[mc++]=d3-1;e2=d3}
+  if(mc){best=xzCmp(b,cur-e2,cur,best,lim);mf.mLen[mc-1]=best;
+    if(best===lim){if(mf.bt)xzBtFind(mf,lim,pos,cur,cm4,0,0,false);else mf.son[mf.cpos]=cm4;xzMovePos(mf);return mc}}
+  if(best<3)best=3;
+  mc=mf.bt?xzBtFind(mf,lim,pos,cur,cm4,mc,best,true):xzHcFind(mf,lim,pos,cur,cm4,mc,best);
+  xzMovePos(mf);return mc;
+}
+function xzSkip(mf,amount){
+  var H=mf.hash,F3=1024,F4=1024+65536;
+  do{
+    var lim=mf.writePos-mf.readPos;
+    if(mf.bt){if(mf.nice<=lim)lim=mf.nice;else if(lim<4){mf.readPos++;mf.pending++;continue}}
+    else if(lim<mf.hb){mf.readPos++;mf.pending++;continue}
+    var cur=mf.readPos,pos=mf.readPos+mf.offset,h=xzHash(mf,cur),cm;
+    if(mf.hb===3){cm=H[F3+h[2]];H[h[0]]=pos;H[F3+h[2]]=pos}
+    else{cm=H[F4+h[2]];H[h[0]]=pos;H[F3+h[1]]=pos;H[F4+h[2]]=pos}
+    if(mf.bt)xzBtFind(mf,lim,pos,cur,cm,0,0,false);else mf.son[mf.cpos]=cm;
+    xzMovePos(mf);
+  }while(--amount!==0);
+}
+function xzMfFind(mf,E){ /* lzma_mf_find: the longest, followed past nice_len */
+  var count=xzFind(mf),best=0;
+  if(count>0){best=mf.mLen[count-1];if(best===mf.nice){var lim=Math.min(mf.writePos-mf.readPos+1,273),p1=mf.readPos-1;best=xzCmp(mf.buf,p1,p1-mf.mDist[count-1]-1,best,lim)}}
+  E.mc=count;mf.readAhead++;return best;
+}
+function xzMfSkip(mf,n){if(n){xzSkip(mf,n);mf.readAhead+=n}}
+
+function xzLenEnc(){return {c:new Uint16Array(2),low:new Uint16Array(128),mid:new Uint16Array(128),high:new Uint16Array(256),prices:new Uint32Array(16*272),size:0,counters:new Uint32Array(16)}}
+function xzLenPrices(L,ps){
+  var ts=L.size;L.counters[ps]=ts;
+  var a0=xzP0(L.c[0]),a1=xzP1(L.c[0]),b0=a1+xzP0(L.c[1]),b1=a1+xzP1(L.c[1]),o=ps*272,i;
+  for(i=0;i<ts&&i<8;i++)L.prices[o+i]=a0+xzTreeP(L.low,ps*8,3,i);
+  for(;i<ts&&i<16;i++)L.prices[o+i]=b0+xzTreeP(L.mid,ps*8,3,i-8);
+  for(;i<ts;i++)L.prices[o+i]=b1+xzTreeP(L.high,0,8,i-16);
+}
+function xzLenReset(L,fast){L.c.fill(1024);L.low.fill(1024);L.mid.fill(1024);L.high.fill(1024);if(!fast)for(var ps=0;ps<4;ps++)xzLenPrices(L,ps)}
+function xzEncoder(o){
+  var E={fast:o.fast,rc:new XzRc(),uncomp:0,init:false,state:0,reps:[0,0,0,0],mc:0,longest:0,
+    lit:new Uint16Array(0x300*8),isMatch:new Uint16Array(192),isRep:new Uint16Array(12),isRep0:new Uint16Array(12),isRep1:new Uint16Array(12),isRep2:new Uint16Array(12),
+    isRep0Long:new Uint16Array(192),slot:new Uint16Array(256),special:new Uint16Array(114),align:new Uint16Array(16),mlen:xzLenEnc(),rlen:xzLenEnc(),
+    slotPrices:new Uint32Array(256),distPrices:new Uint32Array(512),alignPrices:new Uint32Array(16),distTable:o.dictPow*2,optsEnd:0,optsCur:0,opts:[]};
+  var nice=Math.max(o.hb,o.nice);E.mlen.size=E.rlen.size=nice+1-2;
+  for(var i=0;i<4096;i++)E.opts.push({state:0,p1lit:false,prev2:false,posPrev2:0,backPrev2:0,price:0,posPrev:0,backPrev:0,backs:[0,0,0,0]});
+  xzReset(E);return E;
+}
+function xzReset(E){ /* lzma_lzma_encoder_reset: lc 3, lp 0, pb 2 */
+  E.rc=new XzRc();E.state=0;E.reps=[0,0,0,0];
+  [E.lit,E.isMatch,E.isRep,E.isRep0,E.isRep1,E.isRep2,E.isRep0Long,E.slot,E.special,E.align].forEach(function(a){a.fill(1024)});
+  xzLenReset(E.mlen,E.fast);xzLenReset(E.rlen,E.fast);
+  E.matchPriceCount=0x7FFFFFFF;E.alignPriceCount=0x7FFFFFFF;E.optsEnd=0;E.optsCur=0;
+}
+function xzLitOff(pos,prev){return 0x300*(prev>>5)} /* literal_subcoder with lc 3, lp 0 */
+function xzLength(E,L,ps,len){
+  var rc=E.rc;len-=2;
+  if(len<8){rc.bit(L.c,0,0);rc.tree(L.low,ps*8,3,len)}
+  else{rc.bit(L.c,0,1);len-=8;if(len<8){rc.bit(L.c,1,0);rc.tree(L.mid,ps*8,3,len)}else{rc.bit(L.c,1,1);rc.tree(L.high,0,8,len-8)}}
+  if(!E.fast&&--L.counters[ps]===0)xzLenPrices(L,ps);
+}
+function xzEncodeSymbol(E,mf,back,len,position){
+  var rc=E.rc,ps=position&3,st=E.state;
+  if(back===0xFFFFFFFF){
+    rc.bit(E.isMatch,st*16+ps,0);
+    var at=mf.readPos-mf.readAhead,cb=mf.buf[at],so=xzLitOff(position,mf.buf[at-1]);
+    if(st<7){E.state=st<=3?0:st-3;rc.tree(E.lit,so,8,cb)}
+    else{E.state=st<=9?st-3:st-6;var mb=mf.buf[at-E.reps[0]-1],off=0x100,sym=cb+0x100;
+      do{mb<<=1;var mbit=mb&off,idx=off+mbit+(sym>>>8),bit=(sym>>>7)&1;rc.bit(E.lit,so+idx,bit);sym<<=1;off&=~(mb^sym)}while(sym<0x10000)}
+  }else{
+    rc.bit(E.isMatch,st*16+ps,1);
+    if(back<4){
+      rc.bit(E.isRep,st,1);
+      if(back===0){rc.bit(E.isRep0,st,0);rc.bit(E.isRep0Long,st*16+ps,len!==1?1:0)}
+      else{var dist=E.reps[back];rc.bit(E.isRep0,st,1);
+        if(back===1)rc.bit(E.isRep1,st,0);else{rc.bit(E.isRep1,st,1);rc.bit(E.isRep2,st,back-2);if(back===3)E.reps[3]=E.reps[2];E.reps[2]=E.reps[1]}
+        E.reps[1]=E.reps[0];E.reps[0]=dist}
+      if(len===1)E.state=st<7?9:11;else{xzLength(E,E.rlen,ps,len);E.state=st<7?8:11}
+    }else{
+      rc.bit(E.isRep,st,0);
+      var d=back-4;E.state=st<7?7:10;xzLength(E,E.mlen,ps,len);
+      var sl=xzSlot(d),ds=len<6?len-2:3;rc.tree(E.slot,ds*64,6,sl);
+      if(sl>=4){var fb=(sl>>>1)-1,base=(2|(sl&1))<<fb,red=d-base;
+        if(sl<14)rc.rev(E.special,base-sl-1,fb,red);else{rc.direct(red>>>4,fb-4);rc.rev(E.align,0,4,red&15);E.alignPriceCount++}}
+      E.reps[3]=E.reps[2];E.reps[2]=E.reps[1];E.reps[1]=E.reps[0];E.reps[0]=d;E.matchPriceCount++;
+    }
+  }
+  mf.readAhead-=len;
+}
+
+/* lzma_encoder_optimum_normal.c */
+function xzLitPrice(E,pos,prev,matchMode,mb,sym){
+  var so=xzLitOff(pos,prev),pr=E.lit;
+  if(!matchMode)return xzTreeP(pr,so,8,sym);
+  var r=0,off=0x100;sym+=0x100;
+  do{mb<<=1;var mbit=mb&off,idx=off+mbit+(sym>>>8),bit=(sym>>>7)&1;r+=xzP(pr[so+idx],bit);sym<<=1;off&=~(mb^sym)}while(sym<0x10000);
+  return r;
+}
+function xzLenPrice(L,len,ps){return L.prices[ps*272+len-2]}
+function xzShortRepPrice(E,st,ps){return xzP0(E.isRep0[st])+xzP0(E.isRep0Long[st*16+ps])}
+function xzPureRepPrice(E,ri,st,ps){
+  if(ri===0)return xzP0(E.isRep0[st])+xzP1(E.isRep0Long[st*16+ps]);
+  var p=xzP1(E.isRep0[st]);
+  if(ri===1)return p+xzP0(E.isRep1[st]);
+  return p+xzP1(E.isRep1[st])+xzP(E.isRep2[st],ri-2);
+}
+function xzRepPrice(E,ri,len,st,ps){return xzLenPrice(E.rlen,len,ps)+xzPureRepPrice(E,ri,st,ps)}
+function xzDistLenPrice(E,dist,len,ps){
+  var ds=len<6?len-2:3,p;
+  if(dist<128)p=E.distPrices[ds*128+dist];
+  else p=E.slotPrices[ds*64+xzSlot(dist)]+E.alignPrices[dist&15];
+  return p+xzLenPrice(E.mlen,len,ps);
+}
+function xzFillDist(E){
+  for(var ds=0;ds<4;ds++){
+    for(var sl=0;sl<E.distTable;sl++)E.slotPrices[ds*64+sl]=xzTreeP(E.slot,ds*64,6,sl);
+    for(sl=14;sl<E.distTable;sl++)E.slotPrices[ds*64+sl]+=(((sl>>>1)-1)-4)<<4;
+    for(var i=0;i<4;i++)E.distPrices[ds*128+i]=E.slotPrices[ds*64+i];
+  }
+  for(i=4;i<128;i++){
+    var s=xzSlot(i),fb=(s>>>1)-1,base=(2|(s&1))<<fb,pr=xzRevP(E.special,base-s-1,fb,i-base);
+    for(ds=0;ds<4;ds++)E.distPrices[ds*128+i]=pr+E.slotPrices[ds*64+s];
+  }
+  E.matchPriceCount=0;
+}
+function xzFillAlign(E){for(var i=0;i<16;i++)E.alignPrices[i]=xzRevP(E.align,0,4,i);E.alignPriceCount=0}
+var XZ_INF=1073741824;
+function xzMakeLit(o){o.backPrev=0xFFFFFFFF;o.p1lit=false}
+function xzBackward(E,cur){
+  var O=E.opts;E.optsEnd=cur;var posMem=O[cur].posPrev,backMem=O[cur].backPrev;
+  do{
+    if(O[cur].p1lit){xzMakeLit(O[posMem]);O[posMem].posPrev=posMem-1;
+      if(O[cur].prev2){O[posMem-1].p1lit=false;O[posMem-1].posPrev=O[cur].posPrev2;O[posMem-1].backPrev=O[cur].backPrev2}}
+    var pp=posMem,bc=backMem;backMem=O[pp].backPrev;posMem=O[pp].posPrev;O[pp].backPrev=bc;O[pp].posPrev=cur;cur=pp;
+  }while(cur!==0);
+  E.optsCur=O[0].posPrev;return [O[0].posPrev,O[0].backPrev];
+}
+function xzUpdLit(s){return s<=3?0:s<=9?s-3:s-6}
+function xzHelper1(E,mf,res,position){
+  var nice=mf.nice,lenMain,mc,O=E.opts,b=mf.buf;
+  if(mf.readAhead===0)lenMain=xzMfFind(mf,E);else{lenMain=E.longest}
+  mc=E.mc;
+  var avail=Math.min(mf.writePos-mf.readPos+1,273);
+  if(avail<2){res[0]=0xFFFFFFFF;res[1]=1;return -1}
+  var buf=mf.readPos-1,repLens=[0,0,0,0],rmax=0;
+  for(var i=0;i<4;i++){var bb=buf-E.reps[i]-1;if(b[buf]!==b[bb]||b[buf+1]!==b[bb+1]){repLens[i]=0;continue}repLens[i]=xzCmp(b,buf,bb,2,avail);if(repLens[i]>repLens[rmax])rmax=i}
+  if(repLens[rmax]>=nice){res[0]=rmax;res[1]=repLens[rmax];xzMfSkip(mf,res[1]-1);return -1}
+  if(lenMain>=nice){res[0]=mf.mDist[mc-1]+4;res[1]=lenMain;xzMfSkip(mf,lenMain-1);return -1}
+  var cb=b[buf],mb=b[buf-E.reps[0]-1];
+  if(lenMain<2&&cb!==mb&&repLens[rmax]<2){res[0]=0xFFFFFFFF;res[1]=1;return -1}
+  O[0].state=E.state;var st=E.state,ps=position&3;
+  O[1].price=xzP0(E.isMatch[st*16+ps])+xzLitPrice(E,position,b[buf-1],st>=7,mb,cb);xzMakeLit(O[1]);
+  var matchPrice=xzP1(E.isMatch[st*16+ps]),repMatchPrice=matchPrice+xzP1(E.isRep[st]);
+  if(mb===cb){var srp=repMatchPrice+xzShortRepPrice(E,st,ps);if(srp<O[1].price){O[1].price=srp;O[1].backPrev=0;O[1].p1lit=false}}
+  var lenEnd=Math.max(lenMain,repLens[rmax]);
+  if(lenEnd<2){res[0]=O[1].backPrev;res[1]=1;return -1}
+  O[1].posPrev=0;for(i=0;i<4;i++)O[0].backs[i]=E.reps[i];
+  var len=lenEnd;do{O[len].price=XZ_INF}while(--len>=2);
+  for(i=0;i<4;i++){
+    var rl=repLens[i];if(rl<2)continue;
+    var price=repMatchPrice+xzPureRepPrice(E,i,st,ps);
+    do{var cl=price+xzLenPrice(E.rlen,rl,ps);if(cl<O[rl].price){O[rl].price=cl;O[rl].posPrev=0;O[rl].backPrev=i;O[rl].p1lit=false}}while(--rl>=2);
+  }
+  var nmp=matchPrice+xzP0(E.isRep[st]);
+  len=repLens[0]>=2?repLens[0]+1:2;
+  if(len<=lenMain){
+    i=0;while(len>mf.mLen[i])i++;
+    for(;;len++){
+      var dist=mf.mDist[i],c2=nmp+xzDistLenPrice(E,dist,len,ps);
+      if(c2<O[len].price){O[len].price=c2;O[len].posPrev=0;O[len].backPrev=dist+4;O[len].p1lit=false}
+      if(len===mf.mLen[i])if(++i===mc)break;
+    }
+  }
+  return lenEnd;
+}
+function xzHelper2(E,mf,reps,buf,lenEnd,position,cur,nice,availFull){
+  var O=E.opts,b=mf.buf,mc=E.mc,newLen=E.longest,posPrev=O[cur].posPrev,st,i;
+  if(O[cur].p1lit){
+    posPrev--;
+    if(O[cur].prev2){st=O[O[cur].posPrev2].state;if(O[cur].backPrev2<4)st=st<7?8:11;else st=st<7?7:10}
+    else st=O[posPrev].state;
+    st=xzUpdLit(st);
+  }else st=O[posPrev].state;
+  if(posPrev===cur-1){if(O[cur].backPrev===0)st=st<7?9:11;else st=xzUpdLit(st)}
+  else{
+    var pos;
+    if(O[cur].p1lit&&O[cur].prev2){posPrev=O[cur].posPrev2;pos=O[cur].backPrev2;st=st<7?8:11}
+    else{pos=O[cur].backPrev;if(pos<4)st=st<7?8:11;else st=st<7?7:10}
+    if(pos<4){reps[0]=O[posPrev].backs[pos];for(i=1;i<=pos;i++)reps[i]=O[posPrev].backs[i-1];for(;i<4;i++)reps[i]=O[posPrev].backs[i]}
+    else{reps[0]=pos-4;for(i=1;i<4;i++)reps[i]=O[posPrev].backs[i-1]}
+  }
+  O[cur].state=st;for(i=0;i<4;i++)O[cur].backs[i]=reps[i];
+  var curPrice=O[cur].price,cb=b[buf],mb=b[buf-reps[0]-1],ps=position&3;
+  var c1=curPrice+xzP0(E.isMatch[st*16+ps])+xzLitPrice(E,position,b[buf-1],st>=7,mb,cb),nextLit=false;
+  if(c1<O[cur+1].price){O[cur+1].price=c1;O[cur+1].posPrev=cur;xzMakeLit(O[cur+1]);nextLit=true}
+  var matchPrice=curPrice+xzP1(E.isMatch[st*16+ps]),repMatchPrice=matchPrice+xzP1(E.isRep[st]);
+  if(mb===cb&&!(O[cur+1].posPrev<cur&&O[cur+1].backPrev===0)){
+    var srp=repMatchPrice+xzShortRepPrice(E,st,ps);
+    if(srp<=O[cur+1].price){O[cur+1].price=srp;O[cur+1].posPrev=cur;O[cur+1].backPrev=0;O[cur+1].p1lit=false;nextLit=true}
+  }
+  if(availFull<2)return lenEnd;
+  var avail=Math.min(availFull,nice),st2,psn,off,cl;
+  if(!nextLit&&mb!==cb){
+    var bb=buf-reps[0]-1,lim=Math.min(availFull,nice+1),lt=xzCmp(b,buf,bb,1,lim)-1;
+    if(lt>=2){
+      st2=xzUpdLit(st);psn=(position+1)&3;
+      var nrmp=c1+xzP1(E.isMatch[st2*16+psn])+xzP1(E.isRep[st2]);
+      off=cur+1+lt;while(lenEnd<off)O[++lenEnd].price=XZ_INF;
+      cl=nrmp+xzRepPrice(E,0,lt,st2,psn);
+      if(cl<O[off].price){O[off].price=cl;O[off].posPrev=cur+1;O[off].backPrev=0;O[off].p1lit=true;O[off].prev2=false}
+    }
+  }
+  var startLen=2;
+  for(var ri=0;ri<4;ri++){
+    var bk=buf-reps[ri]-1;
+    if(b[buf]!==b[bk]||b[buf+1]!==b[bk+1])continue;
+    var lt2=xzCmp(b,buf,bk,2,avail);
+    while(lenEnd<cur+lt2)O[++lenEnd].price=XZ_INF;
+    var ltt=lt2,price=repMatchPrice+xzPureRepPrice(E,ri,st,ps);
+    do{cl=price+xzLenPrice(E.rlen,lt2,ps);if(cl<O[cur+lt2].price){O[cur+lt2].price=cl;O[cur+lt2].posPrev=cur;O[cur+lt2].backPrev=ri;O[cur+lt2].p1lit=false}}while(--lt2>=2);
+    lt2=ltt;
+    if(ri===0)startLen=lt2+1;
+    var l2=lt2+1,lim2=Math.min(availFull,l2+nice);
+    if(l2<lim2)l2=xzCmp(b,buf,bk,l2,lim2);
+    l2-=lt2+1;
+    if(l2>=2){
+      st2=st<7?8:11;psn=(position+lt2)&3;
+      var clp=price+xzLenPrice(E.rlen,lt2,ps)+xzP0(E.isMatch[st2*16+psn])+xzLitPrice(E,position+lt2,b[buf+lt2-1],true,b[bk+lt2],b[buf+lt2]);
+      st2=xzUpdLit(st2);psn=(position+lt2+1)&3;
+      var nrmp2=clp+xzP1(E.isMatch[st2*16+psn])+xzP1(E.isRep[st2]);
+      off=cur+lt2+1+l2;while(lenEnd<off)O[++lenEnd].price=XZ_INF;
+      cl=nrmp2+xzRepPrice(E,0,l2,st2,psn);
+      if(cl<O[off].price){O[off].price=cl;O[off].posPrev=cur+lt2+1;O[off].backPrev=0;O[off].p1lit=true;O[off].prev2=true;O[off].posPrev2=cur;O[off].backPrev2=ri}
+    }
+  }
+  if(newLen>avail){newLen=avail;mc=0;while(newLen>mf.mLen[mc])mc++;mf.mLen[mc++]=newLen}
+  if(newLen>=startLen){
+    var nmp=matchPrice+xzP0(E.isRep[st]);
+    while(lenEnd<cur+newLen)O[++lenEnd].price=XZ_INF;
+    i=0;while(startLen>mf.mLen[i])i++;
+    for(var lt3=startLen;;lt3++){
+      var cbk=mf.mDist[i],c3=nmp+xzDistLenPrice(E,cbk,lt3,ps);
+      if(c3<O[cur+lt3].price){O[cur+lt3].price=c3;O[cur+lt3].posPrev=cur;O[cur+lt3].backPrev=cbk+4;O[cur+lt3].p1lit=false}
+      if(lt3===mf.mLen[i]){
+        var bk3=buf-cbk-1,l3=lt3+1,lim3=Math.min(availFull,l3+nice);
+        if(l3<lim3)l3=xzCmp(b,buf,bk3,l3,lim3);
+        l3-=lt3+1;
+        if(l3>=2){
+          st2=st<7?7:10;psn=(position+lt3)&3;
+          var clp3=c3+xzP0(E.isMatch[st2*16+psn])+xzLitPrice(E,position+lt3,b[buf+lt3-1],true,b[bk3+lt3],b[buf+lt3]);
+          st2=xzUpdLit(st2);psn=(psn+1)&3;
+          var nrmp3=clp3+xzP1(E.isMatch[st2*16+psn])+xzP1(E.isRep[st2]);
+          off=cur+lt3+1+l3;while(lenEnd<off)O[++lenEnd].price=XZ_INF;
+          c3=nrmp3+xzRepPrice(E,0,l3,st2,psn);
+          if(c3<O[off].price){O[off].price=c3;O[off].posPrev=cur+lt3+1;O[off].backPrev=0;O[off].p1lit=true;O[off].prev2=true;O[off].posPrev2=cur;O[off].backPrev2=cbk+4}
+        }
+        if(++i===mc)break;
+      }
+    }
+  }
+  return lenEnd;
+}
+function xzOptimumNormal(E,mf,res,position){
+  var O=E.opts;
+  if(E.optsEnd!==E.optsCur){res[1]=O[E.optsCur].posPrev-E.optsCur;res[0]=O[E.optsCur].backPrev;E.optsCur=O[E.optsCur].posPrev;return}
+  if(mf.readAhead===0){if(E.matchPriceCount>=128)xzFillDist(E);if(E.alignPriceCount>=16)xzFillAlign(E)}
+  var lenEnd=xzHelper1(E,mf,res,position);
+  if(lenEnd===-1)return;
+  var reps=E.reps.slice(),cur;
+  for(cur=1;cur<lenEnd;cur++){
+    E.longest=xzMfFind(mf,E);
+    if(E.longest>=mf.nice)break;
+    lenEnd=xzHelper2(E,mf,reps,mf.readPos-1,lenEnd,position+cur,cur,mf.nice,Math.min(mf.writePos-mf.readPos+1,4096-1-cur));
+  }
+  var r=xzBackward(E,cur);res[1]=r[0];res[0]=r[1];
+}
+/* lzma_encoder_optimum_fast.c */
+function xzChangePair(small,big){return (big>>>7)>small}
+function xzOptimumFast(E,mf,res){
+  var nice=mf.nice,lenMain,mc,b=mf.buf;
+  if(mf.readAhead===0){lenMain=xzMfFind(mf,E);mc=E.mc}else{lenMain=E.longest;mc=E.mc}
+  var buf=mf.readPos-1,avail=Math.min(mf.writePos-mf.readPos+1,273);
+  if(avail<2){res[0]=0xFFFFFFFF;res[1]=1;return}
+  var repLen=0,repIndex=0;
+  for(var i=0;i<4;i++){var bb=buf-E.reps[i]-1;if(b[buf]!==b[bb]||b[buf+1]!==b[bb+1])continue;var len=xzCmp(b,buf,bb,2,avail);
+    if(len>=nice){res[0]=i;res[1]=len;xzMfSkip(mf,len-1);return}if(len>repLen){repIndex=i;repLen=len}}
+  if(lenMain>=nice){res[0]=mf.mDist[mc-1]+4;res[1]=lenMain;xzMfSkip(mf,lenMain-1);return}
+  var backMain=0;
+  if(lenMain>=2){backMain=mf.mDist[mc-1];
+    while(mc>1&&lenMain===mf.mLen[mc-2]+1){if(!xzChangePair(mf.mDist[mc-2],backMain))break;mc--;lenMain=mf.mLen[mc-1];backMain=mf.mDist[mc-1]}
+    if(lenMain===2&&backMain>=0x80)lenMain=1}
+  if(repLen>=2){if(repLen+1>=lenMain||(repLen+2>=lenMain&&backMain>512)||(repLen+3>=lenMain&&backMain>32768)){res[0]=repIndex;res[1]=repLen;xzMfSkip(mf,repLen-1);return}}
+  if(lenMain<2||avail<=2){res[0]=0xFFFFFFFF;res[1]=1;return}
+  E.longest=xzMfFind(mf,E);
+  if(E.longest>=2){var nd=mf.mDist[E.mc-1];
+    if((E.longest>=lenMain&&nd<backMain)||(E.longest===lenMain+1&&!xzChangePair(backMain,nd))||(E.longest>lenMain+1)||(E.longest+1>=lenMain&&lenMain>=3&&xzChangePair(nd,backMain))){res[0]=0xFFFFFFFF;res[1]=1;return}}
+  buf++;var limit=Math.max(2,lenMain-1);
+  for(i=0;i<4;i++){var bk=buf-E.reps[i]-1,k=0;while(k<limit&&b[buf+k]===b[bk+k])k++;if(k===limit){res[0]=0xFFFFFFFF;res[1]=1;return}}
+  res[0]=backMain+4;res[1]=lenMain;xzMfSkip(mf,lenMain-2);
+}
+/* lzma_lzma_encode, for one LZMA2 chunk: until limit, or the output nears 64 KiB, or the input ends */
+function xzEncodeChunk(E,mf,limit){
+  if(!E.init){xzMfSkip(mf,1);mf.readAhead=0;E.rc.bit(E.isMatch,0,0);E.rc.tree(E.lit,0,8,mf.buf[0]);E.uncomp++;E.init=true;E.rc.run()}
+  var res=[0,0];
+  for(;;){
+    if(mf.readPos-mf.readAhead>=limit||E.rc.out.length+E.rc.pending()>=65536-4097)break;
+    if(mf.readPos>=mf.writePos&&mf.readAhead===0)break;
+    if(E.fast)xzOptimumFast(E,mf,res);else xzOptimumNormal(E,mf,res,E.uncomp%4294967296);
+    xzEncodeSymbol(E,mf,res[0],res[1],E.uncomp%4294967296);
+    E.uncomp+=res[1];E.rc.run();
+  }
+  return E.rc.flush();
+}
+function xzLzma2(u,o){ /* lzma2_encode: the chunks, then the end marker */
+  var mf=xzMf(u,o),E=xzEncoder(o),out=[],props=true,dictReset=true,stateReset=false,total=0;
+  for(;;){
+    if(mf.writePos-mf.readPos+mf.readAhead===0){out.push(new Uint8Array([0]));break}
+    if(stateReset)xzReset(E);
+    var start=mf.readPos-mf.readAhead,limit=start+2097152-273,c=xzEncodeChunk(E,mf,limit),un=mf.readPos-mf.readAhead-start;
+    if(c.length>=un){
+      un+=mf.readAhead;mf.readAhead=0;
+      out.push(new Uint8Array([dictReset?1:2,(un-1)>>8,(un-1)&255]),u.subarray(mf.readPos-un,mf.readPos));
+      dictReset=false;stateReset=true;continue;
+    }
+    var h=props?(dictReset?0xE0:0xC0):(stateReset?0xA0:0x80),hd=[h+((un-1)>>>16),(un-1)>>8&255,(un-1)&255,(c.length-1)>>8,(c.length-1)&255];
+    if(props)hd.push(0x5D);
+    out.push(new Uint8Array(hd),new Uint8Array(c));props=false;stateReset=false;dictReset=false;
+  }
+  var n=0;out.forEach(function(a){n+=a.length});var r=new Uint8Array(n),k=0;out.forEach(function(a){r.set(a,k);k+=a.length});return r;
+}
+function xzOf(u,lv,extreme,mt){ /* lv 0 to 9 (-e extreme); mt: the threaded mode xz 5.8.1 uses unless told -T1, whose block headers give both
+  sizes, in room kept for a full block's (lzma_block_header_size of block_size and its bound), and which starts a block every 3 dictionaries */
+  var o=xzOptions(lv===undefined?6:lv,!!extreme),head=[0xFD,0x37,0x7A,0x58,0x5A,0,0,4].concat(le32(crc32(new Uint8Array([0,4])))),parts=[new Uint8Array(head)],recs=[];
+  var bs=Math.max(3*Math.pow(2,o.dictPow),1048576),hroom=(2+vli(bs+Math.ceil(bs/65536)*3+1+92).length+vli(bs).length+3+3)&~3;
+  for(var a=0;a<u.length;a+=mt===false?u.length:bs){
+    var blk=u.subarray(a,mt===false?u.length:Math.min(u.length,a+bs)),data=xzLzma2(blk,o),h=[mt===false?0:0xC0];
+    if(mt!==false)h=h.concat(vli(data.length),vli(blk.length));
+    h.push(0x21,1,2*(o.dictPow-12));
+    var hs=mt===false?(h.length+1+3)&~3:hroom;while(h.length+1<hs)h.push(0);
+    h=[hs/4].concat(h);h=h.concat(le32(crc32(new Uint8Array(h))));
+    var pad=(4-data.length%4)%4,c=crc64(blk),ck=[];for(var k=0;k<8;k++)ck.push(Number((c>>BigInt(8*k))&255n));
+    parts.push(new Uint8Array(h),data,new Uint8Array(pad),new Uint8Array(ck));
+    recs.push([h.length+data.length+8,blk.length]);
   }
   var idx=[0].concat(vli(recs.length));recs.forEach(function(r){idx=idx.concat(vli(r[0]),vli(r[1]))});
   while(idx.length%4)idx.push(0);idx=idx.concat(le32(crc32(new Uint8Array(idx))));
@@ -473,7 +826,7 @@ function unxzOf(u){
 var KIND={
   gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:gzHead(u)?'data':'magic'}})}},
   bzip2:{suf:/\.(bz2|bz|tbz2|tbz)$/,ext:'.bz2',pack:function(u,n,m,lv){return Promise.resolve(bzip2Of(u,lv))},unpack:function(u){return Promise.resolve(bunzip2Of(u))}},
-  xz:{suf:/\.(xz|txz|lzma|tlz)$/,ext:'.xz',pack:function(u){return Promise.resolve(xzOf(u))},unpack:function(u){return Promise.resolve(unxzOf(u))}},
+  xz:{suf:/\.(xz|txz|lzma|tlz)$/,ext:'.xz',pack:function(u,n,m,lv,o){return Promise.resolve(xzOf(u,lv,o&&o.extreme,!(o&&o.t1)))},unpack:function(u){return Promise.resolve(unxzOf(u))}},
   zstd:{suf:/\.(zst|tzst)$/,ext:'.zst',pack:function(u){return Promise.resolve(zstdOf(u))},unpack:function(u){return Promise.resolve(unzstdOf(u))}}
 };
 function unSuffix(k,x){var m=KIND[k].suf.exec(x);if(!m)return null;var b=x.slice(0,-m[0].length);return /^\.t/.test(m[0])?b+'.tar':b}
@@ -594,7 +947,8 @@ function gzHelp(){say(['Usage: gzip [OPTION]... [FILE]...','Compress or uncompre
 
 /* bzip2 1.0.8, xz 5.8.1 and zstd 1.5.7: the same work, each in its own words */
 function packMain(kind,me,a,raw,w){
-  var W=w.slice(1),dec=/^(bunzip2|bzcat|unxz|xzcat|unlzma|lzcat|unzstd|zstdcat)$/.test(me),out=/cat$/.test(me),keep=kind==='zstd',force=false,verbose=false,test=false,list=false,lv=kind==='bzip2'?9:6,ops=[],end=false,rc=0,quiet=false;
+  var W=w.slice(1),dec=/^(bunzip2|bzcat|unxz|xzcat|unlzma|lzcat|unzstd|zstdcat)$/.test(me),out=/cat$/.test(me),keep=kind==='zstd',force=false,verbose=false,test=false,list=false,lv=kind==='bzip2'?9:6,ops=[],end=false,rc=0,quiet=false,extreme=false,t1=false;
+  function p0(){return me==='unxz'||me==='xzcat'?me:'xz'}
   for(var i=0;i<W.length;i++){
     var x=W[i];
     if(end||x==='-'||x.charAt(0)!=='-'){ops.push(x);continue}
@@ -602,10 +956,14 @@ function packMain(kind,me,a,raw,w){
     var LO={'--stdout':'c','--to-stdout':'c','--decompress':'d','--uncompress':'d','--compress':'z','--force':'f','--keep':'k','--test':'t','--verbose':'v','--quiet':'q','--list':'l','--fast':'1','--best':'9','--rm':'R'};
     if(x==='--help'){packHelp(kind,me);return}
     if(x==='--version'){packVersion(kind,me);return}
+    if(kind==='xz'&&x==='--extreme')x='-e';
+    if(kind==='xz'&&/^--threads(=|$)/.test(x)){var tv=x.indexOf('=')>0?x.slice(10):W[++i];if(tv===undefined){err(p0()+": option '--threads' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tv===1;continue}
     if(LO[x])x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
+      if(kind==='xz'&&c==='e'){extreme=true;continue}
+      if(kind==='xz'&&c==='T'){var tn=x.slice(j+1)||W[++i];if(tn===undefined){err(p0()+": option requires an argument -- 'T'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tn===1;break} /* -T1: the single-threaded encoder */
       if(c==='c')out=true;else if(c==='d')dec=true;else if(c==='z')dec=false;else if(c==='f')force=true;else if(c==='k')keep=true;else if(c==='t')test=true;else if(c==='R')keep=false;
-      else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;else if(/[0-9]/.test(c))lv=Math.max(1,+c);
+      else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;else if(/[0-9]/.test(c))lv=kind==='xz'?+c:Math.max(1,+c);
       else if(c==='V'){packVersion(kind,me);return}else if(c==='h'){packHelp(kind,me);return}
       else{badOpt(kind,me,'-'+c);return}}
   }
@@ -651,7 +1009,7 @@ function packMain(kind,me,a,raw,w){
           dest=x+KIND[kind].ext;u=nodeBytes(n);
         }
       }
-      return (dec||test?KIND[kind].unpack(u):KIND[kind].pack(u,'',0,lv).then(function(d){return {data:d}})).then(function(r){res=r});
+      return (dec||test?KIND[kind].unpack(u):KIND[kind].pack(u,'',0,lv,{extreme:extreme,t1:t1}).then(function(d){return {data:d}})).then(function(r){res=r});
     });
     P.queue(function(){
       if(skip||!res)return;

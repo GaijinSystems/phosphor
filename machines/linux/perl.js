@@ -2791,8 +2791,53 @@ RP.getc=function*(f){var h=this.fh(f);if(!h)return undefined;for(;;){if(h.pos<h.
 RP.readF=function*(f,pl,n){var h=this.fh(f);if(!h||!h.isOpen)return undefined;var o='';for(;;){if(h.pos<h.data.length||!h.kb||h.eof){o=h.data.slice(h.pos,h.pos+n);h.pos+=o.length;break}this.flush();var l=yield {k:'read'};if(l===null||l===undefined)h.eof=true;else h.data+=toB(l)+'\n'}pl.v=o;return o.length};
 RP.seek=function(f,p,w){var h=this.fh(f);if(!h)return 0;p=toInt(p);w=toInt(w);h.pos=w===0?p:w===1?h.pos+p:h.data.length+p;h.slurped=false;if(h.pos<0)h.pos=0;return 1};
 RP.tell=function(f){var h=f===undefined?this.lastFH:this.fh(f);return h?h.pos:-1};
-/* pack and unpack: perlfunc's templates, on amd64 (little-endian; s 2, i and l 4, l! q j 8 bytes): a A Z b B h H c C W U s S l L q Q
-   j J i I n N v V w f d F x X @ . with < > ! and counts (N, *, [N]), groups ( ), / and unpack's %bits checksums */
+/* pack and unpack: perlfunc's templates, on amd64 (little-endian; s 2, i and l 4, l! q j p P 8 bytes; D the x87's 80-bit long double in
+   16): a A Z b B h H c C W U s S l L q Q j J i I n N v V w f d F D p P u x X @ . with < > ! and counts (N, *, [N]), groups ( ), /
+   and unpack's %bits checksums */
+var UUMAP='`!"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_';
+function uuenc(s,n){ /* pp_pack.c's doencodes: lines of n bytes (45 unless 3 or more, then a multiple of 3, at most 63), each its length and 4 characters a 3 bytes */
+  n=n===null||n<=2?45:Math.min(63,Math.floor(n/3)*3);var o='';
+  for(var i=0;i<s.length;i+=n){
+    var l=s.slice(i,i+n);o+=UUMAP.charAt(l.length);
+    for(var j=0;j<l.length;j+=3){var a=l.charCodeAt(j)&255,b=(l.charCodeAt(j+1)||0)&255,c=(l.charCodeAt(j+2)||0)&255;
+      o+=UUMAP.charAt(a>>2)+UUMAP.charAt((a&3)<<4|b>>4)+UUMAP.charAt((b&15)<<2|c>>6)+UUMAP.charAt(c&63)}
+    o+='\n';
+  }
+  return o;
+}
+function uudec(s,p){ /* the lines from p on, each from its length; [bytes, where it stopped] */
+  var o='';
+  function v(c){return (c.charCodeAt(0)-32)&63}
+  while(p<s.length&&s.charCodeAt(p)>32&&s.charCodeAt(p)<=96){
+    var len=v(s.charAt(p++)),got='';
+    while(got.length<len&&p<s.length&&s.charAt(p)!=='\n'){
+      var q=[0,0,0,0];for(var k=0;k<4;k++)q[k]=p<s.length&&s.charAt(p)!=='\n'?v(s.charAt(p++)):0;
+      got+=String.fromCharCode(q[0]<<2|q[1]>>4,(q[1]&15)<<4|q[2]>>2,(q[2]&3)<<6|q[3]);
+    }
+    o+=got.slice(0,len);
+    while(p<s.length&&s.charAt(p)!=='\n')p++;
+    if(p<s.length)p++;
+  }
+  return [o,p];
+}
+function ldBytes(x){ /* a double as the 10 bytes of the x87's extended format, and 6 of padding */
+  var o=new Array(16).fill(0),dv=new DataView(new ArrayBuffer(8));dv.setFloat64(0,x);
+  var hi=dv.getUint32(0),lo=dv.getUint32(4),sign=hi>>>31,e=hi>>>20&0x7ff,m=(BigInt(hi&0xfffff)<<32n)|BigInt(lo),E,M;
+  if(e===0&&m===0n){E=0;M=0n}
+  else if(e===0x7ff){E=0x7fff;M=(1n<<63n)|(m<<11n)}
+  else if(e===0){var sh=0;while(!(m&(1n<<52n))){m<<=1n;sh++}E=16383-1022-sh;M=m<<11n}
+  else{E=e-1023+16383;M=(1n<<63n)|(m<<11n)}
+  for(var k=0;k<8;k++){o[k]=Number(M&255n);M>>=8n}
+  E|=sign<<15;o[8]=E&255;o[9]=E>>8;
+  return String.fromCharCode.apply(null,o);
+}
+function ldValue(s,p){
+  var M=0n;for(var k=7;k>=0;k--)M=(M<<8n)|BigInt(s.charCodeAt(p+k)&255);
+  var E=(s.charCodeAt(p+8)&255)|(s.charCodeAt(p+9)&255)<<8,sign=E>>15?-1:1;E&=0x7fff;
+  if(E===0x7fff)return M<<1n?NaN:sign*Infinity;
+  if(!M)return sign*0;
+  return sign*Number(M)*Math.pow(2,E-16383-63);
+}
 function packTokens(t){
   var T=[],i=0;
   function count(){
@@ -2812,7 +2857,7 @@ function packTokens(t){
   }
   return T;
 }
-var PSIZE={c:1,C:1,W:1,U:1,s:2,S:2,n:2,v:2,i:4,I:4,l:4,L:4,N:4,V:4,q:8,Q:8,j:8,J:8,f:4,d:8,F:8,x:1,a:1,A:1,Z:1};
+var PSIZE={c:1,C:1,W:1,U:1,s:2,S:2,n:2,v:2,i:4,I:4,l:4,L:4,N:4,V:4,q:8,Q:8,j:8,J:8,f:4,d:8,F:8,D:16,p:8,P:8,x:1,a:1,A:1,Z:1};
 function psz(k){var s=PSIZE[k.c];if(/[lL]/.test(k.c)&&k.mods.indexOf('!')>=0)s=8;return s}
 function packSize(T){return T.reduce(function(s,k){var n=k.n===null?1:k.n<0?0:k.n;if(k.c==='(')return s+packSize(k.g)*n;return s+(psz(k)||0)*n},0)}
 function intBytes(v,size,big){ /* v (a number or BigInt) as size bytes */
@@ -2821,8 +2866,13 @@ function intBytes(v,size,big){ /* v (a number or BigInt) as size bytes */
   if(big)o.reverse();return String.fromCharCode.apply(null,o);
 }
 function bytesInt(s,p,size,big,signed){var b=0n;for(var k=0;k<size;k++){var x=BigInt(s.charCodeAt(p+(big?k:size-1-k))&255);b=(b<<8n)|x}if(signed&&b>=(1n<<BigInt(size*8-1)))b-=1n<<BigInt(size*8);return norm(b)}
-RP.pack=function(L){var R=this,i=1,o=packT(packTokens(str(L[0])));return o;
+RP.pack=function(L){var R=this,i=1,TT=packTokens(str(L[0])),umode=!!TT.length&&TT[0].c==='U',o=packT(TT);return o;
+  /* a template that starts with U makes characters (U0 mode); otherwise, or after C0, U packs its character's UTF-8 bytes */
   function arg(){return i<L.length?L[i++]:undefined}
+  function ptrOf(v){ /* p and P: the address of the string's buffer (in the heap, where a 64-bit perl's are), 0 for undef */
+    if(v===undefined||v===null)return '\0'.repeat(8);
+    var P0=R.ptrs||(R.ptrs={next:0x5564a713c6c0,at:{}}),a=P0.next;P0.next+=Math.ceil((str(v).length+1)/16)*16+16;P0.at[a]=str(v);return intBytes(a,8,false);
+  }
   function packT(T){
     var o='';
     for(var q=0;q<T.length;q++){var k=T[q],c=k.c,n=k.n,big=k.mods.indexOf('>')>=0;
@@ -2837,10 +2887,13 @@ RP.pack=function(L){var R=this,i=1,o=packT(packTokens(str(L[0])));return o;
       if(c==='X'){var bk=n===null?1:n<0?0:n;if(k.mods.indexOf('!')>=0)bk=o.length%(n||1);if(bk>o.length)R.die("'X' outside of string in pack");o=o.slice(0,o.length-bk);continue}
       if(c==='@'){var at=n===null?0:n;o=o.length>at?o.slice(0,at):o+'\0'.repeat(at-o.length);continue}
       if(c==='.'){var pos=toInt(arg());o=o.length>pos?o.slice(0,pos):o+'\0'.repeat(pos-o.length);continue}
+      if(c==='u'){var us=arg();o+=uuenc(us===undefined?'':str(us),n);continue}
+      if(c==='P'){o+=ptrOf(i<L.length?arg():'');continue} /* one pointer whatever the count, to a structure that long */
       if(c==='w'){var cnt=n===null?1:n;for(var w=0;w!==cnt&&(cnt>=0||i<L.length);w++){var wv=num(arg());if(wv<0)R.die('Cannot compress negative numbers in pack');var wb=typeof wv==='bigint'?wv:BigInt(Math.floor(wv)),ws=[Number(wb&127n)];wb>>=7n;while(wb>0n){ws.unshift(Number(wb&127n)|128);wb>>=7n}o+=String.fromCharCode.apply(null,ws)}continue}
       if(!PSIZE[c]&&c!=='U'&&c!=='W')R.die("Invalid type '"+c+"' in pack");
+      if((c==='C'||c==='U')&&n===0){umode=c==='U';continue}
       var cn=n===null?1:n;
-      for(var j=0;j!==cn&&(cn>=0||i<L.length);j++)o+=packOne(c,k.mods,arg());
+      for(var j=0;j!==cn&&(cn>=0||i<L.length);j++)o+=packOne(c,k.mods,c==='p'&&i>=L.length?'':arg());
     }
     return o;
   }
@@ -2848,13 +2901,16 @@ RP.pack=function(L){var R=this,i=1,o=packT(packTokens(str(L[0])));return o;
     var big=mods.indexOf('>')>=0,nat=mods.indexOf('!')>=0;
     switch(c){
       case 'c':case 'C':return String.fromCharCode(toInt(v)&255);
-      case 'W':case 'U':return String.fromCodePoint(Math.max(0,toInt(v)));
+      case 'W':return String.fromCodePoint(Math.max(0,toInt(v)));
       case 's':case 'S':return intBytes(num(v),2,big);
       case 'n':return intBytes(num(v),2,true);case 'v':return intBytes(num(v),2,false);
       case 'N':return intBytes(num(v),4,true);case 'V':return intBytes(num(v),4,false);
       case 'i':case 'I':return intBytes(num(v),4,big);
       case 'l':case 'L':return intBytes(num(v),nat?8:4,big);
       case 'q':case 'Q':case 'j':case 'J':return intBytes(num(v),8,big);
+      case 'p':return ptrOf(v);
+      case 'U':if(!umode)return unescape(encodeURIComponent(String.fromCodePoint(Math.max(0,toInt(v)))));return String.fromCodePoint(Math.max(0,toInt(v)));
+      case 'D':{var ld=ldBytes(nv(v));return big?ld.split('').reverse().join(''):ld}
       case 'f':case 'd':case 'F':{var dv=new DataView(new ArrayBuffer(8)),sz=c==='f'?4:8;if(sz===4)dv.setFloat32(0,nv(v),!big);else dv.setFloat64(0,nv(v),!big);var r='';for(var k=0;k<sz;k++)r+=String.fromCharCode(dv.getUint8(k));return r}
     }
     return '';
@@ -2878,6 +2934,9 @@ RP.unpack=function(t,s){var R=this,p=0,o=[];unpackT(packTokens(t),o);return o;
       if(c==='@'){p=n===null?0:n;if(p>s.length)R.die("'@' outside of string in unpack");continue}
       if(c==='.'){out.push(p);continue}
       if(c==='w'){var cw=n===null?1:n;for(var w=0;w!==cw&&p<s.length;w++){var wb=0n,ch;do{ch=s.charCodeAt(p++);wb=(wb<<7n)|BigInt(ch&127)}while(ch&128&&p<s.length);out.push(norm(wb))}continue}
+      if(c==='u'){var ud=uudec(s,p);out.push(ud[0]);p=ud[1];continue}
+      if(c==='p'||c==='P'){var pc=c==='P'?1:n===null?1:n;for(var pi=0;pi!==pc&&p+8<=s.length;pi++){var ad=Number(bytesInt(s,p,8,false,false));p+=8;
+        var ps=ad&&R.ptrs?R.ptrs.at[ad]:undefined;out.push(ad?(ps===undefined?'':c==='P'?ps.slice(0,n===null?1:n):ps):undefined)}continue}
       if(c==='U'||c==='W'){var cu=n===null?1:n;for(var u=0;u!==cu&&p<s.length;u++){var cp=s.codePointAt(p);p+=cp>0xFFFF?2:1;out.push(cp)}continue}
       if(!PSIZE[c])R.die("Invalid type '"+c+"' in unpack");
       var sz=psz(k),cn=n===null?1:n,big=k.mods.indexOf('>')>=0,sg=k.mods.indexOf('!')>=0;
@@ -2890,6 +2949,7 @@ RP.unpack=function(t,s){var R=this,p=0,o=[];unpackT(packTokens(t),o);return o;
           case 'N':v=bytesInt(s,p,4,true,sg);break;case 'V':v=bytesInt(s,p,4,false,sg);break;
           case 'i':case 'l':case 'q':case 'j':v=bytesInt(s,p,sz,big,true);break;
           case 'I':case 'L':case 'Q':case 'J':v=bytesInt(s,p,sz,big,false);break;
+          case 'D':v=ldValue(big?s.slice(p,p+16).split('').reverse().join(''):s,big?0:p);break;
           case 'f':case 'd':case 'F':{var dv=new DataView(new ArrayBuffer(8));for(var b3=0;b3<sz;b3++)dv.setUint8(b3,s.charCodeAt(p+b3)&255);v=sz===4?dv.getFloat32(0,!big):dv.getFloat64(0,!big);break}
         }
         out.push(v);p+=sz;

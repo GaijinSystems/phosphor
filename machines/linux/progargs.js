@@ -1,0 +1,298 @@
+/* PHOSPHOR-9 terminal: machine "linux", what some of the programs that otherwise have only their first answers here (progs/*.js) do
+   with the arguments a visitor is likely to give them, as they do on trixie: lsb-release 12.1's lsb_release, glibc 2.41's ldd and
+   getconf, perl 5.40's shasum, gettext-base 0.23's envsubst, gettext and ngettext, util-linux 2.41's mountpoint, ncurses 6.5's tput
+   (TERM=vt220), OpenSSL 3.5.7's version, digests and rand, and dpkg 1.22's dpkg-query (in commands.js). Their messages are the
+   programs' own. ldd's lists are what ldd says of each program of the server; the addresses, as on the real system, change each time.
+   Loaded with progs/*.js. Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
+(function(P){
+'use strict';
+var D=P.debian;
+function err(s){P.typeLine(s,'err')}
+function st(n){P.queue(function(){P.status(n)})}
+function say(L){if(L.length)P.say(L)}
+function open(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;if(L.length)P.say(L)} /* text that may not end its line */
+function withCore(fn){if(D.HASH){fn();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(fn)} /* the sums are coreutils.js's */
+function fileBytes(x){var n=P.unread(P.find(x));if(!n||n.prot||n.type==='d')return {why:!n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'};return {u:D.bytesOf(P.text(n))}}
+function readIn(fn){var L=D.progIn||P.stdin();if(L){fn(L);return}P.input([],function(L){fn(L||[])})} /* a pipe's lines, or what is typed until ^D */
+function stdinBytes(fn){readIn(function(L){fn(D.bytesOf(L))})}
+
+/* ---------- lsb_release: /etc/os-release's, in the order -a gives them ---------- */
+function lsb(a){
+  var want={},short=false;
+  for(var i=0;i<a.length;i++){var x=a[i];
+    var L={'--all':'a','--id':'i','--description':'d','--release':'r','--codename':'c','--short':'s','--version':'v','--help':'h'}[x];
+    if(L){x='-'+L}else if(/^--/.test(x)||x.charAt(0)!=='-'){err('lsb_release: '+(/^--/.test(x)?"unrecognized option '"+x+"'":"invalid option -- '"+x+"'"));st(2);return}
+    for(var j=1;j<x.length;j++){var c=x.charAt(j);
+      if(c==='a'){want.i=want.d=want.r=want.c=true}else if(/[idrcv]/.test(c))want[c]=true;else if(c==='s')short=true;
+      else if(c==='h'){P.exec('lsb_release --help');return}
+      else{err("lsb_release: invalid option -- '"+c+"'");st(2);return}}
+  }
+  var R=[['i','Distributor ID','Debian'],['d','Description','Debian GNU/Linux 13 (trixie)'],['r','Release','13'],['c','Codename','trixie']],out=[];
+  R.forEach(function(r){if(want[r[0]])out.push(short?r[2]:r[1]+':\t'+r[2])});
+  say(out);
+}
+
+/* ---------- ldd: the libraries each program of the server is linked with ---------- */
+var LDD=null;
+function lddData(){ /* name -> list of lines, from the table below */
+  if(LDD)return LDD;
+  var T=LDDT;LDD={};
+  Object.keys(T.P).forEach(function(d){T.P[d].split(' ').forEach(function(e){var k=e.lastIndexOf(':'),n=e.slice(0,k),v=e.slice(k+1);
+    LDD[d+'/'+n]=v==='-'?0:v==='s'?1:v.split('.').map(function(h){return T.L[parseInt(h,16)]})})});
+  return LDD;
+}
+var LSIZE={'libc.so.6':0x1f4000,'libm.so.6':0xdc000,'libstdc++.so.6':0x22d000,'libcrypto.so.3':0x5fe000,'libsystemd.so.0':0x10b000,'libapt-pkg.so.7.0':0x1b6000,
+  'libssl.so.3':0xbd000,'libpython3.13.so.1.0':0x5a0000,'libkrb5.so.3':0xd8000,'libzstd.so.1':0xcc000,'libpcre2-8.so.0':0xaf000,'libgcc_s.so.1':0x24000};
+function hex(n){return '0x'+n.toString(16).padStart(16,'0')}
+function lddShow(L){ /* the lines with this run's addresses: linux-vdso high, ld.so two pages above it, the rest below in load order */
+  var vdso=(0x700000000000+Math.floor(Math.random()*0xfffffff)*0x1000),at=vdso-0x40000-Math.floor(Math.random()*16)*0x1000;
+  return L.map(function(l){
+    if(/^linux-vdso/.test(l))return '\t'+l+' ('+hex(vdso)+')';
+    if(/^\/lib64\//.test(l))return '\t'+l+' ('+hex(vdso+0x2000)+')';
+    var so=l.split(' ')[0],sz=LSIZE[so]||0x9000+(P.hash(so,64)*0x1000);at-=sz;
+    return '\t'+l+' ('+hex(at)+')';
+  });
+}
+function ldd(a){
+  var files=[],end=false;
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(!end&&x==='--'){end=true;continue}
+    if(!end&&/^-/.test(x)&&x!=='-'){
+      if(/^(-d|-r|-u|-v|--data-relocs|--function-relocs|--unused|--verbose)$/.test(x))continue; /* taken; only the list is given */
+      err("ldd: unrecognized option `"+x+"'");err("Try `ldd --help' for more information.");st(1);return}
+    files.push(x);
+  }
+  if(!files.length){err('ldd: missing file arguments');err("Try `ldd --help' for more information.");st(1);return}
+  var T=lddData(),rc=0,out=[];
+  files.forEach(function(x){
+    var nm=x.indexOf('/')<0?'./'+x:x,n=P.find(x);
+    if(files.length>1)out.push(x+':');
+    if(!n){P.say(out);out=[];err('ldd: '+nm+': No such file or directory');rc=1;return}
+    if(n.type==='d'){P.say(out);out=[];err('ldd: '+nm+': not regular file');rc=1;return}
+    if(n.prot||!P.may(n,'r')){P.say(out);out=[];err('ldd: error: you do not have read permission for `'+nm+"'");rc=1;return}
+    var abs=P.pathOf(n).replace(/^\/(bin|sbin|lib|lib64)\//,'/usr/$1/'),v=T[abs];
+    if(v===undefined&&/^\/usr\/lib\/x86_64-linux-gnu\/libc\.so\.6$/.test(abs))v=['/lib64/ld-linux-x86-64.so.2','linux-vdso.so.1'];
+    if(v===1){out.push('\tstatically linked');return}
+    if(!v){P.say(out);out=[];err('\tnot a dynamic executable');rc=1;return}
+    out=out.concat(lddShow(v));
+  });
+  say(out);
+  if(rc)st(rc);
+}
+/* captured with ldd on trixie, every package of this server installed: for each folder, name:lines (indices into L), - for a script,
+   s for one statically linked */
+var LDDT={"L":["linux-vdso.so.1","libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6","/lib64/ld-linux-x86-64.so.2","libmandb-2.13.1.so => /usr/lib/man-db/libmandb-2.13.1.so","libman-2.13.1.so => /usr/lib/man-db/libman-2.13.1.so","libgdbm.so.6 => /lib/x86_64-linux-gnu/libgdbm.so.6","libpipeline.so.1 => /lib/x86_64-linux-gnu/libpipeline.so.1","libseccomp.so.2 => /lib/x86_64-linux-gnu/libseccomp.so.2","libapt-private.so.0.0 => /lib/x86_64-linux-gnu/libapt-private.so.0.0","libapt-pkg.so.7.0 => /lib/x86_64-linux-gnu/libapt-pkg.so.7.0","libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6","libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1","libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1","libbz2.so.1.0 => /lib/x86_64-linux-gnu/libbz2.so.1.0","liblzma.so.5 => /lib/x86_64-linux-gnu/liblzma.so.5","liblz4.so.1 => /lib/x86_64-linux-gnu/liblz4.so.1","libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1","libudev.so.1 => /lib/x86_64-linux-gnu/libudev.so.1","libsystemd.so.0 => /lib/x86_64-linux-gnu/libsystemd.so.0","libcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3","libxxhash.so.0 => /lib/x86_64-linux-gnu/libxxhash.so.0","libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6","libcap.so.2 => /lib/x86_64-linux-gnu/libcap.so.2","libdb-5.3.so => /lib/x86_64-linux-gnu/libdb-5.3.so","libtinfo.so.6 => /lib/x86_64-linux-gnu/libtinfo.so.6","liblockfile.so.1 => /lib/x86_64-linux-gnu/liblockfile.so.1","libbsd.so.0 => /lib/x86_64-linux-gnu/libbsd.so.0","libmd.so.0 => /lib/x86_64-linux-gnu/libmd.so.0","libsystemd-shared-257.so => /usr/lib/x86_64-linux-gnu/systemd/libsystemd-shared-257.so","libacl.so.1 => /lib/x86_64-linux-gnu/libacl.so.1","libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1","libcrypt.so.1 => /lib/x86_64-linux-gnu/libcrypt.so.1","libmount.so.1 => /lib/x86_64-linux-gnu/libmount.so.1","libpam.so.0 => /lib/x86_64-linux-gnu/libpam.so.0","libselinux.so.1 => /lib/x86_64-linux-gnu/libselinux.so.1","libaudit.so.1 => /lib/x86_64-linux-gnu/libaudit.so.1","libpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0","libcap-ng.so.0 => /lib/x86_64-linux-gnu/libcap-ng.so.0","libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2","libtic.so.6 => /lib/x86_64-linux-gnu/libtic.so.6","libe2p.so.2 => /lib/x86_64-linux-gnu/libe2p.so.2","libcom_err.so.2 => /lib/x86_64-linux-gnu/libcom_err.so.2","libpam_misc.so.0 => /lib/x86_64-linux-gnu/libpam_misc.so.0","libncursesw.so.6 => /lib/x86_64-linux-gnu/libncursesw.so.6","libsmartcols.so.1 => /lib/x86_64-linux-gnu/libsmartcols.so.1","libattr.so.1 => /lib/x86_64-linux-gnu/libattr.so.1","libsudo_util.so.0 => /usr/libexec/sudo/libsudo_util.so.0","libdbus-1.so.3 => /lib/x86_64-linux-gnu/libdbus-1.so.3","libapparmor.so.1 => /lib/x86_64-linux-gnu/libapparmor.so.1","libexpat.so.1 => /lib/x86_64-linux-gnu/libexpat.so.1","libisc-9.20.30-1~deb13u1-Debian.so => /lib/x86_64-linux-gnu/libisc-9.20.30-1~deb13u1-Debian.so","libdns-9.20.30-1~deb13u1-Debian.so => /lib/x86_64-linux-gnu/libdns-9.20.30-1~deb13u1-Debian.so","libns-9.20.30-1~deb13u1-Debian.so => /lib/x86_64-linux-gnu/libns-9.20.30-1~deb13u1-Debian.so","libisccfg-9.20.30-1~deb13u1-Debian.so => /lib/x86_64-linux-gnu/libisccfg-9.20.30-1~deb13u1-Debian.so","libuv.so.1 => /lib/x86_64-linux-gnu/libuv.so.1","libssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3","libjemalloc.so.2 => /lib/x86_64-linux-gnu/libjemalloc.so.2","libjson-c.so.5 => /lib/x86_64-linux-gnu/libjson-c.so.5","libnghttp2.so.14 => /lib/x86_64-linux-gnu/libnghttp2.so.14","libxml2.so.2 => /lib/x86_64-linux-gnu/libxml2.so.2","liburcu.so.8 => /lib/x86_64-linux-gnu/liburcu.so.8","liburcu-common.so.8 => /lib/x86_64-linux-gnu/liburcu-common.so.8","libgssapi_krb5.so.2 => /lib/x86_64-linux-gnu/libgssapi_krb5.so.2","libkrb5.so.3 => /lib/x86_64-linux-gnu/libkrb5.so.3","libmaxminddb.so.0 => /lib/x86_64-linux-gnu/libmaxminddb.so.0","libfstrm.so.0 => /lib/x86_64-linux-gnu/libfstrm.so.0","libprotobuf-c.so.1 => /lib/x86_64-linux-gnu/libprotobuf-c.so.1","liblmdb.so.0 => /lib/x86_64-linux-gnu/liblmdb.so.0","liburcu-cds.so.8 => /lib/x86_64-linux-gnu/liburcu-cds.so.8","libk5crypto.so.3 => /lib/x86_64-linux-gnu/libk5crypto.so.3","libkrb5support.so.0 => /lib/x86_64-linux-gnu/libkrb5support.so.0","libkeyutils.so.1 => /lib/x86_64-linux-gnu/libkeyutils.so.1","libidn2.so.0 => /lib/x86_64-linux-gnu/libidn2.so.0","libunistring.so.5 => /lib/x86_64-linux-gnu/libunistring.so.5","libefivar.so.1 => /lib/x86_64-linux-gnu/libefivar.so.1","libefiboot.so.1 => /lib/x86_64-linux-gnu/libefiboot.so.1","libpopt.so.0 => /lib/x86_64-linux-gnu/libpopt.so.0","libgmp.so.10 => /usr/lib/x86_64-linux-gnu/libgmp.so.10","libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6","libyyjson.so.0 => /lib/x86_64-linux-gnu/libyyjson.so.0","libmagic.so.1 => /lib/x86_64-linux-gnu/libmagic.so.1","libproc2.so.0 => /lib/x86_64-linux-gnu/libproc2.so.0","libdevmapper.so.1.02.1 => /lib/x86_64-linux-gnu/libdevmapper.so.1.02.1","libfreetype.so.6 => /lib/x86_64-linux-gnu/libfreetype.so.6","libpng16.so.16 => /lib/x86_64-linux-gnu/libpng16.so.16","libbrotlidec.so.1 => /lib/x86_64-linux-gnu/libbrotlidec.so.1","libbrotlicommon.so.1 => /lib/x86_64-linux-gnu/libbrotlicommon.so.1","libfuse3.so.4 => /lib/x86_64-linux-gnu/libfuse3.so.4","libbpf.so.1 => /lib/x86_64-linux-gnu/libbpf.so.1","libelf.so.1 => /lib/x86_64-linux-gnu/libelf.so.1","libmnl.so.0 => /lib/x86_64-linux-gnu/libmnl.so.0","libwtmpdb.so.0 => /lib/x86_64-linux-gnu/libwtmpdb.so.0","libsqlite3.so.0 => /lib/x86_64-linux-gnu/libsqlite3.so.0","liblastlog2.so.2 => /lib/x86_64-linux-gnu/liblastlog2.so.2","libtirpc.so.3 => /lib/x86_64-linux-gnu/libtirpc.so.3","libpci.so.3 => /lib/x86_64-linux-gnu/libpci.so.3","libkmod.so.2 => /lib/x86_64-linux-gnu/libkmod.so.2","libnsl.so.2 => /lib/x86_64-linux-gnu/libnsl.so.2","libgnutls.so.30 => /lib/x86_64-linux-gnu/libgnutls.so.30","libgnutls-dane.so.0 => /lib/x86_64-linux-gnu/libgnutls-dane.so.0","libidn.so.12 => /lib/x86_64-linux-gnu/libidn.so.12","libp11-kit.so.0 => /lib/x86_64-linux-gnu/libp11-kit.so.0","libtasn1.so.6 => /lib/x86_64-linux-gnu/libtasn1.so.6","libhogweed.so.6 => /lib/x86_64-linux-gnu/libhogweed.so.6","libnettle.so.8 => /lib/x86_64-linux-gnu/libnettle.so.8","libgmp.so.10 => /lib/x86_64-linux-gnu/libgmp.so.10","libunbound.so.8 => /lib/x86_64-linux-gnu/libunbound.so.8","libffi.so.8 => /lib/x86_64-linux-gnu/libffi.so.8","libevent-2.1.so.7 => /lib/x86_64-linux-gnu/libevent-2.1.so.7","libedit.so.2 => /lib/x86_64-linux-gnu/libedit.so.2","libperl.so.5.40 => /lib/x86_64-linux-gnu/libperl.so.5.40","libuchardet.so.0 => /lib/x86_64-linux-gnu/libuchardet.so.0","libsystemd-core-257.so => /usr/lib/x86_64-linux-gnu/systemd/libsystemd-core-257.so","libcryptsetup.so.12 => /lib/x86_64-linux-gnu/libcryptsetup.so.12","libuuid.so.1 => /lib/x86_64-linux-gnu/libuuid.so.1","libglib-2.0.so.0 => /lib/x86_64-linux-gnu/libglib-2.0.so.0","libatomic.so.1 => /lib/x86_64-linux-gnu/libatomic.so.1","libpsl.so.5 => /lib/x86_64-linux-gnu/libpsl.so.5","libnewt.so.0.52 => /lib/x86_64-linux-gnu/libnewt.so.0.52","libslang.so.2 => /lib/x86_64-linux-gnu/libslang.so.2","libX11.so.6 => /lib/x86_64-linux-gnu/libX11.so.6","libXau.so.6 => /lib/x86_64-linux-gnu/libXau.so.6","libXext.so.6 => /lib/x86_64-linux-gnu/libXext.so.6","libXmuu.so.1 => /lib/x86_64-linux-gnu/libXmuu.so.1","libxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1","libXdmcp.so.6 => /lib/x86_64-linux-gnu/libXdmcp.so.6","librecode.so.3 => /lib/x86_64-linux-gnu/librecode.so.3","libao.so.4 => /lib/x86_64-linux-gnu/libao.so.4","libsndfile.so.1 => /lib/x86_64-linux-gnu/libsndfile.so.1","libmodplug.so.1 => /lib/x86_64-linux-gnu/libmodplug.so.1","libsamplerate.so.0 => /lib/x86_64-linux-gnu/libsamplerate.so.0","libFLAC.so.14 => /lib/x86_64-linux-gnu/libFLAC.so.14","libvorbis.so.0 => /lib/x86_64-linux-gnu/libvorbis.so.0","libvorbisenc.so.2 => /lib/x86_64-linux-gnu/libvorbisenc.so.2","libopus.so.0 => /lib/x86_64-linux-gnu/libopus.so.0","libogg.so.0 => /lib/x86_64-linux-gnu/libogg.so.0","libmpg123.so.0 => /lib/x86_64-linux-gnu/libmpg123.so.0","libmp3lame.so.0 => /lib/x86_64-linux-gnu/libmp3lame.so.0","libmvec.so.1 => /lib/x86_64-linux-gnu/libmvec.so.1","libncurses.so.6 => /lib/x86_64-linux-gnu/libncurses.so.6","libext2fs.so.2 => /lib/x86_64-linux-gnu/libext2fs.so.2","libfdisk.so.1 => /lib/x86_64-linux-gnu/libfdisk.so.1","libss.so.2 => /lib/x86_64-linux-gnu/libss.so.2","libdiscover.so.2 => /lib/x86_64-linux-gnu/libdiscover.so.2","libusb-1.0.so.0 => /lib/x86_64-linux-gnu/libusb-1.0.so.0","libreadline.so.8 => /lib/x86_64-linux-gnu/libreadline.so.8","libnftables.so.1 => /lib/x86_64-linux-gnu/libnftables.so.1","libnftnl.so.11 => /lib/x86_64-linux-gnu/libnftnl.so.11","libxtables.so.12 => /lib/x86_64-linux-gnu/libxtables.so.12","libjansson.so.4 => /lib/x86_64-linux-gnu/libjansson.so.4","libdebconfclient.so.0 => /lib/x86_64-linux-gnu/libdebconfclient.so.0","libsemanage.so.2 => /lib/x86_64-linux-gnu/libsemanage.so.2","libsepol.so.2 => /lib/x86_64-linux-gnu/libsepol.so.2"],"P":{"/usr/bin":"aa-enabled:0.1.2 aa-exec:0.1.2 aa-features-abi:0.1.2 apropos:0.3.4.5.6.1.7.2 apt-cache:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-cdrom:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-config:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-extracttemplates:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-ftparchive:0.8.17.9.a.15.b.1.c.d.e.f.10.11.12.13.14.2.16 apt-get:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-listchanges:- apt-mark:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 apt-sortpkgs:0.8.9.a.b.1.c.d.e.f.10.11.12.13.14.15.2.16 arch:0.1.2 awk:0.15.1.2 b2sum:0.1.2 base32:0.1.2 base64:0.1.2 basename:0.1.2 basenc:0.1.2 bashbug:- bash:0.18.1.2 bits:0.1.2 bsd-mailx:0.19.1a.1.1b.2 bunzip2:0.d.1.2 busctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 busybox:0.26.1.2 bzcat:0.d.1.2 bzcmp:- bzdiff:- bzegrep:- bzexe:- bzfgrep:- bzgrep:- bzip2:0.d.1.2 bzip2recover:0.1.2 bzless:- bzmore:- captoinfo:0.27.18.1.2 cat:0.1.2 catman:0.3.4.5.6.1.7.2 chage:0.23.22.1a.1.25.24.2.1b chardetect:- chardet:- chattr:0.28.29.1.2 chcon:0.22.1.24.2 chfn:0.21.2a.23.22.1a.1.25.24.2.1b chgrp:0.1.2 chmod:0.1.2 choom:0.1.2 chown:0.1.2 chrt:0.1.2 chsh:0.21.2a.23.22.1a.1.25.24.2.1b chvt:0.1.2 ckbcomp:- cksum:0.13.1.c.10.2 clear_console:0.18.1.2 clear:0.18.1.2 cmatrix:0.2b.18.1.2 cmp:0.1.2 codepage:0.1.2 colcrt:0.1.2 col:0.1.2 colrm:0.1.2 column:0.2c.1.2 comm:0.1.2 corelist:- coresched:0.1.2 cpan5.40-x86_64-linux-gnu:- cpan:- cp:0.22.1d.2d.1.24.2 cpio:0.1.2 c_rehash:- crontab:0.1.2 csplit:0.1.2 ctstat:0.1.2 cut:0.1.2 cvtsudoers:0.2e.1.13.2.c.10 dash:0.1.2 date:0.1.2 dbus-cleanup-sockets:0.1.2 dbus-daemon:0.2f.30.31.22.23.25.12.1.24.2.16.15 dbus-monitor:0.2f.1.12.2.16.15 dbus-run-session:0.2f.1.12.2.16.15 dbus-send:0.2f.1.12.2.16.15 dbus-update-activation-environment:0.2f.1.12.2.16.15 dbus-uuidgen:0.2f.1.12.2.16.15 dd:0.1.2 deallocvt:0.1.2 debconf-apt-progress:- debconf-communicate:- debconf-copydb:- debconf-escape:- debconf:- debconf-set-selections:- debconf-show:- debianbts:- deb-systemd-helper:- deb-systemd-invoke:- delv:0.32.33.34.35.1.36.37.13.c.38.39.3a.3b.15.3c.3d.2.3e.3f.40.41.42.43.44.10.a.b.e.45.29.46.47.26 df:0.1.2 dh_bash-completion:- diff3:0.1.2 diff:0.1.2 dig:0.32.33.35.48.1.36.37.13.c.38.39.3a.3b.15.3c.3d.2.3e.3f.40.41.42.43.44.34.49.10.a.b.e.45.29.46.47.26 dircolors:0.1.2 dir:0.22.16.1.24.2 dirname:0.1.2 discover-config:- dmesg:0.18.1.2 dnsdomainname:0.1.2 dnstap-read:0.33.38.32.42.1.36.13.39.3b.3e.3f.40.41.43.3c.3d.44.2.15.a.b.37.c.3a.10.e.45.29.46.47.26 domainname:0.1.2 dotlockfile:0.1.2 dpkg-deb:0.c.e.10.d.1b.1.2 dpkg-divert:0.1b.1.2 dpkg:0.1b.22.1.24.2 dpkg-maintscript-helper:- dpkg-query:0.1b.1.2 dpkg-realpath:0.1b.1.2 dpkg-split:0.1b.1.2 dpkg-statoverride:0.1b.22.1.24.2 dpkg-trigger:0.1b.1.2 du:0.1.2 dumpkeys:0.1.2 echo:0.1.2 editor:0.2b.18.1.2 efibootdump:0.4a.4b.4c.1.2 efibootmgr:0.4a.4b.1.2 egrep:- enc2xs:- encguess:- enosys:0.1.2 env:0.1.2 envsubst:0.1.2 eqn:0.a.b.1.15.2 exch:0.1.2 ex:0.15.18.22.1d.1.2.24 expand:0.1.2 expiry:0.1a.1.1b.2 expr:0.4d.4e.2 [:0.1.2 factor:0.4d.4e.2 fadvise:0.1.2 fallocate:0.1.2 false:0.1.2 fastfetch:0.4f.15.1.2 fgconsole:0.1.2 fgrep:- file:0.50.1.e.d.c.2 fincore:0.2c.1.2 find:0.22.15.1.24.2 findmnt:0.20.1e.2c.11.1.22.2.16.24 flock:0.1.2 fmt:0.1.2 fold:0.1.2 free:0.51.1.12.2.16.15 fuser:0.1.2 geqn:0.a.b.1.15.2 getconf:0.1.2 getent:0.1.2 getkeycodes:0.1.2 getopt:0.1.2 gettext:0.1.2 gettext.sh:- gpasswd:0.23.22.1f.1a.1.25.24.2.1b gpic:0.a.15.b.1.2 grep:0.24.1.2 groff:0.a.15.b.1.2 grog:- grops:0.a.15.b.1.2 grotty:0.a.15.b.1.2 groups:0.1.2 grub-editenv:0.e.52.1.22.11.15.2.24.16 grub-file:0.52.1.22.11.15.2.24.16 grub-fstest:0.52.1.22.11.15.2.24.16 grub-glue-efi:0.52.1.22.11.15.2.24.16 grub-kbdcomp:- grub-menulst2cfg:0.52.1.22.11.15.2.24.16 grub-mkfont:0.53.52.1.c.d.54.55.22.11.15.2.56.24.16 grub-mkimage:0.e.52.1.22.11.15.2.24.16 grub-mklayout:0.52.1.22.11.15.2.24.16 grub-mknetdir:0.e.52.4a.4b.1.22.11.15.2.24.16 grub-mkpasswd-pbkdf2:0.52.1.22.11.15.2.24.16 grub-mkrelpath:0.52.1.22.11.15.2.24.16 grub-mkrescue:0.e.52.4a.4b.1.22.11.15.2.24.16 grub-mkstandalone:0.e.52.4a.4b.1.22.11.15.2.24.16 grub-mount:0.52.57.1.22.11.15.2.24.16 grub-render-label:0.52.1.22.11.15.2.24.16 grub-script-check:0.52.1.22.11.15.2.24.16 grub-syslinux2cfg:0.52.1.22.11.15.2.24.16 gtbl:0.a.b.1.15.2 gunzip:- gzexe:- gzip:0.1.2 h2ph:- h2xs:- hardlink:0.1.2 hd:0.18.1.2 head:0.1.2 helpztags:- hexdump:0.18.1.2 host:0.32.33.35.48.1.36.37.13.c.38.39.3a.3b.15.3c.3d.2.3e.3f.40.41.42.43.44.34.49.10.a.b.e.45.29.46.47.26 hostid:0.1.2 hostnamectl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 hostname:0.1.2 i386:0.1.2 iconv:0.1.2 id:0.22.1.24.2 inetutils-telnet:0.18.3f.45.29.1.46.47.26.2 infocmp:0.27.18.1.2 infotocap:0.27.18.1.2 install:0.22.1d.2d.1.24.2 instmodsh:- ionice:0.1.2 ipcmk:0.1.2 ipcrm:0.1.2 ipcs:0.1.2 ip:0.22.58.59.5a.16.1.24.2.c.10 ischroot:0.1.2 join:0.1.2 journalctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 json_pp:- kbdinfo:0.1.2 kbd_mode:0.1.2 kernel-install:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 killall:0.1.2 kill:0.1.2 kmod:0.13.1.c.10.2 laptop-detect:- last:0.5b.23.12.1.5c.25.16.15.2 ldd:- ld.so:s lessecho:0.1.2 less:0.18.1.2 lessfile:- lesskey:0.1.2 lesspipe:- lexgrog:0.4.c.6.1.7.2 lft.db:- lft:- libnetcfg:- link:0.1.2 linux32:0.1.2 linux64:0.1.2 linux-boot-prober:- linux-check-removal:- linux-run-hooks:- linux-update-symlinks:- linux-version:- ln:0.1.2 lnstat:0.1.2 loadkeys:0.1.2 loadunimap:0.1.2 localectl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 localedef:0.1.2 locale:0.1.2 logger:0.12.1.16.15.2 loginctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 login:0.21.2a.23.1.25.2 logname:0.1.2 look:0.1.2 lsattr:0.28.29.1.2 lsblk:0.1e.20.2c.18.11.1.2.22.16.24 lsb_release:- lscpu:0.2c.1.2 ls:0.22.16.1.24.2 lsfd:0.2c.1.2 lsinitramfs:- lsipc:0.2c.1.2 lsirq:0.2c.1.2 lslocks:0.20.2c.1.1e.22.2.24 lslogins:0.2c.22.12.5d.1.2.24.16.15.5c lsmem:0.2c.1.2 lsmod:0.13.1.c.10.2 lsns:0.2c.20.1.2.1e.22.24 lsof:0.5e.22.1.3e.24.2.3f.45.29.46.47.26 lspci:0.5f.60.1.c.11.13.2.16.10 lzcat:0.e.1.2 lzcmp:- lzdiff:- lzegrep:- lzfgrep:- lzgrep:- lzless:- lzmainfo:0.e.1.2 lzma:0.e.1.2 lzmore:- mail:0.19.1a.1.1b.2 Mail:0.19.1a.1.1b.2 mailq:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 mailtest:- mailx:0.19.1a.1.1b.2 mandb:0.3.4.5.c.6.1.7.2 man:0.3.4.c.6.1.5.7.2 manpath:0.4.1.7.2 man-recode:0.4.c.6.1.7.2 mapscrn:0.1.2 mawk:0.15.1.2 mcookie:0.1.2 md5sum:0.13.1.c.10.2 mdig:0.33.32.1.38.36.13.39.3b.3e.3f.40.41.42.43.3c.3d.44.2.37.c.3a.15.a.b.10.e.45.29.46.47.26 mkdir:0.22.1.24.2 mkfifo:0.22.1.24.2 mk_modmap:- mknod:0.22.1.24.2 mktemp:0.1.2 mokutil:0.13.4a.47.1f.1.c.10.2 more:0.18.1.2 mount:0.20.22.1.1e.2.24 mountpoint:0.20.1.1e.22.2.24 mt-gnu:0.1.2 mt:0.1.2 mv:0.22.1d.2d.1.24.2 namei:0.22.1.24.2 nano:0.2b.18.1.2 nawk:0.15.1.2 nc:0.1.2 nc.traditional:0.1.2 neqn:- netcat:0.1.2 networkctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 newaliases:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 newgrp:0.1f.1.2 ngettext:0.1.2 nice:0.1.2 nisdomainname:0.1.2 nl:0.1.2 nohup:0.1.2 normalizer:- nproc:0.1.2 nroff:- nsenter:0.22.1.24.2 nslookup:0.38.32.33.35.48.6d.1.15.a.b.36.37.13.c.39.3a.3b.3c.3d.2.3e.3f.40.41.42.43.44.34.49.18.1a.10.e.45.29.46.47.26.1b nstat:0.5a.16.15.1.2 nsupdate:0.38.32.33.35.3f.6d.1.15.a.b.36.37.13.c.39.3a.3b.3c.3d.2.3e.40.41.42.43.44.34.45.29.46.47.26.18.1a.10.e.1b numfmt:0.1.2 od:0.1.2 openssl:0.37.13.1.c.10.2 openvt:0.1.2 os-prober:- pager:0.18.1.2 partx:0.1e.2c.1.2 passwd:0.1f.21.2a.23.22.1a.1.25.24.2.1b paste:0.1.2 pathchk:0.1.2 pcilmr:0.5f.1.c.11.2.16 pdb3.13:- pdb3:- peekfd:0.1.2 perl5.40.1:0.15.1.1f.2 perl5.40-x86_64-linux-gnu:0.6e.1.15.2.1f perlbug:- perldoc:- perl:0.15.1.1f.2 perlivp:- perlthanks:- pgrep:0.51.1.12.2.16.15 pic:0.a.15.b.1.2 pico:0.2b.18.1.2 piconv:- pidof:0.1.2 pidwait:0.51.1.12.2.16.15 ping4:0.16.48.1.49.2 ping6:0.16.48.1.49.2 ping:0.16.48.1.49.2 pinky:0.12.1.16.15.2 pipesz:0.1.2 pkill:0.51.1.12.2.16.15 pl2pm:- pldd:0.1.2 pmap:0.51.1.12.2.16.15 pod2html:- pod2man:- pod2text:- pod2usage:- podchecker:- preconv:0.6f.a.b.1.15.2 pr:0.1.2 printenv:0.1.2 printf:0.1.2 prlimit:0.2c.1.2 prove:- prtstat:0.1.2 ps:0.51.1.12.2.16.15 psfaddtable:0.1.2 psfgettable:0.1.2 psfstriptable:0.1.2 psfxtable:0.1.2 pslog:0.1.2 pstree:0.18.1.2 pstree.x11:0.18.1.2 ptardiff:- ptar:- ptargrep:- ptx:0.1.2 pwd:0.1.2 pwdx:0.1.2 py3clean:- py3compile:- py3versions:- pydoc3.13:- pydoc3:- pygettext3.13:- pygettext3:- python3.13:0.15.c.31.1.2 python3:0.15.c.31.1.2 pzstd:0.a.b.1.15.2 querybts:- rbash:0.18.1.2 rdma:0.5a.16.1.2 readlink:0.1.2 realpath:0.1.2 rename.ul:0.1.2 renice:0.1.2 reportbug:- report-hw:- reset:0.18.1.2 resizecons:0.1.2 resizepart:0.1.2 rev:0.1.2 rgrep:- rmdir:0.1.2 rm:0.1.2 rnano:0.2b.18.1.2 routel:- rtstat:0.1.2 run0:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 runcon:0.22.1.24.2 run-parts:0.1.2 rview:0.15.18.22.1d.1.2.24 savelog:- scp:0.1.2 screendump:0.1.2 script:0.1.2 scriptlive:0.1.2 scriptreplay:0.1.2 sdiff:0.1.2 sed:0.1d.22.1.24.2 select-editor:- sensible-browser:- sensible-editor:- sensible-pager:- sensible-terminal:- seq:0.1.2 setarch:0.1.2 setfont:0.1.2 setkeycodes:0.1.2 setleds:0.1.2 setlogcons:0.1.2 setmetamode:0.1.2 setpci:0.5f.1.c.11.2.16 setpriv:0.25.1.2 setsid:0.1.2 setterm:0.18.1.2 setupcon:- setvtrgb:0.1.2 sftp:0.6d.1.18.1a.2.1b sg:0.1f.1.2 sha1sum:0.13.1.c.10.2 sha224sum:0.13.1.c.10.2 sha256sum:0.13.1.c.10.2 sha384sum:0.13.1.c.10.2 sha512sum:0.13.1.c.10.2 shasum:- sh:0.1.2 showconsolefont:0.1.2 showkey:0.1.2 shred:0.1.2 shuf:0.1.2 skill:0.51.1.12.2.16.15 slabtop:0.51.2b.18.1.12.2.16.15 sleep:0.1.2 snice:0.51.1.12.2.16.15 soelim:0.a.b.1.15.2 sort:0.1.2 splain:- split:0.1.2 splitfont:0.1.2 sqv:0.68.67.69.b.15.1.2 ss:0.22.5e.58.5a.16.1.24.2.3e.59.c.3f.45.29.46.10.47.26 ssh-add:0.22.13.1.24.2.c.10 ssh-agent:0.13.1.c.10.2 ssh-argv0:- ssh-copy-id:- ssh:0.22.3e.13.c.1.24.2.3f.45.29.46.10.47.26 ssh-keygen:0.22.13.1.24.2.c.10 ssh-keyscan:0.22.13.c.1.24.2.10 stat:0.22.1.24.2 stdbuf:0.1.2 streamzip:- strfile:0.1.2 stty:0.1.2 sudoedit:0.23.22.30.2e.1.25.24.2.13.c.10 sudo:0.23.22.30.2e.1.25.24.2.13.c.10 sudoreplay:0.c.2e.1.13.2.10 su:0.21.2a.1.23.2.25 sum:0.1.2 sync:0.1.2 systemctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-ac-power:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-analyze:0.70.1c.7.1.23.15.20.22.1d.1e.16.1f.13.21.2.25.24.c.10 systemd-ask-password:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-cat:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-cgls:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-cgtop:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-confext:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-creds:0.1c.20.1.1d.1e.16.1f.13.21.7.22.15.2.c.10.23.24.25 systemd-cryptenroll:0.1c.71.13.1.1d.1e.16.1f.20.21.7.22.15.2.72.52.39.c.10.23.24.11.25 systemd-cryptsetup:0.1c.71.13.1.1d.1e.16.1f.20.21.7.22.15.2.72.52.39.c.10.23.24.11.25 systemd-delta:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-detect-virt:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-escape:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-firstboot:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-hwdb:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-id128:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-inhibit:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-machine-id-setup:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-mount:0.1c.20.1.1d.1e.16.1f.13.21.7.22.15.2.c.10.23.24.25 systemd-notify:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-path:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-run:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-socket-activate:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-stdio-bridge:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-sysext:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-sysusers:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-tmpfiles:0.1c.1d.1.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-tty-ask-password-agent:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 systemd-umount:0.1c.20.1.1d.1e.16.1f.13.21.7.22.15.2.c.10.23.24.25 systemd-vpick:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 tabs:0.18.1.2 tac:0.1.2 tail:0.1.2 tar:0.1d.22.1.24.2 tasksel:- taskset:0.1.2 tbl:0.a.b.1.15.2 tee:0.1.2 telnet:0.18.3f.45.29.1.46.47.26.2 tempfile:0.1.2 test:0.1.2 tic:0.27.18.1.2 timedatectl:0.1c.15.1.1d.1e.16.1f.20.13.21.7.22.2.c.10.23.24.25 timeout:0.1.2 tload:0.51.1.12.2.16.15 toe:0.27.18.1.2 top:0.51.18.1.12.2.16.15 touch:0.1.2 tput:0.18.1.2 traceproto.db:- traceproto:- traceroute6.db:0.1.2 traceroute6:0.1.2 traceroute.db:0.1.2 traceroute:0.1.2 traceroute-nanog:- tr:0.1.2 troff:0.a.15.b.1.2 true:0.1.2 truncate:0.1.2 tset:0.18.1.2 tsort:0.1.2 tty:0.1.2 tzselect:- ucf:- ucfq:- ucfr:- uclampset:0.1.2 udevadm:0.1c.1e.1.1d.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 ul:0.18.1.2 umount:0.20.1.1e.22.2.24 uname:0.1.2 unattended-upgrade:- unattended-upgrades:- uncompress:- unexpand:0.1.2 unicode_start:- unicode_stop:- uniq:0.1.2 unlink:0.1.2 unlzma:0.e.1.2 unmkinitramfs:0.1.2 unshare:0.1.2 unstr:0.1.2 unxz:0.e.1.2 unzstd:0.c.e.f.1.14.2 update-alternatives:0.1.2 update-mime-database:0.73.3b.a.b.1.74.15.24.c.e.2 uptime:0.51.1.12.2.16.15 users:0.12.1.16.15.2 varlinkctl:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 vdir:0.22.16.1.24.2 view:0.15.18.22.1d.1.2.24 vi:0.15.18.22.1d.1.2.24 vim.tiny:0.15.18.22.1d.1.2.24 vmstat:0.51.1.12.2.16.15 waitpid:0.1.2 wall:0.12.1.16.15.2 watch:0.2b.18.1.2 wc:0.1.2 wdctl:0.2c.1.2 w:0.51.12.1.2.16.15 wget:0.24.72.48.68.62.c.75.1.2.49.65.66.67.69.6b whatis:0.3.4.5.6.1.7.2 whereis:0.1.2 which.debianutils:- which:- whiptail:0.76.77.4c.1.15.2 whoami:0.1.2 who:0.12.1.16.15.2 wtmpdb:0.5b.23.12.1.5c.25.16.15.2 x86_64:0.1.2 xargs:0.1.2 xauth:0.78.79.7a.7b.1.7c.2.7d xdg-user-dir:- xdg-user-dirs-update:0.1.2 xsubpp:- xxd:0.1.2 xzcat:0.e.1.2 xzcmp:- xzdiff:- xzegrep:- xz:0.e.1.2 xzfgrep:- xzgrep:- xzless:- xzmore:- yes:0.1.2 ypdomainname:0.1.2 zcat:- zcmp:- zdiff:- zdump:0.1.2 zegrep:- zfgrep:- zforce:- zgrep:- zipdetails:- zless:- zmore:- znew:- zstdcat:0.c.e.f.1.14.2 zstd:0.c.e.f.1.14.2 zstdgrep:- zstdless:- zstdmt:0.c.e.f.1.14.2","/usr/games":"cowsay:- cowthink:- dfrotz:0.1.2 fortune:0.7e.1.2 frotz:0.2b.18.7f.80.81.82.1.83.84.85.86.87.88.89.15.a.8a.2.b frotz-launcher:- nethack-console:- nethack:- sl:0.8b.18.1.2 zcode-interpreter:-","/usr/sbin":"aa-load:0.1.2 aa-remove-unknown:- aa-status:0.1.2 aa-teardown:- accessdb:0.3.4.5.1.7.2 addgroup:- add-shell:- adduser:- agetty:0.12.1.16.15.2 apparmor_parser:0.1.2 apparmor_status:0.1.2 arpd:0.5a.16.17.1.2 badblocks:0.8c.29.1.2 biosdecode:0.1.2 blkdeactivate:- blkdiscard:0.1e.1.2 blkid:0.1e.1.2 blkpr:0.1.2 blkzone:0.1.2 blockdev:0.1.2 bridge:0.5a.16.1.2 capsh:0.16.1.2 cfdisk:0.2c.8d.20.2b.18.1.2.72.1e.22.24 chcpu:0.1.2 chgpasswd:0.23.22.1f.1a.1.25.24.2.1b chmem:0.1.2 chpasswd:0.21.23.22.1f.1a.1.25.24.2.1b chroot:0.1.2 cron:0.21.22.1.23.24.2.25 ctrlaltdel:0.1.2 dcb:0.5a.16.1.2 debugfs:0.8c.28.8e.29.1e.72.1.2 delgroup:- deluser:- depmod:0.13.1.c.10.2 devlink:0.5a.16.1.2 dhcpcd:0.13.1.c.10.2 discover:0.8f.1.90.31.2.11.16 discover-modprobe:- discover-pkginstall:- dmidecode:0.1.2 dmsetup:0.52.1.22.11.15.2.24.16 dmstats:0.52.1.22.11.15.2.24.16 dpkg-preconfigure:- dpkg-reconfigure:- dumpe2fs:0.8c.29.28.1e.1.2 e2freefrag:0.8c.29.1.2 e2fsck:0.8c.29.1e.72.28.1.2 e2image:0.8c.29.1e.1.2 e2label:0.8c.29.1e.72.28.1.2 e2mmpstatus:0.8c.29.28.1e.1.2 e2scrub_all:- e2scrub:- e2undo:0.8c.29.1.2 e4crypt:0.72.8c.1.2.29 e4defrag:0.8c.29.1.2 exicyclog:- exigrep:- exim4:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 exim_checkaccess:- exim_convert4r4:- exim_dbmbuild:0.17.1.2 exim_dumpdb:0.17.1.2 exim_fixdb:0.17.1.2 exim_id_update:- exim:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 exim_lock:0.1.2 exim_msgdate:- eximstats:- exim_tidydb:0.17.1.2 exinext:- exipick:- exiqgrep:- exiqsumm:- exiwhat:- faillock:0.21.23.1.25.2 fdisk:0.8d.2c.18.91.1.72.1e.2 filefrag:0.1.2 findfs:0.1e.1.2 fsck.cramfs:0.c.1.2 fsck.ext2:0.8c.29.1e.72.28.1.2 fsck.ext3:0.8c.29.1e.72.28.1.2 fsck.ext4:0.8c.29.1e.72.28.1.2 fsck:0.20.1e.1.22.2.24 fsck.minix:0.1.2 fsfreeze:0.1.2 fstab-decode:0.1.2 fstrim:0.20.1.1e.22.2.24 genl:0.5a.16.1.2 getcap:0.16.1.2 getpcaps:0.16.1.2 getty:0.12.1.16.15.2 groupadd:0.23.22.1a.1.25.24.2.1b groupdel:0.23.22.1a.1.25.24.2.1b groupmod:0.23.22.1a.1.25.24.2.1b grpck:0.23.22.1a.1.25.24.2.1b grpconv:0.23.22.1a.1.25.24.2.1b grpunconv:0.23.22.1a.1.25.24.2.1b grub-install:0.e.52.4a.4b.1.22.11.15.2.24.16 grub-macbless:0.52.1.22.11.15.2.24.16 grub-mkconfig:- grub-mkdevicemap:0.52.1.22.11.15.2.24.16 grub-probe:0.52.1.22.11.15.2.24.16 grub-reboot:- grub-set-default:- halt:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 hwclock:0.15.23.1.2.25 iconvconfig:0.1.2 ifdown:0.1.2 ifquery:0.1.2 ifup:0.1.2 init:0.70.1c.30.22.1.23.15.20.7.1d.1e.16.1f.13.21.2.24.25.c.10 insmod:0.13.1.c.10.2 installkernel:- invoke-rc.d:- ip:0.22.58.59.5a.16.1.24.2.c.10 isosize:0.1.2 kbdrate:0.1.2 killall5:0.1.2 ldattach:0.1.2 ldconfig:s locale-gen:- logrotate:0.1d.22.4c.1.24.2 logsave:0.1.2 losetup:0.2c.1.2 lsmod:0.13.1.c.10.2 mke2fs:0.8c.29.1e.72.28.1.2 mkfs.bfs:0.1.2 mkfs.cramfs:0.c.1.2 mkfs.ext2:0.8c.29.1e.72.28.1.2 mkfs.ext3:0.8c.29.1e.72.28.1.2 mkfs.ext4:0.8c.29.1e.72.28.1.2 mkfs:0.1.2 mkfs.minix:0.1.2 mkhomedir_helper:0.21.1.23.2.25 mkinitramfs:- mklost+found:0.1.2 mkswap:0.72.1e.22.1.2.24 modinfo:0.13.1.c.10.2 modprobe:0.13.1.c.10.2 newusers:0.21.23.22.1a.1.25.24.2.1b nft:0.92.6d.1.5a.93.94.95.69.18.1a.2.1b nologin:0.1.2 ownership:0.1.2 pam-auth-update:- pam_getenv:- pam_namespace_helper:- pam_timestamp_check:0.21.12.1.23.16.15.2.25 pivot_root:0.1.2 policy-rc.d:- poweroff:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 pwck:0.23.22.1a.1.25.24.2.1b pwconv:0.23.22.1a.1.25.24.2.1b pwhistory_helper:0.1f.1.2 pwunconv:0.23.22.1a.1.25.24.2.1b readprofile:0.1.2 reboot:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 remove-shell:- resize2fs:0.28.8c.29.1.2 rmail:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 rmmod:0.13.1.c.10.2 rmt:0.1.2 rmt-tar:0.1.2 rsmtp:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 rtacct:0.5a.16.15.1.2 rtcwake:0.1.2 rtmon:0.5a.16.1.2 runlevel:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 runq:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 runuser:0.21.2a.1.23.2.25 sendmail:0.1f.15.61.17.62.63.24.64.48.1.2.5e.65.49.66.67.68.69.6a.3e.6b.37.6c.13.3f.45.29.46.c.10.47.26 service:- setcap:0.16.1.2 setvesablank:0.1.2 sfdisk:0.8d.2c.18.91.1.72.1e.2 shadowconfig:- shutdown:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 sshd:0.22.13.1.24.2.c.10 start-stop-daemon:0.1.2 sudo_logsrvd:0.c.2e.37.13.1.10.2 sudo_sendlog:0.c.2e.37.13.1.10.2 sulogin:0.1f.22.1.24.2 swaplabel:0.1e.72.1.2 swapoff:0.20.1e.1.22.2.24 swapon:0.1e.20.2c.1.2.22.24 switch_root:0.1.2 sysctl:0.1.2 syslog2eximlog:- tarcat:- tc:0.58.59.5a.16.15.94.1.c.10.2 tcptraceroute.db:- tcptraceroute:- telinit:0.1c.1.1d.1e.16.1f.20.13.21.7.22.15.2.c.10.23.24.25 tipc:0.5a.16.1.2 traceroute:0.1.2 tune2fs:0.8c.29.1e.72.28.1.2 unix_chkpwd:0.1f.22.23.1.24.2.25 unix_update:0.1f.22.23.1.24.2.25 update-ca-certificates:- update-exim4.conf:- update-exim4.conf.template:- update-grub2:- update-grub:- update-initramfs:- update-locale:- update-passwd:0.96.22.1.24.2 update-pciids:- update-rc.d:- update-secureboot-policy:- update-shells:- useradd:0.23.22.97.1d.2d.1a.1.25.24.2.98.d.1b userdel:0.23.22.97.1a.1.25.24.2.98.d.1b usermod:0.23.22.97.1d.2d.1a.1.25.24.2.98.d.1b validlocale:- vcstime:0.1.2 vdpa:0.5a.16.1.2 vigr:0.23.22.1a.1.25.24.2.1b vipw:0.23.22.1a.1.25.24.2.1b visudo:0.2e.1.13.2.c.10 vpddecode:0.1.2 wipefs:0.1e.2c.1.2 zic:0.1.2 zramctl:0.2c.1.2"}};
+
+/* ---------- getconf: sysconf, confstr and pathconf as glibc 2.41 answers them on this 2 GB, 2-processor machine ---------- */
+function getconf(a){
+  if(a[0]==='-v'){a=a.slice(2)}
+  if(a[0]==='-a'){return false}
+  var usage=function(){err('Usage: getconf [-v specification] variable_name [pathname]');err('       getconf -a [pathname]');st(2)};
+  if(a.length<1||a.length>2){usage();return}
+  var M=D.mem||{MemTotal:2014976,MemAvailable:1689556},V={PAGESIZE:4096,PAGE_SIZE:4096,LONG_BIT:64,WORD_BIT:32,ARG_MAX:2097152,CLK_TCK:100,_NPROCESSORS_ONLN:D.ncpu,_NPROCESSORS_CONF:D.ncpu,
+    GNU_LIBC_VERSION:'glibc 2.41',GNU_LIBPTHREAD_VERSION:'NPTL 2.41',LINE_MAX:2048,HOST_NAME_MAX:64,LOGIN_NAME_MAX:256,INT_MAX:2147483647,INT_MIN:-2147483648,UINT_MAX:4294967295,
+    CHAR_BIT:8,CHAR_MAX:127,CHAR_MIN:-128,SCHAR_MAX:127,SCHAR_MIN:-128,UCHAR_MAX:255,SHRT_MAX:32767,SHRT_MIN:-32768,USHRT_MAX:65535,LONG_MAX:9223372036854775807n,LONG_MIN:-9223372036854775808n,ULONG_MAX:18446744073709551615n,
+    NGROUPS_MAX:65536,OPEN_MAX:1024,CHILD_MAX:7871,SSIZE_MAX:32767,TZNAME_MAX:'',STREAM_MAX:16,_POSIX_VERSION:200809,_XOPEN_VERSION:700,BC_BASE_MAX:99,BC_DIM_MAX:2048,BC_SCALE_MAX:99,BC_STRING_MAX:1000,
+    COLL_WEIGHTS_MAX:255,EXPR_NEST_MAX:32,RE_DUP_MAX:32767,_PHYS_PAGES:Math.floor(M.MemTotal/4),_AVPHYS_PAGES:Math.floor((M.MemFree||M.MemAvailable)/4),
+    PATH:'/bin:/usr/bin',CS_PATH:'/bin:/usr/bin',IOV_MAX:1024,ATEXIT_MAX:2147483647,SYMLOOP_MAX:'',DELAYTIMER_MAX:2147483647,MQ_PRIO_MAX:32768,RTSIG_MAX:32,SEM_VALUE_MAX:2147483647,SIGQUEUE_MAX:7871,TTY_NAME_MAX:32},
+    PC={LINK_MAX:65000,MAX_CANON:255,MAX_INPUT:255,NAME_MAX:255,PATH_MAX:4096,PIPE_BUF:4096,_POSIX_CHOWN_RESTRICTED:1,_POSIX_NO_TRUNC:1,_POSIX_VDISABLE:0,FILESIZEBITS:64,POSIX_ALLOC_SIZE_MIN:4096,POSIX_REC_XFER_ALIGN:4096,SYMLINK_MAX:''};
+  var k=a[0];
+  if(P.has(PC,k)){
+    if(a.length<2){usage();return}
+    if(!P.find(a[1])){err('getconf: pathconf: '+a[1]+': No such file or directory');st(3);return}
+    var pv=PC[k];if(k==='LINK_MAX'&&/^\/(proc|sys|dev|run|tmp)(\/|$)/.test(P.norm(a[1])))pv=127;
+    P.typeLine(String(pv));return;
+  }
+  if(a.length>1){usage();return}
+  if(!P.has(V,k)){err('getconf: Unrecognized variable `'+k+"'");st(2);return}
+  P.typeLine(V[k]===''?'undefined':String(V[k]));
+}
+
+/* ---------- shasum: perl's, with Digest::SHA ---------- */
+function shasum(a){withCore(function(){
+  var alg='1',bin=false,check=false,tag=false,files=[],end=false,rc=0;
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(end||x==='-'||x.charAt(0)!=='-'){files.push(x);continue}
+    if(x==='--'){end=true;continue}
+    if(x==='--tag'){tag=true;continue}if(x==='--binary'){bin=true;continue}if(x==='--text'){bin=false;continue}if(x==='--check'){check=true;continue}
+    if(/^--algorithm(=|$)/.test(x)){alg=x.indexOf('=')>0?x.slice(12):a[++i];continue}
+    for(var j=1;j<x.length;j++){var c=x.charAt(j);
+      if(c==='a'){alg=x.slice(j+1)||a[++i];break}else if(c==='b')bin=true;else if(c==='t')bin=false;else if(c==='c')check=true;
+      else{P.exec('shasum --bogus');return}}
+  }
+  var H={'1':'sha1sum','224':'sha224sum','256':'sha256sum','384':'sha384sum','512':'sha512sum'}[alg];
+  if(!H){err('shasum: Unrecognized algorithm');err('Type shasum -h for help');st(1);return}
+  var f=D.HASH[H][1],nm='SHA'+alg;
+  if(!files.length)files=['-'];
+  function each(x,fn){if(x==='-'){stdinBytes(function(u){fn(u)});return}var r=fileBytes(x);if(r.why){err('shasum: '+x+': '+r.why);rc=Math.max(rc,1);return}fn(r.u)}
+  if(check){
+    var bad=0,fmt=0;
+    files.forEach(function(x){P.queue(function(){
+      var L;if(x==='-')L=P.stdin()||[];else{var n=P.unread(P.find(x));if(!n||n.type==='d'){err('shasum: '+x+': No such file or directory');rc=2;return}L=P.text(n)}
+      L.forEach(function(l){
+        var m=/^([0-9a-fA-F]+) [ *U^]?(.*)$/.exec(l)||/^SHA\d+ \((.*)\) = ([0-9a-fA-F]+)$/.exec(l);if(!m){fmt++;return}
+        var h=/^SHA/.test(l)?m[2]:m[1],fn=/^SHA/.test(l)?m[1]:m[2],r=fileBytes(fn);
+        if(r.why){P.typeLine(fn+': FAILED open or read');err('shasum: '+fn+': '+r.why);bad++;return}
+        var ok=f(r.u).toLowerCase()===h.toLowerCase();P.typeLine(fn+': '+(ok?'OK':'FAILED'));if(!ok)bad++;
+      });
+    })});
+    P.queue(function(){if(bad){err('shasum: WARNING: '+bad+' computed checksum'+(bad>1?'s':'')+' did NOT match');rc=Math.max(rc,1)}if(rc)P.status(rc)});
+    return;
+  }
+  files.forEach(function(x){P.queue(function(){each(x,function(u){var h=f(u);P.typeLine(tag?nm+' ('+x+') = '+h:h+(bin?' *':'  ')+x)})})});
+  P.queue(function(){if(rc)P.status(rc)});
+})}
+
+/* ---------- envsubst: $VAR and ${VAR} from the environment (empty when unset); with a format, only the variables it names ---------- */
+function envsubst(a){
+  var only=null,vars=false,ops=[];
+  a.forEach(function(x){if(x==='-v'||x==='--variables')vars=true;else ops.push(x)});
+  if(ops.length>1){err('envsubst: too many arguments');err("Try 'envsubst --help' for more information.");st(1);return}
+  var RE=/\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g;
+  if(ops.length){only={};var m;while((m=RE.exec(ops[0])))only[m[2]||m[3]]=true;RE.lastIndex=0}
+  if(vars){if(!only){err('envsubst: missing arguments');st(1);return}say(Object.keys(only));return}
+  var E=D.envAll();
+  readIn(function(L){
+    var t=L.join('\n')+(L.length&&!L.open?'\n':'');
+    open(t.replace(RE,function(all,b,n1,n2){var n=n1||n2;if(only&&!only[n])return all;return P.has(E,n)?E[n]:''}));
+  });
+}
+
+/* ---------- gettext and ngettext: with no catalogue for these words, the words themselves ---------- */
+function gesc(s){return s.replace(/\\([abfnrtv\\]|[0-7]{1,3})/g,function(m,c){return /[0-7]/.test(c)?String.fromCharCode(parseInt(c,8)):{a:'\x07',b:'\b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v','\\':'\\'}[c]}).replace(/\\c[\s\S]*$/,'')}
+function gettextArgs(me,a){
+  var o={s:false,n:false,e:false},ops=[];
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(x==='-d'||x==='--domain'){i++;continue}if(/^--domain=/.test(x)||/^-d./.test(x))continue;
+    if(x==='--'){ops=ops.concat(a.slice(i+1));break}
+    if(/^-[a-zA-Z]+$/.test(x)){for(var j=1;j<x.length;j++){var c=x.charAt(j);if(c==='s'&&me==='gettext')o.s=true;else if(c==='n'&&me==='gettext')o.n=true;else if(c==='e')o.e=true;else if(c==='E')o.e=false;
+      else{err(me+": invalid option -- '"+c+"'");err("Try '"+me+" --help' for more information.");st(1);return null}}continue}
+    ops.push(x);
+  }
+  o.ops=ops;return o;
+}
+function gettext(a){
+  var o=gettextArgs('gettext',a);if(!o)return;
+  var f=function(s){return o.e?gesc(s):s};
+  if(o.s){open(o.ops.map(f).join(' ')+(o.n?'':'\n'));return}
+  if(!o.ops.length){err('gettext: missing arguments');st(1);return}
+  if(o.ops.length>2){err('gettext: too many arguments');st(1);return}
+  open(f(o.ops[o.ops.length-1]));
+}
+function ngettext(a){
+  var o=gettextArgs('ngettext',a);if(!o)return;
+  var ops=o.ops;
+  if(ops.length<3){err('ngettext: missing arguments');st(1);return}
+  if(ops.length>4){err('ngettext: too many arguments');st(1);return}
+  if(ops.length===4)ops=ops.slice(1);
+  var n=/^\d+$/.test(ops[2])?+ops[2]:null,s=n===1?ops[0]:ops[1]; /* a count that is no number is taken as many */
+  open(o.e?gesc(s):s);
+}
+
+/* ---------- mountpoint: the file systems mount lists ---------- */
+var MOUNTS={'/':'254:1','/sys':'0:21','/proc':'0:22','/dev':'0:6','/dev/pts':'0:24','/run':'0:25','/sys/kernel/security':'0:7','/dev/shm':'0:26','/run/lock':'0:27',
+  '/sys/fs/cgroup':'0:28','/sys/fs/pstore':'0:29','/sys/fs/bpf':'0:31','/proc/sys/fs/binfmt_misc':'0:32','/dev/hugepages':'0:33','/dev/mqueue':'0:20','/sys/kernel/debug':'0:8',
+  '/sys/kernel/tracing':'0:13','/sys/fs/fuse/connections':'0:35','/sys/kernel/config':'0:36','/tmp':'0:30','/boot/efi':'254:15','/run/user/1001':'0:47'};
+var BLOCK={'/dev/vda':'254:0','/dev/vda1':'254:1','/dev/vda14':'254:14','/dev/vda15':'254:15'};
+function mountpoint(a){
+  var q=false,dev=false,x=false,ops=[];
+  for(var i=0;i<a.length;i++){var w=a[i];
+    if(w==='--quiet')q=true;else if(w==='--fs-devno')dev=true;else if(w==='--devno')x=true;else if(w==='--nofollow')continue;
+    else if(/^-[qdxn]+$/.test(w)){if(/q/.test(w))q=true;if(/d/.test(w))dev=true;if(/x/.test(w))x=true}
+    else if(/^-/.test(w)){P.exec('mountpoint --bogus');return}else ops.push(w);
+  }
+  if(ops.length!==1){err('mountpoint: bad usage');err("Try 'mountpoint --help' for more information.");st(1);return}
+  var p=ops[0],n=P.find(p);
+  if(!n){if(!q)err('mountpoint: '+p+': No such file or directory');st(1);return}
+  var abs=P.pathOf(n);
+  if(x){if(BLOCK[abs]){if(!q)P.typeLine(BLOCK[abs]);return}if(!q)err('mountpoint: '+p+': not a block device');st(32);return}
+  if(n.type==='d'&&MOUNTS[abs]){if(!q)P.typeLine(dev?MOUNTS[abs]:p+' is a mountpoint');return}
+  if(!q&&!dev)P.typeLine(p+' is not a mountpoint');
+  st(32);
+}
+
+/* ---------- tput: the vt220's terminfo entry; the strings to a pipe or a file as bytes, clear to the glass as clear does ---------- */
+var VT220={bold:'\x1b[1m',sgr0:'\x1b[m\x1b(B',clear:'\x1b[H\x1b[J',smso:'\x1b[7m',rmso:'\x1b[27m',rev:'\x1b[7m',smul:'\x1b[4m',rmul:'\x1b[24m',el:'\x1b[K',el1:'\x1b[1K',ed:'\x1b[J',
+  home:'\x1b[H',civis:'\x1b[?25l',cnorm:'\x1b[?25h',blink:'\x1b[5m',cuu1:'\x1b[A',cud1:'\n',cuf1:'\x1b[C',cub1:'\b',bel:'\x07',cr:'\r',ind:'\n',ri:'\x1bM',sc:'\x1b7',rc:'\x1b8',
+  smcup:'',rmcup:'',dl1:'\x1b[M',il1:'\x1b[L',dch1:'\x1b[P',ich1:'',smir:'\x1b[4h',rmir:'\x1b[4l',smacs:'\x1b(0$<2>',rmacs:'\x1b(B$<4>',flash:'\x1b[?5h$<200/>\x1b[?5l',ht:'\t',hts:'\x1bH',tbc:'\x1b[3g',
+  kbs:'\b',kcuu1:'\x1b[A',kcud1:'\x1b[B',kcuf1:'\x1b[C',kcub1:'\x1b[D',is2:'\x1b[?7h\x1b[>\x1b[?1h\x1b F\x1b[?4l',rs1:'\x1bc\x1b[?3l'};
+var VTNUM={cols:80,lines:24,it:8,colors:-1,pairs:-1,lm:0,vt:-1},VTBOOL={am:1,mir:1,msgr:1,xenl:1,xon:1,eslok:1,hs:1,mc5i:1},VTP={cup:function(r,c){return '\x1b['+(+r+1)+';'+(+c+1)+'H'},
+  cub:function(n){return '\x1b['+n+'D'},cuf:function(n){return '\x1b['+n+'C'},cuu:function(n){return '\x1b['+n+'A'},cud:function(n){return '\x1b['+n+'B'},
+  dch:function(n){return '\x1b['+n+'P'},dl:function(n){return '\x1b['+n+'M'},il:function(n){return '\x1b['+n+'L'},ech:function(n){return '\x1b['+n+'X'},
+  csr:function(a,b){return '\x1b['+(+a+1)+';'+(+b+1)+'r'}};
+var CUP='\x1b[%i%p1%d;%p2%dH';
+function tput(a){
+  var term=(D.envAll().TERM||'vt220'),i=0;
+  while(i<a.length&&/^-/.test(a[i])){
+    if(a[i]==='-T'){term=a[i+1];i+=2;continue}if(/^-T./.test(a[i])){term=a[i].slice(2);i++;continue}
+    if(a[i]==='-x'||a[i]==='-v'){i++;continue}if(a[i]==='-V'){P.typeLine('ncurses 6.5.20250216');return}
+    P.exec('tput --bogus');return;
+  }
+  var cap=a[i],args=a.slice(i+1);
+  if(cap===undefined){P.exec('tput');return}
+  var xterm=/^xterm/.test(term);
+  if(!/^(vt220|vt100|vt102|xterm|xterm-256color|linux|dumb|ansi)$/.test(term)){err('tput: unknown terminal "'+term+'"');st(3);return}
+  if(cap==='longname'){open(xterm?'xterm terminal emulator (X Window System)':term==='vt220'?'DEC VT220':term);return}
+  if(cap==='init'||cap==='reset'){if(cap==='reset')err('tput: terminal attributes: No such device or address');return}
+  if(P.has(VTNUM,cap)){var v=VTNUM[cap];
+    if(cap==='cols')v=+(D.envAll().COLUMNS)||(D.TT&&D.TT.cols)||80;if(cap==='lines')v=+(D.envAll().LINES)||(D.TT&&D.TT.rows)||24;
+    if(cap==='colors')v=xterm?(/256/.test(term)?256:8):-1;
+    P.typeLine(String(v));return}
+  if(P.has(VTBOOL,cap)){if(cap==='hs')st(1);return} /* a boolean answers by its status: the vt220's entry has no status line */
+  var s=VTP[cap]?(args.length?VTP[cap].apply(null,args):cap==='cup'?CUP:null):VT220[cap];
+  if(cap==='setaf'||cap==='setab'||cap==='dim'||cap==='sitm'||cap==='ritm'){if(cap!=='dim'&&!args.length){st(1)}return} /* none on a vt220 */
+  if(s===undefined||s===null){err("tput: unknown terminfo capability '"+cap+"'");st(4);return}
+  s=s.replace(/\$<[^>]*>/g,'');
+  if(cap==='clear'&&!P.piped()){P.clear();return}
+  if(!P.piped())return; /* the glass takes no escape sequences from here */
+  open(s);
+}
+
+/* ---------- openssl: version, dgst and its digests by name, rand ---------- */
+var DG={md5:['md5sum','MD5'],sha1:['sha1sum','SHA1'],sha224:['sha224sum','SHA2-224'],sha256:['sha256sum','SHA2-256'],sha384:['sha384sum','SHA2-384'],sha512:['sha512sum','SHA2-512'],blake2b512:['b2sum','BLAKE2B-512']};
+function openssl(a){
+  var c=a[0],r=a.slice(1);
+  if(c==='version'){
+    if(!r.length){P.typeLine('OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026)');return}
+    return false;
+  }
+  if(c==='dgst'||DG[c]){withCore(function(){
+    var alg=DG[c]?c:null,rev=false,files=[],deflt=!alg;
+    for(var i=0;i<r.length;i++){var x=r[i];
+      if(x==='-r'){rev=true;continue}
+      if(/^-/.test(x)&&x!=='-'){var k=x.slice(1).toLowerCase();if(DG[k]){alg=k;deflt=false;continue}
+        err('dgst: Unknown option or message digest: '+x.slice(1));err('dgst: Use -help for summary.');st(1);return}
+      files.push(x);
+    }
+    if(!alg)alg='sha256';
+    var f=D.HASH[DG[alg][0]][1],nm=deflt?'SHA256':DG[alg][1],rc=0;
+    function show(name,u){var h=f(u);P.typeLine(rev?h+' *'+name:nm+'('+name+')= '+h)}
+    if(!files.length){stdinBytes(function(u){var h=f(u);P.typeLine(rev?h+' *stdin':nm+'(stdin)= '+h)});return}
+    files.forEach(function(x){P.queue(function(){var b=fileBytes(x);
+      if(b.why){var tid=(0x40000000+P.hash(x,0x3fffffff)).toString(16).toUpperCase()+'0000';
+        err(x+': '+b.why);err(tid+':error:80000002:system library:file_ctrl:'+b.why+':../crypto/bio/bss_file.c:299:calling fopen('+x+', r)');
+        err(tid+':error:10080002:BIO routines:file_ctrl:system lib:../crypto/bio/bss_file.c:302:');rc=1;return}
+      show(x,b.u)})});
+    P.queue(function(){if(rc)P.status(rc)});
+  });return}
+  if(c==='rand'){
+    var hx=false,b64=false,num=null;
+    for(var j=0;j<r.length;j++){if(r[j]==='-hex')hx=true;else if(r[j]==='-base64')b64=true;else num=r[j]}
+    if(num===null){if(hx||b64)P.typeLine('');return}
+    var m=/^(\d+)([KMGT]?)$/.exec(num);
+    if(!m){err('Invalid size suffix '+num.replace(/^\d+/,''));err('rand: Use -help for summary.');st(1);return}
+    if(!hx&&!b64)return false;
+    var n=+m[1]*({'':1,K:1024,M:1048576,G:1073741824,T:1099511627776}[m[2]]),u=new Uint8Array(Math.min(n,1048576));crypto.getRandomValues(u);
+    if(hx){var t='';for(var q=0;q<u.length;q++)t+=u[q].toString(16).padStart(2,'0');P.typeLine(t);return}
+    var bs='';for(q=0;q<u.length;q++)bs+=String.fromCharCode(u[q]);var e=btoa(bs),L=[];for(q=0;q<e.length;q+=64)L.push(e.slice(q,q+64));say(L);return;
+  }
+  if(!/^(help|asn1parse|ca|ciphers|cmp|cms|crl|crl2pkcs7|dhparam|dsa|dsaparam|ec|ecparam|enc|engine|errstr|gendsa|genpkey|genrsa|info|kdf|list|mac|nseq|ocsp|passwd|pkcs12|pkcs7|pkcs8|pkey|pkeyparam|pkeyutl|prime|req|rsa|rsautl|s_client|s_server|s_time|sess_id|skeyutl|smime|speed|spkac|srp|storeutl|ts|verify|x509)$/.test(c)){
+    err("Invalid command '"+c+"'; type \"help\" for a list.");st(1);return}
+  return false;
+}
+
+D.progArgs={lsb_release:lsb,ldd:ldd,getconf:getconf,shasum:shasum,envsubst:envsubst,gettext:gettext,ngettext:ngettext,mountpoint:mountpoint,tput:tput,openssl:openssl,
+  'dpkg-query':function(a,raw,w){D.dpkgQuery(a,raw,w)}};
+/* a handler that gives back false has nothing more than the first answer for those arguments */
+Object.keys(D.progArgs).forEach(function(n){var f=D.progArgs[n];D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
+})(window.Phosphor);

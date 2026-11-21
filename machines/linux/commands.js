@@ -1102,12 +1102,14 @@ cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USE
 
 /* ---------- coreutils 9.7's cut and diffutils 3.10's cmp, on the bytes of each file (UTF-8) ---------- */
 var TE=new TextEncoder(),TD=new TextDecoder();
-function bytesOf(L){ /* a file's lines as its bytes: text as its UTF-8; what a program wrote as bytes (the engine's raw, or characters
-                       that are all bytes and already make UTF-8, as printf '\303\251' leaves them) as they are */
+function bytesOf(L){ /* a file's lines as its bytes: text as its UTF-8; what a program wrote as bytes (the engine's raw, characters
+                       that are all bytes and already make UTF-8, as printf '\303\251' leaves them, or a compressor's file, kept a character
+                       a byte with bytes 1 to 5 as U+E001 to U+E005) as they are */
   var s=L.join('\n')+(L.length&&!L.open?'\n':'');
-  var raw=!/[^\x00-\xff]/.test(s)&&(L.raw||/[\x80-\xff]/.test(s)&&(function(){try{decodeURIComponent(escape(s));return true}catch(e){return false}})());
+  var raw=!/[^\x00-\xff\uE001-\uE005]/.test(s)&&(L.raw||/[\uE001-\uE005]/.test(s)||/^(BZh[1-9]|\x1f\x8b|\xfd7zXZ\x00|\x28\xb5\x2f\xfd)/.test(s)||
+    /[\x80-\xff]/.test(s)&&(function(){try{decodeURIComponent(escape(s));return true}catch(e){return false}})());
   if(!raw)return TE.encode(s);
-  var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;
+  var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);u[i]=c>=0xE001?c-0xE000:c}return u;
 }
 function openOr(me,x){ /* the file x to read, or null after me: x: why not */
   var n=P.unread(P.find(x));
@@ -1382,7 +1384,7 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
   return r;
 }
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
-Object.assign(D,{gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,modeOf:modeOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD});
+Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,modeOf:modeOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD});
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
@@ -1713,12 +1715,13 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
   '-S          sort by file size, largest first',
   '-t          sort by time, newest first',
   '-1          list one file per line',
+  '-i, --inode   print the index number of each file',
   '--color[=WHEN], --colour[=WHEN]   color the output WHEN: always, auto (when it goes to the terminal) or never. this terminal has one colour; what is bold in LS_COLORS comes out bold',
   '--group-directories-first   accepted, and changes nothing here',
-  '-b -B -c -C -D -f -G -H -i -I -k -L -m -N -p -q -Q -s -T -u -U -v -w -x -X -Z   accepted, and change nothing here'],function(a){
+  '-b -B -c -C -D -f -G -H -I -k -L -m -N -p -q -Q -s -T -u -U -v -w -x -X -Z   accepted, and change nothing here'],function(a){
   var o=opts(a),all=o.has('a','all'),almost=o.has('A','almost-all'),long=/[lgno]/.test(o.f),hum=o.has('h','human-readable'),self=o.has('d','directory'),
-      mark=o.has('F','classify'),one=o.has('1'),rev=o.has('r','reverse'),byT=o.has('t'),byS=o.has('S'),rec=o.has('R','recursive'),files=[],dirs=[],bad=0;
-  var unknown=Object.keys(o.L).filter(function(k){return !/^(all|almost-all|human-readable|directory|classify|reverse|recursive|color|colour|group-directories-first)$/.test(k)})[0];
+      mark=o.has('F','classify'),inode=o.has('i','inode'),one=o.has('1'),rev=o.has('r','reverse'),byT=o.has('t'),byS=o.has('S'),rec=o.has('R','recursive'),files=[],dirs=[],bad=0;
+  var unknown=Object.keys(o.L).filter(function(k){return !/^(all|almost-all|human-readable|directory|classify|inode|reverse|recursive|color|colour|group-directories-first)$/.test(k)})[0];
   /* its status goes after its complaints, each of which makes it 1 as it is written */
   if(unknown){P.tryHelp('ls',"unrecognized option '--"+unknown+"'",2);return}
   var badc=o.f.replace(/[aAbBcCdDfFgGhHiIklLmnNopqQrRsStTuUvwxXZ1]/g,'').charAt(0);
@@ -1742,6 +1745,9 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
     });
     return rev?L.reverse():L;
   }
+  /* -i: each name after its inode number, the numbers right-aligned to the widest in the listing (coreutils' inode_number_width) */
+  function inos(L){if(!inode)return;var W=0;L.forEach(function(e){e.ino=String(P.ino(e.p));W=Math.max(W,e.ino.length)});L.forEach(function(e){e.ino=e.ino.padStart(W)+' '})}
+  function nm(e){return (inode?e.ino:'')+hue(e,e.name)+tag(e)}
   function tag(e){return !mark?'':e.link?'@':e.n.type==='d'?'/':e.n.bin||/^-..x/.test(modeOf(e.n))?'*':''}
   function longRows(L){
     var R=L.map(function(e){
@@ -1749,12 +1755,12 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
       var nl=e.link?1:n.type!=='d'?1:2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'&&n.kids[k].parent===n}).length;
       var lo=e.link&&n.type!=='s'; /* the system's own links are root's; one the visitor made, theirs */
       return {c:[m,String(nl),lo?'root':n.owner,lo?'root':group(n),n.dev?n.dev[0]+', '+n.dev[1]:hum?human(sz):String(sz),lsDate(n.date)],
-        name:hue(e,e.name)+(e.link?' -> '+e.link:tag(e)),dim:n.prot&&!e.link};
+        name:hue(e,e.name)+(e.link?' -> '+e.link:tag(e)),dim:n.prot&&!e.link,ino:inode?e.ino:''};
     });
     var W=[0,0,0,0,0];
     R.forEach(function(r){for(var i=1;i<5;i++)W[i]=Math.max(W[i],r.c[i].length)});
     return R.map(function(r){
-      var t=r.c[0]+' '+r.c[1].padStart(W[1])+' '+r.c[2].padEnd(W[2])+' '+r.c[3].padEnd(W[3])+' '+r.c[4].padStart(W[4])+' '+r.c[5]+' '+r.name;
+      var t=r.ino+r.c[0]+' '+r.c[1].padStart(W[1])+' '+r.c[2].padEnd(W[2])+' '+r.c[3].padEnd(W[3])+' '+r.c[4].padStart(W[4])+' '+r.c[5]+' '+r.name;
       return r.dim?[t,'dim']:t;
     });
   }
@@ -1762,17 +1768,17 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
   want.forEach(function(w){
     var n=P.find(w),abs=P.norm(w),l=P.find(abs,true,true,true),sym=l&&l.type==='s'&&!/\/$/.test(w)?l:null,
         link=abs!=='/'&&!/\/$/.test(w)&&(long||self||sym&&(!n||n.type!=='d'))?linkOf(abs,sym||n):null; /* lstat's, with -l or -d, or when it does not name a folder */
-    if(sym&&link){files.push({name:w,n:sym,link:link});return}
+    if(sym&&link){files.push({name:w,n:sym,link:link,p:abs});return}
     if(!n){err("ls: cannot access '"+w+"': "+P.why(w,true));bad=2;return}
-    if(link||self||n.type!=='d')files.push({name:w,n:n,link:link});
+    if(link||self||n.type!=='d')files.push({name:w,n:n,link:link,p:abs});
     else dirs.push({name:w.replace(/^~(?=\/|$)/,P.st.home),n:n,arg:true}); /* bash gave ls ~ as the home folder's name. One it cannot open says so in its turn, after the files and their blank line */
   });
   var O=e2out(),first=true;
   function say(L){L.forEach(O.say)}
   if(files.length){
-    sorter(files);
+    sorter(files);inos(files);
     if(long)say(longRows(files));
-    else say(one?files.map(function(e){return hue(e,e.name)+tag(e)}):columns(files.map(function(e){return hue(e,e.name)+tag(e)})));
+    else say(one?files.map(nm):columns(files.map(nm)));
     if(dirs.length)O.say('');
   }
   /* coreutils' print_dir, a folder at a time. -R (extract_dirs_from_files): then the folders in it, each in full before the next,
@@ -1785,14 +1791,15 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
     for(var up=d.up,loop=false;up&&!loop;up=up.up)loop=up.n===n;
     if(loop){O.err('ls: '+d.name+': not listing already-listed directory');bad=2;continue}
     var E=Object.keys(n.kids).filter(function(k){return all||almost||k.charAt(0)!=='.'}).map(function(k){
-      var kid=n.kids[k];return {name:k,n:kid,link:linkOf(join(at,k),kid)};
+      var kid=n.kids[k];return {name:k,n:kid,link:linkOf(join(at,k),kid),p:join(at,k)};
     });
     sorter(E);
-    if(all)E=[{name:'.',n:n},{name:'..',n:n.parent}].concat(E);
+    if(all)E=[{name:'.',n:n,p:at},{name:'..',n:n.parent,p:P.pathOf(n.parent||n)}].concat(E);
+    inos(E);
     if(titled){if(!first)O.say('');O.say(d.name+':')}
     first=false;
     if(long){O.say(total(E));say(longRows(E))}
-    else say(one?E.map(function(e){return hue(e,e.name)+tag(e)}):columns(E.map(function(e){return hue(e,e.name)+tag(e)})));
+    else say(one?E.map(nm):columns(E.map(nm)));
     if(rec)for(var i=E.length-1;i>=0;i--){
       var e=E[i];
       if(e.n.type==='d'&&!e.link&&e.name!=='.'&&e.name!=='..')todo.push({name:join(d.name,e.name),n:e.n,up:d});
@@ -3431,6 +3438,50 @@ cmd('dpkg','/usr/bin','package manager for Debian','dpkg [option...] action',['i
   '-s, --status package...   display package status details',
   '-S, --search filename-search-pattern...   search for a filename from installed packages',
   '--version   display dpkg version information'],function(a,raw,w){withDb(function(){dpkg0(a,raw,w)})});
+/* dpkg-query 1.22.22: -l, -s, -L and -S are dpkg's own (above); -W (--show) prints each package installed whose name matches, by
+   --showformat (-f), whose default is ${binary:Package}\t${Version}\n: a field of the status record by name, ${name;width} padded
+   (left-aligned if width is negative), with binary:Package (the name, with :amd64 for a Multi-Arch: same package) and db:Status-Abbrev */
+D.dpkgQuery=function(a,raw,w){withDb(function(){
+  var W=w.slice(1),show=false,fmt='${binary:Package}\t${Version}\n',ops=[],act=null;
+  for(var i=0;i<W.length;i++){var x=W[i];
+    if(x==='-W'||x==='--show'){show=true;continue}
+    if(x==='-f'||x==='--showformat'){fmt=W[++i];continue}
+    if(/^--showformat=/.test(x)){fmt=x.slice(13);continue}
+    if(/^-f./.test(x)){fmt=x.slice(/^-f=/.test(x)?3:2);continue}
+    if(/^-[lsLS]$/.test(x)||/^--(list|status|listfiles|search)$/.test(x)){act=x;continue}
+    ops.push(x);
+  }
+  if(act){dpkg0([act].concat(ops),raw,['dpkg',act].concat(ops));return}
+  if(!show||fmt===undefined){['dpkg-query: error: '+(fmt===undefined?'--showformat takes one argument':'need an action option'),'','Use --help for help about querying packages.'].forEach(err);P.queue(function(){P.status(2)});return}
+  P.queue(function(){return P.load(['dpkg.js'])});
+  P.queue(function(){
+    pkgSync();var T=D.dpkg||{},out=[],bad=false;
+    var list=PKGS.filter(function(p){return installed(p)||residual(p)});
+    function field(p,k){
+      var rec=T[p[0]]?T[p[0]][0]:[],inst=installed(p);
+      if(k==='binary:Package'||k==='binary:package')return p[0]+(rec.indexOf('Multi-Arch: same')>=0?':amd64':'');
+      if(k==='db:Status-Abbrev')return inst?'ii ':'rc ';
+      if(k==='Package')return p[0];if(k==='Version')return inst?p[1]:'';
+      if(k==='Status')return inst?'install ok installed':'deinstall ok config-files';
+      for(var j=0;j<rec.length;j++)if(rec[j].toLowerCase().indexOf(k.toLowerCase()+': ')===0)return rec[j].slice(k.length+2);
+      if(k==='Architecture')return ALL.test(p[0])?'all':'amd64';
+      return '';
+    }
+    function render(p){
+      return fmt.replace(/\\([nt\\])/g,function(m,c){return c==='n'?'\n':c==='t'?'\t':'\\'}).replace(/\$\{([^};]+)(?:;(-?\d+))?\}/g,function(m,k,wd){
+        var v=field(p,k);if(wd===undefined)return v;var n=+wd;return n<0?v.padEnd(-n):v.padStart(n)});
+    }
+    if(!ops.length)list.forEach(function(p){out.push(render(p))});
+    else ops.forEach(function(x){
+      var re=P.globRe(x),m=list.filter(function(p){return re.test(p[0])});
+      if(!m.length){bad=true;out.push(null);err('dpkg-query: no packages found matching '+x);return}
+      m.forEach(function(p){out.push(render(p))});
+    });
+    var t=out.filter(function(x){return x!==null}).join('');
+    if(t){var L=t.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;lines(L)}
+    if(bad)P.queue(function(){P.status(1)});
+  });
+})};
 function dpkg0(a,raw,w){
   var o=opts(a);
   if(o.has('l','list')){
@@ -3499,14 +3550,24 @@ P.setup(function(){
 });
 /* the programs that have no more here than their first answer (progs/*.js, loaded when first run): that answer, with no arguments,
    --help or --version, and those to -h, -V, -v, -Z, --bogus and a file that is not there (nosuchfile) where they differ; for anything
-   else, the first. One that waited for its input then waits for it here, until ^D */
+   else, the first, unless progargs.js has more of it. One that waited for its input then waits for it here, until ^D */
 D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
-  var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];
+  var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0;
+  /* the few that do more with their arguments (progargs.js), for any line but the captured ones */
+  if((a.length||/^(shasum|envsubst)$/.test(n))&&!(a.length===1&&(k||P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))))&&ARGP.test(n)){ /* those two read their input with none */
+    var IN=P.stdin(); /* a pipe's lines, kept: by the time the files have loaded the pipe is no longer to be had */
+    P.queue(function(){if(!D.progArgs)return P.load(['progargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
+  first(V,a);
+}});FIRST[n]=R[n]})};
+var FIRST={},ARGP=/^(lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query)$/;
+D.progFirst=function(n,a){first(FIRST[n],a)};
+function first(V,a){ /* the captured answer to these arguments */
+  var X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];
   if(a.length===1&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))){x=X[a[0]];if(typeof x==='number')x=V[x]===0?V[0]:V[x]}
   var rc=x[0];
   var L=x[1].replace(/\u0001H/g,P.st.home).split('\n');if(L[L.length-1]==='')L.pop();
   if(rc>0)L.forEach(function(l){err(l)});else if(L.length)lines(L);
   if(rc<0){P.input([],function(){});return}
   P.queue(function(){P.status(Math.max(0,rc))});
-}})})};
+}
 })(window.Phosphor);

@@ -175,6 +175,7 @@ function bsdSum(b){var s=0;for(var i=0;i<b.length;i++){s=(s>>1)+((s&1)<<15);s=(s
 function sysvSum(b){var s=0;for(var i=0;i<b.length;i++)s+=b[i];var r=(s&0xffff)+Math.floor(s/65536)%65536;return (r&0xffff)+(r>>16)}
 var HASH={md5sum:['MD5',function(b){return md5(b)},32],sha1sum:['SHA1',sha1,40],sha224sum:['SHA224',function(b){return sha256(b,true)},56],sha256sum:['SHA256',function(b){return sha256(b,false)},64],
   sha384sum:['SHA384',function(b){return sha512(b,true)},96],sha512sum:['SHA512',function(b){return sha512(b,false)},128],b2sum:['BLAKE2b',function(b,l){return blake2b(b,(l||512)/8)},128]};
+D.HASH=HASH; /* for the other programs that sum (shasum, openssl dgst) */
 function escName(x){return /[\\\n\r]/.test(x)?['\\',x.replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/\r/g,'\\r')]:['',x]} /* a name with a backslash or newline: the line starts with one */
 function digester(me){
   var H=HASH[me],isB2=me==='b2sum';
