@@ -250,7 +250,7 @@ function stmt(S,raw){
   if(w==='&END')return;
   /* an assignment: &X = value */
   if(/^&/.test(w)&&T[1]==='='&&!/^&(IF|LOOP|TYPE|READ|STACK|CONTROL|GOTO|SKIP|EXIT|ERROR|ARGS)$/.test(w)){
-    var lhs='&'+(subst(S,[w.slice(1)],false)[0]||''),R=subst(S,T.slice(2)); /* the leftmost symbol is the name, not its value */
+    var lhs='&'+(subst(S,[w.slice(1)],false)[0]||''),R=subst(S,T.slice(2),/^&(CONCAT|LENGTH|DATATYPE|SUBSTR)$/.test(T[2]||'')); /* the leftmost symbol is the name, not its value; a built-in function stays itself */
     /* &31 on, and what only EXEC sets, may not be assigned; &0 and a name that comes to nothing may (so on Release 6) */
     if(/^&\d+$/.test(lhs)?+lhs.slice(1)>30:/^&(INDEX|EXEC|TYPEFLAG|READFLAG|LINENUM|DOS|DISK.)$/.test(lhs)){fail(S,'SPECIAL');return}
     var v;
@@ -269,8 +269,9 @@ function stmt(S,raw){
     show(S,[lhs,'='].concat(R));
     return;
   }
-  if(w.charAt(0)==='&')return control(S,w,T,raw);
-  /* anything else is a CMS command */
+  if(/^&(CONTROL|TYPE|SPACE|EMSG|STACK|PUNCH|ARGS|EXIT|ERROR|CONTINUE|HEX|TIME|GOTO|SKIP|IF|LOOP|READ)$/.test(w))return control(S,w,T,raw);
+  /* anything else is a CMS command, a first token that is not a control word included: its value is the command, and
+     one with none (an unset &CLS) leaves nothing to do, as Release 6 under Hercules does with &FOO or &TYPO X */
   var C=subst(S,T);
   if(!C.length)return;
   return command(S,C);
@@ -345,11 +346,13 @@ function control(S,w,T,raw){
       A=subst(S,T.slice(1));
       var to=A[0];
       if(!to){fail(S,'GOTO');return}
-      S.loops=[];
-      if(to==='TOP'){S.pc=0;return}
-      if(num(to)){var k=+to;if(k<1||k>S.lines.length){fail(S,'GOTO');return}S.pc=k-1;return}
-      var at=label(S,to);
-      if(at<0){fail(S,'GOTO');return}
+      var at;
+      if(to==='TOP')at=0;
+      else if(num(to)){at=+to-1;if(at<0||at>=S.lines.length){fail(S,'GOTO');return}}
+      else{at=label(S,to);if(at<0){fail(S,'GOTO');return}}
+      /* out of a loop ends it; to a line within it (its last, -END, say) the loop goes on, as the help disk's HELP EXEC
+         has it read every argument with &LOOP -END &INDEX and &GOTO -END */
+      S.loops=S.loops.filter(function(L){return at>=L.start&&at<=L.end});
       S.pc=at;return;
     case '&SKIP':
       A=subst(S,T.slice(1));

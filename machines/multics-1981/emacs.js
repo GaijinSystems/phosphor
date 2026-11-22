@@ -553,10 +553,16 @@ function Editor(){
     for(var b in BIND)if(BIND[b]===cmd)return b;
     return null;
   }
-  function fillText(t,W0){ /* the documentation's paragraphs filled as runoff-fill-region fills them */
-    var out=[];
-    t.split('\n\n').forEach(function(par,i){
-      if(i)out.push('');
+  function fillText(t,W0){ /* the documentation's paragraphs filled as region-fill-by-paragraphs fills them: a line that
+    begins with a blank, or is blank, stays as it is; any other begins a paragraph that runs to the next blank line */
+    var out=[],L=String(t).split('\n'),i=0,P0=[];
+    while(i<L.length){
+      if(!L[i].trim()||/^\s/.test(L[i])){out.push(L[i].replace(/\s+$/,''));i++;continue}
+      P0=[];while(i<L.length&&L[i].trim())P0.push(L[i++]);
+      fill(P0.join(' '));
+    }
+    return out;
+    function fill(par){
       var l='';
       par.split(/\s+/).filter(Boolean).forEach(function(w){
         if(!l){l=w;return}
@@ -564,8 +570,7 @@ function Editor(){
         if(l.length+gap+w.length>W0){out.push(l);l=w}else l+=' '.repeat(gap)+w;
       });
       if(l)out.push(l);
-    });
-    return out;
+    }
   }
   function docOf(cmd,key){ /* insert-command-doc: the text, $$$ the key asked about, $$name$ the key a command is on */
     var D=M.EMACSDOC||{},t;
