@@ -539,6 +539,7 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
     if(crashed)return;
     try{statement(st,c.s,a)}catch(e){if(e instanceof Crash){crashed=true;return}if(!(e instanceof Ferr))throw e;E(e.msg);if(e.msg==='syntax error')touch=[]}
     touch.forEach(function(v){v.used=true});
+    if(opt.genErr&&opt.genErr.line===st.line)E(opt.genErr.msg);
   });
   if(crashed)return {out:out,nerr:nerr,units:units,crash:true};
   C.pend.forEach(function(e){E(e.msg,e.line)});
@@ -3159,14 +3160,18 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
   function dofort(f,n){
     var src=P.text(n).map(String);
     if(names)diag(f+':');
-    var o2=Object.assign({},opt);
+    var o2=Object.assign({},opt),asm=null;
+    if(opt.i2&&P.bsdF77gen){ /* with -i2, f77pass1's own errors about short integers (f77gen.js) join the others */
+      asm=P.bsdF77gen(f,src,{onetrip:opt.onetrip,r8:opt.r8,O:opt.O,g:opt.g,C:opt.C,i2:true});
+      if(asm===null&&P.bsdF77gen.err)o2.genErr=P.bsdF77gen.err;
+    }
     var res=compile(f,src,o2);
     res.out.forEach(diag);
     if(res.crash){diag('longjmp botch');diag('Illegal instruction'); /* after the botch's NUL, which the terminal does not show */diag('Compiler error in file '+f+': see a system manager');crashed=true;return false}
     if(res.nerr){diag('');diag('Error.  No assembly.');return false}
     if(verbose)diag('PASS2.  ASM.');
     /* f77pass1's code generation and /lib/f1 (f77gen.js): the .s, which as assembles; f77.js's estimate where it cannot */
-    var asm=P.bsdF77gen?P.bsdF77gen(f,src,{onetrip:opt.onetrip,r8:opt.r8,O:opt.O}):null;
+    if(!opt.i2)asm=P.bsdF77gen?P.bsdF77gen(f,src,{onetrip:opt.onetrip,r8:opt.r8,O:opt.O,g:opt.g,C:opt.C}):null;
     if(opt.S&&asm!==null){
       var sn=lastField(f).replace(/\.[^.]$/,'.s'),L=asm.split('\n');if(L[L.length-1]==='')L.pop();
       if(!P.writeFile(sn,L,false)){diag("Can't open "+sn);return false}

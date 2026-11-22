@@ -6,8 +6,9 @@
    (the intrinsic functions), equiv.c, data.c (what DATA puts in a variable), fmt.c (FORMATs compiled at compile time), put.c,
    putpcc.c and vax.c (constants and data in the assembly language, and the trees handed to the second pass). The second pass is
    pcc's, /lib/f1 (pcc.js with FORT), which turns those trees into VAX code; the .s is f77pass1's assembly language file, its data
-   file, then what /lib/f1 wrote, as the driver f77.c concatenates them. Not here: f77pass1's own optimizer (-O: optim.c, regalloc.c),
-   the debugger's stabs (-g) and checking subscripts (-C), for which the code is laid out as without them.
+   file, then what /lib/f1 wrote, as the driver f77.c concatenates them (with -g, the data file last). With -O, f77pass1's own
+   optimizer runs at each END (optim.c, bb.c, optcse.c, optloop.c, regalloc.c) and /lib/c2 -f (c2.js) goes over /lib/f1's output;
+   -g adds the debugger's stabs (stab.c), -C the subscript checks (expr.c subcheck), -i2 makes integers and logicals short.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
 
    f77pass1 is 4.3BSD's, under the Regents' licence:
@@ -154,7 +155,7 @@ function pass1(infname,srcLines,opt){
   function asmf(s){asmT.push(s)}
   function initf(s){initT.push(s)}
   /* ---------- main.c, init.c ---------- */
-  var tyint=TYLONG,tylogical=TYLONG,shortsubs=false,onetripflag=!!opt.onetrip,checksubs=false,dblflag=!!opt.r8,optimflag=false;
+  var tyint=opt.i2?TYSHORT:TYLONG,tylogical=tyint,shortsubs=true,onetripflag=!!opt.onetrip,checksubs=!!opt.C,sdbflag=!!opt.g&&!opt.O,lineno=0,dblflag=!!opt.r8,optimflag=!!opt.O;
   var procno=0,lwmno=0,lastlabno=10,lastvarno=0,nliterals=0,litpool=[],nerr=0;
   var extsymtab=[],eqvclass=[],nequiv=0,eqvstart=0,hashtab=new Array(MAXHASH),labeltab=[],ctlstack=[];
   var parstate,headerdone,blklevel,saveall,substars,thislabel,proctype,procname,procclass,nentry,multitype,typeaddr,retslot,
@@ -178,6 +179,7 @@ function pass1(infname,srcLines,opt){
     fudgelabel=0;impltype=[];implleng=[];implstg=[];
     setimpl(dblflag?TYDREAL:TYREAL,0,'a','z');setimpl(tyint,0,'i','n');setimpl(-STGBSS,0,'a','z');
     setlog();
+    setopt();
     bsslabel=++lastvarno;anylocals=false;anyinits=false;
   }
   function setimpl(type,length,c1,c2){
@@ -186,7 +188,8 @@ function pass1(infname,srcLines,opt){
     type=lengtype(type,length);if(type!==TYCHAR)length=0;
     for(i=a;i<=b;i++){impltype[i]=type;implleng[i]=length}
   }
-  function err(m){nerr++;throw new Unsupported('error: '+m)}
+  function err(m){nerr++;var e=new Unsupported('error: '+m);e.line=lineno;throw e}
+  function dclerr(m,v){err('Declaration error for '+varstr(v.varname)+': '+m)}
   function warn(){}
   function badtype(w,t){throw new Unsupported(w+': bad type '+t)}
   function badop(w,o){throw new Unsupported(w+': bad op '+o)}
@@ -311,6 +314,7 @@ function pass1(infname,srcLines,opt){
     case TLIST:e.listp=p.listp.map(cpexpr);break;
     case TADDR:e.vleng=cpexpr(p.vleng);e.memoffset=cpexpr(p.memoffset);e.istemp=false;break;
     case TPRIM:e.argsp=cpexpr(p.argsp);e.fcharp=cpexpr(p.fcharp);e.lcharp=cpexpr(p.lcharp);break;
+    case TTEMP:e.vleng=cpexpr(p.vleng);e.istemp=false;break;
     case TIMPLDO:break;
     default:badtag('cpexpr',p.tag);
     }
@@ -319,7 +323,7 @@ function pass1(infname,srcLines,opt){
   function frexpr(p){ /* only a temporary given back matters here (frtemp): the rest is garbage */
     if(!p)return;
     switch(p.tag){
-    case TADDR:if(p.istemp){frtemp(p);return}frexpr(p.memoffset);break;
+    case TADDR:if(!optimflag&&p.istemp){frtemp(p);return}frexpr(p.memoffset);break;
     case TEXPR:frexpr(p.leftp);if(p.rightp)frexpr(p.rightp);if(p.vleng)frexpr(p.vleng);break;
     case TLIST:p.listp.forEach(frexpr);break;
     case TPRIM:frexpr(p.argsp);frexpr(p.fcharp);frexpr(p.lcharp);break;
@@ -409,7 +413,7 @@ function pass1(infname,srcLines,opt){
   function mkscalar(np){
     vardcl(np);
     var ap=mkaddr(np);
-    if(!checksubs&&np.vstg===STGARG){
+    if(!checksubs&&!sdbflag&&np.vstg===STGARG){
       var dp=np.vdim;
       ap.memoffset=mkexpr(OPSTAR,np.vtype===TYCHAR?cpexpr(np.vleng):ICON(typesizeL[np.vtype]),cpexpr(dp.baseoffset));
     }
@@ -539,7 +543,8 @@ function pass1(infname,srcLines,opt){
     else if(n>0){
       prod=sub[--n];
       while(--n>=0)prod=mkexpr(OPPLUS,sub[n],mkexpr(OPSTAR,prod,cpexpr(dimp.dims[n].dimsize)));
-      if(checksubs||np.vstg!==STGARG)prod=mkexpr(OPMINUS,prod,cpexpr(dimp.baseoffset));
+      if(checksubs||np.vstg!==STGARG||sdbflag)prod=mkexpr(OPMINUS,prod,cpexpr(dimp.baseoffset));
+      if(checksubs)prod=subcheck(np,prod);
       size=np.vtype===TYCHAR?cpexpr(np.vleng):ICON(typesizeL[np.vtype]);
       var o2=oftwo(size);
       if(!o2)prod=mkexpr(OPSTAR,prod,size);else prod=mkexpr(OPLSHIFT,prod,o2);
@@ -548,6 +553,27 @@ function pass1(infname,srcLines,opt){
     if(p.fcharp&&np.vtype===TYCHAR)offp=mkexpr(OPPLUS,offp,mkexpr(OPMINUS,cpexpr(p.fcharp),ICON(1)));
     return offp;
   }
+  /* expr.c subcheck (-C): a subscript checked against the array's size, s_rnge called when it is out of range; the names it
+     passes are the array's name and the procedure's, XL bytes of f77pass1's memory each (blank-padded names; for a main
+     program without a name, the string "MAIN     " and the bytes after it in f77pass1's data) */
+  function subcheck(np,p){
+    var dimp=np.vdim,t,checkvar,checkcond,badcall;
+    if(dimp.nelt===null)return p;
+    if(ISICON(p)){
+      if(p.ci<0)return badsub();
+      if(ISICON(dimp.nelt)){if(p.ci<dimp.nelt.ci)return p;return badsub()}
+    }
+    if(p.tag===TADDR&&p.vstg===STGREG){checkvar=cpexpr(p);t=p}
+    else{checkvar=mktemp(p.vtype,null);t=mkexpr(OPASSIGN,cpexpr(checkvar),p)}
+    checkcond=mkexpr(OPLT,t,cpexpr(dimp.nelt));
+    if(!ISICON(p))checkcond=mkexpr(OPAND,checkcond,mkexpr(OPLE,ICON(0),cpexpr(checkvar)));
+    badcall=call4(p.vtype,'s_rnge',mkstrcon(VL,blankpad(np.varname,VL)),mkconv(TYLONG,cpexpr(checkvar)),mkstrcon(XL,procbytes()),ICON(lineno));
+    badcall.opcode=OPCCALL;
+    return mkexpr(OPQUEST,checkcond,mkexpr(OPCOLON,checkvar,badcall));
+    function badsub(){err('subscript on variable '+np.varname+' out of range');return ICON(0)}
+  }
+  function blankpad(s,n){while(s.length<n)s+=' ';return s.slice(0,n)}
+  function procbytes(){return procname==='MAIN'?'MAIN     \0\0\0ï\u0001\u0002\0':blankpad(procname,XL)}
   function newaddr(){return {tag:TADDR,vtype:0,vclass:0,vstg:0,vleng:null,memno:0,memoffset:null,istemp:false,isarray:false,issaved:false,ntempelt:0,varleng:0,varsize:0}}
   function mkaddr(p){
     var extp,t;
@@ -1091,6 +1117,7 @@ function pass1(infname,srcLines,opt){
     if(parstate<INDATA)enddcl();
     if(ctlstack.length)err('DO loop or BLOCK IF not closed');
     labeltab.forEach(function(lp){if(lp.stateno!==0&&!lp.labdefined)err('missing statement number '+lp.stateno)});
+    if(optimflag)optimize();
     outiodata();
     epicode();
     procode();
@@ -1118,6 +1145,7 @@ function pass1(infname,srcLines,opt){
     entries=[p];
     procclass=cls;
     retlabel=newlabel();
+    if(sdbflag)entrystab(p,cls);
   }
   function newentry(v){
     var p=mkext(varunder(v.varname));
@@ -1148,6 +1176,7 @@ function pass1(infname,srcLines,opt){
     q.vclass=cls;q.vprocclass=PTHISPROC;
     settype(q,type,length);
     if(parstate>=INDATA)doentry(p);
+    if(sdbflag)entrystab(p,cls);
   }
   function epicode(){
     if(procclass===CLPROC){
@@ -1188,7 +1217,7 @@ function pass1(infname,srcLines,opt){
   function doentry(ep){
     var type,np,q;
     ++nentry;
-    if(procclass===CLMAIN){putlabel(ep.entrylabel);return}
+    if(procclass===CLMAIN){xlabel(ep.entrylabel);return}
     else if(procclass===CLBLOCK)return;
     impldcl(np=mkname(nounder(ep.entryname.extname)));
     type=np.vtype;
@@ -1222,7 +1251,7 @@ function pass1(infname,srcLines,opt){
         else if(nentry===1)nextarg(TYLENG);
       }else if(q.vclass===CLPROC&&nentry===1)nextarg(TYLENG);
     });
-    putlabel(ep.entrylabel);
+    xlabel(ep.entrylabel);
   }
   function nextarg(type){var k=lastargslot;lastargslot+=typesizeL[type];return k}
   function dobss(){
@@ -1247,6 +1276,14 @@ function pass1(infname,srcLines,opt){
       }
     }
     outlocvars(varsizes);
+    if(sdbflag){
+      entries.forEach(function(ep){ep.arglist.forEach(function(q){if(q&&q.vstg===STGARG){q.vdcldone=true;namestab(q)}})});
+      hashorder().forEach(function(q){
+        if(q.vtype===TYUNKNOWN||q.vtype===TYERROR)return;
+        q.vdcldone=true;
+        if(ONEOF(q.vclass,M(CLVAR)|M(CLPARAM)|M(CLPROC))&&!ONEOF(q.vstg,M(STGCOMMON)|M(STGARG)))namestab(q);
+      });
+    }
   }
   function enlist(vs,size,np,ep){ /* the lists of small variables by size, from the first one's size up; each newest first */
     var sp=0;
@@ -1321,16 +1358,19 @@ function pass1(infname,srcLines,opt){
   function docommon(){
     extsymtab.forEach(function(p){
       if(p.extstg!==STGCOMMON)return;
+      if(sdbflag)prstab(varstr(p.extname),N_BCOMM,0,null);
       p.extp.forEach(function(v){
         if(!v.vdcldone)vardcl(v);
         var type=v.vtype,size,t;
-        if(p.extleng%typealignL[type]!==0){err('common alignment')}
+        if(p.extleng%typealignL[type]!==0){dclerr('common alignment',v)}
         v.voffset=p.extleng;v.varno=p.idx;
         size=type===TYCHAR?v.vleng.ci:typesizeL[type];
         if((t=v.vdim)){if(t.nelt&&ISCONST(t.nelt))size*=t.nelt.ci;else err('adjustable array in common')}
         p.extleng+=size;
+        if(sdbflag)namestab(v);
       });
       p.extp=[];
+      if(sdbflag)prstab(varstr(p.extname),N_ECOMM,0,null);
     });
   }
   function docomleng(){
@@ -1340,7 +1380,7 @@ function pass1(infname,srcLines,opt){
       p.extleng=0;
     });
   }
-  function frtemp(p){void p}
+  function frtemp(p){if(optimflag)frtempopt(p)} /* not optimizing: the blocks given back are not used again */
   function autovar(nelt,t,lengp){
     var leng,q;
     if(lengp){if(ISICON(lengp))leng=lengp.ci;else fatal('automatic variable of nonconstant length')}
@@ -1353,7 +1393,6 @@ function pass1(infname,srcLines,opt){
     q.memoffset=ICON(-autoleng);
     return q;
   }
-  function mktmpn(nelt,type,lengp){return mkaltmpn(nelt,type,lengp)}
   function mktemp(type,lengp){return mktmpn(1,type,lengp)}
   function mkaltemp(type,lengp){return mkaltmpn(1,type,lengp)}
   function mkaltmpn(nelt,type,lengp){
@@ -1424,7 +1463,13 @@ function pass1(infname,srcLines,opt){
     v.vdim=p={ndim:nd,nelt:ICON(1),baseoffset:null,basexpr:null,dims:[],lbs:[]};
     for(i=0;i<nd;++i)p.lbs[i]=dims[i].lb&&ISICON(dims[i].lb)?dims[i].lb.ci:1;
     for(i=0;i<nd;++i){
-      p.dims[i]={dimsize:null,dimexpr:null};
+      p.dims[i]={dimsize:null,dimexpr:null,lb:null,ub:null,lbaddr:null,ubaddr:null};
+      if(sdbflag){ /* the bounds kept for the stabs */
+        p.dims[i].lb=dims[i].lb?cpexpr(dims[i].lb):ICON(1);
+        p.dims[i].lbaddr=ISCONST(p.dims[i].lb)?null:autovar(1,tyint,null);
+        p.dims[i].ub=dims[i].ub?cpexpr(dims[i].ub):ICON(1);
+        p.dims[i].ubaddr=ISCONST(p.dims[i].ub)?null:autovar(1,tyint,null);
+      }
       if((q=dims[i].ub)===null){
         if(i===nd-1)p.nelt=null;else err('only last bound may be asterisk');
         p.dims[i].dimsize=ICON(1);p.dims[i].dimexpr=null;
@@ -1500,19 +1545,22 @@ function pass1(infname,srcLines,opt){
     var k,ext=extsymtab[comno];
     if(comoffset+p.eqvbottom<0)err('attempt to extend common backward');
     if((k=comoffset+p.eqvtop)>ext.extleng)ext.extleng=k;
+    if(sdbflag)prstab(varstr(ext.extname),N_BCOMM,0,null);
     p.equivs.forEach(function(q){
       var np=q.eqvname,ovarno,offq;
       if(!np)return;
       switch(np.vstg){
-      case STGUNKNOWN:case STGBSS:np.vstg=STGCOMMON;np.varno=comno;np.voffset=comoffset-q.eqvoffset;break;
+      case STGUNKNOWN:case STGBSS:np.vstg=STGCOMMON;np.varno=comno;np.voffset=comoffset-q.eqvoffset;if(sdbflag)namestab(np);break;
       case STGEQUIV:
         ovarno=np.varno;offq=comoffset-q.eqvoffset-np.voffset;
         np.vstg=STGCOMMON;np.varno=comno;np.voffset=comoffset+q.eqvoffset;
         if(ovarno!==eqvclass.indexOf(p))eqvcommon(eqvclass[ovarno],comno,offq);
+        if(sdbflag)namestab(np);
         break;
       case STGCOMMON:if(comno!==np.varno||comoffset!==np.voffset+q.eqvoffset)err('inconsistent common usage');break;
       }
     });
+    if(sdbflag)prstab(varstr(ext.extname),N_ECOMM,0,null);
     p.equivs=[];p.eqvbottom=p.eqvtop=0;
   }
   function eqveqv(nvarno,ovarno,delta){
@@ -1573,6 +1621,7 @@ function pass1(infname,srcLines,opt){
     if(p.tag===TEXPR&&p.opcode===OPCONCAT)return lencat(p.leftp)+lencat(p.rightp);
     if(p.vleng&&ISICON(p.vleng))return p.vleng.ci;
     if(p.tag===TADDR&&p.varleng)return p.varleng;
+    if(p.tag===TTEMP&&p.varleng)return p.varleng;
     err('impossible element in concatenation');
   }
   function putconst(p){
@@ -1615,7 +1664,7 @@ function pass1(infname,srcLines,opt){
   }
   function putstr(f,s,n){ /* a string, from a longword, padded with NULs (at least one longword more if it fills them) */
     var b=[],i=0,k;
-    for(k=0;k<n;k++){b[i++]=k<s.length?s.charCodeAt(k)&255:0;if(i===4){prchars(f,b,0);prchars(f,b,2);i=0}}
+    for(k=0;k<n;k++){b[i++]=k<s.length?(s.charCodeAt(k)&255)<<24>>24:0;if(i===4){prchars(f,b,0);prchars(f,b,2);i=0}}
     while(i<4)b[i++]=0;
     prchars(f,b,0);prchars(f,b,2);
   }
@@ -1768,10 +1817,14 @@ function pass1(infname,srcLines,opt){
     ep.arglist.forEach(function(q){
       if(!(dp=q.vdim))return;
       for(i=0;i<dp.ndim;++i)if(dp.dims[i].dimexpr)puteq(fixtype(cpexpr(dp.dims[i].dimsize)),fixtype(cpexpr(dp.dims[i].dimexpr)));
+      if(sdbflag)for(i=0;i<dp.ndim;++i){
+        if(dp.dims[i].lbaddr)puteq(fixtype(cpexpr(dp.dims[i].lbaddr)),fixtype(cpexpr(dp.dims[i].lb)));
+        if(dp.dims[i].ubaddr)puteq(fixtype(cpexpr(dp.dims[i].ubaddr)),fixtype(cpexpr(dp.dims[i].ub)));
+      }
       size=typesizeL[q.vtype];
       if(q.vtype===TYCHAR){if(ISICON(q.vleng))size*=q.vleng.ci;else size=-1}
       if(dp.basexpr)puteq(cpexpr(fixtype(dp.baseoffset)),cpexpr(fixtype(dp.basexpr)));
-      if(!checksubs){
+      if(!checksubs&&!sdbflag){
         if(dp.basexpr){
           tp=size>0?ICON(size):cpexpr(q.vleng);
           putforce(TYINT,fixtype(mkexpr(OPSTAR,tp,cpexpr(dp.baseoffset))));
@@ -2219,13 +2272,111 @@ function pass1(infname,srcLines,opt){
     return offset;
   }
 
+  /* ---------------- stab.c: the debugger's symbol table entries (-g) ---------------- */
+  var N_GSYM=0x20,N_FUN=0x24,N_STSYM=0x26,N_LCSYM=0x28,N_SLINE=0x44,N_SO=0x64,N_LSYM=0x80,N_PSYM=0xa0,N_BCOMM=0xe2,N_ECOMM=0xe4;
+  var typenum=[]; /* stab.c's static: which types' entries this run of f77pass1 has written */
+  function hex(n){return (n>>>0).toString(16)}
+  function prstab(s,code,type,loc){
+    if(!sdbflag)return;
+    var locout=loc===null?'0':loc;
+    if(s===null)p2pass('\t.stabn\t0x'+hex(code)+',0,0x'+hex(type)+','+locout+'\n');
+    else p2pass('\t.stabs\t"'+s+'",0x'+hex(code)+',0,0x'+hex(type)+','+locout+'\n');
+  }
+  function linenostab(n){p2pass('\t.stabd\t0x'+hex(N_SLINE)+',0,'+n+'\n')}
+  function pad2(n){n=String(n);return n.length<2?' '+n:n}
+  function entrystab(p,cls){
+    var et,q,s;
+    switch(cls){
+    case CLMAIN:
+      et=writestabtype(TYSUBR);
+      p2pass('\t.stabs\t"MAIN:F'+pad2(et)+'",0x'+hex(N_FUN)+',0,0,L'+p.entrylabel+'\n');
+      break;
+    case CLBLOCK:break;
+    default:
+      if(!(q=p.enamep))fatal('entrystab has no nameblock');
+      s='\t.stabs\t"'+varstr(q.varname)+':F';
+      if(q.vtype===TYUNKNOWN||(q.vtype===TYCHAR&&!q.vleng))s+=pad2(writestabtype(TYSUBR));
+      else s+=addtypeinfo(q);
+      p2pass(s+'",0x'+hex(N_FUN)+',0,0,L'+p.entrylabel+'\n');
+    }
+  }
+  function namestab(p){
+    var varname,classname,ep,ignore=false,s;
+    if(!p.vdcldone)return;
+    varname=varstr(p.varname);
+    switch(p.vclass){
+    case CLPARAM:
+      if((ep=p.vparamval)&&ep.tag===TCONST){
+        switch(ep.vtype){
+        case TYLONG:case TYSHORT:case TYLOGICAL:case TYADDR:classname='c=i'+ep.ci;break;
+        case TYREAL:case TYDREAL:classname='c=r'+dnumber(ep.cd[0]).toFixed(6);break;
+        default:ignore=true;
+        }
+      }else ignore=true;
+      break;
+    case CLVAR:case CLUNKNOWN:classname=p.vstg===STGARG?'v':'V';break;
+    case CLPROC:if(p.vstg===STGARG){classname='v';break}
+      /* falls through */
+    case CLMAIN:case CLENTRY:case CLBLOCK:ignore=true;break;
+    }
+    if(ignore)return;
+    s='\t.stabs\t"'+varname+':'+classname+addtypeinfo(p);
+    switch(p.vstg){
+    case STGUNKNOWN:case STGCONST:case STGEXT:case STGINTR:case STGSTFUNCT:case STGLENG:case STGNULL:case STGREG:case STGINIT:
+      if(p.vclass===CLPARAM){s+='",0x'+hex(N_LSYM)+',0,0,0\n';break}
+      s+='",0x'+hex(N_LSYM)+",0,0,0 /* don't know how to calc loc for stg "+p.vstg+'*/ \n';break;
+    case STGARG:s+='",0x'+hex(N_PSYM)+',0,0,'+(p.varno+ARGOFFSET)+' \n';break;
+    case STGCOMMON:s+='",0x'+hex(N_GSYM)+',0,0,'+p.voffset+'\n';break;
+    case STGBSS:s+='",0x'+hex(p.inlcomm?N_LCSYM:N_STSYM)+',0,0,v.'+p.varno+'\n';break;
+    case STGEQUIV:s+='",0x'+hex(p.inlcomm?N_LCSYM:N_STSYM)+',0,0,'+memname(STGEQUIV,p.varno)+' + '+p.voffset+' \n';break;
+    case STGAUTO:s+='",0x'+hex(N_LSYM)+',0,0,-'+p.voffset+' \n';break;
+    }
+    p2pass(s);
+  }
+  var STABNAME=['unknown','addr','integer*2','integer','real','double precision','complex','double complex','logical','char','void','error','logical*2'],
+    STABLO=[0,0,-32768,-2147483648,4,8,8,16,4,0,0,0,2],STABHI=[0,-1,32767,2147483647,0,0,0,0,0,127,0,0,0];
+  function writestabtype(type){
+    if(type<0||type>NTYPES)badtype('writestabtype',type);
+    if(type===TYLOGICAL&&tylogical===TYSHORT)type=NTYPES;
+    if(typenum[type])return typenum[type];
+    typenum[type]=type;
+    p2pass('\t.stabs\t"'+STABNAME[type]+':t'+type+'=r'+type+';'+STABLO[type]+';'+STABHI[type]+';",0x'+hex(N_GSYM)+',0,0,0 \n');
+    return typenum[type];
+  }
+  function getbasenum(p){
+    var t=p.vclass===CLPROC&&p.vstg===STGARG?TYADDR:p.vtype;
+    if(t<TYADDR||t>TYSUBR)err("can't get dbx basetype information");
+    if(p.vtype===TYCHAR||p.vdim)writestabtype(TYINT);
+    return writestabtype(t);
+  }
+  function addtypeinfo(p){ /* the type part of an entry, as text */
+    var i,tnum,lb,ub,s='',d;
+    if(p.tag!==TNAME)badtag('addtypeinfo',p.tag);
+    if(p.vclass===CLPARAM)return '';
+    tnum=getbasenum(p);
+    if(p.vdim){
+      for(i=p.vdim.ndim-1;i>=0;--i){
+        d=p.vdim.dims[i];
+        lb=d.lbaddr?'T'+d.lbaddr.memoffset.ci:String(d.lb.ci);
+        ub=d.ubaddr?'T'+d.ubaddr.memoffset.ci:String(d.ub.ci);
+        s+='ar'+TYINT+';'+lb+';'+ub+';';
+      }
+    }
+    if(p.vtype===TYCHAR){
+      if(!p.vleng)fatal('missing length in addtypeinfo for character variable '+p.varname);
+      s+='ar'+TYINT+';1;'+(ISCONST(p.vleng)?String(p.vleng.ci):'A'+(p.vleng.memno+ARGOFFSET))+';';
+    }
+    return s+tnum;
+  }
+  function dnumber(a){var x=dval(a);return Number(x.num)/Number(x.den)}
+
   /* ---------------- exec.c ---------------- */
   function top(){return ctlstack[ctlstack.length-1]}
   function exif(p){
     pushctl(CTLIF);
     top().elselabel=newlabel();
     if((p=fixtype(p)).vtype!==TYLOGICAL)err('non-logical expression in IF statement');
-    putif(p,top().elselabel);
+    xif(p,top().elselabel);
   }
   function exelif(p){
     var oldelse,c=top();
@@ -2233,19 +2384,19 @@ function pass1(infname,srcLines,opt){
     if(!c||c.ctltype!==CTLIF)err('elseif out of place');
     if(c.endlabel===0)c.endlabel=newlabel();
     oldelse=c.elselabel;c.elselabel=newlabel();
-    putgoto(c.endlabel);putlabel(oldelse);putif(p,c.elselabel);
+    xgoto(c.endlabel);xlabel(oldelse);xif(p,c.elselabel);
   }
   function exelse(){
     var c=top();
     if(!c||c.ctltype!==CTLIF)err('else out of place');
     if(c.endlabel===0)c.endlabel=newlabel();
     c.ctltype=CTLELSE;
-    putgoto(c.endlabel);putlabel(c.elselabel);
+    xgoto(c.endlabel);xlabel(c.elselabel);
   }
   function exendif(){
     var c=top();
-    if(c&&c.ctltype===CTLIF){putlabel(c.elselabel);if(c.endlabel)putlabel(c.endlabel);popctl()}
-    else if(c&&c.ctltype===CTLELSE){putlabel(c.endlabel);popctl()}
+    if(c&&c.ctltype===CTLIF){xlabel(c.elselabel);if(c.endlabel)xlabel(c.endlabel);popctl()}
+    else if(c&&c.ctltype===CTLELSE){xlabel(c.endlabel);popctl()}
     else err('endif out of place');
   }
   function pushctl(code){ctlstack.push({ctltype:code,endlabel:0,elselabel:0,doposlabel:0,doneglabel:0,dolabel:0,donamep:null,domax:null,dostep:null,dostepsign:0});++blklevel}
@@ -2256,7 +2407,7 @@ function pass1(infname,srcLines,opt){
       else if(lp.blklevel>blklevel)lp.blklevel=blklevel;
     });
   }
-  function exgoto(lab){putgoto(lab.labelno)}
+  function exgoto(lab){xgoto(lab.labelno)}
   function exequals(lp,rp){
     var np;
     if(lp.tag!==TPRIM)err('assignment to a non-variable');
@@ -2268,7 +2419,7 @@ function pass1(infname,srcLines,opt){
       if(np.vclass===CLPROC&&np.vprocclass===PTHISPROC&&proctype===TYSUBR)err('assignment to a subroutine name');
       if(parstate<INDATA)enddcl();
       parstate=INEXEC;
-      puteq(mklhs(lp),fixtype(rp));
+      var rr=fixtype(rp);xeq(mklhs(lp),rr); /* pcc evaluates the arguments right to left */
     }
   }
   function mkstfunct(lp,rp){
@@ -2293,8 +2444,8 @@ function pass1(infname,srcLines,opt){
     settype(name,TYSUBR,0);
     p=mkfunct(mkprim(name,args,null));
     p.vtype=p.leftp.vtype=TYINT;
-    if(nstars>0)putcmgo(p,nstars,labels);
-    else putexpr(p);
+    if(nstars>0){if(optimflag)optbuff(SKCMGOTO,p,nstars,labels);else putcmgo(p,nstars,labels)}
+    else if(optimflag)optbuff(SKCALL,p,0,0);else putexpr(p);
   }
   function exstop(stop,p){
     var q;
@@ -2305,7 +2456,8 @@ function pass1(infname,srcLines,opt){
         if(q.length>0){p.ccp=q;p.vtype=TYCHAR;p.vleng=ICON(q.length)}else p=mkstrcon(0,'');
       }else if(p.vtype!==TYCHAR)err('pause/stop argument must be integer or string');
     }else p=mkstrcon(0,'');
-    putexpr(call1(TYSUBR,stop?'s_stop':'s_paus',p));
+    if(optimflag)optbuff(stop?SKSTOP:SKPAUSE,p,0,0);
+    else putexpr(call1(TYSUBR,stop?'s_stop':'s_paus',p));
   }
   var VARSTEP=0,POSSTEP=1,NEGSTEP=2;
   function exdo(range,spec){
@@ -2327,7 +2479,7 @@ function pass1(infname,srcLines,opt){
     if(spec.length>4)err('too many DO parameters');
     if(i===2){par[2]=ICON(1);cst[2]=ICON(1)}
     c.donamep=np;np.vdovar=true;
-    if(enregister(np)){dostgp=dovarp;dovarp=mkplace(np)}else dostgp=null;
+    if(!optimflag&&enregister(np)){dostgp=dovarp;dovarp=mkplace(np)}else dostgp=null;
     c.endlabel=newlabel();c.dobodylabel=newlabel();c.doposlabel=newlabel();c.doneglabel=newlabel();
     c.domax=cst[1]?par[1]:mktemp(dotype,null);
     if(cst[2]){
@@ -2335,33 +2487,35 @@ function pass1(infname,srcLines,opt){
       if((incsign=conssgn(cst[2]))===0)err('zero DO increment');
       c.dostepsign=incsign>0?POSSTEP:NEGSTEP;
     }else{c.dostep=mktemp(dotype,null);c.dostepsign=VARSTEP}
+    var doslot=optimflag?optbuff(SKDOHEAD,null,0,c):null;
     if(cst[1]&&cst[0]&&c.dostepsign!==VARSTEP){
-      puteq(cpexpr(dovarp),cpexpr(par[0]));
+      xeq(cpexpr(dovarp),cpexpr(par[0]));
       if(!onetripflag){
         q=mkexpr(OPMINUS,cpexpr(cst[1]),cpexpr(cst[0]));
-        if(incsign*conssgn(q)===-1)putgoto(c.endlabel);
+        if(incsign*conssgn(q)===-1)xgoto(c.endlabel);
       }
     }else if(c.dostepsign!==VARSTEP&&!onetripflag){
       if(cst[1])q=cpexpr(c.domax);else q=mkexpr(OPASSIGN,cpexpr(c.domax),par[1]);
       q1=mkexpr(OPASSIGN,cpexpr(dovarp),par[0]);
       q=mkexpr(c.dostepsign===POSSTEP?OPGE:OPLE,q,q1);
-      putif(q,c.endlabel);
+      xif(q,c.endlabel);
     }else{
-      if(!cst[1])puteq(cpexpr(c.domax),par[1]);
+      if(!cst[1])xeq(cpexpr(c.domax),par[1]);
       q=par[0];
       if(!onetripflag)q=mkexpr(OPMINUS,q,mkexpr(OPASSIGN,cpexpr(c.dostep),par[2]));
-      puteq(cpexpr(dovarp),q);
-      if(onetripflag&&c.dostepsign===VARSTEP)puteq(cpexpr(c.dostep),par[2]);
+      xeq(cpexpr(dovarp),q);
+      if(onetripflag&&c.dostepsign===VARSTEP)xeq(cpexpr(c.dostep),par[2]);
     }
     if(c.dostepsign===VARSTEP){
-      if(onetripflag)putgoto(c.dobodylabel);
-      else putif(mkexpr(OPGE,cpexpr(c.dostep),ICON(0)),c.doneglabel);
-      putlabel(c.doposlabel);
+      if(onetripflag)xgoto(c.dobodylabel);
+      else xif(mkexpr(OPGE,cpexpr(c.dostep),ICON(0)),c.doneglabel);
+      xlabel(c.doposlabel);
       var incr=mkexpr(OPPLUSEQ,cpexpr(dovarp),cpexpr(c.dostep));
-      putif(mkexpr(OPLE,incr,cpexpr(c.domax)),c.endlabel);
+      xif(mkexpr(OPLE,incr,cpexpr(c.domax)),c.endlabel);
     }
-    putlabel(c.dobodylabel);
-    if(dostgp)puteq(dostgp,dovarp);
+    xlabel(c.dobodylabel);
+    if(dostgp)xeq(dostgp,dovarp);
+    if(optimflag)doslot.nullslot=optbuff(SKNULL,null,0,0);
   }
   function enddo(here){
     var c,np,ap,rv,t;
@@ -2371,15 +2525,17 @@ function pass1(infname,srcLines,opt){
       if((np=c.donamep)){
         rv=mkplace(np);
         t=mkexpr(OPPLUSEQ,cpexpr(rv),cpexpr(c.dostep));
+        var doslot=optimflag?optbuff(SKENDDO,null,0,c):null;
         if(c.dostepsign===VARSTEP){
-          putif(mkexpr(OPLE,cpexpr(c.dostep),ICON(0)),c.doposlabel);
-          putlabel(c.doneglabel);
-          putif(mkexpr(OPLT,t,c.domax),c.dobodylabel);
-        }else putif(mkexpr(c.dostepsign===POSSTEP?OPGT:OPLT,t,c.domax),c.dobodylabel);
-        putlabel(c.endlabel);
-        if((ap=memversion(np)))puteq(ap,rv);
-        deregister(c.donamep);
+          xif(mkexpr(OPLE,cpexpr(c.dostep),ICON(0)),c.doposlabel);
+          xlabel(c.doneglabel);
+          xif(mkexpr(OPLT,t,c.domax),c.dobodylabel);
+        }else xif(mkexpr(c.dostepsign===POSSTEP?OPGT:OPLT,t,c.domax),c.dobodylabel);
+        xlabel(c.endlabel);
+        if((ap=memversion(np)))xeq(ap,rv);
+        if(!optimflag)deregister(c.donamep);
         c.donamep.vdovar=false;
+        if(optimflag)doslot.nullslot=optbuff(SKNULL,null,0,0);
       }
       popctl();poplab();
       dorange=0;
@@ -2390,6 +2546,7 @@ function pass1(infname,srcLines,opt){
     var p=mkplace(vname);
     if(p.vtype===TYSHORT)err('insufficient precision in ASSIGN variable');
     else if(!ONEOF(p.vtype,MSKINT|MSKADDR))err('noninteger assign variable');
+    else if(optimflag)optbuff(SKASSIGN,p,labelval.labelno,0);
     else puteq(p,intrconv(p.vtype,mkaddcon(labelval.labelno)));
   }
   function exarif(expr,neglab,zerlab,poslab){
@@ -2399,18 +2556,20 @@ function pass1(infname,srcLines,opt){
     if(lm===lz)exar2(OPLE,expr,lm,lp);
     else if(lm===lp)exar2(OPNE,expr,lm,lz);
     else if(lz===lp)exar2(OPGE,expr,lz,lm);
+    else if(optimflag)optbuff(SKARIF,expr,0,[neglab,zerlab,poslab]);
     else prarif(expr,lm,lz,lp);
   }
-  function exar2(op,e,l1,l2){putif(mkexpr(op,e,ICON(0)),l2);putgoto(l1)}
+  function exar2(op,e,l1,l2){xif(mkexpr(op,e,ICON(0)),l2);xgoto(l1)}
   function exreturn(p){
     if(p&&(proctype!==TYSUBR||procclass!==CLPROC))err('alternate return in nonsubroutine');
-    if(p){putforce(TYINT,p);putgoto(retlabel)}
+    if(optimflag)optbuff(SKRETURN,p||null,p?retlabel:proctype===TYSUBR?ret0label:retlabel,0);
+    else if(p){putforce(TYINT,p);putgoto(retlabel)}
     else putgoto(proctype===TYSUBR?ret0label:retlabel);
   }
   function exasgoto(labvar){
     var p=mkplace(labvar);
     if(!ISINT(p.vtype))err('assigned goto variable must be integer');
-    putbranch(p);
+    if(optimflag)optbuff(SKASGOTO,p,0,0);else putbranch(p);
   }
 
   /* ---------------- io.c ---------------- */
@@ -2515,7 +2674,7 @@ function pass1(infname,srcLines,opt){
           var qvl=null;
           if(ISCHAR(qe)){qvl=cpexpr(qe.vleng);tp=mktemp(qe.vtype,ICON(lencat(qe)))}
           else tp=mktemp(qe.vtype,qe.vleng);
-          puteq(cpexpr(tp),qe);
+          xeq(cpexpr(tp),qe);
           if(qvl)tp.vleng=qvl;
           putio(ICON(1),tp);
         }else err('non-left side in READ list');
@@ -2533,16 +2692,18 @@ function pass1(infname,srcLines,opt){
   }
   function endio(){
     if(skiplab){
-      putlabel(skiplab);
-      if(ioendlab)putif(mkexpr(OPGE,cpexpr(V[IOSIOSTAT]),ICON(0)),ioendlab);
-      if(ioerrlab)putif(mkexpr(iostmt===IOREAD||iostmt===IOWRITE?OPLE:OPEQ,cpexpr(V[IOSIOSTAT]),ICON(0)),ioerrlab);
+      xlabel(skiplab);
+      if(ioendlab)xioif(mkexpr(OPGE,cpexpr(V[IOSIOSTAT]),ICON(0)),ioendlab);
+      if(ioerrlab)xioif(mkexpr(iostmt===IOREAD||iostmt===IOWRITE?OPLE:OPEQ,cpexpr(V[IOSIOSTAT]),ICON(0)),ioerrlab);
     }
   }
   function putiocall(q){
     if(V[IOSIOSTAT]){q.vtype=TYINT;q=fixexpr(mkexpr(OPASSIGN,cpexpr(V[IOSIOSTAT]),q))}
-    if(jumplab)putif(mkexpr(OPEQ,q,ICON(0)),jumplab);
+    if(jumplab)xioif(mkexpr(OPEQ,q,ICON(0)),jumplab);
+    else if(optimflag)optbuff(SKEQ,q,0,0);
     else putexpr(q);
   }
+  function xioif(p,l){if(optimflag)optbuff(SKIOIFN,p,l,0);else putif(p,l)}
   function startrw(){
     var p,np,unitp,fmtp,recp,tioblkp,nump,k,intfile=false,sequential=true,varfmt=true;
     statstruct=true;
@@ -2582,6 +2743,7 @@ function pass1(infname,srcLines,opt){
     if(intfile&&ioformatted===UNFORMATTED)err('unformatted internal I/O not allowed');
     if(!sequential&&ioformatted===LISTDIRECTED)err('direct list-directed I/O not allowed');
     if(!sequential&&ioformatted===NAMEDIRECTED)err('direct namelist I/O not allowed');
+    if(optimflag&&fmtp&&ISCONST(fmtp))fmtp=putconst(fmtp);
     if(statstruct){
       tioblkp=ioblkp;
       ioblkp=newaddr();ioblkp.vtype=TYLONG;ioblkp.vclass=CLVAR;ioblkp.vstg=STGINIT;ioblkp.memno=++lastvarno;ioblkp.memoffset=ICON(0);
@@ -2642,7 +2804,7 @@ function pass1(infname,srcLines,opt){
       if(op.tag)fatal('badoffset in ioset');
       if(type===TYADDR){op.tag='label';op.label=p.ci}
       else{op.tag='data';var c=mkconst(type);consconv(type,c,p.vtype,p);op.ci=c.ci;op.type=type}
-    }else puteq(q,p);
+    }else xeq(q,p);
   }
   function iosetc(offset,p){
     if(p===null||p===undefined)ioset(TYADDR,offset,ICON(0));
@@ -2978,7 +3140,7 @@ function pass1(infname,srcLines,opt){
         e=expr(T,0,f);
         if(!f&&T.is(',')){T.next();var im=expr(T,0,f);T.want(')');return mkcxcon(e,im)}
         T.want(')');
-        if(!f&&parstate>INDCL)return mkexpr(OPPAREN,e,null);
+        if((!f||optimflag)&&parstate>INDCL)return mkexpr(OPPAREN,e,null);
         return e;
       }
       break;
@@ -3029,12 +3191,12 @@ function pass1(infname,srcLines,opt){
     if(parstate===OUTSIDE){newproc();startproc(null,CLMAIN)}
     if(parstate<INDATA)enddcl();
     parstate=INEXEC;
-    if(yystno!==0&&thislabel.labtype!==LABFORMAT)putlabel(thislabel.labelno);
+    if(yystno!==0&&thislabel.labtype!==LABFORMAT)xlabel(thislabel.labelno);
     yystno=0;
   }
   function let_(){
     if(parstate===OUTSIDE){newproc();startproc(null,CLMAIN)}
-    if(yystno!==0&&thislabel.labtype!==LABFORMAT)putlabel(thislabel.labelno);
+    if(yystno!==0&&thislabel.labtype!==LABFORMAT)xlabel(thislabel.labelno);
   }
   function label(T){var t=T.next();if(t.t!=='i')fatal('syntax error: label');return execlab(convci(t.s))}
   function arglist(T){
@@ -3245,6 +3407,8 @@ function pass1(infname,srcLines,opt){
 
   function statement(st){
     var c=LX.crunch(st.text),a=LX.analyz(c),s=c.s,T,k=a.k,np,e,t;
+    lineno=st.line;
+    if(sdbflag)linenostab(lineno); /* gram.head thislabel */
     /* thislabel */
     if(st.label){
       yystno=st.label;thislabel=mklabel(st.label);
@@ -3327,7 +3491,7 @@ function pass1(infname,srcLines,opt){
     exec(k,s,a.at);
     if(thislabel&&thislabel.labelno===dorange)enddo(thislabel.labelno);
     if(thislabel){if(thislabel.labtype===LABFORMAT)err('label already that of a format');else thislabel.labtype=LABEXEC}
-    argtemplist=argtemplist.concat(activearglist);activearglist=[];
+    if(!optimflag){argtemplist=argtemplist.concat(activearglist);activearglist=[]}
   }
   function exec(k,s,at){
     var T,e,np,l1,l2,l3;
@@ -3368,7 +3532,7 @@ function pass1(infname,srcLines,opt){
     case 'cgoto':
       end_spec();T=toks(s,at);T.want('(');var labs=[];do{labs.push(label(T))}while(T.eat(','));T.want(')');T.eat(',');
       e=expr(T);T.done();
-      putcmgo(fixtype(e),labs.length,labs);return;
+      if(optimflag)optbuff(SKCMGOTO,fixtype(e),labs.length,labs);else putcmgo(fixtype(e),labs.length,labs);return;
     case 'assign':
       end_spec();var m=/^(\d+)to([a-z][a-z0-9_]*)$/.exec(s.slice(at));if(!m)fatal('assign');
       var al=mklabel(+m[1]);np=mkname(m[2]);
@@ -3431,6 +3595,1665 @@ function pass1(infname,srcLines,opt){
     return s.length;
   }
 
+  /* ================================================================================================================
+     f77pass1's optimizer (-O): optim.c (the buffer of statements, "slots", that the code of a procedure is kept in until
+     its END, and what is put out of it), bb.c (basic blocks, copy propagation, the temporaries' places), optcse.c (common
+     subexpressions), optloop.c (loop invariants) and regalloc.c (variables kept in registers). A slot is
+     {type, lineno, next, prev, nullslot, expr, label, ctlinfo}, in a doubly linked list as in optim.h.
+     ================================================================================================================ */
+  var SKNULL=0,SKIFN=1,SKGOTO=2,SKLABEL=3,SKEQ=4,SKCALL=5,SKCMGOTO=6,SKSTOP=7,SKDOHEAD=8,SKENDDO=9,SKARIF=10,SKRETURN=11,
+    SKASGOTO=12,SKPAUSE=13,SKASSIGN=14,SKIOIFN=15,SKFRTEMP=16;
+  var firstslot=null,lastslot=null,numslots=0,firstblock=null,lastblock=null,optcalled=false;
+
+  /* ---------------- proc.c: temporaries as TTEMP blocks, given their places after optimizing ---------------- */
+  function mktmpn(nelt,type,lengp){
+    var leng,q;
+    if(!optimflag)return mkaltmpn(nelt,type,lengp);
+    if(type===TYUNKNOWN||type===TYERROR)badtype('mktmpn',type);
+    if(type===TYCHAR){if(ISICON(lengp))leng=lengp.ci;else{err('adjustable length');return errnode()}}
+    else leng=typesizeL[type];
+    q={tag:TTEMP,vtype:type,vclass:0,vleng:null,memalloc:null,istemp:true,ntempelt:nelt,varleng:0};
+    if(type===TYCHAR){q.vleng=ICON(leng);q.varleng=leng}
+    q.memalloc=newaddr();q.memalloc.vstg=STGUNKNOWN;
+    return q;
+  }
+  function altmpn(tp){ /* the place of a temporary: given the first time it is asked for */
+    var t,q;
+    if(tp.tag!==TTEMP)badtag('altmpn',tp.tag);
+    t=tp.memalloc;
+    if(t.vstg!==STGUNKNOWN){
+      if(tp.vtype===TYCHAR){t=cpexpr(t);t.vtype=tp.vtype;t.vleng=tp.vleng;t.varleng=tp.varleng}
+      return t;
+    }
+    q=mkaltmpn(tp.ntempelt,tp.vtype,tp.vleng);
+    var keep=t;Object.keys(keep).forEach(function(k){delete keep[k]});Object.assign(keep,q); /* cpn: copied into the block */
+    return t;
+  }
+  function frtempopt(p){ /* frtemp when optimizing: the temporary's block goes on holdtemps */
+    var t;
+    if(p.tag!==TTEMP)badtag('frtemp',p.tag);
+    t=p.memalloc;
+    if(t.vtype===TYCHAR&&t.varleng!==0){t.vleng=ICON(t.varleng)}
+    holdtemps.unshift(t);
+  }
+
+  /* ---------------- optim.c ---------------- */
+  function setopt(){firstslot=lastslot=null;numslots=0}
+  function flushopt(){
+    var sp,savelineno;
+    if(optcalled)return;
+    optcalled=true;
+    frtempbuff();
+    savelineno=lineno;
+    for(sp=firstslot;sp;sp=sp.next){
+      if(nerr===0)putopt(sp);
+      numslots--;
+    }
+    firstslot=lastslot=null;numslots=0;
+    clearbb();
+    lineno=savelineno;
+    optcalled=false;
+  }
+  function putopt(sp){
+    lineno=sp.lineno;
+    switch(sp.type){
+    case SKNULL:break;
+    case SKIFN:case SKIOIFN:putif(sp.expr,sp.label);break;
+    case SKGOTO:putgoto(sp.label);break;
+    case SKCMGOTO:putcmgo(sp.expr,sp.label,sp.ctlinfo);break;
+    case SKCALL:putexpr(sp.expr);break;
+    case SKSTOP:putexpr(call1(TYSUBR,'s_stop',sp.expr));break;
+    case SKPAUSE:putexpr(call1(TYSUBR,'s_paus',sp.expr));break;
+    case SKASSIGN:puteq(sp.expr,intrconv(sp.expr.vtype,mkaddcon(sp.label)));break;
+    case SKDOHEAD:case SKENDDO:break;
+    case SKEQ:putexpr(sp.expr);break;
+    case SKARIF:prarif(sp.expr,sp.ctlinfo[0].labelno,sp.ctlinfo[1].labelno,sp.ctlinfo[2].labelno);break;
+    case SKASGOTO:putbranch(sp.expr);break;
+    case SKLABEL:putlabel(sp.label);break;
+    case SKRETURN:
+      if(sp.expr){putforce(TYINT,sp.expr);putgoto(sp.label)}
+      else putgoto(sp.label);
+      break;
+    case SKFRTEMP:templist.unshift(sp.expr);break;
+    default:fatal('putopt: SKtype '+sp.type);
+    }
+    /* argument temporaries recycled statement by statement */
+    argtemplist=argtemplist.concat(activearglist);activearglist=[];
+  }
+  function cpframe(p){return Object.assign({},p)}
+  function cplabarr(n,arr){var r=[];for(var i=0;i<n;i++)r.push(Object.assign({},arr[i]));return r}
+  function newslot(){
+    var sp;
+    ++numslots;
+    sp={type:0,flags:0,lineno:0,next:null,prev:null,nullslot:null,expr:null,label:0,ctlinfo:null};
+    if(lastslot){sp.prev=lastslot;lastslot=lastslot.next=sp}
+    else{firstslot=lastslot=sp;sp.prev=null}
+    sp.lineno=lineno;
+    return sp;
+  }
+  function removeslot(sl){
+    if(sl.next)sl.next.prev=sl.prev;else lastslot=sl.prev;
+    if(sl.prev)sl.prev.next=sl.next;else firstslot=sl.next;
+    sl.next=sl.prev=null;
+    --numslots;
+  }
+  function insertslot(s1,s2){
+    if(s2){
+      if(s2.prev)s2.prev.next=s1;else firstslot=s1;
+      s1.prev=s2.prev;s2.prev=s1;
+    }else{s1.prev=lastslot;lastslot.next=s1;lastslot=s1}
+    s1.next=s2;
+    ++numslots;
+  }
+  function delslot(sl){removeslot(sl);frexpr(sl.expr);numslots--}
+  function optinsert(type,p,l,c,currslot){
+    var savelast,nw;
+    savelast=lastslot;
+    if(currslot)lastslot=currslot.prev;
+    nw=optbuff(type,p,l,c);
+    nw.next=currslot;
+    if(currslot)currslot.prev=nw;
+    nw.lineno=-1;
+    if(currslot)lastslot=savelast;
+    return nw;
+  }
+  function frtempbuff(){
+    holdtemps.forEach(function(t){
+      var sp=newslot();
+      sp.lineno=sp.lineno-1;
+      sp.type=SKFRTEMP;sp.expr=t;sp.label=0;sp.ctlinfo=null;
+    });
+    holdtemps=[];
+  }
+  function optbuff(type,p,l,c){
+    var sp;
+    p=expand(p);
+    sp=newslot();
+    sp.type=type;sp.expr=p;sp.label=l;sp.ctlinfo=null;
+    switch(type){
+    case SKCMGOTO:sp.ctlinfo=cplabarr(l,c);break;
+    case SKARIF:sp.ctlinfo=cplabarr(3,c);break;
+    case SKDOHEAD:case SKENDDO:sp.ctlinfo=cpframe(c);break;
+    }
+    frtempbuff();
+    return sp;
+  }
+  function expand(p){
+    var t,q;
+    if(!p)return null;
+    switch(p.tag){
+    case TEXPR:
+      switch(p.opcode){
+      case OPASSIGN:
+        if(p.vtype!==TYCHAR)break;
+        q=p.rightp;
+        if(!(q.tag===TEXPR&&q.opcode===OPCONCAT))break;
+        t=expand(p.leftp);
+        p=q;
+        q=cpexpr(p.vleng);p=buffcat(t,p);p.vleng=q;
+        return p;
+      case OPCONCAT:
+        t=mktemp(TYCHAR,ICON(lencat(p)));
+        q=cpexpr(p.vleng);p=buffcat(t,p);p.vleng=q;
+        return p;
+      case OPMIN:case OPMAX:return buffmnmx(p);
+      case OPPOWER:return buffpower(p);
+      }
+      p.leftp=expand(p.leftp);
+      if(p.rightp)p.rightp=expand(p.rightp);
+      break;
+    case TLIST:
+      for(var i=0;i<p.listp.length;i++)p.listp[i]=expand(p.listp[i]);
+      break;
+    case TTEMP:if(p.istemp)frtemp(p);break;
+    case TADDR:p.memoffset=expand(p.memoffset);break;
+    }
+    return p;
+  }
+  function buffcat(lhs,rhs){
+    var n,lp,cp,ep,ip={i:0};
+    n=ncat(rhs);
+    lp=mkaltmpn(n,TYLENG,null);cp=mkaltmpn(n,TYADDR,null);
+    ep=buffct1(rhs,lp,cp,ip);
+    return mkexpr(OPCOMMA,ep,call4(TYSUBR,'s_cat',lhs,cp,lp,mkconv(TYLONG,ICON(ip.i))));
+  }
+  function buffct1(q,lp,cp,ip){
+    var i,lp1,cp1,eleft,eright;
+    if(q.tag===TEXPR&&q.opcode===OPCONCAT){eleft=buffct1(q.leftp,lp,cp,ip);eright=buffct1(q.rightp,lp,cp,ip)}
+    else{
+      i=ip.i++;
+      cp1=cpexpr(cp);cp1.memoffset=mkexpr(OPPLUS,cp1.memoffset,ICON(i*SZADDR));
+      lp1=cpexpr(lp);lp1.memoffset=mkexpr(OPPLUS,lp1.memoffset,ICON(i*SZLENG));
+      eleft=mkexpr(OPASSIGN,cp1,addrof(expand(cpexpr(q))));
+      eright=mkexpr(OPASSIGN,lp1,cpexpr(q.vleng));
+      frexpr(q);
+    }
+    return mkexpr(OPCOMMA,eleft,eright);
+  }
+  function buffmnmx(p){
+    var op,type,qp,p0,sp,tp,newtemp,result,res;
+    if(p.tag!==TEXPR)badtag('buffmnmx',p.tag);
+    type=p.vtype;
+    op=p.opcode===OPMIN?OPLT:OPGT;
+    qp=expand(p.leftp);
+    if(qp.tag!==TLIST)badtag('buffmnmx list',qp.tag);
+    p0=qp.listp;
+    sp=mktemp(type,null);tp=mktemp(type,null);
+    qp=mkexpr(OPCOLON,cpexpr(tp),cpexpr(sp));
+    qp=mkexpr(OPQUEST,mkexpr(op,cpexpr(tp),cpexpr(sp)),qp);
+    qp=fixexpr(qp);
+    newtemp=mktemp(type,null);
+    result=res=mkexpr(OPCOMMA,mkexpr(OPASSIGN,cpexpr(sp),p0[0]),cpexpr(newtemp));
+    function APPEND(z){res=res.rightp=mkexpr(OPCOMMA,z,newtemp)}
+    for(var i=1;i<p0.length;i++){
+      APPEND(mkexpr(OPASSIGN,cpexpr(tp),p0[i]));
+      if(i+1<p0.length)APPEND(mkexpr(OPASSIGN,cpexpr(sp),cpexpr(qp)));
+      else APPEND(mkexpr(OPASSIGN,cpexpr(newtemp),qp));
+    }
+    frtemp(sp);frtemp(tp);frtemp(newtemp);
+    return result;
+  }
+  function buffpower(p){
+    var base,newtemp,storetemp=null,result,ex;
+    if(!ISICON(p.rightp))fatal('buffpower: bad non-integer exponent');
+    base=expand(p.leftp);
+    ex=p.rightp.ci;
+    if(ex<2)fatal('buffpower: bad exponent less than 2');
+    if(ex>64){p.leftp=base;return p}
+    if(!(base.tag===TADDR&&ISCONST(base.memoffset))){
+      newtemp=mktemp(base.vtype,null);
+      storetemp=mkexpr(OPASSIGN,cpexpr(newtemp),cpexpr(base));
+      base=newtemp;
+    }
+    result=powtree(base,ex);
+    if(storetemp!==null)result=mkexpr(OPCOMMA,storetemp,result);
+    frexpr(p);
+    return result;
+  }
+  function powtree(base,ex){
+    var r=null,r1,i;
+    for(i=0;ex;++i,ex>>=1)
+      if(ex&1){
+        if(i===0)r=cpexpr(base);
+        else{r1=powtree(base,1<<(i-1));r1=mkexpr(OPSTAR,r1,cpexpr(r1));r=r?mkexpr(OPSTAR,r1,r):r1}
+      }
+    return r;
+  }
+
+  /* ---------------- bb.c ---------------- */
+  function optimize(){
+    var sl,nextsl;
+    optloops();
+    formbblock();
+    optcse();
+    copyprop();
+    for(sl=firstslot;sl;sl=nextsl){
+      nextsl=sl.next;
+      if(sl.type===SKFRTEMP){templist.unshift(sl.expr);sl.expr=null;delslot(sl)}
+      else sl.expr=tempalloc(sl.expr);
+    }
+    regalloc();
+    flushopt();
+  }
+  function newblock(sl){
+    var bb={first:sl,last:null,headid:null,headnode:null,tailnode:null,next:null,prev:null};
+    if(lastblock){bb.prev=lastblock;lastblock.next=bb;lastblock=bb}
+    else{firstblock=lastblock=bb;bb.prev=null}
+    return bb;
+  }
+  function formbblock(){
+    var sl,newbb=null;
+    for(sl=firstslot;sl;sl=sl.next){
+      switch(sl.type){
+      case SKEQ:
+        if(!newbb)newbb=newblock(sl);
+        if(containscall(sl.expr)){newbb.last=sl;newbb=null}
+        break;
+      case SKNULL:case SKASSIGN:case SKFRTEMP:if(!newbb)newbb=newblock(sl);break;
+      case SKPAUSE:case SKSTOP:case SKIFN:case SKGOTO:case SKCMGOTO:case SKARIF:case SKASGOTO:case SKIOIFN:case SKCALL:case SKRETURN:
+        if(!newbb)newbb=newblock(sl);
+        newbb.last=sl;newbb=null;break;
+      case SKLABEL:if(newbb)newbb.last=sl.prev;newbb=newblock(sl);break;
+      case SKDOHEAD:case SKENDDO:if(!newbb)newbb=newblock(sl);break;
+      default:fatal('formbblock: SKtype '+sl.type);
+      }
+    }
+    if(newbb)newbb.last=lastslot;
+  }
+  function clearbb(){firstblock=lastblock=null}
+  var sublist;
+  function copyprop(){
+    var sl,nextsl,expr,lp,rp;
+    for(sl=firstslot;sl;sl=sl.next)sl.expr=rmcommaop(sl.expr,sl);
+    sublist=[];
+    findcopies();
+    for(sl=firstslot;sl;sl=nextsl){
+      nextsl=sl.next;
+      expr=sl.expr;
+      if(sl.type===SKFRTEMP&&subfor(expr)){delslot(sl);expr=null}
+      else if(expr&&expr.tag===TEXPR&&expr.opcode===OPASSIGN){
+        lp=expr.leftp;rp=expr.rightp;
+        if(lp.tag===TTEMP&&rp.tag===TTEMP)
+          if(subfor(lp.memalloc)===rp.memalloc&&!subfor(rp.memalloc)){frexpr(expr);expr=sl.expr=null}
+      }
+      propagate(expr);
+    }
+  }
+  function findcopies(){
+    var sl,expr;
+    for(sl=firstslot;sl;sl=sl.next){
+      expr=sl.expr;
+      if(expr)switch(expr.tag){
+      case TEXPR:ckexpr(expr);break;
+      case TLIST:expr.listp.forEach(function(e){ckexpr(e)});break;
+      }
+    }
+  }
+  function ckexpr(expr){
+    var lp,rp,oc=expr.opcode;
+    if(oc===OPASSIGN||oc===OPPLUSEQ||oc===OPSTAREQ){
+      lp=expr.leftp;rp=expr.rightp;
+      if(lp.tag===TTEMP){
+        if(rp.tag===TTEMP&&oc===OPASSIGN)enter(lp.memalloc,rp.memalloc);
+        else enter(lp.memalloc,null);
+      }
+    }
+  }
+  function enter(m1,m2){
+    for(var i=0;i<sublist.length;i++)if(sublist[i].lmem===m1){sublist[i].sets++;return}
+    sublist.unshift({lmem:m1,rmem:m2,sets:1});
+  }
+  function sublookup(mem){for(var i=0;i<sublist.length;i++)if(sublist[i].lmem===mem)return sublist[i];return null}
+  function subfor(mem){
+    var rec=sublookup(mem),rec2,sub;
+    if(rec&&rec.sets===1){sub=rec.rmem;rec2=sublookup(sub);if(rec2&&rec2.sets===1)return sub}
+    return null;
+  }
+  function propagate(expr){
+    var nw;
+    if(!expr)return;
+    switch(expr.tag){
+    case TEXPR:propagate(expr.leftp);propagate(expr.rightp);break;
+    case TADDR:propagate(expr.vleng);propagate(expr.memoffset);break;
+    case TLIST:expr.listp.forEach(propagate);break;
+    case TTEMP:nw=subfor(expr.memalloc);if(nw)expr.memalloc=nw;break;
+    }
+  }
+  function tempalloc(expr){
+    if(!expr)return null;
+    switch(expr.tag){
+    case TEXPR:expr.leftp=tempalloc(expr.leftp);expr.rightp=tempalloc(expr.rightp);break;
+    case TADDR:expr.vleng=tempalloc(expr.vleng);expr.memoffset=tempalloc(expr.memoffset);break;
+    case TLIST:for(var i=0;i<expr.listp.length;i++)expr.listp[i]=tempalloc(expr.listp[i]);break;
+    case TTEMP:expr.vleng=tempalloc(expr.vleng);return cpexpr(altmpn(expr));
+    }
+    return expr;
+  }
+  function containscall(p){
+    if(p===null||p===undefined)return false;
+    switch(p.tag){
+    case TADDR:return containscall(p.vleng)||containscall(p.memoffset);
+    case TCONST:case TERROR:return false;
+    case TEXPR:
+      if(p.opcode===OPCALL||p.opcode===OPCCALL)return true;
+      return containscall(p.vleng)||containscall(p.leftp)||containscall(p.rightp);
+    case TLIST:for(var i=0;i<p.listp.length;i++)if(containscall(p.listp[i]))return true;return false;
+    }
+    return true;
+  }
+  /* optcse.c rmcommaop: a comma's left side becomes a statement of its own before the slot */
+  function rmcommaop(p,sl){
+    var leftp,rightp;
+    if(!p)return null;
+    switch(p.tag){
+    case TEXPR:
+      leftp=p.leftp;rightp=p.rightp;
+      leftp=rmcommaop(leftp,sl);
+      if(p.opcode===OPCOMMA){optinsert(SKEQ,leftp,0,0,sl);return rmcommaop(rightp,sl)}
+      p.leftp=leftp;
+      p.rightp=rmcommaop(rightp,sl);
+      return p;
+    case TLIST:for(var i=0;i<p.listp.length;i++)p.listp[i]=rmcommaop(p.listp[i],sl);return p;
+    case TADDR:p.memoffset=rmcommaop(p.memoffset,sl);return p;
+    }
+    return p;
+  }
+  /* statement-level helpers for the put/optbuff choice exec.c, io.c and proc.c make everywhere */
+  function xif(p,l){if(optimflag)optbuff(SKIFN,p,l,0);else putif(p,l)}
+  function xgoto(l){if(optimflag)optbuff(SKGOTO,null,l,0);else putgoto(l)}
+  function xlabel(l){if(optimflag)optbuff(SKLABEL,null,l,0);else putlabel(l)}
+  function xeq(lp,rp){if(optimflag)optbuff(SKEQ,mkexpr(OPASSIGN,lp,rp),0,0);else puteq(lp,rp)}
+
+  /* ---------------- optcse.c: common subexpressions, block by block. Each basic block gets a list of identifiers (IDblocks:
+     variables, temporaries and constants) and a list of value nodes, one for each computation in it; a computation found again
+     while its operands are unchanged is a duplicate, and prunetrees gives the first a temporary that the others use. The C keeps
+     the places of subtrees as pointers (expptr *); here a place is {o, k}, the object (or array) and the key (or index) that
+     hold it. The identifier lists are ordered by where the IDblocks lie in memory, which is the order they were made in. ---------------- */
+  var current_BB=null,idseq=0;
+  function rget(r){return r.o[r.k]}
+  function rset(r,v){r.o[r.k]=v}
+  function mergedeps(lnode,rnode){
+    var l1=lnode?lnode.deplist:[],l2=rnode?rnode.deplist:[],i=0,j=0,out=[];
+    while(i<l1.length||j<l2.length){
+      if(i>=l1.length)out.push(l2[j++]);
+      else if(j>=l2.length)out.push(l1[i++]);
+      else if(l1[i].seq<l2[j].seq)out.push(l1[i++]);
+      else if(l1[i].seq>l2[j].seq)out.push(l2[j++]);
+      else{out.push(l1[i++]);j++}
+    }
+    return out;
+  }
+  function removenode(nodep){
+    if(nodep===null)return;
+    nodep.deplist.forEach(function(idp){
+      var k=idp.headnodelist.indexOf(nodep);
+      if(k>=0)idp.headnodelist.splice(k,1);
+    });
+    nodep.is_dead=true;
+  }
+  function killid(idp){
+    idp.headnodelist.slice().forEach(function(n){removenode(n)});
+    idp.headnodelist=[];
+  }
+  function idstg(e){return e.tag===TTEMP?0:(e.vstg||0)} /* a temporary's block has 0 where an address's vstg is */
+  function killdepnodes(idp){
+    var thismemno,q;
+    if(idstg(idp.idaddr)===STGCOMMON){
+      for(q=current_BB.headid;q;q=q.next)if(idstg(q.idaddr)===STGCOMMON)killid(q);
+    }else if(idstg(idp.idaddr)===STGEQUIV){
+      thismemno=idp.idaddr.memno;
+      for(q=current_BB.headid;q;q=q.next)if(idstg(q.idaddr)===STGEQUIV&&q.idaddr.memno===thismemno)killid(q);
+    }else killid(idp);
+  }
+  function appendnode(nodep){
+    nodep.deplist.forEach(function(idp){
+      if(idp.idaddr.tag===TADDR||idp.idaddr.tag===TTEMP)idp.headnodelist.unshift(nodep);
+    });
+  }
+  function addadep(idp,nodep){
+    var L=nodep.deplist,i=0;
+    while(i<L.length&&idp.seq>L[i].seq)i++;
+    L.splice(i,0,idp);
+  }
+  function newnode(expr,left,right,rslt){
+    var p={opp:expr,parent:null,lc:left,rc:right,rs:rslt,n_dups:0,is_dead:false,next:null,deplist:mergedeps(left,right),duplist:[]};
+    if(current_BB.headnode===null)current_BB.headnode=p;
+    else if(current_BB.tailnode)current_BB.tailnode.next=p;
+    current_BB.tailnode=p;
+    return p;
+  }
+  function newid(idaddr){
+    var p={seq:++idseq,idaddr:null,initval:null,assgnval:null,headnodelist:[],next:null};
+    p.initval=newnode(idaddr,null,null,null);
+    p.initval.rs=p.initval;
+    addadep(p,p.initval);
+    p.idaddr=idaddr;
+    return p;
+  }
+  function addadup(parent,nodep){
+    var child;
+    nodep.duplist.unshift(parent);
+    ++nodep.n_dups;
+    if((child=nodep.lc)&&child.n_dups){child.duplist.shift();--child.n_dups}
+    if((child=nodep.rc)&&child.n_dups){child.duplist.shift();--child.n_dups}
+  }
+  function samebase(ep1,ep2){
+    if(ep1.tag===ep2.tag)switch(ep2.tag){
+    case TTEMP:if(ep1.memalloc===ep2.memalloc)return true;break;
+    case TADDR:
+      if(ep1.vstg===ep2.vstg){
+        switch(ep1.vstg){
+        case STGEQUIV:case STGCOMMON:
+          if(ep1.memno===ep2.memno&&ISCONST(ep1.memoffset)&&ISCONST(ep2.memoffset)&&ep1.memoffset.ci===ep2.memoffset.ci)return true;
+          break;
+        default:if(ep1.memno===ep2.memno)return true;
+        }
+      }
+      break;
+    case TCONST:
+      if(ep1.vtype===ep2.vtype){
+        switch(ep1.vtype){
+        case TYSHORT:case TYLONG:if(ep1.ci===ep2.ci)return true;break;
+        case TYREAL:case TYDREAL:if(dcmp(ep1.cd[0],ep2.cd[0])===0)return true;break;
+        case TYCOMPLEX:case TYDCOMPLEX:if(dcmp(ep1.cd[0],ep2.cd[0])===0&&dcmp(ep1.cd[1],ep2.cd[1])===0)return true;break;
+        }
+      }
+      break;
+    default:badtag('samebase',ep2.tag);
+    }
+    return false;
+  }
+  function findid(idaddr){
+    var idp;
+    if(current_BB.headid===null)current_BB.headid=newid(idaddr);
+    idp=current_BB.headid;
+    for(;;){
+      if(samebase(idp.idaddr,idaddr))break;
+      if(idp.next===null){idp.next=newid(idaddr);idp=idp.next;break}
+      idp=idp.next;
+    }
+    return idp;
+  }
+  function findnode(ep,leftc,rightc){
+    for(var p=current_BB.headnode;p;p=p.next){
+      if(!p.is_dead&&p.lc===leftc&&p.rc===rightc&&
+        ((ep.tag===TEXPR&&p.opp.tag===TEXPR&&p.opp.opcode===ep.opcode&&p.opp.vtype===ep.vtype)||ep.tag===TADDR||ep.tag===TTEMP))
+        return p;
+    }
+    return null;
+  }
+  function scanchain(listp,i){ /* the value nodes of a list's items from the i-th on */
+    var lnode,rnode,nw;
+    if(i>=listp.length)return null;
+    lnode=scantree({o:listp,k:i});
+    rnode=scanchain(listp,i+1);
+    nw=newnode(listp,lnode,rnode,null);
+    nw.rs=nw;
+    return nw.rs;
+  }
+  function scantree(pp){
+    var lnode,rnode,rsltnode,nw,p,idp,ap;
+    p=rget(pp);
+    if(p===null||p===undefined)return null;
+    switch(p.tag){
+    case TCONST:return findid(p).initval;
+    case TTEMP:case TADDR:
+      idp=findid(p);
+      if(idp.assgnval)return idp.assgnval;
+      lnode=idp.initval;
+      rnode=scantree(p.tag===TTEMP?{o:p,k:'memalloc'}:{o:p,k:'memoffset'});
+      rsltnode=findnode(p,lnode,rnode);
+      if(rsltnode)return rsltnode;
+      nw=newnode(p,lnode,rnode,null);nw.rs=nw;nw.parent=pp;
+      return nw.rs;
+    case TLIST:return scanchain(p.listp,0);
+    case TEXPR:
+      lnode=scantree({o:p,k:'leftp'});
+      rnode=scantree({o:p,k:'rightp'});
+      switch(p.opcode){
+      case OPASSIGN:
+        ap=p.leftp;
+        idp=findid(ap);
+        killdepnodes(idp);
+        if(!ap.isarray){if(rnode.is_dead)idp.assgnval=idp.initval;else idp.assgnval=rnode}
+        nw=newnode(p,idp.initval,null,null);
+        appendnode(nw);
+        nw.rs=nw;
+        return nw.rs;
+      case OPPLUSEQ:case OPSTAREQ: /* not made common: too much trouble */
+        ap=p.leftp;
+        idp=findid(ap);
+        killdepnodes(idp);
+        idp.assgnval=null;
+        nw=newnode(p,lnode,rnode,null);nw.rs=nw;
+        return nw.rs;
+      case OPCALL: /* the variables passed may change: what depends on them is gone */
+        if(p.rightp)p.rightp.listp.forEach(function(d){
+          if(d.tag===TADDR||d.tag===TTEMP){idp=findid(d);killdepnodes(idp);idp.assgnval=null}
+        });
+        nw=newnode(p,lnode,rnode,null);nw.rs=nw;
+        return nw.rs;
+      case OPCONCAT:case OPADDR:case OPCOLON:case OPLSHIFT:
+        nw=newnode(p,lnode,rnode,null);nw.rs=nw;
+        return nw.rs;
+      case OPCOMMA:badop('scantree',OPCOMMA);break;
+      default:
+        rsltnode=findnode(p,lnode,rnode);
+        if(rsltnode){addadup(pp,rsltnode);return rsltnode}
+        nw=newnode(p,lnode,rnode,null);nw.rs=nw;nw.parent=pp;
+        appendnode(nw);
+        return nw.rs;
+      }
+      break;
+    default:badtag('scantree',p.tag);
+    }
+  }
+  function prunetrees(){
+    var tempv,p,i,dl,as,addr_tree1=null,tree2=null;
+    for(p=current_BB.headnode;p;p=p.next){
+      if(p.rs===null){ /* a statement's mark: the temporaries' assignments found in the one before go before it */
+        if(addr_tree1&&tree2)rset(addr_tree1,fixtype(mkexpr(OPCOMMA,tree2,rget(addr_tree1))));
+        addr_tree1=p.opp;
+        tree2=null;
+      }
+      if(p.n_dups){
+        if(p.opp.tag===TADDR)fatal('prunetrees: common address'); /* needs OPINDIRECT; addresses are never made common */
+        tempv=mktemp(p.opp.vtype,p.opp.vleng);
+        as=fixtype(mkexpr(OPASSIGN,cpexpr(tempv),p.opp));
+        tree2=tree2?fixtype(mkexpr(OPCOMMA,tree2,as)):as;
+        rset(p.parent,cpexpr(tempv));
+        dl=p.duplist;
+        for(i=0;i<dl.length-1;i++){frexpr(rget(dl[i]));rset(dl[i],cpexpr(tempv))}
+        frexpr(rget(dl[i]));
+        rset(dl[i],tempv);
+        frtemp(tempv);
+      }
+    }
+    if(addr_tree1&&tree2)rset(addr_tree1,fixtype(mkexpr(OPCOMMA,tree2,rget(addr_tree1))));
+  }
+  function rewritebb(bb){
+    var sp,r;
+    if(bb===null)return;
+    current_BB=bb;
+    for(sp=current_BB.first;;sp=sp.next){
+      switch(sp.type){
+      case SKEQ:case SKIFN:case SKCMGOTO:case SKCALL:
+        r={o:sp,k:'expr'};
+        newnode(r,null,null,null);
+        scantree(r);
+        break;
+      }
+      if(sp===current_BB.last)break;
+    }
+    prunetrees();
+    current_BB=null;
+  }
+  function optcse(){
+    var sl,bb;
+    for(sl=firstslot;sl;sl=sl.next)sl.expr=rmcommaop(sl.expr,sl);
+    for(bb=firstblock;bb;bb=bb.next)rewritebb(bb);
+  }
+
+  /* ---------------- optloop.c: loop optimizations. In each DO loop, and each loop a backward GO TO to a label makes, what is
+     computed from values the loop does not change is moved before the loop into a temporary of its own ---------------- */
+  var OL_SCFREE=0,OL_SCSAFE=1;
+  var oltable=null,olfirst=null,ollast=null,olnewcode=null,olcommonset=false,olcomocount=0;
+  /* the table of variables: storage class and number (for a temporary, its block), and how often each is set and used */
+  function olfreetable(){oltable={addr:{},temps:new Map(),order:[]}}
+  function ollookup(p){
+    var vstg,memno,q;
+    switch(p.tag){
+    case TTEMP:
+      q=oltable.temps.get(p.memalloc);
+      if(!q){q={vstg:0,memno:p.memalloc,sets:0,uses:0,setfirst:false};oltable.temps.set(p.memalloc,q);oltable.order.push(q)}
+      return q;
+    case TADDR:vstg=p.vstg;memno=p.memno;break;
+    default:badtag('lookup',p.tag);
+    }
+    var key=vstg+':'+memno;
+    q=oltable.addr[key];
+    if(!q){q=oltable.addr[key]={vstg:vstg,memno:memno,sets:0,uses:0,setfirst:false};oltable.order.push(q)}
+    return q;
+  }
+  function optloops(){
+    var match,nextslot,sl1,sl2,lastlabslot,lab;
+    if(!optimflag)return;
+    lastlabslot=null;olcomocount=0;
+    for(sl1=firstslot;sl1;sl1=nextslot){
+      nextslot=sl1.next;
+      switch(sl1.type){
+      case SKLABEL:lastlabslot=sl1;break;
+      case SKGOTO:
+        if(lastlabslot&&sl1.label===lastlabslot.label){
+          lab=newlabel();
+          olfirst=optinsert(SKLABEL,null,lab,0,lastlabslot.next);
+          ollast=sl1;
+          ollast.label=lab;
+          optloop();
+        }
+        break;
+      case SKDOHEAD:
+        match=0;
+        for(sl2=sl1;sl2;sl2=sl2.next){
+          if(sl2.type===SKDOHEAD)match++;
+          else if(sl2.type===SKENDDO)match--;
+          if(match===0)break;
+        }
+        if(sl2)ollast=sl2;else fatal('unmatched do in code buffer');
+        if(sl2.type!==SKENDDO)fatal('internal error in optloops');
+        ollast=ollast.nullslot; /* the SKNULL slot after the loop's end */
+        olfirst=sl1;
+        optloop();
+        break;
+      }
+    }
+  }
+  function optloop(){olnewcode=null;olmodify()}
+  function olmodify(){
+    var sp,s;
+    olfreetable();
+    olscanvars();
+    for(sp=olfirst;sp!==ollast.next;sp=sp.next)
+      switch(sp.type){
+      case SKEQ:case SKARIF:case SKASGOTO:case SKCALL:case SKCMGOTO:case SKIFN:case SKSTOP:case SKRETURN:case SKPAUSE:case SKIOIFN:
+        s=olanex(sp.expr);
+        if(s===OL_SCSAFE)olremovesafe(sp,'expr');
+        break;
+      }
+    olfreetable();
+  }
+  function olscanvars(){
+    var sp;
+    olcommonset=false;
+    for(sp=olfirst;sp!==ollast.next;sp=sp.next)
+      switch(sp.type){
+      case SKARIF:case SKASGOTO:case SKCALL:case SKCMGOTO:case SKIFN:case SKSTOP:case SKRETURN:case SKPAUSE:case SKIOIFN:case SKEQ:
+        olsetsuses(sp.expr);break;
+      }
+    if(olcommonset)oltable.order.forEach(function(p){if(p.vstg===STGCOMMON){p.sets++;p.setfirst=false}});
+  }
+  function olsetsuses(p){
+    var lhs,varinfo,args,i;
+    if(!p)return;
+    switch(p.tag){
+    case TEXPR:
+      switch(p.opcode){
+      default:
+        olsetsuses(p.leftp);olsetsuses(p.rightp);olsetsuses(p.vleng);break;
+      case OPASSIGN:
+        switch(p.leftp.tag){
+        case TTEMP:lhs=p.leftp;break;
+        case TADDR:lhs=p.leftp;olsetsuses(lhs.memoffset);olsetsuses(lhs.vleng);break;
+        default:fatal('O6:  l-value expected');
+        }
+        olsetsuses(p.rightp);olsetsuses(p.vleng);
+        varinfo=ollookup(lhs);
+        varinfo.sets++;
+        if(varinfo.uses===0)varinfo.setfirst=true;
+        break;
+      case OPSTAREQ:case OPPLUSEQ:
+        if(p.leftp.tag!==TADDR&&p.leftp.tag!==TTEMP)fatal('O7:  l-value expected');
+        lhs=p.leftp;
+        olsetsuses(p.leftp);olsetsuses(p.rightp);olsetsuses(p.vleng);
+        varinfo=ollookup(lhs);
+        varinfo.sets++;
+        break;
+      case OPCALL:
+        if(p.leftp.tag!==TADDR)fatal('O8:  subprogram expected');
+        olsetsuses(p.rightp);olsetsuses(p.vleng);
+        if(p.leftp.vstg===STGINTR)break;
+        olcommonset=true;
+        if(!p.rightp)break;
+        args=p.rightp.listp;
+        for(i=0;i<args.length;i++){
+          lhs=args[i];
+          if(lhs.tag===TADDR){
+            switch(lhs.vstg){
+            case STGARG:case STGAUTO:case STGBSS:case STGINIT:case STGCOMMON:case STGEQUIV:case STGREG:case STGPREG:
+              ollookup(lhs).sets++;
+            }
+          }else if(lhs.tag===TTEMP)ollookup(lhs).sets++;
+        }
+        break;
+      }
+      return;
+    case TTEMP:ollookup(p).uses++;return;
+    case TADDR:
+      olsetsuses(p.memoffset);olsetsuses(p.vleng);
+      ollookup(p).uses++;
+      return;
+    case TLIST:p.listp.forEach(olsetsuses);return;
+    case TCONST:case TERROR:return;
+    default:fatal('O9:  bad tag value');
+    }
+  }
+  function olanex(p){
+    var s1,s2,s3,varinfo,setfirst,expr,i;
+    if(p===null||p===undefined)return OL_SCSAFE;
+    switch(p.tag){
+    case TCONST:return OL_SCSAFE;
+    case TLIST:
+      for(i=0;i<p.listp.length;i++){
+        s1=olanex(p.listp[i]);
+        if(s1===OL_SCSAFE)olremovesafe(p.listp,i);
+      }
+      return OL_SCFREE;
+    case TEXPR:
+      s1=olanex(p.leftp);s2=olanex(p.rightp);s3=olanex(p.vleng);
+      switch(p.opcode){
+      case OPASSIGN:
+        expr=p.leftp;
+        varinfo=ollookup(expr);
+        setfirst=varinfo.setfirst&&varinfo.sets===1;
+        if(expr.tag===TTEMP&&setfirst&&s2===OL_SCSAFE&&s3===OL_SCSAFE){olmovefrtemp(expr);return OL_SCSAFE}
+        if(s2===OL_SCSAFE)olremovesafe(p,'rightp');
+        if(s3===OL_SCSAFE)olremovesafe(p,'vleng');
+        return OL_SCFREE;
+      case OPNEG:case OPNOT:case OPABS:case OPADDR:case OPBITNOT:
+        if(s2===OL_SCSAFE&&s3===OL_SCSAFE)return s1;
+        return OL_SCFREE;
+      case OPCONV:
+        if(s2!==OL_SCSAFE||s3!==OL_SCSAFE)return OL_SCFREE;
+        if(ISINT(p.vtype))return s1;
+        if(ISINT(p.leftp.vtype))return s1;
+        return OL_SCFREE;
+      case OPSTAR:
+        if(ISINT(p.vtype))return safeop();
+        if(olsafefactor(p.leftp)||olsafefactor(p.rightp))return safeop();
+        return floatop();
+      case OPPLUS:case OPMINUS:
+        if(ISINT(p.vtype))return safeop();
+        return floatop();
+      case OPOR:case OPAND:case OPEQV:case OPNEQV:case OPLT:case OPEQ:case OPGT:case OPLE:case OPNE:case OPGE:case OPLSHIFT:
+      case OPMIN:case OPMAX:case OPBITOR:case OPBITAND:case OPBITXOR:case OPRSHIFT:
+        return safeop();
+      default:
+        if(s1===OL_SCSAFE)olremovesafe(p,'leftp');
+        if(s2===OL_SCSAFE)olremovesafe(p,'rightp');
+        if(s3===OL_SCSAFE)olremovesafe(p,'vleng');
+        return OL_SCFREE;
+      }
+    case TTEMP:
+      varinfo=ollookup(p);
+      return varinfo.sets===0?OL_SCSAFE:OL_SCFREE;
+    case TADDR:
+      s1=olanex(p.memoffset);s2=olanex(p.vleng);
+      varinfo=ollookup(p);
+      if(varinfo.sets===0){
+        if(s1===OL_SCSAFE){if(s2===OL_SCFREE)olremovesafe(p,'memoffset');return s2}
+        if(s2===OL_SCSAFE)olremovesafe(p,'vleng');
+        return OL_SCFREE;
+      }
+      if(s1===OL_SCSAFE)olremovesafe(p,'memoffset');
+      if(s2===OL_SCSAFE)olremovesafe(p,'vleng');
+      return OL_SCFREE;
+    default:return OL_SCFREE;
+    }
+    function floatop(){
+      if(!(ISREAL(p.vtype)||ISCOMPLEX(p.vtype)))return OL_SCFREE;
+      if(s1===OL_SCSAFE){
+        olremovesafe(p,'leftp');
+        if(s2===OL_SCSAFE)olremovesafe(p,'leftp'); /* optloop.c moves the left side a second time here, not the right */
+        return OL_SCFREE;
+      }
+      if(s2===OL_SCSAFE)olremovesafe(p,'rightp');
+      return OL_SCFREE;
+    }
+    function safeop(){
+      if(p.vleng&&!ISCONST(p.vleng))return OL_SCFREE;
+      if(s1===OL_SCSAFE){if(s2===OL_SCFREE)olremovesafe(p,'leftp');return s2}
+      if(s2===OL_SCSAFE)olremovesafe(p,'rightp');
+      return OL_SCFREE;
+    }
+  }
+  function olsafefactor(p){ /* optloop.c takes C's abs(), an int's, so a real factor is cut to an integer first */
+    if(!ISCONST(p))return false;
+    if(ISINT(p.vtype)&&Math.abs(p.ci)<=1)return true;
+    if(ISREAL(p.vtype)&&Math.abs(Math.trunc(dnumber(p.cd[0])))<=1)return true;
+    return false;
+  }
+  function olworthcost(p){
+    var cost,i,memoffset,vleng;
+    if(p===null||p===undefined)return false;
+    switch(p.tag){
+    case TCONST:case TTEMP:return false;
+    case TADDR:
+      if((vleng=p.vleng)&&!ISCONST(vleng))return false; /* no temporaries of variable length */
+      if((memoffset=p.memoffset)&&!ISCONST(memoffset))return true;
+      return false;
+    case TEXPR:return true;
+    case TLIST:
+      cost=0;
+      for(i=0;i<p.listp.length;i++){if(olworthcost(p.listp[i]))return true;cost++}
+      return cost>2;
+    }
+    return false;
+  }
+  function olremovesafe(obj,key){ /* obj[key]: the expression to move to before the loop */
+    var ep=obj[key],ap,nslot;
+    if(!olworthcost(ep))return;
+    if(ep.tag===TEXPR&&ep.opcode===OPASSIGN){
+      if(ep.leftp.tag!==TTEMP)fatal('non-TEMP in assignment to be moved in optloop');
+      nslot=optinsert(SKEQ,ep,0,0,olfirst);
+      obj[key]=cpexpr(ep.leftp);
+    }else{
+      ap=mktemp(ep.vtype,ep.vleng);
+      nslot=optinsert(SKEQ,mkexpr(OPASSIGN,cpexpr(ap),ep),0,0,olfirst);
+      obj[key]=ap;
+      optinsert(SKFRTEMP,ap.memalloc,0,0,ollast.next);
+    }
+    olcomocount++;
+    if(!olnewcode)olnewcode=nslot;
+  }
+  function olmovefrtemp(expr){
+    var s;
+    if(expr.tag!==TTEMP)badtag('movefrtemp',expr.tag);
+    for(s=olfirst;s;s=s.next)
+      if(s.type===SKFRTEMP&&s.expr===expr.memalloc){removeslot(s);insertslot(s,ollast.next);return}
+  }
+
+  /* ---------------- regalloc.c: variables kept in registers through DO loops. Each loop nest, innermost loop first, is
+     scanned for the variables it uses and sets (scanvars), their references are counted (countrefs), the most used ones
+     that fit get the registers left over (alreg), loads are put before the loop and stores after it, and the code inside
+     is rewritten to use the registers (regwrite). The tables are hashed as regalloc.c's are, and walked in the same order,
+     which decides which variables win registers. ---------------- */
+  var LABTABSIZE=101,VARTABSIZE=1009,TABLELIMIT=12,maxregvar=MAXREGVAR;
+  var MSKREGTYPES=M(TYLOGICAL)|M(TYADDR)|M(TYSHORT)|M(TYLONG)|M(TYREAL);
+  var MSKVARS=M(STGAUTO)|M(STGBSS)|M(STGINIT)|M(STGCONST)|M(STGEQUIV)|M(STGARG)|M(STGCOMMON);
+  function ISREGTYPE(x){return ONEOF(x,MSKREGTYPES)}
+  function ISVAR(x){return (x.vclass===CLVAR||x.vclass===CLUNKNOWN)&&ONEOF(x.vstg,MSKVARS)}
+  function newregdata(){return {vstg:0,vtype:0,memno:0,memoffset:0,refs:0,stgp:null,isarrayarg:false,istemp:false,isset:false,setfirst:false}}
+  var ra_dqptr=null,ra_dqtop=null,ra_dqbottom=null,ra_dohead=null,ra_doend=null,ra_newcode=null,ra_dqp=null;
+  var labeltable=[],vartable=[],commonvars=null,setlist=null,topregvar=0,toplcv=0,allset=false,currentaddr=null,loopcost=0;
+  var regtab=[],rt=[],tabletop=0,linearcode=false,docount=0,globalbranch=false,commonunusable=false;
+  var regdefined=[],memdefined=[],regaltered=[];
+  (function(){var i;for(i=0;i<LABTABSIZE;i++)labeltable[i]=null;for(i=0;i<VARTABSIZE;i++)vartable[i]=null;
+    for(i=0;i<MAXREGVAR;i++)regtab[i]=null;for(i=0;i<TABLELIMIT;i++)rt[i]=null})();
+  /* regtab[i] for an index past its five entries: regalloc.c's static rt[] follows regtab[] in memory */
+  function regtabx(i){return i<MAXREGVAR?regtab[i]:rt[i-MAXREGVAR]||null}
+
+  function insertlabel(l){
+    var key=l%LABTABSIZE,p;
+    for(p=labeltable[key];p;p=p.link)if(p.labelno===l)return;
+    labeltable[key]={link:labeltable[key],labelno:l};
+  }
+  function locallabel(l){
+    for(var p=labeltable[l%LABTABSIZE];p;p=p.link)if(p.labelno===l)return true;
+    return false;
+  }
+  function freelabtab(){for(var i=0;i<LABTABSIZE;i++)labeltable[i]=null}
+  function getaddr(ap){
+    var key,vstg,memno,q;
+    if(!ISVAR(ap))fatal('regalloc: bad data sent to getaddr');
+    vstg=ap.vstg;memno=ap.memno;
+    key=(256*vstg+memno)%VARTABSIZE;
+    for(q=vartable[key];q;q=q.link)
+      if(q.vstg===vstg&&q.memno===memno){
+        if(ap.istemp)q.istemp=true;
+        if(ap.vtype!==q.vtype)q.mixedtype=true;
+        if(!fixedaddress(ap))q.fixed=false;
+        return q;
+      }
+    q={link:vartable[key],vtype:ap.vtype,vstg:vstg,memno:memno,istemp:!!ap.istemp,isset:false,loopset:false,freeuse:false,
+      mixedtype:false,fixed:fixedaddress(ap),refs:0,commonlink:null,varlist:null};
+    vartable[key]=q;
+    if(vstg===STGCOMMON){q.commonlink=commonvars;commonvars=q}
+    return q;
+  }
+  function getvar(ainfo,ap){
+    var q,memoffset;
+    if(!ISVAR(ap))fatal('regalloc:  bad data sent to getvar');
+    memoffset=ap.memoffset.ci;
+    for(q=ainfo.varlist;q;q=q.link)if(q.memoffset===memoffset)return q;
+    q={link:ainfo.varlist,memoffset:memoffset,isset:false,isused:false,setfirst:false,unusable:false,refs:0,stgp:cpexpr(ap)};
+    ainfo.varlist=q;
+    return q;
+  }
+  function lookupaddr(vstg,memno){
+    for(var q=vartable[(256*vstg+memno)%VARTABSIZE];q;q=q.link)if(q.vstg===vstg&&q.memno===memno)return q;
+    fatal('regalloc:  lookupaddr');
+  }
+  function lookupvar(ainfo,memoffset){
+    for(var q=ainfo.varlist;q;q=q.link)if(q.memoffset===memoffset)return q;
+    fatal('regalloc:  lookupvar');
+  }
+  function invartable(p){
+    for(var q=vartable[(256*p.vstg+p.memno)%VARTABSIZE];q;q=q.link)if(q.vstg===p.vstg&&q.memno===p.memno)return true;
+    return false;
+  }
+  function freevartab(){for(var i=0;i<VARTABSIZE;i++)vartable[i]=null}
+  function varloopset(){ /* only the first entry of each hash chain, as regalloc.c does */
+    var p;
+    for(var i=0;i<VARTABSIZE;i++)if((p=vartable[i]))if(p.isset)p.loopset=true;
+  }
+  function insertset(vstg,memno,memoffset){
+    var p;
+    if(allset)return;
+    for(p=setlist;p;p=p.link)if(p.vstg===vstg&&p.memno===memno&&p.memoffset===memoffset)return;
+    setlist={link:setlist,vstg:vstg,memno:memno,memoffset:memoffset};
+  }
+  function insetlist(vstg,memno,memoffset){
+    if(allset)return true;
+    for(var p=setlist;p;p=p.link)if(p.vstg===vstg&&p.memno===memno&&p.memoffset===memoffset)return true;
+    return false;
+  }
+  function clearsets(){allset=false;setlist=null}
+
+  function alreg(){
+    var sp,i,p,q,sp1,sp2,addrinfo,varinfo,lp,toptrack,track=[],ap,ap1,rp,regp,done;
+    if(nregvar>=maxregvar)return;
+    commonvars=null;
+    docount=0;
+    for(sp=ra_dohead;sp!==ra_doend.next;sp=sp.next)
+      if(docount>1)switch(sp.type){
+        case SKDOHEAD:docount++;break;
+        case SKENDDO:docount--;break;
+      }
+      else switch(sp.type){
+        case SKLABEL:insertlabel(sp.label);break;
+        case SKARIF:case SKASGOTO:case SKCALL:case SKCMGOTO:case SKEQ:case SKIFN:case SKIOIFN:case SKSTOP:case SKPAUSE:case SKRETURN:
+          ra_scanvars(sp.expr);break;
+        case SKDOHEAD:++docount;break;
+        case SKENDDO:--docount;break;
+        case SKNULL:case SKGOTO:case SKASSIGN:break;
+        default:fatal('alreg-1: SKtype '+sp.type);
+      }
+    loopcost=0;
+    docount=1;
+    commonunusable=false;
+    if(!ra_dohead.nullslot)fatal('missing dohead->nullslot -cbb');
+    for(sp=ra_dohead.next,globalbranch=false;docount;sp=sp.next,clearsets(),globalbranch=false)
+      if(docount>1)switch(sp.type){
+        case SKDOHEAD:docount++;break;
+        case SKENDDO:docount--;break;
+      }
+      else switch(sp.type){
+        case SKARIF:
+          if(!locallabel(sp.ctlinfo[0].labelno)||!locallabel(sp.ctlinfo[1].labelno)||!locallabel(sp.ctlinfo[2].labelno)){setall();globalbranch=true}
+          countrefs(sp.expr);break;
+        case SKASGOTO:setall();globalbranch=true;countrefs(sp.expr);break;
+        case SKCMGOTO:
+          lp=sp.ctlinfo;
+          for(i=0;i<sp.label;i++)if(!locallabel(lp[i].labelno)){setall();globalbranch=true;break}
+          countrefs(sp.expr);break;
+        case SKDOHEAD:globalbranch=true;loopcost=2;docount++;break;
+        case SKENDDO:docount=0;break;
+        case SKGOTO:if(!locallabel(sp.label)){setall();globalbranch=true}break;
+        case SKIFN:case SKIOIFN:
+          if(!locallabel(sp.label)){setall();globalbranch=true}
+          countrefs(sp.expr);break;
+        case SKEQ:case SKCALL:case SKSTOP:case SKPAUSE:
+          linearcode=true;countrefs(sp.expr);linearcode=false;break;
+      }
+
+    topregvar=toplcv=nregvar-1;
+    for(i=0;i<nregvar;i++){
+      ap=memversion(regnamep[i]);
+      regtab[i]=rp=newregdata();
+      rp.vstg=ap.vstg;rp.vtype=ap.vtype;rp.memno=ap.memno;rp.memoffset=ap.memoffset.ci;rp.isarrayarg=false;rp.stgp=ap;
+    }
+    for(i=0;i<MAXREGVAR;i++)track[i]=true;
+    for(ra_dqp=ra_dqptr.down;ra_dqp;ra_dqp=ra_dqp.down){
+      if(ra_dqp.nregvars-1>topregvar)topregvar=ra_dqp.nregvars-1;
+      for(i=toplcv+1;i<ra_dqp.nregvars;i++)
+        if(track[i]){
+          if((regp=ra_dqp.reg[i])){
+            if((rp=regtab[i])){if(!samevar(rp,regp))track[i]=false}
+            else if(invartable(regp)){
+              regtab[i]=rp=newregdata();
+              rp.vstg=regp.vstg;rp.vtype=regp.vtype;rp.memno=regp.memno;rp.memoffset=regp.memoffset;
+              addrinfo=lookupaddr(rp.vstg,rp.memno);
+              if(regp.isarrayarg){rp.isarrayarg=true;rp.refs=addrinfo.refs}
+              else{
+                varinfo=lookupvar(addrinfo,regp.memoffset);
+                rp.refs=varinfo.refs;rp.stgp=cpexpr(varinfo.stgp);rp.istemp=addrinfo.istemp;rp.isset=varinfo.isset;rp.setfirst=varinfo.setfirst;
+              }
+            }else track[i]=false;
+          }else track[i]=false;
+        }
+    }
+    toptrack=topregvar;
+    for(i=toplcv+1;i<=topregvar;i++)
+      if(regtab[i])if(!track[i]||regtab[i].refs<=0)regtab[i]=null;
+
+    tabletop=-1;
+    if(topregvar<maxregvar-1)
+      for(i=0;i<VARTABSIZE;i++)
+        for(p=vartable[i];p;p=p.link){
+          entableaddr(p);
+          if(!p.loopset&&!p.mixedtype&&p.vstg!==STGARG&&!(p.vstg===STGCOMMON&&(!p.fixed||commonunusable)))
+            for(q=p.varlist;q;q=q.link)entablevar(q);
+        }
+    for(i=0;i<=tabletop&&topregvar+1<maxregvar;i++){
+      if(inregtab(rt[i])||(loopcost&&rt[i].isset))continue;
+      topregvar++;
+      regtab[topregvar]=rp=newregdata();
+      rp.vstg=rt[i].vstg;rp.vtype=rt[i].vtype;rp.memno=rt[i].memno;rp.memoffset=rt[i].memoffset;rp.refs=rt[i].refs;
+      rp.stgp=cpexpr(rt[i].stgp);rp.isarrayarg=rt[i].isarrayarg;rp.istemp=rt[i].istemp;rp.isset=rt[i].isset;rp.setfirst=rt[i].setfirst;
+    }
+
+    for(i=toplcv+1;i<=topregvar;i++){
+      if((rp=regtab[i])){
+        if(rp.isarrayarg){
+          ap=newaddr();ap.vstg=STGREG;ap.vtype=TYADDR;ap.vclass=CLVAR;ap.memno=regnum[i];ap.memoffset=ICON(0);
+          ap1=newaddr();ap1.vstg=rp.vstg;ap1.vtype=rp.vtype;ap1.vclass=CLVAR;ap1.memno=rp.memno;ap1.memoffset=ICON(0);
+          insertassign(ra_dohead,ap,addrof(ap1));
+        }else if(!(rp.setfirst&&rp.istemp)){
+          done=false;
+          if(rp.istemp)
+            for(sp=ra_newcode;sp&&sp!==ra_dohead;sp=sp.next)
+              if(sp.type===SKEQ){
+                ap=sp.expr.leftp;
+                if(ap.vstg===rp.vstg&&ap.memno===rp.memno&&fixedaddress(ap)&&ap.memoffset.ci===rp.memoffset){changetoreg(ap,i);done=true;break}
+              }
+          if(!done){
+            ap=cpexpr(rp.stgp);changetoreg(ap,i);
+            insertassign(ra_dohead,ap,cpexpr(rp.stgp));
+          }
+        }
+      }
+    }
+    for(i=toplcv+1;i<=topregvar;i++)
+      if((rp=regtab[i]))
+        if(rp.isset&&!(rp.istemp||rp.isarrayarg)){
+          ap=cpexpr(rp.stgp);changetoreg(ap,i);
+          appendassign(ra_doend,cpexpr(rp.stgp),ap);
+        }
+
+    docount=1;
+    clearmems();
+    setregs();
+    sp=ra_dohead.next;
+    if(loopcost)
+      for(i=toptrack+1;i<=topregvar;i++)
+        if((rp=regtab[i])&&!rp.isarrayarg){
+          ap=cpexpr(rp.stgp);changetoreg(ap,i);
+          insertassign(sp,cpexpr(rp.stgp),ap);
+        }
+
+    for(sp=ra_dohead.next;docount||sp.type!==SKNULL;sp=sp.next)
+      if(docount>1){
+        switch(sp.type){
+        case SKDOHEAD:docount++;break;
+        case SKENDDO:
+          if(--docount===1){
+            /* redundant stores to memory removed */
+            sp1=sp.nullslot.next;
+            while(sp1){
+              if(regtomem(sp1)){
+                ap=sp1.expr.rightp;sp2=sp1.next;
+                for(i=toplcv+2;i<=toptrack;i++)if(regtab[i]&&regnum[i]===ap.memno){deleteslot(sp1);break}
+                sp1=sp2;
+              }else sp1=null;
+            }
+            /* register variables restored (the complement of the DOHEAD code) */
+            sp1=sp.nullslot.next;
+            for(i=toplcv+1;i<=topregvar;i++)
+              if((rp=regtab[i]))
+                if(!regdefined[i])
+                  if(i>=ra_dqp.nregvars||!samevar(rp,ra_dqp.reg[i])){
+                    ap=cpexpr(rp.stgp);changetoreg(ap,i);
+                    insertassign(sp1,ap,cpexpr(rp.stgp));
+                    regdefined[i]=true;
+                  }
+            clearmems();
+            if(toplcv+1<maxregvar)memdefined[toplcv+1]=true;
+            sp=sp1.prev;
+          }
+          break;
+        }
+      }else{
+        setregs();
+        for(i=0;i<=MAXREGVAR;i++)regaltered[i]=false;
+        globalbranch=false;
+        switch(sp.type){
+        case SKLABEL:clearmems();break;
+        case SKGOTO:if(!locallabel(sp.label))gensetall(sp);break;
+        case SKENDDO:docount=0;break;
+        case SKRETURN:gensetreturn(sp);linearcode=true;regwrite(sp,sp.expr);linearcode=false;break;
+        case SKDOHEAD:
+          /* a register variable of this loop not in a register in the inner loop is saved first */
+          for(ra_dqp=ra_dqptr.down;ra_dqp;ra_dqp=ra_dqp.down)if(ra_dqp.dohead===sp)break;
+          if(ra_dqp===null)fatal('confused in alreg loop analysis');
+          for(i=toplcv+1;i<=topregvar;i++)
+            if((rp=regtab[i]))
+              if(!memdefined[i])
+                if(i>=ra_dqp.nregvars||!samevar(rp,ra_dqp.reg[i])){
+                  ap=cpexpr(rp.stgp);changetoreg(ap,i);
+                  insertassign(sp,cpexpr(rp.stgp),ap);
+                  memdefined[i]=true;regdefined[i]=false;
+                }
+          docount++;
+          globalbranch=true;
+          break;
+        case SKEQ:case SKCALL:case SKSTOP:case SKPAUSE:
+          linearcode=true;
+          regwrite(sp,sp.expr);
+          for(i=toplcv+1;i<=topregvar;i++)
+            if(!regdefined[i]&&((rp=regtab[i])&&rp.isset)){
+              ap=cpexpr(rp.stgp);changetoreg(ap,i);
+              appendassign(sp,ap,cpexpr(rp.stgp));
+              sp=sp.next;
+              regdefined[i]=true;
+            }
+          linearcode=false;
+          /* redundant register moves removed */
+          if(regtoreg(sp)){
+            ap=sp.expr.leftp;sp1=sp.prev;
+            for(i=toplcv+1;i<=toptrack;i++)if(regtab[i]&&regnum[i]===ap.memno){deleteslot(sp);sp=sp1;break}
+          }
+          break;
+        case SKARIF:
+          if(!locallabel(sp.ctlinfo[0].labelno)||!locallabel(sp.ctlinfo[1].labelno)||!locallabel(sp.ctlinfo[2].labelno)){gensetall(sp);globalbranch=true}
+          regwrite(sp,sp.expr);break;
+        case SKASGOTO:gensetall(sp);globalbranch=true;regwrite(sp,sp.expr);break;
+        case SKCMGOTO:
+          lp=sp.ctlinfo;
+          for(i=0;i<sp.label;i++)if(!locallabel(lp[i].labelno)){gensetall(sp);globalbranch=true;break}
+          regwrite(sp,sp.expr);break;
+        case SKIFN:case SKIOIFN:
+          if(!locallabel(sp.label)){gensetall(sp);globalbranch=true}
+          regwrite(sp,sp.expr);break;
+        case SKNULL:case SKASSIGN:break;
+        default:fatal('alreg-3: SKtype '+sp.type);
+        }
+        for(i=toplcv+1;i<=topregvar;i++)if(regaltered[i])memdefined[i]=false;
+      }
+
+    if(topregvar+1>highregvar)highregvar=topregvar+1;
+    ra_dqptr.nregvars=topregvar+1;
+    for(i=0;i<=topregvar;i++)
+      if((rp=regtab[i])){
+        ra_dqptr.reg[i]={vstg:rp.vstg,vtype:rp.vtype,memno:rp.memno,memoffset:rp.memoffset,isarrayarg:rp.isarrayarg};
+        regtab[i]=null;
+      }
+    tabletop=-1; /* rt's entries are freed but left in place */
+    varloopset();
+  }
+
+  function ra_scanvars(p){
+    var ap,addrinfo,varinfo,q;
+    if(p===null||p===undefined)return;
+    switch(p.tag){
+    case TCONST:return;
+    case TEXPR:
+      switch(p.opcode){
+      case OPASSIGN:scanassign(p);return;
+      case OPPLUSEQ:case OPSTAREQ:scanopeq(p);return;
+      case OPCALL:scancall(p);return;
+      default:ra_scanvars(p.vleng);ra_scanvars(p.leftp);ra_scanvars(p.rightp);return;
+      }
+    case TADDR:
+      ap=p;
+      ra_scanvars(ap.vleng);ra_scanvars(ap.memoffset);
+      if(!ISVAR(ap))return;
+      addrinfo=getaddr(ap);
+      if(fixedaddress(ap)){
+        if(ISREGTYPE(ap.vtype)){varinfo=getvar(addrinfo,ap);varinfo.isused=true}
+      }else{
+        addrinfo.freeuse=true;
+        for(q=addrinfo.varlist;q;q=q.link)q.isused=true;
+      }
+      return;
+    case TLIST:p.listp.forEach(ra_scanvars);return;
+    default:badtag('regalloc:scanvars',p.tag);
+    }
+  }
+  function scanassign(ep){
+    var lhs,varinfo,addrinfo;
+    ra_scanvars(ep.rightp);
+    if(ep.leftp.tag===TADDR){
+      lhs=ep.leftp;
+      ra_scanvars(lhs.vleng);ra_scanvars(lhs.memoffset);
+      if(lhs.vstg===STGREG||lhs.vstg===STGPREG)return;
+      if(ISVAR(lhs)){
+        addrinfo=getaddr(lhs);
+        addrinfo.isset=true;
+        if(docount>1)addrinfo.loopset=true;
+        if(fixedaddress(lhs)&&ISREGTYPE(lhs.vtype)){
+          varinfo=getvar(addrinfo,lhs);
+          if(addrinfo.freeuse)varinfo.isused=true;
+          varinfo.isset=true;
+          if(!addrinfo.freeuse&&!varinfo.isused)varinfo.setfirst=true;
+        }
+      }
+    }else badtag('regalloc:scanassign',ep.leftp.tag);
+  }
+  function scanopeq(ep){
+    var lhs,addrinfo,varinfo;
+    ra_scanvars(ep.rightp);
+    if(ep.leftp.tag===TADDR){
+      lhs=ep.leftp;
+      ra_scanvars(lhs.vleng);ra_scanvars(lhs.memoffset);
+      if(lhs.vstg===STGREG||lhs.vstg===STGPREG)return;
+      if(ISVAR(lhs)){
+        addrinfo=getaddr(lhs);
+        addrinfo.isset=true;
+        if(docount>1)addrinfo.loopset=true;
+        if(fixedaddress(lhs)){
+          if(ISREGTYPE(lhs.vtype)){varinfo=getvar(addrinfo,lhs);varinfo.isused=true;varinfo.isset=true}
+        }
+      } /* regalloc.c's else here sets freeuse through a pointer not yet set for this variable: no entry shows it */
+    }else badtag('regalloc:scanopeq',ep.leftp.tag);
+  }
+  function scancall(ep){
+    var lhs,ap,varinfo,addrinfo,args,k;
+    lhs=ep.leftp;
+    ra_scanvars(lhs.vleng);ra_scanvars(lhs.memoffset);
+    if(ep.rightp===null||ep.rightp===undefined)return;
+    if(lhs.vstg!==STGINTR){
+      args=ep.rightp.listp;
+      for(k=0;k<args.length;k++){
+        if(args[k].tag===TADDR){
+          ap=args[k];
+          ra_scanvars(ap.vleng);ra_scanvars(ap.memoffset);
+          if(!ISVAR(ap))continue;
+          addrinfo=getaddr(ap);
+          addrinfo.isset=true;
+          if(docount>1)addrinfo.loopset=true;
+          if(fixedaddress(ap)&&ISREGTYPE(ap.vtype)){
+            varinfo=getvar(addrinfo,ap);
+            if(ap.vstg!==STGCONST)varinfo.isset=true;
+            varinfo.isused=true;
+          }else addrinfo.freeuse=true;
+        }else ra_scanvars(args[k]);
+      }
+    }else ra_scanvars(ep.rightp);
+  }
+  function fixedaddress(ap){
+    if(!ap.memoffset)return false;
+    return ISCONST(ap.memoffset)&&ISINT(ap.memoffset.vtype);
+  }
+  function countrefs(p){
+    var ap,addrinfo,varinfo,vp,args,k;
+    if(p===null||p===undefined)return;
+    switch(p.tag){
+    case TCONST:return;
+    case TEXPR:
+      switch(p.opcode){
+      case OPCALL:
+        if(p.leftp.tag!==TADDR)badtag('regalloc:countrefs',p.leftp.tag);
+        countrefs(p.leftp.vleng);countrefs(p.leftp.memoffset);
+        if(p.leftp.vstg!==STGINTR){
+          if(!commonunusable){if(linearcode)setcommon();else commonunusable=true}
+          if(p.rightp===null||p.rightp===undefined)return;
+          args=p.rightp.listp;
+          for(k=0;k<args.length;k++)
+            if(args[k].tag===TADDR){
+              ap=args[k];
+              countrefs(ap.vleng);countrefs(ap.memoffset);
+              if(!ISVAR(ap)||ap.vstg===STGCONST)continue;
+              addrinfo=lookupaddr(ap.vstg,ap.memno);
+              if(ap.vstg===STGARG)addrinfo.refs++;
+              for(vp=addrinfo.varlist;vp;vp=vp.link)
+                if(linearcode){
+                  if(!insetlist(ap.vstg,ap.memno,vp.memoffset)){
+                    if(addrinfo.istemp)vp.refs--;
+                    else{vp.refs-=2;insertset(ap.vstg,ap.memno,vp.memoffset)}
+                  }else vp.refs--;
+                }else{if(!addrinfo.istemp)vp.unusable=true}
+            }else countrefs(args[k]);
+        }else{
+          if(p.rightp===null||p.rightp===undefined)return;
+          args=p.rightp.listp;
+          for(k=0;k<args.length;k++)
+            if(args[k].tag===TADDR){
+              ap=args[k];
+              countrefs(ap.vleng);countrefs(ap.memoffset);
+              if(!ISVAR(ap)||ap.vstg===STGCONST)continue;
+              addrinfo=lookupaddr(ap.vstg,ap.memno);
+              addrinfo.refs++;
+              for(vp=addrinfo.varlist;vp;vp=vp.link)
+                if(!insetlist(ap.vstg,ap.memno,vp.memoffset)){vp.refs--;insertset(ap.vstg,ap.memno,vp.memoffset)}
+            }else countrefs(args[k]);
+        }
+        return;
+      case OPASSIGN:case OPPLUSEQ:case OPSTAREQ:
+        countrefs(p.vleng);countrefs(p.rightp);
+        ap=p.leftp;
+        if(fixedaddress(ap)){
+          if(globalbranch){countrefs(ap.vleng);countrefs(ap.memoffset)}
+          else countrefs(ap);
+        }else if(linearcode){
+          countrefs(ap);
+          for(vp=lookupaddr(ap.vstg,ap.memno).varlist;vp;vp=vp.link)vp.refs--;
+        }else{
+          countrefs(ap);
+          for(vp=lookupaddr(ap.vstg,ap.memno).varlist;vp;vp=vp.link)vp.unusable=true;
+        }
+        return;
+      default:countrefs(p.vleng);countrefs(p.leftp);countrefs(p.rightp);return;
+      }
+    case TADDR:
+      ap=p;
+      countrefs(ap.vleng);countrefs(ap.memoffset);
+      if(!ISVAR(ap))return;
+      addrinfo=lookupaddr(ap.vstg,ap.memno);
+      if(ap.vstg===STGARG)addrinfo.refs++;
+      if(fixedaddress(ap)){
+        if(ISREGTYPE(ap.vtype)){varinfo=lookupvar(addrinfo,ap.memoffset.ci);varinfo.refs++}
+      }else
+        for(vp=addrinfo.varlist;vp;vp=vp.link)
+          if(!insetlist(ap.vstg,ap.memno,vp.memoffset)){vp.refs--;insertset(ap.vstg,ap.memno,vp.memoffset)}
+      return;
+    case TLIST:p.listp.forEach(countrefs);return;
+    default:badtag('regalloc:countrefs',p.tag);
+    }
+  }
+  function regwrite(sp,p){
+    var i,rp,args,ap,ap1,memoffset,k;
+    if(p===null||p===undefined)return;
+    switch(p.tag){
+    case TCONST:return;
+    case TEXPR:
+      switch(p.opcode){
+      case OPCALL:
+        ap=p.leftp;
+        regwrite(sp,ap.vleng);regwrite(sp,ap.memoffset);
+        if(ap.vstg!==STGINTR){
+          if(linearcode){
+            gensetcommon(sp);
+            for(i=toplcv+1;i<=topregvar;i++)if((rp=regtab[i])&&rp.vstg===STGCOMMON)regdefined[i]=false;
+          }
+          if(p.rightp===null||p.rightp===undefined)return;
+          args=p.rightp.listp;
+          for(k=0;k<args.length;k++)
+            if(args[k].tag===TADDR){
+              ap=args[k];
+              regwrite(sp,ap.vleng);regwrite(sp,ap.memoffset);
+              for(i=toplcv+1;i<=topregvar;i++){
+                rp=regtab[i];
+                if(rp&&!rp.isarrayarg&&!rp.istemp&&rp.vstg===ap.vstg&&rp.memno===ap.memno){
+                  regdefined[i]=false;
+                  if(!memdefined[i]){
+                    ap1=cpexpr(rp.stgp);changetoreg(ap1,i);
+                    insertassign(sp,cpexpr(rp.stgp),ap1);
+                    memdefined[i]=true;
+                  }
+                }else if(rp&&rp.isarrayarg&&ap.vstg===STGARG&&ap.memno===rp.memno){ap.vstg=STGPREG;ap.memno=regnum[i]}
+              }
+            }else regwrite(sp,args[k]);
+        }else{
+          if(p.rightp===null||p.rightp===undefined)return;
+          args=p.rightp.listp;
+          for(k=0;k<args.length;k++)
+            if(args[k].tag===TADDR){
+              ap=args[k];
+              regwrite(sp,ap.vleng);regwrite(sp,ap.memoffset);
+              for(i=toplcv+1;i<=topregvar;i++){
+                rp=regtab[i];
+                if(rp&&!rp.isarrayarg&&!rp.istemp&&rp.vstg===ap.vstg&&rp.memno===ap.memno&&!memdefined[i]){
+                  ap1=cpexpr(rp.stgp);changetoreg(ap1,i);
+                  insertassign(sp,cpexpr(rp.stgp),ap1);
+                  memdefined[i]=true;
+                }else if(rp&&rp.isarrayarg&&ap.vstg===STGARG&&rp.memno===ap.memno){ap.vstg=STGPREG;ap.memno=regnum[i]}
+              }
+            }else regwrite(sp,args[k]);
+        }
+        return;
+      case OPASSIGN:case OPPLUSEQ:case OPSTAREQ:
+        regwrite(sp,p.vleng);regwrite(sp,p.rightp);
+        ap=p.leftp;
+        regwrite(sp,ap.vleng);regwrite(sp,ap.memoffset);
+        if(ap.vstg===STGARG)
+          for(i=toplcv+1;i<=topregvar;i++)
+            if((rp=regtab[i])&&rp.isarrayarg&&rp.memno===ap.memno){ap.vstg=STGPREG;ap.memno=regnum[i];return}
+        if(fixedaddress(ap)){
+          memoffset=ap.memoffset.ci;
+          for(i=toplcv+1;i<=topregvar;i++)
+            if((rp=regtab[i])&&!rp.isarrayarg&&rp.vstg===ap.vstg&&rp.memno===ap.memno&&rp.memoffset===memoffset){
+              changetoreg(ap,i);
+              if(globalbranch){
+                p.rightp=cpexpr(p);
+                p.leftp=cpexpr(rp.stgp);
+                p.opcode=OPASSIGN;
+                memdefined[i]=true;
+              }else{regaltered[i]=true;regdefined[i]=true}
+            }
+          return;
+        }
+        if(linearcode)
+          for(i=toplcv+1;i<=topregvar;i++)
+            if((rp=regtab[i])&&!rp.isarrayarg&&rp.vstg===ap.vstg&&rp.memno===ap.memno)regdefined[i]=false;
+        return;
+      default:regwrite(sp,p.vleng);regwrite(sp,p.leftp);regwrite(sp,p.rightp);return;
+      }
+    case TADDR:
+      ap=p;
+      regwrite(sp,ap.vleng);regwrite(sp,ap.memoffset);
+      if(ap.vstg===STGARG)
+        for(i=toplcv+1;i<=topregvar;i++)
+          if((rp=regtab[i])&&rp.isarrayarg&&rp.memno===ap.memno){ap.vstg=STGPREG;ap.memno=regnum[i];return}
+      if(fixedaddress(ap)){
+        memoffset=ap.memoffset.ci;
+        for(i=toplcv+1;i<=topregvar;i++)
+          if((rp=regtab[i])&&!rp.isarrayarg&&rp.vstg===ap.vstg&&rp.memno===ap.memno&&rp.memoffset===memoffset){changetoreg(ap,i);return}
+      }else
+        for(i=toplcv+1;i<=topregvar;i++)
+          if((rp=regtab[i])&&!rp.isarrayarg&&rp.vstg===ap.vstg&&rp.memno===ap.memno&&!memdefined[i]){
+            ap1=cpexpr(rp.stgp);changetoreg(ap1,i);
+            insertassign(sp,cpexpr(rp.stgp),ap1);
+            memdefined[i]=true;
+          }
+      return;
+    case TLIST:for(k=0;k<p.listp.length;k++)regwrite(sp,p.listp[k]);return;
+    default:badtag('regalloc:regwrite',p.tag);
+    }
+  }
+  function setcommon(){
+    var ap,vp;
+    for(ap=commonvars;ap;ap=ap.commonlink)
+      for(vp=ap.varlist;vp;vp=vp.link)
+        if(!insetlist(ap.vstg,ap.memno,vp.memoffset)){vp.refs-=2;insertset(ap.vstg,ap.memno,vp.memoffset)}
+        else vp.refs--;
+  }
+  function setall(){
+    var i,p,q;
+    for(i=0;i<VARTABSIZE;i++)
+      for(p=vartable[i];p;p=p.link){
+        if(p.istemp||!p.isset)break;
+        for(q=p.varlist;q;q=q.link)if(q.isset&&!insetlist(p.vstg,p.memno,q.memoffset))q.refs--;
+      }
+    allset=true;
+  }
+  function samevar(r1,r2){
+    if(r1.vstg!==r2.vstg||r1.memno!==r2.memno||!!r1.isarrayarg!==!!r2.isarrayarg)return false;
+    if(r1.isarrayarg)return true;
+    return r1.memoffset===r2.memoffset;
+  }
+  function entableaddr(p){
+    var refs,i;
+    if(p.vstg!==STGARG){currentaddr=p;return}
+    refs=p.refs;
+    if(refs<=0)return;
+    if(tabletop<0)tabletop=i=0;
+    else if(refs>rt[tabletop].refs){
+      if(tabletop+1<TABLELIMIT)tabletop++;
+      for(i=tabletop;i>0;i--)if(refs>rt[i-1].refs)rt[i]=rt[i-1];else break;
+    }else if(tabletop+1<TABLELIMIT)i=++tabletop;
+    else return;
+    rt[i]=newregdata();
+    rt[i].vstg=p.vstg;rt[i].vtype=p.vtype;rt[i].memno=p.memno;rt[i].refs=refs;rt[i].isarrayarg=true;
+  }
+  function entablevar(p){
+    var refs,i;
+    if(p.unusable)return;
+    refs=p.refs-loopcost;
+    if(refs<=0)return;
+    if(tabletop<0)tabletop=i=0;
+    else if(refs>rt[tabletop].refs){
+      if(tabletop+1<TABLELIMIT)tabletop++;
+      for(i=tabletop;i>0;i--)if(refs>rt[i-1].refs)rt[i]=rt[i-1];else break;
+    }else if(tabletop+1<TABLELIMIT)i=++tabletop;
+    else return;
+    rt[i]=newregdata();
+    rt[i].vstg=currentaddr.vstg;rt[i].vtype=currentaddr.vtype;rt[i].memno=currentaddr.memno;rt[i].memoffset=p.memoffset;
+    rt[i].refs=refs;rt[i].stgp=cpexpr(p.stgp);rt[i].isarrayarg=false;rt[i].istemp=currentaddr.istemp;rt[i].isset=p.isset;
+    rt[i].setfirst=p.setfirst;
+  }
+  function inregtab(p){
+    var rp;
+    for(var i=0;i<=topregvar;i++)
+      if((rp=regtab[i]))
+        if(rp.vstg===p.vstg&&rp.memno===p.memno&&!!rp.isarrayarg===!!p.isarrayarg){
+          if(rp.isarrayarg)return true;
+          else if(rp.memoffset===p.memoffset)return true;
+        }
+    return false;
+  }
+  function changetoreg(ap,i){
+    ap.vstg=STGREG;ap.memno=regnum[i];
+    ap.memoffset=ICON(0);
+    if(ap.vtype===TYSHORT)ap.vtype=TYINT; /* pcc keeps values in registers at least int wide */
+    ap.istemp=false;
+  }
+  function insertassign(sp,dest,src){
+    var ns=optinsert(SKEQ,mkexpr(OPASSIGN,dest,src),0,0,sp);
+    if(sp===ra_dohead)if(!ra_newcode)ra_newcode=ns;
+  }
+  function appendassign(sp,dest,src){
+    if(!sp)fatal('regalloc:appendassign');
+    optinsert(SKEQ,mkexpr(OPASSIGN,dest,src),0,0,sp.next);
+  }
+  function regtomem(sp){
+    var p,l,r,rx;
+    if(sp.type!==SKEQ)return false;
+    p=sp.expr;
+    if(!p||p.tag!==TEXPR||p.opcode!==OPASSIGN)return false;
+    r=p.rightp;
+    if(r.tag!==TADDR||r.vstg!==STGREG)return false;
+    l=p.leftp;
+    if(l.tag!==TADDR)return false;
+    rx=regtabx(r.memno); /* regalloc.c indexes regtab with the register's own number */
+    return !!(rx&&l.vstg===rx.vstg&&l.memno===rx.memno&&fixedaddress(l)&&l.memoffset.ci===rx.memoffset);
+  }
+  function regtoreg(sp){
+    var p,l,r;
+    if(sp.type!==SKEQ)return false;
+    p=sp.expr;
+    if(!p||p.tag!==TEXPR||p.opcode!==OPASSIGN)return false;
+    l=p.leftp;
+    if(l.tag!==TADDR||l.vstg!==STGREG)return false;
+    r=p.rightp;
+    if(r.tag===TADDR&&r.vstg===STGREG&&r.memno===l.memno)return true;
+    if(r.tag===TEXPR&&r.opcode===OPADDR&&r.leftp.tag===TADDR&&r.leftp.vstg===STGPREG&&r.leftp.memno===l.memno)return true;
+    return false;
+  }
+  function deleteslot(sp){
+    if(ra_newcode===sp){ra_newcode=sp.next;if(ra_newcode===ra_dohead)ra_newcode=null}
+    delslot(sp);
+  }
+  function gensetall(sp){
+    var i,rp,ap;
+    for(i=toplcv+1;i<=topregvar;i++)
+      if((rp=regtab[i]))
+        if(rp.isset&&!(rp.istemp||rp.isarrayarg))
+          if(!memdefined[i]){
+            ap=cpexpr(rp.stgp);changetoreg(ap,i);
+            insertassign(sp,cpexpr(rp.stgp),ap);
+            memdefined[i]=true;
+          }
+  }
+  function gensetcommon(sp){
+    var i,rp,ap;
+    for(i=toplcv+1;i<=topregvar;i++)
+      if((rp=regtab[i]))
+        if(rp.vstg===STGCOMMON&&!rp.isarrayarg)
+          if(!memdefined[i]){
+            ap=cpexpr(rp.stgp);changetoreg(ap,i);
+            insertassign(sp,cpexpr(rp.stgp),ap);
+            memdefined[i]=true;
+          }
+  }
+  function gensetreturn(sp){
+    var i,rp,ap;
+    for(i=toplcv+1;i<=topregvar;i++)
+      if((rp=regtab[i]))
+        if((rp.vstg===STGCOMMON&&!rp.isarrayarg)||(rp.isset&&(saveall||rp.stgp.issaved)&&!(rp.istemp||rp.isarrayarg)))
+          if(!memdefined[i]){
+            ap=cpexpr(rp.stgp);changetoreg(ap,i);
+            insertassign(sp,cpexpr(rp.stgp),ap);
+            memdefined[i]=true;
+          }
+  }
+  function clearmems(){
+    var rp,i;
+    for(i=0;i<=toplcv;i++)memdefined[i]=true;
+    for(;i<=topregvar;i++)memdefined[i]=!((rp=regtab[i])&&rp.isset);
+  }
+  function setregs(){for(var i=0;i<=topregvar;i++)regdefined[i]=true}
+
+  function regalloc(){
+    var match,nextslot,sl1,sl2;
+    if(!optimflag)return;
+    docount=0;
+    for(sl1=firstslot;sl1;sl1=nextslot){
+      nextslot=sl1.next;
+      switch(sl1.type){
+      case SKDOHEAD:++docount;pushq(sl1);break;
+      case SKENDDO:
+        --docount;
+        match=0;
+        for(sl2=sl1;sl2;sl2=sl2.prev){
+          if(sl2.type===SKDOHEAD)match++;
+          else if(sl2.type===SKENDDO)match--;
+          if(match===0)break;
+        }
+        if(sl2)ra_dohead=sl2;else fatal('unmatched enddo in code buffer');
+        if(sl2.type!==SKDOHEAD)fatal('internal error in regalloc');
+        for(ra_dqptr=ra_dqbottom;ra_dqptr;ra_dqptr=ra_dqptr.up)if(ra_dqptr.dohead===ra_dohead)break;
+        if(!ra_dqptr)fatal('garbled doqueue in regalloc');
+        ra_dqptr.doend=sl1.nullslot;
+        if(docount===0){
+          for(ra_dqptr=ra_dqbottom;ra_dqptr;ra_dqptr=ra_dqptr.up){
+            ra_dohead=ra_dqptr.dohead;ra_doend=ra_dqptr.doend;
+            alreg();
+          }
+          while(ra_dqtop)popq(ra_dqtop.dohead);
+          docount=0;
+          freelabtab();
+          freevartab();
+        }
+        break;
+      }
+    }
+  }
+  function pushq(sp){
+    var t;
+    if(sp.type!==SKDOHEAD)fatal('regalloc:pushq:  DO statement expected');
+    t={up:null,down:null,dohead:sp,doend:null,nregvars:0,reg:[null,null,null,null,null]};
+    if(ra_dqbottom){t.up=ra_dqbottom;ra_dqbottom.down=t;ra_dqbottom=t}
+    else ra_dqtop=ra_dqbottom=t;
+  }
+  function popq(sp){
+    var t;
+    if(!ra_dqtop)fatal('regalloc:popq:  empty DO queue');
+    if(ra_dqtop.dohead!==sp)fatal('regalloc:popq:  garbled DO queue');
+    t=ra_dqtop;
+    ra_dqtop=t.down;
+    if(ra_dqtop)ra_dqtop.up=null;else ra_dqbottom=null;
+  }
+
   /* ---------------- main.c: the file, then the second pass over what it wrote ---------------- */
   p2pass('\t.stabs\t"'+infname+'",0x64,0,0,0\n'); /* filenamestab */
   fileinit();
@@ -3458,12 +5281,21 @@ function pass1(infname,srcLines,opt){
     p.lval=n.lval;p.rval=n.rval;p.name=n.name;
     return p;
   }
-  return asmT.concat(initT,out).join('\n')+'\n';
+  if(opt.O&&P.bsdC2){ /* f77.c: /lib/c2 -f over /lib/f1's output */
+    var c2o=P.bsdC2(out.join('\n')+'\n',true).split('\n');if(c2o[c2o.length-1]==='')c2o.pop();if(c2o[c2o.length-1]==='')c2o.pop();out=c2o;
+  }
+  return (sdbflag?asmT.concat(out,initT):asmT.concat(initT,out)).join('\n')+'\n'; /* f77.c: with -g, the data file last */
 }
-/* f77 -S's .s, or null when this file cannot lay the source out (raw: let what goes wrong be thrown) */
+/* f77 -S's .s, or null when this file cannot lay the source out (raw: let what goes wrong be thrown); an error f77pass1 reports
+   that the checks in f77.js do not make (those -i2's short integers bring) is left in P.bsdF77gen.err: {line, msg} */
 P.bsdF77gen=function(file,src,opt,raw){
+  P.bsdF77gen.err=null;
   if(raw)return pass1(file,src,opt||{});
   try{return pass1(file,src,opt||{})}
-  catch(e){if(!(e instanceof Unsupported)&&typeof console!=='undefined')console.error(e);return null}
+  catch(e){
+    if(!(e instanceof Unsupported)&&typeof console!=='undefined')console.error(e);
+    else if(/^error: /.test(e.message)&&e.line)P.bsdF77gen.err={line:e.line,msg:e.message.slice(7)};
+    return null;
+  }
 };
 });

@@ -2707,11 +2707,13 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
       case '.space':add(+args[0]||0);break;
       case '.ascii':case '.asciz':add(strLen(rest)+(op==='.asciz'?1:0));break;
       case '.comm':{var cs=sym(args[0].trim());cs.ext=true;cs.comm=+args[1]||0;break}
-      case '.lcomm':{var ln0=args[0].trim();if(/^L/.test(ln0)){bss+=+args[1]||0;break}var ls=sym(ln0);ls.def=true;ls.seg='b';ls.off=bss;bss+=+args[1]||0;break}
+      case '.lcomm':{var ln0=args[0].trim();if(/^L/.test(ln0)){bss+=+args[1]||0;break}var ls=sym(ln0);ls.def=true;ls.seg='b';ls.off=bss;ls.lsize=+args[1]||0;bss+=ls.lsize;break}
+      case '.stabs':case '.stabn':{ /* a stab whose value is a .lcomm symbol gets space of that size in bss as well, as 4.3BSD's as gives it */
+        var sv2=args[args.length-1].trim();if(hasOwn(syms,sv2)&&syms[sv2].seg==='b'&&syms[sv2].lsize)bss+=syms[sv2].lsize;break}
       case '.set':{if(args.length>1){var ss=sym(args[0].trim()),sv=args[1].trim();ss.def=true;
         if(/^[A-Za-z_.$]/.test(sv)&&syms[sv]&&syms[sv].def&&syms[sv].seg!=='a'){ss.alias=sv;refs(sv)}
         else{var aval=absval(sv);ss.seg='a';ss.val=aval!==null?aval:parseInt(sv,/^0x/i.test(sv)?16:10)||0}}break}
-      case '.org':case '.stabs':case '.stabn':case '.stabd':case '.file':case '.line':break;
+      case '.org':case '.stabd':case '.file':case '.line':break;
       default:errs.push('"'+name+'", line '+ln+': Unrecognized instruction or directive');
       }
       continue;
@@ -2732,6 +2734,10 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
     }
     if(/^b(r|neq|eql|gtr|leq|geq|lss|vc|vs|cc|cs)/.test(op)){args.forEach(function(x){refs(x)});add(2);continue}
     var n=1,ot=opTypes(op,sz);if(op==='calls'){n+=osize(op,args[0],1)+osize(op,args[1],4);add(n);continue}
+    if(/^(aob|sob|acb|bb[sc]|blb[sc])/.test(op)){ /* the loop and bit branches: the operands, then a displacement of a byte (acb: a word) */
+      var bt=/^acb/.test(op)?({b:1,w:2,l:4,f:4,d:8,g:8})[op.charAt(3)]||4:4; /* aobleq and aoblss are not quadword */
+      for(var ka=0;ka<args.length-1;ka++)n+=osize(op,args[ka],bt);refs(args[args.length-1].trim());add(n+(/^acb/.test(op)?2:1));continue;
+    }
     args.forEach(function(x,k){n+=osize(op,x,ot[k]||sz)});
     add(n);
   }

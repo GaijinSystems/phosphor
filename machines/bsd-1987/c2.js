@@ -133,7 +133,7 @@ Object.defineProperty(Node.prototype,'combop',{get:function(){return sx16((this.
 
 /* c2's memory: bytes as signed chars, pointers as indices; 0 is NULL and reads as zeros */
 var H,hp,ARENA0,LINE,CONLOC,CONVAL,CCLOC,BUF,SRCBF,SRCBI,L_fp,L_fpc,L_fpp,L_msp,L_zero,L_one,L_mcount;
-var regs,uses,first,ZERO,curlp,lastrand,nchange,isn,lgensym,pos,siz,f,src,sp,out;
+var fflag=0,regs,uses,first,ZERO,curlp,lastrand,nchange,isn,lgensym,pos,siz,f,src,sp,out;
 function grow(n){if(n>H.length){var h=new Int8Array(Math.max(n,H.length*2));h.set(H);H=h}}
 function alloc(n){var a=hp;hp+=(n+7)&~3;grow(hp+8);return a} /* the space allocator, with a gap */
 function scpy(d,s){while((H[d++]=H[s++])!==0);return d}
@@ -275,7 +275,14 @@ function output(){
     if(casebas===0){casebas=isn++;out.push('L'+casebas+':\n')}
     out.push('.word\tL'+t.labno+'-L'+casebas+'\n');continue;
   case CASE:casebas=0;std(t);continue;
-  default:std(t); /* MOV goes here too: -f is not given */
+  case MOV: /* -f (f77 -O): a floating move not followed by a conditional branch, and not of a constant, is written as an
+     integer move of the same size */
+    if(!fflag||(t.forw&&t.forw.op===CBR)||H[t.code]===36){std(t);continue}
+    if(t.subop===FFLOAT){out.push('movl\t'+cstr(t.code)+'\n');continue}
+    if(t.subop===DFLOAT||t.subop===GFLOAT){out.push('movq\t'+cstr(t.code)+'\n');continue}
+    if(t.subop===HFLOAT){out.push('movo\t'+cstr(t.code)+'\n');continue}
+    std(t);continue;
+  default:std(t);
   }
   function std(t){
     if(t.pop===null){/* must find it */
@@ -1261,8 +1268,8 @@ function autoid(p){/* uses autoincrement or autodecrement */
 }
 
 /* c20.c main: each part of the file up to a .globl is read, improved and written in turn */
-P.bsdC2=function(text){/* text: the whole .s file, with \n line ends and real tabs; returns c2's output file */
-  var isend;
+P.bsdC2=function(text,fopt){/* text: the whole .s file, with \n line ends and real tabs; fopt: c2 -f, as f77 -O runs it; returns c2's output file */
+  var isend;fflag=fopt?1:0;
   setup();src=String(text);sp=0;out=[];
   do{
     hp=ARENA0;
