@@ -1,7 +1,7 @@
 /* PHOSPHOR-9 terminal: machine "irix-1993", the C compiler of the IRIS Development Option (C 3.10.1, the ANSI C of IRIX 4.0.5), and
    the programs it makes. cc is the driver: acpp (the preprocessor), accom (the front end, which by default takes ANSI C without
    __STDC__ defined: -xansi), then ugen, as1 and ld. The language is a subset of C that covers what small programs use: the base types
-   (char is unsigned, as on the MIPS; short 2 bytes, int, long and pointers 4, float 4, double 8; long long 8, accom's extension), pointers,
+   (char is unsigned, as on the MIPS; short 2 bytes, int, long and pointers 4, float 4, double 8; no long long), pointers,
    arrays, structs, unions and their bit-fields, enums and typedefs, functions and function pointers, variable argument lists through
    <stdarg.h> and <varargs.h>, every operator, if, while, do, for, switch (its case labels anywhere in its body), break, continue, return and goto,
    with the C library a program commonly calls (stdio, string, stdlib, ctype; math with -lm; the Graphics Library with -lgl_s). The
@@ -28,7 +28,7 @@ var MSG={4:'%s undefined',18:"can't take & of %s",20:'case not in switch',23:'in
   235:'Non-portable character constant (more than 1 character)(ANSI 3.1.3.4)',249:'Actual parameters count %d while formal parameter count is %d',
   259:'lhs of assignment is not an lvalue. A modifiable lvalue is required',336:'Only one function body named %s allowed',
   39:'field too big',56:'illegal field size',57:'illegal field type',72:'illegal use of field (ANSI 3.5.2.1)',120:'zero size field',232:'sizeof is illegal on a bit field(ANSI 3.3.3.4)',
-  309:'Only int, signed int, unsigned int bit-fields defined in ANSI C. char, short, and long versions are allowed as an extension (ANSI C 3.5.2.1)',324:'long long in case or switch statement may be truncated'};
+  309:'Only int, signed int, unsigned int bit-fields defined in ANSI C. char, short, and long versions are allowed as an extension (ANSI C 3.5.2.1)',324:'long long in case or switch statement may be truncated',296:'Value does not fit in 32 bits: truncated'};
 function fmtMsg(n,args){var i=0;return MSG[n].replace(/%[sd]/g,function(){var v=args[i++];return v===undefined?'':String(v)})}
 function Stop(){} /* compilation given up: what was said is said */
 
@@ -142,10 +142,12 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
     if(warn)D.warns++;else D.errs++;
     var m=typeof n==='number'?fmtMsg(n,args||[]):n;
     say('accom: '+(warn?'Warning '+String(n).padStart(3)+': ':'Error: ')+(tk?tk.file+', line '+tk.line+': ':'')+m);
-    if(tk&&tk.src!=null){
-      var L=detab(tk.src),col=detab(tk.src.slice(0,tk.col)).length,lead=(/^\s*/.exec(L)[0]).length;
-      say(L);
-      say(' '.repeat(Math.max(0,Math.min(lead,col)-1))+'-'.repeat(Math.max(0,col-Math.max(0,Math.min(lead,col)-1)))+'^');
+    if(tk&&tk.src!=null){ /* the line as it is (its tabs too), set in by the width of "accom: ", and dashes from there to the place, the tabs
+                             counted from that column (the real accom, run under its own name as the driver runs it) */
+      var len=tk.pt||tk.t==='eof'?1:tk.t==='str'||tk.t==='chr'?tk.v.length+2:String(tk.v).length; /* the caret under the token's last character, where accom's reading stands */
+      var pre='       ',col=detab(pre+tk.src.slice(0,tk.col+Math.max(0,len-1))).length;
+      say(pre+tk.src);
+      say(pre+'-'.repeat(Math.max(0,col-pre.length))+'^');
     }
     if(!warn&&D.errs>=30){say('accom: Error: too many errors');throw new Stop()}
   };
@@ -360,13 +362,14 @@ function compileUnit(toks,diag,unitName){
       break;
     }
     if(!any)return null;
+    if(n.long>1){diag.at(pk(),'Duplicated type words illegal(ANSI 3.5.2)  long');n.long=1} /* accom of C 3.10.1 has no long long: one long is kept, and the error
+                                                                                          falls on what follows the type words (the real accom, with any of its options) */
     if(!base){
       if(n.void)base=T.void;
       else if(n.float)base=T.float;
       else if(n.double)base=T.double;
       else if(n.char)base=n.unsigned?T.uchar:n.signed?T.schar:T.char;
       else if(n.short)base=n.unsigned?T.ushort:T.short;
-      else if(n.long>1)base=n.unsigned?T.ullong:T.llong;
       else if(n.long)base=n.unsigned?T.ulong:T.long;
       else base=n.unsigned?T.uint:T.int;
     }
@@ -488,14 +491,17 @@ function compileUnit(toks,diag,unitName){
       var f=/[fF]$/.test(s),v=parseFloat(s.replace(/[fFlL]$/,''));
       return num(f?Math.fround(v):v,f?T.float:T.double,t);
     }
-    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?(?:ll|LL)|(?:ll|LL)[uU])$/.exec(s))){ /* 10LL, 10ull: long long */
-      var B=/^0[xX]/.test(m[1])?BigInt(m[1]):/^0./.test(m[1])?BigInt('0o'+m[1].slice(1)):BigInt(m[1]),lu=/[uU]/.test(m[2])||B>9223372036854775807n;
-      return num(lu?BigInt.asUintN(64,B):BigInt.asIntN(64,B),lu?T.ullong:T.llong,t);
+    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]|[lL][uU]|[uU])?([lL][uU]?|[uU])$/.exec(s))&&/[lL].*[lL]|[uU].*[uU]/.test(m[2]+m[3])){
+      /* 10LL, 10ull: accom of C 3.10.1 reads the number with one suffix (10L, 0x...UL) and the rest as a name after it: a syntax error there, after
+         "Value does not fit in 32 bits" under the last digit for a number too big (the real accom) */
+      var B=/^0[xX]/.test(m[1])?BigInt(m[1]):/^0./.test(m[1])?BigInt('0o'+m[1].slice(1)):BigInt(m[1]);
+      if(B>4294967295n)diag.at(Object.assign({},t,{col:t.col+m[1].length-1,pt:true}),296,[],true);
+      syn(Object.assign({},t,{col:t.col+m[1].length+(m[2]||'').length,pt:true}));
     }
     if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]?|[lL][uU])$/.exec(s))){
       var d=m[1],v2=/^0[xX]/.test(d)?parseInt(d,16):/^0/.test(d)?parseInt(d,8)||0:parseInt(d,10),u=/[uU]/.test(m[2]),dec=/^[1-9]/.test(d);
       var ty=u?(/[lL]/.test(m[2])?T.ulong:T.uint):v2>2147483647?(dec?T.ulong:T.uint):(/[lL]/.test(m[2])?T.long:T.int);
-      if(v2>4294967295){diag.at(t,'Value does not fit in 32 bits: truncated',null,true);v2=v2%4294967296}
+      if(v2>4294967295){diag.at(Object.assign({},t,{col:t.col+d.length-1,pt:true}),296,[],true);v2=v2%4294967296}
       return num(ty.u?v2>>>0:v2|0,ty,t);
     }
     if(/^0[0-7]*[89]/.test(s)){diag.at(t,'bad octal digit '+/[89]/.exec(s)[0]);return num(0,T.int,t)}
@@ -1744,122 +1750,182 @@ P.ccObject=unpack;
 /* ---------- the driver ---------- */
 function err(t){P.typeLine(t,'err')}
 function driver(a,raw,words){
-  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,asm=false,nowarn=false,verbose=false,gl='0',ol='1',lflags=[];
+  /* the driver's exit status, set after its messages have gone out: a line on the error output would make it 1 */
+  function status(n){P.queue(function(){P.status(n)})}
+  var A=words.slice(1),srcs=[],objs=[],ldargs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},cppx=[],out=null,conly=false,E=false,Pi=false,asm=false,nowarn=false,verbose=false,gl='0',ol='1',kr=false,lflags=[];
   for(var i=0;i<A.length;i++){
     var x=A[i];
-    if(x==='-o'){out=A[++i];if(out===undefined){err('cc: Error: -o must have an argument');P.status(1);return}if(/\.[cs]$/.test(out)){err('cc: Error: -o '+out+' resembles the name of a source file, disallowed');P.status(1);return}continue}
+    if(x==='-o'){out=A[++i];if(out===undefined){err('cc: Error: -o must have an argument');status(2);return}if(/\.[cs]$/.test(out)){err('cc: Error: -o '+out+' resembles the name of a source file, disallowed');status(2);return}continue}
     if(x==='-c'){conly=true;continue}
     if(x==='-S'){asm=true;continue}
-    if(x==='-E'||x==='-P'){E=true;continue}
-    if(x==='-w'){nowarn=true;continue}
+    if(x==='-E'){E=true;continue}
+    if(x==='-P'){E=true;Pi=true;cppx.push('-P');continue} /* -P: acpp's output, without its line marks, into name.i */
+    if(x==='-w'){nowarn=true;cppx.push('-w');continue}
     if(x==='-v'){verbose=true;continue}
     if(/^-g[0-3]?$/.test(x)){gl=x==='-g'?'2':x.slice(2);continue}
     if(/^-O[0-3]?$/.test(x)){ol=x==='-O'?'2':x.slice(2);continue}
-    if(/^-D/.test(x)){opts.defs.push(x.slice(2)||A[++i]);continue}
-    if(/^-U/.test(x)){opts.undefs.push(x.slice(2)||A[++i]);continue}
-    if(/^-I/.test(x)){opts.inc.push(x.slice(2)||A[++i]);continue}
-    if(/^-l/.test(x)){lflags.push(x);var ln=x.slice(2);if(ln==='m')libs.m=true;else if(ln==='gl_s'||ln==='gl')libs.gl=true;else if(!/^(c|c_s|sun|bsd|malloc|X11_s|X11|fm_s|fm|Xt|Xm|curses|termcap|mpc|y|l|PW|ld|mld|gen)$/.test(ln)){err('ld: Can\'t locate file for: -l'+ln);P.status(1);return}continue}
-    if(x==='-ansi'||x==='-ansiposix'){opts.ansi=true;continue}
-    if(x==='-cckr'||x==='-xansi'){opts.ansi=false;continue}
+    if(/^-[DUI]/.test(x)){var v=x.slice(2)||A[++i]||'';(x.charAt(1)==='D'?opts.defs:x.charAt(1)==='U'?opts.undefs:opts.inc).push(v);cppx.push(x.slice(0,2)+v);continue}
+    if(/^-l/.test(x)){lflags.push(x);ldargs.push(x);var ln=x.slice(2);if(ln==='m')libs.m=true;else if(ln==='gl_s'||ln==='gl')libs.gl=true;else if(!/^(c|c_s|sun|bsd|malloc|X11_s|X11|fm_s|fm|Xt|Xm|curses|termcap|mpc|y|l|PW|ld|mld|gen)$/.test(ln)){err('ld: Can\'t locate file for: -l'+ln);status(1);return}continue}
+    if(x==='-ansi'||x==='-ansiposix'){opts.ansi=true;kr=false;continue}
+    if(x==='-cckr'){opts.ansi=false;kr=true;continue} /* the traditional compiler: /usr/lib/cpp and ccom */
+    if(x==='-xansi'){opts.ansi=false;kr=false;continue}
     if(/^-(p[0-2]?|s|mips[12]|fullwarn|prototypes|non_shared|call_shared|nostdinc|L.*|G\d*|Olimit|woff|Wf,.*|Wl,.*|signed|float)$/.test(x)){if(x==='-Olimit'||x==='-woff')i++;continue}
     if(/^-(K|j|X.+|b.*)$/.test(x))continue; /* the driver's own (-K, -j, -Xpass,...), nothing that changes what is made here */
     if(x==='-q'){err('cc: Warning: -q ignored (reserved for SVID)');continue}
-    if(x.charAt(0)==='-'){err(/^-Z/.test(x)?'cc: Error: Unknown character in '+x:'cc: Error: malformed or unknown option '+x);P.status(2);return} /* the driver's messages (its strings), and it stops */
-    if(/\.c$/.test(x))srcs.push(x);
-    else if(/\.[oa]$/.test(x))objs.push(x);
-    else if(/\.s$/.test(x))srcs.push(x);
-    else if(A.indexOf('-S')<0){err('cc: Error: '+x+': passed a name with no suffix');P.status(1);return}
+    if(x==='-Zg'){err('cc: Warning: -Zg is obsolete and is ignored.');err('cc: Warning: perhaps replace -Zg with -lgl_s. See your graphics documentation.');continue}
+    if(/^-Z[fz]$/.test(x)){err('cc: Warning: '+x+' not supported');continue}
+    if(x.charAt(0)==='-'){err(/^-Z/.test(x)?'cc: Error: Unknown character in '+x:'cc: Error: malformed or unknown option '+x);status(2);return} /* the driver's messages (its strings), and it stops */
+    if(/\.[cs]$/.test(x)){srcs.push(x);ldargs.push({src:x});continue}
+    objs.push(x);ldargs.push(x); /* anything else goes to ld as it is */
   }
-  if(!srcs.length&&!objs.length){err('cc: no source, object or ucode file specified');P.status(1);return}
+  if(!srcs.length&&!objs.length){err('cc: Error: no source, object or ucode file specified');status(2);return}
+  if((conly||asm)&&!E&&!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');status(0);return}
   if(asm&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
-  var units=[],bad=false,made=[],pid=P.newPid(),tmpN=0;
-  function say(l){err(l)}
-  /* -v: each pass as the driver runs it, its arguments, the files it reads and writes (its temporaries /tmp/ctm..., from mktemp), then the
-     time it took, in the driver's own form ("%.2fu %.2fs %u:%04.1f %.0f%%") */
-  function tmp(k){return '/tmp/ctm'+k+String.fromCharCode(97+(tmpN++%26))+String(pid).padStart(5,'0')}
+  var units=[],bad=0,made=[],pid=P.newPid(),O3=ol==='3'&&!E,joined=O3&&asm?[]:null,nC=srcs.filter(function(f){return /\.c$/.test(f)}).length;
+  /* -v: each pass as the driver runs it (a space after its last word), then the time it took in the driver's form ("%.2fu %.2fs %u:%04.1f %.0f%%").
+     Its temporaries are /tmp/ctm, a letter or two for what each holds, "a" and the process number in five digits */
+  function tmp(k){return '/tmp/ctm'+k+'a'+String(pid%100000).padStart(5,'0')}
   function times(cost){
     var u=cost*0.01,sy=Math.max(0.01,cost*0.006),el=Math.max(0.1,Math.round((u+sy+0.04)*10)/10);
     err(u.toFixed(2)+'u '+sy.toFixed(2)+'s 0:'+el.toFixed(1).padStart(4,'0')+' '+Math.min(99,Math.round((u+sy)/el*100))+'%');
   }
-  function pass(line,cost){if(verbose){err(line);times(cost)}}
+  function pass(line,cost){if(verbose){err(line+' ');times(cost)}}
+  var G=['-G','8'],W=nowarn?['-w']:[],EB=['-EB','-g'+gl,'-O'+ol];
   function cppLine(f){
-    var D=(opts.ansi?['-D__STDC__=1','-D_LANGUAGE_C','-D_MIPSEB','-D_SYSTYPE_SYSV','-D__host_mips','-D__mips','-D__sgi','-D__unix','-D__SVR3']:
-      ['-D__EXTENSIONS__','-Dsgi','-DSVR3','-D__sgi','-D__SVR3','-Dhost_mips','-Dmips','-Dunix','-D__host_mips','-D__mips','-D__unix','-DSYSTYPE_SYSV','-D_SYSTYPE_SYSV','-D_MIPSEB','-DMIPSEB','-DLANGUAGE_C','-D_LANGUAGE_C']);
-    return ['/usr/lib/acpp'].concat(D,opts.defs.map(function(d){return '-D'+d}),opts.undefs.map(function(d){return '-U'+d}),opts.inc.map(function(d){return '-I'+d}),['-I/usr/include',f]);
+    var D=kr?['-DLANGUAGE_C','-D_LANGUAGE_C','-Dsgi','-DSVR3','-D__sgi','-D__SVR3','-Dunix','-Dmips','-Dhost_mips','-D__unix','-D__mips','-D__host_mips','-D__DSO__','-DSYSTYPE_SYSV','-D_SYSTYPE_SYSV']:
+      opts.ansi?['-trigraphs','-undef','-p','-D_LANGUAGE_C','-D__sgi','-D__SVR3','-D__unix','-D__mips','-D__host_mips','-D__DSO__','-D_SYSTYPE_SYSV']:
+      ['-D__EXTENSIONS__','-trigraphs','-undef','-p','-DLANGUAGE_C','-D_LANGUAGE_C','-Dsgi','-DSVR3','-D__sgi','-D__SVR3','-Dunix','-Dmips','-Dhost_mips','-D__unix','-D__mips','-D__host_mips','-D__DSO__','-DSYSTYPE_SYSV','-D_SYSTYPE_SYSV'];
+    return [kr?'/usr/lib/cpp':'/usr/lib/acpp','-v'].concat(D,cppx,opts.ansi?['-D_MIPSEB','-D__STDC__=1']:['-D_MIPSEB','-DMIPSEB'],['-I/usr/include',f]).join(' ');
   }
-  if(asm&&!E){ /* cc -S: each source through acpp, accom and ugen, which writes its assembler as name.s in this folder; nothing more */
-    if(!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');P.status(1);return}
-    var joined=ol==='3'?[]:null; /* -O3: the sources joined, and one file, u.out.s */
-    srcs.forEach(function(f){
-      if(srcs.length>1)err(f+':');
-      var s=joined?'u.out.s':f.replace(/^.*\//,'').replace(/\.[cs]$/,'.s'),n=P.find(f);
-      if(/\.s$/.test(f)){if(n&&n.type!=='d')err('as0: Error: '+f+', line 1: Syntax error');bad=true;return}
-      var tp=tmp('p'),tf=tmp('f'),ts=tmp('st'),tc=tmp('cb'),tg=tmp('gt');
-      pass(cppLine(f).join(' ')+' > '+tp,2);
-      if(!n||n.type==='d'||P.unread(n).prot||!P.may(n,'r')){ /* the driver does not look first: acpp says so, accom finds nothing, and ugen writes a file with nothing in it */
-        err('/usr/lib/acpp: '+f+': '+(!n||n.type==='d'?'No such file or directory':'Permission denied'));
-        err('accom: Warning 310: , line 1: A file with no declarations or definitions is accepted as an extension to ANSI C');err('END OF FILE');
-        P.writeFile(s,['\t.verstamp\t2 40'],false);return;
-      }
-      if(verbose)err(['/usr/lib/accom','-Xxansi'.replace('xansi',opts.ansi?'ansi':'xansi'),'-Xg'+gl,tp,'-o',tf,'-t',ts].join(' '));
-      var u=compileFile(f,opts,say,nowarn,false);
-      if(verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
-      if(!u){bad=true;P.writeFile(s,['\t.verstamp\t2 40'],false);return} /* what accom could not finish ugen still writes, begun */
-      if(ol!=='0'&&ol!=='1'){var tf2=tmp('u');pass(['/usr/lib/uopt','-G','8',tf,'-o',tf2,'-t',ts].join(' '),3);tf=tf2}
-      pass(['/usr/lib/ugen','-G','8','-g'+gl,'-O'+ol,tf,'-o',tc,'-l',s,'-t',ts,'-temp',tg].join(' '),3);
-      if(!P.irixUgen){err('cc: Error: can\'t exec /usr/lib/ugen');bad=true;return}
+  srcs.forEach(function(f){
+    if(nC>1)err(f+':');
+    var base=f.replace(/^.*\//,'').replace(/\.[cs]$/,''),n=P.find(f);
+    if(/\.s$/.test(f)){if(n&&n.type!=='d')err('as0: Error: '+f+', line 1: Syntax error');bad++;return}
+    var tp=tmp('p'),tf=tmp('f'),ts=tmp('st'),tc=tmp(asm?'cb':'c'),tg=tmp('gt'),s=joined?'u.out.s':base+'.s',o=O3?tmp('b'):base+'.o';
+    if(verbose)err(cppLine(f)+(Pi?' > '+base+'.i ':E?' ':' > '+tp+' '));
+    if(verbose&&!kr)err('GNU CPP version 1.35.95x');
+    if(!n||n.type==='d'||P.unread(n).prot||!P.may(n,'r')){ /* the driver does not look first: acpp says so and fails, and the driver goes on to the next file */
+      err((kr?'cpp: ':'acpp: ')+f+': '+(!n||n.type==='d'?'No such file or directory':'Permission denied'));
+      if(verbose)times(2);bad++;return;
+    }
+    var u=compileFile(f,opts,err,nowarn,E,false,function(ok){ /* acpp done: its time, then accom (ccom for -cckr) */
+      if(!verbose||E)return;times(2);
+      if(ok&&!E)err((kr?['/usr/lib/ccom','-Xv']:['/usr/lib/accom','-Xv']).concat(W,['-EB','-Xg'+gl,'-O'+ol],kr?[]:['-Xprototypes','-Xxansi'],['-XS'+ts,'<',tp,'>',tf]).join(' ')+' ');
+    });
+    if(E){
+      if(!u){bad++;return}
+      if(Pi){var L=u.filter(function(l){return !/^# \d+ "/.test(l)});if(!P.writeFile(base+'.i',L,false)){err('acpp: '+base+'.i: Permission denied');bad++}}
+      else u.forEach(function(l){P.typeLine(l)});
+      if(verbose)times(2);return;
+    }
+    if(verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
+    if(!u){bad++;return} /* accom failed: nothing more for this file, not even a listing */
+    var tin=tf;
+    if(O3){ /* -O3: the ucode joined with the libraries' and split again, merged, then optimized as one */
+      pass(['/usr/lib/ujoin','-v','-o',base+'.u',tf,ts].join(' '),2);
+      pass(['/usr/bin/uld','/usr/lib/crt1.o',base+'.u','-lc','/usr/lib/crtn.o','-ko',tmp('lu')].join(' '),1);
+      pass(['/usr/lib/usplit','-v','-o',tmp('s'),'-t',ts,tmp('lu')].join(' '),1);
+      pass(['/usr/lib/umerge','-v','-g'+gl,'-O3',tmp('s'),'-o',tmp('m'),'-t',ts].join(' '),2);
+      tin=tmp('m');
+    }
+    if(ol!=='0'&&ol!=='1'){
+      if(verbose){err(['/usr/lib/uopt','-v'].concat(G,W,EB,[tin,tmp('o'),'-t',ts,tmp('os')]).join(' ')+' ');var ru=null;try{ru=compileFile(f,opts,function(){},true,false,true)}catch(e){ru=null}
+        err('uopt: '+(ru||u).U.order.filter(function(e){return e.fn}).map(function(e){return e.fn.name+'('+blocks(e.fn)+')'}).join(' ')+' ');times(3)}
+      tin=tmp('o');
+    }
+    pass(['/usr/lib/ugen','-v'].concat(G,W,EB,[tin,'-o',tc],asm?['-l',s]:[],['-t',ts,'-temp',tg]).join(' '),3);
+    if(asm){
+      if(!P.irixUgen){err('cc: Error: can\'t exec /usr/lib/ugen');bad++;return}
       var r=null;try{r=compileFile(f,opts,function(){},true,false,true)}catch(e){r=null} /* the code is made from the headers' own text, their macros as they are */
       var lines=P.irixUgen((r||u).U,{name:f,src:P.text(n),ol:ol,gl:gl});
       if(joined){lines.forEach(function(l,i){if(i||!joined.length)joined.push(l)});lines=joined}
-      if(!P.writeFile(s,lines,false)){err('ugen: Error: cannot open '+s);bad=true}
-    });
-    P.status(bad?1:0);return;
-  }
-  srcs.forEach(function(f){
-    if(bad&&!conly)return;
-    var n=P.find(f);
-    if(!n||n.type==='d'){err('cc: Error: '+f+': No such file or directory');bad=true;return}
-    if(P.unread(n).prot||!P.may(n,'r')){err('cc: Error: '+f+': Permission denied');bad=true;return}
-    if(/\.s$/.test(f)){err('as0: Error: '+f+', line 1: Syntax error');bad=true;return}
-    var tp=tmp('p'),tu=tmp('u'),ts=tmp('st'),tb=tmp('b'),o=f.replace(/^.*\//,'').replace(/\.c$/,'.o');
-    if(verbose&&E)err(cppLine(f).join(' '));
-    else{pass(cppLine(f).join(' ')+' > '+tp,2);if(verbose)err(['/usr/lib/accom','-Xxansi'.replace('xansi',opts.ansi?'ansi':'xansi'),'-Xg'+gl,tp,'-o',tu,'-t',ts].join(' '))}
-    var u=compileFile(f,opts,say,nowarn,E);
-    if(!E&&verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
-    if(u&&!E){
-      if(ol!=='0'&&ol!=='1'){var tu2=tmp('u');pass(['/usr/lib/uopt','-G','8',tu,'-o',tu2,'-t',ts].join(' '),3);tu=tu2}
-      pass(['/usr/lib/ugen','-G','8','-g'+gl,'-O'+ol,tu,'-o',tb,'-t',ts].join(' '),3);
-      pass(['/usr/lib/as1','-G','8','-g'+gl,'-O'+ol,tb,'-o',o,'-t',ts].join(' '),2);
-      u.obj=o;
+      if(!P.writeFile(s,lines,false)){err('ugen: Error: cannot open '+s);bad++}
+      return;
     }
-    if(E){if(u)u.forEach(function(l){P.typeLine(l)});return}
-    if(!u){bad=true;return}
-    units.push(u);
-    if(conly||srcs.length+objs.length>1){
-      var o=f.replace(/^.*\//,'').replace(/\.c$/,'.o');
-      if(!writeBin(o,{kind:'o',units:[u.src],libs:{}},4096+u.size)){err('cc: Error: can\'t create output file: '+o);bad=true;return}
+    pass(['/usr/lib/as1','-v'].concat(G,['-p0'],W,EB,[tc,'-o',o,'-t',ts]).join(' '),2);
+    u.obj=o;units.push(u);
+    ldargs.forEach(function(x,k){if(x&&x.src===f)ldargs[k]=o});
+    if(!O3&&(conly||nC+objs.length>1)){
+      if(!writeBin(o,{kind:'o',units:[u.src],libs:{}},4096+u.size)){err('as1: Error: '+o+': Permission denied');bad++;return}
       made.push(o);
     }
   });
-  if(E||bad||conly){P.status(bad?1:0);return}
+  if(E||asm||conly||bad){status(bad?1:0);return} /* a pass that failed: no loading, and the driver's status is 1 */
   var srcUnits=units.map(function(u){return u.src});
+  if(verbose)err(['/usr/bin/ld'].concat(out?['-o',out]:[],G,['-g'+gl,'-nocount','/usr/lib/crt1.o','-count'],ldargs.filter(function(x){return typeof x==='string'}),['-nocount','-lc','/usr/lib/crtn.o']).join(' ')+' ');
   for(var j=0;j<objs.length;j++){
     var on=P.find(objs[j]);
-    if(!on){err('ld:');err('Can\'t open: '+objs[j]+' (No such file or directory)');P.status(1);return}
+    if(!on){err('ld:');err('Can\'t open: '+objs[j]+' (No such file or directory)');if(verbose)times(2);status(1);return}
     var ob=on.type==='f'?unpack(on):null;
-    if(!ob||ob.kind!=='o'){err('ld:');err(objs[j]+': not an object file');P.status(1);return}
+    if(!ob||ob.kind!=='o'){err('ld:');err(objs[j]+': not an object file');if(verbose)times(2);status(1);return}
     ob.units.forEach(function(s){srcUnits.push(s)});
   }
   /* ld: every name used must be defined somewhere, in the program or a library it names */
-  if(verbose)err(['/usr/bin/ld'].concat(out?['-o',out]:[],['/usr/lib/crt1.o'],srcs.map(function(f){return f.replace(/^.*\//,'').replace(/\.c$/,'.o')}),objs,lflags,['-lc','/usr/lib/crtn.o']).join(' '));
   var linked=link(srcUnits,libs);
+  if(!linked){if(verbose)times(3);return}
+  if(linked.undef.length){err('ld:');err('Error: Undefined:');linked.undef.forEach(function(n){err(n)});if(verbose)times(3);status(1);return}
   if(verbose)times(3);
-  if(!linked)return;
-  if(linked.undef.length){err('ld:');err('Undefined:');linked.undef.forEach(function(n){err(n)});P.status(1);return}
   var size=linked.units.reduce(function(s,u){return s+u.size},0);
-  if(!writeBin(out||'a.out',{kind:'exe',units:srcUnits,libs:libs},(libs.gl?28672:20480)+size*2)){err('ld:');err('Can\'t create output file: '+(out||'a.out'));P.status(1);return}
-  if(srcs.length===1&&!objs.length)made.forEach(function(o){P.unlink(P.norm(o))}); /* one source compiled and loaded: its .o goes */
-  P.status(0);
+  if(!writeBin(out||'a.out',{kind:'exe',units:srcUnits,libs:libs},(libs.gl?28672:20480)+size*2)){err('ld:');err('Can\'t create output file: '+(out||'a.out'));status(1);return}
+  if(nC===1&&!objs.length)made.forEach(function(o){P.unlink(P.norm(o))}); /* one source compiled and loaded: its .o goes */
+  status(0);
+}
+/* uopt -v names each procedure with the number of its basic blocks: one, then one more after each call; a test with its arms and where they
+   meet (if, ?:, && and ||), a loop's test, body and exit (a for whose first test is known true has one fewer), a switch's arms, and a jump
+   (the real uopt's counts for the programs cc commonly compiles) */
+function blocks(F){
+  var n=1,seen=[];
+  function ex(e,test){
+    if(!e||typeof e!=='object'||seen.indexOf(e)>=0)return;seen.push(e);
+    if(Array.isArray(e)){e.forEach(function(x){ex(x)});return}
+    if(e.o==='call')n++;
+    if(e.o==='and'||e.o==='or'){n+=test?1:2;ex(e.a,test);ex(e.b,test);return}
+    if(e.o==='not'&&test){ex(e.a,true);return}
+    if(e.o==='cond')n+=3;
+    for(var k in e)if(k!=='ty'&&k!=='tk'&&k!=='fn'&&k!=='sym'&&k!=='v'&&k!=='decl'&&e[k]&&typeof e[k]==='object')ex(e[k]);
+  }
+  function known(s){ /* for (i = 0; i < 10; ...): the first test true */
+    function un(x){while(x&&x.o==='cast')x=x.a;return x}
+    var i=un(s.i),c=un(s.c),ib=i&&un(i.b),cb=c&&un(c.b);
+    if(!i||!c||i.o!=='asg'||!ib||ib.o!=='num'||c.o!=='cmp'||!cb||cb.o!=='num')return false;
+    var v=Number(ib.v),w=Number(cb.v),op=c.op;
+    return (op==='<'&&v<w)||(op==='<='&&v<=w)||(op==='>'&&v>w)||(op==='>='&&v>=w)||(op==='!='&&v!==w);
+  }
+  var inner=[];
+  function ends(s){while(s&&(s.o==='case'||s.o==='default'||s.o==='label'))s=s.s;if(!s)return false;if(s.o==='return')return true;if(s.o==='block')return s.L.length>0&&ends(s.L[s.L.length-1]);return false}
+  function hasBreak(s){var f=false;(function w(x){if(!x||f||typeof x!=='object')return;if(x.o==='break'){f=true;return}if(x.o==='while'||x.o==='for'||x.o==='do'||x.o==='switch')return;if(x.o==='block')x.L.forEach(w);else{w(x.s);w(x.a);w(x.b)}})(s&&s.o==='block'?{o:'block',L:s.L}:s);return f}
+  function st(s){
+    if(!s)return;
+    if(/^(while|for|do|switch)$/.test(s.o)){inner.push(s.o);st1(s);inner.pop();return}
+    st1(s);
+  }
+  function st1(s){
+    switch(s.o){
+      case 'block':(s.L||[]).forEach(function(x){if(x&&x.o&&/^(block|if|while|for|do|switch|case|default|label|return|expr|break|continue|goto)$/.test(x.o))st(x);else ex(x)});return;
+      case 'if':ex(s.c,true);n+=s.b?(ends(s.a)&&ends(s.b)?2:3):2;st(s.a);st(s.b);return;
+      case 'while':ex(s.c,true);n+=4;st(s.s);return;
+      case 'for':ex(s.i);ex(s.c,true);ex(s.st);n+=!s.c?2:known(s)?3:4;st(s.s);return;
+      case 'do':ex(s.c,true);n+=1;st(s.s);return;
+      case 'switch':{ex(s.e);var def=s.sw&&s.sw.def,all=true,arms=0;
+        (function walk(b){ /* the arms: a run of labels together is one */
+          var L=b&&b.o==='block'?b.L:[b],prev=false;
+          (L||[]).forEach(function(x){var lab=false;while(x&&(x.o==='case'||x.o==='default')){lab=true;x=x.s}if(lab){if(!prev)arms++;prev=!x||x.o==='case'||x.o==='default'}else prev=false;
+            if(x&&x.o==='block'&&!lab)walk(x);});
+        })(s.s);
+        if(!(s.s&&s.s.o==='block'&&s.s.L.length&&ends(s.s.L[s.s.L.length-1])))all=false;
+        n+=2+arms+(def?0:1)-(def&&all&&!hasBreak(s.s)?1:0);
+        (function inner2(b){var L=b&&b.o==='block'?b.L:[b];(L||[]).forEach(function(x){while(x&&(x.o==='case'||x.o==='default'))x=x.s;if(x&&x.o)st(x);})})(s.s);
+        return;}
+      case 'case':case 'default':n++;st(s.s);return;
+      case 'label':st(s.s);return;
+      case 'break':if(inner[inner.length-1]!=='switch')n++;return; /* out of a switch it is the arm's end */
+      case 'continue':case 'goto':n++;return;
+      case 'return':ex(s.e);return;
+      case 'expr':ex(s.e);return;
+    }
+  }
+  st(F.body);
+  return n;
 }
 function writeBin(name,o,size){
   if(!P.writeFile(name,pack(o),false))return false;
@@ -1868,7 +1934,7 @@ function writeBin(name,o,size){
   return true;
 }
 /* one source file through acpp and accom; its text and the files it included are kept, to be built again when the program runs */
-function compileFile(f,opts,say,nowarn,E,real){
+function compileFile(f,opts,say,nowarn,E,real,onCpp){
   var keep={},diag=Diag(say,f);diag.nowarn=nowarn;
   function files(name,sys,from,main){
     if(main){var L=P.text(P.find(f));keep[f]=L.slice();return {name:f,lines:L}}
@@ -1884,9 +1950,11 @@ function compileFile(f,opts,say,nowarn,E,real){
     return null;
   }
   var toks;
-  try{toks=preprocess(f,files,opts,diag)}catch(e){if(e instanceof Stop)return null;throw e}
+  try{toks=preprocess(f,files,opts,diag)}catch(e){if(e instanceof Stop){if(onCpp)onCpp(false);return null}throw e}
+  if(onCpp)onCpp(!!toks&&!diag.errs);
   if(!toks)return null;
   if(E){var o=[],line=0,cur='',last=null;toks.forEach(function(t){if(t.file!==last||t.line!==line){if(cur)o.push(cur);cur='';if(t.file!==last)o.push('# '+t.line+' "'+t.file+'"');else for(var k=line+1;k<t.line&&k<line+8;k++)o.push('');last=t.file;line=t.line}cur+=(cur&&t.ws?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v)});if(cur)o.push(cur);return o}
+  if(diag.errs)return null; /* acpp failed: the driver stops there */
   var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
   if(diag.errs)return null;
   return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
