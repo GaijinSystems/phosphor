@@ -98,15 +98,15 @@ At the top of a file, before its first `== section ==`, one per line:
 | `speed:` | Typing speed. `1` is normal, `1.25` is 25% faster. |
 | `uppercase:` | `yes` prints everything in capitals, like an uppercase-only teletype; `no` does not. Without this line, `no`. |
 | `prompt:` | The shell prompt, normally `$ `. Use quotes to keep a trailing space: `prompt: "% "`. It replaces the prompt on V7, 4.3BSD and VMS; the other machines make their own. |
-| `sound:` | `on`: keyclicks from the first tap or keypress. `off`: silent until `sound on`. |
+| `sound:` | `on`: keyclicks from the first tap or keypress. `off`: silent until the visitor turns them on (in [SET-UP](#set-up-and-the-power-button), or with `sound on`); their browser remembers. |
 | `teletype:` | `yes` offers visitors of the V7 machine a Teletype Model 33 instead of the video terminal, with the `teletype` command (`teletype on`, `teletype off`; off until they turn it on, and their browser remembers): paper speed, capitals only and its sounds; see [Version 7 Unix](#version-7-unix). The other machines ignore it and have no `teletype` command. Without this line, `no`. |
-| `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice with the `effects` command wins in their browser. |
+| `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice in SET-UP or with the `effects` command wins in their browser. |
 | `source:` | Where the `source` command points. Must start with `http://` or `https://`. See [Licence](#licence). |
 | `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the built-in commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are never switched off, so delete those instead. |
 | `protected:` | Locked files and folders: listed (by `ls`, `DIR` and the like), but they will not open, and each machine says so in its own words: `cat: can't open secrets` on V7, `secrets: Permission denied` on 4.3BSD, `cat: secrets: Permission denied` on Debian, `-RMS-E-PRV` on VMS, `Access denied` on MS-DOS. Paths work (`.trash/core`); a trailing `/` makes a locked folder. |
 | `guest files:` | Files and folders in the home that are the guest's own: `guest files: .profile, .trash`. On the Unix machines they belong to the guest, with ordinary modes (`-rw-r--r--`): the guest can change them and `chmod` them, and add to a folder named here (which covers everything in it); what they change is kept like the rest of their files (see [Saves](#saves)). One named at the top of the home, and anything under a folder named here, the guest can also rename or remove. One named inside a folder that stays the site owner's (`notes/todo`) the guest can change but not rename or remove, since that folder is not theirs, as on Unix. A locked file stays the site owner's, even in one of these folders. The shell startup files (`.profile`, `.bashrc`, `.cshrc` and so on) are the guest's already. Unset, everything else the site gives is the site owner's and read-only; see [Commands](#commands). |
 | `persist:` | `yes` (the default) keeps what visitors do to the files in their browser, so their next visit finds it; see [Saves](#saves). `no`: a reload puts every file back as the site gave it. |
-| `machine:` `machines:` | Which machine the terminal starts on, and which ones the `connect` command offers: `machines: v7, bsd`. Unset, the first and all of them. With one machine there is no `connect`. `machine: random` picks one of the allowed machines when the address doesn't name one, and keeps that pick for the rest of the browser tab, so a reload boots the same machine and a new tab picks again. The Commodore 128 and the bulletin board sit out the draw: give a machine `random:false` in `machines/machines.js` to leave it out the same way. The address, `connect` and these settings still reach it, and if only such machines are allowed, random picks among them. |
+| `machine:` `machines:` | Which machine the terminal starts on, and which ones SET-UP's CONNECT and the `connect` command offer: `machines: v7, bsd`. Unset, the first and all of them. With one machine there is no `connect`. `machine: random` picks one of the allowed machines when the address doesn't name one, and keeps that pick for the rest of the browser tab, so a reload boots the same machine and a new tab picks again. The Commodore 128 and the bulletin board sit out the draw: give a machine `random:false` in `machines/machines.js` to leave it out the same way. The address, `connect` and these settings still reach it, and if only such machines are allowed, random picks among them. |
 | `hostname:` | The machine's name. Normally taken from your domain (`example.com` becomes `example`). |
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
@@ -114,7 +114,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
 A machine's year lives in `machines/machines.js`, and `{year}` in any text follows it.
-There is no `fill:` setting: `fill` is the visitor's command, and their browser remembers it (`phosphor-9/fill`);
+There is no `fill:` setting: fill is the visitor's choice, in SET-UP or with the `fill` command, and their browser remembers it (`phosphor-9/fill`);
 commands are switched off with `commands:`. The
 machine sets a few more (`installed:`, `user:`, `homes:`, `case:`, `offline:`, and the `guest files:` it ships);
 you can override those too. `case:` is `sensitive`, where `FILE` and `file` differ, as on
@@ -172,6 +172,8 @@ time. On a machine that keeps the visitor's own time (the Debian server), a stru
 away and makes the monitor, bezel and all, as big as the window allows (`fill` again puts it back; the browser remembers),
 and `effects`, which shows or switches the tube effects (`effects lite`, `full` or `auto`; see
 [Looks](#looks)). Where the site offers it (`teletype: yes`), the V7 machine's `help` also lists `teletype`.
+The same switches, the help, the letter and the rest are also in the monitor's
+[SET-UP](#set-up-and-the-power-button).
 Behind it, each machine has the commands
 its real system had, and no others apart from the terminal's own: on the
 1979 machine there is no `vi`, and `whoami` is `who am i`. Explore; you know if you know.
@@ -231,6 +233,73 @@ Phosphor.command({names:['roll'],help:'roll a die',
 
 `man` may also be a function of the machine's settings that returns the page, for a page that differs by machine
 (see `ls` in `engine/commands/files.js`).
+
+## SET-UP and the power button
+
+Beside the badge on the bezel are a SET-UP button, the power lamp and a round power button. On a phone, or in a
+window too narrow for the bezel's badge, they are in the row of soft keys on the glass instead. All of them are
+ordinary buttons with labels for screen readers, and they come first after the terminal in the page's order:
+Escape then Tab (the usual way out of the terminal) reaches SET-UP, and Tab again the power button.
+
+**SET-UP** draws the terminal's own set-up screen on the glass, in the glass's font, over the machine's: a header with
+the ROM version the self-test shows, the machine it is connected to, the settings, and eight labelled keys along the
+bottom.
+
+| Setting | Values | |
+|---|---|---|
+| Fill | on, off | the monitor, bezel and all, as big as the window allows, with the cable put away (as the `fill` command does) |
+| Sound | on, off | the keyclicks (`sound`) |
+| Effects | auto, full, lite | the tube effects; see [Looks](#looks) (`effects`) |
+| Teletype | on, off | only where the site offers it (`teletype: yes`) and the machine had one (V7) |
+
+Up and Down choose a setting, Left, Right, Enter or Space change it, and its underlined letter (F, S, E, T) changes it
+directly; a click or tap on a setting or one of its values does the same. Each takes effect at once, and the browser
+remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only when they differ from the site's).
+
+| Key | |
+|---|---|
+| f1 HELP | the terminal's help: what `help` lists |
+| f2 CONNECT | the machines on the line (those `machines:` allows, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. Off when there is nowhere else to go |
+| f3 ABOUT | the `== about ==` section (off when there is none) |
+| f4 MAIL | the letter, its links clickable, as `mail` prints it |
+| f5 SOURCE | where the source is (`source:`) |
+| f6, f7 | your own `== command: ==` pages that have help text, by their first name; with more than two, f7 is MORE and pages through them on f6 |
+| f8 DEFAULTS | the settings back to the site's own, after a Y/N question |
+
+F1 to F8 press the keys while SET-UP is up (and only then: otherwise they are the machine's, as on the C128), and so does
+a click or tap. Escape goes back from a page to the settings, and from the settings closes SET-UP, as the SET-UP button
+does again. While SET-UP is up the machine gets no keys at all and nothing is typed into it; whatever it was doing goes on
+underneath, and it is where it was once SET-UP closes. Screen readers hear SET-UP and each page as they open.
+
+What CONNECT offers can be changed by a machine or site file, before or after the terminal starts:
+
+```js
+Phosphor.connectOffer = function (list) {        // list: [{id:'v7', name:'pdp-11/70, ...', year:1979, current:true}, ...]
+  return list.concat([
+    {id: 'far', name: 'a machine elsewhere', year: 1999, note: 'demo site',
+     go: function () { location.href = 'https://example.org/?machine=far' }},
+    {text: 'demo site: example.org', href: 'https://example.org/'}   // a line that is not a machine: dim, a link if href is set
+  ]);
+};
+```
+
+Each entry may add, drop or reorder machines; `note` is shown after the year, and `go()` replaces what choosing it does
+(normally this page again with `?machine=id`, see [Choosing machines](#choosing-machines)).
+
+**The power button.** A quick press switches the machine off and on: the picture collapses and the machine boots
+again, as a reload does, with the visitor's saved files kept. Holding it for a second and a half (a ring fills in round
+it and the lamp blinks amber; Enter or Space held on it does the same) opens the reset menu instead:
+
+- **This machine**: this machine's files, its disks and any damage are erased, so it comes back as it came; the settings are kept.
+- **This machine and the settings**: the same, and Fill, Sound, Effects and Teletype go back to the site's.
+- **All machines**, and **All machines and the settings**: the same for every machine (and every game's saves).
+- **Cancel**, chosen to begin with; Escape cancels too.
+
+Up, Down, Left and Right choose, Enter or a click confirms, and the machine boots again. What "this machine" clears is
+everything the browser keeps under `phosphor-9/` and the machine's id (`phosphor-9/v7/files`, `phosphor-9/apple2/disk`,
+its damage), and every other key that machine has read or written since this version of the terminal, which it notes
+under `phosphor-9/<id>/keys` (a game's saves and scores; a game save shared with another machine, such as Zork's, goes
+too). The files of another site on the same host, in another folder, are left alone. See [Saves](#saves).
 
 ## The machines
 
@@ -549,8 +618,9 @@ menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
 ### Wrecking a machine
 
 The machines can be wrecked the way the real ones could, by whoever has the power to do it there, and they stay
-wrecked across reloads until they are put right the way their owners would have done it. Clearing the site's data in
-the browser also puts every machine back as it came. A guest can only harm what was a guest's to harm. It is part of
+wrecked across reloads until they are put right the way their owners would have done it. The power button's reset
+(see [SET-UP and the power button](#set-up-and-the-power-button)) and clearing the site's data in the browser also put
+a machine back as it came. A guest can only harm what was a guest's to harm. It is part of
 what the terminal does, and on by default; `destroy: no` in `site/config.js` turns it off.
 
 | Machine | What wrecks it | The way back |
@@ -709,9 +779,10 @@ of that file is dropped and your new version shows; their other changes stay. Th
 did not change, too: the move is dropped and your new version is back in its own place. Where you add a file with the
 name of a folder the visitor made, their folder and what is in it are left out, and at the next boot the machine says
 so as its own `mkdir` says a name is taken (`mkdir: cannot make directory foo` on V7, `Unable to create directory` on
-MS-DOS, `%CREATE-E-DIRNOTCRE` on VMS), once. To start a machine over, clear the site's
+MS-DOS, `%CREATE-E-DIRNOTCRE` on VMS), once. To start a machine over, hold the power button
+and reset it (see [SET-UP and the power button](#set-up-and-the-power-button)), or clear the site's
 data in the browser; `persist: no` stops the keeping (what a browser has kept stays there, unused). Each machine keeps
-at most 256K characters, so the other machines and the games keep their room in the browser's storage (about 5 MB for
+at most 384K characters, so the other machines and the games keep their room in the browser's storage (about 5 MB for
 each web address). When the changes outgrow that, or the browser's storage is full, the largest changed files are left
 out (they stay for the visit, and the rest is kept), and the machine says its disk is full in its own words
 (`no space on dev 6/0` on V7, `write error: No space left on device` after the name of the program that wrote the file
@@ -836,7 +907,7 @@ and no afterglow behind scrolling text (`clear` still fades). It is for browsers
 keeps half a processor core or more busy even while nothing is typed. The `effects:` setting picks one; `auto`, the default, uses `full`
 unless the browser's WebGL is a software renderer (SwiftShader, llvmpipe and the like) or
 missing, or the screen's warm-up draws at under 25 frames a second; then `lite`. Visitors can
-switch with the `effects` command, and their browser remembers. A reduced-motion setting in the
+switch in SET-UP or with the `effects` command, and their browser remembers. A reduced-motion setting in the
 browser or system also stops the band, the flicker, the sway, the cursor blink and the afterglow,
 whichever effects are in use. The styles are in `engine/phosphor.css`, under `html.lite`.
 
@@ -850,8 +921,9 @@ off with `commands: -ping` if you would rather it did not.
 Games that kept a save or a score file in their day keep them in the visitor's own browser
 (`localStorage`; see [Saves](#saves)), as do the disks of the Apple IIe, the TRS-80 and the C128, the guest's files on
 VM/370 and Multics, and, unless `persist: no` is set, what visitors change in the files of the other machines. The
-bulletin board keeps the handle a caller picks, and what they post, there too. The `fill` and `effects` commands
-remember their settings there as well, and `machine: random` keeps its pick for the tab in the browser's session
+bulletin board keeps the handle a caller picks, and what they post, there too. SET-UP's settings (and the `fill`,
+`sound`, `effects` and `teletype` commands) are remembered there as well, with a list of the keys each machine has used
+(so the power button's reset can clear them), and `machine: random` keeps its pick for the tab in the browser's session
 storage. Nothing is sent anywhere, and nothing else is stored.
 
 ## Building
