@@ -111,7 +111,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `year:` | One year for every machine, its clock and `{year}`, in place of each machine's own (Debian's too, which otherwise takes the visitor's). Best left unset. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
-| `destroy:` | `no` stops visitors wrecking the machines, as described in [Wrecking a machine](#wrecking-a-machine); each machine that allows it has `destroy: yes` in its `machine.js`. |
+| `destroy:` | Visitors can wreck the machines as the real ones could be wrecked (see [Wrecking a machine](#wrecking-a-machine)). `destroy: no` turns that off on every machine. Without this line, on. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
 A machine's year lives in `machines/machines.js` (unless `year:` is set), and `{year}` in any text follows it.
@@ -551,7 +551,8 @@ menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
 
 The machines can be wrecked the way the real ones could, by whoever has the power to do it there, and they stay
 wrecked across reloads until they are put right the way their owners would have done it. Clearing the site's data in
-the browser also puts every machine back as it came. A guest can only harm what was a guest's to harm.
+the browser also puts every machine back as it came. A guest can only harm what was a guest's to harm. It is part of
+what the terminal does, and on by default; `destroy: no` in `site/config.js` turns it off.
 
 | Machine | What wrecks it | The way back |
 |---|---|---|
