@@ -598,6 +598,13 @@ cmd('readonly','','mark shell variables as unchangeable','readonly [-aAf] [name[
 cmd('local','','define local variables','local [option] name[=value] ...','makes a variable local to a shell function; there are none here, so it says so.',function(){if(P.bourne.dash()){err(P.bashAt()+'local: not in a function');P.status(2);return}err('bash: local: can only be used in a function')});
 /* bash's printf builtin (printf.def): the format's backslash escapes, %s %b %q %c %d %i %o %u %x %X %e %f %g and %%, with flags, widths and
    precisions (* takes them from the words), the format again for words left over, and -v name to set a variable instead */
+function pfByte(n){return n<128?String.fromCharCode(n):String.fromCharCode(0xF700+n)} /* a byte an escape made, kept apart from text until it is written */
+function pfOut(s,toBytes){ /* printf's output: to a pipe or a file, its bytes (text as UTF-8, escapes' bytes as they are); on the glass, those bytes read as UTF-8, a byte that makes no character as the terminal's replacement */
+  if(!/[\uF780-\uF7FF]/.test(s))return s;
+  var b='';for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);b+=c>=0xF780&&c<=0xF7FF?String.fromCharCode(c-0xF700):unescape(encodeURIComponent(s.charAt(i)))}
+  if(toBytes)return b;
+  return b.replace(/[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}|[\x80-\xFF]/g,function(q){if(q.length===1)return '\ufffd';try{return decodeURIComponent(escape(q))}catch(e){return '\ufffd'.repeat(q.length)}});
+}
 var PFESC={a:'\x07',b:'\b',e:'\x1b',E:'\x1b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v','\\':'\\','"':'"',"'":"'",'?':'?'};
 function pfEsc(s,b){ /* the escapes of a format, or of a %b word (b), where \0nnn is octal and \c ends all output: {s, stop} */
   var o='',m;
@@ -605,8 +612,8 @@ function pfEsc(s,b){ /* the escapes of a format, or of a %b word (b), where \0nn
     var c=s.charAt(i),n=s.charAt(i+1);
     if(c!=='\\'||i+1>=s.length){o+=c;continue}
     if(b&&n==='c')return {s:o,stop:true};
-    if((m=(b?/^0([0-7]{0,3})/:/^([0-7]{1,3})/).exec(s.slice(i+1)))){o+=String.fromCharCode(parseInt(m[1]||'0',8)&255);i+=m[0].length;continue}
-    if((m=/^x([0-9a-fA-F]{1,2})/.exec(s.slice(i+1)))){o+=String.fromCharCode(parseInt(m[1],16));i+=m[0].length;continue}
+    if((m=(b?/^0([0-7]{0,3})/:/^([0-7]{1,3})/).exec(s.slice(i+1)))){o+=pfByte(parseInt(m[1]||'0',8)&255);i+=m[0].length;continue}
+    if((m=/^x([0-9a-fA-F]{1,2})/.exec(s.slice(i+1)))){o+=pfByte(parseInt(m[1],16));i+=m[0].length;continue}
     if((m=/^(u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8})/.exec(s.slice(i+1)))){ /* past U+10FFFF bash still writes UTF-8 bytes up to 0x7FFFFFFF, which the terminal shows as no character; past that, nothing */
       var u=parseInt(m[1].slice(1),16);o+=u<=0x10ffff?String.fromCodePoint(u):u<=0x7fffffff?'\ufffd':'';i+=m[0].length;continue}
     if(P.has(PFESC,n)&&(!b||(n!=='"'&&n!=="'"&&n!=='?'))){o+=PFESC[n];i++;continue}
@@ -663,7 +670,8 @@ cmd('printf','','formats and prints ARGUMENTS under control of the FORMAT','prin
     }
     function flush(){ /* what it has made so far goes out before an error: bash writes as it goes */
       if(to!==null||!out)return;
-      var L=out.split('\n'),last=L.pop();if(last)L.push(last);L.open=!!last;lines(L);out='';
+      var bin=/[\uF780-\uF7FF]/.test(out),o2=pfOut(out,P.piped());
+      var L=o2.split('\n'),last=L.pop();if(last)L.push(last);L.open=!!last;if(bin&&P.piped())L.raw=true;lines(L);out='';
     }
     function pad(s,fl,wd){if(wd===null||s.length>=wd)return s;return fl.indexOf('-')>=0?s+' '.repeat(wd-s.length):' '.repeat(wd-s.length)+s}
     function strOut(s,fl,wd,pr){return pad(pr!==null?s.slice(0,pr):s,fl,wd)}
@@ -738,7 +746,7 @@ cmd('printf','','formats and prints ARGUMENTS under control of the FORMAT','prin
         else out+=floOut(flo(x),cv,fl,wd,pr,x);
       }
     }while(!stop&&took&&k<A.length);
-    if(to!==null){if(!P.bashVars.asg(to+'='+out)){err(at+'printf: `'+to+"': not a valid identifier");vbad=true;P.queue(function(){P.status(2)})}}
+    if(to!==null){out=pfOut(out,true);if(!P.bashVars.asg(to+'='+out)){err(at+'printf: `'+to+"': not a valid identifier");vbad=true;P.queue(function(){P.status(2)})}}
     else flush();
     if(bad)P.queue(function(){P.status(1)});
     else if(warned&&!vbad)P.queue(function(){P.status(0)}); /* the warning's red line set it to 1 */
