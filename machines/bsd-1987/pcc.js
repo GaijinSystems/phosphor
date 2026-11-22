@@ -108,6 +108,9 @@ var table=[
 [PCONV,INAREG|INTAREG,SAREG|AWD,TCHAR|TSHORT,SANY,TPOINT,NAREG|NASL,RESC1,'\tcvtZLl\tAL,A1\n'],
 [PCONV,INAREG|INTAREG,SAREG|AWD,TUCHAR|TUSHORT,SANY,TPOINT,NAREG|NASL,RESC1,'\tmovzZLl\tAL,A1\n'],
 [PCONV,INAREG|INTAREG,SAREG|AWD,TINT|TUNSIGNED,SANY,TPOINT,NAREG|NASL,RLEFT,''],
+[SCONV,INTAREG|FORCC,SAREG|AWD,TDOUBLE,SANY,TFLOAT,NAREG|NASL,RESC1|RESCC,'\tcvtdf\tAL,A1\n','F'],
+[SCONV,INTAREG|FORCC,SAREG|AWD,ANYSIGNED,SANY,TFLOAT,NAREG|NASL,RESC1|RESCC,'\tcvtZLf\tAL,TA1\n','F'],
+[SCONV,INTAREG|FORCC,SAREG|AWD,TUCHAR|TUSHORT,SANY,TFLOAT,NAREG|NASL,RESC1|RESCC,'\tmovzZLl\tAL,A1\n\tcvtlf\tA1,TA1\n','F'],
 [SCONV,INTAREG|FORCC,SAREG|AWD,TUCHAR|TUSHORT,SANY,TFLOAT|TDOUBLE,NAREG|NASL,RESC1|RESCC,'\tmovzZLl\tAL,A1\n\tcvtld\tA1,A1\n'],
 [SCONV,INTAREG,STAREG,TWORD,SANY,TWORD,0,RLEFT,''],
 [SCONV,INTAREG|FORCC,SAREG|AWD,TANY,SANY,TANY,NAREG|NASL,RESC1|RESCC,'\tZA\n'],
@@ -168,6 +171,8 @@ var table=[
 [UMUL,FOREFF,SCC,TANY,SCC,TANY,0,RNULL,'\tHELP HELP HELP\n'],
 [REG,INTEMP,SANY,TANY,SAREG,TDOUBLE,2*NTEMP,RESC1,'\tmovd\tAR,A1\n'],
 [REG,INTEMP,SANY,TANY,SAREG,TANY,NTEMP,RESC1,'\tmovZF\tAR,A1\n'],
+[REG,FORARG,SANY,TANY,SAREG,TFLOAT,0,RNULL,'\tcvtfd\tAR,-(sp)\n','F'],
+[REG,FORARG,SANY,TANY,SAREG,TDOUBLE,0,RNULL,'\tmovZR\tAR,-(sp)\n','F'],
 [OPLEAF,FOREFF,SANY,TANY,SAREG|AWD,TANY,0,RLEFT,''],
 [OPLTYPE,INAREG|INTAREG,SANY,TANY,SANY,TANY,NAREG|NASR,RESC1,'\tZA\n'],
 [OPLTYPE,FORCC,SANY,TANY,SANY,TANY,0,RESCC,'\ttstZR\tAR\n'],
@@ -176,6 +181,7 @@ var table=[
 [OPLTYPE,FORARG,SANY,TANY,SANY,TUCHAR|TUSHORT,0,RNULL,'\tmovzZRl\tAR,-(sp)\n'],
 [OPLTYPE,FORARG,SANY,TANY,SANY,TDOUBLE,0,RNULL,'\tmovd\tAR,-(sp)\n'],
 [OPLTYPE,FORARG,SANY,TANY,SANY,TFLOAT,0,RNULL,'\tcvtfd\tAR,-(sp)\n'],
+[UMINUS,INTAREG|FORCC,SAREG|AWD,TFLOAT,SANY,TANY,NAREG|NASL,RESC1|RESCC,'\tmnegZL\tTAL,A1\n','F'],
 [UMINUS,INTAREG|FORCC,SAREG|AWD,TINT|TUNSIGNED|TLONG|TULONG|TDOUBLE,SANY,TANY,NAREG|NASL,RESC1|RESCC,'\tmnegZL\tAL,A1\n'],
 [COMPL,INTAREG|FORCC,SAREG|AWD,TINT|TUNSIGNED|TLONG|TULONG,SANY,TANY,NAREG|NASL,RESC1|RESCC,'\tmcomZL\tAL,A1\n'],
 [COMPL,INTAREG|FORCC,SAREG|AWD,ANYSIGNED|ANYUSIGNED,SANY,TANY,NAREG|NASL,RESC1|RESCC,'\tcvtZLl\tAL,A1\n\tmcoml\tA1,A1\n'],
@@ -215,7 +221,8 @@ var table=[
 [OPSIMP,INAREG|INTAREG|FORCC,STAREG,ANYFIXED,SAREG|AWD,TWORD,0,RLEFT|RESCC,'\tOL2\tAR,AL\n'],
 [OPSIMP,INAREG|INTAREG|FORCC,SAREG|AWD,TWORD,SAREG|AWD,TWORD,NAREG|NASL|NASR,RESC1|RESCC,'\tOL3\tAR,AL,A1\n'],
 [OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,TDOUBLE,SAREG|AWD,TDOUBLE,0,RLEFT|RESCC,'\tOD2\tAR,AL\n'],
-[OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TFLOAT,0,RLEFT|RESCC,'\tOF2\tAR,AL\n'],
+[OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TFLOAT,0,RLEFT|RESCC,'\tOF2\tAR,AL\n','C'],
+[OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TFLOAT,0,RLEFT|RESCC,'\tOF2\tAR,TAL\n','F'],
 [OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,TDOUBLE,SAREG|AWD,TFLOAT,NAREG|NASR,RLEFT|RESCC,'\tcvtfd\tAR,A1\n\tOD2\tA1,AL\n'],
 [OPFLOAT+1,INAREG|INTAREG|FOREFF|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TDOUBLE,NAREG,RLEFT|RESC1|RESCC,'\tcvtfd\tAL,A1\n\tOD2\tAR,A1\n\tcvtdf\tA1,AL\n'],
 [OPFLOAT+1,INAREG|FOREFF|FORCC,SAREG|AWD,ANYFIXED,SAREG|AWD,TDOUBLE,NAREG,RLEFT|RESCC,'\tZG\n'],
@@ -223,6 +230,8 @@ var table=[
 [OPFLOAT,INAREG|INTAREG|FORCC,SAREG|AWD,TDOUBLE,SAREG|AWD,TDOUBLE,NAREG|NASL|NASR,RESC1|RESCC,'\tOD3\tAR,AL,A1\n'],
 [OPFLOAT,INAREG|INTAREG|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TDOUBLE,NAREG|NASL,RESC1|RESCC,'\tcvtfd\tAL,A1\n\tOD2\tAR,A1\n'],
 [OPFLOAT,INAREG|INTAREG|FORCC,SAREG|AWD,TDOUBLE,SAREG|AWD,TFLOAT,NAREG|NASR,RESC1|RESCC,'\tcvtfd\tAR,A1\n\tOD3\tA1,AL,A1\n'],
+[OPFLOAT,INAREG|INTAREG|FORCC,STAREG,TFLOAT,SAREG|AWD,TFLOAT,0,RLEFT|RESCC,'\tOF2\tAR,TAL\n','F'],
+[OPFLOAT,INAREG|INTAREG|FORCC,SAREG|AWD,TFLOAT,SAREG|AWD,TFLOAT,NAREG|NASL|NASR,RESC1|RESCC,'\tOF3\tAR,AL,TA1\n','F'],
 /* default actions for hard trees */
 [UMUL].concat(DF(UMUL)),[INCR].concat(DF(INCR)),[DECR].concat(DF(INCR)),[ASSIGN].concat(DF(ASSIGN)),[STASG].concat(DF(STASG)),
 [FLD].concat(DF(FLD)),[OPLEAF].concat(DF(NAME)),
@@ -230,12 +239,15 @@ var table=[
 [OPLOG].concat(DF(NOT)),[COMOP].concat(DF(COMOP)),[INIT].concat(DF(INIT)),[OPUNARY].concat(DF(UMINUS)),
 [OPANY+1].concat(DF(APLUS)),[OPANY].concat(DF(BITYPE)),
 [FREE,FREE,FREE,FREE,FREE,FREE,FREE,FREE,"help; I'm in trouble\n"]];
-table=table.map(function(e){return {op:e[0],visit:e[1],lshape:e[2],ltype:e[3],rshape:e[4],rtype:e[5],needs:e[6],rewrite:e[7],cstring:e[8]}});
+/* the rows marked F are table.c's #if defined(FORT) ones, there only in f77's second pass /lib/f1; C, the ones it has not */
+table=table.map(function(e){return {op:e[0],visit:e[1],lshape:e[2],ltype:e[3],rshape:e[4],rtype:e[5],needs:e[6],rewrite:e[7],cstring:e[8],only:e[9]||''}});
 var mamask=[SIMPFLG,SIMPFLG|ASGFLG,COMMFLG,COMMFLG|ASGFLG,MULFLG,MULFLG|ASGFLG,DIVFLG,DIVFLG|ASGFLG,UTYPE,TYFLG,LTYPE,TYFLG,
   0,ASGOPFLG|ASGFLG,LOGFLG,TYFLG,FLOFLG,FLOFLG|ASGFLG,SHFFLG,SHFFLG|ASGFLG,SPFLG,TYFLG];
 function PccErr(m){this.message=m}
 
 P.bsdPcc=function(H){
+  var FORT=!!H.fort,Oflag=!!H.O; /* f77's second pass /lib/f1 (pcc built with FORT), and its -O */
+  function szty(t){return t===DOUBLE||(t===FLOAT&&!FORT)?2:1} /* mac2defs.h: with FORT a float takes one register */
   /* H: the compiler's own helpers: gl() pcc's getlab, E(line), the sim's types and their sizes */
   var out='';
   function put(s){
@@ -576,7 +588,7 @@ P.bsdPcc=function(H){
         if(R2TEST(r)){if(R2UPK1(r)!==100&&istreg(R2UPK1(r)))++p.su;if(istreg(R2UPK2(r)))++p.su}
         else if(istreg(r))++p.su;
       }
-      if(p.su===szty(p.type)&&(p.op!==REG||!istreg(p.rval))&&(p.type===INT||p.type===UNSIGNED||p.type===DOUBLE||ISPTR(p.type)||ISARY(p.type)))p.su=0;
+      if(p.su===szty(p.type)&&(p.op!==REG||!istreg(p.rval))&&(p.type===INT||p.type===UNSIGNED||(FORT&&p.type===FLOAT)||p.type===DOUBLE||ISPTR(p.type)||ISARY(p.type)))p.su=0;
       return;
     }else if(ty===UTYPE){
       switch(o){case UCALL:case USTCALL:p.su=fregs;return;default:p.su=p.left.su+(szty(p.type)>1?2:0);return}
@@ -751,6 +763,7 @@ P.bsdPcc=function(H){
       e=table[q];
       if(e.op<OPSIMP){if(e.op!==p.op)continue}
       else{var m=mamask[e.op-OPSIMP];if(m&SPFLG){if(p.op!==NAME&&p.op!==ICON&&p.op!==OREG&&!shltype(p.op,p))continue}else if((dope[p.op]&(m|ASGFLG))!==m)continue}
+      if(e.only&&(e.only==='F')!==FORT)continue;
       if(!(e.visit&cookie))continue;
       r=getlr(p,'L');
       if(!tshape(r,e.lshape))continue;
@@ -914,7 +927,7 @@ P.bsdPcc=function(H){
       if(!rtyflg){
         if(p.type===CHAR||p.type===SHORT)p.type=INT;
         else if(p.type===UCHAR||p.type===USHORT)p.type=UNSIGNED;
-        else if(p.type===FLOAT)p.type=DOUBLE;
+        else if(p.type===FLOAT&&!FORT)p.type=DOUBLE;
       }
       if(!(p.rall&MUSTDO))return;
       i=p.rall&~MUSTDO;
@@ -947,6 +960,7 @@ P.bsdPcc=function(H){
   /* local2.c */
   function eobl2(){
     var spoff=maxoff;
+    if(FORT){if(spoff>=AUTOINIT)spoff-=AUTOINIT;spoff=Math.floor(spoff/SZCHAR);if(spoff%4)spoff=(Math.floor(spoff/4)+1)*4;put('\t.set\tLF'+myftn+','+spoff+'\n');return}
     if(spoff>=AUTOINIT)spoff-=AUTOINIT;
     spoff=Math.floor(spoff/SZCHAR);
     if(spoff%4)spoff=(Math.floor(spoff/4)+1)*4;
@@ -979,8 +993,8 @@ P.bsdPcc=function(H){
     case 'A':{
       var l,r=getlr(p,'R');
       if(p.op===ASSIGN)l=getlr(p,'L');
-      else if(p.op===SCONV){l=resc[0];l.type=r.type===FLOAT?DOUBLE:r.type;r=getlr(p,'L')}
-      else{l=resc[0];l.type=r.type===FLOAT||r.type===DOUBLE?DOUBLE:INT}
+      else if(p.op===SCONV){l=resc[0];l.type=r.type===FLOAT&&!FORT?DOUBLE:r.type;r=getlr(p,'L')}
+      else{l=resc[0];l.type=r.type===FLOAT||r.type===DOUBLE?(FORT?r.type:DOUBLE):INT}
       var ops=false;
       if(r.op===ICON){
         if(r.name===''){
@@ -1010,7 +1024,7 @@ P.bsdPcc=function(H){
           return;
         }
         if(!mixtypes(l,r)){
-          if(tlen(l)===tlen(r)){put('mov');prtype(l);ops=true}
+          if(tlen(l)===tlen(r)){put('mov');if(FORT&&!Oflag&&(l.type===DOUBLE||l.type===FLOAT))put(l.type===DOUBLE?'q':'l');else prtype(l);ops=true}
           else if(tlen(l)>tlen(r)&&ISUNSIGNED(r.type))put('movz');
           else put('cvt');
         }else put('cvt');
@@ -1063,7 +1077,7 @@ P.bsdPcc=function(H){
     if(st===CHAR&&dt===USHORT)return 0;
     return tlen(src)<tlen(dest)?st:dt;
   }
-  function rmove(rt,rs,t){put('\t'+(t===FLOAT?'movf':t===DOUBLE?'movd':'movl')+'\t'+rnames[rs]+','+rnames[rt]+'\n')}
+  function rmove(rt,rs,t){put('\t'+(FORT&&!Oflag?(t===DOUBLE?'movq':'movl'):t===FLOAT?'movf':t===DOUBLE?'movd':'movl')+'\t'+rnames[rs]+','+rnames[rt]+'\n')}
   function base(p){
     var o=p.op;
     if(o===ICON&&p.name!=='')return 100;
@@ -1202,7 +1216,7 @@ P.bsdPcc=function(H){
       break;
     case SCONV:
       l=p.left;
-      if(mixtypes(p,l))return;
+      if(FORT?p.type===FLOAT||p.type===DOUBLE||l.type===FLOAT||l.type===DOUBLE:mixtypes(p,l))return;
       if(l.op===PCONV)return;
       if(tlen(p)!==tlen(l))return;
       if(l.op!==FLD)l.type=p.type;
@@ -2214,6 +2228,16 @@ P.bsdPcc=function(H){
     pinit(s.t,s.init,0);
   }
   /* a function pcc's tables here do not cover leaves no partial output: cc.js then lays it out its own simpler way */
+  if(FORT)return {
+    node:function(op,type,l,r){var p=N(op);p.type=type;p.left=l||null;p.right=r||null;p.rall=NOPREF;return p},
+    text:function(t){put(t+'\n')},                       /* FTEXT */
+    label:function(n){put('L'+n+':\n')},                 /* FLABEL */
+    jump:function(n){cbgen(0,n,'I')},                     /* GOTO with a label */
+    expr:function(p){p2compile(p)},                       /* FEXPR */
+    lbrac:function(off,treg,ftn){p2bbeg(off,treg,ftn)},  /* FLBRAC */
+    rbrac:function(){p2bend()},                           /* FRBRAC */
+    busy:function(r,t){rbusy(r,t)}
+  };
   return {glob:glob,fn:function(F,isNew){try{fn(F,isNew);return true}catch(e){out='';lastloc=DATA;return String(e&&e.message||e)}},
   };
 };

@@ -2644,32 +2644,53 @@ var VAXOPS=(function(){
   var s='halt nop rei bpt ret rsb ldpctx svpctx cvtps cvtsp index crc prober probew insque remque bsbb brb bneq bnequ beql beqlu bgtr bleq jsb jmp bgeq blss bgtru blequ bvc bvs bgequ bcc blssu bcs addp4 addp6 subp4 subp6 cvtpt mulp cvttp divp movc3 cmpc3 scanc spanc movc5 cmpc5 movtc movtuc bsbw brw cvtwl cvtwb movp cmpp3 cvtpl cmpp4 editpc matchc locc skpc movzwl acbw movaw pushaw addf2 addf3 subf2 subf3 mulf2 mulf3 divf2 divf3 cvtfb cvtfw cvtfl cvtrfl cvtbf cvtwf cvtlf acbf movf cmpf mnegf tstf emodf polyf cvtfd adawi insqhi insqti remqhi remqti addd2 addd3 subd2 subd3 muld2 muld3 divd2 divd3 cvtdb cvtdw cvtdl cvtrdl cvtbd cvtwd cvtld acbd movd cmpd mnegd tstd emodd polyd cvtdf ashl ashq emul ediv clrq movq movaq pushaq addb2 addb3 subb2 subb3 mulb2 mulb3 divb2 divb3 bisb2 bisb3 bicb2 bicb3 xorb2 xorb3 mnegb caseb movb cmpb mcomb bitb clrb tstb incb decb cvtbl cvtbw movzbl movzbw rotl acbb movab pushab addw2 addw3 subw2 subw3 mulw2 mulw3 divw2 divw3 bisw2 bisw3 bicw2 bicw3 xorw2 xorw3 mnegw casew movw cmpw mcomw bitw clrw tstw incw decw bispsw bicpsw popr pushr chms chme chmk chmu addl2 addl3 subl2 subl3 mull2 mull3 divl2 divl3 bisl2 bisl3 bicl2 bicl3 xorl2 xorl3 mnegl casel movl cmpl mcoml bitl clrl tstl incl decl adwc sbwc mtpr mfpr movpsl pushl moval pushal bbs bbc bbss bbcs bbsc bbcc bbssi bbcci blbs blbc ffs ffc cmpv cmpzv extv extzv insv acbl aoblss aobleq sobgeq sobgtr cvtlb cvtlw ashp cvtlp callg calls xfc movzbl clrd clrf clrq tstl jbr jeql jneq jlss jleq jgtr jgeq jlssu jlequ jgtru jgequ jeqlu jnequ jvc jvs jcc jcs jbs jbc jlbs jlbc jbcc jbss jbsc jbcs jacbl jaoblss jaobleq jsobgeq jsobgtr';
   var O=Object.create(null);s.split(' ').forEach(function(x){O[x]=true});return O;
 })();
-function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, sub, comm, val}], nm:[[letter, value, name], ...], relocs, errs:[...]} */
+function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far for a byte becomes a jmp, not a brw); {text, data, bss, syms:[{n, ext, def, seg, off, sub, comm, val}], nm:[[letter, value, name], ...], relocs, errs:[...]} */
   var L=text.split('\n');if(L[L.length-1]==='')L.pop();
-  var seg='t',sub=0,tsz=0,dsub=[0,0,0,0],bss=0,syms=Object.create(null),order=[],relocs=0,errs=[],labels=Object.create(null),seen=0,lseen=Object.create(null);
+  var seg='t',sub=0,tsz=0,tsub=[0,0,0,0],dsub=[0,0,0,0],bss=0,syms=Object.create(null),order=[],relocs=0,errs=[],labels=Object.create(null),seen=0,lseen=Object.create(null);
   function sym(n){if(!syms[n]){syms[n]={n:n,def:false,ext:false,ord:lseen[n]!==undefined?lseen[n]:seen++};order.push(n)}return syms[n]}
   function lref(n){if(lseen[n]===undefined)lseen[n]=seen++} /* an L name's first appearance: where as enters it in its table, which matters if a .set defines it */
-  function add(n){if(seg==='t')tsz+=n;else dsub[sub]+=n}
+  function add(n){if(seg==='t'){if(sub)tsub[sub]+=n;else tsz+=n}else dsub[sub]+=n}
+  function here(){return seg==='t'?(sub?tsub[sub]:tsz):dsub[sub]}
+  function absval(x){ /* an expression's value when as knows it as a number: constants, and differences of labels in the same piece of
+       data already defined (f77's v.3-v.1); null otherwise */
+    var v=0,rel=Object.create(null),m,re=/\s*([+-]?)\s*(0x[0-9a-fA-F]+|-?\d+|[A-Za-z_.$][A-Za-z0-9_.$]*)/g,at=0;
+    x=x.trim();if(!x)return null;
+    while(at<x.length){
+      re.lastIndex=at;m=re.exec(x);if(!m||m.index!==at)return null;at=re.lastIndex;
+      var sg=m[1]==='-'?-1:1,t=m[2];
+      if(/^(0x|-?\d)/.test(t)){v+=sg*(/^0x/i.test(t)?parseInt(t,16):parseInt(t,10));continue}
+      var y=syms[t];if(y&&y.alias)y=syms[y.alias]||y;
+      if(!y||!y.def)return null;
+      if(y.seg==='a'){v+=sg*y.val;continue}
+      if(y.seg!=='d')return null;
+      var k='d'+y.sub;rel[k]=(rel[k]||0)+sg;v+=sg*y.off;
+    }
+    for(var k2 in rel)if(rel[k2])return null;
+    return v;
+  }
+  var JBRF=opt&&opt.J?4:1,JXF=opt&&opt.J?6:3; /* asjxxx.c: what the long form adds, brw or (as -J) jmp */
   var TX=[],TL=Object.create(null); /* the text's labels, jxxx branches and aligns, in order, for asjxxx.c's jxxxfix */
-  function osize(op,a,sz){ /* an operand specifier's bytes */
+  function osize(op,a,sz,star){ /* an operand specifier's bytes */
     a=a.trim();if(!a)return 0;
     if(/^r\d+$|^(ap|fp|sp|pc)$/.test(a))return 1;
     if(/^\$-?\d+$/.test(a)){var v=+a.slice(1);return v>=0&&v<64?1:1+sz}
+    if(/^\$/.test(a)&&!/^\$0[dDfF]/.test(a)){var av=absval(a.slice(1));if(av!==null){refs(a.slice(1));return av>=0&&av<64?1:1+sz}}
     if(/^\$0[dDfF]/.test(a))return 1+sz; /* a floating immediate */
     if(/^\$/.test(a)){refs(a.slice(1));relocs++;return 1+(sz>4?sz:4)}
-    if(/^\*/.test(a))return osize(op,a.slice(1),sz);
+    if(/^\*/.test(a))return osize(op,a.slice(1),sz,true);
     if(/^-?\(r\d+\)\+?$|^-\(sp\)$|^\((ap|fp|sp)\)$/.test(a))return 1;
     var m=a.match(/^(-?\d+)\((r\d+|ap|fp|sp)\)(\[r\d+\])?$/);if(m){var d=+m[1];return (m[3]?1:0)+(d>=-128&&d<128?2:d>=-32768&&d<32768?3:5)}
     var ix=a.match(/^(.*)\[r\d+\]$/);if(ix)return 1+osize(op,ix[1],sz);
+    var dm=a.match(/^(.+)\((r\d+|ap|fp|sp)\)$/);if(dm){var dv=absval(dm[1]);refs(dm[1]);if(dv!==null)return dv===0&&!star?1:dv>=-128&&dv<128?2:dv>=-32768&&dv<32768?3:5;relocs+=/^L\d/.test(dm[1].trim())?0:1;return 5}
     refs(a);relocs+=/^L\d/.test(a)?0:1;return 5;
   }
-  function refs(x){var m=x.match(/[A-Za-z_][A-Za-z0-9_]*/);if(!m||/^r\d+$/.test(m[0]))return;if(/^L\d/.test(m[0])){lref(m[0]);return}sym(m[0]).used=true}
+  function refs(x){(x.match(/0x[0-9a-fA-F]+|\d+|[A-Za-z_.$][A-Za-z0-9_.$]*/g)||[]).forEach(function(n){if(/^r\d+$|^\.$|^\d/.test(n))return;if(/^L\d/.test(n)){lref(n);return}sym(n).used=true})}
   for(var i=0;i<L.length;i++){
     var l=L[i].replace(/#.*$/,''),ln=i+1;
     for(;;){
       var lm=l.match(/^\s*([A-Za-z_.$][A-Za-z0-9_.$]*|\d+)\s*:/);if(!lm)break;var nm=lm[1];
-      if(!/^L|^\d/.test(nm)){var ds=sym(nm);ds.def=true;ds.seg=seg;ds.sub=sub;ds.off=seg==='t'?tsz:dsub[sub]}else lref(nm);
-      if(seg==='t'){var te={tag:0xF6,v:tsz,s:/^L|^\d/.test(nm)?null:ds};TX.push(te);TL[nm]=te}
+      if(!/^L|^\d/.test(nm)){var ds=sym(nm);ds.def=true;ds.seg=seg;ds.sub=sub;ds.off=here()}else{lref(nm);if(seg==='t'&&sub)TL[nm]={tsub:sub,v:tsub[sub]}}
+      if(seg==='t'&&!sub){var te={tag:0xF6,v:tsz,s:/^L|^\d/.test(nm)?null:ds};TX.push(te);TL[nm]=te}
       labels[nm]=true;l=l.slice(lm[0].length);
     }
     l=l.trim();if(!l)continue;
@@ -2678,16 +2699,18 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
     var op=w[1],rest=w[2],args=splitArgs(rest);
     if(op.charAt(0)==='.'){
       switch(op){
-      case '.text':seg='t';sub=0;break;case '.data':seg='d';sub=Math.min(3,Math.max(0,+args[0]||0));break;
+      case '.text':seg='t';sub=Math.min(3,Math.max(0,+args[0]||0));break;case '.data':seg='d';sub=Math.min(3,Math.max(0,+args[0]||0));break;
       case '.globl':args.forEach(function(x){sym(x.trim()).ext=true});break;
-      case '.align':var al=1<<(+args[0]||0);if(seg==='t'){tsz+=1;TX.push({tag:0xFD,v:tsz,fear:al-1})}else dsub[sub]=Math.ceil(dsub[sub]/al)*al;break;
-      case '.byte':add(args.length);break;case '.word':add(2*args.length);args.forEach(function(x){refs(x)});break;case '.long':add(4*args.length);args.forEach(function(x){if(/[A-Za-z_]/.test(x)){refs(x);relocs++}});break;
-      case '.float':add(4*args.length);break;case '.double':add(8*args.length);break;
+      case '.align':var al=1<<(+args[0]||0);if(seg==='t'&&sub)tsub[sub]=Math.ceil(tsub[sub]/al)*al;else if(seg==='t'){tsz+=1;TX.push({tag:0xFD,v:tsz,fear:al-1})}else dsub[sub]=Math.ceil(dsub[sub]/al)*al;break;
+      case '.byte':add(args.length);break;case '.word':add(2*args.length);args.forEach(function(x){refs(x)});break;case '.long':add(4*args.length);args.forEach(function(x){if(/[A-Za-z_]/.test(x.replace(/0x[0-9a-fA-F]+/g,''))){refs(x);relocs++}});break;
+      case '.float':add(4*args.length);break;case '.double':case '.quad':add(8*args.length);break;
       case '.space':add(+args[0]||0);break;
       case '.ascii':case '.asciz':add(strLen(rest)+(op==='.asciz'?1:0));break;
       case '.comm':{var cs=sym(args[0].trim());cs.ext=true;cs.comm=+args[1]||0;break}
       case '.lcomm':{var ln0=args[0].trim();if(/^L/.test(ln0)){bss+=+args[1]||0;break}var ls=sym(ln0);ls.def=true;ls.seg='b';ls.off=bss;bss+=+args[1]||0;break}
-      case '.set':{if(args.length>1){var ss=sym(args[0].trim());ss.def=true;ss.seg='a';ss.val=parseInt(args[1],/^\s*0x/i.test(args[1])?16:10)||0}break}
+      case '.set':{if(args.length>1){var ss=sym(args[0].trim()),sv=args[1].trim();ss.def=true;
+        if(/^[A-Za-z_.$]/.test(sv)&&syms[sv]&&syms[sv].def&&syms[sv].seg!=='a'){ss.alias=sv;refs(sv)}
+        else{var aval=absval(sv);ss.seg='a';ss.val=aval!==null?aval:parseInt(sv,/^0x/i.test(sv)?16:10)||0}}break}
       case '.org':case '.stabs':case '.stabn':case '.stabd':case '.file':case '.line':break;
       default:errs.push('"'+name+'", line '+ln+': Unrecognized instruction or directive');
       }
@@ -2704,7 +2727,7 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
     if(/^j/.test(op)&&op!=='jmp'&&op!=='jsb'){ /* a jxxx: its short form (the branch, its operands and a byte displacement); jxxxfix lengthens it */
       var jn=2,jt=opTypes(op,4);for(var ja=0;ja<args.length-1;ja++)jn+=osize(op,args[ja],jt[ja]||4);
       var jd=(args[args.length-1]||'').trim();refs(jd);
-      if(seg==='t'){tsz+=jn;TX.push({tag:0xFF,v:tsz,fear:op==='jbr'?1:3,dname:jd,bump:0})}else add(jn);
+      if(seg==='t'&&!sub){tsz+=jn;TX.push({tag:0xFF,v:tsz,fear:op==='jbr'?JBRF:JXF,dname:jd,bump:0})}else add(jn);
       continue;
     }
     if(/^b(r|neq|eql|gtr|leq|geq|lss|vc|vs|cc|cs)/.test(op)){args.forEach(function(x){refs(x)});add(2);continue}
@@ -2715,7 +2738,7 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
   /* asjxxx.c jxxxfix: a jxxx whose label is out of a byte's reach becomes brw, or a reversed branch over brw; one that can reach
      an earlier jump to the same label is tunnelled through it; the aligns then take what they need */
   (function jxxxfix(E){
-    var ACTIVE=0xFF,NOTYET=0xFE,ALIGN=0xFD,INACTIVE=0xFC,TUNNEL=0xFA,jbrf=1,jxf=3,nchange=1,bad=0,a,b,j,d,displ;
+    var ACTIVE=0xFF,NOTYET=0xFE,ALIGN=0xFD,INACTIVE=0xFC,TUNNEL=0xFA,jbrf=JBRF,jxf=JXF,nchange=1,bad=0,a,b,j,d,displ;
     E.forEach(function(e){if(e.tag===ACTIVE){e.dest=TL[e.dname];if(!e.dest)e.tag=INACTIVE}});
     function bump(st){var cum=0;for(var k=st;k<E.length;k++){var e=E[k],tg=e.tag;if(tg===NOTYET){e.tag=INACTIVE;e.bump=1;cum+=e.fear}if(tg>=0xF5)e.v+=cum}tsz+=cum}
     while(nchange){
@@ -2753,13 +2776,15 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
     E.forEach(function(e){if(e.s)e.s.off=e.v});
   })(TX);
   /* asmain.c roundsegments: each piece of text and data rounded to a longword, the data's pieces one after another after the text */
-  var text=Math.ceil(tsz/4)*4,dbase=[],data=0;
+  var tbase=[0],text=Math.ceil(tsz/4)*4,dbase=[],data=0;
+  for(var k0=1;k0<4;k0++){tbase[k0]=text;text+=Math.ceil(tsub[k0]/4)*4}
   for(var k=0;k<4;k++){dbase[k]=data;data+=Math.ceil(dsub[k]/4)*4}
   var S=order.map(function(n){return syms[n]}).filter(function(s){return s.def||s.ext||s.used||s.comm}).sort(function(a,b){return a.ord-b.ord});
   var NM=S.map(function(s){
     if(s.comm&&!s.def)return ['C',s.comm,s.n];
+    if(s.alias&&syms[s.alias]){var al0=syms[s.alias];s={n:s.n,ext:s.ext,def:true,seg:al0.seg,sub:al0.sub,off:al0.off,val:al0.val}}
     if(!s.def)return ['U',0,s.n];
-    var t=s.seg==='a'?'a':s.seg,v=s.seg==='a'?s.val:s.seg==='t'?s.off:s.seg==='d'?text+dbase[s.sub]+s.off:text+data+s.off;
+    var t=s.seg==='a'?'a':s.seg,v=s.seg==='a'?s.val:s.seg==='t'?(s.sub?tbase[s.sub]:0)+s.off:s.seg==='d'?text+dbase[s.sub]+s.off:text+data+s.off;
     return [s.ext?t.toUpperCase():t,v,s.n];
   });
   return {text:text,data:data,bss:bss,syms:S,nm:NM,relocs:relocs,errs:errs};
@@ -3007,6 +3032,7 @@ cmd('cc','/bin',function(a,raw,w){
   P.queue(function(){P.status(eflag)});
 });
 var ASMKEY='bsd-asm/';
+P.bsdAs={vaxAs:vaxAs,objSize:objSize}; /* f77 assembles what its passes write with the same as */
 function rememberAsm(asm,info){P.save(ASMKEY+hashOf(asm),info)}
 function asObject(text,name){
   var a=vaxAs(text,name),obj={lang:'c',kind:'o',name:name,asm:true,text:a.text,data:a.data,bss:a.bss,nsym:a.syms.length,syms:a.nm};

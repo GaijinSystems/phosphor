@@ -10,15 +10,15 @@
    RETURN, STOP, PAUSE, END, READ, WRITE and PRINT with a FORMAT, a format in a string, list-directed (*) or unformatted,
    internal files, OPEN, CLOSE, REWIND, BACKSPACE, ENDFILE, the intrinsic functions, and libF77's and libU77's rand, irand,
    drand, iargc, getarg and exit, INQUIRE, direct access (OPEN with ACCESS='DIRECT' and RECL=, READ and WRITE with REC=),
-   formatted and unformatted, ENTRY and NAMELIST (wsnmle.c, rsnmle.c). Not here: -S's assembly listing.
+   formatted and unformatted, ENTRY and NAMELIST (wsnmle.c, rsnmle.c). The code f77 -S lists and -c assembles is f77gen.js's.
    An a.out keeps the source it was made from (P.bsdAout) and runs it again with this file's run-time (P.bsdRun.f77), a port of
    libI77 and libF77: list-directed and formatted output and input (lwrite.c, lread.c, wrtfmt.c, rdfmt.c, fmt.c, dofio.c, with
    ecvt.c's conversions), the files (open.c, close.c: unit n is the file fort.n), and the run-time's own words for what goes wrong
    (err.c, f_errlist.c, main.c's signals, s_stop.c, s_paus.c, s_rnge.c, c_div.c). Integers are 32 bits and wrap; REAL is the VAX's F
    floating point and DOUBLE PRECISION has the same range: an overflow or a division by zero is the floating exception the VAX
    gives, an integer division by zero too, and what the math library cannot do is its reserved operand. A program runs in slices,
-   so that a loop never holds up the page and ^C stops it. The sizes ls -l gives an object file and an a.out are worked out from
-   what they hold, near the real ones (fitted to those 4.3BSD gave a few programs), not exact.
+   so that a loop never holds up the page and ^C stops it. An object file is what as makes of the code f77gen.js generates (its
+   size and nm as the real ones); the size of an a.out is reckoned from what it holds, near the real ones, not exact.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
 
    The messages, and the logic of the routines ported here, are 4.3BSD's, under the Regents' licence:
@@ -2934,6 +2934,7 @@ function unitsOf(m){ /* a module compiled again from the source its object keeps
   return compile(m.file,m.src,m.opt||{}).units;
 }
 P.bsdRun=P.bsdRun||{};
+P.bsdF77lex={cards:cards,crunch:crunch,analyz:analyz,lex:lex,GL:GL}; /* the lexer, for f77gen.js's code generation */
 P.bsdRun.f77=function(obj,words){
   var mods=(obj.mods||[]).map(function(m){return {file:m.file,units:unitsOf(m),check:!!(m.opt&&m.opt.C)}});
   var prog=new Prog(mods,{onetrip:(obj.mods||[]).some(function(m){return m.opt&&m.opt.onetrip})},(words||['a.out']).slice());
@@ -3164,10 +3165,19 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
     if(res.crash){diag('longjmp botch');diag('Illegal instruction'); /* after the botch's NUL, which the terminal does not show */diag('Compiler error in file '+f+': see a system manager');crashed=true;return false}
     if(res.nerr){diag('');diag('Error.  No assembly.');return false}
     if(verbose)diag('PASS2.  ASM.');
+    /* f77pass1's code generation and /lib/f1 (f77gen.js): the .s, which as assembles; f77.js's estimate where it cannot */
+    var asm=P.bsdF77gen?P.bsdF77gen(f,src,{onetrip:opt.onetrip,r8:opt.r8,O:opt.O}):null;
+    if(opt.S&&asm!==null){
+      var sn=lastField(f).replace(/\.[^.]$/,'.s'),L=asm.split('\n');if(L[L.length-1]==='')L.pop();
+      if(!P.writeFile(sn,L,false)){diag("Can't open "+sn);return false}
+      return true;
+    }
+    var ob=f77Obj(res),osize=objSize(res);
+    if(asm!==null&&P.bsdAs){var a=P.bsdAs.vaxAs(asm,f,{J:true});ob={text:a.text,data:a.data,bss:a.bss,syms:a.nm};osize=P.bsdAs.objSize(a)}
     var on=setDotO(f);
     if(!P.writeFile(on,[],false)){diag("Can't open "+on);return false}
     var node=P.named(on);
-    if(node){node.mode='-rw-r--r--';node.size=objSize(res);P.bsdAout.keep(node,Object.assign({lang:'f77',kind:'o',file:lastField(f),src:src,opt:modOpt(opt)},f77Obj(res)))}
+    if(node){node.mode='-rw-r--r--';node.size=osize;P.bsdAout.keep(node,Object.assign({lang:'f77',kind:'o',file:lastField(f),src:src,opt:modOpt(opt)},ob))}
     return true;
   }
   function modOpt(o){var m={};['C','onetrip','u','U','w'].forEach(function(x){if(o[x])m[x]=true});m.q=true;return m}
@@ -3181,11 +3191,11 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
       if(!n||n.type==='d'||P.unread(n).prot){P.say(['ld:'+f+': cannot open']);if(verbose)P.say(['']);return false}
       var o=P.bsdAout.obj(n);
       if(!o||o.lang!=='f77'||o.kind!=='o')continue;
-      mods.push({file:o.file,src:o.src,opt:o.opt||{},name:lastField(f)});
+      mods.push({file:o.file,src:o.src,opt:o.opt||{},name:lastField(f),ob:{text:o.text,data:o.data,bss:o.bss,syms:o.syms}});
     }
     var all=[];
     var lfiles=[];
-    mods.forEach(function(m){var cr=compile(m.file,m.src,m.opt),ob=f77Obj(cr);lfiles.push(Object.assign({name:m.name},ob));cr.units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;(u.entries||[]).forEach(function(e){defs[e.name]=true});u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
+    mods.forEach(function(m){var cr=compile(m.file,m.src,m.opt),ob=m.ob&&m.ob.syms?m.ob:f77Obj(cr);lfiles.push(Object.assign({name:m.name},ob));cr.units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;(u.entries||[]).forEach(function(e){defs[e.name]=true});u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
     var und=refs.filter(function(x){return !has(defs,x)&&!has(LIBF,x)&&!has(LIBS,x)});
     if(!defs.MAIN_)und.push('MAIN');
     P.writeFile(out,[],false);

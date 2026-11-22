@@ -77,9 +77,9 @@ P.later(['progs.js','dict.js'],{names:['look'],path:'/usr/bin',hidden:true,noHel
 [['bc','/usr/bin'],['dc','/usr/bin']].forEach(function(x){P.later('calc.js',{names:[x[0]],path:x[1],hidden:true,noHelpFlag:true})});
 /* nroff and its preprocessors and filters (roff.js, with the macro files of /usr/lib in libdata.js; from usr.bin/troff, nroff, eqn, neqn, tbl, col.c, deroff.c and ucb's colcrt, ul, soelim, checknr) */
 [['nroff','/usr/bin'],['troff','/usr/bin'],['eqn','/usr/bin'],['neqn','/usr/bin'],['tbl','/usr/bin'],['col','/usr/bin'],['deroff','/usr/bin'],['checkeq','/usr/bin'],['colcrt','/usr/ucb'],['ul','/usr/ucb'],['soelim','/usr/ucb'],['checknr','/usr/ucb']].forEach(function(x){P.later(['roff.js','libdata.js'],{names:[x[0]],path:x[1],hidden:true,noHelpFlag:true})});
-/* the compilers (cc.js: cc, lint, as and ld; c2.js: cc -O's optimizer, /lib/c2; f77.js: f77; aout.js: size, nm and strip, and where ld puts things), and a.out, which runs what they make (commands.js finds it) */
-'cc:/bin as:/bin ld:/bin lint:/usr/bin f77:/usr/bin size:/bin nm:/bin strip:/bin c2:/lib'.split(' ').forEach(function(x){var p=x.split(':');P.later(['cc.js','c2.js','pcc.js','f77.js','aout.js'],{names:[p[0]],path:p[1],hidden:true,noHelpFlag:true})});
-P.later(['cc.js','c2.js','pcc.js','f77.js','aout.js'],{names:['a.out'],hidden:true,noHelpFlag:true});
+/* the compilers (cc.js: cc, lint, as and ld; c2.js: cc -O's optimizer, /lib/c2; f77.js: f77, and f77gen.js, its first pass's code generation; aout.js: size, nm and strip, and where ld puts things), and a.out, which runs what they make (commands.js finds it) */
+'cc:/bin as:/bin ld:/bin lint:/usr/bin f77:/usr/bin size:/bin nm:/bin strip:/bin c2:/lib'.split(' ').forEach(function(x){var p=x.split(':');P.later(['cc.js','c2.js','pcc.js','f77.js','f77gen.js','aout.js'],{names:[p[0]],path:p[1],hidden:true,noHelpFlag:true})});
+P.later(['cc.js','c2.js','pcc.js','f77.js','f77gen.js','aout.js'],{names:['a.out'],hidden:true,noHelpFlag:true});
 /* Franz Lisp and fp (lisp.js), learn and its lessons (learn.js, learndata.js), and explain, diction, style, window and systat (tools.js,
    with the tables of /usr/lib in libdata.js) */
 'lisp liszt lxref fp'.split(' ').forEach(function(n){P.later('lisp.js',{names:[n],path:'/usr/ucb',hidden:true,noHelpFlag:true})});
