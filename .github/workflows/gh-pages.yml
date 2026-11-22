@@ -1,0 +1,58 @@
+# Keeps the gh-pages branch (the live demo) up to date with main: merges main into it, rebuilds the Debian machine's
+# generated files with _build/build.sh when their sources changed (or gh-pages lacks them), and commits them there.
+# main never keeps those files; see _build/README.md.
+name: gh-pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out gh-pages with the full history
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          fetch-depth: 0
+
+      - name: Merge main into gh-pages
+        run: |
+          git config user.name "GaijinSystems"
+          git config user.email "17348508+GaijinSystems@users.noreply.github.com"
+          git fetch origin main
+          before=$(git rev-parse HEAD)
+          git merge --no-edit origin/main
+          echo "BEFORE=$before" >> "$GITHUB_ENV"
+
+      - name: Decide whether the generated files need building
+        run: |
+          need=no
+          for f in machines/linux/groff.js machines/linux/kmods.js machines/linux/games/nethack.js; do
+            git ls-files --error-unmatch "$f" >/dev/null 2>&1 || need=yes
+          done
+          git diff --quiet "$BEFORE" HEAD -- _build || need=yes
+          [ "${{ github.event_name }}" = workflow_dispatch ] && need=yes
+          echo "NEED=$need" >> "$GITHUB_ENV"
+          echo "build needed: $need"
+
+      - name: Build the generated files
+        if: env.NEED == 'yes'
+        run: |
+          podman --version
+          sh _build/build.sh --rmi
+          git add -f machines/linux/groff.js machines/linux/kmods.js machines/linux/games/nethack.js
+          git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from _build"
+
+      - name: Push gh-pages
+        run: git push origin HEAD:gh-pages
