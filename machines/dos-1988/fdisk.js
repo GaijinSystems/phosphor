@@ -124,9 +124,9 @@ P.dos.fdisk=function(){
       var max=room.end-room.start+1;
       screen(t,rows.concat([[15,'Total partition size is '+c4(size(e))+' cylinders.'],[17,['Maximum space available for logical','drive is '+c4(max)+' cylinders.']],
         [20,'Enter logical drive size........: ']]),null,ask(20,34,4,String(max),/^\d$/,function(v){
-        var n=parseInt(v,10); /* the two refusals as for a partition: their wording here unverified */
+        var n=parseInt(v,10); /* the refusals in 3.30's FDISK.COM: the zero-cylinder one as for a partition, and the logical drive's own */
         if(!n){wrong('Can not create a zero cylinder partition','');return}
-        if(n>max){wrong('Requested partition size exceeds the','maximum available space.');return}
+        if(n>max){wrong('Requested logical drive size exceeds','the maximum available space.');return}
         D.logical.push({start:room.start,end:room.start+n-1});D.logical.sort(function(a,b){return a.start-b.start});changed=true;
         createLog(true);
       },true));
@@ -159,7 +159,7 @@ P.dos.fdisk=function(){
     }
     function delPri(){
       var t='Delete Primary DOS Partition',p=pri();
-      if(!p){say(t,[CUR,[8,table()]],'No Primary DOS partition to delete.');return} /* the wording unverified (MS-DOS 4.0's) */
+      if(!p){say(t,[CUR,[8,table()],[18,'No Primary DOS partition to delete.']]);return} /* on line 18, as 3.30's FDISK.COM puts it */
       if(ext()){say(t,[CUR,[8,table()],[18,['Can not delete Primary DOS partition on','drive 1 when Extended partition exists']]]);return}
       warn(t,'Primary','Primary DOS partition deleted',function(){D.parts.splice(D.parts.indexOf(p),1);D.lost=true});
     }
@@ -213,7 +213,7 @@ P.dos.fdisk=function(){
     function restart(){ /* what changed is written, and the machine starts again from a diskette in A: */
       if(P.dos.locked()){ /* destroy: no (commands.js, locked): the master boot record will not be written. FDISK clears
         the screen, says so on line 22 (MS-DOS 4.0's INT13.C, write_boot_record, and FDISK.SKL's "Error writing fixed
-        disk"; 3.30's wording unverified) and ends, the table on the disk as it was */
+        disk", which 3.30's FDISK.COM has too, on line 22) and ends, the table on the disk as it was */
         S.close();P.typeLine('');P.typeLine('Error writing fixed disk.');done();return;
       }
       V={lines:['','','','','','','','','','','','','','','','','','','','','','','','',''],field:null,esc:null,any:true};

@@ -802,8 +802,10 @@ P.setup(function(){});
    -32767 to 32767 (*** >32767 ERR past them, and for a division by zero); strings DIMmed to their greatest length,
    with A$(I,J) for a part of one; the messages *** RANGE ERR, *** STR OVFL ERR, *** BAD BRANCH ERR, *** BAD RETURN ERR,
    *** BAD NEXT ERR, *** 16 GOSUBS ERR, *** NO END ERR (a program that runs off its last line), each followed in a program by
-   STOPPED AT and the line; Ctrl-C gives STOPPED AT; a number INPUT that is not one gives *** SYNTAX ERR and
-   RETYPE LINE. LIST prints the line number in five columns and the keywords with their blanks, carrying a line on at
+   STOPPED AT and the line; the bell after the message and its CR; Ctrl-C gives STOPPED AT; a number INPUT that is
+   not one gives *** SYNTAX ERR and RETYPE LINE. A line typed at the > prompt holds one statement (a colon in it is a
+   SYNTAX ERR), and when it ends without an error a CR follows, so a blank line comes after PRINT 1+2, LIST or a RUN
+   that reaches END; RND(-n) gives 0 to -(n-1). LIST prints the line number in five columns and the keywords with their blanks, carrying a line on at
    column 6 once the cursor has passed column 32, but before an operator (inside a string or remark, column 37). Not here: AUTO, MAN, HIMEM:,
    LOMEM:, DSP, NODSP, TRACE and NOTRACE, and the low-resolution picture itself (GR and the rest are taken but draw
    nothing, as in this terminal's Applesoft). No Apple code is in it. */
@@ -1038,7 +1040,7 @@ function stmt(){
       if(X){if(sz<0)E('RG');if(/\$$/.test(d.w)){if(strs[d.w]&&strs[d.w].max)E('DM');strs[d.w]={max:sz,v:''}}else{if(arrs[d.w])E('DM');arrs[d.w]=new Array(sz+1).fill(0)}}
       if(!is(','))return;pos++;
     }
-  case 'END':if(X){if(!running)E('SN');running=false;toks=null}return;
+  case 'END':if(X){if(!running)E('SN');running=false;toks=null;cr()}return; /* the CR that ends an immediate line */
   case 'POKE':var pa=expr();eat(',');var pv=expr();if(X){if(pv<0||pv>255)E('RG');M.poke(pa<0?pa+65536:pa,pv)}return;
   case 'CALL':var ca=expr();if(X)return M.call(ca<0?ca+65536:ca);return;
   case 'TAB':var tb=expr();if(X){if(tb<1||tb>255)E('RG');M.htab(tb)}return;
@@ -1050,7 +1052,7 @@ function stmt(){
   case 'HLIN':case 'VLIN':expr();eat(',');expr();eat('AT');expr();return;
   case 'IN#':case 'PR#':var sl=expr();if(!X)return;if(sl<0||sl>7)E('RG');return M.slot(t.w==='PR#'?'pr':'in',sl);
   case 'CLR':if(X)clear();return;
-  case 'NEW':if(X){prog=[];reindex();clear();running=false;toks=null}return;
+  case 'NEW':if(X){prog=[];reindex();clear();running=false;toks=null;cr()}return;
   case 'RUN':
     var rn=null;if(!endStmt())rn=expr();
     if(!X)return;clear();
@@ -1093,8 +1095,8 @@ function input(){
     var items=text.split(',');
     while(items.length&&k<refs.length&&refs[k].n){
       var it=items.shift().trim();
-      if(!/^[-+]?\d+$/.test(it)){out('*** ');out(MSG.SN+' ERR');cr();out('RETYPE LINE');cr();return ask('?')}
-      var v=+it;if(v>32767||v<-32767){out('*** ');out(MSG.OV+' ERR');cr();out('RETYPE LINE');cr();return ask('?')}
+      if(!/^[-+]?\d+$/.test(it)){out('*** ');out(MSG.SN+' ERR');cr();M.bell();out('RETYPE LINE');cr();return ask('?')}
+      var v=+it;if(v>32767||v<-32767){out('*** ');out(MSG.OV+' ERR');cr();M.bell();out('RETYPE LINE');cr();return ask('?')}
       refs[k].n.set(v);k++;
     }
     return k<refs.length?ask('?'):null;
@@ -1113,7 +1115,7 @@ function shown(t){
 }
 function put(s,lim,soft){ /* a token's text, carried to the next line at column 6 once the cursor is past lim; a soft blank before it is left out after a blank, or at the start of a line carried on */
   for(var i=0;i<s.length;i++){
-    if(lim&&M.ch()>=lim){cr();M.tab(6);last=' ';listing.wrapped=true}
+    if(lim&&M.ch()>=lim){cr();M.tab(6);last=' '}
     if(i===0&&soft&&last===' ')continue;
     out(s.charAt(i));
   }
@@ -1121,7 +1123,7 @@ function put(s,lim,soft){ /* a token's text, carried to the next line at column 
 function listLine(L){
   out(String(L.n).padStart(5));out(' ');
   L.toks.forEach(function(t){
-    if(M.ch()>=33&&!(t.t==='o'&&BINARY[t.w])){cr();M.tab(6);last=' ';listing.wrapped=true}
+    if(M.ch()>=33&&!(t.t==='o'&&BINARY[t.w])){cr();M.tab(6);last=' '}
     if(t.t==='s'){put('"'+t.v+'"',38);return}
     if(t.t==='r'){put(t.v,38);return}
     put(shown(t),0,t.t==='k'||t.t==='f'||t.w==='NOT');
@@ -1130,8 +1132,8 @@ function listLine(L){
 }
 
 /* ---------- the loop ---------- */
-function error(k){
-  M.bell();out('*** '+MSG[k]+' ERR');cr();
+function error(k){ /* the message, its CR, then the bell (before STOPPED AT) */
+  out('*** '+MSG[k]+' ERR');cr();M.bell();
   if(running&&k!=='NE'){out('STOPPED AT '+prog[line].n);cr()}
   running=false;toks=null;listing=null;want=null;
 }
@@ -1143,7 +1145,7 @@ function step(budget){
       if(M.pending()){var dw=M.runDos();if(dw&&dw.wait){want=dw;return 'wait'}continue}
       if(listing){
         while(listing.i<prog.length&&prog[listing.i].n<listing.a)listing.i++;
-        if(listing.i>=prog.length||prog[listing.i].n>listing.b){if(listing.wrapped)cr();listing=null;continue} /* a blank line after a listing that carried a line on */
+        if(listing.i>=prog.length||prog[listing.i].n>listing.b){listing=null;continue}
         if(M.broken()){listing=null;return 'done'}
         listLine(prog[listing.i++]);
         if(spent>=budget)return 'more';
@@ -1152,7 +1154,7 @@ function step(budget){
       if(!toks)return 'done';
       if(spent>=budget||n>=3000)return 'more';
       if(pos>=toks.length){
-        if(!running){toks=null;return 'done'}
+        if(!running){toks=null;cr();return 'done'} /* an immediate line that ends without an error: a CR, even at the start of a line */
         if(line+1>=prog.length)E('NE');
         go(line+1);continue;
       }
@@ -1187,6 +1189,7 @@ function enter(text){
       return 'stored';
     }
     var u=lex(text.slice(i));check(u);
+    if(u.some(function(t){return t.t==='o'&&t.w===':'}))E('SN'); /* at the > prompt a line holds one statement: a colon is a SYNTAX ERR */
     toks=u;pos=0;running=false;line=-1;
     return 'run';
   }catch(x){if(x&&x.ib){error(x.ib);return 'error'}throw x}

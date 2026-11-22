@@ -11,7 +11,7 @@ var vram=new Uint8Array(1024),cp=0,cursorOn=true,dirty=true,blinkOn=true;
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 var S=null,el=null,cv=null,closeFn=null,rows=[],cellW=8,cellH=24,mode='off',GL=null,keyCb=null,kq=[],brkFlag=false;
 var basic=null,disk=null,tape=null,sleepUntil=0,sleepCb=null,booting=false,bootBreak=false,clockOn=false;
-var WELCOME=[],MAILNOTE='',TERMINAL={},hooked=false,date=null;
+var rawArgs='',WELCOME=[],MAILNOTE='',TERMINAL={},hooked=false,date=null;
 
 /* ---------- the screen: 1024 bytes at 3C00H, as the Model III keeps them ---------- */
 function scrollUp(){vram.copyWithin(0,64);vram.fill(32,960);if(clockOn)showClock();dirty=true}
@@ -261,58 +261,49 @@ var LIB=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY',
 var HELPS=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY','CREATE','DATE','DEBUG','DIR','DO','DUAL','DUMP',
   'ERROR','FSPEC','FORMS','FORMAT','FREE','HELP','KILL','LIB','LIST','LOAD','MASTER','PATCH','PAUSE','PROT','PURGE','RELO',
   'RENAME','ROUTE','SETCOM','SYNTAX','TAPE','TIME','WP'];
-/* what HELP shows for each name it knows, in the form TRSDOS 1.3's SYS8 keeps it: the syntax, then a few short lines.
-   Each starts on a new line after an empty one. The parameters are TRSDOS 1.3's; the wording is written for this
-   terminal, not Radio Shack's. Order matters: HELP compares only as many letters as each name has, in this order,
-   so HELP DIRECTORY gives DIR's text. A name not in the list gives the list. */
+/* what HELP shows for each name it knows: TRSDOS 1.3's own text, as HELP printed it on a Model III with TRSDOS 1.3
+   (run in MAME). Each starts on a new line after an empty one. Order matters: HELP compares only as many letters as
+   each name has, in this order, so HELP DIRECTORY gives DIR's text. A name not in the list gives the list. */
 var HELPTEXT={
-  APPEND:['APPEND FSPEC [TO] FSPEC','Adds the first file to the end of the second'],
-  ATTRIB:['ATTRIB FSPEC ([I][N],[ACC=name],[UPD=name],[PROT=level])','Sets a file\'s passwords and how far it is protected','',
-    'I = hide it from DIR,  N = show it again','ACC = access password, UPD = update password','PROT = what the access password allows'],
-  AUTO:['AUTO [:D] <CR> or Command','','<CR> alone: nothing runs at power up any more','Command: it runs at every RESET or power up'],
-  BACKUP:['BACKUP [:D] [:D]','Copies a whole diskette.  :D = drive numbers'],
-  BUILD:['BUILD FSPEC','Makes a file of commands for DO to carry out'],
-  CLEAR:['CLEAR [([START=aaaa,END=bbbb],[MEM=cccc])]','','<CR> alone: all user memory to zeros, top of memory reset','-else- zeros from "aaaa" up to "bbbb"','-else- MEM = the new top of memory to protect'],
-  CLOCK:['CLOCK [([ON][OFF])]','Shows the time at the top right, or stops showing it'],
-  CLS:['CLS <CR>             (Blank the screen)'],
-  COPY:['COPY FSPEC [TO] FSPEC or FSPEC :D or /EXT:D :D','Copies a file'],
-  CREATE:['CREATE FSPEC [([LRL=aaa],[REC=xxx])]','','Makes a file in advance.  LRL = record length','REC = how many records to set aside'],
-  DATE:['DATE [MM/DD/YY]','Shows today\'s date, or sets it'],
-  DEBUG:['DEBUG <CR>              (Turn on the debugger)'],
-  DIR:['DIR [([SYS],[INV],[PRT])]','','SYS = list system files, INV = list hidden files','PRT = list on the line printer'],
-  DO:['DO FSPEC','Carries out the commands in a file made by BUILD'],
-  DUAL:['DUAL [([ON][OFF])]','Sends the screen\'s output to the printer as well'],
-  DUMP:['DUMP FSPEC (START=aaaa,END=bbbb,[RELO=cccc],[TRA=dddd])','Writes part of memory to a disk file','',
-    'START = first address, END = last address','RELO = load address, TRA = start address'],
-  ERROR:['ERROR XX           (Shows what error XX means)'],
+  APPEND:['APPEND FSPEC [TO] FSPEC','Append one file to the end of another'],
+  ATTRIB:['ATTRIB FSPEC ([I][N],[ACC=name],[UPD=name],[PROT=level])','Assign Passwords and level of Protection','','I = Make Invisible,  N = Make Non-Invisible','ACC = Access Password, UPD = Update Password','PROT = Level of Protection'],
+  AUTO:['AUTO [:D] <CR> or Command','','If <CR> then AUTOed function is removed','If Command, then Command will execute on RESET/POWER UP'],
+  BACKUP:['BACKUP [:D] [:D]','Duplicate a diskette.  :D = Drive numbers'],
+  BUILD:['BUILD FSPEC','Create a Command file to execute using DO'],
+  CLEAR:['CLEAR [([START=aaaa,END=bbbb],[MEM=cccc])]','','Clear <CR> will clear all user memory, reset end of memory','-else- Clear, starting at "aaaa", ending at "bbbb"','-else- MEM = desired memory protect'],
+  CLOCK:['CLOCK [([ON][OFF])]','Turn clock display on/off'],
+  CLS:['CLS <CR>             (Clear screen)'],
+  COPY:['COPY FSPEC [TO] FSPEC or FSPEC :D or /EXT:D :D','Make a copy of a file'],
+  CREATE:['CREATE FSPEC [([LRL=aaa],[REC=xxx])]','','Create a file.  LRL=Logical Record Length','REC=Number of records desired'],
+  DATE:['DATE [MM/DD/YY]','Display current date, or set new date'],
+  DEBUG:['DEBUG <CR>              (Enable Debugger)'],
+  DIR:['DIR [([SYS],[INV],[PRT])]','','SYS=System files, INV=Invisible files','PRT=Output to Line Printer'],
+  DO:['DO FSPEC','Execute a Command File created using BUILD'],
+  DUAL:['DUAL [([ON][OFF])]','Output to BOTH video and printer'],
+  DUMP:['DUMP FSPEC (START=aaaa,END=bbbb,[RELO=cccc],[TRA=dddd])','Save contents of memory to disk','','START=starting address, END=ending address','RELO=relocate address, TRA=entry address'],
+  ERROR:['ERROR XX           (Display error message)'],
   FSPEC:['FSPEC = FILENAME/EXT.PASSWORD:D'],
-  FORMS:['FORMS [([WIDTH=xxx],[LINES=xxx])]','','<CR> alone = advance to the top of a form','WIDTH = characters to a line','LINES = lines to a page'],
-  FORMAT:['FORMAT [:D]           (Prepare a blank diskette)'],
-  FREE:['FREE [:D] [(PRT)]     (Map of the free space)','PRT = on the line printer'],
+  FORMS:['FORMS [([WIDTH=xxx],[LINES=xxx])]','','<CR> = execute Top or Form','WIDTH = number of characters per line','LINES = desired number of lines per page'],
+  FORMAT:['FORMAT [:D]           (Initialize a diskette)'],
+  FREE:['FREE [:D] [(PRT)]     (Display free space map)','PRT = Output to Line Printer'],
   HELP:['HELP [COMMAND]'],
-  KILL:['KILL FSPEC  or  /EXT:D','Removes files from a diskette'],
-  LIB:['LIB <CR>           (Lists the library commands)'],
-  LIST:['LIST FSPEC [([ASCII],[SLOW],[PRT])]','Shows a file.  PRT = on the line printer','ASCII = as text, SLOW = a line at a time'],
-  LOAD:['LOAD FSPEC         (Puts a program into memory)'],
-  MASTER:['MASTER [(DRIVE=x)]','','Makes drive x the one that reads and writes for all','<CR> alone: no drive is master any more'],
-  PATCH:['PATCH FSPEC (ADD=xxxx,FIND=xx,CHG=xx)','Changes bytes in a program file','',
-    'ADD = the address of the bytes','FIND = what should be there now','CHG = what to put there instead'],
-  PAUSE:['PAUSE [TEXT]','Stops a DO file until ENTER is pressed'],
-  PROT:['PROT [:D] [([PW],[LOCK])]','Changes a diskette\'s master password and its files\'','',
-    'PW = new master password','LOCK = give the user files the master password'],
-  PURGE:['PURGE [:D] [([SYS],[INV],[ALL])]','Removes files from a diskette, asking for each','',
-    '<CR> alone = user files only','SYS = system files','INV = hidden files','ALL = every file on the diskette'],
-  RELO:['RELO FSPEC (ADD=aaaa)','Makes a program load at another address','','The addresses inside the program stay as they were','ADD = the new load address'],
-  RENAME:['RENAME FSPEC [TO] FSPEC','Gives a file a new name'],
-  ROUTE:['ROUTE [(SOURCE=xx,DESTIN=yy)]','Sends one device\'s input or output to another','',
-    '<CR> alone = every device back as it was','DO = display, PR = printer, KB = keyboard','RI = RS-232 in, RO = RS-232 out'],
-  SETCOM:['SETCOM [([OFF][WORD=x],[BAUD=xxx],[STOP=x],[PARITY=x],[MODE])]','Sets up the RS-232 port','',
-    '<CR> alone = shows how it is set','WORD = bits to a character (5 to 8)','BAUD = speed','STOP = stop bits (1 or 2)',
-    'PARITY = 1 odd, 2 even, 3 none','MODE = WAIT or NOWAIT','OFF = RS-232 off'],
-  SYNTAX:['FSPEC = file specification, /EXT = extension','[] = may be left out, :D = drive number','<CR> = the ENTER key'],
-  TAPE:['TAPE (S=x,D=y)','Moves a program between tape, disk and memory','','S = where from, D = where to','x or y:    T = tape, D = disk, R = memory'],
-  TIME:['TIME [HH:MM:SS]','Shows the time, or sets it'],
-  WP:['WP [(DRIVE=x)]','Write protects a drive','','(A diskette with a tab on stays protected)','<CR> alone = no drive protected']
+  KILL:['KILL FSPEC  or  /EXT:D','Delete files from a diskette'],
+  LIB:['LIB <CR>           (Display library commands)'],
+  LIST:['LIST FSPEC [([ASCII],[SLOW],[PRT])]','Display a file.  PRT = Output to Line Printer','ASCII = Ascii Text, SLOW = Slower output'],
+  LOAD:['LOAD FSPEC         (Load a program into memory)'],
+  MASTER:['MASTER [(DRIVE=x)]','','Force a drive to be the Master Read/Write drive','<CR> Releases any drive defined as Master'],
+  PATCH:['PATCH FSPEC (ADD=xxxx,FIND=xx,CHG=xx)','Make a change to a program file','','ADD = address at which data is found','FIND = byte(s) to find (or compare to)','CHG = byte(s) to change found byte(s) to'],
+  PAUSE:['PAUSE [TEXT]','Normally used in BUILD file to pause execution'],
+  PROT:['PROT [:D] [([PW],[LOCK])]','Change the Master Password and protection of user files','','PW = Change Master Password','LOCK = assign the Master Password to user files'],
+  PURGE:['PURGE [:D] [([SYS],[INV],[ALL])]','Delete files from Diskette','','<CR> Defaults to user Files only','SYS = System Files','INV = Invisible Files','ALL = All files on Diskette'],
+  RELO:['RELO FSPEC (ADD=aaaa)','Ability to change where program loads into memory','','Will NOT change addresses inside of program','ADD = Relocation address'],
+  RENAME:['RENAME FSPEC [TO] FSPEC','Change the name of a file/program'],
+  ROUTE:['ROUTE [(SOURCE=xx,DESTIN=yy)]','Ability to route I/O devices','','<CR> = Reset I/O Drivers to Original','DO = display, PR = printer, KB = keyboard','RI = RS-232 Input, RO = RS-232 Output'],
+  SETCOM:['SETCOM [([OFF][WORD=x],[BAUD=xxx],[STOP=x],[PARITY=x],[MODE])]','Initialize the RS-232 drivers','','<CR> = display present values','WORD = number of bits per byte (5, 6, 7, or 8)','BAUD = desired baud rate','STOP = number of stop bits (1 or 2)','PARITY = [1 = ODD], [2 = EVEN], [3 = NONE]','MODE = [WAIT] [NOWAIT]','OFF = Turn RS-232 drivers off','() = Set default values'],
+  SYNTAX:['FSPEC = filespec, /EXT = extension','[] = optional, :D = Drive number','<CR> = Enter key'],
+  TAPE:['TAPE (S=x,D=y)','Execute Tape Transfer Operation','','S stands for SOURCE, D stands for DESTINATION','x or y:    T=Tape, D=Disk, R=Ram (Memory)'],
+  TIME:['TIME [HH:MM:SS]','Display current time, or set new time'],
+  WP:['WP [(DRIVE=x)]','Write Protect a Disk Drive','','(Will NOT override Write Protect tab on diskette)','<CR> = Unprotect all drives']
 };
 function table(words,first){ /* eight to a line, as LIB and HELP set them out */
   for(var i=0;i<words.length;i+=8){
@@ -361,7 +352,7 @@ var DOSCMD={
   },
   LIB:function(){table(LIB)},
   HELP:function(a){ /* a name it knows gives that name's text; anything else, the list */
-    var u=String(a||'').toUpperCase(),k=HELPS.filter(function(w){return u.slice(0,w.length)===w})[0];
+    var u=String(a||'').toUpperCase().replace(/^\(/,''),k=HELPS.filter(function(w){return u.slice(0,w.length)===w})[0];
     if(k){line('');HELPTEXT[k].forEach(function(l){line(l)});return}
     line('Help is avaliable for the following:');
     table(HELPS,9);
@@ -409,9 +400,10 @@ var DOSCMD={
     var x=findFile(f.n);if(!x)return 24;
     dump(x,done);return 'later';
   },
-  ERROR:function(a){
-    if(!/^\d+$/.test(a||''))return 10;
-    var n=+a;line(DOSERR[n]||'* * Undefined Error Code * *');
+  ERROR:function(){ /* one blank, then a number: its first two digits, taken modulo 64 (so ERROR 99 is 35, ERROR 128 is 12) */
+    var m=rawArgs.match(/^ (\d\d?)\d*$/);
+    if(!m)return 11;
+    line(DOSERR[(+m[1])&63]||'* * Undefined Error Code * *');
   },
   BASIC:function(a,done){if(purged('BASIC/CMD'))return 24;startBasic(true,a);return 'later'}, /* Disk BASIC is BASIC/CMD: PURGE can take it */
   AUTO:function(){return 0},
@@ -446,6 +438,7 @@ function dosLine(t){
   var s=t.replace(/^ +/,'').replace(/ +$/,''),u=s.toUpperCase();
   if(!s){dosReady();return}
   var w=(u.match(/^[A-Z0-9\/]+/)||[''])[0],rest=s.slice(w.length).replace(/^ +/,'');
+  rawArgs=s.slice(w.length);
   if(hooked&&TERMINAL[w]&&w!=='HELP'){terminal(w,rest,dosReady);return}
   if(joke(u)){dosReady();return}
   if((w==='FORMAT'||w==='BACKUP'||w==='PURGE')&&P.profile.destroy&&wreckCmd(w,rest))return;

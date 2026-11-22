@@ -351,7 +351,7 @@ cmd(['dir'],'list files',function(a,raw,w){
 });
 cmd(['type'],'print a file',function(a,raw,w){
   var N=names(args(w));
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(!N.length){P.typeLine('Invalid number of parameters');return}
   if(/[*?]/.test(N[0])){P.typeLine('Invalid filename or file not found');return}
   var n=lookup(N[0]);
   if(!n||n.type==='d'){P.typeLine('File not found');return}
@@ -373,13 +373,13 @@ cmd(['cd','chdir'],'change directory',function(a,raw,w){
 });
 cmd(['md','mkdir'],null,function(a,raw,w){
   var N=names(args(w)),abs=N[0]&&P.norm(dp(N[0]));
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(!N.length){P.typeLine('Invalid number of parameters');return}
   if(P.find(abs,true)||full(abs)||!P.canWrite(abs)){P.typeLine('Unable to create directory');return}
   P.put(abs,'d',{owner:P.st.user,date:P.now()});
 });
 cmd(['rd','rmdir'],null,function(a,raw,w){
   var N=names(args(w)),n=N[0]&&P.find(dp(N[0]),true);
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(!N.length){P.typeLine('Invalid number of parameters');return}
   if(!n||n.type!=='d'||n===P.root||P.pathOf(n)===AROOT||Object.keys(n.kids).length||P.pathOf(n)===P.st.cwd){
     P.typeLine('Invalid path, not directory,');P.typeLine('or directory not empty');return;
   }
@@ -390,15 +390,17 @@ function del(pat){
   if(!R.dir){P.typeLine('Path not found');return}
   var E=files(R);
   if(!E.length){P.typeLine('File not found');return}
+  var denied=false;
   E.forEach(function(k){
     var n=R.dir.kids[k];
-    if(n.bin||n.prot||!P.mayAlter(n))P.typeLine('Access denied - '+k.toUpperCase()); /* a read-only file: ATTRIB -R first */
+    if(n.bin||n.prot||!P.mayAlter(n))denied=true; /* a read-only file: ATTRIB -R first */
     else delete R.dir.kids[k];
   });
+  if(denied)P.typeLine('Access denied'); /* once, and without the name, as 3.30's DEL says it */
 }
 cmd(['del','erase'],null,function(a,raw,w){
   var N=names(args(w));
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(N.length!==1){P.typeLine('Invalid number of parameters');return}
   var R=resolve(N[0]);
   if(R.pat==='*.*'){
     P.ask('Are you sure (Y/N)? ',function(line){if(line&&/^y/i.test(line.trim()))del(N[0])});
@@ -408,7 +410,7 @@ cmd(['del','erase'],null,function(a,raw,w){
 });
 cmd(['ren','rename'],null,function(a,raw,w){
   var N=names(args(w));
-  if(N.length<2){P.typeLine('Required parameter missing');return}
+  if(N.length<2){P.typeLine('Invalid number of parameters');return}
   var n=lookup(N[0]),to=P.fcb.cut(N[1].toLowerCase());
   if(!n||n.type==='d'||n.hidden||n.prot||n.parent.kids[to]||/^\.|[\\\/:*?]/.test(N[1])){P.typeLine('Duplicate file name or File not found');return} /* the FCB rename only fails, so REN has one message for every failure. An FCB with no attribute does not see a hidden or system file. No wildcards, and no name that is all extension, like .. */
   var was=from(n);
@@ -417,7 +419,7 @@ cmd(['ren','rename'],null,function(a,raw,w){
 });
 cmd(['copy'],null,function(a,raw,w){
   var N=names(args(w));
-  if(!N.length){P.typeLine('Required parameter missing');return}
+  if(!N.length){P.typeLine('Invalid number of parameters');return}
   if(floppy(N[0])||floppy(N[1]))return;
   var from=N[0].toLowerCase(),to=N[1]&&!/^(con|nul|prn|aux):?$/i.test(N[1])?dp(N[1]):N[1];
   if(from==='con'){ /* copy con: typed until ctrl-z */
@@ -435,7 +437,7 @@ cmd(['copy'],null,function(a,raw,w){
     return;
   }
   var S=sources(N[0]);
-  if(!S){P.typeLine('File not found - '+N[0].toUpperCase());none();return}
+  if(!S){P.typeLine(fcbShown(N[0])+' File not found');none();return}
   if(to&&/^(con|nul|prn|aux):?$/i.test(to))to='/'+to.replace(/:$/,'').toLowerCase(); /* a device is found in every directory */
   var D=to&&P.find(to,true),into=!to?P.norm('.'):D&&D.type==='d'?P.norm(to):null,tmpl=!into&&/[*?]/.test(to);
   var count=0,whole=null;
@@ -458,6 +460,12 @@ cmd(['copy'],null,function(a,raw,w){
   P.typeLine(String(count).padStart(9)+' File(s) copied');
 });
 /* COPY's and XCOPY's sources: one file, or the files a pattern or a directory names, with how each is shown as it goes */
+function fcbShown(x){ /* COPY's name for a source not found: the drive and path as typed, a pattern's name as its FCB form (NO*.TXT is NO??????.TXT) */
+  var m=x.match(/^(.*[\\\/:])?([^\\\/:]*)$/),pre=m[1]||'',nm=m[2];
+  function f(t,w){var i=t.indexOf('*');return i<0?t:(t.slice(0,i)+'?'.repeat(w)).slice(0,w)}
+  if(/[*?]/.test(nm)){var d=nm.indexOf('.');nm=d<0?f(nm,8):f(nm.slice(0,d),8)+'.'+f(nm.slice(d+1),3)}
+  return (pre+nm).toUpperCase();
+}
 function sources(x){
   var wild=/[*?]/.test(x),d=!wild&&P.find(dp(x),true),R,list;
   if(d&&d.type==='d'){R={dir:d,pat:'*.*',at:P.norm(dp(x))};wild=true}
@@ -547,10 +555,12 @@ cmd(['exit'],null,function(){
   promptStr=s.prompt;echoOn=s.echo;
   Object.keys(P.env).forEach(function(k){delete P.env[k]});Object.assign(P.env,s.env);
 });
+var SETS={break:'off',verify:'off'}; /* BREAK and VERIFY: what each is set to, until the PC starts again */
 cmd(['break','verify'],null,function(a,raw,w){
-  var t=(w[1]||'').toLowerCase();
-  if(t==='on'||t==='off')return;
-  P.typeLine((w[0].toUpperCase())+' is off');
+  var k=w[0].toLowerCase(),t=w.slice(1).join(' ').toLowerCase();
+  if(t==='on'||t==='off'){SETS[k]=t;return}
+  if(t){P.typeLine('Must specify ON or OFF');return}
+  P.typeLine(k.toUpperCase()+' is '+SETS[k]);
 });
 cmd(['ctty'],null,function(a,raw,w){ /* any character device will do; the console moving to it is what CTTY COM1 in AUTOEXEC.BAT did to put this terminal on the line */
   if(!/^(con|aux|nul|prn|com[1-4]|lpt[1-3]):?$/i.test(w[1]||''))P.typeLine('Invalid device');
@@ -727,11 +737,12 @@ function formatC(sys,vol){
   })();
 }
 /* FORMAT C: on a disk that will not be written: the first track it formats fails, and FORMAT says why and stops, the
-   disk as it was (MS-DOS 4.0's FORMAT.ASM, CheckError: two CRLFs, the extended error's text, then msgFormatFailure,
-   "Format terminated", which starts with a CR; 3.30's wording for this case unverified) */
+   disk as it was. The messages are 3.30's FORMAT.COM's own, "Attempted write-protect violation" and "Format failure"
+   (MS-DOS 4.0's FORMAT.ASM, CheckError, has the layout: two CRLFs, the message, then the failure; 3.30's layout here
+   unverified) */
 function protectedC(){
   var p=pri();
-  P.say(['','Head:   0 Cylinder: '+String(p.start).padStart(4),'','Write protect error','Format terminated']);
+  P.say(['','Head:   0 Cylinder: '+String(p.start).padStart(4),'','Attempted write-protect violation','Format failure']);
 }
 function wipe(){ /* every file and directory on C: gone; the devices are not on the disk, nor is the diskette */
   Object.keys(P.root.kids).forEach(function(k){if(!P.root.kids[k].dev&&'/'+k!==AROOT)delete P.root.kids[k]});
@@ -752,7 +763,7 @@ ext(['find'],'find.exe',function(a,raw,w){
     F.forEach(function(x){
       var n=P.find(x,true);
       if(!n||n.type==='d'){P.typeLine('FIND: File not found '+x);return}
-      if(n.prot){P.typeLine('Access denied - '+x.toUpperCase());return}
+      if(n.prot){P.typeLine('FIND: Access denied '+x);return} /* FIND.EXE's message, like its File not found */
       run(P.text(n),x);
     });
     return;
