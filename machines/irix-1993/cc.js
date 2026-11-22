@@ -7,7 +7,8 @@
    with the C library a program commonly calls (stdio, string, stdlib, ctype; math with -lm; the Graphics Library with -lgl_s). The
    program it makes runs as a MIPS process would: big-endian memory with the data at 0x10000000 and the stack below 0x80000000, a word
    read at an odd address a Bus error, a null pointer a Segmentation fault, an integer divided by 0 a Floating exception, each with a
-   core file, as csh or sh says it. cc -v tells each pass as the driver runs it, and its times.
+   core file, as csh or sh says it. cc -v tells each pass as the driver runs it, and its times. cc -S stops after ugen, which writes the
+   assembler for each source as name.s (ugen.js).
    The diagnostics are accom's own, from its message table (accom of C 3.10.1, by number, warnings with theirs: "accom: Warning 201: f.c,
    line 12: possible precedence confusion, ops | and ==", the source line, and a line of dashes up to the place, as the C 3.10 release
    notes show it); acpp's are GNU cpp's ("f.c:2: foo.h: No such file or directory"); ld's list what is undefined after "Undefined:".
@@ -338,7 +339,7 @@ function compileUnit(toks,diag,unitName){
   function syn(t){diag.at(t||pk(),'syntax error');throw new Stop()}
   function exp(v){if(!acc(v))syn()}
   var KW={'auto':1,'break':1,'case':1,'char':1,'const':1,'continue':1,'default':1,'do':1,'double':1,'else':1,'enum':1,'extern':1,'float':1,'for':1,'goto':1,'if':1,'int':1,'long':1,'register':1,'return':1,'short':1,'signed':1,'sizeof':1,'static':1,'struct':1,'switch':1,'typedef':1,'union':1,'unsigned':1,'void':1,'volatile':1,'while':1};
-  var scopes=[{}],tags=[{}],U={globals:[],funcs:{},strs:[],refs:{},defined:{}},fnNow=null;
+  var scopes=[{}],tags=[{}],U={globals:[],funcs:{},strs:[],refs:{},defined:{},order:[],inl:{}},fnNow=null;
   function look(n){for(var i=scopes.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(scopes[i],n))return scopes[i][n];return null}
   function lookTag(n){for(var i=tags.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(tags[i],n))return tags[i][n];return null}
   function isTypeName(t){t=t||pk();if(t.t!=='id')return false;if(KW[t.v])return /^(char|short|int|long|float|double|signed|unsigned|void|struct|union|enum|const|volatile)$/.test(t.v);var s=look(t.v);return !!s&&s.kind==='typedef'}
@@ -508,7 +509,7 @@ function compileUnit(toks,diag,unitName){
       var bytes=decode(t.v);
       while(pk().t==='str')bytes=bytes.concat(decode(nx().v));
       bytes.push(0);
-      var id=U.strs.length;U.strs.push(bytes);
+      var id=U.strs.length;U.strs.push(bytes);U.order.push({s:id});
       return N('str',arr(T.char,bytes.length),t,{id:id,lv:true});
     }
     if(t.t==='op'&&t.v==='('){
@@ -600,7 +601,7 @@ function compileUnit(toks,diag,unitName){
       if(fn.proto&&i<fn.params.length)A.push(conv(a,fn.params[i],'arg',a.tk||t));
       else A.push(a.ty.k==='f'?cast(a,T.double):a.ty.k==='i'?cast(a,promote(a.ty)):a);
     });
-    return N('call',fn.ret,t,{f:f.ty.k==='fn'?f:rv(f),args:A,fn:fn});
+    var cn=N('call',fn.ret,t,{f:f.ty.k==='fn'?f:rv(f),args:A,fn:fn});U.order.push({c:cn});return cn;
   }
   function conv(e,ty,why,t){ /* assignment conversion, with accom's warnings */
     e=rv(e);
@@ -747,7 +748,8 @@ function compileUnit(toks,diag,unitName){
 
   /* ---------- statements ---------- */
   var loops=0,switches=[],labels={},gotos=[];
-  function stmt(){
+  function stmt(){var t=pk(),r=stmt0();if(r&&r.line==null){r.line=t.line}return r} /* each statement knows its line, for the assembler listing (cc -S) */
+  function stmt0(){
     var t=pk();
     if(t.t==='op'&&t.v==='{')return block(true);
     if(t.t==='op'&&t.v===';'){p++;return {o:'nop'}}
@@ -758,7 +760,7 @@ function compileUnit(toks,diag,unitName){
       case 'do':{p++;loops++;var s2=stmt();loops--;var w=nx();if(w.v!=='while')syn(w);exp('(');var c3=cond();exp(')');exp(';');return {o:'do',c:c3,s:s2}}
       case 'for':{
         p++;exp('(');var i=isOp(';')?null:expr();exp(';');var c4=isOp(';')?null:cond();exp(';');var st=isOp(')')?null:expr();exp(')');
-        loops++;var s3=stmt();loops--;return {o:'for',i:i,c:c4,st:st,s:s3};
+        loops++;var s3=stmt();loops--;return {o:'for',i:i,c:c4,st:st,s:s3,next:pk().line};
       }
       case 'switch':{
         p++;exp('(');var e=rv(expr());exp(')');
@@ -802,11 +804,11 @@ function compileUnit(toks,diag,unitName){
     p++;
     if(scope){scopes.push({});tags.push({})}
     var L=[];
-    while(isDeclStart())L=L.concat(declaration(false));
+    var nd=0;while(isDeclStart()){nd++;L=L.concat(declaration(false))}
     while(!isOp('}')){if(pk().t==='eof')syn();L.push(stmt())}
-    p++;
+    var end=pk().line;p++;
     if(scope){scopes.pop();tags.pop()}
-    return {o:'block',L:L};
+    return {o:'block',L:L,end:end,decl:nd>0};
   }
 
   /* ---------- declarations ---------- */
@@ -814,7 +816,7 @@ function compileUnit(toks,diag,unitName){
     var sc=scopes[scopes.length-1];
     if(Object.prototype.hasOwnProperty.call(sc,name)&&!(st==='extern'&&sc[name].ext))diag.at(tk,96,[name]);
     if(st==='extern'||ty.k==='fn'){var g=globalSym(name,ty,tk,'extern',true);sc[name]=g;return g}
-    if(st==='static'){var s={kind:'var',type:ty,name:name,glob:true,stat:true,id:U.globals.length};U.globals.push(s);sc[name]=s;return s}
+    if(st==='static'){var s={kind:'var',type:ty,name:name,glob:true,stat:true,id:U.globals.length,line:tk&&tk.line,fn:fnNow};U.globals.push(s);U.order.push({g:s});sc[name]=s;return s}
     var l={kind:'var',type:ty,name:name,local:true,reg:st==='register'};fnNow.locals.push(l);sc[name]=l;return l;
   }
   function globalSym(name,ty,tk,st,fromBlock){
@@ -825,8 +827,8 @@ function compileUnit(toks,diag,unitName){
       if(old.kind!=='fn'&&ty.k!=='fn'){if(old.type.k==='a'&&old.type.n==null&&ty.k==='a')old.type=ty;else if(!same(old.type,ty))diag.at(tk,96,[name]);if(st!=='extern'){old.ext=false}return old}
       diag.at(tk,96,[name]);return old;
     }
-    var s=ty.k==='fn'?{kind:'fn',type:ty,name:name,ext:true,stat:st==='static'}:{kind:'var',type:ty,name:name,glob:true,ext:st==='extern',stat:st==='static',id:U.globals.length};
-    if(s.kind==='var')U.globals.push(s);
+    var s=ty.k==='fn'?{kind:'fn',type:ty,name:name,ext:true,stat:st==='static',file:tk&&tk.file}:{kind:'var',type:ty,name:name,glob:true,ext:st==='extern',stat:st==='static',id:U.globals.length,file:tk&&tk.file};
+    if(s.kind==='var'){U.globals.push(s);U.order.push({g:s})}else U.order.push({pf:s});
     if(!fromBlock||!scopes[0][name])scopes[0][name]=s;
     return s;
   }
@@ -849,7 +851,7 @@ function compileUnit(toks,diag,unitName){
         var ini=initializer(sym.type,d.tk);
         if(sym.type.k==='a'&&sym.type.n==null){sym.type=arr(sym.type.of,ini.count);}
         if(sym.glob){if(sym.init)diag.at(d.tk,'Redeclaration of external or static '+name+': duplicate initializers');sym.init=ini;sym.ext=false;U.defined[name]=true}
-        else out.push({o:'init',sym:sym,ini:ini});
+        else out.push({o:'init',sym:sym,ini:ini,line:d.tk.line});
       }else if(sym.glob&&!sym.ext&&ty.k!=='fn'){U.defined[name]=true}
       if(sym.type.k==='a'&&sym.type.n==null&&sym.local){diag.at(d.tk,"size of array "+name+" is required unless 'extern' specified");throw new Stop()}
       if(sym.type.k==='s'&&!sym.type.done&&!sym.ext&&ty.k!=='p'){diag.at(d.tk,'Tentative definition with internal linkage must not be an incomplete type. (ANSI C 3.7.2)');throw new Stop()}
@@ -865,7 +867,7 @@ function compileUnit(toks,diag,unitName){
         if(ty.of.k==='i'&&ty.of.sz===1&&pk().t==='str'){
           var s=primary();var b=U.strs[s.id];
           if(ty.n!=null&&b.length-1>ty.n)diag.at(s.tk,108);
-          items.push({off:off,str:s.id,max:ty.n==null?b.length:ty.n});return ty.n==null?b.length:ty.n;
+          items.push({off:off,str:s.id,max:ty.n==null?b.length:ty.n});U.inl[s.id]=true;return ty.n==null?b.length:ty.n;
         }
         var br=acc('{');
         if(!br&&!braced){diag.at(pk(),61);throw new Stop()}
@@ -906,7 +908,7 @@ function compileUnit(toks,diag,unitName){
     if(U.funcs[d.name]){diag.at(d.tk,336,[d.name]);throw new Stop()}
     if(!sym.type.proto&&ty.proto)sym.type=ty;
     U.defined[d.name]=true;
-    var F={name:d.name,type:ty,params:[],locals:[],tk:d.tk,stat:sp.st==='static'};
+    var F={name:d.name,type:ty,params:[],locals:[],tk:d.tk,stat:sp.st==='static',implicit:!!sp.implicit};
     fnNow=F;labels={};gotos=[];
     scopes.push({});tags.push({});
     ps.names.forEach(function(n,i){
@@ -915,7 +917,7 @@ function compileUnit(toks,diag,unitName){
       if(ty.knr&&pt.k==='f'&&pt.sz===4)l.fromDouble=true; /* a K&R float parameter came as a double */
       F.params.push(l);scopes[scopes.length-1][n]=l;
     });
-    F.body=block(false);
+    U.order.push({fn:F});F.l0=pk().line;F.body=block(false);F.l1=toks[p-1].line;U.order.push({fe:F});
     scopes.pop();tags.pop();
     gotos.forEach(function(g){if(!labels[g.v])diag.at(g,'goto label '+g.v+' undefined')});
     U.funcs[d.name]=F;fnNow=null;
@@ -1742,11 +1744,12 @@ P.ccObject=unpack;
 /* ---------- the driver ---------- */
 function err(t){P.typeLine(t,'err')}
 function driver(a,raw,words){
-  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,nowarn=false,verbose=false,gl='0',ol='1',lflags=[];
+  var A=words.slice(1),srcs=[],objs=[],libs={c:true},opts={defs:[],undefs:[],inc:[]},out=null,conly=false,E=false,asm=false,nowarn=false,verbose=false,gl='0',ol='1',lflags=[];
   for(var i=0;i<A.length;i++){
     var x=A[i];
     if(x==='-o'){out=A[++i];if(out===undefined){err('cc: Error: -o must have an argument');P.status(1);return}if(/\.[cs]$/.test(out)){err('cc: Error: -o '+out+' resembles the name of a source file, disallowed');P.status(1);return}continue}
     if(x==='-c'){conly=true;continue}
+    if(x==='-S'){asm=true;continue}
     if(x==='-E'||x==='-P'){E=true;continue}
     if(x==='-w'){nowarn=true;continue}
     if(x==='-v'){verbose=true;continue}
@@ -1759,13 +1762,16 @@ function driver(a,raw,words){
     if(x==='-ansi'||x==='-ansiposix'){opts.ansi=true;continue}
     if(x==='-cckr'||x==='-xansi'){opts.ansi=false;continue}
     if(/^-(p[0-2]?|s|mips[12]|fullwarn|prototypes|non_shared|call_shared|nostdinc|L.*|G\d*|Olimit|woff|Wf,.*|Wl,.*|signed|float)$/.test(x)){if(x==='-Olimit'||x==='-woff')i++;continue}
-    if(x.charAt(0)==='-'){err('cc: Warning: Unknown flag: '+x);continue}
+    if(/^-(K|j|X.+|b.*)$/.test(x))continue; /* the driver's own (-K, -j, -Xpass,...), nothing that changes what is made here */
+    if(x==='-q'){err('cc: Warning: -q ignored (reserved for SVID)');continue}
+    if(x.charAt(0)==='-'){err(/^-Z/.test(x)?'cc: Error: Unknown character in '+x:'cc: Error: malformed or unknown option '+x);P.status(2);return} /* the driver's messages (its strings), and it stops */
     if(/\.c$/.test(x))srcs.push(x);
     else if(/\.[oa]$/.test(x))objs.push(x);
     else if(/\.s$/.test(x))srcs.push(x);
-    else{err('cc: Error: '+x+': passed a name with no suffix');P.status(1);return}
+    else if(A.indexOf('-S')<0){err('cc: Error: '+x+': passed a name with no suffix');P.status(1);return}
   }
   if(!srcs.length&&!objs.length){err('cc: no source, object or ucode file specified');P.status(1);return}
+  if(asm&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
   var units=[],bad=false,made=[],pid=P.newPid(),tmpN=0;
   function say(l){err(l)}
   /* -v: each pass as the driver runs it, its arguments, the files it reads and writes (its temporaries /tmp/ctm..., from mktemp), then the
@@ -1780,6 +1786,34 @@ function driver(a,raw,words){
     var D=(opts.ansi?['-D__STDC__=1','-D_LANGUAGE_C','-D_MIPSEB','-D_SYSTYPE_SYSV','-D__host_mips','-D__mips','-D__sgi','-D__unix','-D__SVR3']:
       ['-D__EXTENSIONS__','-Dsgi','-DSVR3','-D__sgi','-D__SVR3','-Dhost_mips','-Dmips','-Dunix','-D__host_mips','-D__mips','-D__unix','-DSYSTYPE_SYSV','-D_SYSTYPE_SYSV','-D_MIPSEB','-DMIPSEB','-DLANGUAGE_C','-D_LANGUAGE_C']);
     return ['/usr/lib/acpp'].concat(D,opts.defs.map(function(d){return '-D'+d}),opts.undefs.map(function(d){return '-U'+d}),opts.inc.map(function(d){return '-I'+d}),['-I/usr/include',f]);
+  }
+  if(asm&&!E){ /* cc -S: each source through acpp, accom and ugen, which writes its assembler as name.s in this folder; nothing more */
+    if(!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');P.status(1);return}
+    var joined=ol==='3'?[]:null; /* -O3: the sources joined, and one file, u.out.s */
+    srcs.forEach(function(f){
+      if(srcs.length>1)err(f+':');
+      var s=joined?'u.out.s':f.replace(/^.*\//,'').replace(/\.[cs]$/,'.s'),n=P.find(f);
+      if(/\.s$/.test(f)){if(n&&n.type!=='d')err('as0: Error: '+f+', line 1: Syntax error');bad=true;return}
+      var tp=tmp('p'),tf=tmp('f'),ts=tmp('st'),tc=tmp('cb'),tg=tmp('gt');
+      pass(cppLine(f).join(' ')+' > '+tp,2);
+      if(!n||n.type==='d'||P.unread(n).prot||!P.may(n,'r')){ /* the driver does not look first: acpp says so, accom finds nothing, and ugen writes a file with nothing in it */
+        err('/usr/lib/acpp: '+f+': '+(!n||n.type==='d'?'No such file or directory':'Permission denied'));
+        err('accom: Warning 310: , line 1: A file with no declarations or definitions is accepted as an extension to ANSI C');err('END OF FILE');
+        P.writeFile(s,['\t.verstamp\t2 40'],false);return;
+      }
+      if(verbose)err(['/usr/lib/accom','-Xxansi'.replace('xansi',opts.ansi?'ansi':'xansi'),'-Xg'+gl,tp,'-o',tf,'-t',ts].join(' '));
+      var u=compileFile(f,opts,say,nowarn,false);
+      if(verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
+      if(!u){bad=true;P.writeFile(s,['\t.verstamp\t2 40'],false);return} /* what accom could not finish ugen still writes, begun */
+      if(ol!=='0'&&ol!=='1'){var tf2=tmp('u');pass(['/usr/lib/uopt','-G','8',tf,'-o',tf2,'-t',ts].join(' '),3);tf=tf2}
+      pass(['/usr/lib/ugen','-G','8','-g'+gl,'-O'+ol,tf,'-o',tc,'-l',s,'-t',ts,'-temp',tg].join(' '),3);
+      if(!P.irixUgen){err('cc: Error: can\'t exec /usr/lib/ugen');bad=true;return}
+      var r=null;try{r=compileFile(f,opts,function(){},true,false,true)}catch(e){r=null} /* the code is made from the headers' own text, their macros as they are */
+      var lines=P.irixUgen((r||u).U,{name:f,src:P.text(n),ol:ol,gl:gl});
+      if(joined){lines.forEach(function(l,i){if(i||!joined.length)joined.push(l)});lines=joined}
+      if(!P.writeFile(s,lines,false)){err('ugen: Error: cannot open '+s);bad=true}
+    });
+    P.status(bad?1:0);return;
   }
   srcs.forEach(function(f){
     if(bad&&!conly)return;
@@ -1834,7 +1868,7 @@ function writeBin(name,o,size){
   return true;
 }
 /* one source file through acpp and accom; its text and the files it included are kept, to be built again when the program runs */
-function compileFile(f,opts,say,nowarn,E){
+function compileFile(f,opts,say,nowarn,E,real){
   var keep={},diag=Diag(say,f);diag.nowarn=nowarn;
   function files(name,sys,from,main){
     if(main){var L=P.text(P.find(f));keep[f]=L.slice();return {name:f,lines:L}}
@@ -1842,17 +1876,18 @@ function compileFile(f,opts,say,nowarn,E){
     for(var i=0;i<dirs.length;i++){
       var path=(dirs[i]==='.'?'':dirs[i]+'/')+name,n=P.find(path,true);
       if(n&&n.type==='f'&&!n.prot){
-        if(dirs[i]==='/usr/include'&&HDR[name]!==undefined)return {name:path,lines:HDR[name].split('\n'),sys:true};
+        if(dirs[i]==='/usr/include'&&HDR[name]!==undefined&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
         var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2};
       }
     }
+    if(real)return {name:'/usr/include/'+name,lines:[],sys:true}; /* a header the disk here lacks: for the listing, nothing in it */
     return null;
   }
   var toks;
   try{toks=preprocess(f,files,opts,diag)}catch(e){if(e instanceof Stop)return null;throw e}
   if(!toks)return null;
   if(E){var o=[],line=0,cur='',last=null;toks.forEach(function(t){if(t.file!==last||t.line!==line){if(cur)o.push(cur);cur='';if(t.file!==last)o.push('# '+t.line+' "'+t.file+'"');else for(var k=line+1;k<t.line&&k<line+8;k++)o.push('');last=t.file;line=t.line}cur+=(cur&&t.ws?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v)});if(cur)o.push(cur);return o}
-  var U=compileUnit(toks,diag,f);
+  var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
   if(diag.errs)return null;
   return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
 }

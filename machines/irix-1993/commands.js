@@ -163,7 +163,7 @@ P.command({names:['fsn'],help:'browse the files in pictures',path:'/usr/sbin',
 /* cc and what it makes (cc.js): the C compiler of the Development Option, C 3.10.1 */
 P.later('cc.js',{names:['cc'],path:'/usr/bin',noHelpFlag:true,man:{what:'C compiler',syn:'cc [ option ] ... file ...',desc:[
   'compiles the C programs named (.c), through acpp, accom, ugen and as1, and links them with ld into a.out, which runs when its name is typed. by default the compiler takes ANSI C with the extensions (-xansi).','',
-  '-c   suppress the loading phase: each .c leaves its .o.','-o output   name the final output file output instead of a.out.','-g   produce the symbol table information for full symbolic debugging.','-O   invoke the global optimizer, uopt.',
+  '-c   suppress the loading phase: each .c leaves its .o.','-S   compile the programs named and leave their assembler, in files ending .s (with -O3 one file, u.out.s).','-o output   name the final output file output instead of a.out.','-g   produce the symbol table information for full symbolic debugging.','-O   invoke the global optimizer, uopt.',
   '-w   suppress warning messages.','-E   run only the preprocessor on the C files, and send the result to the standard output.','-Dname=def   define name to the preprocessor; -Uname removes it, -Idir looks for #include files in dir as well.',
   '-cckr, -ansi, -xansi   traditional K&R C, pure ANSI C (__STDC__ defined), ANSI C with the extensions (the default).','-lx   search the library libx.a: -lm the math library, -lgl_s the Graphics Library.']}});
 var CCMAGIC='\u0001`\u0000\u0003'; /* what cc writes at the front of an a.out or .o: 0x0160, the MIPS big-endian magic number */
