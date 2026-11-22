@@ -517,6 +517,36 @@ cmd('type','','display information about command type','type [-afptP] name [name
   });
   if(bad)P.status(P.bourne.dash()?127:1);
 });
+cmd('command','','execute a simple command or display information about commands','command [-pVv] command [arg ...]',['runs the command with its arguments, passing over any alias or shell function of that name. -v says how the name would be read (the alias, the builtin, or the path), -V says it in words, as type does; -p uses a default PATH.'],function(a,raw,w){
+  var W=w.slice(1),v=false,V=false,i=0;
+  for(;i<W.length&&/^-[pvV]+$/.test(W[i]);i++){if(/v/.test(W[i]))v=true;if(/V/.test(W[i]))V=true} /* bash's command.def: -p, -v, -V, then the name */
+  if(i<W.length&&W[i]==='--')i++;
+  if(i<W.length&&/^-./.test(W[i])){err('bash: command: '+W[i].slice(0,2)+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.status(2);return}
+  var N=W.slice(i);
+  if(!N.length)return;
+  if(v||V){ /* bash: -V wins over -v */
+    var bad=false,any=false; /* the status is 0 when any name is found (bash 5.2 on trixie) */
+    N.forEach(function(x){
+      var al=P.aliases.filter(function(y){return y.from.length===1&&y.from[0]===x})[0],f;
+      any=any||!!al||BUILTIN.indexOf(x)>=0||!!where(x)||x.indexOf('/')>=0&&!!P.find(x);
+      if(V){
+        if(al)P.typeLine(x+' is aliased to `'+al.to+"'");
+        else if(BUILTIN.indexOf(x)>=0)P.typeLine(x+' is a shell builtin');
+        else if((f=where(x)))P.typeLine(x+' is '+f);
+        else{err('bash: command: '+x+': not found');bad=true}
+      }
+      else if(al)P.typeLine("alias "+x+"='"+al.to+"'");
+      else if(BUILTIN.indexOf(x)>=0)P.typeLine(x);
+      else if(x.indexOf('/')>=0&&P.find(x)&&P.find(x).type!=='d')P.typeLine(x);
+      else if((f=where(x)))P.typeLine(f);
+      else bad=true;
+    });
+    if(bad&&!any)P.status(1);
+    return;
+  }
+  var rest=(raw||'').replace(/^\s*\S+/,'').replace(/^(\s*-[pvV]+)*\s*(--\s+)?/,'').trim(); /* the rest of the line as typed, the name first */
+  P.exec('\\'+rest); /* \name: no alias is looked for */
+});
 cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the full path of each program that would run for the names given, searching the directories in PATH. aliases and shell builtins are not programs.',function(a){
   var bad=false;
   a.filter(function(x){return x.charAt(0)!=='-'}).forEach(function(x){var f=where(x);if(f)P.typeLine(f);else bad=true});
