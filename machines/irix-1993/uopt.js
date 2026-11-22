@@ -1,0 +1,946 @@
+/* PHOSPHOR-9 terminal: machine "irix-1993", uopt, the global optimizer of the C 3.10.1 compiler, that cc runs between accom and ugen
+   with -O2 (and -O, which is the same). It takes each function as accom left it (its statements as assignments, jumps and labels,
+   one basic block ending at each label, jump and call) and gives ugen the same function improved, as uopt does:
+   - a variable assigned an expression is replaced by it where it is used, while what it reads is unchanged (for a global, only a
+     constant or another variable); an assignment nothing reads goes, and a store to a global that is stored again first; a test
+     whose arms are left empty goes once the registers are given out;
+   - sums are taken apart and their constants put last; comparisons become less-than and greater-or-equal with the constant on the
+     right (x <= 5 is x < 6; in a loop's first test the constant is only brought to the right); a test of a variable is a test
+     against 0;
+   - loops (a jump back to a block that comes before it on every path): the test at the bottom of a counting loop becomes a test
+     for the end value (i != n); a multiple of the counter, and the address of an element it indexes, becomes a counter of its own,
+     the counter left only for the test then replaced in it; a small loop of straight code with no call is made four times as long,
+     after a loop for the times left over (or copies of its code, when the count is known); what does not change in a loop is
+     worked out before it, in the outermost loop where it does not (constants beq and bne or an instruction cannot hold too);
+   - an expression worked out twice is kept from the first time (a constant, or a variable in memory, from where its block starts);
+   - the variables, the parameters and the kept expressions are given registers by what each saves, counted in the blocks where it is
+     live (eight times as much a loop deeper): $2 and $3, the argument registers the parameters leave free, then the rest of the
+     caller-saved ones, never $2 for a parameter nor in a block that sets the value returned (unless the value is a call's result),
+     each the lowest one free in all its blocks; one live across calls gets a callee-saved register, or a register in each piece
+     between the calls with a store before and a load after, or stays in memory, whichever saves more. A global in a register is
+     loaded where the function starts and stored where its range ends, or along the jump that leaves it.
+   ugen then works out what is left in the registers uopt leaves it. (From the real compiler's output, uopt -O2 of IRIX 4.0.5F under
+   a MIPS emulator, for small functions written to show each of these.)
+   Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
+Phosphor.setup(function(P){
+'use strict';
+
+var INT={k:'i',sz:4};
+function i32(v){return typeof v==='bigint'?Number(BigInt.asIntN(32,v)):(Number(v)|0)}
+function isF(t){return !!t&&t.k==='f'}
+function tsig(t){return t?t.k+t.sz+(t.u?'u':''):'?'}
+function scalar(t){return !!t&&(t.k==='p'||t.k==='i'&&t.sz<=4||t.k==='f')}
+
+/* ---------- expressions: walking, copying, comparing ---------- */
+function kids(e){ /* the expressions directly under e */
+  switch(e.t){
+    case 'lod':return e.x.t==='ind'?[e.x.a]:[];
+    case 'op':case 'cmp':return [e.a,e.b];
+    case 'neg':case 'bnot':case 'lnot':case 'cvt':return [e.a];
+    case 'call':return (e.f.ptr?[e.f.ptr]:[]).concat(e.args);
+  }
+  return [];
+}
+function walk(e,f){if(!e)return;f(e);kids(e).forEach(function(k){walk(k,f)})}
+function map(e,f){ /* a copy of e, with f(node) put in place of each node for which it gives something */
+  if(!e)return e;var r=f(e);if(r)return r;
+  switch(e.t){
+    case 'lod':return e.x.t==='ind'?Object.assign({},e,{x:Object.assign({},e.x,{a:map(e.x.a,f)})}):e;
+    case 'op':case 'cmp':return Object.assign({},e,{a:map(e.a,f),b:map(e.b,f)});
+    case 'neg':case 'bnot':case 'lnot':case 'cvt':return Object.assign({},e,{a:map(e.a,f)});
+    case 'call':return Object.assign({},e,{f:e.f.ptr?{ptr:map(e.f.ptr,f)}:e.f,args:e.args.map(function(a){return map(a,f)})});
+  }
+  return e;
+}
+function key(e){ /* the same key for the same computation */
+  switch(e.t){
+    case 'c':return 'c'+i32(e.v);
+    case 'fc':return 'f'+e.v+':'+e.ty.sz;
+    case 'reg':return 'R'+(e.f!=null?'f'+e.f:e.r);
+    case 'lda':return 'A'+e.s.key+':'+(e.off||0);
+    case 'ldstr':return 'S'+e.id+':'+(e.off||0);
+    case 'fnaddr':return 'N'+e.name;
+    case 'lod':{var x=e.x;if(x.t==='var')return 'V'+x.s.key+':'+x.off+':'+tsig(e.ty);if(x.t==='str')return 'L'+x.id+':'+x.off+':'+tsig(e.ty);return '['+key(x.a)+']'+x.off+':'+tsig(e.ty)+(x.bits?'b'+x.bits.sh+'.'+x.bits.w:'')}
+    case 'op':return '('+e.op+tsig(e.ty)+(e.exact?'x':'')+' '+key(e.a)+' '+key(e.b)+')';
+    case 'cmp':return '(cmp'+e.op+tsig(e.ty)+' '+key(e.a)+' '+key(e.b)+')';
+    case 'neg':case 'bnot':case 'lnot':return '('+e.t+tsig(e.ty)+' '+key(e.a)+')';
+    case 'cvt':return '(cvt'+tsig(e.ty)+' '+key(e.a)+')';
+    case 'call':case 'cres':return 'call'+Math.random();
+  }
+  return '?'+e.t;
+}
+function size(e){var n=0;walk(e,function(){n++});return n}
+function hasCall(e){var c=false;walk(e,function(x){if(x.t==='call')c=true});return c}
+function hasRes(e){var c=false;walk(e,function(x){if(x.t==='call'||x.t==='cres')c=true});return c}
+
+function U(IR,X){
+  var cand=new Map(),tsyms=new Map(),ord=0;
+  /* ---------- accom's temporaries are variables like the others ---------- */
+  function tsym(t,ty){var k=t.c+t.i;if(!tsyms.has(k))tsyms.set(k,{key:'T'+k,where:'t',ty:t.c==='f'?ty:INT,tmp:true});return tsyms.get(k)}
+  function tvar(t,ty){var s=tsym(t,ty);return {t:'var',s:s,off:0,ty:s.ty}}
+  function untmp(e){return map(e,function(x){
+    if(x.t==='tmp'){var s=tsym(x,x.ty);return {t:'lod',x:{t:'var',s:s,off:0,ty:s.ty},ty:s.ty}}
+    if(x.t==='lod'&&x.x.t==='tmp'){var s2=tsym(x.x.tmp,x.x.tmp.ty);return {t:'lod',x:{t:'var',s:s2,off:0,ty:s2.ty},ty:s2.ty}}
+  })}
+  function unlv(d){if(d.t==='tmp')return tvar(d.tmp,d.tmp.ty);if(d.t==='ind')return Object.assign({},d,{a:untmp(d.a)});return d}
+  var L=[],swc=new Map();
+  function tag(e,n){walk(e,function(x){if(x.pos==null)x.pos=n});return e}
+  IR.forEach(function(x){
+    var y=Object.assign({},x);
+    switch(x.k){
+      case 'str':y.d=unlv(x.d);y.e=untmp(x.e);break;
+      case 'cjp':case 'eval':case 'ret':y.e=untmp(x.e);break;
+      case 'scopy':y.d=untmp(x.d);y.src=untmp(x.src);break;
+      case 'scall':y.d=untmp(x.d);y.e=untmp(x.e);break;
+      case 'sret':y.src=untmp(x.src);break;
+      case 'switch':y.tv=tvar(x.t,INT);swc.set(x,y);break;
+      case 'swtab':y.disp=swc.get(x.disp)||x.disp;break;
+      case 'narrow':y={k:'str',d:{t:'var',s:x.s,off:0,ty:x.ty},e:{t:'cvt',a:{t:'lod',x:{t:'var',s:x.s,off:0,ty:INT,whole:true},ty:INT},ty:x.ty},narrow:true};break;
+    }
+    stExprs(y).forEach(function(e){tag(e,L.length)});y.ix=L.length;
+    L.push(y);
+  });
+
+  /* ---------- g = f(); ... g ...: the reads that follow take the value stored, from where the call left it ---------- */
+  (function(){
+    var nT=0;
+    for(var i=0;i<L.length;i++){
+      var x=L[i];if(x.k!=='str'||x.d.t!=='var'||x.d.s.where!=='g'||x.d.off||x.e.t!=='call')continue;
+      var gs=x.d.s,T=null;
+      for(var k=i+1;k<L.length;k++){var z=L[k];if(z.k==='loc')continue;if(!/^(str|eval|ret|cjp)$/.test(z.k))break;
+        var rd=false;stExprs(z).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===gs&&n.x.off===0)rd=true})});
+        if(rd){if(!T){T={key:'G'+(nT++),where:'t',ty:x.d.ty,tmp:true};L.splice(i,1,{k:'str',d:{t:'var',s:T,off:0,ty:T.ty},e:x.e,ix:x.ix},{k:'str',d:x.d,e:{t:'lod',x:{t:'var',s:T,off:0,ty:T.ty},ty:T.ty},ix:x.ix});k++}
+          stMap(z,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===gs&&n.x.off===0)return {t:'lod',x:{t:'var',s:T,off:0,ty:T.ty},ty:n.ty}})})}
+        if(z.k!=='str'||stExprs(z).some(hasCall)||z.d.t!=='var'||z.d.s===gs)break;
+      }
+    }
+  })();
+
+  /* ---------- a call's result used once in what follows is used where it comes, in $2 ---------- */
+  (function(){
+    function refs(e,s){var n=0;walk(e,function(x){if(x.t==='lod'&&x.x.t==='var'&&x.x.s===s)n++});return n}
+    function stRefs(x,s){var n=0;stExprs(x).forEach(function(e){n+=refs(e,s)});if(x.k==='switch'&&x.tv.s===s)n++;return n}
+    for(var i=0;i<L.length;i++){
+      var x=L[i];if(x.k!=='str'||x.d.t!=='var'||!x.d.s.tmp||x.e.t!=='call')continue;
+      var T=x.d.s,j=i+1;while(j<L.length&&L[j].k==='loc')j++;
+      var y=L[j];if(!y||!/^(str|ret|cjp)$/.test(y.k)||stRefs(y,T)!==1||stExprs(y).some(hasCall))continue;
+      if(y.k==='str'&&y.d.t==='var'&&y.d.s.where==='g'&&y.e.t==='lod'&&y.e.x.s===T){ /* g = f(); ... g ...: what follows takes the value stored */
+        var gs=y.d.s,fw=false;
+        for(var k2=j+1;k2<L.length;k2++){var z2=L[k2];if(z2.k==='loc')continue;if(z2.k!=='str'&&z2.k!=='eval'&&z2.k!=='ret'&&z2.k!=='cjp')break;
+          var rd=false;stExprs(z2).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===gs&&n.x.off===0)rd=true})});
+          if(rd){stMap(z2,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===gs&&n.x.off===0)return {t:'lod',x:{t:'var',s:T,off:0,ty:T.ty},ty:n.ty}})});fw=true}
+          if(stExprs(z2).some(hasCall)||z2.k==='str'&&(z2.d.t!=='var'||z2.d.s===gs)||z2.k!=='str')break;
+        }
+        if(fw)continue;
+      }
+      var more=false;for(var k=j+1;k<L.length;k++){var z=L[k];if(z.k==='lab'||z.k==='ujp'&&false)break;if(stRefs(z,T)){more=true;break}if(z.k==='str'&&z.d.t==='var'&&z.d.s===T)break}
+      if(more)continue;
+      var call=x.e,cr={t:'cres',call:call,ty:call.ty};stMap(y,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===T)return cr})});
+      L[i]={k:'callpart',e:call,cr:cr}; /* the call ends its block; what follows takes its result */
+    }
+  })();
+
+  /* ---------- which variables may live in registers: scalars whose address is not taken, always used whole ---------- */
+  var bad=new Set(),seen=new Set();
+  function lvSeen(d,ty){if(d.t!=='var')return;var s=d.s;seen.add(s);
+    var st=s.tmp?s.ty:s.sym.type;if(d.off||d.bits||!scalar(st)||(ty&&!d.whole&&(ty.sz!==st.sz||isF(ty)!==isF(st))))bad.add(s)}
+  function eSeen(e){walk(e,function(x){if(x.t==='lod'){if(x.x.t==='var')lvSeen(x.x,x.ty)}if(x.t==='lda')bad.add(x.s)})}
+  L.forEach(function(x){stExprs(x).forEach(eSeen);if(x.k==='str'){if(x.d.t==='var'&&!x.narrow)lvSeen(x.d,x.d.ty)}if(x.k==='switch')lvSeen(x.tv,INT)});
+  seen.forEach(function(s){
+    if(bad.has(s))return;
+    if(!s.tmp&&(X.addrTaken.has(s.sym)||!/^[lprg]$/.test(s.where)))return;
+    if(!s.tmp&&s.where==='p'&&!s.pr)return;
+    if(!s.tmp&&(s.where==='p'||s.where==='r')&&(X.va||s.pr&&s.pr.r==null&&s.pr.fr==null))return; /* va_arg finds the arguments in memory; one passed on the stack stays there */
+    cand.set(s,{s:s,ty:s.tmp?s.ty:s.sym.type,glob:s.where==='g',param:s.where==='p'||s.where==='r',n:ord++});
+  });
+  function cv(x){return x&&x.t==='var'?cand.get(x.s):null} /* the candidate an lvalue names */
+  function stExprs(x){ /* the expressions a statement reads */
+    switch(x.k){
+      case 'str':return x.d.t==='ind'?[x.e,x.d.a]:[x.e];
+      case 'cjp':case 'eval':case 'ret':case 'callpart':return [x.e];
+      case 'scopy':return [x.d,x.src];case 'scall':return [x.d,x.e];case 'sret':return [x.src];
+    }
+    return [];
+  }
+  function stMap(x,f){ /* the statement with f applied to each expression it reads */
+    switch(x.k){
+      case 'str':x.e=f(x.e);if(x.d.t==='ind')x.d=Object.assign({},x.d,{a:f(x.d.a)});return;
+      case 'cjp':case 'eval':case 'ret':case 'callpart':x.e=f(x.e);return;
+      case 'scopy':x.d=f(x.d);x.src=f(x.src);return;case 'scall':x.d=f(x.d);x.e=f(x.e);return;case 'sret':x.src=f(x.src);return;
+    }
+  }
+  /* what an expression reads: candidates, memory */
+  function reads(e){
+    var r={v:new Set(),mem:false,glob:false,call:false};
+    walk(e,function(x){
+      if(x.t==='call')r.call=true;
+      if(x.t==='lod'){var c=cv(x.x);if(c){r.v.add(c);if(c.glob)r.glob=true}else if(x.x.t!=='var'||x.x.s.where==='g'||X.addrTaken.has(x.x.s.sym))r.mem=true;else r.mem=true}
+    });
+    return r;
+  }
+  function stReads(x){
+    var r={v:new Set(),mem:false,glob:false,call:false};
+    stExprs(x).forEach(function(e){var q=reads(e);q.v.forEach(function(c){r.v.add(c);if(c.glob)r.glob=true});r.mem=r.mem||q.mem;r.call=r.call||q.call});
+    if(x.k==='switch'){var c=cv(x.tv);if(c)r.v.add(c)}
+    if(x.k==='scopy'||x.k==='sret')r.mem=true;
+    return r;
+  }
+  function stWrites(x){ /* {def: the candidate set, all: memory and every global may change, some: memory may change} */
+    var w={def:null,all:false,some:false};
+    if(x.k==='str'){var c=cv(x.d);if(c){w.def=c;if(c.glob)w.some=true}else w.some=true;if(x.d.t==='ind'||x.d.t==='str')w.all=true}
+    if(x.k==='scopy'||x.k==='scall'||x.k==='sret')w.all=true;
+    if(stReads(x).call)w.all=true;
+    return w;
+  }
+
+  /* ---------- basic blocks: one starts at each label, and after each jump and call ---------- */
+  var B,labB,exitB;
+  function build(list){
+    var cur=null;B=[];
+    function nb(){cur={id:B.length,S:[],succ:[],pred:[],labs:[]};B.push(cur)}
+    nb();
+    list.forEach(function(x){
+      if(x.k==='lab'){if(cur.S.some(function(y){return y.k!=='loc'}))nb();cur.labs.push(x.l);cur.S.push(x);return}
+      cur.S.push(x);
+      if(x.k==='ujp'||x.k==='cjp'||x.k==='switch'||stReads(x).call)nb();
+    });
+    labB=new Map();B.forEach(function(b){b.labs.forEach(function(l){labB.set(l,b)})});
+    B.forEach(function(b,i){
+      var last=null;for(var j=b.S.length-1;j>=0;j--)if(b.S[j].k!=='loc'&&b.S[j].k!=='lab'){last=b.S[j];break}
+      function to(l){var t=labB.get(l);if(t&&b.succ.indexOf(t)<0)b.succ.push(t)}
+      if(last&&last.k==='ujp')to(last.l);
+      else if(last&&last.k==='switch'){last.cl.forEach(to);to(last.def)}
+      else{if(last&&last.k==='cjp')to(last.l);if(B[i+1]&&b.succ.indexOf(B[i+1])<0)b.succ.push(B[i+1])}
+    });
+    B.forEach(function(b){b.succ.forEach(function(s){s.pred.push(b)})});
+    exitB=labB.get(X.exitL);
+  }
+  build(L);
+  function flatList(){var l=[];B.forEach(function(b){b.S.forEach(function(x){l.push(x)})});return l}
+
+  /* ---------- copy propagation ---------- */
+  function leaf(e){return e.t==='c'||e.t==='fc'||e.t==='lod'&&e.x.t==='var'&&!!cv(e.x)}
+  function propagate(){
+    var facts=[],byS=new Map();
+    B.forEach(function(b){b.S.forEach(function(x){
+      if(x.k!=='str')return;var c=cv(x.d);if(!c||x.narrow)return;
+      var r=reads(x.e);if(r.call||hasRes(x.e))return;
+      if(c.glob&&!leaf(x.e))return;
+      var f={id:facts.length,st:x,c:c,r:r};facts.push(f);byS.set(x,f);
+    })});
+    if(!facts.length)return false;
+    function kills(f,w){
+      if(w.def&&(w.def===f.c||f.r.v.has(w.def)))return true;
+      if(w.all&&(f.c.glob||f.r.mem||f.r.glob))return true;
+      if(w.some&&f.r.mem)return true;
+      return false;
+    }
+    function step(set,x){
+      var w=stWrites(x);
+      if(w.def||w.all||w.some)set.forEach(function(id){if(kills(facts[id],w))set.delete(id)});
+      var f=byS.get(x);if(f&&!f.r.v.has(f.c)&&!(w.some&&f.r.mem))set.add(f.id);
+    }
+    var IN=B.map(function(b,i){return i===0?new Set():null}),OUT=B.map(function(){return null});
+    var changed=true;
+    while(changed){changed=false;
+      B.forEach(function(b,i){
+        var s;
+        if(i===0)s=new Set();else{var ps=b.pred.filter(function(p){return OUT[p.id]});if(!ps.length)s=null;else{s=new Set(OUT[ps[0].id]);ps.slice(1).forEach(function(p){s.forEach(function(id){if(!OUT[p.id].has(id))s.delete(id)})})}}
+        if(!s)return;
+        IN[i]=s;var o=new Set(s);b.S.forEach(function(x){step(o,x)});
+        if(!OUT[i]||OUT[i].size!==o.size||Array.from(o).some(function(id){return !OUT[i].has(id)})){OUT[i]=o;changed=true}
+      });
+    }
+    var did=false;
+    B.forEach(function(b,i){
+      var s=new Set(IN[i]||[]);
+      b.S.forEach(function(x){
+        var valid=new Map(),wx=stWrites(x);s.forEach(function(id){var f=facts[id];if(f.r.mem&&(wx.all||wx.some)&&x.k==='str'&&x.d.t!=='var')return;valid.set(f.c,f)}); /* not what reads memory into a store through a pointer */
+        function sub(e){return map(e,function(n){
+          if(n.t==='lod'&&n.x.t==='var'){var c=cv(n.x),f=c&&valid.get(c);if(f){did=true;return asType(f.st.e,c.ty)}}
+        })}
+        stMap(x,function(e){return simp(sub(e))});
+        if(x.k==='switch'&&!x.table){var c=cv(x.tv),f=c&&valid.get(c);if(f&&f.st.e.t==='lod'&&cv(f.st.e.x)){x.tv=f.st.e.x;did=true}} /* a table is reached from the switch's own copy */
+        step(s,x);
+      });
+    });
+    return did;
+  }
+  function asType(e,ty){ /* a value as the variable holds it */
+    if(e.t==='c'&&ty.k==='i'&&ty.sz<4){var v=i32(e.v),b=8*ty.sz;v=ty.u?v&((1<<b)-1):(v<<(32-b))>>(32-b);return {t:'c',v:v,ty:ty}}
+    if(ty.k==='i'&&ty.sz<4&&!(e.ty&&e.ty.k==='i'&&e.ty.sz<=ty.sz&&!!e.ty.u===!!ty.u))return {t:'cvt',a:e,ty:ty};
+    if(isF(ty)&&e.ty&&(!isF(e.ty)||e.ty.sz!==ty.sz))return {t:'cvt',a:e,ty:ty};
+    return e;
+  }
+
+  /* ---------- sums taken apart, their constants put last; constants worked out ---------- */
+  function simp(e){
+    if(!e||typeof e!=='object')return e;
+    switch(e.t){
+      case 'op':case 'cmp':e=Object.assign({},e,{a:simp(e.a),b:simp(e.b)});break;
+      case 'neg':case 'bnot':case 'lnot':case 'cvt':e=Object.assign({},e,{a:simp(e.a)});break;
+      case 'lod':if(e.x.t==='ind')e=Object.assign({},e,{x:Object.assign({},e.x,{a:simp(e.x.a)})});break;
+      case 'call':e=Object.assign({},e,{f:e.f.ptr?{ptr:simp(e.f.ptr)}:e.f,args:e.args.map(simp)});break;
+    }
+    if(e.t==='op'&&!isF(e.ty)){
+      if(e.a.t==='c'&&e.b.t==='c'){var v=fold(e.op,i32(e.a.v),i32(e.b.v),e.ty.u);if(v!=null)return {t:'c',v:v,ty:e.ty}}
+      if(e.op==='add'||e.op==='sub')return sum(e);
+      if(e.op==='mul'&&(e.b.t==='c'||e.a.t==='c')){var mc=e.b.t==='c'?e.b:e.a,mo=mc===e.b?e.a:e.b;if(i32(mc.v)===1)return mo;if(i32(mc.v)===0&&!hasRes(mo))return {t:'c',v:0,ty:e.ty}}
+      if(e.op==='mul'&&e.b.t==='c'&&e.a.t==='op'&&(e.a.op==='add'||e.a.op==='sub')&&e.a.b.t==='c')return simp({t:'op',op:'add',a:{t:'op',op:'mul',a:e.a.a,b:e.b,ty:e.ty},b:{t:'c',v:Math.imul((e.a.op==='add'?1:-1)*i32(e.a.b.v),i32(e.b.v)),ty:INT},ty:e.ty});
+    }
+    if(e.t==='cmp'&&e.op==='!='&&e.b.t==='c'&&i32(e.b.v)===0&&(e.a.t==='cmp'||e.a.t==='lnot'))return e.a;
+    if(e.t==='cmp'&&!isF(e.ty))return cmpNorm(e,!simpFull);
+    return e;
+  }
+  function sum(e){ /* (x + c1) + (y + c2) is (x + y) + (c1 + c2): the constants of a sum come out to its end */
+    function split(x){
+      if(x.t==='c')return {x:null,k:i32(x.v)};
+      if(x.t==='op'&&(x.op==='add'||x.op==='sub')&&x.b.t==='c'&&!isF(x.ty))return {x:x.a,k:(x.op==='add'?1:-1)*i32(x.b.v)};
+      return {x:x,k:0};
+    }
+    if(e.b.t==='c'&&i32(e.b.v)===0)return e.a;
+    var A=split(e.a),Bq=split(e.b),sg=e.op==='add'?1:-1,k=(A.k+sg*Bq.k)|0,core;
+    if(A.k===0&&Bq.k===0||e.op==='add'&&e.b.t==='c'&&A.k===0)return e;
+    if(A.x&&Bq.x)core={t:'op',op:e.op,a:A.x,b:Bq.x,ty:e.ty,pos:e.pos};
+    else if(A.x)core=A.x;
+    else if(Bq.x)core=sg>0?Bq.x:{t:'neg',a:Bq.x,ty:e.ty};
+    else return {t:'c',v:k,ty:e.ty};
+    return k?{t:'op',op:'add',a:core,b:{t:'c',v:k,ty:INT},ty:e.ty,pos:e.pos}:core;
+  }
+  var MIR={'<':'>','>':'<','<=':'>=','>=':'<=','==':'==','!=':'!='};
+  function cmpNorm(e,late){ /* comparisons as uopt keeps them: less than, or greater or equal, the constant on the right; in the test
+       before a loop's first time round (late) a constant is only brought to the right */
+    var a=e.a,b=e.b,op=e.op,u=!!e.ty&&(!!e.ty.u||e.ty.k==='p');
+    if(a.t==='c'&&b.t!=='c'){var t=a;a=b;b=t;op=MIR[op]}
+    if(b.t==='c'&&(op==='<='||op==='>')){if(late)return a===e.a?e:Object.assign({},e,{a:a,b:b,op:op});
+      var v=i32(b.v),lim=u?-1:0x7FFFFFFF;
+      if(v!==lim){b={t:'c',v:(v+1)|0,ty:b.ty};op=op==='<='?'<':'>='}
+    }else if(b.t!=='c'&&(op==='<='||op==='>')){var t2=a;a=b;b=t2;op=MIR[op]}
+    if(a===e.a&&b===e.b&&op===e.op)return e;
+    return Object.assign({},e,{a:a,b:b,op:op});
+  }
+  function fold(op,x,y,u){
+    switch(op){case 'add':return (x+y)|0;case 'sub':return (x-y)|0;case 'mul':return Math.imul(x,y);case 'and':return x&y;case 'or':return x|y;case 'xor':return x^y;
+      case 'shl':return x<<(y&31);case 'shr':return u?(x>>>(y&31))|0:x>>(y&31);
+      case 'div':return y?(u?((x>>>0)/(y>>>0))|0:Math.trunc(x/y)|0):null;case 'rem':return y?(u?((x>>>0)%(y>>>0))|0:(x%y)|0):null}
+    return null;
+  }
+
+
+  /* ---------- liveness of the candidates, and what memory is read later ---------- */
+  function liveness(mem){ /* mem: a global is read wherever memory may be read, and where the function returns */
+    var LIn=B.map(function(){return new Set()}),LOut=B.map(function(){return new Set()});
+    var changed=true;
+    function stUse(x){var r=stReads(x),u=new Set(r.v);if(mem&&(r.call||r.mem||x.k==='scopy'||x.k==='scall'||x.k==='sret'))cand.forEach(function(c){if(c.glob)u.add(c)});return u}
+    while(changed){changed=false;
+      for(var i=B.length-1;i>=0;i--){
+        var b=B[i],o=new Set();
+        b.succ.forEach(function(s){LIn[s.id].forEach(function(c){o.add(c)})});
+        if(mem&&(b===exitB||!b.succ.length))cand.forEach(function(c){if(c.glob)o.add(c)});
+        var s=new Set(o);
+        for(var j=b.S.length-1;j>=0;j--){var x=b.S[j],w=stWrites(x);if(w.def&&!(x.k==='str'&&x.d.t!=='var'))s.delete(w.def);stUse(x).forEach(function(c){s.add(c)})}
+        if(s.size!==LIn[i].size||Array.from(s).some(function(c){return !LIn[i].has(c)})){LIn[i]=s;changed=true}
+        LOut[i]=o;
+      }
+    }
+    return {In:LIn,Out:LOut,use:stUse};
+  }
+  /* ---------- assignments nothing reads ---------- */
+  function deadStores(){
+    var lv=liveness(true),did=false;
+    B.forEach(function(b,i){
+      var s=new Set(lv.Out[i]);
+      for(var j=b.S.length-1;j>=0;j--){
+        var x=b.S[j],w=stWrites(x);
+        if(x.k==='str'&&w.def&&!s.has(w.def)){
+          if(hasCall(x.e)){x.k='eval';delete x.d}else{b.S.splice(j,1);did=true;continue}
+        }
+        if(w.def)s.delete(w.def);
+        lv.use(x).forEach(function(c){s.add(c)});
+      }
+    });
+    /* a variable read only to work out its own next value (and not outside the function) is not needed */
+    var other=new Set(),defd=new Set();
+    B.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)defd.add(w.def);lv.use(x).forEach(function(c){if(c!==w.def||x.k!=='str')other.add(c)})})});
+    defd.forEach(function(c){
+      if(other.has(c)||c.glob)return;
+      B.forEach(function(b){for(var j=b.S.length-1;j>=0;j--){var x=b.S[j];if(x.k==='str'&&cv(x.d)===c){if(hasCall(x.e)){x.k='eval';x.e=x.e;delete x.d}else b.S.splice(j,1);did=true}}});
+    });
+    return did;
+  }
+
+  var simpFull=true;B.forEach(function(b){b.S.forEach(function(x){simpFull=!x.guard;stMap(x,simp)})});simpFull=false; /* a loop's first test is not brought to less-than */
+  for(var round=0;round<8;round++){var a1=propagate(),a2=deadStores();if(!a1&&!a2)break}
+
+  /* ---------- an expression worked out twice: kept from the first time ---------- */
+  var temps=[];
+  function cseable(e){
+    if(e.t==='op'||e.t==='cmp'||e.t==='neg'||e.t==='bnot'||e.t==='lnot'||e.t==='cvt')return !hasRes(e)&&(!isF(e.ty)||e.t!=='cmp');
+    if(e.t==='lod'&&e.x.t==='ind'&&!e.x.bits)return !hasRes(e);
+    if(e.t==='lod'&&e.x.t==='var'&&!e.agg&&!e.x.bits&&!cv(e.x))return true; /* a variable that stays in memory, read twice */
+    return false;
+  }
+  var idom=dominators();
+  function dominators(){ /* each block's immediate dominator */
+    var D=B.map(function(b,i){return i===0?new Set([b]):new Set(B)}),ch=true;
+    while(ch){ch=false;for(var i=1;i<B.length;i++){var b=B[i],s=null;b.pred.forEach(function(p){if(!s)s=new Set(D[p.id]);else s.forEach(function(x){if(!D[p.id].has(x))s.delete(x)})});s=s||new Set();s.add(b);if(s.size!==D[i].size){D[i]=s;ch=true}}}
+    return D;
+  }
+  function cse(){
+    /* the occurrences of each expression, in order; one that a earlier one dominates with nothing changed between is redundant */
+    var occ=[],adr=new Set(); /* a pointer plus a constant, as an address, is left to the load's offset */
+    B.forEach(function(b){b.S.forEach(function(x){if(x.k==='str'&&x.d.t==='ind')adr.add(x.d.a);stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind')adr.add(n.x.a)})})})});
+    function offAddr(n){return adr.has(n)&&n.t==='op'&&(n.op==='add'||n.op==='sub')&&n.b.t==='c'&&leaf(n.a)}
+    B.forEach(function(b){b.S.forEach(function(x,j){if(x.sr)return;stExprs(x).forEach(function(e,k){walk(e,function(n){if(offAddr(n))return;
+      if(cseable(n))occ.push({b:b,j:j,x:x,n:n,k:key(n),r:reads(n),br:x.k==='cjp'&&n===x.e&&n.t==='cmp'});
+      if(n.t==='cmp'&&(n.op==='=='||n.op==='!=')&&!isF(n.ty))[n.a,n.b].forEach(function(c){if(c.t==='c'&&i32(c.v)!==0)occ.push({b:b,j:j,x:x,n:c,k:'K'+i32(c.v),r:reads(c)})}); /* beq and bne take no constant: one used twice is kept */
+    })})})});
+    var groups=new Map();
+    occ.forEach(function(o){if(!groups.has(o.k))groups.set(o.k,[]);groups.get(o.k).push(o)});
+    var best=null;
+    groups.forEach(function(g,k){
+      if(g.length<2)return;
+      /* an occurrence that an earlier one reaches unchanged takes that one's value */
+      var cl=[];
+      g.forEach(function(o){for(var i=0;i<cl.length;i++)if(reaches(cl[i][0],o)){cl[i].push(o);return}cl.push([o])});
+      cl.forEach(function(m){
+        if(m.length<2||m.every(function(o){return o.br}))return; /* tests alone are not kept */
+        var sz=size(m[0].n);if(!best||sz>best.sz)best={k:k,g:m,sz:sz};
+      });
+    });
+    if(!best)return false;
+    var g=best.g,f=g[0],c=newTemp(f.n.ty);c.first=Math.min.apply(null,g.map(function(o){return o.n.pos==null?1e9:o.n.pos*4+1}));
+    var members=g;
+    var byX=new Map();members.forEach(function(o){if(!byX.has(o.x))byX.set(o.x,new Set());byX.get(o.x).add(o.n)});
+    byX.forEach(function(ns,x){stMap(x,function(e){return map(e,function(n){if(ns.has(n))return {t:'lod',x:{t:'var',s:c.s,off:0,ty:c.ty},ty:c.ty}})})});
+    var at=f.b.S.indexOf(f.x);
+    if(f.n.t==='c'||f.n.t==='lod'&&f.n.x.t==='var'){ /* a constant, or a variable in memory: loaded where its block starts, if nothing in the block before changes it */
+      var at0=0;while(at0<f.b.S.length&&f.b.S[at0].k==='lab')at0++;
+      var clean=true;for(var q=at0;q<at;q++)if(killsE(f,f.b.S[q]))clean=false;
+      if(clean)at=at0;
+    }
+    f.b.S.splice(at,0,{k:'str',d:{t:'var',s:c.s,off:0,ty:c.ty},e:f.n,cse:true,ix:f.x.ix});
+    return true;
+  }
+  function addr(a,off){ /* an address as what is not constant in it and a constant */
+    var k=off||0;
+    while(a.t==='op'&&(a.op==='add'||a.op==='sub')&&a.b.t==='c'){k+=(a.op==='add'?1:-1)*i32(a.b.v);a=a.a}
+    return {k:key(a),off:k};
+  }
+  function reaches(f,o){ /* f's value still holds at o: f's block dominates o's, and nothing between changes what it reads */
+    if(!idom[o.b.id].has(f.b))return false;
+    if(f.b===o.b){if(o.j<f.j)return false;for(var j=f.j;j<o.j;j++)if(killsE(f,f.b.S[j]))return false;return true}
+    for(var j2=f.j;j2<f.b.S.length;j2++)if(killsE(f,f.b.S[j2]))return false;
+    for(var j3=0;j3<o.j;j3++)if(killsE(f,o.b.S[j3]))return false;
+    /* every block on a path from f's block to o's */
+    var seen=new Set([f.b]),stack=o.b.pred.slice(),ok=true;
+    while(stack.length&&ok){var b=stack.pop();if(seen.has(b))continue;seen.add(b);if(b===o.b){}
+      b.S.forEach(function(x){if(killsE(f,x))ok=false});b.pred.forEach(function(p){stack.push(p)})}
+    return ok;
+  }
+  function killsE(f,x){
+    var w=stWrites(x);
+    if(w.def&&f.r.v.has(w.def))return true;
+    if(w.all&&(f.r.mem||f.r.glob))return true;
+    if(w.some&&f.r.mem){
+      if(x.k==='str'&&x.d.t==='ind'&&f.n.t==='lod'&&f.n.x.t==='ind'){ /* the same pointer, another place */
+        var p1=addr(x.d.a,x.d.off),p2=addr(f.n.x.a,f.n.x.off);
+        if(p1.k===p2.k&&(p1.off+x.d.ty.sz<=p2.off||p2.off+f.n.ty.sz<=p1.off))return false;
+      }
+      return true;
+    }
+    return false;
+  }
+  function newTemp(ty){var s={key:'C'+temps.length,where:'t',ty:ty.k==='i'&&ty.sz<4?INT:ty,tmp:true,cse:true},c={s:s,ty:s.ty,glob:false,param:false,n:1000+temps.length,cse:true};temps.push(c);cand.set(s,c);return c}
+  /* ---------- loops: the test at the bottom made a test for the end value, and what does not change in a loop worked out
+     before it ---------- */
+  (function(){
+    var D,loops;
+    function findLoops(){
+      D=dominators();loops=[];
+      B.forEach(function(b){b.succ.forEach(function(h){
+        if(!D[b.id].has(h))return;
+        var lp=loops.filter(function(l){return l.h===h})[0];if(!lp){lp={h:h,latch:b,body:new Set([h])};loops.push(lp)}
+        var st=[b];lp.body.add(b);while(st.length){var x=st.pop();if(x===h)continue;x.pred.forEach(function(p){if(!lp.body.has(p)){lp.body.add(p);st.push(p)}})}
+      })});
+      loops.forEach(function(l){
+        l.inner=!loops.some(function(m){return m!==l&&l.body.has(m.h)});
+        l.outer=loops.filter(function(m){return m!==l&&m.body.has(l.h)});
+        l.ok=l.h.pred.filter(function(p){return !l.body.has(p)}).every(function(p){return p.id===l.h.id-1}); /* entered only from the block before it */
+      });
+    }
+    findLoops();
+    if(!loops.length)return;
+    function before(h){ /* the block a loop is entered from, past blocks with only labels in them */
+      var p=B[h.id-1];while(p&&p.id>0&&p.S.every(function(x){return x.k==='lab'||x.k==='loc'})&&p.pred.length===1)p=p.pred[0];return p}
+    function defsIn(l){var d=new Set(),mem=false,call=false;l.body.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)d.add(w.def);if(w.all||w.some)mem=true;if(stReads(x).call)call=true})});return {d:d,mem:mem,call:call}}
+    function invariant(e,dl){
+      var r=reads(e);if(r.call||hasRes(e))return false;
+      for(var c of r.v)if(dl.d.has(c))return false;
+      if((r.mem||r.glob)&&(dl.mem||dl.call))return false;
+      var stays=false;walk(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&!cv(n.x)&&n.x.s.where!=='g')stays=true});
+      return !stays; /* a variable whose address is taken is read again each time */
+    }
+    function wide(n,c){ /* a constant the instruction cannot hold */
+      var v=i32(c.v);if(n.t==='op'&&/^(and|or|xor)$/.test(n.op))return v<0||v>65535;
+      if(n.t==='op'&&(n.op==='add'||n.op==='sub')||n.t==='cmp'&&(n.op==='<'||n.op==='>='))return v<-32768||v>32767;
+      return false;
+    }
+    function lodv(c){return {t:'lod',x:{t:'var',s:c.s,off:0,ty:c.ty},ty:c.ty}}
+    /* the test for the end value: i < n, i counting up by one, becomes i != n (i <= n: n+1 != i; i >= k counting down: i != k-1) */
+    loops.forEach(function(l){
+      if(!l.ok)return;
+      var S=l.latch.S,t=null;for(var j=S.length-1;j>=0;j--)if(S[j].k!=='loc'&&S[j].k!=='lab'){t=S[j];break}
+      if(!t||t.k!=='cjp'||labB.get(t.l)!==l.h||!t.sense||t.e.t!=='cmp'||isF(t.e.ty))return;
+      var dl=defsIn(l),e=t.e;
+      function iv(x){ /* x a variable set once in the loop, by itself plus or minus one, every time round */
+        if(x.t!=='lod'||x.x.t!=='var')return null;var c=cv(x.x);if(!c||c.glob)return null;
+        var defs=[];l.body.forEach(function(b){b.S.forEach(function(y){if(y.k==='str'&&cv(y.d)===c)defs.push({b:b,y:y})})});
+        if(defs.length!==1||!D[l.latch.id].has(defs[0].b))return null;
+        var v=defs[0].y.e;if(v.t!=='op'||v.op!=='add'&&v.op!=='sub'||v.b.t!=='c'||v.a.t!=='lod'||cv(v.a.x)!==c)return null;
+        var st=(v.op==='add'?1:-1)*i32(v.b.v);return st===1||st===-1?{c:c,st:st}:null;
+      }
+      var A=iv(e.a),Bv=iv(e.b),ne=null;
+      if([e.a,e.b].some(function(x){return x.t==='lod'&&x.x.t==='var'&&cv(x.x)&&cv(x.x).glob}))return; /* not against a global */
+      if(e.op==='<'&&A&&A.st===1&&invariant(e.b,dl))ne={a:e.a,b:e.b};
+      else if(e.op==='>='&&Bv&&Bv.st===1&&invariant(e.a,dl))ne={a:e.a.t==='c'?{t:'c',v:i32(e.a.v)+1,ty:e.a.ty}:{t:'op',op:'add',a:e.a,b:{t:'c',v:1,ty:INT},ty:e.a.ty,pos:e.pos},b:e.b};
+      else if(e.op==='>='&&A&&A.st===-1&&invariant(e.b,dl))ne={a:e.a,b:e.b.t==='c'?{t:'c',v:i32(e.b.v)-1,ty:e.b.ty}:{t:'op',op:'add',a:e.b,b:{t:'c',v:-1,ty:INT},ty:e.b.ty}};
+      else if(e.op==='<'&&Bv&&Bv.st===-1&&invariant(e.a,dl))ne={a:e.a,b:e.b};
+      if(!ne)return;
+      t.e=Object.assign({},e,{op:'!=',a:ne.a,b:ne.b,lftr:true});
+    });
+    /* unrolling: a loop of straight code with no call, counting up by one to its end value, is made four times as long; before it,
+       a loop goes round the times left over (or, when the count is known, that many copies of its code come first) */
+    (function(){
+      var did=false,un=0;
+      loops.forEach(function(l){
+        if(!l.inner||!l.ok)return;
+        var dl=defsIn(l);if(dl.call)return;
+        var ids=Array.from(l.body).map(function(b){return b.id}).sort(function(a,b){return a-b});
+        if(ids[0]!==l.h.id||ids[ids.length-1]!==l.latch.id||ids.length!==l.latch.id-l.h.id+1)return;
+        var st=[];for(var k=l.h.id;k<=l.latch.id;k++)B[k].S.forEach(function(x){st.push(x)});
+        var code=st.filter(function(x){return x.k!=='loc'&&x.k!=='lab'});
+        var t=code[code.length-1],y=code[code.length-2];
+        if(!t||t.k!=='cjp'||!t.e.lftr||labB.get(t.l)!==l.h||!y||y.k!=='str')return;
+        var c=cv(y.d);if(!c||c.glob||y.e.t!=='op'||y.e.op!=='add'||y.e.b.t!=='c'||i32(y.e.b.v)!==1||y.e.a.t!=='lod'||cv(y.e.a.x)!==c)return;
+        var body=code.slice(0,-2);
+        if(!body.length||body.length>4||body.some(function(x){return x.k!=='str'&&x.k!=='eval'||stWrites(x).def===c}))return;
+        if(code.some(function(x){return /^(ujp|switch|callpart|ret)$/.test(x.k)})||code.filter(function(x){return x.k==='cjp'}).length!==1)return;
+        var isI=function(x){return x.t==='lod'&&x.x.t==='var'&&cv(x.x)===c};
+        var N=isI(t.e.a)?t.e.b:isI(t.e.b)?t.e.a:null;if(!N||!invariant(N,dl))return;
+        var i0=null,pb=before(l.h);if(pb)for(var j=pb.S.length-1;j>=0;j--){var z=pb.S[j];if(z.k==='str'&&cv(z.d)===c){if(z.e.t==='c')i0=i32(z.e.v);break}}
+        function lodc(){return {t:'lod',x:{t:'var',s:c.s,off:0,ty:c.ty},ty:c.ty}}
+        function copyAt(x,k,cst){ /* a copy of a statement with the counter plus k (or the constant cst) */
+          function f(e){return simp(map(e,function(n){if(isI(n))return cst!=null?{t:'c',v:cst,ty:INT}:k?{t:'op',op:'add',a:lodc(),b:{t:'c',v:k,ty:INT},ty:c.ty}:lodc()}))}
+          var y2=Object.assign({},x);stMap(y2,f);return y2;
+        }
+        var head=l.h.S[0],flat=flatList(),at=flat.indexOf(head),pre=[];
+        var exitB=B[l.latch.id+1];if(!exitB)return;
+        function labOf(b){var lb=b.labs[0];if(!lb){lb={refs:0};b.labs.push(lb);b.S.unshift({k:'lab',l:lb})}return lb}
+        if(N.t==='c'&&i0!=null){
+          var trip=i32(N.v)-i0;if(trip<4)return;
+          var rem=trip%4;
+          for(var r=0;r<rem;r++)body.forEach(function(x){pre.push(copyAt(x,0,i0+r))});
+          if(rem)pre.push({k:'str',d:y.d,e:{t:'c',v:i0+rem,ty:INT}});
+        }else{
+          var lx=labOf(exitB);
+          var Rt=newTemp(INT),Bt=newTemp(INT);Bt.unr=++un;Rt.unr=++un;Bt.first=2e6+Bt.unr;Rt.first=2e6+Rt.unr;
+          function lv(q){return {t:'var',s:q.s,off:0,ty:INT}}
+          function ld(q){return {t:'lod',x:lv(q),ty:INT}}
+          var from=i0!=null?{t:'c',v:i0,ty:INT}:lodc();
+          pre.push({k:'str',d:lv(Rt),e:simp({t:'op',op:'and',a:simp({t:'op',op:'sub',a:N,b:from,ty:INT}),b:{t:'c',v:3,ty:INT},ty:INT}),cse:true});
+          function bnd(){return {k:'str',d:lv(Bt),e:simp({t:'op',op:'add',a:ld(Rt),b:from,ty:INT}),cse:true}}
+          var L33={refs:1},Lr={refs:1};
+          pre.push(bnd());
+          pre.push({k:'cjp',e:{t:'cmp',op:'==',a:ld(Bt),b:from,ty:INT},sense:true,l:L33});
+          pre.push(bnd());
+          pre.push({k:'lab',l:Lr});
+          body.forEach(function(x){pre.push(copyAt(x,0))});
+          pre.push({k:'str',d:y.d,e:y.e});
+          pre.push({k:'cjp',e:{t:'cmp',op:'!=',a:ld(Bt),b:lodc(),ty:INT,lftr:true},sense:true,l:Lr});
+          lx.refs++;pre.push({k:'cjp',e:{t:'cmp',op:'==',a:lodc(),b:N,ty:INT},sense:true,l:lx});
+          pre.push({k:'lab',l:L33});
+        }
+        /* the loop itself: its code four times, the counter stepped by four */
+        var last=body[body.length-1],li=0,lb=null;
+        for(var k2=l.h.id;k2<=l.latch.id;k2++){var Sx=B[k2].S,q2=Sx.indexOf(last);if(q2>=0){lb=Sx;li=q2}}
+        var more=[];for(var u=1;u<4;u++)body.forEach(function(x){more.push(copyAt(x,u))});
+        lb.splice.apply(lb,[li+1,0].concat(more));
+        y.e=Object.assign({},y.e,{b:{t:'c',v:4,ty:INT}});
+        flat=flatList();at=flat.indexOf(head);
+        flat.splice.apply(flat,[at,0].concat(pre));
+        build(flat);did=true;
+      });
+      if(did)findLoops();
+    })();
+    /* strength reduction: in a loop, a multiple of a counter (and the address of an element it indexes) is a counter of its own,
+       set before the loop and stepped where the counter is; a counter left only for the test is then replaced in it */
+    var srn=0,srIns=new Map();
+    loops.slice().sort(function(a,b){return b.outer.length-a.outer.length}).forEach(function(l){
+      if(!l.ok)return;
+      var dl=defsIn(l),pre=[],ivs=[];
+      l.body.forEach(function(b){b.S.forEach(function(y){
+        if(y.k!=='str')return;var c=cv(y.d);if(!c||c.glob)return;
+        var v=y.e;if(v.t!=='op'||v.op!=='add'&&v.op!=='sub'||v.b.t!=='c'||v.a.t!=='lod'||cv(v.a.x)!==c)return;
+        var n=0;l.body.forEach(function(b2){b2.S.forEach(function(z){if(z.k==='str'&&cv(z.d)===c)n++})});
+        if(n===1&&D[l.latch.id].has(b))ivs.push({c:c,st:(v.op==='add'?1:-1)*i32(v.b.v),y:y,b:b});
+      })});
+      ivs.forEach(function(IV){
+        var c=IV.c;
+        function lin(e){ /* e as k*c + the rest: {k, rest:[{e,sg}], k0}, or null */
+          if(e.t==='lod'&&e.x.t==='var'&&cv(e.x)===c)return {k:1,rest:[],k0:0,mul:false};
+          if(e.t==='c')return {k:0,rest:[],k0:i32(e.v),mul:false};
+          var r=reads(e);if(!r.v.has(c)){if(invariant(e,dl))return {k:0,rest:[{e:e,sg:1}],k0:0,mul:false};return null}
+          if(e.t==='op'&&(e.op==='add'||e.op==='sub')&&!isF(e.ty)){var A=lin(e.a),Bq=lin(e.b);if(!A||!Bq)return null;var sg=e.op==='add'?1:-1;
+            return {k:A.k+sg*Bq.k,rest:A.rest.concat(Bq.rest.map(function(q){return {e:q.e,sg:sg*q.sg}})),k0:A.k0+sg*Bq.k0,mul:A.mul||Bq.mul}}
+          if(e.t==='op'&&(e.op==='mul'||e.op==='shl')&&e.b.t==='c'){var M=lin(e.a);if(!M||M.rest.length)return null;var f=e.op==='mul'?i32(e.b.v):1<<i32(e.b.v);return {k:M.k*f,rest:[],k0:M.k0*f,mul:true}}
+          return null;
+        }
+        var found=new Map();
+        B.forEach(function(b){if(!l.body.has(b))return;b.S.forEach(function(x){
+          if(x===IV.y)return;
+          var tops=[];
+          function down(n,adr){ /* the largest expressions of the counter with a product in them, and the addresses it indexes */
+            if(!n)return;
+            if(!adr&&n.t==='op'&&n.op==='mul'&&!isF(n.ty)){ /* a counter times what does not change in the loop */
+              var pr=[[n.a,n.b],[n.b,n.a]].filter(function(q){return q[1].t!=='c'&&invariant(q[1],dl)&&(function(L2){return L2&&L2.k&&!L2.rest.length&&!L2.mul})(lin(q[0]))})[0];
+              if(pr){tops.push({n:n,sym:{inv:pr[1],L:lin(pr[0])}});return}
+            }
+            if(adr||n.t==='op'&&/^(add|sub|mul|shl)$/.test(n.op)){var L0=lin(n);if(L0&&L0.k&&(adr?L0.k!==1||L0.rest.length:L0.k!==1)){tops.push({n:n,adr:adr});return}}
+            if(n.t==='lod'&&n.x.t==='ind'){down(n.x.a,true);return}
+            kids(n).forEach(function(k){down(k,false)});
+          }
+          stExprs(x).forEach(function(e){if(x.k==='str'&&x.d.t==='ind'&&e===x.d.a)down(e,true);else down(e,false)});
+          tops.forEach(function(T){
+            if(T.sym){var ks=key(T.n);if(!found.has(ks))found.set(ks,{n:T.n,sym:T.sym,occ:new Map(),all:[]});found.get(ks).occ.set(T.n,0);return}
+            var L1=lin(T.n);if(!L1)return;
+            var k=T.adr?'A'+L1.k+'|'+L1.rest.map(function(q){return q.sg+key(q.e)}).join(','):key(T.n); /* addresses on the same base share one counter, their difference an offset */
+            if(!found.has(k))found.set(k,{n:T.n,L:L1,occ:new Map(),adr:T.adr,all:[]});var F0=found.get(k);F0.all.push({n:T.n,L:L1});if(L1.k0<F0.L.k0){F0.n=T.n;F0.L=L1}});
+        })});
+        /* only the largest: a product inside an address that is reduced goes with it */
+        found.forEach(function(F,k){found.forEach(function(G){if(G!==F&&G.adr&&!F.adr){var inside=false;walk(G.n,function(n){if(n===F.n||key(n)===k)inside=true});if(inside)found.delete(k)}})});
+        if(!found.size)return;
+        found.forEach(function(F){F.all.forEach(function(o){F.occ.set(o.n,o.L.k0-F.L.k0)})}); /* the one with the smallest constant is the counter */
+        found.forEach(function(F){if(!F.sym)return;F.L={k:0,rest:[],k0:0};}); 
+        var v0=null;
+        (function(){ /* the counter's value as the loop is entered, if a constant set just before it */
+          var p=before(l.h);
+          if(p)for(var j=p.S.length-1;j>=0;j--){var y=p.S[j];if(y.k==='str'&&cv(y.d)===c){if(y.e.t==='c')v0=i32(y.e.v);return}}
+        })();
+        var after=IV.b.S.indexOf(IV.y)+1,steps=[],repl=new Map();
+        found.forEach(function(F){
+          var t=newTemp(F.adr?{k:'p',sz:4}:F.n.ty);t.sr=++srn;if(dl.call)t.first=-1e6+srn; /* in a loop that calls, a reduced counter is given its register first */
+          function rest(){var e=null;F.L.rest.forEach(function(q){e=!e?(q.sg>0?q.e:{t:'neg',a:q.e,ty:INT}):{t:'op',op:q.sg>0?'add':'sub',a:e,b:q.e,ty:F.n.ty}});return e}
+          var cv0=v0!=null?F.L.k*v0+F.L.k0:null,init;
+          if(F.sym){ /* times a value: set to it times the counter, stepped by it times the step, worked out before the loop */
+            var SL=F.sym.L,iv0=v0!=null?SL.k*v0+SL.k0:null;
+            init=iv0!=null?simp({t:'op',op:'mul',a:F.sym.inv,b:{t:'c',v:iv0,ty:INT},ty:F.n.ty}):F.n;
+            var stT=newTemp(F.n.ty);stT.sr=++srn;if(dl.call)stT.first=-1e6+srn;
+            pre.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:init,sr:true});
+            pre.push({k:'str',d:{t:'var',s:stT.s,off:0,ty:stT.ty},e:simp({t:'op',op:'mul',a:F.sym.inv,b:{t:'c',v:SL.k*IV.st,ty:INT},ty:F.n.ty}),sr:true});
+            steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:lodv(stT),ty:t.ty},sr:true});
+          }else{
+          if(cv0!=null){var r=rest();init=r?simp(cv0?{t:'op',op:'add',a:r,b:{t:'c',v:cv0,ty:INT},ty:F.n.ty}:r):{t:'c',v:cv0,ty:INT}}
+          else init=F.n;
+          pre.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:init,sr:true});
+          steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:{t:'c',v:F.L.k*IV.st,ty:INT},ty:t.ty},sr:true});
+          }
+          F.occ.forEach(function(d,n){repl.set(n,{t:t,d:d})});
+          F.t=t;
+          var base=null;F.L.rest.forEach(function(q){if(q.e.t==='lda'&&q.sg>0)base=q.e.s.where==='g'?'$sp':'$gp'});
+          if(base){l.alias=l.alias||[];l.alias.push({c:t,base:base})}
+        });
+        /* every place at once: each reduced expression by its counter (an address by the counter and an offset) */
+        function rp(n){var R0=repl.get(n);return R0.d?{t:'op',op:'add',a:lodv(R0.t),b:{t:'c',v:R0.d,ty:INT},ty:R0.t.ty}:lodv(R0.t)}
+        l.body.forEach(function(b){b.S.forEach(function(x){
+          stMap(x,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&repl.has(n.x.a)){var R1=repl.get(n.x.a);return Object.assign({},n,{x:Object.assign({},n.x,{a:lodv(R1.t),off:n.x.off+R1.d})})}if(repl.has(n))return rp(n)})});
+          if(x.k==='str'&&x.d.t==='ind'&&repl.has(x.d.a)){var R2=repl.get(x.d.a);x.d=Object.assign({},x.d,{a:lodv(R2.t),off:x.d.off+R2.d})}})});
+        IV.b.S.splice.apply(IV.b.S,[after,0].concat(steps));
+        /* the counter kept only for the test against a constant: the test is made on a reduced counter */
+        var S=l.latch.S,tt=null;for(var j=S.length-1;j>=0;j--)if(S[j].k!=='loc'&&S[j].k!=='lab'){tt=S[j];break}
+        var other=0;l.body.forEach(function(b){b.S.forEach(function(x){if(x===IV.y||x===tt)return;if(stReads(x).v.has(c))other++})});
+        var cl=null;try{cl=liveness(false)}catch(e){}
+        var liveAfter=cl&&l.body.size&&B.some(function(b){return !l.body.has(b)&&b.pred.some(function(p){return l.body.has(p)})&&cl.In[b.id].has(c)});
+        if(tt&&tt.k==='cjp'&&tt.e.lftr&&!other&&!liveAfter){
+          var bnd=tt.e.a.t==='lod'&&cv(tt.e.a.x)===c?tt.e.b:tt.e.b.t==='lod'&&cv(tt.e.b.x)===c?tt.e.a:null,F1=null;
+          found.forEach(function(F){if(!F1&&F.adr)F1=F});if(!F1)found.forEach(function(F){if(!F1)F1=F});
+          if(bnd&&bnd.t==='c'&&F1){
+            var r2=null;F1.L.rest.forEach(function(q){r2=!r2?q.e:{t:'op',op:q.sg>0?'add':'sub',a:r2,b:q.e,ty:F1.n.ty}});
+            var kv=F1.L.k*i32(bnd.v)+F1.L.k0,be=r2?simp(kv?{t:'op',op:'add',a:r2,b:{t:'c',v:kv,ty:INT},ty:F1.n.ty}:r2):{t:'c',v:kv,ty:INT};
+            tt.e=Object.assign({},tt.e,{a:lodv(F1.t),b:be});
+            IV.b.S.splice(IV.b.S.indexOf(IV.y),1);
+          }
+        }
+      });
+      if(pre.length){var first=l.h.S[0];if(!srIns.has(first))srIns.set(first,[]);pre.forEach(function(y){srIns.get(first).push(y)})}
+    });
+    /* what does not change in a loop is worked out before it, in the outermost loop where it does not */
+    var nh=0,ins=new Map(),adrs=new Set(),setAnywhere=new Set();
+    B.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)setAnywhere.add(w.def)})});
+    function readOut(c,l){var r=false;B.forEach(function(b){if(l.body.has(b))return;b.S.forEach(function(x){if(stReads(x).v.has(c))r=true})});return r}
+    B.forEach(function(b){b.S.forEach(function(x){if(x.k==='str'&&x.d.t==='ind')adrs.add(x.d.a);stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind')adrs.add(n.x.a)})})})});
+    function adrOf(n){return adrs.has(n)}
+    loops.slice().sort(function(a,b){return a.outer.length-b.outer.length}).forEach(function(l){
+      if(!l.ok)return;
+      var dl=defsIn(l),found=new Map();
+      var safe=new Set();l.body.forEach(function(b){if(D[l.latch.id].has(b))safe.add(b)});
+      B.forEach(function(b){if(!l.body.has(b))return;b.S.forEach(function(x){stExprs(x).forEach(function(e){walk(e,function(n){
+        var k=null;
+        if(n.t==='cmp'&&(n.op==='=='||n.op==='!=')&&!isF(n.ty)||(n.t==='op'||n.t==='cmp')&&!isF(n.ty))[n.a,n.b].forEach(function(c){if(c.t==='c'&&i32(c.v)!==0&&(n.t==='cmp'&&(n.op==='=='||n.op==='!=')||wide(n,c))){var kk='K'+i32(c.v);if(!found.has(kk))found.set(kk,{n:c,occ:[]});found.get(kk).occ.push(c)}});
+        if(n.t==='ldstr'||n.t==='fnaddr'||n.t==='lda')k=key(n);
+        else if(n.t==='lod'&&n.x.t==='var'&&cv(n.x)&&cv(n.x).glob&&!dl.mem&&!dl.call&&!setAnywhere.has(cv(n.x))&&!readOut(cv(n.x),l)&&safe.has(b))k=key(n); /* a global the function never sets, read only in the loop */
+        else if(cseable(n)&&!(x.k==='cjp'&&n===x.e)&&safe.has(b)&&invariant(n,dl)&&!(n.t==='op'&&(n.op==='add'||n.op==='sub')&&n.b.t==='c'&&leaf(n.a)&&adrOf(n)))k=key(n);
+        if(k){if(!found.has(k))found.set(k,{n:n,occ:[]});found.get(k).occ.push(n)}
+      })})})});
+      if(!found.size)return;
+      var first=l.h.S[0];if(!ins.has(first))ins.set(first,[]);
+      found.forEach(function(F){
+        var c=newTemp(F.n.ty);c.hoist=++nh;c.first=1e6+nh;
+        var occ=new Set(F.occ);
+        l.body.forEach(function(b){b.S.forEach(function(x){stMap(x,function(e){return map(e,function(n){if(occ.has(n))return lodv(c)})})})});
+        ins.get(first).push({k:'str',d:{t:'var',s:c.s,off:0,ty:c.ty},e:F.n,cse:true,hoist:true,ix:first.ix});
+      });
+    });
+    loops.forEach(function(l){ /* ugen is told the reduced pointer into an array does not reach the stack (or the globals) */
+      if(!l.alias)return;
+      var hi=l.h.S.findIndex(function(x){return x.k!=='lab'});if(hi<0)hi=l.h.S.length;
+      l.alias.slice().reverse().forEach(function(a){l.h.S.splice(hi,0,{k:'alias',c:a.c,on:true,base:a.base})});
+      var S=l.latch.S;l.alias.slice().reverse().forEach(function(a){S.push({k:'alias',c:a.c,on:false,base:a.base})});
+    });
+    if(!ins.size&&!srIns.size&&!loops.some(function(l){return l.alias}))return;
+    var flat=flatList();
+    ins.forEach(function(L2,first){var at=flat.indexOf(first);L2.forEach(function(y){flat.splice(at,0,y)})}); /* each one made goes before those made before it */
+    srIns.forEach(function(L2,first){var at=flat.indexOf(first);L2.forEach(function(y){flat.splice(at++,0,y)})}); /* the reduced counters first, in order */
+    build(flat);
+  })();
+  idom=dominators();
+  for(var cn=0;cn<50&&cse();cn++);
+  (function(){ /* a kept value copied into another set once: the copy is the same register */
+    var defs=new Map();B.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)defs.set(w.def,(defs.get(w.def)||0)+1)})});
+    B.forEach(function(b){for(var j=0;j<b.S.length;j++){var x=b.S[j];
+      if(x.k!=='str'||!x.cse||x.e.t!=='lod'||x.e.x.t!=='var')continue;var t=cv(x.d),u=cv(x.e.x);
+      if(!t||!u||!t.cse||!u.cse||defs.get(t)!==1||defs.get(u)!==1)continue;
+      B.forEach(function(b2){b2.S.forEach(function(y){stMap(y,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===t.s)return {t:'lod',x:{t:'var',s:u.s,off:0,ty:u.ty},ty:n.ty}})})})});
+      b.S.splice(j,1);j--;
+    }});
+  })();
+
+  /* ---------- a test of a variable is a test of it against 0 ---------- */
+  B.forEach(function(b){b.S.forEach(function(x){
+    if(x.k==='cjp'&&x.e.t==='lod'&&x.e.x.t==='var'&&!isF(x.e.ty)&&!x.e.x.s.cse)x.e={t:'cmp',op:'!=',a:x.e,b:{t:'c',v:0,ty:INT},ty:x.e.ty&&x.e.ty.k==='p'?x.e.ty:INT};
+  })});
+  /* ---------- registers ---------- */
+  var lv=liveness(false);
+  /* how deep in loops each block is: a loop is what a jump back to a block that comes before it on every path encloses */
+  var depth=new Map(),DOM=dominators();B.forEach(function(b){depth.set(b,0)});
+  B.forEach(function(b){b.succ.forEach(function(h){if(!DOM[b.id].has(h))return;
+    var body=new Set([h,b]),st=[b];while(st.length){var x=st.pop();if(x===h)continue;x.pred.forEach(function(p){if(!body.has(p)){body.add(p);st.push(p)}})}
+    body.forEach(function(x){depth.set(x,depth.get(x)+1)});
+  })});
+  function W(b){return Math.pow(8,depth.get(b)||0)} /* what a reference there counts for */
+  var R=new Map(); /* candidate -> its information for the allocation */
+  function info(c){if(!R.has(c))R.set(c,{c:c,blocks:new Set(),first:Infinity,uses:0,defs:0,cross:[],pref:[],ref:new Map(),def:new Set()});return R.get(c)}
+  function bump(I,b){I.ref.set(b,(I.ref.get(b)||0)+1)}
+  var pos=0,retB=new Set(),callEnd=new Map(),memB=new Set();
+  function callOf(x){var c=null;stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='call')c=n})});return c}
+  function argRegs(call){ /* the integer argument registers a call sets, and which candidate goes in each */
+    var w=call.ty.k==='s'?4:0,allFp=w===0,L=[];
+    call.args.forEach(function(a,i){
+      var t=a.ty,fp=isF(t),d=fp&&(t.sz===8||!(call.fn&&call.fn.proto&&call.fn.params[i]&&call.fn.params[i].sz===4)),sz=d?8:t.k==='s'?Math.ceil(t.sz/4)*4:4;
+      if(d)w=Math.ceil(w/8)*8;
+      if(w<16&&!(fp&&allFp&&i<2)){for(var k=0;k<sz/4&&w+4*k<16;k++)L.push({r:4+w/4+k,c:k===0&&a.t==='lod'&&a.x.t==='var'?cv(a.x):null})}
+      if(!fp)allFp=false;w+=sz;
+    });
+    return L;
+  }
+  B.forEach(function(b,i){
+    lv.In[i].forEach(function(c){info(c).blocks.add(b)});lv.Out[i].forEach(function(c){info(c).blocks.add(b)});
+    var last=null;
+    b.S.forEach(function(x){
+      if(x.k!=='loc'&&x.k!=='lab')last=x;
+      pos=x.ix!=null?x.ix*4:pos; /* in a statement: a declared variable it sets, the kept expressions, a temporary it sets, what it reads */
+      if(x.k==='ret')retB.add(b);
+      var r=stReads(x),ind=false;stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind')ind=true})}); /* reads or writes through a pointer, or a call */
+      if(ind||r.call||x.k==='scopy'||x.k==='scall'||x.k==='sret'||x.k==='str'&&x.d.t!=='var')memB.add(b);
+      var w=stWrites(x);if(w.def){var I=info(w.def);I.blocks.add(b);if(!x.narrow){I.defs++;bump(I,b);I.def.add(b)}I.first=Math.min(I.first,pos+(w.def.s.tmp?2:0))}
+      stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'){var c=cv(n.x);if(c&&!n.x.whole){var J=info(c);J.blocks.add(b);J.uses++;bump(J,b);J.first=Math.min(J.first,pos+3)}}})});
+      if(x.k==='switch'){var c=cv(x.tv);if(c){var K=info(c);K.uses++;bump(K,b);K.blocks.add(b);K.first=Math.min(K.first,pos+3)}}
+    });
+    var call=last&&callOf(last);
+    if(call){
+      var res=last.k==='str'?cv(last.d):null,ce={b:b,x:last,call:call,res:res,args:argRegs(call)};callEnd.set(b,ce);
+      lv.Out[i].forEach(function(c){if(c!==res)info(c).cross.push(ce)});
+      ce.args.forEach(function(a){if(a.c)info(a.c).pref.push({b:b,r:a.r})});
+      if(res){var Ir=info(res);Ir.res=true;if(!lv.In[i].has(res)&&(Ir.ref.get(b)||0)<=1)Ir.blocks.delete(b)} /* the result is set as the block ends */
+    }
+  });
+  var promoted=[];
+  R.forEach(function(I,c){
+    var save=0,N=I.blocks.size||1;I.ref.forEach(function(n,b){save+=c.glob?n:n*W(b)});
+    I.ends=Array.from(I.blocks).filter(function(b){return !lv.Out[b.id].has(c)});
+    I.edges=[];I.blocks.forEach(function(b){if(lv.Out[b.id].has(c))b.succ.forEach(function(t){if(!I.blocks.has(t))I.edges.push({b:b,s:t})})}); /* where the range is left along a jump */
+    if(c.glob){
+      if(I.cross.length||Array.from(I.blocks).some(function(b){return memB.has(b)}))return; /* a global stays in memory where memory may be read or written */
+      if(lv.In[0].has(c))save--;
+      if(I.defs)save-=I.ends.length+1.5*I.edges.length; /* a store put along a jump costs more than one at the end of a block */
+    }
+    if(!I.cross.length){I.save=save;if(save<=0)return;promoted.push(I);return}
+    /* across calls: the whole range in a callee-saved register, or each piece between the calls in a register of its own,
+       stored before a call and loaded after it where it must be */
+    var net=save-3,pieces=split(I),pn=0; /* a callee-saved register: saved, restored, and the moves */
+    pieces.forEach(function(P){if(P.save>0)pn+=P.save});
+    I.save=net;
+    if(net>0&&net>pn){I.callee=true;promoted.push(I);return}
+    if(pn<=0)return;
+    I.pieces=pieces;I.memB=new Set();
+    pieces.forEach(function(P){if(P.save<0)P.blocks.forEach(function(b){I.memB.add(b);I.blocks.delete(b)})});
+    promoted.push(I);
+  });
+  function split(I){ /* the pieces of a range between the calls it lives across, and what a register saves in each */
+    var c=I.c,cut=new Set(I.cross.map(function(ce){return ce.b})),left=new Set(I.blocks),L=[];
+    while(left.size){
+      var b0=left.values().next().value,P={blocks:new Set(),save:0},st=[b0];
+      while(st.length){var b=st.pop();if(!left.has(b))continue;left.delete(b);P.blocks.add(b);
+        if(!cut.has(b))b.succ.forEach(function(s){if(left.has(s))st.push(s)});
+        b.pred.forEach(function(p){if(left.has(p)&&!cut.has(p))st.push(p)})}
+      var n=0,dirty=false,load=0,store=0;
+      P.blocks.forEach(function(b){n+=(I.ref.get(b)||0)*W(b);if(I.def.has(b))dirty=true;if(b===B[0]&&c.param)dirty=true;
+        b.pred.forEach(function(p){if(cut.has(p)&&lv.In[b.id].has(c))load+=W(p)})});
+      I.cross.forEach(function(ce){if(P.blocks.has(ce.b)&&dirty)store+=W(ce.b)});
+      P.save=n-load-store;L.push(P);
+    }
+    return L;
+  }
+  /* the order they are given registers in: as each is first met, and within a statement a declared variable it sets first, then
+     the expressions kept in registers, then a temporary of accom's it sets, then what it reads; the parameters last */
+  function ordk(I){return I.c.cse?I.c.first:I.first}
+  promoted.sort(function(a,b){return (a.c.param?1:0)-(b.c.param?1:0)||ordk(a)-ordk(b)});
+  var POOL=[2,3,4,5,6,7,8,9,10,11,12,13,14,15,24,25],SAVED=[16,17,18,19,20,21,22,23],FPOOL=[2,4,6,8,10,16,18],FSAVED=[20,22,24,26,28,30],taken=new Map(); /* register -> blocks it is busy in */
+  function busy(r,bs){var t=taken.get(r);if(!t)return false;for(var b of bs)if(t.has(b))return true;return false}
+  function take(r,bs){if(!taken.has(r))taken.set(r,new Set());bs.forEach(function(b){taken.get(r).add(b)})}
+  var used=new Set(),usedF=new Set(),usedS=new Set(),usedFS=new Set();
+  /* a block that ends in a call: the call's result comes in $2, its arguments go in $4-$7 */
+  function excluded(I,r){
+    for(var b of I.blocks){
+      var ce=callEnd.get(b);if(!ce)continue;
+      if(ce.args.some(function(a){return a.r===r&&a.c!==I.c}))return true;
+    }
+    if(r===2&&!I.res&&!isF(X.ret)&&X.ret.k!=='v'){for(var b2 of I.blocks)if(retB.has(b2))return true}
+    return false;
+  }
+  var resv=new Map(); /* the registers the parameters come in, kept for them */
+  promoted.forEach(function(I){var c=I.c;if(!c.param||isF(c.ty))return;var p=X.params.filter(function(q){return q.s===c.s})[0];if(p&&p.pr.r!=null&&!I.callee)resv.set(p.pr.r,I)});
+  function reserved(I,r){var J=resv.get(r);if(!J||J===I||J.reg!=null)return false;for(var b of I.blocks)if(J.blocks.has(b))return true;return false}
+  function tryR(I,r,pref){if(r===2&&I.c.param)return false; /* a parameter is never put in $2 */
+    if(busy(r,I.blocks)||excluded(I,r)||!pref&&reserved(I,r))return false;I.reg=r;take(r,I.blocks);if(SAVED.indexOf(r)>=0)usedS.add(r);else used.add(r);return true}
+  function tryF(I,f){if(busy('f'+f,I.blocks))return false;if(f===0&&isF(X.ret)){for(var b of I.blocks)if(retB.has(b))return false}I.freg=f;take('f'+f,I.blocks);if(FSAVED.indexOf(f)>=0)usedFS.add(f);else usedF.add(f);return true}
+  X.params.forEach(function(p){if(p.pr&&p.pr.r!=null){var c=cand.get(p.s),I=c&&R.get(c);if(!I||promoted.indexOf(I)<0)take(p.pr.r,new Set([B[0]]))}});
+  promoted.forEach(function(I){
+    var c=I.c,i;
+    if(isF(c.ty)){
+      var pf=c.param&&X.params.filter(function(p){return p.s===c.s})[0];
+      if(pf&&pf.pr.fr!=null&&!I.callee&&tryF(I,pf.pr.fr))return;
+      var FL=I.callee?FSAVED:FPOOL;for(i=0;i<FL.length;i++)if(tryF(I,FL[i]))return;
+      return;
+    }
+    var pp=c.param&&X.params.filter(function(p){return p.s===c.s})[0];
+    if(I.callee){for(i=0;i<SAVED.length;i++)if(tryR(I,SAVED[i]))return;return}
+    if(pp&&pp.pr.r!=null&&tryR(I,pp.pr.r))return;
+    if(I.res&&tryR(I,2))return;
+    for(i=0;i<I.pref.length;i++)if(tryR(I,I.pref[i].r,true))return;
+    for(i=0;i<POOL.length;i++){if(I.cross.length&&POOL[i]===2)continue;if(tryR(I,POOL[i]))return}
+  });
+
+  /* a test whose jump goes to the next thing done goes (after the registers are given out: what it tested still counted) */
+  (function(){
+    var seq=[];B.forEach(function(b){b.S.forEach(function(x){seq.push({b:b,x:x})})});
+    var again=true;
+    while(again){again=false;
+      for(var i=0;i<seq.length;i++){
+        var x=seq[i].x;if(x.k!=='cjp'&&x.k!=='ujp'||x.k==='cjp'&&hasCall(x.e)||x.l===X.exitL)continue;
+        var j=i+1;while(j<seq.length&&(seq[j].x.k==='loc'||seq[j].x.k==='lab'&&seq[j].x.l!==x.l))j++;
+        if(seq[j]&&seq[j].x.k==='lab'&&seq[j].x.l===x.l){var bS=seq[i].b.S;bS.splice(bS.indexOf(x),1);x.l.refs--;seq.splice(i,1);i--;again=true}
+      }
+    }
+  })();
+  /* ---------- the function as ugen is to have it ---------- */
+  function regOf(c){var I=R.get(c);return I&&(I.reg!=null||I.freg!=null)?I:null}
+  function rnode(I,ty){return I.freg!=null?{t:'reg',f:I.freg,ty:ty}:{t:'reg',r:I.reg,ty:ty}}
+  function put(e,b){return map(e,function(n){
+    if(n.t==='lod'&&n.x.t==='var'){var c=cv(n.x),I=c&&regOf(c);if(I){if(I.memB&&I.memB.has(b))return {t:'lod',x:home(c),ty:n.ty};return rnode(I,n.ty)}}
+  })}
+  /* what is not given a register stays in memory: accom's temporaries and the kept expressions then get a place on the stack */
+  var memVars=0;
+  cand.forEach(function(c,s){if(regOf(c))return;var I=R.get(c);if(I&&I.uses&&!c.glob)memVars++;if(s.tmp){s.where='l';s.spill=true}});
+  function home(c){ /* where a variable in a register is kept across a call */
+    var s=c.s;
+    if(c.param){var p=X.params.filter(function(q){return q.s===s})[0];return {t:'var',s:{key:s.key+'h',where:'p',pr:p.pr},off:0,ty:c.ty}}
+    if(!s.hs)s.hs={key:s.key+'h',where:'l',sym:s.sym,ty:c.ty,spill:!!s.tmp,home:true};
+    return {t:'var',s:s.hs,off:0,ty:c.ty};
+  }
+  var entry=[];
+  X.params.forEach(function(p){
+    var c=cand.get(p.s),I=c&&regOf(c);
+    if(I){
+      var own=I.reg!=null?p.pr.r===I.reg:p.pr.fr===I.freg;
+      if(!own)entry.push({k:'str',d:rnode(I,c.ty),e:p.pr.r!=null&&I.reg!=null?{t:'reg',r:p.pr.r,ty:c.ty}:{t:'reg',f:p.pr.fr,ty:c.ty}});
+      p.s.where='r';p.s.reg=null;p.s.freg=null;p.s.uopt=true;
+    }else if(p.s.where==='r')p.s.where='p';
+  });
+  promoted.forEach(function(I){if(I.c.glob&&regOf(I.c)&&lv.In[0].has(I.c))entry.push({k:'str',d:rnode(I,I.c.ty),e:{t:'lod',x:{t:'var',s:I.c.s,off:0,ty:I.c.ty},ty:I.c.ty}})});
+  /* a global in a register goes back to memory at the end of each block where its range ends */
+  var endSt=new Map(),headSt=new Map(),edgeSt=new Map();
+  promoted.filter(function(I){return I.c.glob&&I.defs&&regOf(I.c)}).sort(function(a,b){return (a.reg!=null?a.reg:100+a.freg)-(b.reg!=null?b.reg:100+b.freg)}).forEach(function(I){
+    function st(){return {k:'str',d:{t:'var',s:I.c.s,off:0,ty:I.c.ty},e:rnode(I,I.c.ty),back:true}}
+    /* only where the register may hold a value memory has not got */
+    var dIn=new Map(),dOut=new Map(),ch=true;
+    while(ch){ch=false;B.forEach(function(b){
+      var d=b.pred.some(function(p){return dOut.get(p)});dIn.set(b,d);
+      var o=d||I.def.has(b);if(o!==dOut.get(b)){dOut.set(b,o);ch=true}
+    })}
+    I.ends.forEach(function(b){if(!dOut.get(b))return;if(!endSt.has(b))endSt.set(b,[]);endSt.get(b).push(st())});
+    I.edges.forEach(function(e){
+      if(!dOut.get(e.b))return;
+      if(e.s.pred.length===1){if(!headSt.has(e.s))headSt.set(e.s,[]);headSt.get(e.s).push(st());return}
+      var k=e.b.id+'>'+e.s.id;if(!edgeSt.has(k))edgeSt.set(k,{b:e.b,s:e.s,L:[]});edgeSt.get(k).L.push(st())});
+  });
+  /* a variable in a caller-saved register is stored before each call it lives across and loaded after */
+  promoted.forEach(function(I){if(!regOf(I.c)||I.callee)return;I.cross.forEach(function(ce){
+    var before=!I.memB||!I.memB.has(ce.b),after=ce.b.succ.some(function(s){return I.blocks.has(s)&&lv.In[s.id].has(I.c)});
+    var P=I.pieces&&I.pieces.filter(function(q){return q.blocks.has(ce.b)})[0],dirty=!P||Array.from(P.blocks).some(function(b){return I.def.has(b)||b===B[0]&&I.c.param});
+    (ce.call.spill||(ce.call.spill=[])).push({r:rnode(I,I.c.ty),m:home(I.c),st:before&&dirty,ld:after});
+  })});
+  /* a store along a jump: after a test that falls that way, or after the test turned round, with a jump on */
+  edgeSt.forEach(function(E){
+    var b=E.b,S=b.S,ti=-1;for(var j=S.length-1;j>=0;j--)if(S[j].k!=='loc'&&S[j].k!=='lab'){ti=j;break}
+    var t=ti>=0?S[ti]:null,next=B[b.id+1];
+    function labOf(blk){var l=blk.labs[0];if(!l){l={refs:0};blk.labs.push(l);blk.S.unshift({k:'lab',l:l})}return l}
+    if(t&&t.k==='ujp'){S.splice.apply(S,[ti,0].concat(E.L));return}
+    if(t&&t.k==='cjp'&&labB.get(t.l)===E.s&&next&&next!==E.s){var lf=labOf(next);t.l.refs--;t.sense=!t.sense;t.l=lf;lf.refs++;var ls=labOf(E.s);ls.refs++;S.splice.apply(S,[ti+1,0].concat(E.L,[{k:'ujp',l:ls}]));return}
+    if(t&&(t.k==='cjp'||t.k==='switch')){S.splice.apply(S,[ti+1,0].concat(E.L));return}
+    S.splice.apply(S,[S.length,0].concat(E.L));
+  });
+  var out=entry.slice();
+  B.forEach(function(b){
+    var es=endSt.get(b),at=-1;
+    if(es){for(var j=b.S.length-1;j>=0;j--){var y=b.S[j];if(y.k==='loc'||y.k==='lab')continue;at=/^(ujp|cjp|switch)$/.test(y.k)?j:j+1;break}if(at<0)at=b.S.length}
+    var hs=headSt.get(b),hat=0;if(hs)while(hat<b.S.length&&b.S[hat].k==='lab')hat++;
+    if(hs&&hat===0)hs.forEach(function(s){out.push(s)});
+    b.S.forEach(function(x,j){
+      if(hs&&hat&&j===hat)hs.forEach(function(s){out.push(s)});
+      if(es&&j===at)es.forEach(function(s){out.push(s)});
+      var pb=function(e){return map(put(e,b),function(n){if(n.t==='cres')return n.mapped})};
+      if(x.k==='callpart'){x.cr.mapped=pb(x.e);return}
+      if(x.back){out.push(x);return}
+      if(x.k==='alias'){var Ia=regOf(x.c);if(Ia&&Ia.reg!=null)out.push({k:'raw',s:'\t.'+(x.on?'noalias':'alias')+'\t$'+Ia.reg+','+x.base});return}
+      if(x.k==='str'){var c=cv(x.d),I=c&&regOf(c);x.e=pb(x.e);if(x.d.t==='ind')x.d=Object.assign({},x.d,{a:pb(x.d.a)});if(I){if(I.memB&&I.memB.has(b))x.d=home(c);else x.d=Object.assign(rnode(I,c.ty),{narrow:x.narrow})}}
+      else stMap(x,pb);
+      if(x.k==='switch'){var c2=cv(x.tv),I2=c2&&regOf(c2);if(I2)x.reg=I2.reg;else x.mem=x.tv}
+      out.push(x);
+    });
+    if(es&&at>=b.S.length)es.forEach(function(s){out.push(s)});
+  });
+  return {IR:out,regs:used,fregs:usedF,saved:usedS,fsaved:usedFS,memVars:memVars};
+}
+P.irixUopt=U;
+});

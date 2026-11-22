@@ -8,7 +8,7 @@
    program it makes runs as a MIPS process would: big-endian memory with the data at 0x10000000 and the stack below 0x80000000, a word
    read at an odd address a Bus error, a null pointer a Segmentation fault, an integer divided by 0 a Floating exception, each with a
    core file, as csh or sh says it. cc -v tells each pass as the driver runs it, and its times. cc -S stops after ugen, which writes the
-   assembler for each source as name.s (ugen.js).
+   assembler for each source as name.s (ugen.js; with -O2 uopt first, uopt.js).
    The diagnostics are accom's own, from its message table (accom of C 3.10.1, by number, warnings with theirs: "accom: Warning 201: f.c,
    line 12: possible precedence confusion, ops | and ==", the source line, and a line of dashes up to the place, as the C 3.10 release
    notes show it); acpp's are GNU cpp's ("f.c:2: foo.h: No such file or directory"); ld's list what is undefined after "Undefined:".
@@ -1780,7 +1780,7 @@ function driver(a,raw,words){
   }
   if(!srcs.length&&!objs.length){err('cc: Error: no source, object or ucode file specified');status(2);return}
   if((conly||asm)&&!E&&!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');status(0);return}
-  if(asm&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
+  if(asm&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js','uopt.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
   var units=[],bad=0,made=[],pid=P.newPid(),O3=ol==='3'&&!E,joined=O3&&asm?[]:null,nC=srcs.filter(function(f){return /\.c$/.test(f)}).length;
   /* -v: each pass as the driver runs it (a space after its last word), then the time it took in the driver's form ("%.2fu %.2fs %u:%04.1f %.0f%%").
      Its temporaries are /tmp/ctm, a letter or two for what each holds, "a" and the process number in five digits */
