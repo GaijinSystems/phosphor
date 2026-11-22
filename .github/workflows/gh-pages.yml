@@ -1,11 +1,11 @@
-# Keeps the gh-pages branch (the live demo) up to date with main: merges main into it, rebuilds the Debian machine's
-# generated files with _build/build.sh when their sources changed (or gh-pages lacks them), and commits them there.
-# main never keeps those files; see _build/README.md.
+# Publishes a release to the gh-pages branch (the live demo): when a release tag (v*) is pushed, merges main into
+# gh-pages, rebuilds the Debian machine's generated files with _build/build.sh when their sources changed (or gh-pages
+# lacks them), and commits them there. main never keeps those files; see _build/README.md.
 name: gh-pages
 
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
