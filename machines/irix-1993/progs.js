@@ -70,10 +70,10 @@ cmd('netstat','/usr/etc',function(a){
 
 /* ---------- more: /usr/bsd/more, Berkeley's: 22 lines a screen after the first 23, then --More--(n%). space the next screen, return
    one more line, d or ^D 11 more, q quit. Several files: each after a :::::::::::::: heading. Into a pipe it just copies ---------- */
-function pager(J,prompt,keys){ /* each {L, pct} in turn */
+function pager(J,prompt,keys,done){ /* each {L, pct} in turn; then done(), if given */
   var quit=false;
   (function file(j){
-    if(quit||j>=J.length)return;
+    if(quit||j>=J.length){if(done)done(quit);return}
     var L=J[j].L;
     if(J[j].plain){P.say(L);file(j+1);return}
     var total=L.reduce(function(t,l){return t+l.length+1},0),at=0,pos=0;
@@ -85,7 +85,7 @@ function pager(J,prompt,keys){ /* each {L, pct} in turn */
       var k;
       P.queue(function(){return P.readKey(prompt(J[j],pos,total,end),true).then(function(x){k=x})});
       P.queue(function(){
-        if(k==='q'||k==='Q'||k==='C-c'){quit=true;return}
+        if(k==='q'||k==='Q'||k==='C-c'){quit=true;if(done)done(quit);return}
         if(end){file(j+1);return}
         screen(keys(k));
       });
@@ -104,6 +104,8 @@ function pages(F,bin,head){ /* the files' lines, or what is said instead */
   });
   return J;
 }
+/* more -s reading a pipe, as man's "ul | more -s -f" does: the prompt has no percentage */
+P.irixMore=function(L,done){pager([{L:L}],function(){return '--More--'},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22},done)};
 cmd('more','/usr/bsd',function(a){
   var F=a.filter(function(x){return x.charAt(0)!=='-'&&x.charAt(0)!=='+'}),I=P.stdin();
   if(!F.length&&!I){err('Usage: more [-dfln] [+linenum | +/pattern] name1 name2 ...');P.status(1);return}

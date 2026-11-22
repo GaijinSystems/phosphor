@@ -160,6 +160,9 @@ P.command({names:['fsn'],help:'browse the files in pictures',path:'/usr/sbin',
   '-e[c] set the erase character to c (default backspace); -k[c] the line kill character (default control-x). ^x is a control character, ^? delete.','-Q    do not say "Erase set to" and "Kill set to".','-I    send no initialization to the terminal.','-h    do not take the type from TERM.']],
  ['netstat','/usr/etc','show network status','netstat [ -a ] [ -i ] [ -r ]',['shows the active connections; -a the servers too, -i the network interfaces, -r the routing tables.']]
 ].forEach(function(c){P.later('progs.js',{names:[c[0]],path:c[1],noHelpFlag:true,man:{what:c[2],syn:c[3],desc:c[4]}})});
+/* man, and the manual entries it prints (man.js), paged by more (progs.js); whatis and apropos are links to it */
+P.later(['progs.js','man.js'],{names:['man'],path:'/usr/bin',help:'the manual',noHelpFlag:true,man:{what:'print entries from the on-line reference manuals; find manual entries by keyword',syn:'man [-cdwtpr] [-M path] [-T macropackage] [section] title ...'}});
+['whatis','apropos'].forEach(function(n){P.later(['progs.js','man.js'],{names:[n],path:'/usr/bin',hidden:true,noHelpFlag:true})});
 /* cc and what it makes (cc.js): the C compiler of the Development Option, C 3.10.1 */
 P.later('cc.js',{names:['cc'],path:'/usr/bin',noHelpFlag:true,man:{what:'C compiler',syn:'cc [ option ] ... file ...',desc:[
   'compiles the C programs named (.c), through acpp, accom, ugen and as1, and links them with ld into a.out, which runs when its name is typed. by default the compiler takes ANSI C with the extensions (-xansi).','',

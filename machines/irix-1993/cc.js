@@ -1780,7 +1780,7 @@ function driver(a,raw,words){
   }
   if(!srcs.length&&!objs.length){err('cc: Error: no source, object or ucode file specified');status(2);return}
   if((conly||asm)&&!E&&!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');status(0);return}
-  if(asm&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js','uopt.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
+  if((asm||ol==='3'&&verbose)&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js','uopt.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
   var units=[],bad=0,made=[],pid=P.newPid(),O3=ol==='3'&&!E,joined=O3&&asm?[]:null,nC=srcs.filter(function(f){return /\.c$/.test(f)}).length;
   /* -v: each pass as the driver runs it (a space after its last word), then the time it took in the driver's form ("%.2fu %.2fs %u:%04.1f %.0f%%").
      Its temporaries are /tmp/ctm, a letter or two for what each holds, "a" and the process number in five digits */
@@ -1825,12 +1825,19 @@ function driver(a,raw,words){
       pass(['/usr/lib/ujoin','-v','-o',base+'.u',tf,ts].join(' '),2);
       pass(['/usr/bin/uld','/usr/lib/crt1.o',base+'.u','-lc','/usr/lib/crtn.o','-ko',tmp('lu')].join(' '),1);
       pass(['/usr/lib/usplit','-v','-o',tmp('s'),'-t',ts,tmp('lu')].join(' '),1);
-      pass(['/usr/lib/umerge','-v','-g'+gl,'-O3',tmp('s'),'-o',tmp('m'),'-t',ts].join(' '),2);
+      if(verbose){ /* umerge -v: each function as it goes, and each call it puts into it */
+        err(['/usr/lib/umerge','-v','-g'+gl,'-O3',tmp('s'),'-o',tmp('m'),'-t',ts].join(' ')+' ');
+        var ru3=null;try{ru3=compileFile(f,opts,function(){},true,false,true)}catch(e){ru3=null}
+        var pl=P.irixO3?P.irixO3((ru3||u).U):null;
+        if(pl)pl.order.forEach(function(n){err('  '+pl.fid[n]+' ('+n+')');pl.inlined(n).forEach(function(c){err('    inlining '+pl.fid[c]+' ('+c+')')})});
+        times(2);
+      }
       tin=tmp('m');
     }
     if(ol!=='0'&&ol!=='1'){
       if(verbose){err(['/usr/lib/uopt','-v'].concat(G,W,EB,[tin,tmp('o'),'-t',ts,tmp('os')]).join(' ')+' ');var ru=null;try{ru=compileFile(f,opts,function(){},true,false,true)}catch(e){ru=null}
-        err('uopt: '+(ru||u).U.order.filter(function(e){return e.fn}).map(function(e){return e.fn.name+'('+blocks(e.fn)+')'}).join(' ')+' ');times(3)}
+        var U3=O3&&P.irixO3?P.irixO3((ru||u).U):null; /* -O3: in umerge's order, and the functions it deletes */
+        err('uopt:'+(U3?U3.order.map(function(n){return (ru||u).U.funcs[n]}):(ru||u).U.order.filter(function(e){return e.fn}).map(function(e){return e.fn})).map(function(f){return ' '+f.name+'('+(U3&&U3.gone.has(f.name)?'deleted':blocks(f))+')'}).join('')+' ');times(3)}
       tin=tmp('o');
     }
     pass(['/usr/lib/ugen','-v'].concat(G,W,EB,[tin,'-o',tc],asm?['-l',s]:[],['-t',ts,'-temp',tg]).join(' '),3);

@@ -23,6 +23,7 @@ function fr(r){return '$f'+r}
 function hex8(n){return '0x'+(n>>>0).toString(16).toUpperCase().padStart(8,'0')}
 function dbl(v){var s=Number(v).toExponential(16),m=/^(-?[\d.]+)e([+-])(\d+)$/.exec(s);return m?m[1]+'e'+m[2]+(m[3].length<2?'0':'')+m[3]:s}
 function al8(n){return Math.ceil(n/8)*8}
+function localAlign(t){return t.k==='a'||t.k==='s'?Math.max(4,alignOf(t)):alignOf(t)}
 function alignOf(t){return t.k==='a'?alignOf(t.of):t.k==='s'?(t.al||1):t.k==='fn'?4:Math.max(1,t.sz)}
 function isF(t){return !!t&&t.k==='f'}
 function isD(t){return !!t&&t.k==='f'&&t.sz===8}
@@ -45,6 +46,53 @@ function flat(v){ /* an address as base + constant + the rest */
   if(v.t==='ldstr')return {base:v,off:v.off||0,terms:[]};
   return {base:null,off:0,terms:[v]};
 }
+/* -O3: uld makes every name but main's local to the program (no .globl), and what nothing names is left out: a variable no code
+   or initializer uses, an external nothing uses. umerge puts each call of the program's own functions (but the recursive ones)
+   into its caller, and orders the functions as it walks the calls from main: the functions a function names, the last named
+   first, before it; then the others as they come. uopt then deletes each function nothing calls or takes the address of any
+   more, and ugen gives it an empty body */
+function o3Plan(U){
+  var calls={},refs={},used=new Set(),dataFn=[],inlines={};
+  function add(a,n){if(a.indexOf(n)<0)a.push(n)}
+  function walk(x,fn){ /* the variables x uses; with fn, the functions it calls and the ones it names otherwise, in turn */
+    if(!x||typeof x!=='object')return;
+    if(Array.isArray(x)){x.forEach(function(y){walk(y,fn)});return}
+    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&x.f.sym.kind==='fn'){if(fn){add(calls[fn],x.f.sym.name);add(refs[fn],x.f.sym.name);inlines[fn].push(x.f.sym.name)}walk(x.args,fn);return}
+    if(x.o==='var'&&x.sym){if(x.sym.kind==='fn'){if(fn)add(refs[fn],x.sym.name);else add(dataFn,x.sym.name)}else used.add(x.sym)}
+    for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw'||k==='type')continue;var v=x[k];if(v&&typeof v==='object')walk(v,fn)}
+  }
+  var names=Object.keys(U.funcs);
+  names.forEach(function(n){calls[n]=[];refs[n]=[];inlines[n]=[];walk(U.funcs[n].body,n)});
+  U.globals.forEach(function(g){if(g.init)g.init.items.forEach(function(it){if(it.e)walk(it.e,null)})});
+  function rec(n){ /* n calls itself, directly or round others */
+    var seen=new Set(),st=calls[n].slice();
+    while(st.length){var m=st.pop();if(m===n)return true;if(seen.has(m)||!calls[m])continue;seen.add(m);calls[m].forEach(function(z){st.push(z)})}
+    return false;
+  }
+  function inl(n){return !!U.funcs[n]&&!rec(n)&&!U.funcs[n].type.va}
+  var keep=new Set(),todo=[];
+  function want(n){if(U.funcs[n]&&!keep.has(n)){keep.add(n);todo.push(n)}}
+  if(U.funcs.main)want('main');dataFn.forEach(want);
+  while(todo.length)(function eff(n,seen){ /* what a function names, with what is put into it */
+    if(seen.has(n))return;seen.add(n);
+    refs[n].forEach(function(c){if(calls[n].indexOf(c)>=0&&inl(c)&&c!==n)eff(c,seen);else want(c)});
+  })(todo.pop(),new Set());
+  var order=[],placed=new Set();
+  function visit(n){if(placed.has(n)||!U.funcs[n])return;placed.add(n);refs[n].slice().reverse().forEach(visit);order.push(n)}
+  if(U.funcs.main)visit('main');
+  names.forEach(visit);
+  var id=3,seenG=new Set(),fid={}; /* accom's symbol numbers, which umerge -v shows: as ugen counts them below */
+  U.order.forEach(function(x){
+    if(x.g){if(!seenG.has(x.g)){seenG.add(x.g);id++}}
+    else if(x.s!=null){if(!U.inl[x.s])id++}
+    else if(x.c){var cf=x.c.f;if(cf&&cf.o==='var'&&cf.sym.kind==='fn'&&fid[cf.sym.name]==null)fid[cf.sym.name]=id++}
+    else if(x.fn){if(fid[x.fn.name]==null)fid[x.fn.name]=id++}
+    else if(x.fe)id++;
+  });
+  return {used:used,fid:fid,gone:new Set(names.filter(function(n){return !keep.has(n)})),order:order,
+    inlined:function(n){return inlines[n].filter(function(c){return inl(c)&&c!==n})}};
+}
+P.irixO3=o3Plan;
 var HSYM={'/usr/include/stdio.h':68}; /* how many symbols each header puts in accom's table */
 function G(U,o){
   var dbg=!!o.gl&&o.gl!=='0',ol=Math.min(2,+(o.ol||1)),O1=ol>=1&&!dbg,out=['\t.verstamp\t2 40'],strLab={};
@@ -55,7 +103,8 @@ function G(U,o){
     if(x.fn){x.fn.fpSkip=fpSeen;fpSeen=false}
   });
   function hasFp(t){return t.k==='f'||t.k==='a'&&hasFp(t.of)}
-  var gens=Object.keys(U.funcs).map(function(n){return genFunc(U.funcs[n])});
+  var O3=+o.ol===3&&!dbg,plan=O3?o3Plan(U):null,used=plan?plan.used:new Set(),gone=plan?plan.gone:new Set();
+  var gens={};Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
   /* accom's symbol numbers: from 3, each external variable or one defined, each function as it starts and again as it ends, each string */
   var id=3,ids=new Map(),fids=new Map();
   if(dbg)(U.files||[]).forEach(function(n){id+=HSYM[n]||0}); /* with -g the symbol table holds the headers' declarations first */
@@ -84,9 +133,10 @@ function G(U,o){
     if(x.g){
       var g=x.g;if(done.has(g))return;done.add(g);
       if(g.kind!=='var')return;
+      if(O3&&!used.has(g))return;
       var t=g.type;
       if(g.ext&&!g.init){out.push('\t.extern\t'+g.name+' '+(t.k==='a'&&t.n==null||t.k==='p'&&t.to.k==='v'?0:t.sz));return}
-      if(!g.stat)out.push('\t.globl\t'+g.name);
+      if(!g.stat&&!O3)out.push('\t.globl\t'+g.name);
       if(!g.init){out.push('\t.lcomm\t'+g.name+' '+t.sz);return}
       out.push(sect(t.sz),'\t.align\t'+(alignOf(t)>=8?3:2),'\t.align\t0',g.name+':');
       initData(g).forEach(function(l){out.push(l)});
@@ -139,7 +189,7 @@ function G(U,o){
     if(sz>nw*4)L.push('\t.byte\t0 : '+(sz-nw*4));
     return L;
   }
-  gens.forEach(function(g){g()});
+  (plan?plan.order:Object.keys(U.funcs)).forEach(function(n){gens[n]()});
   return out;
 
   function listLoc(o2,line,disp){
@@ -177,7 +227,7 @@ function G(U,o){
       if(leaf&&!addrTaken.has(p)&&usedP.has(p)&&p.type.k!=='s'&&(pr.r!=null&&!isF(p.type)||pr.fr!=null&&!pr.d)){s.where='r';s.reg=pr.r!=null?pr.r:null;s.freg=pr.fr}else s.where='p'});
     /* the locals: the first declared on top */
     var cur=0;
-    F.locals.forEach(function(l){var s=S(l),a=alignOf(l.type);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur});
+    F.locals.forEach(function(l){var s=S(l),a=localAlign(l.type);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* an array or a structure on a word at least */
     var tmpBase=cur;
 
     /* ---------- accom: the statements as jumps, labels and assignments ---------- */
@@ -451,7 +501,7 @@ function G(U,o){
       var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
       var anyL=F.locals.some(function(l){var s=S(l);return inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l})});
-      if(anyL)F.locals.forEach(function(l){var s=S(l),a=alignOf(l.type);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory */
+      if(anyL)F.locals.forEach(function(l){var s=S(l),a=localAlign(l.type);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory */
       inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top});
       inMem.forEach(function(s){if(s.spill&&s.top==null){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
       tmpBase=cur;
@@ -459,6 +509,13 @@ function G(U,o){
     var memR=UO?Math.ceil(UO.memVars/2)*8:0; /* uopt's frame: 4 bytes for each variable it leaves in memory, under the saved registers */
 
     return function(){
+    if(gone.has(F.name)){ /* deleted by uopt: an empty body */
+      out.push('\t.text\t','\t.align\t2','\t.file\t2 "'+o.name+'"');
+      if(F.fpSkip)srcLast=Math.max(srcLast,F.l0-1);
+      listLoc(out,F.l0);
+      out.push('\t.ent\t'+F.name+' 2',F.name+':','\t.option\tO3','\t.frame\t$sp, 0, $31','\t.loc\t2 '+F.l0,'\t.livereg\t'+liveOf(F.type.ret),'\tj\t$31','\t.end\t'+F.name);
+      return;
+    }
     /* ---------- ugen: the code ---------- */
     var nTmpI=tmpMax.i,nTmpF=tmpMax.f,TQ=UO?TQ0.filter(function(r){return !UO.regs.has(r)}):TQ0;
     var argFree=[4,5,6,7].filter(function(r){return !PR.some(function(p){return p.r===r||p.d&&p.r===r-1})});
@@ -918,10 +975,10 @@ function G(U,o){
     if(!Lay.F)for(var ci=0;ci<code.length;ci++){var c=code[ci];if(c.op==='b'&&atExit.has(tgt(c)))code.splice(ci,1,{raw:'\t.livereg\t'+liveOf(F.type.ret)},{op:'j',a:['$31']})}
     /* ---------- the listing ---------- */
     out.push('\t.text\t','\t.align\t2','\t.file\t2 "'+o.name+'"');
-    if(!F.stat)out.push('\t.globl\t'+F.name);
+    if(!F.stat&&(!O3||isMain))out.push('\t.globl\t'+F.name);
     if(F.fpSkip&&O1)srcLast=Math.max(srcLast,F.l0-1);
     listLoc(out,F.l0);
-    out.push('\t.ent\t'+F.name+' 2',F.name+':','\t.option\tO'+(dbg?1:ol));
+    out.push('\t.ent\t'+F.name+' 2',F.name+':','\t.option\tO'+(dbg?1:O3?3:ol));
     var Fz=Lay.F;
     if(Fz)out.push('\tsubu\t$sp, '+Fz);
     var top=Lay.arg+Lay.save,ra=top-4;
@@ -945,6 +1002,7 @@ function G(U,o){
     if(mask)out.push('\t.mask\t'+hex8(mask)+', '+((leaf?soff[Lay.S[Lay.S.length-1]]:ra)-Fz));
     if(fmask)out.push('\t.fmask\t'+hex8(fmask)+', '+(foff[Lay.FR[Lay.FR.length-1]]-Fz));
     out.push('\t.frame\t$sp, '+Fz+', $31');
+    if(O3)out.push('\t.loc\t2 '+F.l0); /* umerge keeps the function's first line */
     hl.forEach(function(l){out.push(l)});
     if(dbg){F.params.forEach(function(p,i){var ps=S(p);if(ps.where==='r'&&ps.reg!=null)out.push('\t.vreg\t$'+ps.reg+', '+(PR[i].off+(p.type.k==='i'&&p.type.sz<4?4-p.type.sz:0))+', '+F.gid)});out.push('\t.bgnb\t'+F.bgnb)}
     /* the body, its labels numbered as they come */
