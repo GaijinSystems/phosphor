@@ -1,0 +1,5 @@
+# This file is dual-licensed under GPLv3+.  See debian/copyright.
+groff source: license-problem-gfdl-invariants invariant part is: with no invariant sections, with the front-cover texts being a gnu manual, and with the back-cover texts as in (a) below [doc/groff.texi]
+
+# https://bugs.debian.org/1019980
+groff source: source-is-missing [doc/groff.html*]

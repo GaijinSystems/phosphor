@@ -853,6 +853,16 @@ bulletin board keeps the handle a caller picks, and what they post, there too. T
 remember their settings there as well, and `machine: random` keeps its pick for the tab in the browser's session
 storage. Nothing is sent anywhere, and nothing else is stored.
 
+## Building
+
+The terminal itself has no build step. Three files of the Debian machine are generated, and `main` does not
+keep them: `machines/linux/groff.js` (groff and its data files compiled from source), `machines/linux/kmods.js`
+(`modinfo`'s data for every kernel module) and `machines/linux/games/nethack.js` (NetHack translated from its
+C source). To make them, run `sh _build/build.sh` with podman installed. [`_build/README.md`](_build/README.md)
+lists the sources, versions, checksums and licences, and explains each step. Without these files the Debian
+machine still works: groff and its programs give their first answers, `modinfo` finds no modules, and `nethack`
+reports that the game is missing. The live demo has them.
+
 ## Upgrading
 
 Replace `engine/` and `machines/` (and `index.html`, putting your `<title>` back in it, and any
@@ -878,6 +888,14 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences: GPL-family, Artistic or
   compatible, as each package's `/usr/share/doc/*/copyright` says. The word list in `machines/linux/dict.js` is wamerican's,
   from SCOWL, under SCOWL's own permissive licence.
+- **The Debian machine's groff** (`machines/linux/groff.js`, made by `_build/build.sh`): GNU groff 1.23.0 with Debian's
+  patches, compiled to WebAssembly, and groff-base's macro and font files, under the GNU GPL version 3 or later (the macro
+  files keep their own notices). Its `preconv` includes uchardet 0.0.8, under the Mozilla Public License 1.1 or the GNU GPL
+  version 2 or later or the GNU LGPL version 2.1 or later. Emscripten's runtime in it is under the MIT licence. The complete
+  source is in `_build/`.
+- **The Debian machine's module data** (`machines/linux/kmods.js`, made by `_build/build.sh` from the captures in
+  `_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
+  licence, GPL version 2.
 - **4.3BSD's own programs ported from its sources** (`machines/bsd-1987/calc.js`: bc and dc, with bc's `lib.b`;
   `roff.js`: nroff, tbl, eqn, col and the rest, with the -man and -me macros; `ucb.js`: compress, units, spell and the
   others, with units', spell's and eign's data) keep their origins' terms: the Regents' BSD licence for the Berkeley code,
@@ -891,7 +909,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
   without source, Debian's `frotz`, `sl`, `cowsay`, `fortune` and `cmatrix` programs, the Apple's, the TRS-80's and the Commodores' BASICs and TRSDOS, the C128's READ program, and the bulletin board's doors) is under the AGPL with the rest.
   NetHack is the exception: its file, including the C library, file system and vt100 written for
-  its port, is under the NetHack General Public License, as the file says. The table below sums up what each notice
+  its port, is under the NetHack General Public License, as the file says; `_build/build.sh` makes it, and its complete
+  source (the release, the patches and the translator) is in `_build/nethack/`. The table below sums up what each notice
   says and where the doubts are. It is a summary, not legal advice: if you publish the games,
   read the notices and decide for yourself, and remove any you are not comfortable with
   (see [Removing a game](#removing-a-game)).

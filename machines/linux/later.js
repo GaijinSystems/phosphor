@@ -62,7 +62,10 @@ game('games/nethack.js',['nethack','nethack-console'],{what:'Exploring The Mazes
   'the -d option, which must be the first argument if it appears, supplies a directory which is to serve as the playground.',
   'the -s option may also be followed by -p and -r, to print the scores of particular roles and races only, by player names, by all to print out all scores, or by a number to print that many top scores. -v after -s reports on all versions present in the score file.',
   '--showpaths shows where nethack expects to find its files. --version shows the version information it was compiled with, then exits; --version:paste also leaves a copy in the paste buffer.','',
-  'on this machine saved games, bones files and the list of top scorers are kept in this browser. closing the page hangs up the terminal, and nethack saves the game as it does when a line drops. ctrl-c asks whether you really want to quit. the arrow keys move as h j k l do.']},{noHelpFlag:true});
+  'on this machine saved games, bones files and the list of top scorers are kept in this browser. closing the page hangs up the terminal, and nethack saves the game as it does when a line drops. ctrl-c asks whether you really want to quit. the arrow keys move as h j k l do.']},{noHelpFlag:true,
+  /* games/nethack.js is made by _build/build.sh; where it has not been, Debian's script (/usr/games/nethack, line 28)
+     finds no program to exec, as dash says it */
+  failed:'/usr/games/nethack: 28: exec: /usr/lib/games/nethack/nethack-console: not found'});
 P.later(['nano.js'],{names:['nano','rnano'],path:'/usr/bin',man:{what:'Nano\'s ANOther editor, inspired by Pico',syn:'nano [options] [[+line[,column]] file]...',desc:[
   'a small and friendly editor. the top line shows the version, the file and whether it has been changed; the bottom two lines the commands most used, ^ being the control key.','',
   'type to insert text. the arrow keys move; ^A and ^E go to the start and end of the line, ^Y and ^V a page up and down.',

@@ -4,7 +4,8 @@
    random parts are this terminal's own random numbers), apt 3.0's apt-mark, dpkg 1.22's update-alternatives, systemd 257's
    systemd-analyze, glibc 2.41's iconv and zdump, procps 4.0's sysctl, pciutils 3.13's lspci and kmod 34's modinfo. Their messages
    are the programs' own, captured from Debian 13's; what they report is this server's: its accounts, packages, boot, clock and
-   the devices of its QEMU virtual machine. Loaded with progargs.js.
+   the devices of its QEMU virtual machine. groff-base's programs are handed to groff.js, which has the real ones. Loaded with
+   progargs.js.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
 'use strict';
@@ -674,35 +675,113 @@ function lspci(a){
   say(L);
 }
 
-/* ---------- modinfo: kmods.js has the modules' own information ---------- */
+/* ---------- modinfo: kmod 34.2's tools/modinfo.c, over every module of the kernel (kmods.js, read when first needed). A name is
+   looked up as libkmod does: a module of modules.dep, then modules.alias (the aliases' patterns, as fnmatch), then a built-in module
+   by name, then a built-in module's alias; with -m, by name only. A file named with a module's extension is read as that file:
+   the modules' files are those of the package, under /lib/modules (or /usr/lib/modules) ---------- */
+var KVER='6.12.117+deb13-amd64';
+var MI_HELP="Usage:\n\tmodinfo [options] <modulename|filename> [args]\nOptions:\n\t-a, --author                Print only 'author'\n\t-d, --description           Print only 'description'\n"+
+  "\t-l, --license               Print only 'license'\n\t-p, --parameters            Print only 'parm'\n\t-n, --filename              Print only 'filename'\n\t-0, --null                  Use \\0 instead of \\n\n"+
+  "\t-m, --modname               Handle argument as module name instead of alias or filename\n\t-F, --field=FIELD           Print only provided FIELD\n\t-k, --set-version=VERSION   Use VERSION instead of `uname -r`\n"+
+  "\t-b, --basedir=DIR           Use DIR as filesystem root for /lib/modules\n\t-V, --version               Show version\n\t-h, --help                  Show this help\n";
+var MI_LONG=[['author','a'],['description','d'],['license','l'],['parameters','p'],['filename','n'],['null','0'],['modname','m'],['field','F',1],['set-version','k',1],['basedir','b',1],['version','V'],['help','h']];
+function kmodNorm(s){var o='',br=false;for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c==='['&&!br)br=true;else if(c===']')br=false;o+=c==='-'&&!br?'_':c}return o} /* alias_normalize */
+function fnmatchRe(p){var r='',i=0;while(i<p.length){var c=p.charAt(i++);
+  if(c==='*')r+='[\\s\\S]*';else if(c==='?')r+='[\\s\\S]';
+  else if(c==='['){var j=i;if(p.charAt(j)==='!'||p.charAt(j)==='^')j++;if(p.charAt(j)===']')j++;while(j<p.length&&p.charAt(j)!==']')j++;
+    if(j>=p.length)r+='\\[';else{var set=p.slice(i,j);if(/^[!^]/.test(set))set='^'+set.slice(1);r+='['+set.replace(/\\/g,'\\\\')+']';i=j+1}}
+  else r+=c.replace(/[.+^${}()|\\\/]/g,'\\$&');}
+  return new RegExp('^'+r+'$')}
 function modinfo(a){
-  var field=null,mods=[],kv=null,i;
-  for(i=0;i<a.length;i++){var x=a[i],m;
-    if((m=/^--field(?:=(.*))?$/.exec(x))){field=m[1]!==undefined?m[1]:a[++i];continue}
-    if(x==='--filename'){field='filename';continue}
-    if(x==='--author'||x==='--description'||x==='--license'||x==='--parameters'){field={'--author':'author','--description':'description','--license':'license','--parameters':'parm'}[x];continue}
-    if((m=/^--set-version(?:=(.*))?$/.exec(x))){kv=m[1]!==undefined?m[1]:a[++i];continue}
-    if(/^--/.test(x))return false;
-    if(x.charAt(0)!=='-'){mods.push(x);continue}
-    for(var j=1;j<x.length;j++){var c=x.charAt(j);
-      if(c==='F'){field=x.slice(j+1)||a[++i];break}
-      if(c==='k'){kv=x.slice(j+1)||a[++i];break}
-      if(c==='n')field='filename';else if(c==='a')field='author';else if(c==='d')field='description';else if(c==='l')field='license';else if(c==='p')field='parm';
-      else if(c==='0'||c==='b')return false;else{err("modinfo: unrecognized option '-"+c+"'");st(1);return}}
+  var field=null,sep='\n',byName=false,kv=null,root=null,args=[],i;
+  function opt(c,val){
+    if(c==='h'){P.say(MI_HELP.replace(/\n$/,'').split('\n'));return 0}
+    if(c==='V'){P.say(['kmod version 34.2','+ZSTD +XZ -ZLIB +OPENSSL']);return 0}
+    if(c==='a')field='author';else if(c==='d')field='description';else if(c==='l')field='license';else if(c==='p')field='parm';else if(c==='n')field='filename';
+    else if(c==='0')sep='\0';else if(c==='m')byName=true;else if(c==='F')field=val;else if(c==='k')kv=val;else if(c==='b')root=val;
+    return -1;
   }
-  if(!mods.length){err('modinfo: ERROR: missing module or filename.');st(1);return}
+  for(i=0;i<a.length;i++){var x=a[i],r;
+    if(x==='--'){args=args.concat(a.slice(i+1));break}
+    if(/^--./.test(x)){ /* getopt_long: a long option or a unique beginning of one */
+      var eq=x.indexOf('='),nm=x.slice(2,eq<0?x.length:eq),val=eq<0?null:x.slice(eq+1);
+      var hit=MI_LONG.filter(function(l){return l[0]===nm});if(!hit.length)hit=MI_LONG.filter(function(l){return l[0].indexOf(nm)===0});
+      if(!hit.length){err("modinfo: unrecognized option '"+x+"'");st(1);return}
+      if(hit.length>1){err("modinfo: option '"+(eq<0?x:x.slice(0,eq))+"' is ambiguous; possibilities:"+hit.map(function(l){return " '--"+l[0]+"'"}).join(''));st(1);return}
+      var L=hit[0];
+      if(L[2]){if(val===null){if(i+1>=a.length){err("modinfo: option '--"+L[0]+"' requires an argument");st(1);return}val=a[++i]}}
+      else if(val!==null){err("modinfo: option '--"+L[0]+"' doesn't allow an argument");st(1);return}
+      if((r=opt(L[1],val))>=0){st(r);return}
+      continue;
+    }
+    if(x.length>1&&x.charAt(0)==='-'){
+      for(var j=1;j<x.length;j++){var c=x.charAt(j);
+        if('Fkb'.indexOf(c)>=0){var v=x.slice(j+1);if(!v){if(i+1>=a.length){err("modinfo: option requires an argument -- '"+c+"'");st(1);return}v=a[++i]}opt(c,v);break}
+        if('adlpn0mVh'.indexOf(c)<0){err("modinfo: invalid option -- '"+c+"'");st(1);return}
+        if((r=opt(c))>=0){st(r);return}
+      }
+      continue;
+    }
+    args.push(x);
+  }
+  if(!args.length){err('modinfo: ERROR: missing module or filename.');st(1);return}
+  /* the directory the modules are looked for in: /lib/modules/`uname -r`, or DIR/lib/modules/VERSION */
+  var here=root===null&&kv===null||(kv===null||kv===KVER)&&(root===null||root===''||P.norm(root)==='/');
+  var M=null;
   P.queue(function(){if(!D.kmods)return P.load(['kmods.js'])});
+  P.queue(function(){if(D.kmods)return D.kmods().then(function(T){M=T})});
   P.queue(function(){
-    var K=D.kmods||{},rc=0;
-    mods.forEach(function(nm){
-      var t=kv&&kv!=='6.12.117+deb13-amd64'?undefined:K[nm.replace(/-/g,'_')];
-      if(t===undefined){err('modinfo: ERROR: Module '+nm+' not found.');rc=1;return}
-      var L=t.split('\n');
-      if(field===null){say(L);return}
-      var R=[];L.forEach(function(l){var mm=/^([a-z_0-9]+):\s*(.*)$/.exec(l);if(mm&&mm[1]===field)R.push(mm[2])});
-      if(field==='filename'&&!R.length&&/^filename:/.test(t))R.push('');
-      say(R);
+    if(!M){err('modinfo: ERROR: Module '+args[0]+' not found.');P.status(1);return} /* no kmods.js (_build/build.sh makes it): the first answer for a name */
+    var named={},buf='',rc=0;M.forEach(function(m){named[m.name]=m});
+    function flush(){if(!buf)return;var R=buf.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;P.say(R);buf=''}
+    function fail(s){flush();err('modinfo: ERROR: '+s);rc=1}
+    function aliases(m){return m.raw.filter(function(f){return f[0]==='alias'}).map(function(f){return f[1]})}
+    function byAlias(n,bi){return M.filter(function(m){return (m.path==='')===bi&&aliases(m).some(function(p){return fnmatchRe(kmodNorm(p)).test(n)})})}
+    function lookup(s){ /* kmod_module_new_from_lookup */
+      if(!here)return [];var n=kmodNorm(s),m=named[n],R;
+      if(m&&m.path)return [m];
+      if((R=byAlias(n,false)).length)return R;
+      if(m)return [m];
+      return byAlias(n,true);
+    }
+    function parm(p,full){ /* name, description and type, as modinfo_do and modinfo_params_do print them */
+      var pre=full?'parm:'.padEnd(16):'';
+      if(p[1]===null)return pre+p[0]+(full?':':': (')+p[2]+(full?'':')');
+      return pre+p[0]+':'+p[1]+(p[2]!==null?' ('+p[2]+')':'');
+    }
+    function show(m,fn){ /* modinfo_do */
+      var o='',bi=m.path==='';
+      if(bi){if(field===null)o+='name:'.padEnd(16)+m.name+sep;else if(field==='name')o+=m.name+sep;fn='(builtin)'}
+      if(field==='filename'){buf+=o+fn+sep;return}
+      if(field===null)o+='filename:'.padEnd(16)+fn+sep;
+      if(field==='parm'){m.parms.forEach(function(p){o+=parm(p,false)+sep});buf+=o;return}
+      if(field==='parmtype'){var typed=m.parms.map(function(p,k){return k}).filter(function(k){return m.parms[k][2]!==null}).reverse();
+        (m.pt||typed).forEach(function(k){o+=m.parms[k][0]+':'+m.parms[k][2]+sep});buf+=o;return}
+      m.raw.forEach(function(f){
+        if(field!==null){if(f[0]===field)o+=f[1]+sep;return}
+        o+=sep==='\0'?f[0]+'='+f[1]+sep:f[0]+':'+' '.repeat(15-Math.min(f[0].length,15))+f[1]+sep;
+      });
+      if(field===null)m.parms.forEach(function(p){o+=parm(p,true)+sep});
+      buf+=o;
+    }
+    args.forEach(function(x){
+      if(byName){var n=kmodNorm(x),m=here&&named[n];if(m)show(m,'/lib/modules/'+KVER+'/kernel/'+m.path+'.ko.xz');else fail('Module name '+x+' not found.');return}
+      if(/\.ko(\.(gz|xz|zst))?$/.test(x)){ /* a file: the package's module files are there; any other file of that name is none */
+        var abs=x.charAt(0)==='/'?x:P.st.cwd+'/'+x,real=P.norm(abs).replace(/^\/usr(?=\/lib\/modules\/)/,'');
+        var mf=M.filter(function(m){return m.path&&real==='/lib/modules/'+KVER+'/kernel/'+m.path+'.ko.xz'})[0];
+        if(mf){show(mf,abs);return}
+        var fo=P.find(P.norm(abs));
+        if(fo&&fo.type==='f'){ /* a file that is no module: its name is read, and nothing more */
+          if(field==='filename'){buf+=abs+sep;return}
+          if(field===null)buf+='filename:'.padEnd(16)+abs+sep;
+          fail("could not get modinfo from '"+kmodNorm(x.replace(/^.*\//,'').replace(/\..*$/,''))+"': Invalid argument");return;
+        }
+      }
+      var R=lookup(x);
+      if(!R.length){fail('Module '+x+' not found.');return}
+      R.forEach(function(m){show(m,'/lib/modules/'+KVER+'/kernel/'+m.path+'.ko.xz')});
     });
+    flush();
     if(rc)P.status(rc);
   });
 }
@@ -794,5 +873,12 @@ function zdump(a){
 }
 
 D.sysArgs={'ssh-keygen':sshKeygen,zdump:zdump,iconv:iconv,sysctl:sysctl,lspci:lspci,modinfo:modinfo,passwd:passwd,chage:chage,'apt-mark':aptMark,'update-alternatives':updAlt,'systemd-analyze':sdAnalyze};
+/* groff-base's programs: groff.js has them, the real ones; it is made by _build/build.sh, and where it has not been they give
+   their first answers */
+['groff','troff','nroff','tbl','eqn','neqn','pic','soelim','preconv','grotty','grops','gtbl','geqn','gpic'].forEach(function(n){D.sysArgs[n]=function(a,raw,w){
+  var IN=D.progIn;
+  P.queue(function(){if(!D.groffCmd)return P.load(['groff.js'])});
+  P.queue(function(){if(D.groffCmd)D.groffCmd(n,a,w,IN);else D.progFirst(n,a)});
+}});
 Object.keys(D.sysArgs).forEach(function(n){var f=D.sysArgs[n];if(D.progArgs)D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
 });
