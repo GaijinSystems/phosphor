@@ -1,8 +1,7 @@
 /* PHOSPHOR-9 terminal: machine "multics-1981", the info segments in >doc>info that help prints and list_help lists.
    They are the real ones of Multics MR12.8 dated 1981 or earlier (infosegs.js, read in the first time help or list_help
    runs), with help's paging as MR12.8 pages them; until then each is its names and its length, from the index here.
-   Any other is not found, as on a system without it. A few are this terminal's own, in their form: the terminal's
-   words (phosphor.info, and one for each word), and multics.info.
+   Any other is not found, as on a system without it. One is this terminal's own, in their form: multics.info.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
   'use strict';
@@ -67,14 +66,6 @@ Phosphor.setup(function(P){
     OWN.push(I);
     seg(names,body.length,function(){return body});
   }
-  var TERMS={about:'what this terminal\'s owner has to say',source:'where the terminal\'s own program can be had',sound:'the keys\' clicks: sound on, or sound off',
-    fill:'the screen as big as the window allows, and back again',effects:'how hard the tube works: effects auto, full or lite',connect:'another machine on the line: connect, then its name'};
-  var words=Object.keys(TERMS).filter(function(k){return P.has(P.cmds,k)&&!(k==='connect'&&P.allowed.length<2)});
-  own(['phosphor'],'1980-06-02',['The terminal\'s words:  these are answered by the terminal itself, not by Multics, whatever system it is connected to.',
-    words.map(function(k){return '   '+(k+'          ').slice(0,10)+TERMS[k]}),'For one of them, type:  help WORD']);
-  words.forEach(function(k){
-    own([k],'1980-06-02',['Syntax:  '+k+(k==='sound'?' on|off':k==='effects'?' {auto|full|lite}':k==='connect'?' {machine}':''),'Function:  '+TERMS[k]+'.','Notes:  The terminal answers this, not Multics.']);
-  });
   own(['multics'],'1978-09-15',['Multics:  the Multiplexed Information and Computing Service.  Project MAC at MIT, Bell Telephone Laboratories and General Electric began it in 1965.  Bell Labs left in 1969; Honeywell, which bought General Electric\'s computer business in 1970, sells it now.',
     'Features:  a single-level store, where a segment is both memory and file; dynamic linking; rings of protection; an access control list on every entry; and a supervisor written almost entirely in PL/I.',
     'Notes:  The people Bell Labs took home wrote a smaller system on a PDP-7, and named it after this one, more or less.']);

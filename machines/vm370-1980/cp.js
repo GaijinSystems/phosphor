@@ -630,7 +630,7 @@ V.shutdown=function(){
 
 /* ---------- before anyone logs on, CP takes only LOGON, DIAL and MSG ---------- */
 V.online=function(raw,dsc){ /* dsc: a line typed while the virtual machine runs disconnected: CP's lines are typed, the machine's are not */
-  if(dsc){tty(function(){var w0=up(raw.trim().split(/\s+/)[0]||'');if(!(w0&&V.termWord(w0,raw)))V.online(raw)})();return}
+  if(dsc){tty(function(){V.online(raw)})();return}
   var W=V.lineEdit(raw)[0].trim().split(/\s+/).filter(Boolean),w=up(W[0]||'');
   if(!w)return;
   var c=V.lookup([['LOGON',1],['LOGIN',5],['DIAL',4],['MSG',3],['MESSAGE',1]],w);
@@ -701,8 +701,7 @@ function cpAtRead(l,again){
   (function more(){
     P.ask('',function(x){
       if(x===null||x===P.INT){more();return}
-      var w0=up(x.trim().split(/\s+/)[0]||'');
-      if(!(w0&&V.termWord(w0,x)))P.queue(function(){V.cp(V.lineEdit(x,true)[0],'cp')});
+      P.queue(function(){V.cp(V.lineEdit(x,true)[0],'cp')});
       P.queue(function(){back(more)});
     },true);
   })();

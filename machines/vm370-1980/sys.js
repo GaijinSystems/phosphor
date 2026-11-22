@@ -1,9 +1,10 @@
 /* PHOSPHOR-9 terminal: machine "vm370-1980", what is on the system's own disks: the CMS system disk (MAINT 190,
-   the S-disk), the installation's Y-disk (MAINT 19E) with the terminal's HELP file, and MAINT's 191, where the system
-   programmer keeps the CP directory. And HELP, which reads that file.
+   the S-disk), the installation's Y-disk (MAINT 19E), and MAINT's 191, where the system programmer keeps the CP
+   directory. Release 6 CMS had no HELP command (CMS HELP came with the BSEPP/SEPP program products and VM/SP), so HELP
+   is an unknown command here, as any other.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The S-disk's file names are those of a Release 6 CMS system disk; the modules are names only, with no code
-   behind them. The HELP texts are this terminal's own. */
+   behind them. The Y-disk's VM MEMO is this terminal's own. */
 Phosphor.setup(function(P){
 'use strict';
 var V=P.vm=P.vm||{};
@@ -24,26 +25,9 @@ V.sysDisk=function(d){
   d.put(V.file('PRB','EXEC',['&CONTROL OFF','&TYPE DESCRIBE THE PROBLEM TO THE OPERATOR WITH MSG OPERATOR.','&EXIT'],{fm:'2',recfm:'F',lrecl:80,date:t}));
 };
 
-/* ---------- HELP: the terminal's own help, on the Y-disk ----------
-   Release 6 CMS had no HELP command (CMS HELP came with the BSEPP/SEPP program products and VM/SP). Every machine on
-   this terminal answers HELP, so here it types the terminal's own words, from a file on the installation's Y-disk in
-   the form the later HELPCMS files had: HELP alone, or HELP PHOSPHOR. Anything else is a file not there, in the later
-   HELP's form. Both texts are this terminal's own. */
-function termHelp(){
-  var W=[['ABOUT','WHO OWNS THIS MACHINE.'],['MAIL','THE LETTER IN YOUR READER, WITHOUT READCARD.'],['SOURCE','WHERE TO GET THIS TERMINAL.'],
-    ['SOUND','ON OR OFF: THE KEYCLICKS.'],['FILL','THE MONITOR FILLS THE WINDOW; AGAIN PUTS IT BACK.'],
-    ['EFFECTS','AUTO, FULL OR LITE: HOW HARD THE TUBE WORKS.'],['CONNECT','PLUG INTO ANOTHER MACHINE.']];
-  W=W.filter(function(w){var k=w[0].toLowerCase();return P.has(P.cmds,k)&&!(k==='connect'&&P.allowed.length<2)});
-  return ['PHOSPHOR'+' '.repeat(51)+'THE TERMINAL\'S WORDS','',
-    'VM/370 RELEASE 6 HAS NO HELP COMMAND.  THESE WORDS ARE THE TERMINAL\'S OWN,',
-    'ANSWERED HERE AS ON ANY MACHINE IT IS PLUGGED INTO:',''].concat(W.map(function(w){return (w[0]+'         ').slice(0,9)+w[1]}),
-    ['','LINE EDITING IS CP\'S: # ENDS A LINE, @ TAKES BACK A CHARACTER, AND " MAKES THE',
-    'NEXT ONE PLAIN.  ^C IS THE ATTENTION KEY.  LISTFILE LISTS YOUR FILES.']);
-}
-V.yDisk=function(d){
+V.yDisk=function(d){ /* the installation's own: a memo anyone who accesses it may TYPE */
   var t=new Date(1979,9,22,8,0);
-  d.put(V.file('PHOSPHOR','HELPCMS',termHelp(),{fm:'2',date:t}));
-  d.put(V.file('VM','HELPCMS',['VM/370 IS THE SYSTEM YOU ARE ON: CP GIVES EACH USER A VIRTUAL MACHINE,','AND CMS RUNS IN IT.','','THE RUMOR THAT VM IS GOING AWAY IS OLDER THAN VM. IT IS STILL HERE.'],{fm:'2',date:t}));
+  d.put(V.file('VM','MEMO',['VM/370 IS THE SYSTEM YOU ARE ON: CP GIVES EACH USER A VIRTUAL MACHINE,','AND CMS RUNS IN IT.','','THE RUMOR THAT VM IS GOING AWAY IS OLDER THAN VM. IT IS STILL HERE.'],{fm:'2',date:t}));
 };
 V.maintDisk=function(d){
   var t=new Date(1979,11,3,16,42);
@@ -68,11 +52,5 @@ V.operDisk=function(d){ /* the operators' 191: the night shift's log, where anyo
     '0420  CE HERE. SAYS IT IS SUPPOSED TO SOUND LIKE THAT.',
     '0600  QUIET. COFFEE.',
     '0745  DAY SHIFT LATE.'],{recfm:'V',date:new Date(1979,11,11,7,46)}));
-};
-V.help=function(l){ /* HELP [name]: name HELPCMS from the Y-disk, PHOSPHOR (the terminal's words) when no name is given */
-  var w=V.words(l)[1]||'PHOSPHOR',f=V.disks['MAINT 19E'].get(w,'HELPCMS');
-  if(!f){V.em('DMSHLP002E FILE \''+w+' HELPCMS\' NOT FOUND','err');return 28}
-  P.say(f.lines);
-  return 0;
 };
 });

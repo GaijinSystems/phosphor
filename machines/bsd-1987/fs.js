@@ -7,7 +7,9 @@ Phosphor.setup(function(P){
      (bin/login.c 361), with neither /etc nor /usr/games */
   P.env.SHELL='/bin/csh'; /* login.c's environment: HOME, SHELL, TERM, USER and PATH */
   /* where 4.3BSD keeps each program: /usr/ucb Berkeley's, /usr/bin the rest that are not in /bin (the tape's listings) */
-  var UCB=['vi','head','tail','more','man','users','groups','printenv','whoami','uptime','clear','finger','w','which','whereis','apropos','last','wc'],
+  /* mail: the guest's PATH (:/usr/ucb:/bin:/usr/bin) finds /usr/ucb/mail, Berkeley Mail, before /bin/mail, the V7-style one; typed as
+     /bin/mail it is that one still (people.js) */
+  var UCB=['vi','head','tail','more','man','users','groups','printenv','whoami','uptime','clear','finger','w','which','whereis','apropos','last','wc','mail'],
       USRBIN=['cal','file','sort','touch','tr','uniq','sleep','mesg','tty'];
   sys('/bin','d',{owner:'bin'});
   sys('/etc','d');

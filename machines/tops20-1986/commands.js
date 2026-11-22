@@ -683,19 +683,9 @@ cmd('HELP','(ON SUBJECT)','text',function(a){helpOn(a)},{kw:function(){return he
    of a .HLP file there, typed in full, and nothing else will do: not an abbreviation, unless ESCAPE finished it. The files
    are the real ones of the Panda TOPS-20 distribution's PS:<HELP> dated no later than 18-Nov-85, the day this 6.1 was
    installed (hlp.js, whose text loads the first time one is read or HELP runs), with their sizes, byte sizes and dates as
-   its VDIRECTORY gives them. ABOUT, SOURCE, CONNECT, SOUND, FILL and EFFECTS are the terminal's own, put there by this
-   site. ---------- */
+   its VDIRECTORY gives them. ---------- */
 var HLPFILES="actdmp.hlp.1 811 7 19820317110321|actgen.hlp.1 612 7 19770811124436|algddt.hlp.1 366 36 19780119070400|basic.hlp.1 4350 7 19810514064200|blis10.hlp.1 3887 7 19780312064548|cbl74.hlp.1 3412 7 19790220201007|chans.hlp.1 1857 7 19800212074036|checkd.hlp.1 1365 36 19840910131845|chkpnt.hlp.1 1103 7 19770801114332|cnvdsk.hlp.1 627 7 19791101104256|cobddt.hlp.1 2627 7 19790709153328|cobol.hlp.1 3219 7 19790220200953|compar.hlp.1 314 36 19810915030500|cref.hlp.1 1140 7 19800717065900|dbedit.hlp.1 227 7 19830802200205|dirpnt.hlp.1 1246 7 19800212080013|dirtst.hlp.1 1288 7 19800207131629|dluser.hlp.1 836 7 19760224100537|dnsnup.hlp.1 703 7 19850524122207|dntatl.hlp.1 538 7 19850524122757|ds.hlp.1 3292 7 19820121182559|dskerr.hlp.1 1453 7 19800528144424|dts.hlp.1 1037 7 19781023103922|dumper.hlp.1 19031 7 19850123142112|edit.hlp.1 7887 7 19760609103717|edt.hlp.1 21548 36 19850828034458|environment.hlp.1 728 7 19820401122937|exec-alter-keys.hlp.1 922 7 19850624074433|exec-command-editor.hlp.1 1474 7 19850628055311|exec-emacs-keys.hlp.1 1043 7 19850624073852|exec-sed-keys.hlp.1 801 7 19850628031341|exec-vms-keys.hlp.1 617 7 19850628032235|fe.hlp.1 145 7 19760429082504|find.hlp.1 1762 7 19820203171254|finger.hlp.1 3566 7 19830924192200|format.hlp.1 1638 36 19771205163000|gealt.hlp.2 370 7 19801218122311|gebox.hlp.2 339 7 19801218122312|gecir.hlp.2 360 7 19801218122312|gecmd.hlp.2 1677 7 19801218122313|geed.hlp.2 296 7 19801218122314|getxt.hlp.2 294 7 19801218122314|help.hlp.1 482 7 19791023123156|isam.hlp.1 4305 7 19790220201023|jstrap.hlp.1 1661 7 19800209134616|libary.hlp.1 1043 7 19790220201122|mail.hlp.1 1536 7 19760125054742|maklib.hlp.1 2150 7 19821201025200|makram.hlp.1 3243 7 19760721010239|makvfu.hlp.1 3845 7 19760805064129|merge.hlp.1 402 36 19810915030500|mm.hlp.1 761 7 19830420011249|mm-mail.hlp.2 766 7 19850927225427|monrd.hlp.1 3337 7 19800209134709|mtest.hlp.1 1987 7 19810116132552|ncp.hlp.1 118 36 19820309012456|netcon.hlp.1 302 7 19790906072736|netpth.hlp.1 1564 7 19850712110038|netsrv.hlp.1 1269 7 19840106061333|nft.hlp.1 9547 7 19850318124121|pep.hlp.1 984 36 19810114102600|pip.hlp.1 2019 7 19780326014619|please.hlp.1 1935 7 19800424073900|rdmail.hlp.1 637 7 19790530071759|reaper.hlp.1 1233 7 19850620083602|rerun.hlp.1 788 7 19790220201136|rev.hlp.1 2660 7 19800528144737|rmtcon.hlp.1 2686 7 19850610122134|rsxfmt.hlp.1 2861 7 19800601212041|runinp.hlp.1 6625 7 19760806012309|runoff.hlp.1 6227 7 19821121193827|scm.hlp.1 1283 7 19840731113012|scribe.hlp.1 795 7 19840526145922|sed.hlp.1 3654 7 19830716130906|sedonl.hlp.1 7552 36 19830420114840|share.hlp.1 2748 7 19850507183010|sort.hlp.1 2840 7 19780616125927|swserr.hlp.1 1382 7 19810115125317|sysjob.hlp.1 5679 7 19820329074702|tcx.hlp.1 3785 7 19820617123338|toc.hlp.1 3684 7 19820617123348|ttyloc.hlp.1 2511 7 19830928165856|typvf7.hlp.1 4039 7 19800217115919|ulist.hlp.1 731 7 19760224100549|units.hlp.1 2210 7 19800428142303|update.hlp.1 303 36 19810915030500|usag20.hlp.1 154 36 19771003080736|usah20.hlp.1 770 7 19771202065110|watch.hlp.1 5327 7 19800213052600";
-var HLP={
-  ABOUT:['ABOUT: who owns this machine.'],
-  SOURCE:['SOURCE: where to get this terminal.'],
-  CONNECT:['CONNECT <DIR> moves you to a directory you own.','CONNECT on its own lists the other machines on the line; CONNECT name plugs into one.'],
-  SOUND:['SOUND ON or SOUND OFF: the keyclicks.'],
-  FILL:['FILL: the monitor fills the window. FILL again puts it back.'],
-  EFFECTS:['EFFECTS AUTO, FULL or LITE: how hard the tube works.']
-};
-function hlpPut(Q){ /* the files in <HELP>: the site's, and the distribution's, whose text comes with hlp.js */
-  Object.keys(HLP).forEach(function(k){Q.put('/help/'+k.toLowerCase()+'.hlp.1','f',{owner:'operator',date:Q.systemDate,body:HLP[k]})});
+function hlpPut(Q){ /* the files in <HELP>: the distribution's, whose text comes with hlp.js */
   HLPFILES.split('|').forEach(function(r){
     var f=r.split(' '),name=f[0],key=name.replace(/\.\d+$/,''),d=f[3],bs=+f[2],n=+f[1];
     Q.put('/help/'+name,'f',{owner:'operator',date:new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+d.slice(8,10),+d.slice(10,12),+d.slice(12,14)),
@@ -705,7 +695,7 @@ function hlpPut(Q){ /* the files in <HELP>: the site's, and the distribution's, 
 }
 function hlpLoaded(){return !!P.tops20hlp}
 function helpFiles(){var d=folder('/help');return d?newest(entries(d)).filter(function(e){return e.ext==='hlp'&&e.node.type!=='d'}):[]}
-function helpTopics(){return helpFiles().map(function(e){return up(e.name)}).filter(function(k){return !(k==='CONNECT'&&P.allowed.length<2)&&!(k==='ABOUT'&&!P.profile.about.length)}).sort()}
+function helpTopics(){return helpFiles().map(function(e){return up(e.name)}).sort()}
 function helpOn(a){
   var t=up(a[0]||''),e;
   if(!t){e=helpFiles().filter(function(x){return x.name==='help'})[0];if(!e){err('?No help available on that subject');return}say(P.text(e.node));return}
@@ -1160,7 +1150,7 @@ PROG.emacs=function(a){later('emacs.js',function(){T20.emacs(a||[])})}; /* EMACS
 /* ---------- the programs whose code loads the first time one of them runs (edit.js, emacs.js, lang.js, tools.js,
    mm.js): what they share with the EXEC ---------- */
 var T20=P.tops20={
-  P:P,S:S,BYNAME:BYNAME,PROG:PROG,HLP:HLP,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,JOB:JOB,TTY:TTY,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
+  P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,JOB:JOB,TTY:TTY,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
   up:up,say:say,err:err,dt:dt,day:day,tod:tod,ampm:ampm,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,

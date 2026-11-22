@@ -1885,7 +1885,7 @@ function helpRun(a){
     else if(x.charAt(0)==='-'){err('help: Specified control argument is not accepted. '+x);return}
     else T.push(x.replace(/\.info$/,''));
   }
-  if(!T.length)T=['phosphor']; /* help alone: MR12.8 gives help_system.gi, which is not here (dated 2020); this terminal's own words instead */
+  if(!T.length)T=['help_system.gi']; /* help alone: help_system.gi, as MR12.8's help under DPS8M asks for it; a 1981 system with only these infos does not have it */
   (function next(k){
     if(k>=T.length)return;
     var I=M.info(T[k]);
@@ -1959,7 +1959,7 @@ function banner(){
 }
 M.banner=banner;
 
-/* ---------- before login: login, enter, help, hello, and the terminal's own words ---------- */
+/* ---------- before login: the answering service takes login, enter, enterp, help, hello, logout and hangup; any other word is not a login word ---------- */
 var LOGIN_HELP=['Examples of correct login:','   login  Person_name projectid','   enterp Special_name projectid','   enter  Special_name projectid',
   'Upper and lower case letters are different.','Check any typing conventions for your terminal.','Visitors log in as Guest, with any password:  login Guest',
   'Contact your administrator for more help.','']; /* the answering service's help, with this site's line for visitors */
@@ -1972,7 +1972,6 @@ function preLogin(c){
   if(w==='help'){say(LOGIN_HELP);out(AGAIN);return}
   if(w==='hello'){banner();return}
   if(w==='logout'||w==='hangup'){hangup();return}
-  if(P.has(TERM,w)&&w!=='mail'){TERM[w](W.slice(1),c,W);return}
   out('Incorrect login word "'+w+'".');
   out(AGAIN);
 }

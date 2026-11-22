@@ -57,7 +57,6 @@ V.input=function(raw){
   V.asking=false;
   if(V.attn&&V.state!=='cms')V.attn=false;
   if(!(V.edRead&&V.state==='cms')&&!V.attn){clearRun();V.abended=false;V.busy=false;V.owe=false;V.held=false;V.next=null;V.inSubset=false;V.subNext=null;V.edOwe=false} /* a new line from the terminal: whatever an attention cut short is over, but for an edit and the EXECs around it, and EXECs held at an attention */
-  if(V.state!=='cms'||V.cpMode){var w0=up(raw.trim().split(/\s+/)[0]||'');if(w0&&V.termWord(w0,raw))return} /* the terminal's words, before CP sees them */
   if(V.state==='online'){V.online(raw);return}
   var t=raw.replace(/^\s+/,'');
   if(V.term.linend&&t.slice(0,3).toUpperCase()===V.term.linend+'CP'&&!/^\S/.test(t.slice(3,4))){ /* #CP: straight to CP, whatever is running */
@@ -275,8 +274,6 @@ function command(l,ctx){
   var W=V.words(l),w=W[0]||'';
   if(!w)return 0;
   ctx=ctx||{};
-  /* the terminal's own words, answered here as everywhere */
-  if(V.termWord(w,l))return V.termRc; /* HELP's own: 28 for a file not found, R(00028) as on Release 6 */
   /* an EXEC of that name, then CMS's own commands and the MODULEs on the disks, then CP */
   if(V.opt.impex&&w!=='EXEC'&&V.find(w,'EXEC','*'))return V.exec(W.concat([]),{line:l});
   var name=V.cmsName(w);
@@ -307,7 +304,6 @@ C.CP=function(a,o,l){
 
 C.EXEC=function(a,o,l,W){return V.execCmd(W.slice(1))};
 C.EDIT=function(a,o){return V.edit(a,o)};
-C.HELP=function(a,o,l){return V.help(l)};
 
 /* ---------- disks: ACCESS, RELEASE, and finding a file ---------- */
 V.modes=function(){return Object.keys(V.acc).sort()}; /* the search order is the alphabet */
@@ -900,25 +896,6 @@ V.sort=function(a){
   return 0;
 };
 
-/* ---------- the terminal's own words ---------- */
-var TERM=Object.create(null); /* no __proto__ or constructor among them */
-V.termWord=function(w,l){
-  var k=w.toLowerCase(),f=TERM[k];
-  V.termRc=0;
-  if(!f)return false;
-  if(k==='help'){V.termRc=V.help(l);return true}
-  if(k==='mail'){V.mail();return true}
-  var rest=l.trim().split(/\s+/).slice(1);
-  f(rest.map(function(x){return x.toLowerCase()}),l,[k].concat(rest));
-  return true;
-};
-V.mail=function(){ /* the letter, wherever it is: in the reader still, or read in to the A-disk */
-  var M=V.letter||[];
-  if(!M.length){out('NO RDR FILES');return}
-  var s=new Date(V.logon?V.logon.getTime()-36e5*3-6e5*7:P.now().getTime());
-  P.say(['RDR FILE LETTER MEMO FROM '+V.owner+' '+V.mdy(s)+' '+V.hms(s),''].concat(M));
-};
-
 /* ---------- start: the directory, the disks, the first logon ---------- */
 P.setup(function(){
   V.owner=up(P.profile.owner).replace(/[^A-Z0-9$#@]/g,'').slice(0,8)||'OPERATOR';
@@ -928,10 +905,8 @@ P.setup(function(){
   V.setupDirectory();
   V.setupDisks();
   P.setPrompt(function(){return ''}); /* a typewriter on CP and CMS: no prompt, whatever prompt: the site sets for the shells */
-  ['help','mail','about','source','sound','fill','effects','connect'].forEach(function(k){
-    if(!P.has(P.cmds,k))return;
-    TERM[k]=P.cmds[k];
-    P.cmds[k]=function(a,raw,w,typed){V.input(asTyped(raw,typed))}; /* with its blanks, as the fallback's */
+  ['help','mail'].forEach(function(k){ /* words the engine knows: here CP and CMS take them, as any other line */
+    if(P.has(P.cmds,k))P.cmds[k]=function(a,raw,w,typed){V.input(asTyped(raw,typed))}; /* with its blanks, as the fallback's */
   });
   P.fallback=function(word,raw,args,typed){P.status(0);V.input(asTyped(raw,typed));return true};
   function asTyped(raw,typed){return typeof typed==='string'?typed:raw} /* typed: the line with its blanks, where the engine gives it */
