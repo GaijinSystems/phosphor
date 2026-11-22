@@ -1558,7 +1558,7 @@ cmd('systat','/usr/ucb',function(a){
   }
   if(termKind()!=='vt100'){dumbSystat();return}
   P.program(function(S,done){
-    var scr=Screen(),line='',col=0,timer=null,ticks=0,known=[],dellave=0,lave=[0.12,0.05,0.02],over=false,rnd=1;
+    var scr=Screen(),line='',col=0,timer=null,ticks=0,known=[],dellave=0,lave=[0.04,0.02,0.01],over=false,rnd=1;
     function ran(n){rnd=(Math.imul(rnd,1103515245)+12345)&0x7fffffff;return rnd%n}
     var CMDLINE=23;
     function msg(t){scr.put(CMDLINE,0,t);scr.eol(CMDLINE,t.length)}
@@ -1574,8 +1574,8 @@ cmd('systat','/usr/ucb',function(a){
       else s='X'.repeat(k);
       scr.put(y,x,s);scr.eol(y,x+s.length);
     }
-    function cpu(){ /* this tick's share of the processor: user, nice, system, idle */
-      var u=ran(6),s=1+ran(5);return [u,0,s,100-u-s];
+    function cpu(){ /* this tick's share of the processor: user, nice, system, idle (the real idle machine: no user time, 4 to 7% system) */
+      var s=(40+ran(25))/10;return [0,0,s,100-s];
     }
     var LABEL=[
       function(){scr.eol(5,0);scr.put(5,20,'/0   /10  /20  /30  /40  /50  /60  /70  /80  /90  /100')},
@@ -1607,8 +1607,8 @@ cmd('systat','/usr/ucb',function(a){
     function n(v,w){return String(v).padStart(w)}
     var SHOW=[
       function(){ /* pigs: the processes by their share of the processor, the idle time as <idle> */
-        var idle=(95+ran(4))/100,me=ticks?(1+ran(2))/100:0,total=idle+me,factor=Math.trunc(50/(total<1?1:total)),P_=[{u:'',c:'<idle>',p:idle}];
-        if(me>0.01)P_.push({u:'guest',c:'systat',p:me});
+        /* the real idle 780: 95 to 96% idle, and no process above the 1% pigs.c shows (systat itself stays below it) */
+        var idle=(95+ran(2))/100,total=idle,factor=Math.trunc(50/(total<1?1:total)),P_=[{u:'',c:'<idle>',p:idle}];
         P_.sort(function(x,y){return y.p-x.p});
         var y=6;
         P_.forEach(function(q){scr.eol(y,0);scr.put(y,0,q.u);scr.put(y,9,('          '+q.c).slice(-10));scr.put(y,20,'X'.repeat(Math.trunc(q.p*factor+.5)));y++});
@@ -1637,7 +1637,7 @@ cmd('systat','/usr/ucb',function(a){
         put(ran(3),14,51,7);put(3+ran(4),15,51,7);put(250+ran(60),16,51,7);put(160+ran(100),17,51,7);put(0,18,51,7);put(3+ran(4),19,51,7);put(0,20,51,7);put(0,21,51,7);
         put(ran(3),8,36,3);put(0,8,40,2);put(ran(2),8,43,3);put(0,8,47,3);put(0,8,51,3);put(0,8,55,3);put(0,8,59,3);
         var zf=5+ran(3),nzf=zf+ran(7);put(zf,10,36,8);put(nzf,11,36,8);putf(nzf?100*zf/nzf:0,12,36,8,2);
-        var f2=0,psiz=0,ord=[2,0,1,3],ch='=>- ';scr.eol(18,0);
+        var f2=0,psiz=0,ord=[2,0,1,3],ch='=>- '; /* vmstat.c draws the bars over the row: the Pdm label after them stays */
         for(var q=0;q<4;q++){
           var f1=c[ord[q]];f2+=f1;var l=Math.trunc((f2+1)/2)-psiz;
           putf(f1,16,q===0?1:12*q,5,1);

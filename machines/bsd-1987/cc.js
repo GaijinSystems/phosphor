@@ -369,7 +369,7 @@ function ccom(src,o){
   o=o||{};
   var S=src,pos=0,line=1,file=o.name||'',msgs=[],nerrors=0,tok=null,errFlag=0,lintNotes={};
   var scopes=[Object.create(null)],tags=[Object.create(null)],MEMB=Object.create(null),blevel=0,curFn=null,strs=[],statics=[],labels=null;
-  var ALLSD=[],globals=[],funcs=[],unit={globals:globals,funcs:funcs,strs:strs,file:o.name,uses:[],defs:[],lint:[]};
+  var ALLSD=[],globals=[],funcs=[],unit={globals:globals,funcs:funcs,strs:strs,file:o.name,uses:[],defs:[],lint:[],top:[]};
   var reached=true,brk=0,cont=0,sw=null,retstat=0,fnLint=null,vaflag=-1,argsused=false,notreached=false;
   function where(){return o.lint?file+'('+line+'): ':'"'+file+'", line '+line+': '}
   function uerror(m,ln){if(ln!=null){var l0=line;line=ln}msgs.push(where()+m);if(ln!=null)line=l0;nerrors++;if(nerrors>30)cerror('too many errors')}
@@ -448,7 +448,7 @@ function ccom(src,o){
   function lexexp(st,ln){
     var c=S.charAt(pos);
     if(c==='e'||c==='E'){pos++;if(S.charAt(pos)==='+'||S.charAt(pos)==='-')pos++;while(/[0-9]/.test(S.charAt(pos)))pos++}
-    return {t:'fnum',v:parseFloat(S.slice(st,pos).replace(/[eE]([^0-9+-]|$)/,'e0$1'))||0,line:ln};
+    return {t:'fnum',v:parseFloat(S.slice(st,pos).replace(/[eE]([^0-9+-]|$)/,'e0$1'))||0,txt:S.slice(st,pos),line:ln};
   }
   function lexcc(ln){ /* a character constant: lxstr with ' */
     var v=0,n=0;
@@ -690,14 +690,19 @@ function ccom(src,o){
   }
   /* ---- expressions: buildtree ---- */
   function nd(op,t,l,r){return {op:op,t:t,l:l,r:r,line:line}}
-  function icn(v,t){return {op:'ICON',t:t||T.int,v:v|0}}
+  /* each expression keeps its source form (src) for the code generator (pcc.js), which builds pcc's trees from it */
+  function icn(v,t){return {op:'ICON',t:t||T.int,v:v|0,src:{o:'ICON',v:v|0}}}
+  function withSrc(n,orig,src){if(n===orig)n=Object.assign({},n);n.src=src;return n}
+  var LEXQ=[]; /* the strings and the undeclared functions met, in the order the scanner meets them */
+  function fx(f){var a=LEXQ.length,e=f();if(e&&typeof e==='object'&&LEXQ.length>a){e=withSrc(e,e,e.src);e.lexev=LEXQ.slice(a)}return e}
   function isICON(e){return e.op==='ICON'&&!e.sym}
   function pconvert(e){ /* arrays and functions become pointers */
-    if(isArr(e.t))return {op:'ADDR',t:tptr(e.t.to),l:e,line:e.line};
-    if(isFn(e.t))return {op:'ADDR',t:tptr(e.t),l:e,line:e.line};
+    if(isArr(e.t))return {op:'ADDR',t:tptr(e.t.to),l:e,line:e.line,src:e.src};
+    if(isFn(e.t))return {op:'ADDR',t:tptr(e.t),l:e,line:e.line,src:e.src};
     return e;
   }
-  function conv(e,t){ /* an operand made type t */
+  function conv(e,t){var r=conv0(e,t);if(r!==e)r.src=e.src;return r}
+  function conv0(e,t){ /* an operand made type t */
     if(tsame(e.t,t)&&!(isArr(e.t)))return e;
     if(isICON(e)&&isIntT(t)){var v=e.v;return icn(t.k==='char'?(v<<24>>24):t.k==='uchar'?v&255:t.k==='short'?(v<<16>>16):t.k==='ushort'?v&65535:v,t)}
     if(isICON(e)&&isFlt(t))return {op:'FCON',t:t,v:isUns(e.t)?e.v>>>0:e.v};
@@ -738,7 +743,8 @@ function ccom(src,o){
     if(e.op==='FLD')return false;
     return true;
   }
-  function bt(o,l,r){ /* buildtree */
+  function bt(o,l,r){var res=bt0(o,l,r);if(res!==l&&res!==r&&!(r&&(res===r.l||res===r.r)))res.src={o:o,l:l&&l.src,r:r&&r.src};return res}
+  function bt0(o,l,r){ /* buildtree */
     var opun=/^(U-|~|!)$/.test(o);
     if(opun&&isICON(l)){
       if(o==='U-')return icn(-l.v,l.t);if(o==='~')return icn(~l.v,l.t);if(o==='!')return icn(l.v?0:1);
@@ -804,20 +810,20 @@ function ccom(src,o){
   function o_h(){return !!o.h}
   function ptrScale(e,pt){if(isPtr(pt)&&pt.to.k==='undef')uerror('unknown size');var n=isPtr(pt)?tsize(pt.to):1;if(n===0)n=1;if(n===1)return conv(e,T.int);if(isICON(e))return icn(Math.imul(e.v,n));return {op:'*',t:T.int,l:conv(e,T.int),r:icn(n),line:e.line}}
   function deref(e){ /* U* */
-    if(e.op==='ADDR')return e.l;
-    var p={op:'U*',t:T.int,l:e,line:tok.line};
+    if(e.op==='ADDR')return withSrc(e.l,e.l,{o:'U*',l:e.src});
+    var p={op:'U*',t:T.int,l:e,line:tok.line,src:{o:'U*',l:e.src}};
     if(!isPtr(e.t)){uerror('illegal indirection');p.t=T.int;return p}
     p.t=e.t.to;return p;
   }
   function addrOf(e){ /* U& */
-    if(e.op==='U*')return e.l;
+    if(e.op==='U*')return withSrc(e.l,e.l,{o:'U&',l:e.src});
     if(e.op==='NAME'){
       if(e.sym.cls==='register'){uerror('unacceptable operand of &');return e}
       if(e.sym.cls==='moe'){uerror('unacceptable operand of &');return e}
       e.sym.addr=true;
-      return {op:'ADDR',t:tptr(e.t),l:e,line:e.line};
+      return {op:'ADDR',t:tptr(e.t),l:e,line:e.line,src:{o:'U&',l:e.src}};
     }
-    if(e.op===','){return {op:',',t:tptr(e.r.t),l:e.l,r:addrOf(e.r),line:e.line}}
+    if(e.op===','){return {op:',',t:tptr(e.r.t),l:e.l,r:addrOf(e.r),line:e.line,src:{o:'U&',l:e.src}}}
     uerror('unacceptable operand of &');return e;
   }
   function member(base,name,dot){ /* STREF: p->x, a.x as (&a)->x */
@@ -828,9 +834,9 @@ function ccom(src,o){
     var sd=isPtr(p.t)&&isStr(p.t.to)?p.t.to.sd:null,m=null;
     if(!sd){werror('struct/union or struct/union pointer required');m=anyMember(name)}
     else{m=sd.mem.filter(function(x){return x.name===name})[0];if(!m){if(!sd.done&&!sd.mem.length)cerror('undefined structure or union');werror('illegal member use: '+name);m=anyMember(name)}}
-    var addr={op:'+',t:tptr(m.t),l:{op:'CONV',t:tptr(T.char),l:p,line:line},r:icn(m.off),line:line};
-    if(m.width!=null)return {op:'FLD',t:m.t,l:addr,bit:m.bit,width:m.width,line:line};
-    return {op:'U*',t:m.t,l:addr,line:line};
+    var addr={op:'+',t:tptr(m.t),l:{op:'CONV',t:tptr(T.char),l:p,line:line},r:icn(m.off),line:line},SRC={o:'STREF',l:base.src,dot:dot,m:m};
+    if(m.width!=null)return {op:'FLD',t:m.t,l:addr,bit:m.bit,width:m.width,line:line,src:SRC};
+    return {op:'U*',t:m.t,l:addr,line:line,src:SRC};
   }
   function anyMember(name){for(var i=0;i<ALLSD.length;i++){var m=ALLSD[i].mem.filter(function(x){return x.name===name})[0];if(m)return m}return {name:name,t:T.int,off:0}}
   function nameRef(n,ln){
@@ -840,11 +846,11 @@ function ccom(src,o){
       uerror(n+' undefined',ln);
       s=newSym(n,'auto',T.int,blevel);s.undef=true;scopes[scopes.length-1][n]=s;
       if(curFn)curFn.locals.push(s);
-      return {op:'NAME',t:T.int,sym:s,line:ln};
+      return {op:'NAME',t:T.int,sym:s,line:ln,src:{o:'NAME',sym:s}};
     }
-    if(s.cls==='moe')return icn(s.v,s.t);
+    if(s.cls==='moe'){var mi=icn(s.v,s.t);mi.src={o:'ICON',v:s.v,enumT:s.t};return mi}
     if(s.cls==='typedef'){syntax()}
-    return {op:'NAME',t:s.t,sym:s,line:ln};
+    return {op:'NAME',t:s.t,sym:s,line:ln,src:{o:'NAME',sym:s}};
   }
   /* the expression grammar */
   function expr(){var e=assign();while(is(',')){take();var r=assign();e=bt(',',e,r)}return e}
@@ -896,7 +902,8 @@ function ccom(src,o){
     return postfix();
   }
   function szof(t,ex){var n=tsize(t);if(isStr(t)&&!t.sd.done)uerror('undefined structure');else if(n===0&&!isStr(t))werror('sizeof returns 0');return icn(n,T.uint)}
-  function cast(ty,x){
+  function cast(ty,x){var r=cast0(ty,x);return withSrc(r,x,{o:'CAST',ty:ty,l:x.src})}
+  function cast0(ty,x){
     x=pconvert(x);
     if(ty.k==='void')return {op:'CONV',t:T.void,l:x,line:line};
     var A=opact('CAST',{op:'TY',t:ty},x);
@@ -919,7 +926,7 @@ function ccom(src,o){
     return e;
   }
   function call(f,args){
-    var fp=pconvert(f),p={op:'CALL',t:T.int,l:fp,args:args.map(argConv),line:line};
+    var fp=pconvert(f),p={op:'CALL',t:T.int,l:fp,args:args.map(argConv),line:line,src:{o:'CALL',l:f.src,args:args.map(function(a){return a.src})}};
     if(!isPtr(fp.t))uerror('illegal function');
     var ft=isPtr(fp.t)?fp.t.to:T.int;
     if(!isFn(ft)){uerror('illegal function');ft=tfn(T.int)}
@@ -935,19 +942,19 @@ function ccom(src,o){
       take();
       if(is('(')){ /* an undeclared name called: an extern int function */
         var s=lookup(t.v);
-        if(!s){s=newSym(t.v,'extern',tfn(T.int),0);s.implicit=true;scopes[0][t.v]=s;globals.push(s)}
+        if(!s){s=newSym(t.v,'extern',tfn(T.int),0);s.implicit=true;scopes[0][t.v]=s;globals.push(s);LEXQ.push({k:'fn',s:s})}
         else if(s.cls==='typedef')syntax();
-        if(s.cls==='moe')return icn(s.v);
+        if(s.cls==='moe'){var mj=icn(s.v);mj.src={o:'ICON',v:s.v,enumT:s.t};return mj}
         useRef(s);
-        return {op:'NAME',t:s.t,sym:s,line:t.line};
+        return {op:'NAME',t:s.t,sym:s,line:t.line,src:{o:'NAME',sym:s}};
       }
       var e=nameRef(t.v,t.line);
       if(e.sym)useRef(e.sym);
       return e;
     }
     if(t.t==='num'){take();return icn(t.v,t.lng?T.long:T.int)}
-    if(t.t==='fnum'){take();return {op:'FCON',t:T.double,v:t.v}}
-    if(t.t==='str'){var b=takeStr();var k=strs.length;b.push(0);strs.push(b);return {op:'STRING',t:tarr(T.char,b.length),str:k,line:t.line}}
+    if(t.t==='fnum'){take();return {op:'FCON',t:T.double,v:t.v,src:{o:'FCON',v:t.v,txt:t.txt}}}
+    if(t.t==='str'){var b=takeStr();var k=strs.length;b.push(0);strs.push(b);LEXQ.push({k:'str',i:k});return {op:'STRING',t:tarr(T.char,b.length),str:k,line:t.line,src:{o:'STRING',str:k}}}
     if(t.t==='op'&&t.v==='('){take();var x=expr();want(')');return x}
     syntax();
   }
@@ -1015,29 +1022,29 @@ function ccom(src,o){
     if(t.t==='kw'){
       switch(t.v){
       case 'if':
-        take();want('(');var c=expr();want(')');chkCond(c);if(unr)unreach();lw(c,'use');
+        take();want('(');var c=fx(expr);want(')');chkCond(c);if(unr)unreach();lw(c,'use');
         var a=stmt(),ra=reached;reached=true;
         if(is('else')||(tok.t==='kw'&&tok.v==='else')){take();var b=stmt();reached=reached||ra;return {s:'if',c:c,a:a,b:b}}
         reached=true;
         return {s:'if',c:c,a:a,b:null};
       case 'while':
-        take();want('(');var wc=expr();want(')');chkCond(wc);if(unr)unreach();lw(wc,'use');
+        take();want('(');var wc=fx(expr);want(')');chkCond(wc);if(unr)unreach();lw(wc,'use');
         var lp=loop(function(){return stmt()});
         reached=lp.brk||!(isICON(wc)&&wc.v);
         return {s:'while',c:wc,body:lp.st};
       case 'do':
         take();var dl=loop(function(){return stmt()});
-        if(!(tok.t==='kw'&&tok.v==='while'))syntax();take();want('(');var dc=expr();want(')');want(';');chkCond(dc);lw(dc,'use');
+        if(!(tok.t==='kw'&&tok.v==='while'))syntax();take();want('(');var dc=fx(expr);want(')');want(';');chkCond(dc);lw(dc,'use');
         reached=true;
         return {s:'do',c:dc,body:dl.st};
       case 'for':
-        take();want('(');var fi=is(';')?null:expr();if(unr)unreach();lw(fi,'eff');want(';');var fc=is(';')?null:expr();want(';');var fn=is(')')?null:expr();want(')');
+        take();want('(');var fi=is(';')?null:fx(expr);if(unr)unreach();lw(fi,'eff');want(';');var fc=is(';')?null:fx(expr);want(';');var fn=is(')')?null:fx(expr);want(')');
         if(fc)chkCond(fc);lw(fc,'use');lw(fn,'eff');
         var fl=loop(function(){return stmt()});
         reached=fl.brk||!!(fc&&!(isICON(fc)&&fc.v));
         return {s:'for',i:fi,c:fc,n:fn,body:fl.st};
       case 'switch':
-        take();want('(');var se=expr();want(')');if(unr)unreach();lw(se,'use');
+        take();want('(');var se=fx(expr);want(')');if(unr)unreach();lw(se,'use');
         if(!isIntT(se.t)){werror('switch expression not type int');se=conv(pconvert(se),T.int)}
         else se=conv(se,T.int);
         var osw=sw,ob=brk;sw={cases:[],def:false,brk:false};brk++;
@@ -1063,12 +1070,12 @@ function ccom(src,o){
       case 'return':
         take();
         if(is(';')){take();if(unr)unreach();retstat|=1;reached=false;return {s:'ret',e:null}}
-        var re=expr();want(';');if(unr)unreach();lw(re,'use');
+        var re=fx(expr);want(';');if(unr)unreach();lw(re,'use');
         var ft=curFn.t.to;
         if(ft.k==='void')uerror('void function '+curFn.name+' cannot return value');
         var rn=bt('RETURN',{op:'NAME',t:ft,sym:curFn.sym},pconvert(re));
         retstat|=2;reached=false;
-        return {s:'ret',e:rn.op==='RETURN'&&!rn.bad?(rn.r||re):conv(pconvert(re),ft),rt:ft};
+        return {s:'ret',e:rn.op==='RETURN'&&!rn.bad?(rn.r||re):conv(pconvert(re),ft),rt:ft,rsrc:re.src,rlex:re};
       case 'goto':
         take();if(tok.t!=='id')syntax();var gl=tok.v;take();want(';');if(unr)unreach();
         if(!labels[gl])labels[gl]={def:false,line:line,used:true};else labels[gl].used=true;
@@ -1076,7 +1083,7 @@ function ccom(src,o){
         return {s:'goto',lab:gl};
       }
     }
-    var e=expr();want(';');
+    var e=fx(expr);want(';');
     if(unr)unreach();
     if(o.lint){lintEffect(e);lw(e,'eff')}
     return {s:'expr',e:e};
@@ -1090,7 +1097,7 @@ function ccom(src,o){
   function compound(fnBody){
     want('{');
     blevel++;scopes.push(Object.create(null));tags.push(Object.create(null));
-    var list=[];
+    var list=[];list.decls=[]; /* decls: what the declarations allocate, in order, with the automatics' initializations */
     /* declarations first */
     while(startsDecl()){
       try{declaration(list)}catch(e){if(!(e instanceof SynErr))throw e;if(!recover(false))break}
@@ -1103,7 +1110,7 @@ function ccom(src,o){
     var endLn=tok.line;if(is('}'))take();
     scopeEnd(endLn);
     blevel--;scopes.pop();tags.pop();
-    return {s:'block',list:list,endLn:endLn};
+    return {s:'block',list:list,endLn:endLn,decls:list.decls};
   }
   function scopeEnd(endLn){ /* lint: the locals of this block */
     var sc=scopes[scopes.length-1];
@@ -1126,14 +1133,16 @@ function ccom(src,o){
       if(cls==='typedef'){var ts=defid(d,'typedef',blevel);ts.cls='typedef';ts.t=d.t}
       else if(isFn(d.t)&&blevel>0){
         var fs=lookup(d.name);
-        if(!fs||fs.lev>0&&fs.cls!=='extern'){fs=defid(d,'extern',blevel)}
+        if(!fs||fs.lev>0&&fs.cls!=='extern'){fs=defid(d,'extern',blevel);if(list.decls)list.decls.push({sym:fs,ext:true,isNew:true})}
         else if(fs.implicit){fs.t=d.t;fs.implicit=false;scopes[scopes.length-1][d.name]=fs}
         else if(!tsame(fs.t,d.t)&&!(isFn(fs.t)&&tsame(fs.t.to,d.t.to)))uerror('redeclaration of '+d.name);
         else scopes[scopes.length-1][d.name]=fs;
       }else{
         if(cls==='auto'&&blevel===0)uerror('illegal class');
         if(cls==='register'&&!(isIntT(d.t)||isPtr(d.t))){cls='auto'}
+        var known=cls==='extern'&&!!lookup(d.name);
         var s=defid(d,cls,blevel);
+        if(list.decls&&s.cls!=='typedef')list.decls.push({sym:s,ext:cls==='extern',isNew:!known});
         if(s.lev===blevel&&s.cls!=='extern'){
           if(cls==='static'){s.cls='static';s.fn=curFn;s.label='L'+(++SEQ);statics.push(s);if(!s.inDecl){s.inDecl=true;globals.push(s)}}
           else if(!s.local){s.local=true;curFn.locals.push(s)}
@@ -1161,11 +1170,13 @@ function ccom(src,o){
       }else{var e=assign();uerror('illegal lhs of assignment operator');void e}
       void lhs;return;
     }
-    var r=is('{')?(take(),(function(){var x=assign();eat(',');want('}');return x})()):assign();
+    var r=fx(function(){return is('{')?(take(),(function(){var x=assign();eat(',');want('}');return x})()):assign()});
     useSet({op:'NAME',sym:s},r,'=');
-    var a=bt('=',{op:'NAME',t:s.t,sym:s,line:line},pconvert(r));
+    var a=bt('=',{op:'NAME',t:s.t,sym:s,line:line,src:{o:'NAME',sym:s}},pconvert(r));
     lw(a,'eff');
-    list.push({s:'expr',e:a});
+    if(r.lexev){a=withSrc(a,a,a.src);a.lexev=r.lexev}
+    var ist={s:'expr',e:a,isInit:true};
+    list.push(ist);if(list.decls)list.decls.push({init:ist});
   }
   /* an initializer of static data: what goes in it */
   function initializer(t,top,sym){
@@ -1208,7 +1219,7 @@ function ccom(src,o){
       return scalarInit(t,e);
     }
     function scalarInit(t,e){
-      if(isFlt(t)){if(e.op==='ICON'&&!e.sym)return {f:e.v,t:t};if(e.op==='FCON'){if(t.k==='float'&&Math.abs(e.v)>1.7014117331926443e38)cerror('floating point exception');return {f:e.v,t:t}}uerror('illegal initialization');return {i:0,t:t}}
+      if(isFlt(t)){if(e.op==='ICON'&&!e.sym)return {f:e.v,t:t,src:e.src};if(e.op==='FCON'){if(t.k==='float'&&Math.abs(e.v)>1.7014117331926443e38)cerror('floating point exception');return {f:e.v,t:t,src:e.src}}uerror('illegal initialization');return {i:0,t:t}}
       if(isPtr(t)&&(isPtr(e.t))&&!isICON(e)){var ad=addrConst(e);if(ad)return ad;uerror('illegal initialization');return {i:0,t:t}}
       if(e.op==='ICON'){if(isPtr(t)&&e.v!==0&&!e.sym)werror('illegal combination of pointer and integer, op =');return {i:e.v,t:t,sym:e.sym}}
       if(e.op==='FCON'&&isIntT(t))return {i:e.v|0,t:t};
@@ -1240,8 +1251,9 @@ function ccom(src,o){
       if(cls==='typedef'){var ts=defid(d,'typedef',0);ts.cls='typedef';ts.t=d.t}
       else{
         var init=!isFn(d.t)&&(is('=')||startsInit());
-        var s=defid(d,'x',0,false),had=s.cls;
+        var s=defid(d,'x',0,false),had=s.cls,first=!s.inDecl&&!s.implicit;
         if(!s.inDecl){s.inDecl=true;globals.push(s)}
+        unit.top.push({s:s,first:first,init:init,cls:cls});
         if(cls==='static')s.cls='static';
         else if(isFn(d.t))s.cls=had==='static'?'static':had==='fn'?'fn':'fn';
         else if(init)s.cls=had==='static'?'static':'extdef';
@@ -1264,11 +1276,12 @@ function ccom(src,o){
     var s=scopes[0][d.name];
     if(s&&s.defined){uerror('redeclaration of '+d.name);s={name:d.name,t:d.t}}
     else if(s){if(!tsame(s.t.to||T.int,d.t.to)&&!s.implicit)uerror('redeclaration of '+d.name);s.t=d.t;s.implicit=false}
-    else{s=newSym(d.name,cls,d.t,0);scopes[0][d.name]=s;globals.push(s);s.inDecl=true}
+    else{s=newSym(d.name,cls,d.t,0);scopes[0][d.name]=s;globals.push(s);s.inDecl=true;s.fnNew=true}
     if(cls==='static')s.cls='static';else if(s.cls!=='static')s.cls='fn';
     s.defined=true;s.line=d.line;s.file=file;
     var F={name:d.name,sym:s,t:d.t,params:[],locals:[],line:d.line,file:file,va:vaflag,argsused:argsused};
     vaflag=-1;argsused=false;
+    F.isNew=!!s.fnNew;F.regDecl=[];unit.top.push({F:F});
     curFn=F;funcs.push(F);labels=Object.create(null);retstat=0;reached=true;
     blevel=1;scopes.push(Object.create(null));tags.push(Object.create(null));
     (d.fparams||d.params||[]).forEach(function(p){
@@ -1283,7 +1296,7 @@ function ccom(src,o){
           var pd=declarator(pa.t),ps2=scopes[1][pd.name];
           if(!ps2||ps2.cls!=='param'){uerror('declared argument '+pd.name+' is missing');ps2=newSym(pd.name,'auto',pd.t,1);scopes[1][pd.name]=ps2}
           else if(ps2.declared)uerror('redeclaration of formal parameter, '+pd.name);
-          else{ps2.t=pd.t;ps2.declared=true;if(pa.cls==='register')ps2.reg=true}
+          else{ps2.t=pd.t;ps2.declared=true;if(pa.cls==='register'){ps2.reg=true;F.regDecl.push(ps2)}}
           if(!eat(','))break;
         }
         want(';');
@@ -2370,11 +2383,13 @@ P.command({names:['a.out'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
   P.typeLine('Segmentation fault'+(cored?' (core dumped)':''),'err');P.queue(function(){P.status(139)});
 }});
 
-/* ---------- ccom's second half, cc -S: VAX assembly language in pcc's layout (lib/pcc/code.c, local2.c, table.c): each function
-   starts .word Lmask and jumps to its prologue at the end (subl2 for the frame), which jumps back; locals from -4(fp) down,
-   parameters from 4(ap), register variables from r11; strings in .data 1 where they are met, doubles in .data; pcc's own
-   label numbers. The code is pcc's for the common shapes (moves, the three-operand arithmetic, compares and branches, calls,
-   loops), simpler for the rest. as reads it back: what each line assembles to, and so how big an object is ---------- */
+/* ---------- ccom's second half, cc -S: VAX assembly language as /lib/ccom writes it. The declarations and functions, in the
+   source's order, go to pcc.js, which builds pcc's trees from each expression's source form and generates code from them as pcc's
+   first and second passes do (lib/mip, lib/pcc: trees.c, optim.c, local.c, code.c, cgram.y's actions; reader.c, order.c, match.c,
+   allo.c, local2.c and table.c). A function it cannot lay out is laid out by fn() below, pcc's layout for the common shapes: each
+   function starts .word Lmask and jumps to its prologue at the end (subl2 for the frame), which jumps back; locals from -4(fp)
+   down, parameters from 4(ap), register variables from r11. as reads it back: what each line assembles to, and so how big an
+   object is ---------- */
 function vaxAsm(unit){
   var o=[],lab=10,pend=[],lab2=100000;
   function gl(){return ++lab}
@@ -2385,6 +2400,14 @@ function vaxAsm(unit){
   function asciz(b){var s='';b.forEach(function(c){s+=c===34?'\\"':c===92?'\\\\':c>=32&&c<127?String.fromCharCode(c):'\\'+c.toString(8)});return s}
   E('LL0:');E('\t.data');
   var strLab={};
+  var PC=P.bsdPcc?P.bsdPcc({gl:gl,E:E,T:T,tptr:tptr,tarr:tarr,tfn:tfn,tsize:tsize,talign:talign,isFn:isFn,isArr:isArr,strs:unit.strs,dataInit:function(t,v){dataInit(t,v)}}):null;
+  if(PC&&unit.top){ /* pcc's order: each declaration and function where the source has it */
+    unit.top.forEach(function(it){
+      if(it.F){var o0=o.length,l0=lab,l2=lab2;if(PC.fn(it.F,it.F.isNew)!==true){o.length=o0;lab=l0;lab2=l2;fn(it.F)}return}
+      PC.glob(it);
+    });
+    return o.join('\n')+'\n';
+  }
   unit.globals.forEach(function(s){
     if(isFn(s.t)||s.cls==='typedef'||s.cls==='x')return;
     if(s.cls==='extern'){if(!s.implicit&&s.lev===0)gl();return} /* pcc numbers a declared extern too (an unused extern int errno; moves the labels after it on by one) */
@@ -2627,10 +2650,12 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
   function sym(n){if(!syms[n]){syms[n]={n:n,def:false,ext:false,ord:lseen[n]!==undefined?lseen[n]:seen++};order.push(n)}return syms[n]}
   function lref(n){if(lseen[n]===undefined)lseen[n]=seen++} /* an L name's first appearance: where as enters it in its table, which matters if a .set defines it */
   function add(n){if(seg==='t')tsz+=n;else dsub[sub]+=n}
+  var TX=[],TL=Object.create(null); /* the text's labels, jxxx branches and aligns, in order, for asjxxx.c's jxxxfix */
   function osize(op,a,sz){ /* an operand specifier's bytes */
     a=a.trim();if(!a)return 0;
     if(/^r\d+$|^(ap|fp|sp|pc)$/.test(a))return 1;
     if(/^\$-?\d+$/.test(a)){var v=+a.slice(1);return v>=0&&v<64?1:1+sz}
+    if(/^\$0[dDfF]/.test(a))return 1+sz; /* a floating immediate */
     if(/^\$/.test(a)){refs(a.slice(1));relocs++;return 1+(sz>4?sz:4)}
     if(/^\*/.test(a))return osize(op,a.slice(1),sz);
     if(/^-?\(r\d+\)\+?$|^-\(sp\)$|^\((ap|fp|sp)\)$/.test(a))return 1;
@@ -2644,6 +2669,7 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
     for(;;){
       var lm=l.match(/^\s*([A-Za-z_.$][A-Za-z0-9_.$]*|\d+)\s*:/);if(!lm)break;var nm=lm[1];
       if(!/^L|^\d/.test(nm)){var ds=sym(nm);ds.def=true;ds.seg=seg;ds.sub=sub;ds.off=seg==='t'?tsz:dsub[sub]}else lref(nm);
+      if(seg==='t'){var te={tag:0xF6,v:tsz,s:/^L|^\d/.test(nm)?null:ds};TX.push(te);TL[nm]=te}
       labels[nm]=true;l=l.slice(lm[0].length);
     }
     l=l.trim();if(!l)continue;
@@ -2654,7 +2680,7 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
       switch(op){
       case '.text':seg='t';sub=0;break;case '.data':seg='d';sub=Math.min(3,Math.max(0,+args[0]||0));break;
       case '.globl':args.forEach(function(x){sym(x.trim()).ext=true});break;
-      case '.align':var al=1<<(+args[0]||0);if(seg==='t')tsz=Math.ceil(tsz/al)*al;else dsub[sub]=Math.ceil(dsub[sub]/al)*al;break;
+      case '.align':var al=1<<(+args[0]||0);if(seg==='t'){tsz+=1;TX.push({tag:0xFD,v:tsz,fear:al-1})}else dsub[sub]=Math.ceil(dsub[sub]/al)*al;break;
       case '.byte':add(args.length);break;case '.word':add(2*args.length);args.forEach(function(x){refs(x)});break;case '.long':add(4*args.length);args.forEach(function(x){if(/[A-Za-z_]/.test(x)){refs(x);relocs++}});break;
       case '.float':add(4*args.length);break;case '.double':add(8*args.length);break;
       case '.space':add(+args[0]||0);break;
@@ -2675,11 +2701,57 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
     if(na!==undefined&&args.length<na)errs.push('"'+name+'", line '+ln+': Too few arguments'); /* ascode.c insout */
     else if(na!==undefined&&args.length>na){errs.push('"'+name+'", line '+ln+': Too many arguments');args=args.slice(0,na)}
     var sz=/[d]$|q$/.test(op)&&!/^(cvt.d|movd|addd|subd|muld|divd|cmpd|tstd|mnegd|clrd)/.test(op)?8:/(b2|b3|b)$/.test(op)?1:/(w2|w3|w)$/.test(op)?2:/d[23]?$/.test(op)?8:4;
-    if(/^j/.test(op)||/^b(r|neq|eql|gtr|leq|geq|lss|vc|vs|cc|cs)/.test(op)){args.forEach(function(x){refs(x)});add(2);continue}
-    var n=1;if(op==='calls'){n+=osize(op,args[0],1)+osize(op,args[1],4);add(n);continue}
-    args.forEach(function(x){n+=osize(op,x,/^cvt/.test(op)?4:sz)});
+    if(/^j/.test(op)&&op!=='jmp'&&op!=='jsb'){ /* a jxxx: its short form (the branch, its operands and a byte displacement); jxxxfix lengthens it */
+      var jn=2,jt=opTypes(op,4);for(var ja=0;ja<args.length-1;ja++)jn+=osize(op,args[ja],jt[ja]||4);
+      var jd=(args[args.length-1]||'').trim();refs(jd);
+      if(seg==='t'){tsz+=jn;TX.push({tag:0xFF,v:tsz,fear:op==='jbr'?1:3,dname:jd,bump:0})}else add(jn);
+      continue;
+    }
+    if(/^b(r|neq|eql|gtr|leq|geq|lss|vc|vs|cc|cs)/.test(op)){args.forEach(function(x){refs(x)});add(2);continue}
+    var n=1,ot=opTypes(op,sz);if(op==='calls'){n+=osize(op,args[0],1)+osize(op,args[1],4);add(n);continue}
+    args.forEach(function(x,k){n+=osize(op,x,ot[k]||sz)});
     add(n);
   }
+  /* asjxxx.c jxxxfix: a jxxx whose label is out of a byte's reach becomes brw, or a reversed branch over brw; one that can reach
+     an earlier jump to the same label is tunnelled through it; the aligns then take what they need */
+  (function jxxxfix(E){
+    var ACTIVE=0xFF,NOTYET=0xFE,ALIGN=0xFD,INACTIVE=0xFC,TUNNEL=0xFA,jbrf=1,jxf=3,nchange=1,bad=0,a,b,j,d,displ;
+    E.forEach(function(e){if(e.tag===ACTIVE){e.dest=TL[e.dname];if(!e.dest)e.tag=INACTIVE}});
+    function bump(st){var cum=0;for(var k=st;k<E.length;k++){var e=E[k],tg=e.tag;if(tg===NOTYET){e.tag=INACTIVE;e.bump=1;cum+=e.fear}if(tg>=0xF5)e.v+=cum}tsz+=cum}
+    while(nchange){
+      nchange=0;var still=0,tunnel=null;
+      for(a=0;a<E.length;a++){
+        j=E[a];var tag=j.tag;
+        if(tag<=0xF8)continue;
+        if(tag===ALIGN){tunnel=null;continue}
+        if(j.fear===jbrf||(tag===INACTIVE&&j.bump))tunnel=j;
+        if(tag!==ACTIVE)continue;
+        displ=j.dest.v-j.v;
+        if(displ<-128||displ>127){
+          if(j.fear>jbrf&&tunnel&&tunnel.dest===j.dest&&tunnel.v-j.v>=-128+jxf){j.dest=tunnel;j.tag=TUNNEL;continue}
+          tunnel=j;j.tag=NOTYET;nchange++;continue;
+        }
+        if(displ>=0){
+          for(b=a+1;b<E.length;b++){d=E[b];if(d.v>j.dest.v)break;if(d.tag<=0xFB)continue;if(d.tag===ALIGN)bad++;displ+=d.fear}
+          if(displ<=127)j.tag=INACTIVE;else still++;
+        }else{
+          for(b=a-1;b>=0;b--){d=E[b];if(d.v<=j.dest.v)break;if(d.tag<=0xFB)continue;if(d.tag===ALIGN)bad++;displ-=d.fear}
+          if(displ>=-128)j.tag=INACTIVE;else still++;
+        }
+      }
+      if(nchange===0){
+        if(still){E.forEach(function(e){if(e.tag===ACTIVE)e.tag=bad?NOTYET:INACTIVE});if(bad)bump(0)}
+        for(a=0;a<E.length;a++){
+          j=E[a];if(j.tag!==ALIGN)continue;
+          displ=(j.v-1)&j.fear;
+          if(displ===0)j.fear=-1;
+          else{j.fear=(j.fear+1)-displ;if(j.fear===1)continue;j.fear-=1}
+          j.tag=NOTYET;bump(a);j.tag=INACTIVE;
+        }
+      }else bump(0);
+    }
+    E.forEach(function(e){if(e.s)e.s.off=e.v});
+  })(TX);
   /* asmain.c roundsegments: each piece of text and data rounded to a longword, the data's pieces one after another after the text */
   var text=Math.ceil(tsz/4)*4,dbase=[],data=0;
   for(var k=0;k<4;k++){dbase[k]=data;data+=Math.ceil(dsub[k]/4)*4}
@@ -2692,8 +2764,21 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
   });
   return {text:text,data:data,bss:bss,syms:S,nm:NM,relocs:relocs,errs:errs};
 }
+/* the size of the data each operand of an instruction is (bin/as/instrs): an immediate operand carries that many bytes */
+function opTypes(op,sz){
+  var B={b:1,w:2,l:4,f:4,d:8,q:8,g:8},m;
+  if((m=/^cvtr?([bwlfdg])([bwlfdg])$/.exec(op))||(m=/^movz([bw])([wl])$/.exec(op)))return [B[m[1]],B[m[2]]];
+  if(op==='ashl')return [1,4,4];if(op==='ashq')return [1,8,8];
+  if(/^(extz?v|cmpz?v)$/.test(op))return [4,1,4,4];if(op==='insv')return [4,4,1,4];
+  if(op==='emul')return [4,4,4,8];if(op==='ediv')return [4,8,4,4];
+  if(op==='movc3'||op==='cmpc3')return [2,4,4];
+  if(/^case([bwl])$/.test(op)){var c=B[op.charAt(4)];return [c,c,c]}
+  if(/^jb[sc]{1,2}i?$/.test(op))return [4,1];if(/^jlb[sc]$/.test(op))return [4];
+  if(/^jaob/.test(op))return [4,4];if(/^jsob/.test(op))return [4];
+  return [sz,sz,sz,sz,sz,sz];
+}
 /* how many operands each instruction takes (bin/as/instrs) */
-var NARGS=(function(){var O=Object.create(null);'0:rei ldpctx svpctx xfc bpt halt rsb ret nop escd esce escf|1:jbc jlbc jbs jlbs jbcc jbsc jbcs jbss jbr jcc jcs jvc jvs jlss jlssu jleq jlequ jeql jeqlu jneq jnequ jgeq jgequ jgtr jgtru chmk chme chms chmu bugw bugl pushl clrb clrw clrf clrl clrd clrg clrq clrh clro incb incw incl tstb tstw tstl tstf tstd decb decw decl pushr popr movpsl bispsw bicpsw pushab pushaw pushaf pushal pushad pushag pushaq pushah pushao bneq bnequ beql beqlu bgtr bleq brb brw jmp bsbb bsbw jsb|2:mtpr mfpr movb movw movl movq movo movf mnegb mnegw mnegl mnegf mnegg mnegd mcomb mcomw mcoml cvtfl cvtrfl cvtdl cvtrdl cvtgl cvtrgl movzbw movzbl movzwl cmpb cmpw cmpl cmpf cmpd cmpg addb2 addh2 addw2 addl2 adwc adawi subb2 subw2 sbwc mulb2 mulw2 mull2 divb2 divw2 divl2 bitb bitl bitw bisb2 bisw2 bisl2 bicb2 bicw2 bicl2 xorb2 xorw2 xorl2 movab movaw movaf moval movad movag movaq insque remque insqhi insqti remqhi remqti blbs blbc sobgeq sobgtr callg calls|3:prober probew addb3 addh3 addw3 addl3 subb3 subw3 mulb3 mulw3 mull3 divb3 divw3 divl3 bisb3 bisw3 bisl3 bicb3 bicw3 bicl3 xorb3 xorw3 xorl3 ashl ashq rotl polyf polyd polyg polyh bbs bbc bbss bbcs bbsc bbcc bbssi bbcci aoblss aobleq caseb casew casel movc3 cmpc3 locc skpc movp cmpp3 cvtlp cvtpl|4:emul ediv ffc ffs extv extzv cmpv cmpzv insv acbb acbw acbl acbf acbd acbg scanc spanc matchc crc cmpp4 addp4 subp4 cvtps cvtsp editpc|5:emodf emodd emodg emodh movc5 cmpc5 cvtpt cvttp|6:index movtc movtuc addp6 subp6 mulp divp ashp'.split('|').forEach(function(g){var x=g.split(':');x[1].split(' ').forEach(function(n){O[n]=+x[0]})});return O})();
+var NARGS=(function(){var O=Object.create(null);'0:rei ldpctx svpctx xfc bpt halt rsb ret nop escd esce escf|1:jbr jcc jcs jvc jvs jlss jlssu jleq jlequ jeql jeqlu jneq jnequ jgeq jgequ jgtr jgtru chmk chme chms chmu bugw bugl pushl clrb clrw clrf clrl clrd clrg clrq clrh clro incb incw incl tstb tstw tstl tstf tstd decb decw decl pushr popr movpsl bispsw bicpsw pushab pushaw pushaf pushal pushad pushag pushaq pushah pushao bneq bnequ beql beqlu bgtr bleq brb brw jmp bsbb bsbw jsb|2:jlbc jlbs jsobgeq jsobgtr mtpr mfpr movb movw movl movq movo movf mnegb mnegw mnegl mnegf mnegg mnegd mcomb mcomw mcoml cvtfl cvtrfl cvtdl cvtrdl cvtgl cvtrgl movzbw movzbl movzwl cmpb cmpw cmpl cmpf cmpd cmpg addb2 addh2 addw2 addl2 adwc adawi subb2 subw2 sbwc mulb2 mulw2 mull2 divb2 divw2 divl2 bitb bitl bitw bisb2 bisw2 bisl2 bicb2 bicw2 bicl2 xorb2 xorw2 xorl2 movab movaw movaf moval movad movag movaq insque remque insqhi insqti remqhi remqti blbs blbc sobgeq sobgtr callg calls|3:jbc jbs jbcc jbsc jbcs jbss jbcci jbssi jaoblss jaobleq prober probew addb3 addh3 addw3 addl3 subb3 subw3 mulb3 mulw3 mull3 divb3 divw3 divl3 bisb3 bisw3 bisl3 bicb3 bicw3 bicl3 xorb3 xorw3 xorl3 ashl ashq rotl polyf polyd polyg polyh bbs bbc bbss bbcs bbsc bbcc bbssi bbcci aoblss aobleq caseb casew casel movc3 cmpc3 locc skpc movp cmpp3 cvtlp cvtpl|4:jacbb jacbw jacbl jacbf jacbd emul ediv ffc ffs extv extzv cmpv cmpzv insv acbb acbw acbl acbf acbd acbg scanc spanc matchc crc cmpp4 addp4 subp4 cvtps cvtsp editpc|5:emodf emodd emodg emodh movc5 cmpc5 cvtpt cvttp|6:index movtc movtuc addp6 subp6 mulp divp ashp'.split('|').forEach(function(g){var x=g.split(':');x[1].split(' ').forEach(function(n){O[n]=+x[0]})});return O})();
 function splitArgs(s){var r=[],cur='',q=false,d=0;for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c==='"')q=!q;if(!q&&c==='(')d++;if(!q&&c===')')d--;if(c===','&&!q&&d===0){r.push(cur);cur=''}else cur+=c}if(cur.trim())r.push(cur);return r}
 function strLen(s){var m=s.match(/"((?:\\.|[^"\\])*)"/);if(!m)return 0;var b=m[1],n=0;for(var i=0;i<b.length;i++){if(b.charAt(i)==='\\'){i++;if(/[0-7]/.test(b.charAt(i))){var k=0;while(k<2&&/[0-7]/.test(b.charAt(i+1))){i++;k++}}}n++}return n}
 function objSize(a){ /* a.out.h: the header, text, data, relocation, symbols and their strings */
