@@ -14,9 +14,9 @@
      system, nothing at all comes; with only the CCP and BDOS bad, the BIOS signs on and then nothing (on z80pack,
      whatever the rest of the CCP happens to do: zeros over part of it there gave a stray Bdos Err On A: Select).
    - the way back is the one of the day: boot the CP/M distribution diskette, SYSGEN from it onto the machine's own disk,
-     and PIP the programs back onto it (B:=*.COM). The owner's hands are the terminal's word DISK: DISK DIST puts the
-     distribution diskette in drive A and this machine's own disk in drive B (its unreadable disk taken out) and
-     presses reset; DISK OWN puts the own disk back in A and presses reset. What is done to the distribution diskette
+     and PIP the programs back onto it (B:=*.COM). The owner's hands are SET-UP's DISKS key: the distribution
+     diskette goes in drive A and this machine's own disk in drive B (its unreadable disk taken out), and reset is
+     pressed; or the own disk goes back in A, and reset. What is done to the distribution diskette
      itself is not kept: it is the owner's working copy, and goes in each time as it came. What is lost from the own
      disk and not on the distribution diskette (TERM, the games, the site's files) comes back only when the browser's
      data for the site is cleared, as the disk comes. */
@@ -81,6 +81,7 @@ P.setup(function(){
   W=P.wreck;
   if(!on())return;
   W.boot=start;
+  P.setupKey({label:'DISKS',help:'the diskettes in drives a and b, and the distribution diskette to put in',run:disksKey});
   /* the damage as kept, read before the engine has its key (the files' key, with damage for files), so that the sign-on
      can be left out: with the loader or the BIOS not the system, or another size of system, the start types its own */
   var d=location.pathname.replace(/[^\/]*$/,''),s=P.saved((P.machine||'cpm')+'/damage'+(d==='/'?'':':'+d));
@@ -113,14 +114,21 @@ function dist(){ /* the distribution diskette's CCP: its files in drive A, the o
 }
 function ccp(){P.ask('A>',function(l){if(l&&l.trim())P.exec(l);P.queue(ccp)})}
 
-/* ---------- the owner's hands: the terminal's word DISK ---------- */
-P.command({names:['disk'],help:"the owner's diskettes",terminal:true,noHelpFlag:true,enabled:function(p){return !!p.destroy},run:function(a,raw,w){
-  var x=(w[1]||'').toLowerCase(),d=P.cpmDisk.dist;
-  if(x==='dist'&&!d){W.mark({dist:true});P.queue(function(){location.reload()});return}
-  if(x==='own'&&d){W.mark({dist:null});P.queue(function(){location.reload()});return}
-  if(d)P.say(['drive a holds the cp/m 2.2 distribution diskette, drive b this machine\'s own disk.',
-    'disk own: the owner puts the own disk back in drive a, and presses reset.']);
-  else P.say(['drive a holds this machine\'s own disk, drive b a disk that cannot be read.',
-    'disk dist: the owner puts the cp/m 2.2 distribution diskette in drive a and the own disk in drive b, and presses reset.']);
-}});
+/* ---------- the owner's hands: SET-UP's DISKS key ---------- */
+function disksKey(su){
+  var d=P.cpmDisk.dist;
+  su.choose('disks',[
+    {text:'drive a: '+(d?'the cp/m 2.2 distribution diskette':'this machine\'s own disk')},
+    {text:'drive b: '+(d?'this machine\'s own disk':'a disk that cannot be read')},
+    {text:''},
+    {text:'put in drive a, and press reset:'},
+    {text:'this machine\'s own disk',value:'own',current:!d},
+    {text:'the cp/m 2.2 distribution diskette (this machine\'s own disk to drive b)',value:'dist',current:d}
+  ],function(v){
+    if(!v)return;
+    if((v==='dist')===d){su.say('it is in drive a already.');return}
+    W.mark({dist:v==='dist'?true:null});
+    su.close();location.reload();
+  });
+}
 })(window.Phosphor);

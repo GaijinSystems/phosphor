@@ -594,7 +594,6 @@ function immediate(text){
   var w=(text.match(/^[A-Z]+/)||[''])[0],rest=text.slice(w.length);
   if(phosphor()&&w&&TERMINAL[w]&&!/^\s*=/.test(rest)){terminal(w,rest.trim(),function(){prompt()});return}
   if(joke(text))return;
-  if(/^ *D *I *S *K *($| [A-Z])/.test(text)&&destroy()){disks(text.replace(/^ *D *I *S *K */,'').trim());return}
   var r=null;
   if(dosIn)try{r=dos(text,false)}catch(e){if(e&&e.dos!==undefined){dosMessage(e.dos);basicPrompt();return}throw e}
   if(r!==null){afterDos(r,false,function(){prompt()});return}
@@ -916,11 +915,32 @@ function spin(){
   home();mem[CV]=23;dirty=true;prompt();
 }
 
-/* ---------- the owner's other disks: the terminal's own word DISK (destroy: yes) ----------
+/* ---------- the owner's other disks: SET-UP's DISKS key (destroy: yes) ----------
    What the owner of 1984 did with a disk that no longer booted: boot the DOS 3.3 System Master that came with the
    drive, put the disk back in drive 1, and INIT it (an empty DOS 3.3 disk with only the greeting program); or put in
    the backup made of the disk while it was good. Here the backup is the disk as it came: the site's files on it, the
-   visitor's gone. */
+   visitor's gone. Booting either stops whatever the Apple was doing, as the real reboot did. */
+function disksKey(su){
+  su.choose('disks',[
+    {text:'drive 1: '+(disk&&disk.blank?'a new disk, never formatted':'this apple\'s own disk')},
+    {text:''},
+    {text:'the dos 3.3 system master: boot it, then this disk back in drive 1',value:'MASTER'},
+    {text:'the backup of this disk, as it came: in drive 1, and boot it',value:'BACKUP'},
+    {text:'a new disk from the box, never formatted, in place of this one',value:'BLANK'}
+  ],function(v){
+    if(!v)return;
+    if(!S){su.say('the apple is not on the glass: a key there takes you back to it first.');return}
+    if(v==='BLANK'){
+      var was=disk;disk={v:1,vol:254,hello:'HELLO',files:[],blank:true};
+      try{commit(function(){disk=was},8)}catch(e){su.say('the browser\'s storage is full: the disk stays in the drive.');return}
+      su.close();return;
+    }
+    su.close();
+    Z=null;if(col80){col80=false;layout()} /* the reboot stops what was running: Zork, a program, the monitor, a line being typed */
+    GL=null;keyCb=null;cpu=null;cpuDone=null;sleepCb=null;job=null;
+    disks(v);
+  });
+}
 function disks(a){
   if(a==='MASTER'){
     resetMemory();home();
@@ -943,16 +963,8 @@ function disks(a){
   }
   if(a==='BACKUP'){
     P.save(KEY,null);booted=false;
-    boot();return;
+    boot();
   }
-  if(a==='BLANK'){ /* a new diskette from the box, never formatted, in drive 1 in place of this one */
-    var was=disk;disk={v:1,vol:254,hello:'HELLO',files:[],blank:true};
-    try{commit(function(){disk=was},8)}catch(e){dosMessage(8);basicPrompt();return}
-    cr();say('A NEW DISK IS IN DRIVE 1.');cr();basicPrompt();return;
-  }
-  cr();
-  ['DRIVE 1 HOLDS THIS APPLE\'S OWN DISK.','DISK MASTER BOOTS THE DOS 3.3 SYSTEM','MASTER AND PUTS THIS DISK BACK IN, FOR','INIT HELLO. DISK BACKUP PUTS IN ITS','BACKUP, AS THE DISK CAME, AND BOOTS IT.','DISK BLANK PUTS IN A NEW DISK, NEVER','FORMATTED.'].forEach(function(l){say(l);cr()});
-  basicPrompt();
 }
 
 /* ---------- the screen program, and the clock that runs it ---------- */
@@ -991,6 +1003,7 @@ P.setup(function(){
   P.setPrompt(function(){return ''});
   Object.keys(P.cmds).forEach(function(n){TERMINAL[n.toUpperCase()]=1}); /* the site's own text commands */
   P.fallback=function(word,raw){openScreen(function(){prompt()});return true}; /* typed at the terminal's own prompt: back to the Apple */
+  if(destroy())P.setupKey({label:'DISKS',help:'the disk in drive 1, and the system master, the backup or a new disk to put in',run:disksKey});
   setTimeout(function(){
     P.queue(function(){
       if(P.profile.problems.length)return P.readKey('',true);

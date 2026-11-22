@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "c128-1986", the computer itself. It takes the whole glass from power-on: the
    VIC-II's 40 columns (and the VDC's 80, ESC X), the keyboard, a little of the memory map, the SID's tones,
-   and the two BASICs. GO 64 is a C64 until the reset button (RESET at READY., or a reload).
+   and the two BASICs. GO 64 is a C64 until the reset button (SET-UP's RESET key, or a reload).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
 'use strict';
@@ -102,7 +102,7 @@ P.program(function(S){
     ready:function(){
       M.editing={cb:function(text){
         var t=text.replace(/^ +/,'').toUpperCase();
-        if(wedge(t))return;
+        if(rival(t))return;
         M.basic.direct(text);
         if(M.basic.state==='ready')machine.ready(); /* a program line, or nothing: no READY., just the next line */
       },scr:M.scr,r:M.scr.r,c:0,direct:true};
@@ -152,17 +152,32 @@ P.program(function(S){
     k.forEach(function(x){typeKey(x)});
   }
   function typeIn(s){for(var i=0;i<s.length;i++)typeKey(s.charCodeAt(i))}
-  /* ---------- the owner's DISK words and RESET, at READY. ---------- */
-  function wedge(t){
-    var m;
-    if(/^DISK( BACKUP| BLANK)?$/.test(t)&&P.profile.destroy){ /* the owner's other disks: a backup of this one, made when it was new (the site's files on it, the visitor's not), and new ones from the box */
-      if(t==='DISK'){say('\rDRIVE 8 HOLDS THIS C128\'S OWN DISK.\rDISK BACKUP PUTS ITS BACKUP IN, AS IT\rCAME. DISK BLANK PUTS IN A NEW DISK,\rNEVER FORMATTED. HEADER"NAME,ID"\rFORMATS THE ONE IN THE DRIVE.\r');ok();return true}
-      if(t==='DISK BLANK'){drive.newDisk();say('\rA NEW DISK IS IN DRIVE 8.\r');ok();return true}
-      drive.backup();say('\rTHE BACKUP IS IN DRIVE 8.\r');ok();return true;
-    }
-    if(t==='RESET'){M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});return true}
-    return rival(t);
-  }
+  /* ---------- the owner's hands, on SET-UP's keys: the reset button, and the disks for drive 8 ---------- */
+  if(P.profile.destroy)P.setupKey({label:'DISKS',help:'the disk in drive 8, and its backup or a new disk to put in',run:function(su){
+    /* the owner's other disks: a backup of this one, made when it was new (the site's files on it, the visitor's not),
+       and new ones from the box; HEADER"NAME,ID" formats the one in the drive */
+    su.choose('disks',[
+      {text:'drive 8: '+(drive.blank?'a new disk, never formatted':'this c128\'s own disk')},
+      {text:''},
+      {text:'its backup, as it came, in place of this one',value:'backup'},
+      {text:'a new disk from the box, never formatted, in place of this one',value:'blank'}
+    ],function(v){
+      if(!v)return;
+      if(v==='blank')drive.newDisk();else drive.backup();
+      su.close();
+    });
+  }});
+  P.setupKey({label:'RESET',help:'the reset button: the c128 starts again, in c128 mode',run:function(su){ /* asked first: MORE from DISKS comes here */
+    su.choose('reset',[
+      {text:'the reset button, on the right side of the c128: it starts again in c128 mode, and what is in memory is gone.'},
+      {text:''},
+      {text:'press it',value:'press'}
+    ],function(v){
+      if(!v)return;
+      su.close();
+      M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});
+    });
+  }});
   function ok(){M.basic.state='ready';M.basic.say('\rREADY.\r');machine.ready()}
 
   /* ---------- memory: a few places that mean something ---------- */

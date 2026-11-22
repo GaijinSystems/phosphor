@@ -10,7 +10,7 @@
      log out, the guest among them. (On SYSUAF.DAT it changes nothing.)
    - INITIALIZE of DUA0:, the system disk, is refused while it is mounted, and it cannot be dismounted (commands.js).
    - the next start (a reload) fails where the real one did. ^P then gets the console (>>>).
-   - the console terminal, OPA0:, is in the machine room, and the terminal's word CONSOLE walks there and back; ^P at the
+   - the console terminal, OPA0:, is in the machine room, and SET-UP's CONSOLE key walks there and back; ^P at the
      visitor's own terminal, TXA2:, walks there and types ^P on it. At OPA0: one may log in as on any line, SYSTEM among
      them, which is how the owner mends what a guest cannot (a LOGINOUT.EXE no one may run); see the console section below.
    - the way back is the era's: at the console, B CS1 boots stand-alone BACKUP from the console floppy, and
@@ -62,6 +62,9 @@ P.setup(function(){
   W.boot=start;
   W.ctrl=ctrl;
   P.vmsTT='TXA2';
+  if(W.on)P.setupKey({label:'CONSOLE',run:consoleKey,help:function(){
+    return WHERE==='OPA0'?'back to your own terminal, TXA2:':'go to the machine room\'s console terminal, OPA0:';
+  }});
 });
 P.vmsProtected=function(n){ /* SET PROTECTION on a file: kept with the damage, so the next start finds it */
   if(!W||!W.on)return;
@@ -127,10 +130,8 @@ function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, a
 /* the system up, but no login gets through: with no SYSUAF.DAT, RETURN wakes the line, Username: is asked, LOGINOUT says it
    cannot read the file and the line is idle again (VAX/VMS V4.6, on a terminal other than the console) */
 function idle(){
-  ask('idle','',function(l){
-    if(word(l)){toOpa0(GO);return}
+  ask('idle','',function(){
     ask('idle',P.profile.loginPrompt,function(name){
-      if(word(name)){toOpa0(GO);return}
       if(!name.trim()){idle();return}
       P.typeLine('Error accessing system authorization file');
       P.typeLine('File not found');
@@ -141,8 +142,8 @@ function idle(){
 P.vmsLoginDead=function(){TOOK=true;idle()}; /* LOGOUT with SYSUAF.DAT gone: the next login fails the same way */
 
 /* ---------- the console terminal, OPA0:, and the console program (^P) ----------
-   The visitor's terminal is TXA2:. The VAX-11/785's console terminal, OPA0:, is in the machine room: the terminal's word
-   CONSOLE walks there, and back again, and ^P at TXA2: walks there and types ^P on it. On OPA0: VMS takes a login as on any
+   The visitor's terminal is TXA2:. The VAX-11/785's console terminal, OPA0:, is in the machine room: SET-UP's CONSOLE
+   key walks there, and back again, and ^P at TXA2: walks there and types ^P on it. On OPA0: VMS takes a login as on any
    line, and the visitor's process on TXA2: waits meanwhile. ^P on OPA0: puts the console program (the console LSI-11's,
    from the console floppy) in console I/O mode, >>>; the VAX goes on running. Until it halts, the console takes SHOW, SET,
    CLEAR, HELP and HALT; what needs the processor is refused, with ?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED. HALT stops
@@ -152,16 +153,14 @@ P.vmsLoginDead=function(){TOOK=true;idle()}; /* LOGOUT with SYSUAF.DAT gone: the
    System User's Guide, EK-DS780-UG-002, 1979: the console's modes, its command list and abbreviations, and its error
    messages; the PC, 80008B1F, is where an idle VAX/VMS V4.6 halts, its idle loop's BRB, seen under SIMH. The layout of SHOW's
    second line, and what B prints before VMB's own lines, are not known here: unverified) */
-var TXOUT=false,PARK=false,WHERE='TXA2',CIO=false,HALTED=false,DEAD=false,INCMD=false,PENDP=false,OPA0IN=false,RESUME=null,PROT=[],TOLD=false;
+var TXOUT=false,PARK=false,WHERE='TXA2',CIO=false,HALTED=false,DEAD=false,PENDP=false,OPA0IN=false,RESUME=null,PROT=[],TOLD=false;
 /* WHERE: the terminal the visitor is at. CIO: the console program has OPA0: (console I/O mode). HALTED: the VAX has halted;
-   DEAD: in a start that failed. INCMD: the walk began with the word CONSOLE, whose end gives TXA2:'s prompt back. PENDP: ^P
+   DEAD: in a start that failed. PENDP: ^P
    typed while a command ran on OPA0:. OPA0IN: someone is logged in there. RESUME: what VMS was reading on OPA0:, read on
    (no prompt again) once the console gives the terminal back. AWAY: each terminal's process, while the visitor is at the other */
 var AWAY={TXA2:null,OPA0:null};
-var GO='(you go to the machine room, to the VAX\'s console terminal, OPA0:. CONSOLE takes you back.)',
-  GOP='(you go to the machine room, to the VAX\'s console terminal, OPA0:, and type ^P on it. CONSOLE takes you back.)';
-function word(l){return /^\s*console\s*$/i.test(l||'')} /* the terminal's own word, which no system there reads */
-function walk(){if(WHERE==='OPA0')toTxa2();else toOpa0(GO)}
+var GO='(you go to the machine room, to the VAX\'s console terminal, OPA0:. SET-UP\'s CONSOLE key takes you back.)',
+  GOP='(you go to the machine room, to the VAX\'s console terminal, OPA0:, and type ^P on it. SET-UP\'s CONSOLE key takes you back.)';
 function rootish(u){return u===P.profile.rootName||u===P.profile.alsoRoot}
 function grab(){return {user:P.st.user,home:P.st.home,cwd:P.st.cwd,login:P.st.login,proc:P.vmsProcess()}}
 function become(s){ /* the process the visitor is at now: s, or none (a line no one is logged in at) */
@@ -210,7 +209,6 @@ function toTxa2(){
   if(HALTED&&!DEAD){gone(true);return}
   if(TOOK){if(stage()==='uaf')idle();else MODE=null;return}
   if(TXOUT){opaIdle();return} /* the line no one was logged in at: idle, as it was */
-  if(INCMD){INCMD=false;return} /* the word CONSOLE's command ends, and DCL prompts */
   shellBack();
 }
 P.vmsOther=function(){ /* the visitor's process on the other terminal, for SHOW USERS and SHOW SYSTEM */
@@ -224,22 +222,38 @@ P.vmsConsoleOut=function(){ /* LOGOUT at OPA0: its line idle again */
 };
 P.vmsStuck=function(){ /* LOGOUT refused at TXA2: where the owner would go */
   if(TOLD||WHERE!=='TXA2'||!W||!W.on)return;
-  TOLD=true;dim('(the console terminal, OPA0:, is in the machine room: CONSOLE, or ^P, takes you there.)');
+  TOLD=true;dim('(the console terminal, OPA0:, is in the machine room: SET-UP\'s CONSOLE key, or ^P, takes you there.)');
 };
-P.command({names:['console'],help:"the VAX's console terminal, in the machine room",terminal:true,noHelpFlag:true,enabled:function(p){return !!p.destroy},run:function(){
-  if(!W.on||WHERE!=='TXA2')return;
-  INCMD=true;toOpa0(GO);
-}});
+/* SET-UP's CONSOLE key: the walk to the machine room and back. What the terminal was reading where the visitor leaves it
+   is dropped, as ^P drops it (a line half typed there is no one's); a program or a command running there keeps the
+   visitor until it is done, as one has no prompt to leave */
+function consoleKey(su){
+  if(!W||!W.on)return;
+  if(WHERE==='OPA0'){
+    if(MODE==='o-busy'){su.say('a command is running at opa0:. wait for its prompt.');return}
+    su.close();
+    toTxa2();P.endRead('');
+    return;
+  }
+  var shell=!TOOK&&MODE===null;
+  if(shell&&!atShell()){su.say('a program has your terminal, txa2:. wait for its prompt.');return}
+  su.close();
+  if(shell){ /* from DCL's prompt (or Username:): what was typed there goes */
+    var kb=document.getElementById('kb');if(kb){kb.value='';kb.dispatchEvent(new Event('input',{bubbles:true}))}
+    PARK=true;P.readLine('',true,true);unpark();
+  }
+  toOpa0(GO);
+  if(!shell)P.endRead(''); /* TXA2:'s own read, a failed start's line or a halted VAX's: dropped */
+}
 /* OPA0:'s line, while VMS has it: RETURN wakes it, then Username: and Password:, as at TXA2:. TXA2:'s own, logged out,
    once the visitor has been to the console and back */
 function opaIdle(){
   if(WHERE==='OPA0')RESUME=opaIdle;
-  ask('o-idle','',function(l){if(word(l)){walk();return}opaUser()},true);
+  ask('o-idle','',function(){opaUser()},true);
 }
 function opaUser(quiet){
   if(WHERE==='OPA0')RESUME=function(){opaUser(true)};
   ask('o-user',quiet?'':P.profile.loginPrompt,function(name){
-    if(word(name)){walk();return}
     var n=name.trim().toLowerCase(),R=P.profile;
     if(!n){opaUser();return}
     if(WHERE==='OPA0'&&P.vmsUafGone&&P.vmsUafGone()){uafLogin(0);return}
@@ -283,7 +297,6 @@ function dcl(quiet){ /* DCL at OPA0: */
   if(PENDP){PENDP=false;console_();return}
   RESUME=function(){dcl(true)};
   ask('o-dcl',quiet?'':rootish(P.st.user)?P.profile.rootPrompt:P.profile.prompt,function(l){
-    if(word(l)){toTxa2();return}
     MODE='o-busy';
     if(l.trim())P.exec(l);
     P.queue(function(){
@@ -296,10 +309,7 @@ function dcl(quiet){ /* DCL at OPA0: */
 /* the VAX halted: the terminal reads, and nothing answers or echoes */
 function gone(first){
   if(first&&MODE!=='gone')dim('(the VAX has halted: nothing answers here.)');
-  ask('gone','',function(l){
-    if(word(l)){walk();return}
-    gone();
-  },true);
+  ask('gone','',function(){gone()},true);
 }
 function ctrl(k){ /* ^P */
   if(k!=='p'||!W||!W.on)return false;
@@ -309,7 +319,7 @@ function ctrl(k){ /* ^P */
     if(shell&&!atShell())return true; /* a program has TXA2:, which takes ^P as nothing */
     if(shell){ /* from DCL's prompt (or Username:): what was typed there goes, and what is typed until the console reads is no one's */
       var kb=document.getElementById('kb');if(kb){kb.value='';kb.dispatchEvent(new Event('input',{bubbles:true}))}
-      INCMD=false;PARK=true;P.readLine('',true,true);
+      PARK=true;P.readLine('',true,true);
     }
     toOpa0(GOP,true);
     if(!shell)P.endRead(''); /* TXA2:'s own read, a failed start's line or a halted VAX's: dropped */
@@ -327,7 +337,6 @@ function console_(){ /* ^P on OPA0: console I/O mode */
 }
 function consoleAsk(){
   ask('console','>>>',function(l){
-    if(word(l)){toTxa2();return}
     l=l.trim().toUpperCase().replace(/\s+/g,' ');
     var w=l.split(' ')[0];
     if(!l){consoleAsk();return}

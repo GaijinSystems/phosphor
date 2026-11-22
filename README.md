@@ -131,7 +131,7 @@ A line like `== welcome ==` starts a section; the lines after it are printed as 
 | `== mail ==` | The letter: SET-UP's MAIL page, and the guest's mail on the machines that had mail, delivered into their mailbox as their own mailer wrote it (see [Commands](#commands)). `you have mail.`, in the machine's words, shows when the guest logs in, while it is there. |
 | `== file: NAME ==` | A file in the home folder. `NAME` may be a path (`notes/todo`); folders are made as needed. A name starting with a dot is hidden (`ls -a`). A path starting with `/` goes anywhere. |
 | `== dir: NAME ==` | An empty folder. |
-| `== command: NAME \| HELP ==` | A new command that prints the section, typed at any machine's prompt, and with help text one of SET-UP's own pages (f6, f7). `NAME, OTHER` gives it two names. Without help text it is on neither SET-UP's keys nor its HELP page. It replaces a built-in of the same name, except the core ones (`man`, `clear`, `ls`, `cat`, `cd`, `pwd`, `echo`, `mail`, `alias`): switch one of those off first (`commands: -mail`) and yours takes its place. |
+| `== command: NAME \| HELP ==` | A new command that prints the section, typed at any machine's prompt, and with help text one of SET-UP's own pages (f6). `NAME, OTHER` gives it two names. Without help text it is on neither SET-UP's keys nor its HELP page. It replaces a built-in of the same name, except the core ones (`man`, `clear`, `ls`, `cat`, `cd`, `pwd`, `echo`, `mail`, `alias`): switch one of those off first (`commands: -mail`) and yours takes its place. |
 | `== man: NAME ==` | The description part of a manual page. Replaces a built-in page or adds a new one. |
 | `== boot ==` | A machine coming up after power-on, a line at a time; `text @300` waits 300 ms after the line. |
 | `== boot: ID ==` | The boot for the machines named, by the ids `machine:` and `machines:` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
@@ -271,7 +271,8 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | f3 ABOUT | the `== about ==` section (off when there is none) |
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
-| f6, f7 | your own `== command: ==` pages that have help text, by their first name; with more than two, f7 is MORE and pages through them on f6 |
+| f6 | your own `== command: ==` pages that have help text: the first, by its name; with several, once one is showing f6 reads MORE and steps to the next |
+| f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore, CONSOLE on VMS (DISKS and CONSOLE only while `destroy:` is on). With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
 | f8 DEFAULTS | the settings back to the site's own, after a Y/N question |
 
 F1 to F8 press the keys while SET-UP is up (and only then: otherwise they are the machine's, as on the C128), and so does
@@ -293,6 +294,33 @@ Phosphor.connectOffer = function (list) {        // list: [{id:'v7', name:'pdp-1
 
 Each entry may add, drop or reorder machines; `note` is shown after the year, and `go()` replaces what choosing it does
 (normally this page again with `?machine=id`, see [Choosing machines](#choosing-machines)).
+
+A machine file gives SET-UP a key of its own (on f7) with `Phosphor.setupKey`, usually from its `Phosphor.setup` hook,
+where it can see the site's settings. A key with the label of one already given replaces it.
+
+```js
+Phosphor.setupKey({
+  label: 'DISKS',                          // the key's label, in capitals
+  help: 'the disk in drive 1, and the others to put in',   // one line, on the HELP page; may be a function
+  run: function (su) {                     // pressed: su is what the key may do in SET-UP
+    su.choose('disks', [
+      {text: 'drive 1: this machine\'s own disk'},          // no value: a line of text
+      {text: 'the backup, as it came', value: 'backup'},
+      {text: 'the system master', value: 'master', current: false, disabled: false}
+    ], function (v) {                      // the value chosen, or null on Escape (SET-UP is at its settings again)
+      if (!v) return;
+      if (busy()) { su.say('not now.'); return }            // a word on SET-UP's hint line
+      su.close();                          // SET-UP goes, and the machine has the keyboard again
+      swap(v);
+    });
+  }
+});
+```
+
+`su.page(title, lines)` shows a page of text in SET-UP, the lines as the machine's own output takes them (strings,
+or `[text, class, {href}]` for a link); Escape goes back to the settings. `su.choose(title, items, done)` shows a pick
+list: `current` marks the item in use with a `*`, `disabled` shows it dim and passes it over. `su.say(msg)` puts a word on
+the hint line, and `su.close()` leaves SET-UP.
 
 **The power button.** A quick press switches the machine off and on: the picture collapses and the machine boots
 again, as a reload does, with the visitor's saved files kept. Holding it for a second and a half (a ring fills in round
@@ -570,7 +598,8 @@ there too. `DSAVE"NAME"` keeps a program, `DLOAD"NAME"` brings it back, and `SCR
 and `HEADER` work on the disk, which is kept in the browser (see [Saves](#saves)). Escape then X
 switches to the 80-column screen, light cyan on black. `GO 64`, answered with Y, makes it a
 Commodore 64, light blue on blue, with BASIC V2 (`LOAD"$",8` then `LIST` for the directory,
-`LOAD"NAME",8`), until `RESET`, which is the reset button, or a reload.
+`LOAD"NAME",8`), until the reset button (SET-UP's RESET key) or a reload. Typed, `RESET` is a
+`?SYNTAX ERROR`, as it was.
 
 `HELP` is BASIC 7.0's own: after an error in a
 program it lists the line the error was in, the error shown in reverse, and otherwise prints nothing; in C64 mode it is a
@@ -630,19 +659,23 @@ what the terminal does, and on by default; `destroy: no` in `site/config.js` tur
 |---|---|---|
 | V7, 4.3BSD, IRIX, Debian | root: `rm -rf /` (Debian's needs `--no-preserve-root`), removing the kernel, `init`, the shell or `/etc/passwd`, writing onto the disk devices, a new file system on the root | V7: the distribution tape's `mkfs` and `restor`; 4.3BSD: the console's copy of the miniroot, then `xtr`; IRIX: an install from the CD; Debian: a reinstall from the DVD |
 | MS-DOS | `FORMAT C:`, FDISK, DEBUG writing over the disk's system sectors | boot the DOS diskette in A:, FDISK, `FORMAT C: /S` |
-| CP/M | `ERA *.*`, SYSGEN of a bad image, a program writing raw sectors | `DISK DIST` (the distribution diskette), SYSGEN and PIP, then `DISK OWN` |
-| VMS | SYSTEM deleting the files the system starts from, or shutting their protection | ^P for the console, `B CS1` for stand-alone BACKUP, restore the save set |
+| CP/M | `ERA *.*`, SYSGEN of a bad image, a program writing raw sectors | DISKS in SET-UP: the distribution diskette, SYSGEN and PIP, then DISKS again for the own disk |
+| VMS | SYSTEM deleting the files the system starts from, or shutting their protection | ^P for the console (or CONSOLE in SET-UP to walk to it), `B CS1` for stand-alone BACKUP, restore the save set |
 | TOPS-20 | an `ENABLE`d OPERATOR deleting or replacing the monitor or the EXEC | Ctrl-\ for the front end, KLINIT and MTBOOT from the installation tape, DUMPER |
 | VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | DDR from the installation's own dump; MAINT's `RESTORE NOTES` gives the steps |
 | Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | BOS's `restor`, then `boot` |
-| TRS-80 | `FORMAT` or `BACKUP` over drive 0, `PURGE (SYS)` with the master password | hold BREAK at power-on (Escape in the first second) for ROM BASIC; `DISK BACKUP` puts the backup diskette in |
-| Apple IIe | `DELETE HELLO`, `INIT`, a disk left unformatted | `DISK MASTER` boots the DOS 3.3 System Master; `DISK BACKUP` gives the disk as it came |
-| Commodore 128 | `HEADER`, `SCRATCH`, a disk left unformatted | `DISK BACKUP` |
+| TRS-80 | `FORMAT` or `BACKUP` over drive 0, `PURGE (SYS)` with the master password | hold BREAK at power-on (Escape in the first second) for ROM BASIC; DISKS in SET-UP puts the backup diskette in |
+| Apple IIe | `DELETE HELLO`, `INIT`, a disk left unformatted | DISKS in SET-UP: the DOS 3.3 System Master boots, for `INIT HELLO`; or the backup, the disk as it came |
+| Commodore 128 | `HEADER`, `SCRATCH`, a disk left unformatted | DISKS in SET-UP: the backup |
 | Bulletin board | the sysop, from the `*` menu: the user file, the message bases, the file area | the menu's restore from the nightly backup |
 
-`DISK` on the CP/M machine, the TRS-80, the Apple and the Commodore stands for the owner's hand at the drive: `DISK`
-alone says what it can do (`BLANK` puts an unformatted disk in, where the real drive could have one). The Commodore,
-the Apple and the TRS-80 still start from their ROMs with nothing usable on the disk, as the real ones did.
+SET-UP's DISKS key (f7) on the CP/M machine, the TRS-80, the Apple and the Commodore is the owner's hand at the drive:
+it shows what is in each drive and offers the diskettes to put in (on the Apple and the Commodore also a new one,
+never formatted, as the real drive could have). Choosing one swaps it, and boots or resets where the owner would
+have, and the machine goes on. On VMS, SET-UP's CONSOLE key walks to the machine room's console terminal, OPA0:, and
+back to your own, TXA2:; ^P at your own terminal walks there and types ^P on it. The machines answer `DISK` and
+`CONSOLE`, typed, as they do any word they don't know. The Commodore, the Apple and the TRS-80 still start from their
+ROMs with nothing usable on the disk, as the real ones did.
 
 ### Choosing machines
 

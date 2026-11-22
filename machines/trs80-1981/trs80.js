@@ -356,10 +356,6 @@ var DOSCMD={
     if(k){line('');HELPTEXT[k].forEach(function(l){line(l)});return}
     line('Help is avaliable for the following:');
     table(HELPS,9);
-    if(!hooked)return;
-    var t=Object.keys(TERMINAL).filter(function(w){return w!=='HELP'}).sort();
-    line('The terminal\'s own, not TRSDOS\'s:');
-    table(t);
   },
   CLS:function(){cls()},
   TIME:function(a){
@@ -683,7 +679,7 @@ var MACH={
   disk:function(op,name,flag){return {wait:'disk',op:op,name:name,flag:flag}}
 };
 
-/* ---------- the site's own text commands and DISK, PHOSPHOR/CMD's doing ---------- */
+/* ---------- the site's own text commands, PHOSPHOR/CMD's doing ---------- */
 /* jokes typed at TRSDOS Ready or BASIC's > (never inside a program): Commodore's words and a few others, answered
    by a Model III owner of 1981, and Zork's magic word. Each: the line (spaces squeezed), and what is said. Keep lines under 64. */
 var JOKES=[
@@ -720,12 +716,6 @@ function wrap(t,w){
 }
 function terminal(w,args,then){
   var a=args.toLowerCase().split(/\s+/).filter(Boolean);
-  if(w==='DISK'){ /* the owner's other diskette: the backup of this one, made when it was new */
-    if(a[0]==='backup'){P.save(DISKKEY,null);line('The backup goes in drive 0, and RESET.');sleep(600,powerOn);return}
-    line('Drive 0 holds this Model III\'s own system diskette.');
-    line('DISK BACKUP puts in its backup, as it came, and presses RESET.');
-    then();return;
-  }
   var name=w.toLowerCase();
   if(!P.has(P.cmds,name)){then();return}
   leave(function(){
@@ -1053,6 +1043,22 @@ function openScreen(after){
     return {feed:feed,draw:function(){dirty=true;draw()},resize:function(){layout();draw()}};
   });
 }
+/* the owner's other diskette, SET-UP's DISKS key (destroy: yes): the backup of this one, made when it was new, goes in
+   drive 0 and RESET is pressed, which stops whatever the Model III was doing */
+function disksKey(su){
+  su.choose('disks',[
+    {text:'drive 0: this model iii\'s own system diskette'},
+    {text:''},
+    {text:'its backup, as it came: in drive 0, and reset',value:'backup'}
+  ],function(v){
+    if(!v)return;
+    if(!S){su.say('the model iii is not on the glass: a key there takes you back to it first.');return}
+    su.close();
+    P.save(DISKKEY,null);
+    Z=null;GL=null;keyCb=null;
+    powerOn();
+  });
+}
 function closeScreen(){
   if(!S)return;
   var f=closeFn;document.documentElement.classList.remove('trs80');
@@ -1064,7 +1070,7 @@ P.setup(function(){
   P.profile.welcome=[];P.profile.mailNotice='';
   P.setPrompt(function(){return ''});
   Object.keys(P.cmds).forEach(function(n){TERMINAL[n.toUpperCase()]=1});
-  if(P.profile.destroy)TERMINAL.DISK=1;
+  if(P.profile.destroy)P.setupKey({label:'DISKS',help:'the system diskette in drive 0, and its backup to put in',run:disksKey});
   P.fallback=function(){openScreen(function(){if(basic)prompt();else dosPrompt()});return true}; /* typed at the terminal's own prompt: back to the Model III */
   setTimeout(function(){
     P.queue(function(){if(P.profile.problems.length)return P.readKey('',true)});
