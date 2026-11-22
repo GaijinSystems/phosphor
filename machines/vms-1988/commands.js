@@ -268,7 +268,26 @@ function screenOf(B){ /* what the terminal shows of one record: its lines */
   L.push(row.join('').trimEnd());
   return L;
 }
+/* TYPE of a mail file: its records, as RMS reads an indexed file in turn. Each message has three: its text (the time it
+   was sent as a VMS quadword, then each line with its length before it), its folder's (the time again, and the folder's
+   name), and its heading (from, to and subject, each with its length). As VAX/VMS V4.6 types DUA0:[GUEST]MAIL.MAI */
+function quad(ms){var v=(BigInt(Math.round(ms))+3506716800000n)*10000n,B=[];for(var i=0;i<8;i++){B.push(Number(v&255n));v>>=8n}return B}
+function bytes(t){return String(t).split('').map(function(c){return c.charCodeAt(0)&255})}
+function typeMail(L){
+  var R=[];
+  L.forEach(function(m){
+    var k=quad(m.d),text=k.concat([0,4],new Array(42).fill(0)),body=m.body[0]==='\u0002'?P.profile.mail:m.body;
+    body.forEach(function(l){var t=bytes(P.lineOf(l)[0]).slice(0,255);text=text.concat([t.length,0],t)});
+    R.push(text.concat([0xc0,0xc6]));
+    R.push(k.concat([0,m.f.length],bytes(m.f),new Array(39-m.f.length).fill(0),[1,0,0,0,0,0,0,0],k,[0,4,0,0,0,10,10,10,10]));
+    R.push([0].concat(bytes(String(m.from).padEnd(12)),[1,0,m.to.length,0],bytes(m.to),[2,0,m.subj.length,0],bytes(m.subj),[5,0,4,0,2,0,0,0]));
+  });
+  var i=0;
+  (function next(){P.queue(function(){if(i>=R.length)return;say(screenOf(R[i++]));next()})})();
+}
 function typeBinary(e){
+  var M=e.typ==='mai'&&P.vmsMailbox.parse(e.node);
+  if(M){typeMail(M);return}
   var n=Math.ceil(P.fsize(e.node)/512)||1,i=0;
   (function next(){P.queue(function(){if(i>=n)return;say(screenOf(record(e,i++)));next()})})();
 }
@@ -369,9 +388,9 @@ verb('create',2,function(a,q,raw){
   P.input([],function(L){writeNew(a[0],L)});
 },['directory','log','owner_uic','protection','volume','version_limit']);
 P.dirClash=function(abs){err('%CREATE-E-DIRNOTCRE, '+dirName(abs)+' directory file not created','-SYSTEM-W-DUPFILENAME, duplicate file name')}; /* at boot: a directory of the guest's that a file of the site's now has the name of */
-verb('edit',2,function(a,q,raw){ /* EDT, in its line mode */
-  if(!a.length){need(raw,'_File: ');return}
-  var r=pick(a[0]);
+verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for MAIL's SEND/EDIT, {lines, done(lines or null)}, no file */
+  if(!a.length&&!buf){need(raw,'_File: ');return}
+  var r=buf?{S:null,e:null}:pick(a[0]);
   if(r.e&&r.e.node.prot){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return} /* EDT does not start (VAX/VMS V4.6) */
   /* line mode, as VAX/VMS V4.6's EDT gives it: an existing file's first line is typed, with its line number; a new file
      is "Input file does not exist" and [EOB]. Each line's number is right-aligned in five columns, the text in column 13.
@@ -379,13 +398,13 @@ verb('edit',2,function(a,q,raw){ /* EDT, in its line mode */
      on from the last at the end, until CTRL/Z, and then types the current line again. RETURN types the next line, TYPE n
      line n, TYPE WHOLE them all. A word it does not know is "Unrecognized command" under a caret. EXIT names the file
      it wrote and its lines ("No lines" for none) */
-  var U=10000,B=(r.e?P.text(r.e.node):[]).map(function(t,i){return {n:(i+1)*U,t:t}}),cur=0;
+  var U=10000,B=(buf?buf.lines:r.e?P.text(r.e.node):[]).map(function(t,i){return {n:(i+1)*U,t:t}}),cur=0;
   function num(n){var i=Math.floor(n/U),f=n%U?('.'+String(n%U).padStart(4,'0')).replace(/0+$/,''):'';return (String(i).padStart(5)+f).padEnd(12)}
   function line(i){return i<B.length?num(B[i].n)+B[i].t:'[EOB]'}
   /* HELP in line mode: EDT's own library, SYS$HELP:EDTHELP.HLB, as V4.6's EDT types it (help.js): no screens and no prompts, the
      text from the left margin, then the * prompt again. HELP alone is its HELP topic with the list of every command */
   function edtHelp(t){helpLib('EDTHELP',['help.js','edthelp.js'],function(tree){P.say(P.vmsHelp.text(tree,t,0))},true)}
-  if(!r.e)P.typeLine('Input file does not exist');
+  if(!r.e&&!buf)P.typeLine('Input file does not exist');
   P.typeLine(line(0));
   function insert(){
     var lo=cur?B[cur-1].n:0,hi=cur<B.length?B[cur].n:null,add=[];
@@ -404,6 +423,7 @@ verb('edit',2,function(a,q,raw){ /* EDT, in its line mode */
     P.ask('*',function(text){
       if(text===null)return loop();
       var c=up(text.trim()),m;
+      if(buf&&(c==='EXIT'||c==='EX'||c==='QUIT'||c==='QUI')){buf.done(c.charAt(0)==='E'?B.map(function(x){return x.t}):null);return}
       if(c==='EXIT'||c==='EX'){
         var S=r.e?Object.assign({},r.S,{name:r.e.name,typ:r.e.typ,dot:true,ver:null}):parse(a[0]),v=writeNew(S,B.map(function(x){return x.t}));
         if(v)P.typeLine(fullSpec(Object.assign({},S,{ver:String(v)}))+' '+(B.length?plural(B.length,'line'):'No lines'));
@@ -664,6 +684,7 @@ verb('run',2,function(a){
   if(!a[0]){(function again(){P.ask('_File: ',function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}l=substitute(l.trim());V.run.run([l],[],l)},true)})();return} /* DCL asks for what it needs, until it gets it; 'NAME's put in, as in need() */
   if(/[*%]/.test(a[0])){err('%DCL-W-ACTIMAGE, error activating image '+up(a[0]),'-RMS-F-WLD, invalid wildcard operation');return}
   var spec=a[0]||'',r=pick(/\./.test(spec.replace(/^.*\]/,''))?spec:spec.replace(/(;\d*)?$/,'.exe$1')); /* MORIA;1 is MORIA.EXE;1 */
+  if(r.e&&r.S.abs==='/sys0/sysexe'&&r.e.name==='mail'&&r.e.typ==='exe'){mailRun([],[],'');return} /* RUN SYS$SYSTEM:MAIL: MAIL, taking commands */
   if(spec&&r.S.name&&r.e&&r.S.abs==='/games'){
     var image=r.e.name.replace(/\..*$/,'');
     if(P.has(P.cmds,image)){P.cmds[image]([],image,[image]);return}
@@ -683,6 +704,10 @@ function systemD(e){return bypass()||!(e.node.type==='d'||e.typ==='dir'||e.name=
    (the messages and the queue's heading as VAX/VMS V4.6 gives them; the job lines from the VMS 5.0 DCL Dictionary). The
    default file type is LIS */
 var QUEUE=[],ENTRY=212;
+function queuePrint(name,blocks){ /* a job of so many blocks on SYS$PRINT, and the job controller's message */
+  QUEUE.push({name:name,user:up(P.st.user),entry:++ENTRY,blocks:blocks,at:now().getTime()});
+  P.typeLine('Job '+name+' (queue SYS$PRINT, entry '+ENTRY+') started on SYS$PRINT');
+}
 verb('print',2,function(a,q,raw){
   if(!a.length){need(raw,'_File: ');return}
   var L=[],bad=false;
@@ -696,8 +721,7 @@ verb('print',2,function(a,q,raw){
   });
   if(bad||!L.length)return;
   var name=up(L[0].name).slice(0,39)||'JOB',blocks=L.reduce(function(n,e){return n+(Math.ceil(P.fsize(e.node)/512)||1)},0);
-  QUEUE.push({name:name,user:up(P.st.user),entry:++ENTRY,blocks:blocks,at:now().getTime()});
-  P.typeLine('Job '+name+' (queue SYS$PRINT, entry '+ENTRY+') started on SYS$PRINT');
+  queuePrint(name,blocks);
 },['after','burst','characteristics','copies','delete','feed','flag','form','header','hold','identify','job_count','lowercase','name','note','notify','operator','pages','parameters','passall','priority','queue','remote','restart','setup','space','trailer','user']);
 function showQueue(name){
   if(name&&!/^sys\$print:?$/i.test(name)&&!/^lpa0:?$/i.test(name)){err('%JBC-E-NOSUCHQUE, no such queue');return}
@@ -1099,6 +1123,73 @@ P.fallback=function(word,raw){
 };
 /* how many parameters each verb takes (the VMS 5.0 DCL Dictionary's formats); more is %DCL-W-MAXPARM */
 [['directory',1],['type',1],['copy',2],['rename',2],['delete',1],['purge',1],['create',1],['edit',1],['run',1],['exit',1],['logout',0],['initialize',2],['dismount',1]].forEach(function(x){V[x[0]].max=x[1]});
+/* MAIL's files: each user's SYS$LOGIN:MAIL.MAI, which holds every folder's messages (VAX/VMS V4.6 MAIL keeps them in one
+   indexed file; NEWMAIL, MAIL and WASTEBASKET are folders in it). Here the file's records are the messages in turn: a record
+   that begins with \u0001 holds a message's heading, the lines after it its text. The owner's letter (the site's == mail ==)
+   is kept as one line, \u0002, and shown as the site has it, links and all. MAIL itself is mail.js */
+var MAILERS={guest:'/guest',system:'/sys0/sysmgr',field:'/sys0/sysmaint'}; /* the accounts with a directory on this disk */
+function mailUser(u){u=String(u||'').toLowerCase();return P.has(MAILERS,u)||u==='operator'||u===String(P.st.owner||'').toLowerCase()} /* the UAF's accounts: these, OPERATOR, and the owner's own */
+function mailPath(u){var d=MAILERS[String(u).toLowerCase()];return d?d+'/mail.mai;1':null}
+function mailRead(u){ /* the messages: {f folder, d date (ms), from, to, subj, isNew, body}; null for no mail file */
+  var p=mailPath(u),n=p&&P.find(p,true);
+  return n&&n.type==='f'?mailParse(n)||[]:null;
+}
+function mailParse(n){ /* a mail file's messages, or null for a file that is not one */
+  var L=[],cur=null,B=P.body(n)||[];
+  if(typeof B[0]!=='string'||B[0].charAt(0)!=='\u0001')return null;
+  B.forEach(function(l){
+    var t=P.lineOf(l)[0];
+    if(typeof l==='string'&&l.charAt(0)==='\u0001'){try{cur=JSON.parse(l.slice(1));cur.body=[];L.push(cur)}catch(e){cur=null}return}
+    if(cur)cur.body.push(t==='\u0002'?'\u0002':l);
+  });
+  return L;
+}
+function mailBlocks(L){ /* the file's size, in blocks: a bucket of the index and the data, and the messages' text */
+  var bytes=L.reduce(function(n,m){return n+120+(m.body[0]==='\u0002'?P.profile.mail:m.body).reduce(function(k,l){return k+P.lineOf(l)[0].length+2},0)},0);
+  return 31+3*Math.ceil(bytes/1536); /* 34 blocks for one short message (VAX/VMS V4.6) */
+}
+function mailWrite(u,L){
+  var p=mailPath(u);if(!p)return;
+  var B=[];
+  L.forEach(function(m){
+    var h={};Object.keys(m).forEach(function(k){if(k!=='body')h[k]=m[k]});
+    B.push('\u0001'+JSON.stringify(h));B=B.concat(m.body);
+  });
+  var n=P.find(p,true);
+  if(n&&n.type==='f'){n.body=B;n.size=mailBlocks(L)*512;n.date=now()}
+  else P.put(p,'f',{owner:String(u).toLowerCase(),date:now(),bin:true,body:B,size:mailBlocks(L)*512});
+}
+function mailNew(u){var L=mailRead(u);return L?L.filter(function(m){return m.f==='NEWMAIL'&&m.isNew}).length:0}
+P.vmsMailbox={user:mailUser,read:mailRead,write:mailWrite,count:mailNew,path:mailPath,parse:mailParse};
+P.setup(function(){ /* the owner's letter, in GUEST's NEWMAIL: sent three hours before the login, as on SET-UP's MAIL page */
+  if(!P.profile.mail.length)return;
+  var t=new Date((P.st.login||P.now()).getTime()-36e5*3);t.setMilliseconds(0);
+  var owner=up(P.st.owner||'operator'); /* a local sender is named without the node, as VAX/VMS V4.6 MAIL shows them */
+  mailWrite('guest',[{f:'NEWMAIL',d:t.getTime(),from:owner,to:'GUEST',subj:'Welcome',isNew:true,body:['\u0002']}]);
+  var n=P.find(mailPath('guest'),true);if(n)n.date=t;
+});
+/* CONNECT: a physical terminal to a virtual terminal (VTAn:) left by a process whose line was lost. This system has no
+   virtual terminals, and TXA2: is not one: as VAX/VMS V4.6 answers a guest at a VT100 */
+verb('connect',4,function(a,q,raw){
+  if(!a.length){need(raw,'_Terminal name: ');return}
+  var lo=q.filter(function(x){return /^(no)?lo/.test(x)}).pop();
+  if(has(q,'continue')||lo&&/^no/.test(lo)){err('%DCL-E-NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT');return} /* not on a virtual terminal: only CONNECT/LOGOUT may leave it */
+  err('%SYSTEM-W-NOSUCHDEV, no such device available');
+},['continue','logout']);
+/* MAIL: the Personal Mail Utility, SYS$SYSTEM:MAIL.EXE (mail.js), loaded the first time it runs; with a file and someone to
+   send it to, it sends it and goes back to DCL */
+function mailRun(a,q,raw){
+  var ok=false;
+  P.queue(function(){return P.load(['mail.js']).then(function(x){ok=x})});
+  P.queue(function(){
+    if(!ok||!P.vmsMail){err('%DCL-W-ACTIMAGE, error activating image MAIL','-CLI-E-IMAGEFNF, image file not found SYS$SYSROOT:[SYSEXE]MAIL.EXE;');return}
+    P.vmsMail(a,q,raw,{pick:pick,parse:parse,fullSpec:fullSpec,writeNew:writeNew,edit:V.edit.run,helpLib:helpLib,print:queuePrint,node:nodeName,err:err,dirOf:function(){return dirName(P.st.home,DEFDEV)},pid:function(){return pid(tt()).slice(4)},
+      keepOld:function(){var n=P.find(mailPath(P.st.user)||'',true);if(n)P.put(P.st.home+'/mail.old;1','f',{owner:P.st.user,date:now(),bin:true,body:(P.body(n)||[]).slice(),size:n.size})},
+      append:function(S,L){var r=pick(fullSpec(S));if(!r.e||r.e.node.type!=='f'||r.e.node.prot)return false;var n=r.e.node;n.body=(P.body(n)||[]).concat(L);n.size=0;n.date=now();delete n.raw;return true}});
+  });
+}
+verb('mail',3,mailRun,['subject','edit','self']);
+
 /* logging in: LOGINOUT prints the system's welcome (SYS$WELCOME) and the last login, then the new-mail notice, and then
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").
    The site's own welcome follows the system's. SYSTEM's and FIELD's default directories are SYS$SYSROOT:[SYSMGR] and
@@ -1133,31 +1224,20 @@ function loggedIn(site,note){
     say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'    Last interactive login on '+DAYS[prev.getDay()]+', '+absTime(prev).slice(0,17)]); /* LOGINOUT's own: "    Last interactive login on !AC, !17%D", the date to the minute */
     if(fails)P.typeLine('        '+fails+' failure'+(fails===1?'':'s')+' since last successful login'); /* LOGINOUT's "<TAB>!UW failure!%S since last successful login", no full stop */
     say(site||[]);
-    if(P.profile.mail.length&&!rootish()&&note)say(['','             '+note,'']); /* LOGINOUT's "<CR><LF><TAB>     You have !UW new Mail message!%S.", and a blank line after it */
+    var nm=mailNew(me);
+    if(nm&&note)say(['','             You have '+nm+' new Mail message'+(nm===1?'':'s')+'.','']); /* LOGINOUT's "<CR><LF><TAB>     You have !UW new Mail message!%S.", and a blank line after it */
     var r=pick('SYS$LOGIN:LOGIN.COM');
     if(r.e&&!r.e.node.prot&&!r.e.node.bin)P.runScript(P.text(r.e.node));
   });
 }
 /* HELP: VAX/VMS V4.6's HELP facility (help.js) with its library SYS$HELP:HELPLIB.HLB (helplib.js), loaded the first time it
-   runs. HELP/NOPROMPT shows the topic and goes back to DCL. The terminal's own commands are topics this site added to the
-   library, in its form; their texts are this terminal's */
-var SITEHELP={
-  ABOUT:['  Who owns this machine.','','  Format:','','    ABOUT'],
-  CONNECT:['  Plugs the terminal into another machine.  With no name, lists the','  machines on the line.','','  Format:','','    CONNECT [name]'],
-  CONSOLE:['  Walks to the VAX\'s console terminal, OPA0:, in the machine room, and','  back again to your own, TXA2:.  CTRL/P at your own terminal walks there','  and types CTRL/P on it, which gives the console program, >>>.','','  Format:','','    CONSOLE'],
-  EFFECTS:['  Tube effects: EFFECTS AUTO, FULL or LITE.'],
-  FILL:['  A bigger screen, on or off.'],
-  SOUND:['  Keyclicks on or off.'],
-  SOURCE:['  Where to get this terminal.']};
-function siteHelp(){
-  return Object.keys(SITEHELP).filter(function(k){return k==='CONNECT'?P.allowed.length>1:k!=='CONSOLE'||!!P.profile.destroy}).map(function(k){return '1 '+k+'\n'+SITEHELP[k].join('\n')}).join('\n');
-}
+   runs. HELP/NOPROMPT shows the topic and goes back to DCL */
 function helpLib(lib,files,then,keep){ /* the library's text, loading it (and HELP) the first time; then(tree), or its error.
   keep: its lines as they are, trailing blanks too (EDT's HELP types them) */
   var ok=false;
   P.queue(function(){return P.load(files).then(function(x){ok=x})});
   P.queue(function(){
-    var t=ok&&P.vmsHelp&&P.vmsHelp.tree(lib,lib==='HELPLIB'?siteHelp():'',keep);
+    var t=ok&&P.vmsHelp&&P.vmsHelp.tree(lib,keep);
     if(!t){err('%HELP-F-OPENIN, error opening SYS$SYSROOT:[SYSHLP]'+lib+'.HLB; as input','-RMS-E-FNF, file not found');return}
     then(t);
   });

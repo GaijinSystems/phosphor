@@ -43,11 +43,10 @@ function parse(src,keep){ /* keep: the text's trailing blanks, which EDT's HELP 
   });
   return root;
 }
-H.tree=function(lib,extra,keep){ /* the library, parsed the first time it is asked for; extra: topics this site added to it, in its form */
-  var k=lib+'\n'+(extra||'')+(keep?'\n+':'');
+H.tree=function(lib,keep){ /* the library, parsed the first time it is asked for */
+  var k=lib+(keep?'\n+':'');
   if(!TREES[k]&&H.src[lib]){
-    var t=parse(H.src[lib],keep),x=parse(extra||'',keep),mine=x.kids.map(function(k){return up(k.name)});
-    t.kids=t.kids.filter(function(k){return mine.indexOf(up(k.name))<0}).concat(x.kids); /* a topic added under a name the library has takes its place */
+    var t=parse(H.src[lib],keep);
     t.kids.sort(function(x,y){x=up(x.name);y=up(y.name);return x<y?-1:x>y?1:0}); /* the library's index is in order of the names */
     TREES[k]=t;
   }
@@ -136,8 +135,9 @@ H.lookup=function(tree,at,req,o){
 H.root=function(tree){var h=tree.kids.filter(function(k){return up(k.name)==='HELP'})[0];return {text:h?h.text:[]}};
 H.prompt=function(at){return at.length?at.map(name).join(' ')+' Subtopic? ':'Topic? '};
 
-/* DCL's HELP [topic...]: the session, on the glass. done() when it is left */
-H.session=function(tree,req,done,noprompt){
+/* DCL's HELP [topic...]: the session, on the glass. done() when it is left. flat: no screens, all of it at once and then the
+   prompt, as MAIL's HELP shows MAILHELP (VAX/VMS V4.6) */
+H.session=function(tree,req,done,noprompt,flat){
   var at=[],o={w:80,b:2};
   function leave(){done&&done()}
   function out(L,extra,then){ /* a cleared screen, 20 lines to it, and RETURN for the next */
@@ -145,7 +145,7 @@ H.session=function(tree,req,done,noprompt){
     P.clear();
     if(extra)P.say(['']);
     (function next(){
-      var chunk=L.slice(i,i+20);i+=chunk.length;P.say(chunk);
+      var chunk=L.slice(i,flat?L.length:i+20);i+=chunk.length;P.say(chunk);
       if(i>=L.length){then(null);return}
       P.say(['','']);
       P.ask('Press RETURN to continue ... ',function(l){
