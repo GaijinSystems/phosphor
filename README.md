@@ -855,9 +855,9 @@ storage. Nothing is sent anywhere, and nothing else is stored.
 
 ## Building
 
-The terminal itself has no build step. Three files of the Debian machine are generated, and `main` does not
+The terminal itself has no build step. Four files of the Debian machine are generated, and `main` does not
 keep them: `machines/linux/groff.js` (groff and its data files compiled from source), `machines/linux/kmods.js`
-(`modinfo`'s data for every kernel module) and `machines/linux/games/nethack.js` (NetHack translated from its
+(`modinfo`'s data for every kernel module), `machines/linux/tzdata.js` (Debian's time zone files, for `zdump`) and `machines/linux/games/nethack.js` (NetHack translated from its
 C source). To make them, run `sh _build/build.sh` with podman installed. [`_build/README.md`](_build/README.md)
 lists the sources, versions, checksums and licences, and explains each step. Without these files the Debian
 machine still works: groff and its programs give their first answers, `modinfo` finds no modules, and `nethack`
@@ -893,6 +893,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   files keep their own notices). Its `preconv` includes uchardet 0.0.8, under the Mozilla Public License 1.1 or the GNU GPL
   version 2 or later or the GNU LGPL version 2.1 or later. Emscripten's runtime in it is under the MIT licence. The complete
   source is in `_build/`.
+- **The Debian machine's time zone data** (`machines/linux/tzdata.js`, made by `_build/build.sh` from tzdata 2026f in
+  `_build/tzdata/`) is in the public domain, as the tz database is.
 - **The Debian machine's module data** (`machines/linux/kmods.js`, made by `_build/build.sh` from the captures in
   `_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
   licence, GPL version 2.

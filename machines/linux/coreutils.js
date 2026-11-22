@@ -17,6 +17,10 @@ function qf(x){return "'"+x+"'"} /* a name some programs always put in straight 
 function cmd(names,run,o){P.command(Object.assign({names:[].concat(names),run:run},o||{}))}
 function toLines(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;return L} /* text as a file's lines */
 function bytesTo(u8){var s='';for(var i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return s} /* latin-1 */
+function asBytes(u8){ /* bytes written out: text as text, anything else kept a character a byte (bytes 1 to 5 as U+E001 to U+E005) */
+  if(u8.indexOf(0)<0)try{return new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){}
+  var s='';for(var i=0;i<u8.length;i+=4096)s+=String.fromCharCode.apply(null,Array.prototype.map.call(u8.subarray(i,i+4096),function(b){return b>=1&&b<=5?0xE000+b:b}));return s;
+}
 function utf(u8){return TD.decode(u8)}
 var AUTH={nl:'Scott Bartram and David MacKenzie',od:'Jim Meyering',fold:'David MacKenzie',paste:'David M. Ihnat and David MacKenzie',join:'Mike Haertel',
   comm:'Richard M. Stallman and David MacKenzie',split:'Torbjörn Granlund and Richard M. Stallman',csplit:'Stuart Kemp and David MacKenzie',
@@ -176,6 +180,7 @@ function sysvSum(b){var s=0;for(var i=0;i<b.length;i++)s+=b[i];var r=(s&0xffff)+
 var HASH={md5sum:['MD5',function(b){return md5(b)},32],sha1sum:['SHA1',sha1,40],sha224sum:['SHA224',function(b){return sha256(b,true)},56],sha256sum:['SHA256',function(b){return sha256(b,false)},64],
   sha384sum:['SHA384',function(b){return sha512(b,true)},96],sha512sum:['SHA512',function(b){return sha512(b,false)},128],b2sum:['BLAKE2b',function(b,l){return blake2b(b,(l||512)/8)},128]};
 D.HASH=HASH; /* for the other programs that sum (shasum, openssl dgst) */
+D.procList=function(){return procList()}; /* for the programs that look a process up (taskset, chrt, ionice, renice) */
 function escName(x){return /[\\\n\r]/.test(x)?['\\',x.replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/\r/g,'\\r')]:['',x]} /* a name with a backslash or newline: the line starts with one */
 function digester(me){
   var H=HASH[me],isB2=me==='b2sum';
@@ -346,7 +351,7 @@ function baseProg(me,fixed){
         if(g.o.i||g.o['ignore-garbage']){var al=kind==='base64'?B64:kind==='base64url'?B64U:kind==='base32'?B32:kind==='base32hex'?B32H:kind==='base16'?'0123456789ABCDEFabcdef':kind==='z85'?Z85:'01';s=s.split('').filter(function(c){return al.indexOf(c)>=0||c==='='}).join('')}
         var o=decode(kind,s);
         if(o===null){err(me+': invalid input');st(1);return}
-        var L=toLines(utf(new Uint8Array(o)));if(L.length)P.say(L);
+        var L=toLines(asBytes(new Uint8Array(o)));if(L.length)P.say(L);
         if(o.bad){err(me+': invalid input');st(1)}
         return;
       }

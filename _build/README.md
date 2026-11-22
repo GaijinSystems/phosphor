@@ -1,16 +1,17 @@
 # Building the generated files
 
-Three files of the Debian machine (`machines/linux`) are made from source instead of being kept in `main`:
+Four files of the Debian machine (`machines/linux`) are made from source instead of being kept in `main`:
 
 | File | What it is | Made from |
 | :--- | :--- | :--- |
 | `machines/linux/groff.js` | GNU groff 1.23.0 as Debian 13 has it (groff-base 1.23.0-9): `groff`, `troff`, `tbl`, `eqn`, `pic`, `soelim`, `preconv`, `grotty` and `grops` compiled to WebAssembly, `preconv` with uchardet 0.0.8, and groff-base's macro, font and configuration files | `groff/`, `uchardet/` |
-| `machines/linux/kmods.js` | what kmod 34.2's `modinfo` says of every module of the machine's kernel, linux-image-6.12.117+deb13-amd64 (4230 modules and 191 built-in ones) | `kmods/` |
+| `machines/linux/kmods.js` | what kmod 34.2's `modinfo` says of every module of the machine's kernel, linux-image-6.12.117+deb13-amd64 (4230 modules and 191 built-in ones), and the symbols the modules export (`modules.symbols`, for `modinfo symbol:NAME`) | `kmods/` |
+| `machines/linux/tzdata.js` | the time zone files of Debian 13's tzdata 2026f-0+deb13u1 (`/usr/share/zoneinfo`), built with zic as Debian builds them, for `zdump` | `tzdata/` |
 | `machines/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
 
 `main` does not track them (they are in `.gitignore`). The `gh-pages` build runs the build and adds them with
 `git add -f`. A checkout that never ran the build still works: the groff programs give their first answers,
-`modinfo` answers that the module is not found, and `nethack` gets the message Debian's start-up script gives
+`modinfo` answers that the module is not found, `zdump` uses the browser's own time zone data, and `nethack` gets the message Debian's start-up script gives
 when the program it runs is missing.
 
 The folder's name starts with an underscore so that GitHub Pages (Jekyll) leaves it off the published site.
@@ -24,8 +25,8 @@ repository's root:
 sh _build/build.sh          # or: sh _build/build.sh --rmi   to remove the build images afterwards
 ```
 
-It builds three container images (`phosphor-build-emscripten`, `phosphor-build-groff-data`,
-`phosphor-build-nethack`), works in a podman volume that it removes when it is done, and writes the three
+It builds four container images (`phosphor-build-emscripten`, `phosphor-build-groff-data`,
+`phosphor-build-nethack`, `phosphor-build-tzdata`), works in a podman volume that it removes when it is done, and writes the four
 files into `machines/linux`. Every step after the images runs without the network. Once the images are built it takes
 about five minutes on a laptop. Building the images the first time takes longer: they take about 3.5 GB of disk,
 most of it the Emscripten image.
@@ -41,7 +42,9 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
 1. **groff and uchardet as WebAssembly** (`groff/em.sh`, image `containers/emscripten.Containerfile`:
    Emscripten 7.0.0). The upstream tree gets Debian's patches (`groff/debian/patches/series`, in order) and
    then this project's own (`groff/patches/`). `emscripten-pipeline.patch` makes the `groff` program hand
-   its pipeline to the terminal, which runs the programs one after another. `makefile-in-extratmacdirs.patch`
+   its pipeline to the terminal, which runs the programs one after another. `emscripten-shell.patch` has
+   troff hand the commands of `.sy` and `.pso` (with `-U`) to the terminal, which runs them in its shell with
+   `sh -c` and runs the programs again with their output. `makefile-in-extratmacdirs.patch`
    carries Debian's `extratmacdirs.patch` into the shipped `Makefile.in`, which Debian regenerates with
    autoreconf. uchardet is built as a static library, groff is configured as `debian/rules` configures it,
    and the programs are linked as modules the page loads. All the programs except `preconv` are compiled
@@ -55,7 +58,13 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
 3. **groff.js** (`groff/mkarch.py`): the programs and the data files in one archive (raw deflate, base64),
    put into `groff/groff.tpl.js`.
 4. **kmods.js** (`kmods/enc.py`): from the captures, kept as text (see below).
-5. **NetHack** (`nethack/port/build.sh`, image `containers/nethack.Containerfile`: Debian 12):
+5. **tzdata.js** (`tzdata/zic.sh`, image `containers/tzdata.Containerfile`: Debian 13; then `tzdata/enc.py`):
+   as `debian/rules` does it: Debian's patches (`debian/patches/series`), `make tzdata.zi` with
+   `PACKRATDATA=backzone PACKRATLIST=zone.tab` (the zones' history before 1970 from `backzone`), the C library's
+   `zic -b fat`, links as symbolic links; the files `debian/tzdata.install` names are kept. They are byte for byte
+   the `/usr/share/zoneinfo` of `tzdata_2026f-0+deb13u1_all.deb`. `enc.py` keeps each file's 64-bit transitions,
+   local time types and TZ string, compactly.
+6. **NetHack** (`nethack/port/build.sh`, image `containers/nethack.Containerfile`: Debian 12):
    - `native.sh` builds NetHack natively with its own Linux settings (`sys/unix/hints/linux`), tty only,
      with `patches/no-compress.patch`. Its own `makedefs`, `lev_comp`, `dgn_comp` and `dlb` make the data
      files, and `makedefs` also generates `onames.h`, `pm.h`, `date.h` and `vis_tab.c`.
@@ -81,8 +90,12 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
 | `kmods/modinfo.txt` | `modinfo -0` of each of the 4230 modules, and its raw `parmtype` entries, as text: `@@ name` starts a module and `@pt` its parmtype entries. A line `- value` is an entry and `  more` continues it (a value with newlines in it). Some lines end in a space (kmod's `vermagic`), and that space belongs to the value. |
 | `kmods/modules.builtin.modinfo.txt` | the kernel's `modules.builtin.modinfo`, one entry per line in the same form |
 | `kmods/modules.alias`, `modules.builtin` | the kernel's own files, as they are |
+| `kmods/modules.symbols` | the kernel's own file, as it is |
 | `kmods/totext.py`, `enc.py` | the text form, and the generator of kmods.js |
 | `kmods/capture/` | how the captures were made: Debian 13 in a container, `linux-image-amd64` and kmod 34.2 installed, the package's own `modinfo` (not part of the build) |
+| `tzdata/tzdata-2026f/` | the tz database 2026f (`tzdata_2026f.orig.tar.gz`), unpacked, unchanged |
+| `tzdata/debian/` | Debian's packaging for tzdata 2026f-0+deb13u1 (`tzdata_2026f-0+deb13u1.debian.tar.xz`), less its translations (`debian/po/`) |
+| `tzdata/zic.sh`, `enc.py` | the build of the zone files, and the generator of tzdata.js |
 | `nethack/NetHack-3.6.7/` | the NetHack 3.6.7 release, unpacked, unchanged (less the files listed below) |
 | `nethack/patches/` | this project's patches to NetHack |
 | `nethack/port/` | the translator (`c2js/`), the C library headers (`libc/`) and JavaScript runtime (`rt.js`), the glue, the vt100, `fakecap.c` (a fixed vt100 termcap) and the build scripts |
@@ -96,6 +109,7 @@ These files are binary and the build does not need them:
   `contrib/mom/examples/penguin.pdf` is binary too, but it stays: groff's `make` needs it.
 - uchardet: the sample texts under `test/<language>/` (texts in legacy encodings, for uchardet's tests).
 - NetHack: the 54 PNG images under `win/win32/vs2017/` (Windows packaging).
+- tzdata: Debian's `debian/po/` (the translations of its configuration questions), which the build does not use.
 
 ## Versions and checksums
 
@@ -108,6 +122,9 @@ These files are binary and the build does not need them:
 | Debian uchardet 0.0.8-1 | `uchardet_0.0.8-1.debian.tar.xz` | `d6529e3352d85a68bc08c968c46be8d293d7fb68414d440d5f33047051445369` |
 | | `uchardet_0.0.8-1.dsc` | `ef8409892723317dd23e7e0a41f1bf17505041614514dfa1a070aa1262c8ab3b` |
 | NetHack 3.6.7 | `nethack-367-src.tgz` (https://www.nethack.org/download/3.6.7/) | `98cf67df6debf9668a61745aa84c09bcab362e5d33f5b944ec5155d44d2aacb2` |
+| tz database 2026f | `tzdata_2026f.orig.tar.gz` (Debian's copy of IANA's `tzdata2026f.tar.gz`) | `01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d` |
+| Debian tzdata 2026f-0+deb13u1 | `tzdata_2026f-0+deb13u1.debian.tar.xz` | `1e591c778ef71dc461cdc3d16841edb48872c536cd04a27bf2ad86187126388c` |
+| | `tzdata_2026f-0+deb13u1.dsc` | `5b054ca653d94f5c26e8485f002915cff2e542bd5be473b224708ae301c2f9df` |
 
 The modinfo captures come from Debian 13's `linux-image-6.12.117+deb13-amd64` package, read with kmod 34.2.
 
@@ -118,6 +135,7 @@ The build images are:
 | emscripten | `docker.io/emscripten/emsdk:7.0.0` (Ubuntu 24.04) | m4, bison, texinfo, pkg-config from snapshot.ubuntu.com, 6 Nov 2026 |
 | groff-data | `docker.io/library/debian:trixie-slim` | gcc, g++, make, patch, bison, m4, autoconf, automake, pkgconf, libuchardet-dev, texinfo, perl, netpbm, psutils, ghostscript from snapshot.debian.org, 5 Nov 2026 |
 | nethack | `docker.io/library/debian:bookworm-slim` | gcc 12, libc6-dev, make, patch, faketime, nodejs 18 (with the system's zlib 1.2.13), diffutils from snapshot.debian.org, 5 Nov 2026 |
+| tzdata | `docker.io/library/debian:trixie-slim` | gawk, make, patch from snapshot.debian.org, 5 Nov 2026 (zic is the image's own, from libc-bin) |
 | (python) | `docker.io/library/python:3.12-alpine`, used as it is | |
 
 ## Licences
@@ -132,5 +150,7 @@ The build images are:
   the release, the patches, the translator and the build.
 - The modinfo captures are the Linux kernel modules' own fields (descriptions, authors, licences, aliases,
   parameters, signatures), under the kernel's licence, GPL version 2.
+- The tz database: in the public domain (`tzdata/tzdata-2026f/LICENSE`). Debian's packaging is under the
+  terms in `tzdata/debian/copyright`.
 - This project's own files here (the patches, the scripts, the translator, the C library headers and the
   JavaScript runtime and glue) are under the project's licence, the GNU AGPL version 3 or later (`LICENSE`).

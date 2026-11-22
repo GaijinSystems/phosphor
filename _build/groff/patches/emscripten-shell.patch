@@ -1,0 +1,57 @@
+--- a/src/roff/troff/input.cpp
++++ b/src/roff/troff/input.cpp
+@@ -6054,6 +6054,17 @@
+   do_source(true /* quietly */ );
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/* the terminal runs .sy's and .pso's commands in its own shell: for .sy (kind 0) it writes
++   what the command wrote to troff's standard output and returns its wait status; for .pso
++   (kind 1) it leaves what the command wrote in the file /tmp/.groff-pso<n> and returns n, or
++   -1 when there is no shell */
++#include <emscripten.h>
++EM_JS(int, em_shell, (int kind, const char *cmd), {
++  return Module['shell'] ? Module['shell'](kind, UTF8ToString(cmd)) : -1;
++});
++#endif
++
+ // like .so but use popen()
+ 
+ void pipe_source()
+@@ -6092,9 +6103,23 @@
+       }
+       buf[buf_used] = '\0';
+       errno = 0;
++#ifdef __EMSCRIPTEN__
++      int n = em_shell(1, buf);
++      FILE *fp = 0;
++      if (n >= 0) {
++	char path[40];
++	sprintf(path, "/tmp/.groff-pso%d", n);
++	fp = fopen(path, "r");
++      }
++      else
++	errno = ENOSYS;
++      if (fp)
++	input_stack::push(new file_iterator(fp, symbol(buf).contents(), 0));
++#else
+       FILE *fp = popen(buf, POPEN_RT);
+       if (fp)
+ 	input_stack::push(new file_iterator(fp, symbol(buf).contents(), 1));
++#endif
+       else
+ 	error("can't open pipe to process '%1': %2", buf, strerror(errno));
+       delete[] buf;
+@@ -7666,7 +7691,12 @@
+     if (!command)
+       error("empty command");
+     else {
++#ifdef __EMSCRIPTEN__
++      fflush(stdout);
++      system_status = em_shell(0, command);
++#else
+       system_status = system(command);
++#endif
+       delete[] command;
+     }
+   }

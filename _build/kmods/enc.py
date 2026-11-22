@@ -92,7 +92,13 @@ for m in mods:
     for x in F[2:]: assert x[0] in code.values() or x[0] in 'SPQ'
     recs_out.append('\x1f'.join(F))
 print('parmtype order differs in',ptdiff)
-text='\x1e'.join(recs_out)+'\x1d'+''.join(sigs)
+# modules.symbols (the symbols modules export, for modinfo symbol:NAME): module name, then its symbols as the file lists them
+SYMS=collections.OrderedDict()
+for l in open(D+'/modules.symbols'):
+    if l.startswith('alias symbol:'):
+        s,n=l[13:].split(); assert n in byname,n; SYMS.setdefault(n,[]).append(s)
+print('symbols',sum(len(v) for v in SYMS.values()),'modules',len(SYMS))
+text='\x1e'.join(recs_out)+'\x1d'+''.join(sigs)+'\x1d'+'\x1e'.join(n+'\x1f'+'\x1f'.join(v) for n,v in SYMS.items())
 raw=text.encode('utf-8','surrogateescape')
 c=zlib.compressobj(9,zlib.DEFLATED,-15,9); z=c.compress(raw)+c.flush()
 print('modules',len(mods),'text',len(raw),'deflated',len(z),'b64',len(base64.b64encode(z)))
@@ -138,7 +144,8 @@ HEAD='''/* PHOSPHOR-9 terminal: machine "linux", what kmod 34's modinfo says of 
    built-in ones (fields \\x1f apart: name, file under kernel/ less .ko.xz or nothing for a built-in one, then one character for the
    key, KEYS[code-33], and its value; S and a byte count for the signature block, whose bytes follow all the records; P a parameter,
    name, description and type \\x1c apart, \\x1b for none; Q the order of the raw parmtype entries where it is not the reverse of the
-   parameters'), records \\x1e apart, the whole raw deflate in base64.
+   parameters'), records \\x1e apart; after the signatures, modules.symbols: a module's name and the symbols it exports, \\x1f apart,
+   one module a record; the whole raw deflate in base64.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 '''
 JS=HEAD+'''Phosphor.setup(function(P){
@@ -157,6 +164,8 @@ function parse(text){
     }
     M.push(m);
   });
+  M.sym=new Map(); /* modules.symbols: symbol -> module name */
+  (parts[2]||'').split('\\x1e').forEach(function(r){var F=r.split('\\x1f');for(var i=1;i<F.length;i++)M.sym.set(F[i],F[0])});
   return M;
 }
 P.debian.kmods=function(){ /* a promise of the modules */

@@ -676,9 +676,9 @@ function lspci(a){
 }
 
 /* ---------- modinfo: kmod 34.2's tools/modinfo.c, over every module of the kernel (kmods.js, read when first needed). A name is
-   looked up as libkmod does: a module of modules.dep, then modules.alias (the aliases' patterns, as fnmatch), then a built-in module
-   by name, then a built-in module's alias; with -m, by name only. A file named with a module's extension is read as that file:
-   the modules' files are those of the package, under /lib/modules (or /usr/lib/modules) ---------- */
+   looked up as libkmod does: a module of modules.dep, then modules.symbols (symbol:NAME), then modules.alias (the aliases' patterns,
+   as fnmatch), then a built-in module by name, then a built-in module's alias; with -m, by name only. A file named with a module's
+   extension is read as that file: the modules' files are those of the package, under /lib/modules (or /usr/lib/modules) ---------- */
 var KVER='6.12.117+deb13-amd64';
 var MI_HELP="Usage:\n\tmodinfo [options] <modulename|filename> [args]\nOptions:\n\t-a, --author                Print only 'author'\n\t-d, --description           Print only 'description'\n"+
   "\t-l, --license               Print only 'license'\n\t-p, --parameters            Print only 'parm'\n\t-n, --filename              Print only 'filename'\n\t-0, --null                  Use \\0 instead of \\n\n"+
@@ -740,6 +740,7 @@ function modinfo(a){
     function lookup(s){ /* kmod_module_new_from_lookup */
       if(!here)return [];var n=kmodNorm(s),m=named[n],R;
       if(m&&m.path)return [m];
+      if(/^symbol:/.test(n)&&M.sym&&M.sym.has(n.slice(7)))return [named[M.sym.get(n.slice(7))]]; /* modules.symbols */
       if((R=byAlias(n,false)).length)return R;
       if(m)return [m];
       return byAlias(n,true);
@@ -786,7 +787,7 @@ function modinfo(a){
   });
 }
 
-/* ---------- zdump: the browser's own time zone data, with tzdata's abbreviations; localtime is America/Chicago ---------- */
+/* ---------- zdump without tzdata.js: the browser's own time zone data, with tzdata's abbreviations; localtime is America/Chicago ---------- */
 var ZABBR={'Asia/Tokyo':['JST','JDT'],'Asia/Seoul':['KST','KDT'],'Asia/Shanghai':['CST','CDT'],'Asia/Hong_Kong':['HKT','HKST'],'Asia/Jerusalem':['IST','IDT'],'Asia/Karachi':['PKT','PKST'],
   'Asia/Manila':['PST','PDT'],'Asia/Jakarta':['WIB','WIB'],'Africa/Johannesburg':['SAST','SAST'],'Africa/Lagos':['WAT','WAT'],'Africa/Nairobi':['EAT','EAT'],'Europe/Moscow':['MSK','MSD'],'Asia/Kolkata':['IST','IST'],
   'Africa/Cairo':['EET','EEST'],'UTC':['UTC','UTC'],'Etc/UTC':['UTC','UTC'],'Universal':['UTC','UTC'],'Zulu':['UTC','UTC'],'GMT':['GMT','GMT'],'Etc/GMT':['GMT','GMT']};
@@ -819,7 +820,7 @@ function zTransitions(z,lo,hi){ /* [utc seconds of the change, new offset] from 
     if(u>end)break}
   return R;
 }
-function zdump(a){
+function zdumpIntl(a){
   var v=false,V=false,c=null,iflag=false,Z=[],i;
   for(i=0;i<a.length;i++){var x=a[i];
     if(x==='--version'){P.typeLine('zdump (Debian GLIBC 2.41-12+deb13u4) 2.41');return}
@@ -872,6 +873,205 @@ function zdump(a){
   say(rows);
 }
 
+
+/* ---------- zdump over the machine's own time zone files: tzdata 2026f-0+deb13u1 (tzdata.js, made by _build/build.sh), read as
+   glibc 2.41's localtime reads them (time/tzfile.c, tzset.c): the zone's transitions, the first standard-time type before them,
+   the file's TZ string after the last one (or a TZ string given as the zone); and zdump as glibc 2.41 has it (timezone/zdump.c).
+   Times are BigInts, as the 64-bit time_t. Without tzdata.js, the browser's own zone data above ---------- */
+var TMIN=-(2n**63n),TMAX=2n**63n-1n,YMIN=-67768040609740800n,YMAX=67768036191676799n; /* time_t's ends; the times whose year fits in an int */
+function tzParse(s){ /* __tzset_parse_tz: the two rules of a POSIX TZ string */
+  var R=[{name:'',off:0,type:0,d:0,m:0,n:0,secs:0},{name:'',off:0,type:0,d:0,m:0,n:0,secs:0}],p=0;
+  function name(k){var m=/^[A-Za-z]*/.exec(s.slice(p))[0];if(m.length<3){m=/^<([A-Za-z0-9+-]*)>/.exec(s.slice(p));if(!m||m[1].length<3)return false;R[k].name=m[1];p+=m[0].length;return true}R[k].name=m;p+=m.length;return true}
+  function hms(){var m=/^(\d+)(?::(\d+)(?::(\d+))?)?/.exec(s.slice(p));if(!m)return null;p+=m[0].length;return [+m[1]%65536,m[2]===undefined?0:+m[2]%65536,m[3]===undefined?0:+m[3]%65536]}
+  function off(k){
+    var c=s.charAt(p);if(k===0&&(c===''||c!=='+'&&c!=='-'&&!/\d/.test(c)))return false;
+    var sign=-1;if(c==='-'||c==='+'){sign=c==='-'?1:-1;p++}
+    var v=hms();
+    if(v)R[k].off=sign*(Math.min(v[2],59)+Math.min(v[1],59)*60+Math.min(v[0],24)*3600);
+    else if(k===0){R[0].off=0;return false}else R[1].off=R[0].off+3600;
+    return true;
+  }
+  function rule(k){
+    var r=R[k];if(s.charAt(p)===',')p++;var c=s.charAt(p),m;
+    if(c==='J'||/\d/.test(c)){r.type=c==='J'?1:0;if(r.type===1&&!/\d/.test(s.charAt(++p)))return false;m=/^\d+/.exec(s.slice(p));if(!m||+m[0]>365)return false;if(r.type===1&&+m[0]===0)return false;r.d=+m[0];p+=m[0].length}
+    else if(c==='M'){m=/^M(\d+)\.(\d+)\.(\d+)/.exec(s.slice(p));r.type=2;if(!m||+m[1]<1||+m[1]>12||+m[2]<1||+m[2]>5||+m[3]>6)return false;r.m=+m[1];r.n=+m[2];r.d=+m[3];p+=m[0].length}
+    else if(c===''){r.type=2;if(k===0){r.m=3;r.n=2;r.d=0}else{r.m=11;r.n=1;r.d=0}}
+    else return false;
+    c=s.charAt(p);
+    if(c!==''&&c!=='/'&&c!==',')return false;
+    if(c==='/'){p++;if(p>=s.length)return false;var neg=s.charAt(p)==='-';if(neg)p++;var h=hms()||[2,0,0];r.secs=(neg?-1:1)*(h[0]*3600+h[1]*60+h[2])}
+    else r.secs=7200;
+    return true;
+  }
+  if(name(0)&&off(0)){
+    if(p<s.length){if(name(1)){off(1)}if(rule(0))rule(1)} /* (no rule: glibc would take the rules of posixrules; here the default M3.2.0,M11.1.0) */
+    else{R[1].name=R[0].name;R[1].off=R[0].off}
+  }
+  return R;
+}
+var MDAYS=[[0,31,59,90,120,151,181,212,243,273,304,334,365],[0,31,60,91,121,152,182,213,244,274,305,335,366]];
+function leapY(y){return y%4===0&&(y%100!==0||y%400===0)}
+function tzChange(r,y){ /* compute_change, with its int arithmetic */
+  var days=0;
+  if(y>1970)days=(Math.imul(y-1970,365)+(Math.trunc((y-1)/4)-492)-(Math.trunc((y-1)/100)-19)+(Math.trunc((y-1)/400)-4))|0;
+  var t=BigInt(days)*86400n,lp=leapY(y)?1:0;
+  if(r.type===1){t+=BigInt((r.d-1)*86400);if(r.d>=60&&lp)t+=86400n}
+  else if(r.type===0)t+=BigInt(r.d*86400);
+  else{
+    t+=BigInt(MDAYS[lp][r.m-1]*86400);
+    var m1=(r.m+9)%12+1,yy0=r.m<=2?y-1:y,yy1=Math.trunc(yy0/100),yy2=yy0%100,dow=(Math.trunc((26*m1-2)/10)+1+yy2+Math.trunc(yy2/4)+Math.trunc(yy1/4)-2*yy1)%7;
+    if(dow<0)dow+=7;
+    var d=r.d-dow;if(d<0)d+=7;
+    for(var i=1;i<r.n;i++){if(d+7>=MDAYS[lp][r.m]-MDAYS[lp][r.m-1])break;d+=7}
+    t+=BigInt(d*86400);
+  }
+  return t-BigInt(r.off)+BigInt(r.secs);
+}
+function utcYear(t){ /* the year of t in UT (t within the int years) */
+  if(t>-8000000000000n&&t<8000000000000n)return new Date(Number(t)*1000).getUTCFullYear();
+  return Number(civil(t)[0]);
+}
+function tzRuleAt(R,t){var y=utcYear(t),c0=tzChange(R[0],y),c1=tzChange(R[1],y),dst=c0>c1?(t<c1||t>=c0):(t>=c0&&t<c1);return {off:R[dst?1:0].off,isdst:dst?1:0,abbr:R[dst?1:0].name}}
+function tzZone(TZ,name){ /* localtime for a zone: a file, or a TZ string */
+  var nm=name.charAt(0)===':'?name.slice(1):name;
+  if(nm==='localtime')nm='America/Chicago'; /* /usr/share/zoneinfo/localtime -> /etc/localtime, which is America/Chicago here */
+  var Z=TZ.get(nm);
+  if(!Z){var R=tzParse(name.charAt(0)===':'?name.slice(1):name);return function(t){return t>=YMIN&&t<=YMAX?tzRuleAt(R,t):null}}
+  var tt=Z.tt,ti=Z.ti,ty=Z.types,n=tt.length,R2=Z.footer?tzParse(Z.footer):null,first=0;
+  while(first<ty.length&&ty[first][1])first++;if(first===ty.length)first=0;
+  function type(i){var x=ty[i];return {off:x[0],isdst:x[1],abbr:x[2]}}
+  return function(t){ /* __tzfile_compute: the zone at t, or null when not even UT can show it (then localtime fails) */
+    var tn=Number(t);
+    if(n===0||tn<tt[0])return type(first);
+    if(tn>=tt[n-1]){if(R2&&t>=YMIN&&t<=YMAX)return tzRuleAt(R2,t);return type(ti[n-1])}
+    var lo=0,hi=n-1;while(lo+1<hi){var mid=(lo+hi)>>1;if(tn<tt[mid])hi=mid;else lo=mid}
+    return type(ti[hi-1]);
+  };
+}
+function tzNext(TZ,name,t){ /* the first time after t at which the zone may change, or null: its next transition or rule change */
+  var nm=name.charAt(0)===':'?name.slice(1):name;if(nm==='localtime')nm='America/Chicago';
+  var Z=TZ.get(nm),R=Z?(Z.footer?tzParse(Z.footer):null):tzParse(nm),tn=Number(t);
+  if(Z&&Z.tt.length&&tn<Z.tt[Z.tt.length-1]){var tt=Z.tt,lo=-1,hi=tt.length-1;while(lo+1<hi){var mid=(lo+hi)>>1;if(tt[mid]>tn)hi=mid;else lo=mid}return BigInt(tt[hi])}
+  if(!R||R[0].off===R[1].off&&R[0].name===R[1].name)return null;
+  if(t<YMIN||t>YMAX)return null;
+  var y=utcYear(t),best=null;
+  for(var k=y-1;k<=y+1;k++)[tzChange(R[0],k),tzChange(R[1],k)].forEach(function(c){if(c>t&&(best===null||c<best))best=c});
+  return best;
+}
+function zdumpTz(TZ,a){
+  var v=false,V=false,iflag=false,cutarg=null,cuttimes=null,Z=[],i;
+  for(i=0;i<a.length;i++)if(a[i]==='--version'){P.typeLine('zdump (Debian GLIBC 2.41-12+deb13u4) 2.41');return}else if(a[i]==='--help')return false;
+  for(i=0;i<a.length;i++){var x=a[i];
+    if(x==='--'){Z=Z.concat(a.slice(i+1));break}
+    if(x.charAt(0)==='-'&&x.length>1){for(var j=1;j<x.length;j++){var ch=x.charAt(j);if(ch==='v')v=true;else if(ch==='V')V=true;else if(ch==='i')iflag=true;
+      else if(ch==='c'||ch==='t'){var val=x.slice(j+1);if(!val){if(i+1>=a.length)return false;val=a[++i]}if(ch==='c')cutarg=val;else cuttimes=val;break}else return false}continue}
+    Z.push(x);
+  }
+  if(Z.length===1&&Z[0]==='=')return false;
+  function yeartot(y){var t=BigInt(daysFrom(y))*86400n;return t>TMAX?TMAX:t<TMIN?TMIN:t}
+  function daysFrom(y){y=BigInt(y);var yy=y-1n,d=365n*(y-1970n)+(fl(yy,4n)-fl(yy,100n)+fl(yy,400n))-(492n-19n+4n);return d}
+  function fl(a,b){var q=a/b;if(a%b!==0n&&(a<0n))q-=1n;return q}
+  function num(s){var m=/^\s*([+-]?\d+)/.exec(s);if(!m)return null;var n=BigInt(m[1]);if(n>TMAX)n=TMAX;if(n<TMIN)n=TMIN;return {n:n,rest:s.slice(m[0].length)}}
+  var cutlo=TMIN,cuthi=TMAX;
+  if(iflag||v||V){
+    var loY=-500n,hiY=2500n;
+    if(cutarg!==null){var A=num(cutarg),B;
+      if(A&&A.rest==='')hiY=A.n;
+      else if(A&&A.rest.charAt(0)===','&&(B=num(A.rest.slice(1)))&&B.rest===''){loY=A.n;hiY=B.n}
+      else{err('zdump: wild -c argument '+cutarg);st(1);return}
+    }
+    if(cutarg!==null||cuttimes===null){cutlo=yeartot(loY);cuthi=yeartot(hiY)}
+    if(cuttimes!==null){var C=num(cuttimes),E;
+      if(C&&C.rest===''){var h=C.n;if(h<cuthi){if(h<TMIN+1n)h=TMIN+1n;cuthi=h}}
+      else if(C&&C.rest.charAt(0)===','&&(E=num(C.rest.slice(1)))&&E.rest===''){var l=C.n,h2=E.n;if(cutlo<l){if(TMAX<l)l=TMAX;cutlo=l}if(h2<cuthi){if(h2<TMIN+1n)h2=TMIN+1n;cuthi=h2}}
+      else{err('zdump: wild -t argument '+cuttimes);st(1);return}
+    }
+  }
+  var now=iflag||v||V?0n:BigInt(Math.floor(P.now().getTime()/1000))||1n,longest=Math.max.apply(null,Z.map(function(z){return z.length}).concat([0])),rows=[];
+  function pushOut(){if(rows.length){P.say(rows);rows=[]}}
+  Z.forEach(function(zone){
+    var zf=tzZone(TZ,zone),warned=false;
+    function lt(t){var s=zf(t);if(!s)return null;var l=t+BigInt(s.off);if(l<YMIN||l>YMAX)return null;return s} /* localtime: null when it fails */
+    function gm(t){return t>=YMIN&&t<=YMAX}
+    function abbrok(ab){
+      if(warned)return;var m=/^[A-Za-z0-9+-]*/.exec(ab)[0],wp;
+      if(m.length<ab.length)wp="has characters other than ASCII alphanumerics, '-' or '+'";else if(ab.length<3)wp='has fewer than 3 characters';else if(ab.length>6)wp='has more than 6 characters';else return;
+      pushOut();err('zdump: warning: zone "'+zone+'" abbreviation "'+ab+'" '+wp);warned=true;
+    }
+    function show(t,vv){
+      var o=zone.padEnd(longest)+'  ',s=lt(t);
+      if(vv)o+=(gm(t)?zfmt(t,'UT'):t+' (gmtime failed)')+' = ';
+      if(!s)o+=t+' (localtime failed)';
+      else{o+=zfmt(t+BigInt(s.off),'')+(s.abbr?' '+s.abbr:'');if(vv)o+=' isdst='+s.isdst+' gmtoff='+s.off}
+      rows.push(o);
+      if(s&&s.abbr)abbrok(s.abbr);
+    }
+    function same(p,q){return p.isdst===q.isdst&&p.off===q.off&&p.abbr===q.abbr} /* delta() equal to the time apart means the same offset */
+    function hunt(lot,hit,onlyOk){
+      var lotm=lt(lot);
+      for(;;){
+        var t=(lot+hit)/2n;if(((lot+hit)%2n!==0n)&&lot+hit<0n)t-=1n; /* the average, rounding down */
+        if(t===lot)break;
+        var tm=lt(t);
+        if(!!lotm===!!tm&&(onlyOk||lotm&&same(tm,lotm))){lot=t;if(tm)lotm=tm}else hit=t;
+      }
+      return hit;
+    }
+    function showextrema(lo,hi){ /* the second-by-second search for where localtime or gmtime starts or stops working, done at the
+                                    only seconds where that can happen: the ends of the int years, in UT and in local time */
+      var b=hunt(lo,hi,true);
+      hi=86400n<hi-b?b+86400n:hi+(hi<TMAX?1n:0n);
+      if(86400n<b-lo)lo=b-86400n;
+      var C=[YMIN,YMAX+1n];[lo,hi-1n].forEach(function(x){var s=zf(x);if(s)C.push(YMIN-BigInt(s.off),YMAX+1n-BigInt(s.off))});
+      C=C.filter(function(c,k){return c>lo&&c<hi&&C.indexOf(c)===k}).sort(function(p,q){return p<q?-1:p>q?1:0});
+      C.forEach(function(t){if(!!lt(t-1n)!==!!lt(t)||gm(t-1n)!==gm(t)){show(t-1n,true);show(t,true)}});
+    }
+    function hm(o,ab){var sg=o<0||o===0&&(ab.charAt(0)==='-'||ab==='zzz')?'-':'+',a=Math.abs(o),ss=a%60,mm=Math.floor(a/60)%60,hh=Math.floor(a/3600),H=String(hh).padStart(2,'0');
+      return ss||hh>=100?sg+H+String(mm).padStart(2,'0')+String(ss).padStart(2,'0'):mm?sg+H+String(mm).padStart(2,'0'):sg+H}
+    function Q(s){ /* %Q: the offset, the abbreviation unless it is the same, and the isdst flag when set */
+      var u=hm(s.off,s.abbr),o=u,showA=u!==s.abbr;
+      if(showA)o+='\t'+(/^[A-Za-z]+$/.test(s.abbr)?s.abbr:JSON.stringify(s.abbr).replace(/ /g,'\\s'));
+      if(s.isdst)o+=(showA?'\t':'\t\t')+s.isdst;
+      return o;
+    }
+    function trans(t,s){var c=civil(t+BigInt(s.off)),L=String(c[3]).padStart(2,'0')+(c[5]?':'+String(c[4]).padStart(2,'0')+':'+String(c[5]).padStart(2,'0'):c[4]?':'+String(c[4]).padStart(2,'0'):'');
+      var Y=c[0]<0n?'-'+String(-c[0]).padStart(4,'0'):String(c[0]).padStart(4,'0');
+      rows.push(Y+'-'+String(c[1]).padStart(2,'0')+'-'+String(c[2]).padStart(2,'0')+'\t'+L+'\t'+Q(s))}
+    if(now){show(now,false);return}
+    var t=TMIN,tm,newtm;
+    if(!(iflag||V)){show(t,true);if(!lt(t)&&t<cutlo){if(lt(cutlo))showextrema(t,cutlo)}}
+    if(t+1n<cutlo)t=cutlo-1n;
+    tm=lt(t);
+    if(tm&&iflag){rows.push('','TZ='+JSON.stringify(zone));rows.push('-\t-\t'+Q(tm))}
+    var guard=0;
+    while(t<cuthi-1n&&++guard<4000000){ /* (the real one would run on for ages where nothing is defined) */
+      /* no change before the zone's next transition: the twelve-hour steps up to it are skipped */
+      var nx=tm?tzNext(TZ,zone,t):null,lim=cuthi-1n;
+      if(tm&&lt(t)&&nx!==null){var k=(nx-t)/43200n-1n;if(k>0n&&t+k*43200n+43200n<lim)t+=k*43200n}
+      else if(tm&&nx===null){var tg=YMAX-86400n<lim?YMAX-86400n:lim,k2=(tg-t)/43200n-1n;if(k2>0n&&t+k2*43200n+43200n<lim)t+=k2*43200n}
+      var newt=t<TMAX-43200n&&t+43200n<cuthi-1n?t+43200n:cuthi-1n;
+      newtm=lt(newt);
+      if(!!tm!==!!newtm||tm&&!same(newtm,tm)){
+        newt=hunt(t,newt,false);newtm=lt(newt);
+        if(iflag){if(newtm)trans(newt,newtm);else rows.push(String(newt))}
+        else{show(newt-1n,true);show(newt,true)}
+      }
+      t=newt;if(newtm)tm=newtm;else tm=null;
+    }
+    if(!(iflag||V)){
+      var nt=TMAX;t=cuthi;
+      if(t<nt&&lt(t)&&!lt(nt))showextrema(t,nt);
+      show(TMAX,true);
+    }
+  });
+  pushOut();
+}
+function zdump(a){ /* the machine's zone files when tzdata.js is there, else the browser's own data */
+  var TZ=null,r;
+  P.queue(function(){if(!D.tzdata)return P.load(['tzdata.js'])});
+  P.queue(function(){if(D.tzdata)return D.tzdata().then(function(T){TZ=T})});
+  P.queue(function(){if(TZ){if(zdumpTz(TZ,a)===false)D.progFirst('zdump',a)}else if(zdumpIntl(a)===false)D.progFirst('zdump',a)});
+}
 D.sysArgs={'ssh-keygen':sshKeygen,zdump:zdump,iconv:iconv,sysctl:sysctl,lspci:lspci,modinfo:modinfo,passwd:passwd,chage:chage,'apt-mark':aptMark,'update-alternatives':updAlt,'systemd-analyze':sdAnalyze};
 /* groff-base's programs: groff.js has them, the real ones; it is made by _build/build.sh, and where it has not been they give
    their first answers */

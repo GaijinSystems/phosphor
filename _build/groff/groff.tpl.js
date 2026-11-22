@@ -25,7 +25,7 @@ Phosphor.setup(function(P){
 'use strict';
 var D=P.debian,TE=new TextEncoder(),TD=new TextDecoder();
 var PROGS=['troff','grotty','grops','tbl','eqn','pic','preconv','soelim','groff'],ALIAS={gtbl:'tbl',geqn:'eqn',gpic:'pic'};
-var A=null,LOADED=null,MODS={};
+var A=null,LOADED=null,MODS={},SHELL={shell:true}; /* SHELL: thrown when troff needs a command run */
 function unpack(){ /* the archive, once */
   if(LOADED)return LOADED;
   var b=atob(Z),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
@@ -71,7 +71,13 @@ function run(n,argv,input,o){ /* one program: {out, err, status, pipeline} */
       instantiateWasm:function(imp,ok){WebAssembly.instantiate(p.m,imp).then(function(i){ok(i)});return {}},
       stdin:function(){return pos<input.length?input[pos++]:null},
       stdout:function(c){if(c!==null&&c!==undefined)out.push(c&255)},stderr:function(c){if(c!==null&&c!==undefined)err.push(c&255)},
-      preRun:[function(M){setupFS(M,o)}],onExit:function(c){status=c}};
+      preRun:[function(M){setupFS(M,o)}],onExit:function(c){status=c},
+      shell:function(kind,cmd){ /* troff's .sy (0) and .pso (1): what the terminal's shell gave the k-th time, or the run stops here to have it run */
+        var S=o.sh;if(!S)return -1;var k=S.k++;
+        if(k>=S.done.length){S.need={kind:kind,cmd:cmd};throw SHELL}
+        var d=S.done[k];if(kind===0){for(var i=0;i<d.out.length;i++)out.push(d.out[i]);return d.status*256}
+        (this.FS||M0.FS).writeFile('/tmp/.groff-pso'+k,d.out);return k;
+      }};
     return p.f(M0).then(function(M){
       try{var r=M.callMain(argv.slice(1));if(typeof r==='number')status=r}
       catch(e){if(e&&e.name==='ExitStatus')status=e.status;else if(e!=='unwind')throw e}
@@ -175,10 +181,23 @@ D.groffCmd=function(n,a,w,IN){ /* n run with the arguments a, as typed (w), its 
   else if(n==='neqn'){real='eqn';argv=['eqn','-Tascii'].concat(a);var b=E.GROFF_BIN_PATH!==undefined?E.GROFF_BIN_PATH:'/usr/bin';E=Object.assign({},E,{PATH:b+':'+(E.PATH||'')})}
   var input=IN?D.bytesOf(IN):new Uint8Array(0);
   if(!IN&&readsStdin(ALIAS[real]||real,argv.slice(1)))P.input([],function(L){input=D.bytesOf(L||[])}); /* what is typed, until ^D */
-  var res=null;
-  P.queue(function(){ /* the programs run; what they wrote is shown in the command's own turn, where its pipe and redirections are */
-    return D.groffRun(real,argv,input,{cwd:P.st.cwd,env:E,read:simRead}).then(function(r){res=r},function(e){res={err:TE.encode(String(e&&e.message||e)+'\n'),status:1}});
-  });
+  var res=null,sh={done:[],k:0,need:null},nsh=0;
+  function attempt(){ /* the programs run; a command troff's .sy or .pso asks for is run in this server's shell, with its output kept,
+                         and the programs run again from the start, given what the commands gave so far: so each command runs once, in turn */
+    P.queue(function(){
+      sh.k=0;sh.need=null;res=null;
+      return D.groffRun(real,argv,input,{cwd:P.st.cwd,env:E,read:simRead,sh:sh}).then(function(r){res=r},function(e){
+        if(e!==SHELL)res={err:TE.encode(String(e&&e.message||e)+'\n'),status:1};
+      });
+    });
+    P.queue(function(){
+      if(res||!sh.need)return;
+      var nd=sh.need,tmp='/tmp/.groff-sh'+(++nsh)+'-'+Date.now();
+      P.queue(function(){P.exec("sh -c '"+nd.cmd.replace(/'/g,"'\\''")+"' < /dev/null > "+tmp)}); /* system() and popen() run sh -c */
+      P.queue(function(){var st=P.statusNow(),f=P.find(tmp),L=f?P.text(f):[];sh.done.push({status:st&255,out:D.bytesOf(L||[])});if(f)P.unlink(tmp);attempt()});
+    });
+  }
+  attempt(); /* what they wrote is shown in the command's own turn, where its pipe and redirections are */
   P.queue(function(){if(res)show(res,pre)});
 };
 var Z='@@Z@@';

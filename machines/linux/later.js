@@ -65,7 +65,7 @@ game('games/nethack.js',['nethack','nethack-console'],{what:'Exploring The Mazes
   'on this machine saved games, bones files and the list of top scorers are kept in this browser. closing the page hangs up the terminal, and nethack saves the game as it does when a line drops. ctrl-c asks whether you really want to quit. the arrow keys move as h j k l do.']},{noHelpFlag:true,
   /* games/nethack.js is made by _build/build.sh; where it has not been, Debian's script (/usr/games/nethack, line 28)
      finds no program to exec, as dash says it */
-  failed:'/usr/games/nethack: 28: exec: /usr/lib/games/nethack/nethack-console: not found'});
+  failed:'/usr/games/nethack: 28: exec: /usr/lib/games/nethack/nethack-console: not found',failedStatus:127});
 P.later(['nano.js'],{names:['nano','rnano'],path:'/usr/bin',man:{what:'Nano\'s ANOther editor, inspired by Pico',syn:'nano [options] [[+line[,column]] file]...',desc:[
   'a small and friendly editor. the top line shows the version, the file and whether it has been changed; the bottom two lines the commands most used, ^ being the control key.','',
   'type to insert text. the arrow keys move; ^A and ^E go to the start and end of the line, ^Y and ^V a page up and down.',

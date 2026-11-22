@@ -846,6 +846,8 @@ function blockOpt(ms,ss,rep,istart,srcSize,lvl){ /* ZSTD_compressBlock_opt_gener
     P=ms.oPrice,OF=ms.oOff,MLn=ms.oMl,LL=ms.oLl,R0=ms.oR0,R1=ms.oR1,R2=ms.oR2,MO=ms.mOff,MLt=ms.mLen,MAXP=1<<30,
     ls={price:0,off:0,mlen:0,litlen:0,r:[0,0,0]};
   nextToUpdate3=ms.nextToUpdate;
+  var oL=ms.ldm?{seq:ms.ldm.seq,size:ms.ldm.size,pos:ms.ldm.pos,pis:ms.ldm.pis,st:0,en:0,off:0}:null;
+  if(oL)ldmNext(oL,0,srcSize);
   rescaleFreqs(ms,istart,srcSize,lvl);
   ip+=(ip===pS)?1:0;
   function LLP(l){return llPrice(ms,l,lvl)}
@@ -856,6 +858,7 @@ function blockOpt(ms,ss,rep,istart,srcSize,lvl){ /* ZSTD_compressBlock_opt_gener
     var cur,last=0;
     {
       var litlen=ip-anchor,ll0=litlen?0:1,nbM=getAllMatches(ms,ip,iend,rep,ll0,minMatch,mls);
+      if(oL)nbM=ldmCandidate(oL,MO,MLt,nbM,ip-istart,iend-ip,minMatch);
       if(!nbM){ip++;continue}
       MLn[0]=0;LL[0]=litlen;P[0]=LLP(litlen);R0[0]=rep[0];R1[0]=rep[1];R2[0]=rep[2];
       var maxML=MLt[nbM-1],maxOB=MO[nbM-1];
@@ -893,6 +896,7 @@ function blockOpt(ms,ss,rep,istart,srcSize,lvl){ /* ZSTD_compressBlock_opt_gener
         if(lvl===0&&P[cur+1]<=P[cur]+128)continue;
         {
           var l0=LL[cur]===0?1:0,basePrice=P[cur]+LLP(0),rr=[R0[cur],R1[cur],R2[cur]],nb=getAllMatches(ms,inr,iend,rr,l0,minMatch,mls);
+          if(oL)nb=ldmCandidate(oL,MO,MLt,nb,inr-istart,iend-inr,minMatch);
           if(!nb)continue;
           var lml=MLt[nb-1];
           if(lml>suff||cur+lml>=4096||ip+cur+lml>=iend){ls.mlen=lml;ls.off=MO[nb-1];ls.litlen=0;last=cur+lml;shortcut=true;break}
@@ -952,6 +956,100 @@ function blockBtultra2(ms,ss,rep,istart,srcSize){
   return blockOpt(ms,ss,rep,istart,srcSize,2);
 }
 
+/* ---------- long-distance matching (zstd_ldm.c), on when the strategy is btopt or above and the window 128 MiB
+   (level 22 of input of unknown size, as from a pipe): the multithreaded encoder finds the long matches of the
+   whole job first, and the optimal parser takes them as candidates ---------- */
+var GEAR=[0x5f77775c,0x6b7ac412,0xca730ccc,0x114fb1de,0x8c3a9fd0,0x6ae26b05,0xbc99a604,0x22c4044f,0x8524259e,0x5badeaca,0xe2097529,0xa375d889,0x39a5ebe6,0x3883e639,0x1722e69e,0x8620b628,0x5d88caf5,0xe6958140,0xfc605c1f,0x68bd3a20,0xc625179e,0x8a3daf1b,0xb05646b2,0xb2d1cc5f,0x159154bc,0xabbd4003,0xecb97391,0xed80302e,0xcee03547,0xdaa1d210,0x8c7f96cc,0x055723dd,0x44cd94be,0x3700b12b,0xedbdf182,0xfd64767a,0xd82efa7c,0x5ebbba2e,0x05e6822b,0x739d03a0,0xb69b5a03,0xd79b82f4,0x8749c161,0x6185d225,0x94bbe9bb,0x720959f1,0xba6b26ba,0x39e02312,0x6078d508,0x72ed17be,0x9a430b01,0xe3af80ee,0x9c8cf75b,0xd19a4dbc,0xf53f5d72,0x40a85506,0x9c310967,0xb59b14a0,0x3b388577,0xd45cb553,0x2492ba86,0x9e229659,0x46870b6f,0xe9099412,0x598522c1,0x666624f2,0x503b7837,0x78563d09,0xacfc289d,0xc65224f1,0x41e967d7,0xcad9a49a,0x6e29186b,0x7ac06e50,0xc23abb74,0x1f54aade,0x037d1009,0x1f0b25f3,0xee4f823b,0x9580c2f7,0xbcb4e1e1,0x3dbb010a,0x4f3dd267,0x6257c57b,0x8b5e1442,0x11c13d4b,0xa34c5568,0xc262f05d,0xaa75fbb7,0xd172bb2a,0xb7449a97,0xc15d037c,0x1d92e0f1,0x07a0b79b,0x62c9abb9,0xd3cb7ad9,0x44624d21,0x9c74ddd7,0xa7c37463,0x465a3eca,0x3b05d5ca,0x2b5472ba,0x29d183cd,0x8ef5a2df,0xe2456eb9,0xbee34634,0x819d98c3,0xd4599d61,0x79c453e3,0x9192b4b9,0x1782dbec,0x588e9aaa,0x51bc9fb3,0xd3f0e5d6,0x704b70ba,0xf7622ada,0xe0b9c0ab,0x323552f6,0xacee98bb,0x637a69d5,0xb6f2255e,0x8799b598,0xaa7f3b59,0x42fca3fd,0x36a2674b,0x792389e7,0x4e9dd32d,0x71e6c0a6,0x5e91e8cc,0xde8f38d1,0x01672606,0x872317fb,0xd1c92864,0xe58b669c,0xc61417be,0x6011ea0c,0xb6fe7eae,0xf6237312,0x83a3e96c,0x8424f7b8,0xf4e4acc1,0xbde64486,0x5bbb7639,0x44dc35dc,0xfdf1196c,0xed4c82f1,0xc5053d9d,0x9ccc9202,0x7aacfb51,0x6a143445,0xe20b348e,0xb83d46dc,0xa1efe11c,0x1bdc42aa,0xce70e032,0x8f2939d5,0xd90db9d3,0xc50f7a9b,0x05c6dfa5,0x46d0a6fa,0x47b56749,0xaddbef28,0xab7d0bf4,0xeb666e49,0x3534cd6a,0x42ef5b6e,0xd35539a6,0x8f8e1ea9,0x3dc0d572,0xbf86fbf5,0x66219f15,0xbdc4fb83,0x35f2a8e9,0xb7c1baef,0xd26d8996,0xc8de1ba3,0x9fa3aff2,0x5fd508d8,0xfbaf3385,0x1d3ef375,0xb83faec1,0xbf016379,0x67408ae3,0xbdc0096d,0x33bcec65,0x2c8ad595,0x6cf46d28,0xa1c2da72,0x1cfa5389,0xa3fbc530,0x288b997e,0xa83d05c4,0x4c5b5ed7,0x0da43911,0x24686756,0xb7a9b3a1,0xa143791d,0x3da7cddc,0xe529b1cc,0xdbe74ff9,0xa839df45,0x3fbe52de,0xcf7a8177,0xd89ef2ea,0x4a6e3e9b,0x2c3295e7,0x4c78662f,0x474c68c4,0xa5ed8b0b,0xd636b7fc,0xd9b0d2da,0x608a64a1,0x5ff9570c,0x18ced4ee,0xb004b34a,0x5d4b2f5a,0xa28e42d2,0x9739cd98,0x85e4ce17,0xf9a8d1e7,0x07560ebf,0xf2cc9db3,0x77d83a16,0x7d2bbcc4,0xe02c41f4,0x7eccf94d,0xcb3c8a05,0xf45c4f91,0xf4488863,0x575ea568,0xb48eaa40,0x8eff527f,0x8cc5a214,0x4cfe7741,0x0fcf52af,0x65626212,0x7adabe2f,0xa6aea433,0x324ca798,0x245528a4,0x6d68aec3,0x2f49bb28,0x2e3d8aad,0xe1ea8283,0x31b02bf3,0x338a7047,0xa27c0656,0xc0db96e7,0x4e85a5b2,0x4ba6409d,0x1fa9dfd9,0xad7d791e,0xa65e3e58,0x14e08580,0x7ecdab2b,0x2613d8f4]; /* ZSTD_ldm_gearTab, the low 32 bits: the stop mask only looks at bits below 32 */
+function ldmParams(cp){ /* ZSTD_ldm_adjustParameters */
+  var rate=7-Math.floor(cp.strategy/3),hl=Math.max(6,Math.min(cp.windowLog-rate,30)),mm=cp.strategy>=8?32:64,
+    bl=Math.min(Math.max(4,Math.min(cp.strategy,8)),hl),mb=Math.min(mm,64);
+  return {rate:rate,hashLog:hl,minMatch:mm,bucketLog:bl,stop:(rate>0&&rate<=mb?(((1<<rate)-1)<<(mb-rate)):((1<<rate)-1))>>>0};
+}
+function xxh64s(p,n){ /* XXH64 of W[p..p+n), seed 0, n a multiple of 32: [high 32 bits, low 32 bits] */
+  var M=(1n<<64n)-1n,P1=11400714785074694791n,P2=14029467366897019727n,P3=1609587929392839161n,P4=9650029242287828579n,P5=2870177450012600261n;
+  function rl(x,r){return ((x<<BigInt(r))|(x>>BigInt(64-r)))&M}
+  function rd(q){return BigInt(r32(q))|(BigInt(r32(q+4))<<32n)}
+  function rnd(a,x){a=(a+x*P2)&M;a=rl(a,31);return (a*P1)&M}
+  function mrg(a,v){v=rnd(0n,v);a^=v;return (a*P1+P4)&M}
+  var v1=(P1+P2)&M,v2=P2,v3=0n,v4=(M+1n-P1)&M,e=p+n;
+  for(;p<e;p+=32){v1=rnd(v1,rd(p));v2=rnd(v2,rd(p+8));v3=rnd(v3,rd(p+16));v4=rnd(v4,rd(p+24))}
+  var h=(rl(v1,1)+rl(v2,7)+rl(v3,12)+rl(v4,18))&M;h=mrg(h,v1);h=mrg(h,v2);h=mrg(h,v3);h=mrg(h,v4);
+  h=(h+BigInt(n))&M;
+  h^=h>>33n;h=(h*P2)&M;h^=h>>29n;h=(h*P3)&M;h^=h>>32n;
+  return [Number(h>>32n),Number(h&0xFFFFFFFFn)>>>0];
+}
+/* the hash table: 2^(hashLog-bucketLog) buckets of 2^bucketLog entries, each filled in turn and then overwritten
+   from its first entry; a bucket here grows as entries come, which reads the same as the zeroed table */
+function ldmInsert(T,h,off,chk,bl){
+  var b=T.b.get(h);if(!b){b={o:[],c:[],n:0};T.b.set(h,b)}
+  b.o[b.n]=off;b.c[b.n]=chk;b.n=(b.n+1)&((1<<bl)-1);
+}
+/* ZSTD_ldm_generateSequences over W[src..src+n): the raw sequences {ll, ml, off}, in pieces of 1 MiB */
+function ldmGenerate(lp,src,n){
+  var T={b:new Map()},seqs=[],leftover=0,CH=1<<20,idx0=2-src; /* window index = position + 2 */
+  for(var cs=src;cs<src+n;cs+=CH){
+    var ce=Math.min(cs+CH,src+n),prev=seqs.length,nl=ldmChunk(lp,T,seqs,cs,ce-cs,idx0,src);
+    if(prev<seqs.length){seqs[prev].ll+=leftover;leftover=nl}else leftover+=ce-cs;
+  }
+  return {seq:seqs,size:seqs.length,pos:0,pis:0};
+}
+function ldmChunk(lp,T,seqs,istart,n,idx0,lo){ /* ZSTD_ldm_generateSequences_internal, no dictionary */
+  var mm=lp.minMatch,ents=1<<lp.bucketLog,hBits=lp.hashLog-lp.bucketLog,lowest=2,iend=istart+n,ilimit=iend-8,anchor=istart,ip=istart,
+    stop=lp.stop,rolling,splits=new Int32Array(64),cand=[],i;
+  if(n<mm)return iend-anchor;
+  rolling=0xFFFFFFFF;
+  for(i=0;i<mm;i++)rolling=((rolling<<1)+GEAR[W[ip+i]])>>>0;
+  ip+=mm;
+  while(ip<ilimit){
+    var ns=0,k=0,lim=ilimit-ip,h=rolling;
+    while(k<lim){h=((h<<1)+GEAR[W[ip+k]])>>>0;k++;if((h&stop)===0){splits[ns++]=k;if(ns===64)break}}
+    rolling=h;var hashed=k;
+    for(i=0;i<ns;i++){var sp=ip+splits[i]-mm,x=xxh64s(sp,mm);cand[i]={sp:sp,h:x[1]&((1<<hBits)-1),chk:x[0]>>>0}}
+    for(i=0;i<ns;i++){
+      var c=cand[i],sp2=c.sp,noff=sp2+idx0;
+      if(sp2<anchor){ldmInsert(T,c.h,noff,c.chk,lp.bucketLog);continue}
+      var b=T.b.get(c.h),best=0,fwd=0,bwd=0,bestO=-1;
+      if(b)for(var e=0;e<ents&&e<b.o.length;e++){
+        if(b.c[e]!==c.chk||b.o[e]<=lowest)continue;
+        var pm=b.o[e]-idx0,f=count(sp2,pm,iend);
+        if(f<mm)continue;
+        var bw=0;while(sp2-bw>anchor&&pm-bw>lo&&W[sp2-bw-1]===W[pm-bw-1])bw++;
+        if(f+bw>best){best=f+bw;fwd=f;bwd=bw;bestO=b.o[e]}
+      }
+      if(bestO<0){ldmInsert(T,c.h,noff,c.chk,lp.bucketLog);continue}
+      seqs.push({ll:sp2-bwd-anchor,ml:fwd+bwd,off:noff-bestO});
+      ldmInsert(T,c.h,noff,c.chk,lp.bucketLog);
+      anchor=sp2+fwd;
+      if(anchor>ip+hashed){
+        rolling=0xFFFFFFFF;for(var q=0;q<mm;q++)rolling=((rolling<<1)+GEAR[W[anchor-mm+q]])>>>0;
+        ip=anchor-hashed;break;
+      }
+    }
+    ip+=hashed;
+  }
+  return iend-anchor;
+}
+function ldmSkip(S,nb){ /* ZSTD_ldm_skipRawSeqStoreBytes */
+  var cp=S.pis+nb;
+  while(cp&&S.pos<S.size){var q=S.seq[S.pos];if(cp>=q.ll+q.ml){cp-=q.ll+q.ml;S.pos++}else{S.pis=cp;break}}
+  if(cp===0||S.pos===S.size)S.pis=0;
+}
+function ldmNext(L,cur,rem){ /* ZSTD_opt_getNextMatchAndUpdateSeqStore */
+  var X=4294967295;
+  if(L.size===0||L.pos>=L.size){L.st=L.en=X;return}
+  var q=L.seq[L.pos],endB=cur+rem,litR=L.pis<q.ll?q.ll-L.pis:0,mR=litR===0?q.ml-(L.pis-q.ll):q.ml;
+  if(litR>=rem){L.st=L.en=X;ldmSkip(L,rem);return}
+  L.st=cur+litR;L.en=L.st+mR;L.off=q.off;
+  if(L.en>endB){L.en=endB;ldmSkip(L,endB-cur)}else ldmSkip(L,litR+mR);
+}
+function ldmCandidate(L,MO,MLt,nb,cur,rem,minMatch){ /* ZSTD_optLdm_processMatchCandidate: the new number of matches */
+  if(L.size===0||L.pos>=L.size)return nb;
+  if(cur>=L.en){if(cur>L.en)ldmSkip(L,cur-L.en);ldmNext(L,cur,rem)}
+  var len=L.en-L.st-(cur-L.st);
+  if(cur<L.st||cur>=L.en||len<minMatch)return nb;
+  if(nb===0||(len>MLt[nb-1]&&nb<4096)){MLt[nb]=len;MO[nb]=L.off+3;nb++}
+  return nb;
+}
 /* ---------- the btultra2 block splitter: entropy estimates (zstd_compress.c) ---------- */
 function estimateLitStats(ss,ch,prevH,nextH,strat){ /* ZSTD_buildBlockEntropyStats_literals: {type,desSize} */
   var n=ch.le-ch.ls;nextH.ct=prevH.ct;nextH.repeat=prevH.repeat;
@@ -1048,12 +1146,13 @@ function splitBlock(z,src,srcSize,last,out){ /* ZSTD_compressBlock_splitBlock */
 /* ---------- blocks and frames (zstd_compress.c) ---------- */
 function buildSeqStore(z,src,srcSize){ /* false: too small to compress */
   var ms=z.ms;
-  if(srcSize<7)return false;
+  if(srcSize<7){if(z.ldm&&ms.cp.strategy>=7)ldmSkip(z.ldm,srcSize);return false}
   z.ss.reset();
   var curr=src-ms.base;
   if(curr>ms.nextToUpdate+384)ms.nextToUpdate=curr-Math.min(192,curr-ms.nextToUpdate-384);
   z.next=copyEntropy(z.prev);
-  var rep=z.next.rep,s=z.cp.strategy,ll;
+  var rep=z.next.rep,s=z.cp.strategy,ll,useL=z.ldm&&z.ldm.pos<z.ldm.size;
+  ms.ldm=useL?z.ldm:null; /* the long matches as the optimal parser's candidates (ZSTD_ldm_blockCompress) */
   if(s===1)ll=blockFast(ms,z.ss,rep,src,srcSize);
   else if(s===2)ll=blockDfast(ms,z.ss,rep,src,srcSize);
   else if(s<=5)ll=blockLazy(ms,z.ss,rep,src,srcSize,s===3?0:s===4?1:2,z.rowMF?'row':'hc');
@@ -1061,6 +1160,7 @@ function buildSeqStore(z,src,srcSize){ /* false: too small to compress */
   else if(s===7)ll=blockOpt(ms,z.ss,rep,src,srcSize,0);
   else if(s===8)ll=blockOpt(ms,z.ss,rep,src,srcSize,2);
   else ll=blockBtultra2(ms,z.ss,rep,src,srcSize);
+  if(useL)ldmSkip(z.ldm,srcSize);
   var ls=src+srcSize-ll;for(var i=0;i<ll;i++)z.ss.lit[z.ss.nLit+i]=W[ls+i];z.ss.nLit+=ll;
   return true;
 }
@@ -1189,6 +1289,8 @@ function zstdFrame(u,level,piped){
   }else{
     /* the multithreaded encoder: one job, compressed in pieces of 512 KiB */
     var cs=4*BLOCKSIZE_MAX,nb=Math.ceil(n/cs);
+    /* ZSTD_resolveEnableLdm: long-distance matching for btopt and above with a window of 128 MiB or more */
+    if(cp.strategy>=7&&cp.windowLog>=27)z.ldm=ldmGenerate(ldmParams(cp),0,n);
     if(nb===0)compressContinue(z,0,0,1,out);
     for(var k=0;k<nb;k++){var st=k*cs,ln=Math.min(cs,n-st);compressContinue(z,st,ln,k===nb-1?1:0,out)}
   }

@@ -293,6 +293,441 @@ function openssl(a){
 
 D.progArgs={lsb_release:lsb,ldd:ldd,getconf:getconf,shasum:shasum,envsubst:envsubst,gettext:gettext,ngettext:ngettext,mountpoint:mountpoint,tput:tput,openssl:openssl,
   'dpkg-query':function(a,raw,w){D.dpkgQuery(a,raw,w)}};
+
+/* ---------- grep 3.11's egrep, fgrep and rgrep: Debian's scripts, exec grep -E, -F and -r ---------- */
+function shq(x){return /^[A-Za-z0-9_.\/:@%+=,-]+$/.test(x)?x:"'"+String(x).replace(/'/g,"'\\''")+"'"}
+function cmdLine(W){return W.map(shq).join(' ')}
+function grepAs(flag){return function(a){P.exec('grep '+flag+(a.length?' '+cmdLine(a):''))}}
+function rgrep(a){ /* grep -r: the files under each folder named (under . when none is, named without ./), with their names */
+  var O=[],pat=null,F=[],i=0,hasPat=false;
+  for(;i<a.length;i++){var x=a[i];
+    if(x==='--'){i++;break}
+    if(/^-[efABCmd]$/.test(x)||/^--(regexp|file|after-context|before-context|context|max-count|directories|include|exclude|exclude-dir)$/.test(x)){O.push(x,a[++i]);if(/^-[ef]$|^--(regexp|file)$/.test(x))hasPat=true;continue}
+    if(/^-./.test(x)){O.push(x);if(/^-[^-]*[ef]/.test(x))hasPat=true;continue}
+    if(!hasPat&&pat===null){pat=x;continue}
+    F.push(x);
+  }
+  for(;i<a.length;i++){if(!hasPat&&pat===null)pat=a[i];else F.push(a[i])}
+  if(!hasPat&&pat===null){P.exec('grep -r');return}
+  var list=[],multi=!F.length||F.length>1;
+  function walk(rel,abs){var node=P.find(abs);if(!node||node.type!=='d')return;
+    Object.keys(node.kids||{}).sort().forEach(function(k){var ab=abs.replace(/\/$/,'')+'/'+k,c=P.find(ab),r=rel?rel.replace(/\/$/,'')+'/'+k:k;if(!c)return;if(c.type==='d')walk(r,ab);else if(c.type==='f')list.push(r)})}
+  function under(f,strip){var n=P.find(P.norm(f));if(!n||n.type!=='d'){list.push(f);return}multi=true;walk(strip?'':f,P.norm(f))}
+  if(!F.length)under('.',true);else F.forEach(function(f){under(f,false)});
+  if(!list.length){P.queue(function(){P.status(1)});return}
+  P.exec('grep '+(multi?'-H ':'')+cmdLine(O.concat(hasPat?[]:['--',pat],list)));
+}
+
+/* ---------- util-linux 2.41's flock, setsid, setarch, taskset, chrt, ionice, renice, rename.ul and fallocate ---------- */
+function utilErr(me,s,rc){err(me+': '+s);err("Try '"+me+" --help' for more information.");st(rc)}
+function procOf(pid,fn){ /* the process with that pid, or null */
+  function look(){var L=D.procList?D.procList():[];fn(L.filter(function(p){return String(p.pid)===String(pid)})[0]||null)}
+  if(D.procList){look();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(look);
+}
+function runStatus(line,fn){P.exec(line);P.queue(function(){fn(P.statusNow())})} /* the command's exit status, to fn */
+function execAs(me,R,miss,fn){ /* run the program R as me runs it (execvp): one that is not there is me's error, with status miss */
+  P.queue(function(){P.exec('type '+shq(R[0])+' > /dev/null 2>&1')});
+  P.queue(function(){if(P.statusNow()){err(me+': failed to execute '+R[0]+': No such file or directory');st(miss);return}runStatus(cmdLine(R),fn)});
+}
+function flock(a){
+  var i=0,cmd=null,opts='sxeunwoEF';
+  for(;i<a.length;i++){var x=a[i];
+    if(x==='--'){i++;break}
+    if(/^--/.test(x)){if(/^--(shared|exclusive|unlock|nonblock|nb|no-fork|close|verbose)$/.test(x))continue;if(/^--(timeout|wait|conflict-exit-code)$/.test(x)){i++;continue}if(/^--(timeout|wait|conflict-exit-code)=/.test(x))continue;if(x==='--command'){cmd=a[++i];continue}return false}
+    if(x.charAt(0)==='-'&&x.length>1){for(var j=1;j<x.length;j++){var c=x.charAt(j);if('wE'.indexOf(c)>=0){if(j===x.length-1)i++;break}if(opts.indexOf(c)<0){utilErr('flock',"invalid option -- '"+c+"'",64);return}}continue}
+    break;
+  }
+  var R=a.slice(i);
+  if(!R.length){utilErr('flock','not enough arguments',64);return}
+  var f=R[0],rest=R.slice(1);
+  if(rest.length>=1&&(rest[0]==='-c'||rest[0]==='--command')){cmd=rest[1];if(cmd===undefined){utilErr('flock','-c requires exactly one command argument',64);return}rest=[]}
+  else if(cmd===null&&!rest.length){ /* a file descriptor number, which this shell does not have open */
+    err(/^\d+$/.test(f)?'flock: '+f+': Bad file descriptor':"flock: bad file descriptor: '"+f+"'");st(64);return}
+  var abs=P.norm(f),n=P.find(abs);
+  if(!n){var dir=abs.replace(/\/[^\/]*$/,'')||'/',dn=P.find(dir);
+    if(!dn||dn.type!=='d'){err('flock: cannot open lock file '+f+': No such file or directory');st(66);return}
+    if(!P.canWrite(abs)){err('flock: cannot open lock file '+f+': Permission denied');st(73);return}
+    P.writeFile(abs,[],false);}
+  if(cmd!==null){runStatus('sh -c '+shq(cmd),function(s){P.status(s)});return}
+  execAs('flock',rest,69,function(s){P.status(s)});
+}
+function setsid(a){
+  var wait=false,i=0;
+  for(;i<a.length;i++){var x=a[i];if(x==='--'){i++;break}if(x==='-w'||x==='--wait'){wait=true;continue}if(x==='-c'||x==='--ctty'||x==='-f'||x==='--fork')continue;if(/^-./.test(x))return false;break}
+  var R=a.slice(i);
+  if(!R.length){utilErr('setsid','no command specified',1);return}
+  /* run from an interactive shell the program leads its process group, so setsid forks it and is done; with -w it waits */
+  execAs('setsid',R,1,function(s){P.status(wait?s:0)});
+}
+var ARCH32=['i386','i486','i586','i686','athlon','linux32'],ARCH64=['x86_64','linux64'];
+function setarch(a,raw,w){
+  var me=(w&&w[0]||'setarch').replace(/^.*\//,''),arch=null,i=0;
+  if(me!=='setarch')arch=me;
+  else{
+    if(a[0]==='--list'){P.say(['uname26','linux32','linux64','i386','i486','i586','i686','athlon','x86_64']);return}
+    if(!a.length||a[0].charAt(0)==='-'){if(!a.length){err('setarch: no architecture argument or personality flags specified');st(1);return}return false}
+    arch=a[0];i=1;
+  }
+  if(ARCH32.indexOf(arch)<0&&ARCH64.indexOf(arch)<0){err('setarch: '+arch+': Unrecognized architecture');st(1);return}
+  for(;i<a.length;i++){var x=a[i];if(x==='--'){i++;break}if(/^-[RFZLXBIST3v]+$/.test(x)||/^--(addr-no-randomize|fdpic-funcptrs|mmap-page-zero|addr-compat-layout|read-implies-exec|32bit|short-inode|whole-seconds|sticky-timeouts|3gb|4gb|verbose)$/.test(x))continue;if(/^-/.test(x))return false;break}
+  var R=a.slice(i);if(!R.length)R=['/bin/sh'];
+  /* a 32-bit personality: uname says i686 for the machine */
+  var line=cmdLine(R);if(ARCH32.indexOf(arch)>=0&&/^(\/usr\/bin\/|\/bin\/)?(uname|arch)$/.test(R[0]))line+=" | sed 's/x86_64/i686/g'";
+  runStatus(line,function(s){P.status(s)});
+}
+function cpus(){return D.ncpu||2}
+function maskOf(n){return ((1<<n)-1).toString(16)}
+function listOf(n){return n===1?'0':'0-'+(n-1)}
+function taskset(a){
+  var pflag=false,cflag=false,all=false,i=0;
+  for(;i<a.length;i++){var x=a[i];if(x==='--')break;if(/^-[pca]+$/.test(x)){pflag=pflag||/p/.test(x);cflag=cflag||/c/.test(x);all=all||/a/.test(x);continue}
+    if(x==='--pid'){pflag=true;continue}if(x==='--cpu-list'){cflag=true;continue}if(x==='--all-tasks'){all=true;continue}if(/^-/.test(x))return false;break}
+  var R=a.slice(i);if(R[0]==='--')R=R.slice(1);
+  var n=cpus(),what=cflag?'list':'mask',cur=cflag?listOf(n):maskOf(n);
+  if(pflag){
+    if(!R.length||R.length>2){utilErr('taskset','bad usage',1);return}
+    var pid=R[R.length-1];
+    procOf(pid,function(p){
+      if(!p){err("taskset: failed to get pid "+pid+"'s affinity: No such process");P.status(1);return}
+      var out=["pid "+pid+"'s current affinity "+what+": "+cur];
+      if(R.length===2){
+        var m=R[0],v=cflag?(/^[0-9,-]+$/.test(m)?m:null):(/^(0x)?[0-9a-f]+$/i.test(m)?parseInt(m,16)&parseInt(maskOf(n),16):null);
+        if(v===null||v===0){P.say(out);err("taskset: failed to set pid "+pid+"'s affinity: Invalid argument");P.status(1);return}
+        if(!p.mine&&!P.isRoot()){P.say(out);err("taskset: failed to set pid "+pid+"'s affinity: Operation not permitted");P.status(1);return}
+        out.push("pid "+pid+"'s new affinity "+what+": "+(cflag?m:v.toString(16)));
+      }
+      P.say(out);
+    });
+    return;
+  }
+  if(R.length<2){utilErr('taskset','bad usage',1);return}
+  var mk=R[0];
+  if(!cflag&&!(/^(0x)?[0-9a-f]+$/i.test(mk)&&parseInt(mk,16)&parseInt(maskOf(n),16))){err("taskset: failed to set pid "+(P.bourne&&P.bourne.pid?P.bourne.pid():'0')+"'s affinity: Invalid argument");st(1);return}
+  execAs('taskset',R.slice(1),1,function(s){P.status(s)});
+}
+var NICE={}; /* the niceness renice gave the processes of this session */
+function chrt(a){
+  var pol=null,pflag=false,i=0,P0={'-o':'SCHED_OTHER','--other':'SCHED_OTHER','-f':'SCHED_FIFO','--fifo':'SCHED_FIFO','-r':'SCHED_RR','--rr':'SCHED_RR','-b':'SCHED_BATCH','--batch':'SCHED_BATCH','-i':'SCHED_IDLE','--idle':'SCHED_IDLE','-d':'SCHED_DEADLINE','--deadline':'SCHED_DEADLINE'};
+  for(;i<a.length;i++){var x=a[i];
+    if(x==='-m'||x==='--max'){P.say(['SCHED_OTHER min/max priority\t: 0/0','SCHED_FIFO min/max priority\t: 1/99','SCHED_RR min/max priority\t: 1/99','SCHED_BATCH min/max priority\t: 0/0','SCHED_IDLE min/max priority\t: 0/0','SCHED_DEADLINE min/max priority\t: 0/0']);return}
+    if(P0[x]){pol=P0[x];continue}if(x==='-p'||x==='--pid'){pflag=true;continue}if(x==='--')break;if(/^-/.test(x))return false;break}
+  var R=a.slice(i);if(R[0]==='--')R=R.slice(1);
+  if(pflag&&R.length===1){
+    var pid=R[0];
+    procOf(pid,function(p){
+      if(!p){err("chrt: failed to get pid "+pid+"'s policy: No such process");P.status(1);return}
+      P.say(["pid "+pid+"'s current scheduling policy: SCHED_OTHER","pid "+pid+"'s current scheduling priority: 0","pid "+pid+"'s current runtime parameter: 2100000"]);
+    });
+    return;
+  }
+  if(R.length<(pflag?2:2)){utilErr('chrt','bad usage',1);return}
+  var pr=R[0],pv=+pr;pol=pol||'SCHED_RR';
+  if(!/^\d+$/.test(pr)){err('chrt: invalid priority argument: \''+pr+'\'');st(1);return}
+  var lo=/FIFO|RR/.test(pol)?1:0,hi=/FIFO|RR/.test(pol)?99:0;
+  if(pv<lo||pv>hi){err('chrt: unsupported priority value for the policy: '+pr+': see --max for valid range');st(1);return}
+  if(/FIFO|RR|DEADLINE/.test(pol)&&!P.isRoot()){err("chrt: failed to set pid "+(pflag?R[1]:'0')+"'s policy: Operation not permitted");st(1);return}
+  if(pflag){procOf(R[1],function(p){if(!p){err("chrt: failed to set pid "+R[1]+"'s policy: No such process");P.status(1)}});return}
+  execAs('chrt',R.slice(1),1,function(s){P.status(s)});
+}
+function ionice(a){
+  var cls=null,lev=null,pids=[],i=0,R;
+  for(;i<a.length;i++){var x=a[i],m;
+    if(x==='-c'||x==='--class'){cls=a[++i];continue}if((m=/^-c(.+)$/.exec(x))){cls=m[1];continue}
+    if(x==='-n'||x==='--classdata'){lev=a[++i];continue}if((m=/^-n(.+)$/.exec(x))){lev=m[1];continue}
+    if(x==='-p'||x==='--pid'){i++;while(i<a.length&&/^\d+$/.test(a[i]))pids.push(a[i++]);i--;continue}
+    if(x==='-t'||x==='--ignore')continue;if(x==='--')break;if(/^-/.test(x))return false;break}
+  R=a.slice(i);if(R[0]==='--')R=R.slice(1);
+  var cn={'0':'none','none':'none','1':'realtime','realtime':'realtime','2':'best-effort','best-effort':'best-effort','3':'idle','idle':'idle'}[cls===null?'':cls];
+  if(cls!==null&&!cn){err('ionice: unknown scheduling class: \''+cls+'\'');st(1);return}
+  if(cls===null&&!pids.length&&!R.length){P.say(['none: prio 0']);return}
+  if(cls===null&&pids.length){
+    var out=[],bad=false,k=0;
+    (function next(){if(k>=pids.length){if(out.length)P.say(out);if(bad)P.status(1);return}var pid=pids[k++];
+      procOf(pid,function(p){if(!p){if(out.length){P.say(out);out=[]}err('ionice: ioprio_get failed: No such process');bad=true}else out.push((pids.length>1?pid+': ':'')+'none: prio 0');next()})})();
+    return;
+  }
+  if(cn==='realtime'&&!P.isRoot()){err('ionice: ioprio_set failed: Operation not permitted');st(1);return}
+  if(pids.length){var j=0;(function nx(){if(j>=pids.length)return;var pid=pids[j++];procOf(pid,function(p){if(!p){err('ionice: ioprio_set failed: No such process');P.status(1)}else nx()})})();return}
+  if(!R.length){P.say(['none: prio 0']);return}
+  execAs('ionice',R,1,function(s){P.status(s)});
+}
+function renice(a){
+  var who='p',pr=null,ids=[],i=0;
+  if(!a.length){utilErr('renice','not enough arguments',1);return}
+  if(a[0]==='-n'||a[0]==='--priority'){pr=a[1];i=2}else if(/^--priority=/.test(a[0])){pr=a[0].slice(11);i=1}else{pr=a[0];i=1}
+  if(pr===undefined||!/^[+-]?\d+$/.test(pr)){if(pr===undefined||a.length<2){utilErr('renice','not enough arguments',1);return}err('renice: invalid priority \''+pr+'\'');err("Try 'renice --help' for more information.");st(1);return}
+  for(;i<a.length;i++){var x=a[i];if(x==='-p'||x==='--pid'){who='p';continue}if(x==='-g'||x==='--pgrp'){who='g';continue}if(x==='-u'||x==='--user'){who='u';continue}ids.push(x)}
+  if(!ids.length){utilErr('renice','not enough arguments',1);return}
+  var n=Math.max(-20,Math.min(19,+pr)),out=[],bad=false,k=0,kind={p:'process ID',g:'process group ID',u:'user ID'}[who];
+  (function next(){
+    if(k>=ids.length){if(out.length)P.say(out);if(bad)P.status(1);return}
+    var id=ids[k++];
+    if(who==='u'){var uid=id===P.st.user?String(D.uid||1000):/^\d+$/.test(id)?id:null;
+      if(uid===null){if(out.length){P.say(out);out=[]}err('renice: unknown user '+id);bad=true;return next()}
+      var o=NICE['u'+uid]||0;if(n<o&&!P.isRoot()){if(out.length){P.say(out);out=[]}err('renice: failed to set priority for '+uid+' ('+kind+'): Permission denied');bad=true;return next()}
+      NICE['u'+uid]=n;out.push(uid+' ('+kind+') old priority '+o+', new priority '+n);return next()}
+    procOf(id,function(p){
+      if(!p){if(out.length){P.say(out);out=[]}err('renice: failed to get priority for '+id+' ('+kind+'): No such process');bad=true;return next()}
+      var o=NICE[id]||0;
+      if(!p.mine&&!P.isRoot()){if(out.length){P.say(out);out=[]}err('renice: failed to set priority for '+id+' ('+kind+'): Operation not permitted');bad=true;return next()}
+      if(n<o&&!P.isRoot()){if(out.length){P.say(out);out=[]}err('renice: failed to set priority for '+id+' ('+kind+'): Permission denied');bad=true;return next()}
+      NICE[id]=n;out.push(id+' ('+kind+') old priority '+o+', new priority '+n);next();
+    });
+  })();
+}
+function renameUl(a){
+  var v=false,no=false,noOver=false,all=false,last=false,i=0;
+  for(;i<a.length;i++){var x=a[i];if(x==='--'){i++;break}
+    if(/^-[vnoal]+$/.test(x)){v=v||/v/.test(x);no=no||/n/.test(x);noOver=noOver||/o/.test(x);all=all||/a/.test(x);last=last||/l/.test(x);continue}
+    if(/^--(verbose|no-act|no-overwrite|all|last)$/.test(x)){var k=x.slice(2);if(k==='verbose')v=true;else if(k==='no-act')no=true;else if(k==='no-overwrite')noOver=true;else if(k==='all')all=true;else last=true;continue}
+    if(/^-./.test(x))return false;break}
+  var R=a.slice(i);
+  if(R.length<3){utilErr('rename.ul','not enough arguments',1);return}
+  var from=R[0],to=R[1],files=R.slice(2),ok=0,failed=0,out=[];
+  files.forEach(function(f){
+    var abs=P.norm(f),n=P.find(abs,true);
+    if(!n){if(out.length){P.say(out);out=[]}err('rename.ul: '+f+': not accessible: No such file or directory');failed++;return}
+    var slash=f.lastIndexOf('/'),dir=f.slice(0,slash+1),base=f.slice(slash+1),pos=last?base.lastIndexOf(from):base.indexOf(from);
+    if(!from.length||pos<0)return;
+    var nb=all?base.split(from).join(to):base.slice(0,pos)+to+base.slice(pos+from.length),nf=dir+nb;
+    if(noOver&&P.find(P.norm(nf),true)){if(v)out.push("Skipping existing file: `"+nf+"'");return}
+    if(!no){
+      var src=abs.replace(/\/[^\/]*$/,'')||'/';
+      if(!P.canWrite(abs)){if(out.length){P.say(out);out=[]}err('rename.ul: '+f+': rename to '+nf+' failed: Permission denied');failed++;return}
+      P.queue(function(){P.exec('mv -f -- '+shq(f)+' '+shq(nf))});
+    }
+    if(v)out.push("`"+f+"' -> `"+nf+"'");
+    ok++;
+  });
+  P.queue(function(){if(out.length)P.say(out);P.status(failed?(ok?2:1):(ok?0:4))});
+}
+function sizeArg(s){var m=/^(\d+)(?:(K|M|G|T|P|E|Z|Y)(iB)?|(KB|MB|GB|TB|PB|EB|ZB|YB))?$/i.exec(s);if(!m)return null;var n=+m[1],u=(m[2]||m[4]||'').toUpperCase(),dec=!!m[4],i='KMGTPEZY'.indexOf(u.charAt(0));return u?n*Math.pow(dec?1000:1024,i+1):n}
+function fallocate(a){
+  var len=null,off=0,i=0,mode='';
+  for(;i<a.length;i++){var x=a[i],m;
+    if(x==='-l'||x==='--length'){len=a[++i];if(len===undefined){utilErr('fallocate',"option requires an argument -- 'l'",1);return}continue}if((m=/^-l(.+)$/.exec(x))||(m=/^--length=(.*)$/.exec(x))){len=m[1];continue}
+    if(x==='-o'||x==='--offset'){off=a[++i];continue}if((m=/^-o(.+)$/.exec(x))||(m=/^--offset=(.*)$/.exec(x))){off=m[1];continue}
+    if(/^-[nvxdzcpi]+$/.test(x)||/^--(keep-size|verbose|posix|dig-holes|zero-range|collapse-range|punch-hole|insert-range)$/.test(x)){mode+=x;continue}
+    if(x==='--')continue;if(/^-./.test(x))return false;break}
+  var R=a.slice(i);
+  if(!R.length){utilErr('fallocate','no filename specified',1);return}
+  if(mode&&!/^-[nvx]+$/.test(mode))return false;
+  if(len===null){err('fallocate: no length argument specified');st(1);return}
+  var L=sizeArg(len),O=off===0?0:sizeArg(String(off));
+  if(L===null||L===0){err('fallocate: invalid length value specified');st(1);return}
+  if(O===null){err('fallocate: invalid offset value specified');st(1);return}
+  if(L+O>16*1048576){err('fallocate: fallocate failed: No space left on device');st(1);return} /* the sizes this terminal keeps in memory */
+  var f=R[0],abs=P.norm(f),n=P.find(abs);
+  if(n&&n.type==='d'){err('fallocate: cannot open '+f+': Is a directory');st(1);return}
+  if(!n&&!P.canWrite(abs)||n&&!P.mayWrite(n)){err('fallocate: cannot open '+f+': Permission denied');st(1);return}
+  var cur=n?D.bytesOf(P.text(n)):new Uint8Array(0),size=Math.max(cur.length,/n/.test(mode)?cur.length:L+O);
+  if(size===cur.length&&n)return;
+  var u=new Uint8Array(size);u.set(cur);
+  var s='';for(var k=0;k<u.length;k+=8192)s+=String.fromCharCode.apply(null,Array.prototype.map.call(u.subarray(k,k+8192),function(b){return b>=1&&b<=5?0xE000+b:b}));
+  var Ls=s.split('\n');if(Ls[Ls.length-1]==='')Ls.pop();else Ls.open=true;Ls.raw=true;
+  P.writeFile(abs,Ls,false);var nn=P.find(abs);if(nn)nn.bin=true;
+}
+
+/* ---------- perl 5.40's json_pp: JSON::PP 4.16's decoder and its pretty, canonical encoder ---------- */
+function jsonPP(a){
+  var from='json',to='json',opt='pretty';
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(x==='-f'){from=a[++i];continue}if(x==='-t'){to=a[++i];continue}if(x==='-json_opt'||x==='--json_opt'){opt=a[++i];continue}
+    if(x==='-V'){P.say(['4.16']);return}if(x==='-v')continue;return false}
+  if(from!=='json'||to!=='json'&&to!=='null')return false;
+  var O={};(opt==='-'?'':opt||'').split(',').forEach(function(o){if(o)O[o.split('=')[0]]=true});
+  for(var k in O)if(!/^(ascii|latin1|utf8|pretty|indent|space_before|space_after|relaxed|canonical|allow_nonref|allow_singlequote|allow_barekey|allow_bignum|loose|escape_slash|indent_length)$/.test(k)){err("'"+k+"' is not a valid json option at /usr/bin/json_pp line 57.");st(255);return}
+  stdinBytes(function(u){
+    var text='';for(var j=0;j<u.length;j++)text+=String.fromCharCode(u[j]); /* the decoder works on the UTF-8 bytes */
+    var at=0,ch='',v;
+    function next(){if(at>=text.length){ch=undefined;return ch}ch=text.charAt(at++);return ch}
+    function fail(m){
+      var s=text.slice(at),mess='';
+      for(var q=0;q<s.length;q++){var c=s.charCodeAt(q),cc=s.charAt(q);mess+=cc==='\\'?'\\\\':/[\x20-\x7e]/.test(cc)?cc:'\\x{'+c.toString(16)+'}';if(mess.length>=20){mess+='...';break}}
+      throw {json:m+', at character offset '+at+' (before "'+(mess||'(end of string)')+'")'};
+    }
+    function white(){while(ch!==undefined&&(ch===''||/^[ \t\r\n]$/.test(ch)))next()}
+    function value(){white();if(ch===undefined)return undefined;if(ch==='{')return object();if(ch==='[')return array();if(ch==='"')return string();if(/[0-9]/.test(ch)||ch==='-')return number();return word()}
+    function string(){
+      var s='';
+      if(ch==='"'){
+        while(next()!==undefined){
+          if(ch==='"'){next();return {s:utf8dec(s)}}
+          if(ch==='\\'){next();var E={'"':'"','\\':'\\','/':'/','b':'\b','f':'\f','n':'\n','r':'\r','t':'\t'};
+            if(ch!==undefined&&P.has(E,ch))s+=E[ch];
+            else if(ch==='u'){var h='';for(var r=0;r<4;r++){next();if(ch===undefined||!/[0-9a-fA-F]/.test(ch))fail('unexpected end of string while parsing JSON string');h+=ch}
+              var cp=parseInt(h,16);if(cp>=0xd800&&cp<0xdc00){if(text.substr(at,2)==='\\u'){var lo=parseInt(text.substr(at+2,4),16);if(lo>=0xdc00&&lo<0xe000){at+=6;cp=0x10000+(cp-0xd800)*1024+(lo-0xdc00)}else fail('surrogate pair expected')}else fail('missing low surrogate character in surrogate pair')}
+              else if(cp>=0xdc00&&cp<0xe000)fail('missing high surrogate character in surrogate pair');
+              s+=unescape(encodeURIComponent(String.fromCodePoint(cp)));}
+            else{at-=2;fail('illegal backslash escape sequence in string')}
+          }
+          else{var c=ch.charCodeAt(0);if(c<0x20){at--;fail('invalid character 0x'+c.toString(16).toUpperCase()+' encountered while parsing JSON string')}s+=ch}
+        }
+      }
+      fail('unexpected end of string while parsing JSON string');
+    }
+    function utf8dec(s){try{return decodeURIComponent(escape(s))}catch(e){return s}}
+    function array(){
+      var A=[];next();white();
+      if(ch===']'){next();return A}
+      while(ch!==undefined){A.push(value());white();if(ch===undefined)break;if(ch===']'){next();return A}if(ch!==',')break;next();white()}
+      if(ch!==undefined&&ch!=='')at--;
+      fail(', or ] expected while parsing array');
+    }
+    function object(){
+      var o={},keys=[];next();white();
+      if(ch==='}'){next();return {o:o,k:keys}}
+      while(ch!==undefined){
+        var kk=string().s;white();
+        if(ch===undefined||ch!==':'){at--;fail("':' expected")}
+        next();if(!P.has(o,kk))keys.push(kk);o[kk]=value();white();
+        if(ch===undefined)break;if(ch==='}'){next();return {o:o,k:keys}}if(ch!==',')break;next();white();
+      }
+      if(ch!==undefined&&ch!=='')at--;
+      fail(', or } expected while parsing object/hash');
+    }
+    function word(){
+      var w=text.substr(at-1,4);
+      if(w==='true'){at+=3;next();return true}if(w==='null'){at+=3;next();return null}
+      if(w==='fals'){at+=3;if(text.charAt(at)==='e'){at++;next();return false}}
+      at--;
+      if(/^n/.test(w))fail("'null' expected");if(/^t/.test(w))fail("'true' expected");if(/^f/.test(w))fail("'false' expected");
+      fail('malformed JSON string, neither array, object, number, string or atom');
+    }
+    function number(){
+      var n='',dec=false,ex=false;
+      if(ch==='-'){n='-';next();if(ch===undefined||!/\d/.test(ch))fail('malformed number (no digits after initial minus)')}
+      if(ch==='0'){if(/^[0-9a-dfA-DF]/.test(text.charAt(at)))fail('malformed number (leading zero must not be followed by another digit)');n+=ch;next()}
+      while(ch!==undefined&&/\d/.test(ch)){n+=ch;next()}
+      if(ch==='.'){n+='.';dec=true;next();if(ch===undefined||!/\d/.test(ch))fail('malformed number (no digits after decimal point)');n+=ch;while(next()!==undefined&&/\d/.test(ch))n+=ch}
+      if(ch==='e'||ch==='E'){n+=ch;ex=true;next();
+        if(ch==='+'||ch==='-'){n+=ch;next();if(ch===undefined||/\D/.test(ch))fail('malformed number (no digits after exp sign)');n+=ch}
+        else if(ch!==undefined&&/\d/.test(ch))n+=ch;else fail('malformed number (no digits after exp sign)');
+        while(next()!==undefined&&/\d/.test(ch))n+=ch}
+      if(!dec&&!ex){
+        if(n.replace('-','').length>18)return {n:n}; /* longer than an IV's digits: kept as written */
+        var b=BigInt(n);return {n:b.toString()};
+      }
+      return {n:gfmt(Number(n))};
+    }
+    function gfmt(x){ /* perl's %.15g */
+      if(!isFinite(x))return x>0?'Inf':x<0?'-Inf':'NaN';if(x===0)return '0';
+      var e=Math.floor(Math.log10(Math.abs(x))),s=x.toPrecision(15),m=/^(-?)(\d(?:\.\d+)?)e([+-]\d+)$/.exec(Number(s).toExponential(14));e=+m[3];
+      if(e<-4||e>=15){var mant=m[2].replace(/\.?0+$/,'');return m[1]+mant+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(2,'0')}
+      return String(Number(s)).indexOf('e')<0?String(Number(s)):Number(s).toFixed(Math.max(0,14-e)).replace(/\.?0+$/,'');
+    }
+    try{
+      next();white();
+      if(ch===undefined)fail('malformed JSON string, neither array, object, number, string or atom');
+      v=value();white();
+      if(ch!==undefined)fail('garbage after JSON object');
+    }catch(e){if(e&&e.json){err(e.json+' at /usr/bin/json_pp line 59.');st(255);return}throw e}
+    if(to==='null')return;
+    var pretty=!!(O.pretty||O.indent),sb=!!(O.pretty||O.space_before),sa=!!(O.pretty||O.space_after),canon=!!(O.canonical||O.pretty),ascii=!!O.ascii;
+    function str(s){
+      s=s.replace(/["\\\n\r\t\f\b]/g,function(c){return {'"':'\\"','\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t','\f':'\\f','\b':'\\b'}[c]});
+      if(O.escape_slash)s=s.replace(/\//g,'\\/');
+      s=s.replace(/[\x00-\x08\x0b\x0e-\x1f]/g,function(c){return '\\u00'+c.charCodeAt(0).toString(16).padStart(2,'0')});
+      if(ascii)s=s.replace(/[\u0080-\uffff]/g,function(c){return '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')});
+      return '"'+s+'"';
+    }
+    function enc(x,d){
+      var pre=pretty?'\n'+'   '.repeat(d+1):'',post=pretty?'\n'+'   '.repeat(d):'';
+      if(x===null||x===undefined)return 'null';if(x===true)return 'true';if(x===false)return 'false';
+      if(Array.isArray(x)){if(!x.length)return '[]';return '['+pre+x.map(function(y){return enc(y,d+1)}).join(','+pre)+post+']'}
+      if(x.o){var K=x.k.slice();if(canon)K.sort(function(p,q){return p<q?-1:p>q?1:0});if(!K.length)return '{}';
+        return '{'+pre+K.map(function(k){return str(k)+(sb?' ':'')+':'+(sa?' ':'')+enc(x.o[k],d+1)}).join(','+pre)+post+'}'}
+      if(x.n!==undefined)return x.n;
+      return str(x.s);
+    }
+    var out=enc(v,0)+(pretty?'\n':'');
+    var L=out.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;if(L.length)P.say(L);
+  });
+}
+Object.assign(D.progArgs,{egrep:grepAs('-E'),fgrep:grepAs('-F'),rgrep:rgrep,flock:flock,setsid:setsid,setarch:setarch,linux32:setarch,linux64:setarch,
+  i386:setarch,x86_64:setarch,taskset:taskset,chrt:chrt,ionice:ionice,renice:renice,'rename.ul':renameUl,fallocate:fallocate,json_pp:jsonPP,
+  'which.debianutils':function(a){P.exec('which'+(a.length?' '+cmdLine(a):''))},
+  editor:function(a){P.exec('nano'+(a.length?' '+cmdLine(a):''))},'sensible-editor':function(a){P.exec('nano'+(a.length?' '+cmdLine(a):''))},pico:function(a){P.exec('nano'+(a.length?' '+cmdLine(a):''))}});
+
+/* ---------- util-linux 2.41's col (text-utils/col.c): reverse and half line feeds, backspaces, tabs, SO/SI ---------- */
+function col(a){
+  var C={compress:1,fine:0,nobs:0,pass:0,maxb:64,lastSet:0,nblank:0},i;
+  for(i=0;i<a.length;i++){var x=a[i];
+    if(x==='--')continue;
+    if(/^--/.test(x)){var L={'--no-backspaces':'b','--fine':'f','--pass':'p','--tabs':'h','--spaces':'x'}[x];if(!L)return false;x='-'+L}
+    if(x.charAt(0)!=='-'||x==='-'){err('col: bad usage');err("Try 'col --help' for more information.");st(1);return}
+    for(var j=1;j<x.length;j++){var c=x.charAt(j);
+      if(c==='b')C.nobs=1;else if(c==='f')C.fine=1;else if(c==='p')C.pass=1;else if(c==='h')C.compress=1;else if(c==='x')C.compress=0;
+      else if(c==='l'){var v=x.slice(j+1)||a[++i];if(!/^\d+$/.test(v||'')){err("col: bad -l argument: '"+v+"'");st(1);return}C.maxb=+v*2;break}
+      else return false}
+  }
+  stdinBytes(function(u){
+    var chars=[],k=0;
+    while(k<u.length){var b=u[k],n=b<0x80?1:b>=0xc2&&b<0xe0?2:b>=0xe0&&b<0xf0?3:b>=0xf0&&b<0xf5?4:0,cp=-1;
+      if(n===1)cp=b;else if(n&&k+n<=u.length){cp=b&(0xff>>(n+1));for(var q=1;q<n;q++){var cb=u[k+q];if((cb&0xc0)!==0x80){cp=-1;break}cp=cp*64+(cb&63)}}
+      if(cp<0){var h='\\x'+b.toString(16).padStart(2,'0');for(var z=0;z<h.length;z++)chars.push(h.charCodeAt(z));k++}else{chars.push(cp);k+=n}}
+    function wcw(c){if(c<32||c>=0x7f&&c<0xa0)return -1;if(/\p{Mn}|\p{Me}|​/u.test(String.fromCodePoint(c)))return 0;
+      return c>=0x1100&&(c<=0x115f||c>=0x2e80&&c<=0xa4cf||c>=0xac00&&c<=0xd7a3||c>=0xf900&&c<=0xfaff||c>=0xfe30&&c<=0xfe4f||c>=0xff00&&c<=0xff60||c>=0xffe0&&c<=0xffe6||c>=0x1f300&&c<=0x1faff||c>=0x20000&&c<=0x3fffd)?2:1}
+    var out=[];function put(c){out.push(c)}
+    function line(){return {chars:[],prev:null,next:null,max:0,sort:0}}
+    var lines=line(),l=lines,cur={col:0,line:0,thisLine:0,adjust:0,maxLine:0,set:0,c:null,flushed:0,extra:0,warned:0};
+    function flushBlanks(){var half=0,nb=C.nblank;if(nb&1){if(C.fine)half=1;else nb++}nb=Math.floor(nb/2);for(var r=nb;--r>=0;)put(10);if(half){put(27);put(57);if(!nb)put(13)}C.nblank=0}
+    function flushLine(L){
+      var cs=L.chars;if(L.sort)cs=cs.map(function(c,ix){return [c,ix]}).sort(function(p,q){return p[0].col-q[0].col||p[1]-q[1]}).map(function(p){return p[0]});
+      var n=cs.length,last=0,p=0;
+      while(n>0){
+        var tc=cs[p].col,e=p;do{e++}while(--n>0&&tc===cs[e].col);
+        if(C.nobs){p=e-1;if(n>0&&cs[e].col<tc+cs[p].w)continue}
+        if(last<tc){var ns=tc-last;if(C.compress&&ns>1){var nt=Math.floor(tc/8)-Math.floor(last/8);if(nt>0){ns=tc&7;while(--nt>=0)put(9)}}while(--ns>=0)put(32);last=tc}
+        for(;;){var c=cs[p];if(c.set!==C.lastSet){put(c.set?14:15);C.lastSet=c.set}put(c.ch);if(p+1<e)for(var w=0;w<c.w;w++)put(8);if(e<=++p)break}
+        last+=cs[p-1].w;
+      }
+    }
+    function flushLines(nf){while(--nf>=0){var L=lines;lines=L.next;if(L.chars.length){flushBlanks();flushLine(L)}C.nblank++}if(lines)lines.prev=null}
+    function updateLine(){
+      cur.adjust=0;var nm=cur.line-cur.thisLine;
+      if(!C.fine&&cur.line&1){cur.adjust=1;nm++}
+      if(nm<0){for(;nm<0&&l.prev;nm++)l=l.prev;
+        if(nm){if(cur.flushed===0){for(;nm<0;nm++){var nw=line();l.prev=nw;nw.next=l;l=lines=nw;cur.extra++}}
+          else{if(!cur.warned){err('col: warning: can\'t back up '+(cur.line<0?'past first line':'-- line already flushed')+'.');cur.warned=1}cur.line-=nm}}}
+      else{for(;nm>0&&l.next;nm--)l=l.next;for(;nm>0;nm--){var nl=line();nl.prev=l;l.next=nl;l=nl}}
+      cur.thisLine=cur.line+cur.adjust;nm=cur.thisLine-cur.flushed;
+      if(nm>0&&C.maxb+32<=nm){cur.flushed+=nm-C.maxb;flushLines(nm-C.maxb)}
+    }
+    function notGraphic(ch){
+      switch(ch){
+        case 8:if(cur.col===0)return 1;cur.col-=cur.c?cur.c.w:1;return 1;
+        case 13:cur.col=0;return 1;
+        case 27:{var nx=chars[ci++];if(nx===7)cur.line-=2;else if(nx===8)cur.line-=1;else if(nx===9){cur.line+=1;if(cur.line>0&&cur.maxLine<cur.line)cur.maxLine=cur.line}return 1}
+        case 10:cur.line+=2;if(cur.line>0&&cur.maxLine<cur.line)cur.maxLine=cur.line;cur.col=0;return 1;
+        case 32:cur.col+=1;return 1;
+        case 15:cur.set=0;return 1;case 14:cur.set=1;return 1;
+        case 9:cur.col|=7;cur.col+=1;return 1;
+        case 11:cur.line-=2;return 1;
+      }
+      if(/\s/.test(String.fromCodePoint(ch))){var w=wcw(ch);if(w>0)cur.col+=w;return 1}
+      return C.pass?0:1;
+    }
+    var ci=0;
+    while(ci<chars.length){var ch=chars[ci++];
+      var graph=ch>32&&ch!==127&&!(ch>=0x80&&ch<0xa0)&&!/\s/.test(String.fromCodePoint(ch));
+      if(!graph&&notGraphic(ch))continue;
+      if(cur.line!==cur.thisLine-cur.adjust)updateLine();
+      var cc={ch:ch,set:cur.set,col:cur.col>0?cur.col:0,w:wcw(ch)};l.chars.push(cc);cur.c=cc;
+      if(cur.col<l.max)l.sort=1;else l.max=cur.col;
+      if(cc.w>0)cur.col+=cc.w;
+    }
+    for(;l.next;l=l.next)cur.thisLine++;
+    if(cur.maxLine===0&&cur.col===0)return;
+    flushLines(cur.thisLine-cur.flushed+cur.extra+1);
+    if(C.lastSet!==0)put(15);
+    C.nblank=cur.maxLine-cur.thisLine;if(cur.maxLine&1)C.nblank++;else if(!C.nblank)C.nblank=2;
+    flushBlanks();
+    var s=String.fromCodePoint.apply(null,out.length>60000?[]:out);if(out.length>60000){s='';for(var o=0;o<out.length;o+=8192)s+=String.fromCodePoint.apply(null,out.slice(o,o+8192))}
+    var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;if(R.length)P.say(R);
+  });
+}
+D.progArgs.col=col;
 /* a handler that gives back false has nothing more than the first answer for those arguments */
 Object.keys(D.progArgs).forEach(function(n){var f=D.progArgs[n];D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
 })(window.Phosphor);
