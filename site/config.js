@@ -33,7 +33,7 @@ badge:     PHOSPHOR-9
 # Typing speed: 1 = normal, 1.25 = 25% faster.
 speed:     1
 
-# yes = everything in capitals, like an uppercase-only teletype. Without this line: yes.
+# yes = everything in capitals, like an uppercase-only teletype. Without this line: no.
 uppercase: no
 
 # on = keyclicks from the first tap or keypress; off = silent until "sound on".
