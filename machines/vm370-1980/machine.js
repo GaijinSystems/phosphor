@@ -33,6 +33,6 @@ this is a phosphor-9 video terminal.
 it is plugged into an ibm system/370, running vm/370 with cms, its conversational monitor system.
 listfile lists your files, and type shows one: type readme memo.
 mail comes to your reader: query reader all, then readcard * to read it onto your disk.
-help lists the rest.
+the terminal's own controls are under set-up, on the monitor.
 
 `);

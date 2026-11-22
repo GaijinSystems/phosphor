@@ -152,39 +152,9 @@ P.program(function(S){
     k.forEach(function(x){typeKey(x)});
   }
   function typeIn(s){for(var i=0;i<s.length;i++)typeKey(s.charCodeAt(i))}
-  /* ---------- the terminal's own words, at READY. ---------- */
+  /* ---------- the owner's DISK words and RESET, at READY. ---------- */
   function wedge(t){
     var m;
-    if(t==='FILL'){P.fillGlass(!P.fillGlass());ok();return true}
-    if((m=/^SOUND (ON|OFF)$/.exec(t))){
-      if(m[1]==='ON'&&!P.sound(true)){say('\r?NO SOUND HARDWARE\r');ok();return true}
-      if(m[1]==='OFF'){silence();P.sound(false)}
-      say('\rKEYCLICKS '+m[1]+'.\r');ok();return true;
-    }
-    if((m=/^EFFECTS(?: (AUTO|FULL|LITE))?$/.exec(t))){
-      if(m[1]){P.effects(m[1].toLowerCase());say('\rEFFECTS '+m[1]+'.\r')}
-      else{var e=P.effects();say('\rEFFECTS '+e.mode.toUpperCase()+(e.mode==='auto'?': '+(e.lite?'LITE ('+e.why.toUpperCase()+')':'FULL'):'')+'\rEFFECTS AUTO, FULL OR LITE\r')}
-      ok();return true;
-    }
-    if((m=/^CONNECT(?: +([A-Z0-9]+))?$/.exec(t))&&P.allowed.length>1){
-      var id=(m[1]||'').toLowerCase();
-      if(!id){
-        say('\rMACHINES ON THE LINE:\r');
-        P.allowed.forEach(function(x){say((x===P.machine?'* ':'  ')+x.toUpperCase().padEnd(7)+(P.catalog[x].year||'')+'\r')});
-        ok();return true;
-      }
-      if(P.allowed.indexOf(id)<0){say('\rCONNECT: '+m[1]+': NO SUCH MACHINE\r');ok();return true}
-      if(id===P.machine){say('\rCONNECT: ALREADY ON '+m[1]+'\r');ok();return true}
-      say('\rCONNECTING TO '+m[1]+'...\r');M.editing=null;
-      S.after(600,function(){var q=new URLSearchParams(location.search);q.set('machine',id);location.search=q.toString()});
-      return true;
-    }
-    if(t==='SOURCE'){
-      var url=(P.profile.source||P.upstream).toUpperCase();
-      say('\rTHIS TERMINAL IS FREE SOFTWARE (GNU AGPL V3 OR LATER). THE SOURCE IS AT:\r');
-      for(var i=0;i<url.length;i+=M.scr.cols-1)say(url.slice(i,i+M.scr.cols-1)+'\r');
-      ok();return true;
-    }
     if(/^DISK( BACKUP| BLANK)?$/.test(t)&&P.profile.destroy){ /* the owner's other disks: a backup of this one, made when it was new (the site's files on it, the visitor's not), and new ones from the box */
       if(t==='DISK'){say('\rDRIVE 8 HOLDS THIS C128\'S OWN DISK.\rDISK BACKUP PUTS ITS BACKUP IN, AS IT\rCAME. DISK BLANK PUTS IN A NEW DISK,\rNEVER FORMATTED. HEADER"NAME,ID"\rFORMATS THE ONE IN THE DRIVE.\r');ok();return true}
       if(t==='DISK BLANK'){drive.newDisk();say('\rA NEW DISK IS IN DRIVE 8.\r');ok();return true}

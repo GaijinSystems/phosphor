@@ -7,15 +7,16 @@ Phosphor.content(String.raw`
 # Printed after login (and kept in /etc/motd, on the Unix machines).
 == welcome ==
 welcome to {site}.
-~ type help and press return.
+~ the terminal's own controls are under set-up.
 
-# What the about command prints.
+# What SET-UP's ABOUT page shows.
 == about ==
 this terminal belongs to {owner}.
 it is always {year} in here.
 ~ (edit the about section in site/content.js)
 
-# The letter (the mail command). The machine's "you have mail." shows when the guest logs in, while this has text.
+# The letter: on SET-UP's MAIL page, and in the guest's mailbox on the machines that had mail, where their own mail
+# program reads it. The machine's "you have mail." shows when the guest logs in, while it is there.
 #
 # Write each paragraph as ONE line: the glass wraps it to fit, phones included.
 #
@@ -43,7 +44,7 @@ to reach the operator, write to:
 ~ no modem detected. copy it down by hand.
 
 # A command of your own: == command: NAME | HELP TEXT == then what it prints.
-# Several names: == command: projects, proj | ... ==   No help text = hidden from help.
+# Several names: == command: projects, proj | ... ==   No help text = not on SET-UP's keys or its HELP page.
 == command: motto | words to live by ==
 keep the tube warm.
 

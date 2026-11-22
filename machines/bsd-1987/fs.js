@@ -72,6 +72,12 @@ Phosphor.setup(function(P){
     the first time a command names it, or look runs (dict.js) */
   sys('/usr/spool','d');
   sys('/usr/spool/lpd','d');
+  sys('/usr/spool/mail','d',{mode:'drwxrwxr-x'});
+  P.mailbox({path:'/usr/spool/mail/'+P.st.user,style:'bsd',mode:'-rw-------'}); /* the letter, as sendmail delivered it (people.js) */
+  /* Mail's own files, from the 4.3BSD tape (copyright the Regents of the University of California, under their BSD licence, as the
+     manual pages in man.js are): the ? list, and the settings every user gets */
+  sys('/usr/lib/Mail.help','f',{body:["    Mail   Commands", "t <message list>\t\ttype messages", "n\t\t\t\tgoto and type next message", "e <message list>\t\tedit messages", "f <message list>\t\tgive head lines of messages", "d <message list>\t\tdelete messages", "s <message list> file\t\tappend messages to file", "u <message list>\t\tundelete messages", "R <message list>\t\treply to message senders", "r <message list>\t\treply to message senders and all recipients", "pre <message list>\t\tmake messages go back to /usr/spool/mail", "m <user list>\t\t\tmail to specific users", "q\t\t\t\tquit, saving unresolved messages in mbox", "x\t\t\t\tquit, do not remove system mailbox", "h\t\t\t\tprint out active message headers", "!\t\t\t\tshell escape", "cd [directory]\t\t\tchdir to directory or home if none given", "", "A <message list> consists of integers, ranges of same, or user names separated", "by spaces.  If omitted, Mail uses the last message typed.", "", "A <user list> consists of user names or aliases separated by spaces.", "Aliases are defined in .mailrc in your home directory."]});
+  sys('/usr/lib/Mail.rc','f',{body:["set append dot save", "ignore Received Message-Id Resent-Message-Id Status Mail-From Return-Path Via"]});
   sys('/usr/spool/lpd/lock','f',{mode:'-rw-r--r--',body:['96']}); /* lpd's process id, as the running lpd keeps it (ps: /usr/lib/lpd) */
   sys('/tmp','d',{mode:'drwxrwxrwx'});
   sys('/vmunix','f',{bin:true,size:407552,date:new Date(1986,5,6,19,56)}); /* as the tape has them: the kernel and the second-stage bootstrap */

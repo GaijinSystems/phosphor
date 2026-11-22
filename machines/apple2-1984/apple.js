@@ -694,7 +694,7 @@ var MACH={
   dosMessage:dosMessage
 };
 
-/* ---------- the PHOSPHOR card: & and the terminal's own commands ---------- */
+/* ---------- the PHOSPHOR card: & and the site's own text commands ---------- */
 var TERMINAL={};
 function phosphor(){return mem[0x3F5]===0x4C&&mem[0x3F6]===0xBF&&mem[0x3F7]===0x03}
 function amper(t){
@@ -726,32 +726,8 @@ function wrap(t,w){
   while(t.length>w){var k=t.lastIndexOf(' ',w);if(k<=0)k=w;o.push(t.slice(0,k));t=t.slice(k).replace(/^ /,'')}
   o.push(t);return o;
 }
-function terminal(w,args,then){ /* the terminal's own commands: some answer here, the rest on the terminal's glass */
+function terminal(w,args,then){ /* Zork, and the site's own text commands, on the terminal's glass */
   var a=args.toLowerCase().split(/\s+/).filter(Boolean);
-  if(w==='FILL'){P.fillGlass(!P.fillGlass());then();return}
-  if(w==='SOUND'){
-    if(a[0]==='on'){if(!P.sound(true))say('NO SOUND HARDWARE DETECTED.');else say('KEYCLICKS ON.')}
-    else if(a[0]==='off'){P.sound(false);say('KEYCLICKS OFF.')}
-    else say('KEYCLICKS '+(P.sound()?'ON':'OFF')+'. SOUND ON OR SOUND OFF.');
-    cr();then();return;
-  }
-  if(w==='EFFECTS'){
-    if(/^(auto|full|lite)$/.test(a[0]||'')){P.effects(a[0]);say('EFFECTS '+a[0].toUpperCase()+'.')}
-    else{var e=P.effects();say('EFFECTS '+e.mode.toUpperCase()+(e.mode==='auto'?': '+(e.lite?'LITE':'FULL'):'')+'. EFFECTS AUTO, FULL OR LITE.')}
-    cr();then();return;
-  }
-  if(w==='CONNECT'&&P.allowed.length>1){
-    if(!a[0]){
-      say('MACHINES ON THE LINE:');cr();
-      P.allowed.forEach(function(id){say(((id===P.machine?'* ':'  ')+id.padEnd(8)+' '+(P.catalog[id].name||'')+' ('+P.catalog[id].year+')').toUpperCase().slice(0,79));cr()});
-      then();return;
-    }
-    if(P.allowed.indexOf(a[0])<0){say('CONNECT: '+a[0].toUpperCase()+': NO SUCH MACHINE');cr();then();return}
-    if(a[0]===P.machine){say('CONNECT: ALREADY ON '+a[0].toUpperCase());cr();then();return}
-    say('CONNECTING TO '+a[0].toUpperCase()+'...');cr();
-    sleep(600,function(){var q=new URLSearchParams(location.search);q.set('machine',a[0]);location.search=q.toString()});
-    return;
-  }
   if(/^ZORK[123]$/.test(w)){zork(w.toLowerCase());return}
   var name=w.toLowerCase();
   if(!P.has(P.cmds,name)){bell();then();return}
@@ -1013,7 +989,7 @@ P.setup(function(){
   WELCOME=P.profile.welcome||[];MAILNOTE=P.profile.mail.length?P.profile.mailNotice:'';
   P.profile.welcome=[];P.profile.mailNotice='';
   P.setPrompt(function(){return ''});
-  ['help','mail','about','source','fill','sound','effects','connect'].concat(Object.keys(P.cmds)).forEach(function(n){if(P.has(P.cmds,n))TERMINAL[n.toUpperCase()]=1});
+  Object.keys(P.cmds).forEach(function(n){TERMINAL[n.toUpperCase()]=1}); /* the site's own text commands */
   P.fallback=function(word,raw){openScreen(function(){prompt()});return true}; /* typed at the terminal's own prompt: back to the Apple */
   setTimeout(function(){
     P.queue(function(){

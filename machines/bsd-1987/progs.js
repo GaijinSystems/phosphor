@@ -2540,10 +2540,10 @@ cmd('biff','/usr/ucb',function(a){
 });
 /* from: ucb/from.c, the From lines of your mailbox */
 cmd('from','/usr/ucb',function(a){
-  if(a.length&&a[0]!==P.st.user){err("Can't open /usr/spool/mail/"+a[a.length-1]);P.status(1);return}
-  if(!(P.profile.mail||[]).length){err("Can't open /usr/spool/mail/"+P.st.user);P.status(1);return}
-  var sent=new Date(P.st.login.getTime()-36e5*3);
-  P.typeLine('From '+P.st.owner+' '+P.ctime(sent)+' '+sent.getFullYear());
+  var A=a.slice(),snd=null;if(A[0]==='-s'){A.shift();snd=A.shift()||null}else if(/^-s./.test(A[0]||''))snd=A.shift().slice(2);
+  var who=A[0]||P.st.user,f='/usr/spool/mail/'+who,n=P.find(f,true);
+  if(!n||n.type!=='f'||!P.may(n,'r')){err("Can't open "+f);P.status(1);return}
+  P.say(P.text(n).filter(function(l){var m=l.match(/^From (\S+)/);return m&&(!snd||m[1].toLowerCase().indexOf(snd.toLowerCase())>=0)}));
 });
 /* apply: ucb/apply.c. apply [-n] [-ac] cmd args: cmd for each n (1) of the args in turn; %1 %2 in cmd say where they go */
 cmd('apply','/usr/ucb',function(a,raw,words){

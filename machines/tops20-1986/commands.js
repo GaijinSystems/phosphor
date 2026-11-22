@@ -405,7 +405,7 @@ cmd('RENAME','(EXISTING FILE)','file',function(a){
   P.typeLine(' '+show(r.e)+' => '+up(k)+' [OK]');
 },{args:['file','file'],then:'(TO BE)'});
 cmd('CONNECT','(TO DIRECTORY)','dir',function(a,raw,w){
-  if(!a.length||P.allowed.indexOf(a[0].toLowerCase())>=0){terminal('connect',a);return} /* the terminal's own: another machine */
+  if(!a.length){P.st.cwd=S.home;return} /* alone: back to the login directory (exec1.mac .CONNE) */
   connect(a[0]);
 },{help:'Directory name'});
 /* CD (TO DIRECTORY): CONNECT under another name (execca.mac, XTND: T CD,,.CONNECT); alone it goes back to the login
@@ -417,7 +417,6 @@ function connect(spec){
   if(mine(abs)){P.st.cwd=abs;return}
   P.ask('Password: ',function(l){if(l!==null&&l!==P.INT)err('?Invalid password')},true,true);
 }
-function terminal(name,a){var f=TERM[name];if(f)f(a,name+' '+a.join(' '),[name].concat(a))}
 cmd('DAYTIME','','',function(){
   var d=P.now();
   P.typeLine(' '+['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+
@@ -1176,12 +1175,9 @@ function later(file,then){ /* load file, then go on; a file that does not arrive
   P.queue(function(){if(ok)then();else err('?Program could not be loaded')}); /* unverified wording */
 }
 
-/* ---------- the terminal's own switches, which work here as everywhere ---------- */
-var TERM={},WELCOME=[];
+/* ---------- the guest's login ---------- */
+var WELCOME=[];
 Phosphor.setup(function(Q){
-  ['connect','fill','sound','effects','about','source'].forEach(function(k){if(P.has(P.cmds,k))TERM[k]=P.cmds[k]});
-  ['FILL','SOUND','EFFECTS','SOURCE','ABOUT'].forEach(function(k){if(TERM[k.toLowerCase()])cmd(k,'','text',function(a){terminal(k.toLowerCase(),a)},{out:true,hide:true})});
-  if(TERM.connect)P.cmds.connect=function(a,raw,w){go(BYNAME.CONNECT,a,raw)}; /* CONNECT <DIR> and connect bsd */
   GUEST={user:Q.st.user,home:Q.st.home};S.home=GUEST.home;Q.setPrompt(function(){return S.en?'$':'@'});
   S.last=new Date(Q.now().getTime()-(26*60+43)*6e4-17e3);WELCOME=Q.profile.welcome;
   Q.profile.mailNotice=''; /* the EXEC says it itself, after the LOGIN.CMD files */

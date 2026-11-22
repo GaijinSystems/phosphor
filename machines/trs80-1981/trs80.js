@@ -683,7 +683,7 @@ var MACH={
   disk:function(op,name,flag){return {wait:'disk',op:op,name:name,flag:flag}}
 };
 
-/* ---------- the terminal's own words, PHOSPHOR/CMD's doing ---------- */
+/* ---------- the site's own text commands and DISK, PHOSPHOR/CMD's doing ---------- */
 /* jokes typed at TRSDOS Ready or BASIC's > (never inside a program): Commodore's words and a few others, answered
    by a Model III owner of 1981, and Zork's magic word. Each: the line (spaces squeezed), and what is said. Keep lines under 64. */
 var JOKES=[
@@ -725,30 +725,6 @@ function terminal(w,args,then){
     line('Drive 0 holds this Model III\'s own system diskette.');
     line('DISK BACKUP puts in its backup, as it came, and presses RESET.');
     then();return;
-  }
-  if(w==='FILL'){P.fillGlass(!P.fillGlass());then();return}
-  if(w==='SOUND'){
-    if(a[0]==='on'){if(!P.sound(true))line('No sound hardware detected.');else line('Keyclicks on.')}
-    else if(a[0]==='off'){P.sound(false);line('Keyclicks off.')}
-    else line('Keyclicks '+(P.sound()?'on':'off')+'. SOUND ON or SOUND OFF.');
-    then();return;
-  }
-  if(w==='EFFECTS'){
-    if(/^(auto|full|lite)$/.test(a[0]||'')){P.effects(a[0]);line('Effects '+a[0]+'.')}
-    else{var e=P.effects();line('Effects '+e.mode+(e.mode==='auto'?': '+(e.lite?'lite':'full'):'')+'. EFFECTS AUTO, FULL or LITE.')}
-    then();return;
-  }
-  if(w==='CONNECT'&&P.allowed.length>1){
-    if(!a[0]){
-      line('Machines on the line:');
-      P.allowed.forEach(function(id){line(((id===P.machine?'* ':'  ')+id.padEnd(8)+' '+(P.catalog[id].name||'')+' ('+P.catalog[id].year+')').slice(0,63))});
-      then();return;
-    }
-    if(P.allowed.indexOf(a[0])<0){line('CONNECT: '+a[0]+': no such machine');then();return}
-    if(a[0]===P.machine){line('CONNECT: already on '+a[0]);then();return}
-    line('Connecting to '+a[0]+'...');
-    sleep(600,function(){var q=new URLSearchParams(location.search);q.set('machine',a[0]);location.search=q.toString()});
-    return;
   }
   var name=w.toLowerCase();
   if(!P.has(P.cmds,name)){then();return}

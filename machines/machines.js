@@ -1,15 +1,15 @@
 /* PHOSPHOR-9 terminal: the machines that can be plugged in.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
-   name and year: what the connect command calls it, and the year on its clock, here and
+   name and year: what SET-UP's CONNECT calls it, and the year on its clock, here and
    nowhere else ({year} in any text). Its "installed:" date must fall before that year starts,
    or on January 1, so the clock is never earlier than the machine; a machine of today takes the visitor's own
    year with new Date().getFullYear(). dir and files: what to
    load, in order (.js and .css). A site chooses with "machine:" and "machines:". random:false leaves a machine
-   out of "machine: random" (unless only such machines are allowed); the address, connect and those settings still reach it.
+   out of "machine: random" (unless only such machines are allowed); the address, CONNECT and those settings still reach it.
    saves:'own': a machine that keeps the visitor's files its own way (its disk, or its own home directory); the engine's
    file saves ("persist:" in site/config.js) leave it alone.
    teletype:true: a machine that can drive a Teletype Model 33 ("teletype: yes" in site/config.js); the others ignore that setting.
-   Listed oldest first; connect lists them by year whatever order a site gives. */
+   Listed oldest first; CONNECT lists them by year whatever order a site gives. */
 Phosphor.machines({
   v7:{name:'pdp-11/70, version 7 unix',year:1979,teletype:true,dir:'machines/v7-1979',files:['later.js','machine.js','fs.js','wreck.js']},
   vm370:{name:'ibm system/370, vm/370 release 6',year:1980,saves:'own',dir:'machines/vm370-1980',files:['machine.js','disk.js','cp.js','edit.js','exec.js','sys.js','cms.js','wreck.js']},

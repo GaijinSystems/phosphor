@@ -38,7 +38,7 @@ Phosphor.setup(function(P){
    ['stdarg.h',1991],['stdio.h',8801],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634]].forEach(function(h){
     var p='/usr/include/'+h[0];sys(p,'f',{size:h[1],mode:'-r--r--r--',later:['include.js'],body:function(){var T=P.irixInclude&&P.irixInclude[p];return T?T.slice():[]}});
   });
-  sys('/usr/mail/'+ST.user,'f',{owner:ST.user,mode:'-rw-rw----',body:function(){return P.profile.mail&&P.profile.mail.length?['From '+OWNER+' '+P.ctime(P.fileDate)+' '+P.fileDate.getFullYear()]:[]}});
+  P.mailbox({path:'/usr/mail/'+ST.user,style:'svr3',mode:'-rw-rw----',gid:4,empty:true,made:P.fileDate}); /* the guest's mailbox, which SVR3's mail never removes; the letter as its /bin/mail left it (people.js) */
   sys('/usr/adm/SYSLOG','f',{mode:'-rw-r--r--',body:['']});
   sys('/usr/adm/sulog','f',{mode:'-rw-------',prot:true});
   if(P.profile.rootPassword)sys('/etc/rc.old','f',{body:['# old rc, kept in case the new one fails','/etc/update','# reminder: root is '+P.profile.rootPassword+' until the auditors have gone','/etc/cron']}); /* the root password, wherever it is set */

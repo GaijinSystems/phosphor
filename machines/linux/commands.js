@@ -86,8 +86,10 @@ P.setup(function(){
     }
     if(pos)P.args([P.args()[0]||''].concat(pos));
   };
-  var src=P.cmds.source; /* bash's source is its . (with no file, the terminal's own: where to get it); dash has none */
-  if(src&&P.cmds['.'])P.cmds.source=function(a,raw,w){if(w.length<2)src(a,raw,w);else if(P.bourne.dash()){err(P.bashAt()+w[0]+': not found');P.queue(function(){P.status(127)})}else P.cmds['.'](a,raw,w)};
+  if(P.cmds['.'])P.cmds.source=function(a,raw,w){ /* bash's source is its . (with no file: bash's own usage, status 2); dash has none */
+    if(P.bourne.dash()){err(P.bashAt()+w[0]+': not found');P.queue(function(){P.status(127)});return}
+    P.cmds['.'](a,raw,['source'].concat(w.slice(1)));
+  };
   var sh=P.bourne.wrapSh(); /* /bin/sh is dash: sh at the terminal starts one, which exit or ^D ends; sh file, sh -c and #!/bin/sh scripts run theirs with it */
   if(sh){
     P.cmds.bash=function(a,raw,w){

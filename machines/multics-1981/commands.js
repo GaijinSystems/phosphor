@@ -2054,9 +2054,9 @@ function startUp(why,brief){ /* the start_up.ec in the home directory unless log
   if(!brief&&why==='login'){P.queue(function(){S.motdSeen[S.person]=true;say(M.motd())})}
 }
 
-/* ---------- the terminal's own words ---------- */
+/* ---------- the site's own text commands ---------- */
 Phosphor.setup(function(Q){
-  Object.keys(Q.cmds).forEach(function(k){ /* the terminal's words and the site's text commands; Multics's own help and mail win */
+  Object.keys(Q.cmds).forEach(function(k){ /* the site's text commands; Multics's own help and mail win */
     TERM[k]=Q.cmds[k];Q.cmds[k]=function(a,raw){line(raw)}; /* everything comes to the command processor */
   });
   Q.fallback=function(word,raw){Q.status(0);line(raw);return true};

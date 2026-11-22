@@ -364,20 +364,8 @@ function prompt(){
   if(left()<=0){blank();put('|cYour hour is up. Call again tomorrow.');bye();return}
   ask('['+left()+' left] Main command (? for menu): ',command);
 }
-function terminalWord(l){ /* the terminal's own words, and the site's: the terminal answers them, as it does everywhere */
-  var w=l.trim().split(/\s+/),c=w[0].toLowerCase();
-  if(c.length<2||c==='help'||!P.has(P.cmds,c)||!P.own(c))return false;
-  P.cmds[c](w.slice(1).map(function(x){return x.toLowerCase()}),l.trim(),w);
-  return true;
-}
 function help(){
   showMenu('Main menu',MAIN);
-  var T=P.help().filter(function(h){return P.own(h[0])&&h[0]!=='help'});
-  if(T.length){
-    blank();
-    put("|bthe terminal's, not the board's:");
-    T.forEach(function(h){put('|7  '+esc(h[0].padEnd(10)+' '+h[1]),'',{hang:13})});
-  }
   put('|7+++ on a line by itself talks to the modem: ATH hangs up, ATO goes back.','dim');
 }
 /* a few words the menu never offered, each starting with a letter no command takes, and what the board says to them */
@@ -389,7 +377,6 @@ function version(){return '|f'+esc(S.C.name)+' |7v2.3, home-grown: the sysop wro
 function command(l){
   var c=l.trim().toLowerCase();
   if(!c){prompt();return}
-  if(terminalWord(l)){P.queue(prompt,true);return}
   var k=c.charAt(0);
   if(c==='help'||k==='?'){help();prompt();return}
   if(P.has(ASIDE,c)){put(ASIDE[c]());prompt();return}

@@ -14,7 +14,7 @@ placeholder and generic line in it, so nothing is missed.
 
 ## Words (`site/content.js`)
 
-- `== welcome ==`: `welcome to {site}.` and `~ type help and press return.` Generic, but works as it is.
+- `== welcome ==`: `welcome to {site}.` and `~ the terminal's own controls are under set-up.` Generic, but works as it is.
 - `== about ==`: the line `~ (edit the about section in site/content.js)` is a placeholder; the two lines
   above it are generic.
 - `== mail ==`, the letter:

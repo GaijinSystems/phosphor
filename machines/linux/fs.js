@@ -303,6 +303,7 @@ Phosphor.setup(function(P){
   /* /var */
   ['/var/cache','/var/lib','/var/local','/var/opt','/var/spool','/var/backups','/var/www','/var/lib/apt','/var/lib/dpkg'].forEach(function(d){sys(d,'d')});
   sys('/var/mail','d',{mode:'drwxrwsr-x',group:'mail'});
+  P.mailbox({path:'/var/mail/'+ST.user,style:'exim',mode:'-rw-rw----',group:'mail'}); /* the letter, as exim4 delivered it (people.js) */
   sys('/var/log','d',{mode:'drwxr-xr-x'});
   sys('/var/log/journal','d',{mode:'drwxr-sr-x',group:'systemd-journal'});
   sys('/var/log/journal/3f9c2e4b7a1d48e6b5c0d9a2e7f1c843','d',{mode:'drwxr-sr-x',group:'systemd-journal',prot:true});
