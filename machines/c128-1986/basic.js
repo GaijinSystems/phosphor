@@ -1128,9 +1128,9 @@ st7[0xE0]=function(){ /* CHAR colour,column,row,"text"[,reverse] */
 };
 st7[0xE7]=function(){var s=this.int(0,6);this.need(44);var c=this.int(1,16);this.m.color(s,c-1)}; /* COLOR */
 st7[0xE8]=function(){this.out('\u0093')}; /* SCNCLR */
-st7[0xEA]=function(){ /* HELP: the line of the last error, from the statement that failed */
+st7[0xEA]=function(){ /* HELP: the line of the last error, from the statement that failed; with none, only the blank lines */
   var x=this.errLine&&this.index(this.errLine.n);
-  if(!x||!x.hit){this.m.help();return}
+  if(!x||!x.hit){this.say('\r');return}
   var l=this.prog[x.i],t=detok(l.b.slice(0,this.errLine.at),true),u=detok(l.b.slice(this.errLine.at),true);
   this.say('\r'+l.n+' '+t+'\u0012'+u+'\u0092\r');
 };

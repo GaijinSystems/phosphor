@@ -145,8 +145,7 @@ P.program(function(S){
       sc.r=keep[0];sc.c=keep[1];sc.rvs=keep[2];sc.quote=keep[3];
     },
     fast:function(on){M.fast=on;layout()},
-    sound:tone,silence:function(){silence()},
-    help:function(){help()}
+    sound:tone,silence:function(){silence()}
   };
   function flushKeys(){ /* keys typed while BASIC was busy are typed now, as the real keyboard buffer does */
     var k=M.keys;M.keys=[];
@@ -192,32 +191,10 @@ P.program(function(S){
       drive.backup();say('\rTHE BACKUP IS IN DRIVE 8.\r');ok();return true;
     }
     if(t==='RESET'){M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});return true}
-    if(t==='HELP'&&M.mode===64){help();ok();return true}
     return rival(t);
   }
   function ok(){M.basic.state='ready';M.basic.say('\rREADY.\r');machine.ready()}
-  function help(){
-    var L=[
-      '',
-      'DIRECTORY        WHAT IS ON THE DISK',
-      'DLOAD"NAME"      LOAD A PROGRAM',
-      'LIST, NEW        SEE IT, THROW IT AWAY',
-      'DSAVE"NAME"      KEEP IT IN THE BROWSER',
-      'GO 64            BE A COMMODORE 64',
-      'ESC THEN X       40 OR 80 COLUMNS',
-      'CTRL-C (TWICE)   RUN/STOP (+RESTORE)',
-      '',
-      'FILL             BIGGER SCREEN',
-      'SOUND ON|OFF     KEYCLICKS',
-      'EFFECTS [MODE]   TUBE: AUTO, FULL, LITE',
-      'CONNECT [NAME]   OTHER MACHINES',
-      'SOURCE           WHERE THIS COMES FROM',
-      'RESET            THE RESET BUTTON'
-    ].concat(P.profile.destroy?['DISK BACKUP      THE DISK AS IT CAME','DISK BLANK       A NEW, UNFORMATTED DISK']:[]);
-    if(M.mode===64)L=L.map(function(l){return l.replace(/^DIRECTORY {8}/,'LOAD"$",8        ').replace(/^DLOAD"NAME" {6}/,'LOAD"NAME",8     ').replace(/^DSAVE"NAME" {6}/,'SAVE"NAME",8     ')}).filter(function(l){return !/^(GO 64|ESC)/.test(l)});
-    if(P.allowed.length<2)L=L.filter(function(l){return !/^CONNECT/.test(l)});
-    M.scr.put(13);L.slice(1).forEach(function(l){say(l.replace(/\|/g,'\xdd')+'\r')}); /* PETSCII has no |: its vertical line, SHIFT and minus (221), as Commodore programs printed one */
-  }
+
   /* ---------- memory: a few places that mean something ---------- */
   function cell(a,base){var i=a-base;return i>=0&&i<1000?i:-1}
   function peek(a){
