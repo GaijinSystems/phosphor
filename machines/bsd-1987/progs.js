@@ -2472,7 +2472,6 @@ var SAYS={
   lorder:['/usr/bin',['usage: lorder file ...'],0,1],
   prof:['/usr/bin',['a.out: No such file or directory'],1,1],
   tip:['/usr/bin',['tip: no host specified'],1,1],
-  troff:['/usr/bin',['Typesetter busy.'],1,1],
   uuencode:['/usr/bin',['Usage: uuencode [infile] remotefile'],1,2],
   uulog:['/usr/bin',['usage: uulog [-u user] [-s sys]'],1,1],
   uuname:['/usr/bin',['adiron','alice','anlams','c70','lbl-uni','ucbcad'],0,0],

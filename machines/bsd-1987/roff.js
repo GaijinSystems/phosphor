@@ -1873,6 +1873,25 @@ cmd('nroff','/usr/bin',function(a,raw,words){
   })();
 });
 
+/* troff: with no typesetter free here, it says so (t10.c ptinit: /dev/cat busy) unless -a asks for its ASCII approximation, which
+   is the text of each page, the blank lines below it left out, and an empty line where the page ends */
+cmd('troff','/usr/bin',function(a,raw,words){
+  var args=words.slice(1);
+  if(args.indexOf('-a')<0){err('Typesetter busy.');st(1);return}
+  args=args.filter(function(x){return x!=='-a'});
+  var input=null;
+  (function go(){
+    var S=input==null?null:{text:input,pos:0},out=[],r;
+    try{r=NROFF(args,{out:out,open:fileText,exists:function(f){return fileText(f)!=null},now:P.now(),stdinTty:!P.stdin(),ttyIn:function(){if(!S)throw NEEDIN;return S}})}
+    catch(e){if(e!==NEEDIN)throw e;stdin(function(s2){input=s2;go()});return}
+    var txt='',errs=[];r.out.forEach(function(x){if(x[0]==='o')txt+=x[1];else errs.push(x)});
+    var L=txt.split('\n'),O=[],blank=0;if(L[L.length-1]==='')L.pop();
+    L.forEach(function(l){l=l.replace(/.\x08/g,'');if(l.trim()===''){blank++;return}if(blank&&O.length)O.push('');blank=0;O.push(l)}); /* no overstrikes: it shows the characters */
+    if(O.length)O.push('');
+    show(errs);P.say(O);st(r.status);
+  })();
+});
+
 /* ---------- col: usr.bin/col.c. Reverse and half-line motions (ESC 7, 8, 9, VT) are done by keeping the last 256 half-lines and
    writing each out when it can no longer change: half-lines it cannot move to become ESC 9; overstrikes stay as backspaces unless -b;
    -f keeps half-line forward feeds; -h makes tabs of spaces. It reads only its standard input ---------- */

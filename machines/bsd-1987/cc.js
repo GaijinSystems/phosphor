@@ -2376,8 +2376,9 @@ P.command({names:['a.out'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
    label numbers. The code is pcc's for the common shapes (moves, the three-operand arithmetic, compares and branches, calls,
    loops), simpler for the rest. as reads it back: what each line assembles to, and so how big an object is ---------- */
 function vaxAsm(unit){
-  var o=[],lab=10,pend=[];
+  var o=[],lab=10,pend=[],lab2=100000;
   function gl(){return ++lab}
+  function gl2(){return --lab2} /* the second pass's own labels (&&, || and ?: in an expression), from 99999 down */
   function E(s){o.push(s)}
   function I(op,a){E('\t'+op+(a?'\t'+a:''))}
   function sname(s){return '_'+s.name}
@@ -2422,7 +2423,9 @@ function vaxAsm(unit){
       if(!s.init){I('.lcomm','L'+L+','+Math.max(tsize(s.t),1));return}
       I('.data');var al=talign(s.t)>=4?2:talign(s.t)===2?1:0;if(al)I('.align',String(al));E('L'+L+':');dataInit(s.t,s.init);I('.text');
     });
-    var wd=0;F.params.forEach(function(p){loc[p.id]=(4+4*wd)+'(ap)';wd+=p.at&&p.at.k==='double'?2:isStr(p.t)?Math.ceil(tsize(p.t)/4):1});
+    var wd=0;F.params.forEach(function(p){loc[p.id]=(4+4*wd)+'(ap)';
+      if(p.reg&&regs>=6&&(isIntT(p.t)||isPtr(p.t))&&tsize(p.t)===4){I('movl',loc[p.id]+',r'+regs);loc[p.id]='r'+regs;maskv|=1<<regs;regs--} /* a register parameter: copied from the argument list at the start */
+      wd+=p.at&&p.at.k==='double'?2:isStr(p.t)?Math.ceil(tsize(p.t)/4):1});
     F.locals.forEach(function(s){
       if(s.cls==='static'){var L=gl();loc[s.id]='L'+L;return}
       if(s.cls==='register'&&regs>=6&&(isIntT(s.t)||isPtr(s.t))){loc[s.id]='r'+regs;maskv|=1<<regs;regs--;return}
@@ -2448,7 +2451,7 @@ function vaxAsm(unit){
       case 'FCON':{var L=gl();I('.data');I('.align','2');E('L'+L+':');I('.double','0d'+dexp(e.v));I('.text');return 'L'+L}
       case 'STRING':return 'L'+strL(e.str);
       case 'ADDR':{if(e.l.op==='U*')return val(e.l.l);var la=lv(e.l),ra=reg();I('moval',la+','+ra);return ra}
-      case 'U*':{var a=val(e.l),r=/^r\d$/.test(a)?a:reg();if(a!==r)I('movl',a+','+r);return '('+r+')'}
+      case 'U*':{var ai=autoinc(e);if(ai)return ai;var xi=indexed(e);if(xi)return xi;var a=val(e.l),r=/^r\d$/.test(a)?a:reg();if(a!==r)I('movl',a+','+r);return '('+r+')'}
       case 'CONV':{var v=val(e.l),f=e.l.t,t=e.t;if(sfx(f)===sfx(t)||t.k==='void'||isPtr(t)&&sfx(f)==='l'||isPtr(f)&&sfx(t)==='l')return v;var r2=reg();I((isUns(f)&&!isFlt(t)?'movz':'cvt')+sfx(f)+sfx(t),v+','+r2);return r2}
       case 'CALL':return call(e);
       case '=':return assign(e);
@@ -2459,18 +2462,80 @@ function vaxAsm(unit){
         var a1=val(e.l),b1=val(e.r),op={'+':'add','-':'sub','*':'mul','/':'div','&':'bic','|':'bis','^':'xor'}[e.op],s=sfx(e.t);
         if(e.op==='&'){var rc=reg();I('mcoml',b1+','+rc);I('bicl3',rc+','+a1+','+rc);return rc}
         if(/^r[0-5]$/.test(a1)){I(op+s+'2',b1+','+a1);return a1}
+        if(/^r[0-5]$/.test(b1)&&/^(\+|\*|\||\^)$/.test(e.op)){I(op+s+'2',a1+','+b1);return b1} /* commutative: into the register the right side is in */
         var r3=reg();I(op+s+'3',b1+','+a1+','+r3);return r3;
       }
-      if(e.op==='INCR'||e.op==='DECR'||/^(\+=|-=)$/.test(e.op)){var dst=lv(e.l),r4=reg();if(e.op==='INCR'||e.op==='DECR')I('mov'+sfx(e.l.t),dst+','+r4);var amt=val(e.r);I((e.op==='INCR'||e.op==='+='?'add':'sub')+sfx(e.l.t)+'2',amt+','+dst);return e.op==='INCR'||e.op==='DECR'?r4:dst}
+      if(e.op==='INCR'||e.op==='DECR'||/^(\+=|-=)$/.test(e.op)){var dst=lv(e.l),r4=reg();if(e.op==='INCR'||e.op==='DECR')I('mov'+sfx(e.l.t),dst+','+r4);var amt=val(e.r);if(amt==='$1'&&!isFlt(e.l.t))I((e.op==='INCR'||e.op==='+='?'inc':'dec')+sfx(e.l.t),dst);else I((e.op==='INCR'||e.op==='+='?'add':'sub')+sfx(e.l.t)+'2',amt+','+dst);return e.op==='INCR'||e.op==='DECR'?r4:dst}
       if(/^(==|!=|<|<=|>|>=|&&|\|\||!)$/.test(e.op)){var r5=reg(),T=gl(),Fl=gl();cond(e,Fl,false);I('movl','$1,'+r5);I('jbr','L'+T);E('L'+Fl+':');I('clrl',r5);E('L'+T+':');return r5}
       if(e.op==='U-'){var nv=val(e.l),r6=reg();I('mneg'+sfx(e.t),nv+','+r6);return r6}
       if(e.op==='~'){var cv=val(e.l),r7=reg();I('mcom'+sfx(e.t),cv+','+r7);return r7}
-      if(e.op==='?'){var r8=reg(),Fq=gl(),Tq=gl();cond(e.l,Fq,false);I('movl',val(e.r.l)+','+r8);I('jbr','L'+Tq);E('L'+Fq+':');I('movl',val(e.r.r)+','+r8);E('L'+Tq+':');return r8}
+      if(e.op==='?'){var r8=reg(),Fq=gl2(),Tq=gl2();cond(e.l,Fq,false);I('movl',val(e.r.l)+','+r8);I('jbr','L'+Tq);E('L'+Fq+':');I('movl',val(e.r.r)+','+r8);E('L'+Tq+':');return r8}
       if(e.l&&e.r){var a9=val(e.l),b9=val(e.r),r9=reg();I((e.op==='%'?'ediv':e.op==='<<'||e.op==='>>'?'ashl':'movl'),b9+','+a9+','+r9);return r9}
       return '$0';
     }
-    function lv(e){if(e.op==='NAME')return loc[e.sym.id]||sname(e.sym);if(e.op==='U*'){var a=val(e.l),r=/^r\d$/.test(a)?a:reg();if(a!==r)I('movl',a+','+r);return '('+r+')'}return val(e)}
+    /* pcc's indexed mode: *(base + i*size), size the element's (1, 2, 4 or 8), is base[rN] with i in rN; base an array (its
+       name, or its place on the stack), a pointer in memory (*4(ap)[rN], deferred) or in a register ((r11)[rN]) */
+    function idxParts(e){
+      var p=e.l,n=tsize(e.t);if(!p||p.op!=='+'||[1,2,4,8].indexOf(n)<0||isStr(e.t))return null;
+      var pairs=[[p.l,p.r],[p.r,p.l]];
+      for(var k=0;k<2;k++){
+        var b=pairs[k][0],q=pairs[k][1],ix=null;
+        if(!isPtr(b.t))continue;
+        if(q.op==='*'&&q.r&&q.r.op==='ICON'&&!q.r.sym&&q.r.v===n)ix=q.l;
+        else if(n===1&&!isPtr(q.t)&&q.op!=='ICON'&&isIntT(q.t))ix=q;
+        if(!ix)continue;
+        var bo=null;
+        if(b.op==='ADDR'&&b.l.op==='NAME'&&!isFn(b.l.t))bo=loc[b.l.sym.id]||sname(b.l.sym);
+        else if(b.op==='NAME'){var bl=loc[b.sym.id]||sname(b.sym);bo=/^r\d+$/.test(bl)?'('+bl+')':'*'+bl}
+        if(bo)return {base:bo,ix:ix};
+      }
+      return null;
+    }
+    function offOf(e){ /* *(&name + k): the name's own place moved by k */
+      var p=e.l;if(!p)return null;
+      var b=null,k=0,unc=function(x){while(x&&x.op==='CONV'&&isPtr(x.t)&&isPtr(x.l.t))x=x.l;return x};
+      if(p.op==='+'){var pl=unc(p.l),pr=unc(p.r);if(pl!==p.l||pr!==p.r)p={op:'+',l:pl,r:pr}}
+      if(p.op==='+'){ /* a member through a pointer: k(rN), or k(fp) and the like deferred */
+        var A2=[[p.l,p.r],[p.r,p.l]];
+        for(var q2=0;q2<2;q2++){var pb=A2[q2][0],pk=A2[q2][1];if(pb.op==='NAME'&&isPtr(pb.t)&&pk.op==='ICON'&&!pk.sym){var pl2=loc[pb.sym.id]||sname(pb.sym);if(/^r\d+$/.test(pl2))return (pk.v|0?(pk.v|0):'')+'('+pl2+')'}}
+      }
+      if(p.op==='ADDR'&&p.l.op==='NAME'&&!isFn(p.l.t))b=p.l;
+      else if(p.op==='+'){var A=[[p.l,p.r],[p.r,p.l]];for(var q=0;q<2;q++)if(A[q][0].op==='ADDR'&&A[q][0].l.op==='NAME'&&!isFn(A[q][0].l.t)&&A[q][1].op==='ICON'&&!A[q][1].sym){b=A[q][0].l;k=A[q][1].v|0;break}}
+      if(!b)return null;
+      var l=loc[b.sym.id]||sname(b.sym),m=/^(-?\d+)\((fp|ap)\)$/.exec(l);
+      if(m)return (+m[1]+k)+'('+m[2]+')';
+      if(/^r\d+$/.test(l))return null;
+      return k?l+(k>0?'+':'')+k:l;
+    }
+    function dispOf(e){ /* *(x + k): x worked out into a register, k(rN); with x an array name plus an index, name+k(rN) */
+      var p=e.l;while(p&&p.op==='CONV'&&isPtr(p.t))p=p.l;
+      if(!p||p.op!=='+')return null;
+      var A=[[p.l,p.r],[p.r,p.l]];
+      for(var q=0;q<2;q++){
+        var x=A[q][0],kk=A[q][1];while(x.op==='CONV'&&isPtr(x.t))x=x.l;
+        if(kk.op!=='ICON'||kk.sym)continue;
+        var k=kk.v|0;
+        if(x.op==='+'){
+          var B=[[x.l,x.r],[x.r,x.l]];
+          for(var b=0;b<2;b++)if(B[b][0].op==='ADDR'&&B[b][0].l.op==='NAME'&&!isFn(B[b][0].l.t)&&!loc[B[b][0].l.sym.id]){
+            var iv=val(B[b][1]),ir=/^r[0-5]$/.test(iv)?iv:reg();if(iv!==ir)I('movl',iv+','+ir);
+            return sname(B[b][0].l.sym)+(k?(k>0?'+':'')+k:'')+'('+ir+')';
+          }
+        }
+        var xv=val(x),xr=/^r\d+$/.test(xv)?xv:reg();if(xv!==xr)I('movl',xv+','+xr);
+        return (k?k:'')+'('+xr+')';
+      }
+      return null;
+    }
+    function indexed(e,pre){var o=offOf(e);if(o)return o;var x=idxParts(e);if(!x)return dispOf(e);if(pre)pre();var v=val(x.ix),r=/^r\d+$/.test(v)?v:reg();if(v!==r)I('movl',v+','+r);return x.base+'['+r+']'}
+    function autoinc(e){ /* *p++ with p in a register: (rN)+ */
+      var q=e.l;if(!q||q.op!=='INCR'||q.l.op!=='NAME'||!q.r||q.r.op!=='ICON'||q.r.v!==tsize(e.t))return null;
+      var l=loc[q.l.sym.id];return l&&/^r\d+$/.test(l)?'('+l+')+':null;
+    }
+    function lv(e){if(e.op==='NAME')return loc[e.sym.id]||sname(e.sym);if(e.op==='U*'){var ai=autoinc(e);if(ai)return ai;var xi=indexed(e);if(xi)return xi;var a=val(e.l),r=/^r\d$/.test(a)?a:reg();if(a!==r)I('movl',a+','+r);return '('+r+')'}return val(e)}
     function assign(e){
+      var s0=sfx(e.l.t);
+      if(e.l.op==='U*'&&!offOf(e.l)&&(idxParts(e.l)||e.l.l.op==='+')&&!opnd(e.r)&&!isFlt(e.l.t)){var v0=val(e.r),d0=indexed(e.l);I('mov'+s0,v0+','+d0);return d0}
       var d=lv(e.l),s=sfx(e.l.t),r=e.r;
       if(r.op==='ICON'&&!r.sym&&r.v!==0&&!isFlt(e.l.t)&&tsize(e.l.t)<4){I('cvtl'+s,'$'+r.v+','+d);return d}
       if(r.op==='ICON'&&r.v===0&&!r.sym){I('clr'+s,d);return d}
@@ -2485,7 +2550,7 @@ function vaxAsm(unit){
     }
     function call(e){
       var n=0;
-      for(var i=e.args.length-1;i>=0;i--){var a=e.args[i];if(a.op==='ADDR'&&a.l.op==='NAME'&&!opnd(a)){I('pushal',lv(a.l));n++;tr=0;continue}var v=val(a);if(isFlt(a.t)){I('movd',v+',-(sp)');n+=2}else{I('pushl',v);n++}tr=0}
+      for(var i=e.args.length-1;i>=0;i--){var a=e.args[i];if(a.op==='ADDR'&&a.l.op==='NAME'&&!opnd(a)){var al=lv(a.l),am=/^-(\d+)\(fp\)$/.exec(al),ar=reg();if(am)I('subl3','$'+am[1]+',fp,'+ar);else I('moval',al+','+ar);I('pushl',ar);n++;tr=0;continue} /* pcc works out a local's address, then pushes it */var v=val(a);if(isFlt(a.t)){I('movd',v+',-(sp)');n+=2}else{I('pushl',v);n++}tr=0}
       var f=e.l,tgt=f.op==='ADDR'&&f.l.op==='NAME'?sname(f.l.sym):'*'+val(f);
       I('calls','$'+n+','+tgt);tr=0;return 'r0';
     }
@@ -2493,15 +2558,15 @@ function vaxAsm(unit){
     function cond(e,L,sense){ /* branch to L when e is sense (true/false) */
       if(e.op==='&&'||e.op==='||'){
         if((e.op==='&&')!==sense){cond(e.l,L,sense);cond(e.r,L,sense)}
-        else{var M=gl();cond(e.l,M,!sense);cond(e.r,L,sense);E('L'+M+':')}
+        else{var M=gl2();cond(e.l,M,!sense);cond(e.r,L,sense);E('L'+M+':')}
         return;
       }
       if(e.op==='!'){cond(e.l,L,!sense);return}
       if(NEG[e.op]){
         var a=val(e.l),b=val(e.r),s=sfx(e.l.t),u=isUns(e.l.t)||isPtr(e.l.t);
-        I('cmp'+s,a+','+b);var j=(sense?POS:NEG)[e.op];if(u&&!/eql|neq/.test(j))j=j.replace(/(gtr|geq|lss|leq)$/,function(x){return {gtr:'gtru',geq:'gequ',lss:'lssu',leq:'lequ'}[x]});I(j,'L'+L);tr=0;return;
+        if(b==='$0'&&!isFlt(e.l.t))I('tst'+s,a);else I('cmp'+s,a+','+b);var j=(sense?POS:NEG)[e.op];if(u&&!/eql|neq/.test(j))j=j.replace(/(gtr|geq|lss|leq)$/,function(x){return {gtr:'gtru',geq:'gequ',lss:'lssu',leq:'lequ'}[x]});I(j,'L'+L);tr=0;return;
       }
-      var v=val(e);I('tst'+sfx(e.t),v);I(sense?'jneq':'jeql','L'+L);tr=0;
+      var v=val(e);if(e.op!=='=')I('tst'+sfx(e.t),v);I(sense?'jneq':'jeql','L'+L);tr=0; /* a move sets the condition codes itself */
     }
     function strsOf(e){if(!e||typeof e!=='object')return;if(e.op==='STRING'){strL(e.str);return}if(e.op==='CALL'){strsOf(e.l);e.args.forEach(strsOf);return}strsOf(e.l);strsOf(e.r)}
     function st(s){
@@ -2513,11 +2578,26 @@ function vaxAsm(unit){
       case 'block':s.list.forEach(st);return;
       case 'if':{var Fl=gl();cond(s.c,Fl,false);st(s.a);if(s.b){var En=gl();I('jbr','L'+En);E('L'+Fl+':');st(s.b);E('L'+En+':')}else E('L'+Fl+':');return}
       case 'while':{var C=gl(),B=gl();E('L'+C+':');cond(s.c,B,false);brk.push(B);cont.push(C);st(s.body);brk.pop();cont.pop();I('jbr','L'+C);E('L'+B+':');return}
-      case 'do':{var Tp=gl(),C2=gl(),B2=gl();E('L'+Tp+':');brk.push(B2);cont.push(C2);st(s.body);brk.pop();cont.pop();E('L'+C2+':');cond(s.c,Tp,true);E('L'+B2+':');return}
+      case 'do':{var B2=gl(),C2=gl(),Tp=gl();E('L'+Tp+':');brk.push(B2);cont.push(C2);st(s.body);brk.pop();cont.pop();E('L'+C2+':');cond(s.c,Tp,true);E('L'+B2+':');return}
       case 'for':{var C3=gl(),B3=gl(),T3=gl();if(s.i)st({s:'expr',e:s.i});E('L'+T3+':');if(s.c)cond(s.c,B3,false);brk.push(B3);cont.push(C3);st(s.body);brk.pop();cont.pop();E('L'+C3+':');if(s.n)st({s:'expr',e:s.n});I('jbr','L'+T3);E('L'+B3+':');return}
-      case 'switch':{var B4=gl(),v=val(s.e);brk.push(B4);var cases=[];(function walk(x){if(!x)return;if(x.s==='case'||x.s==='default'){x.L=gl();cases.push(x);walk(x.st)}else if(x.s==='block')x.list.forEach(walk);else if(x.s==='label')walk(x.st)})(s.body);
-        cases.forEach(function(c){if(c.s==='case'){I('cmpl',v+',$'+c.v);I('jeql','L'+c.L)}});var df=cases.filter(function(c){return c.s==='default'})[0];I('jbr','L'+(df?df.L:B4));
-        st(s.body);brk.pop();E('L'+B4+':');return}
+      case 'switch':{ /* cgram.y switchpart and swend, code.c genswitch: the value in r0 and a jump to the tests, which come after
+          the cases: a casel table when the cases are dense enough (range at most 3n, n at least 4), else a compare for each */
+        var B4=gl(),v=val(s.e);if(v!=='r0')I('movl',v+',r0');var TL=gl();I('jbr','L'+TL);brk.push(B4);var cases=[];
+        (function walk(x){if(!x)return;if(x.s==='case'||x.s==='default'){x.L=gl();cases.push(x);walk(x.st)}else if(x.s==='block')x.list.forEach(walk);else if(x.s==='label')walk(x.st)})(s.body);
+        st(s.body);brk.pop();
+        var lastS=(function last(x){if(!x)return null;if(x.s==='block')return last(x.list[x.list.length-1]);if(x.s==='case'||x.s==='default'||x.s==='label')return last(x.st)||x;return x})(s.body);
+        if(!lastS||!/^(break|cont|ret|goto)$/.test(lastS.s))I('jbr','L'+B4);
+        E('L'+TL+':');
+        var df=cases.filter(function(c){return c.s==='default'})[0],cs=cases.filter(function(c){return c.s==='case'}).sort(function(a,b){return a.v-b.v}),n=cs.length;
+        if(n){
+          var range=cs[n-1].v-cs[0].v;
+          if(range>0&&range<=3*n&&n>=4){
+            var SW=gl(),DL=df?df.L:gl();I('casel','r0,$'+cs[0].v+',$'+range);E('L'+SW+':');
+            for(var ci=0,jv=cs[0].v;ci<n;jv++){if(jv===cs[ci].v){I('.word','L'+cs[ci].L+'-L'+SW);ci++}else I('.word','L'+DL+'-L'+SW)}
+            if(df)I('jbr','L'+DL);else E('L'+DL+':');
+          }else{cs.forEach(function(c){I('cmpl','r0,$'+c.v);I('jeql','L'+c.L)});if(df)I('jbr','L'+df.L)}
+        }else if(df)I('jbr','L'+df.L);
+        E('L'+B4+':');return}
       case 'case':case 'default':E('L'+s.L+':');st(s.st);return;
       case 'break':I('jbr','L'+brk[brk.length-1]);return;
       case 'cont':I('jbr','L'+cont[cont.length-1]);return;
@@ -2591,6 +2671,9 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
       errs.push('"'+name+'", line '+ln+': "'+op+'" is not followed by a \':\' for a label definition');
       continue;
     }
+    var na=NARGS[op];
+    if(na!==undefined&&args.length<na)errs.push('"'+name+'", line '+ln+': Too few arguments'); /* ascode.c insout */
+    else if(na!==undefined&&args.length>na){errs.push('"'+name+'", line '+ln+': Too many arguments');args=args.slice(0,na)}
     var sz=/[d]$|q$/.test(op)&&!/^(cvt.d|movd|addd|subd|muld|divd|cmpd|tstd|mnegd|clrd)/.test(op)?8:/(b2|b3|b)$/.test(op)?1:/(w2|w3|w)$/.test(op)?2:/d[23]?$/.test(op)?8:4;
     if(/^j/.test(op)||/^b(r|neq|eql|gtr|leq|geq|lss|vc|vs|cc|cs)/.test(op)){args.forEach(function(x){refs(x)});add(2);continue}
     var n=1;if(op==='calls'){n+=osize(op,args[0],1)+osize(op,args[1],4);add(n);continue}
@@ -2609,6 +2692,8 @@ function vaxAs(text,name){ /* {text, data, bss, syms:[{n, ext, def, seg, off, su
   });
   return {text:text,data:data,bss:bss,syms:S,nm:NM,relocs:relocs,errs:errs};
 }
+/* how many operands each instruction takes (bin/as/instrs) */
+var NARGS=(function(){var O=Object.create(null);'0:rei ldpctx svpctx xfc bpt halt rsb ret nop escd esce escf|1:jbc jlbc jbs jlbs jbcc jbsc jbcs jbss jbr jcc jcs jvc jvs jlss jlssu jleq jlequ jeql jeqlu jneq jnequ jgeq jgequ jgtr jgtru chmk chme chms chmu bugw bugl pushl clrb clrw clrf clrl clrd clrg clrq clrh clro incb incw incl tstb tstw tstl tstf tstd decb decw decl pushr popr movpsl bispsw bicpsw pushab pushaw pushaf pushal pushad pushag pushaq pushah pushao bneq bnequ beql beqlu bgtr bleq brb brw jmp bsbb bsbw jsb|2:mtpr mfpr movb movw movl movq movo movf mnegb mnegw mnegl mnegf mnegg mnegd mcomb mcomw mcoml cvtfl cvtrfl cvtdl cvtrdl cvtgl cvtrgl movzbw movzbl movzwl cmpb cmpw cmpl cmpf cmpd cmpg addb2 addh2 addw2 addl2 adwc adawi subb2 subw2 sbwc mulb2 mulw2 mull2 divb2 divw2 divl2 bitb bitl bitw bisb2 bisw2 bisl2 bicb2 bicw2 bicl2 xorb2 xorw2 xorl2 movab movaw movaf moval movad movag movaq insque remque insqhi insqti remqhi remqti blbs blbc sobgeq sobgtr callg calls|3:prober probew addb3 addh3 addw3 addl3 subb3 subw3 mulb3 mulw3 mull3 divb3 divw3 divl3 bisb3 bisw3 bisl3 bicb3 bicw3 bicl3 xorb3 xorw3 xorl3 ashl ashq rotl polyf polyd polyg polyh bbs bbc bbss bbcs bbsc bbcc bbssi bbcci aoblss aobleq caseb casew casel movc3 cmpc3 locc skpc movp cmpp3 cvtlp cvtpl|4:emul ediv ffc ffs extv extzv cmpv cmpzv insv acbb acbw acbl acbf acbd acbg scanc spanc matchc crc cmpp4 addp4 subp4 cvtps cvtsp editpc|5:emodf emodd emodg emodh movc5 cmpc5 cvtpt cvttp|6:index movtc movtuc addp6 subp6 mulp divp ashp'.split('|').forEach(function(g){var x=g.split(':');x[1].split(' ').forEach(function(n){O[n]=+x[0]})});return O})();
 function splitArgs(s){var r=[],cur='',q=false,d=0;for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c==='"')q=!q;if(!q&&c==='(')d++;if(!q&&c===')')d--;if(c===','&&!q&&d===0){r.push(cur);cur=''}else cur+=c}if(cur.trim())r.push(cur);return r}
 function strLen(s){var m=s.match(/"((?:\\.|[^"\\])*)"/);if(!m)return 0;var b=m[1],n=0;for(var i=0;i<b.length;i++){if(b.charAt(i)==='\\'){i++;if(/[0-7]/.test(b.charAt(i))){var k=0;while(k<2&&/[0-7]/.test(b.charAt(i+1))){i++;k++}}}n++}return n}
 function objSize(a){ /* a.out.h: the header, text, data, relocation, symbols and their strings */
@@ -2812,6 +2897,7 @@ cmd('cc','/bin',function(a,raw,w){
     c.msgs.forEach(err);
     if(c.nerrors){cflag++;eflag++;return}
     var asm=vaxAsm(c.unit);
+    if(oflag&&P.bsdC2){try{asm=P.bsdC2(asm)}catch(e){}} /* -O: the assembly language through /lib/c2 (c2.js); cc keeps the unoptimized code if c2 fails */
     if(sflag){P.writeFile(nc===1&&outfile?outfile:setSuf(f,'s'),lines(asm),false);rememberAsm(asm,{name:f,src:src});return}
     var info=objInfo(c.unit,asm);
     var o={lang:'c',kind:'o',name:f,src:src,defs:info.defs,refs:info.refs,commons:info.commons,text:info.text,data:info.data,bss:info.bss,nsym:info.nsym,syms:info.nm};
@@ -2869,6 +2955,20 @@ cmd('as','/bin',function(a,raw,w){
   var n=fileNode(F[0]);
   if(!n||P.unread(n).prot){P.say(['Assembler:','"'+F[0]+'", line 1: Can\'t open source file '+F[0],'']);P.status(1);return}
   go(readText(n),F[0]);
+});
+/* /lib/c2 [-] [in [out]]: lib/c2/c20.c main; the standard input and output when no file is named */
+cmd('c2','/lib',function(a,raw,w){
+  var F=[];w.slice(1).forEach(function(x){if(x.charAt(0)!=='-'&&x.charAt(0)!=='+')F.push(x)});
+  function go(text){
+    var out=P.bsdC2?P.bsdC2(text):text;
+    if(F.length>1){if(!P.writeFile(F[1],lines(out),false)){err("C2: can't create "+F[1]);P.status(1);return}}
+    else P.say(lines(out));
+    P.status(0);
+  }
+  if(!F.length){P.input([],function(L){go(P.joined(L))});return}
+  var n=fileNode(F[0]);
+  if(!n||P.unread(n).prot){err("C2: can't find "+F[0]);P.status(1);return}
+  go(readText(n));
 });
 cmd('ld','/bin',function(a,raw,w){
   var out=[],r=ld(w.slice(1),out);

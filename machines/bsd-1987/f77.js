@@ -9,8 +9,8 @@
    SAVE, assignment, the logical, arithmetic and block IF, DO, GO TO (plain, computed and assigned) with ASSIGN, CONTINUE, CALL,
    RETURN, STOP, PAUSE, END, READ, WRITE and PRINT with a FORMAT, a format in a string, list-directed (*) or unformatted,
    internal files, OPEN, CLOSE, REWIND, BACKSPACE, ENDFILE, the intrinsic functions, and libF77's and libU77's rand, irand,
-   drand, iargc, getarg and exit, INQUIRE, and unformatted direct access (OPEN with ACCESS='DIRECT' and RECL=, READ and WRITE
-   with REC=). Not here: ENTRY, NAMELIST, formatted direct access, -S's assembly listing.
+   drand, iargc, getarg and exit, INQUIRE, direct access (OPEN with ACCESS='DIRECT' and RECL=, READ and WRITE with REC=),
+   formatted and unformatted, ENTRY and NAMELIST (wsnmle.c, rsnmle.c). Not here: -S's assembly listing.
    An a.out keeps the source it was made from (P.bsdAout) and runs it again with this file's run-time (P.bsdRun.f77), a port of
    libI77 and libF77: list-directed and formatted output and input (lwrite.c, lread.c, wrtfmt.c, rdfmt.c, fmt.c, dofio.c, with
    ecvt.c's conversions), the files (open.c, close.c: unit n is the file fort.n), and the run-time's own words for what goes wrong
@@ -567,7 +567,9 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
       case 'save':decl();u.save=true;return;
       case 'automatic':case 'static':decl();return typeStmt('real',rest,st,true);
       case 'format':return formatStmt(st,rest);
-      case 'entry':case 'namelist':case 'include':case 'punch':throw new Ferr('Execution error: unclassifiable statement');
+      case 'entry':return entryStmt(rest);
+      case 'namelist':decl();return namelistStmt(rest);
+      case 'include':case 'punch':throw new Ferr('Execution error: unclassifiable statement');
       case 'else':case 'elseif':case 'endif':case 'then':case 'none':case 'undefined':break;
     }
     exec(st,s,a);
@@ -577,6 +579,36 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
     var T=lex(curRest,0),sl=false;
     T.forEach(function(t,i){if(t.t==='o'&&t.v==='/')sl=!sl;else if(t.t==='n'&&!sl&&!(T[i+1]&&T[i+1].t==='o'&&T[i+1].v==='='))V(u,t.v)});
     throw new Ferr('Declaration error: declaration among executables');
+  }
+  /* ENTRY (gram.head, proc.c entrypt): another way in to the subroutine or function, its name listed like the unit's own; in a
+     function the entry's name is a result too, sharing the function's place */
+  function entryStmt(rest){
+    var m=/^([a-z][a-z0-9_$]*)(\((.*)\))?$/.exec(rest);
+    if(!m)throw new Ferr('syntax error');
+    if(u.kind==='main'||u.kind==='bdata')E('Execution error: misplaced entry statement');
+    if(!opt.q)out.push('       entry    '+m[1]+':');
+    if(u.kind==='main'||u.kind==='bdata')return;
+    var args=[];
+    if(m[3])m[3].split(',').forEach(function(x){if(x==='*')return;if(!/^[a-z][a-z0-9_$]*$/.test(x))throw new Ferr('syntax error');var v=V(u,x);v.dummy=true;args.push(x)});
+    if(u.kind==='func'){var ev2=V(u,m[1]);ev2.fnres=true;if(!ev2.typed)setTy(u,ev2);u.equiv.push([{n:u.name,ix:null},{n:m[1],ix:null}])}
+    u.entries=u.entries||[];
+    u.entries.push({name:m[1],args:args,at:u.stmts.length});
+    lastJump=false;
+  }
+  /* NAMELIST /name/ a, b ... (gram.dcl): the groups a READ or WRITE can name in place of a format */
+  function namelistStmt(rest){
+    var X=new Toks(lex(rest,0));
+    u.namelists=u.namelists||{};
+    do{
+      X.want('/');var g=X.name();X.want('/');
+      var gv=V(u,g);
+      if(gv.cls||gv.ty||has(u.namelists,g))throw new Ferr('Declaration error for '+g+': cannot be a namelist name');
+      gv.cls='nml';gv.ty='i';gv.len=4;gv.used=true;
+      var L=[];
+      do{var n=X.name(),v=V(u,n);use(v);L.push(n)}while(X.eat(','));
+      u.namelists[g]=L;
+    }while(X.is('/'));
+    X.done();
   }
   function typeOfKw(k,rest){
     var ty={integer:'i',real:'r',doubleprecision:'d',complex:'c',doublecomplex:'z',logical:'l',character:'s'}[k],len=ty==='s'?1:ty==='d'||ty==='c'?8:ty==='z'?16:4,m;
@@ -1146,7 +1178,9 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
     if(kw==='print'||kw==='read'&&!X.is('(')||kw==='read'&&X.is('(')&&isFmtStart(X)){
       o.fmt=fmtSpec(X,true);
       if(!X.end()){X.want(',');o.list=ioList(X,o.op==='r')}
-      X.done();return o;
+      X.done();
+      if(o.fmt.nml&&o.list.length)throw new Ferr('no I/O list allowed in NAMELIST read/write');
+      return o;
     }
     X.want('(');
     var pos=0;
@@ -1172,6 +1206,8 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
     if(o.unit===null)throw new Ferr('bad unit specifier');
     if(!X.end()){X.eat(',');o.list=ioList(X,o.op==='r')}
     X.done();
+    if(o.fmt&&o.fmt.nml&&o.list.length)throw new Ferr('no I/O list allowed in NAMELIST read/write');
+    if(o.fmt&&o.fmt.nml&&o.rec)throw new Ferr('direct namelist I/O not allowed');
     if(o.unit.internal&&!o.fmt)throw new Ferr('unformatted internal I/O not allowed');
     if(!o.fmt&&o.unit.star)throw new Ferr('syntax error');
     return o;
@@ -1189,6 +1225,7 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
   function fmtSpec(X,bare){
     if(X.eat('*'))return '*';
     var t=X.peek();
+    if(t.t==='n'&&u.namelists&&has(u.namelists,t.v)&&(X.is(',',1)||X.is(')',1)||X.peek(1).t==='end')){X.next();return {nml:t.v}}
     if(t.t==='i'&&(bare?X.is(',',1)||X.peek(1).t==='end':X.is(',',1)||X.is(')',1))){X.next();var l=ref(t.v,false);return {l:l}}
     var e=expr(X);
     if(e.ty==='s')return {e:e};
@@ -1338,7 +1375,8 @@ function f2i(x){
 function Prog(mods,opt,argv){ /* mods: [{units, file}] linked */
   var self=this;
   this.units={};this.commons={};this.opt=opt||{};this.argv=argv||[];this.randx=1;this.steps=0;
-  mods.forEach(function(md){md.units.forEach(function(u){u.file=md.file;u.check=md.check;self.units[u.kind==='main'?'MAIN_':u.kind==='bdata'?'BLOCKDATA_'+(u.name||''):u.name]=u})});
+  this.entries={}; /* ENTRY names: the unit, and where in it they start */
+  mods.forEach(function(md){md.units.forEach(function(u){u.file=md.file;u.check=md.check;self.units[u.kind==='main'?'MAIN_':u.kind==='bdata'?'BLOCKDATA_'+(u.name||''):u.name]=u;(u.entries||[]).forEach(function(e){self.entries[e.name]={u:u,e:e}})})});
   Object.keys(this.units).forEach(function(k){self.alloc(self.units[k])});
   Object.keys(this.units).forEach(function(k){self.initData(self.units[k])});
 }
@@ -1611,7 +1649,8 @@ function* evG(e,F,P2){ /* one that may call the program's own functions: those r
 Prog.prototype.call=function*(name,A,F,node){
   var bind=F.vw[name];
   if(bind&&bind.proc)name=bind.proc;
-  var u=this.units[name],self=this,rt=this.rt;
+  var u=this.units[name],self=this,rt=this.rt,ent=null;
+  if(!u&&has(this.entries,name)){ent=this.entries[name].e;u=this.entries[name].u}
   if(!u){ /* libF77 and libU77 */
     var vals=[];for(var x of A)vals.push(yield* evG(x,F,this));
     switch(name){
@@ -1628,8 +1667,9 @@ Prog.prototype.call=function*(name,A,F,node){
   }
   var act=[];
   for(var a of A)act.push(a.k==='pn'?{proc:a.n}:(a.k==='v'||a.k==='e'||a.k==='ss')&&!a.hf?this.actual(a,F):this.temp(yield* evG(a,F,this),a));
-  var vw=Object.create(u.st),F2={u:u,vw:vw,prog:this,line:0};
-  u.args.forEach(function(n,i){
+  var vw=Object.create(u.st),F2={u:u,vw:vw,prog:this,line:0},args=ent?ent.args:u.args;
+  if(u.entries)u.order.forEach(function(n){var v=u.vars[n];if(v.dummy&&args.indexOf(n)<0)vw[n]=view([zero(v.ty,v.len)],0,v.ty,v.len)}); /* the other ways in's arguments */
+  args.forEach(function(n,i){
     var v=u.vars[n],w=act[i];
     if(!w){vw[n]=view([zero(v.ty,v.len)],0,v.ty,v.len);return}
     if(w.proc){vw[n]=w;return}
@@ -1643,16 +1683,16 @@ Prog.prototype.call=function*(name,A,F,node){
     }
     vw[n]=view([conv(rd(w,0),w.ty,ty)],0,ty,len);
   });
-  u.args.forEach(function(n){ /* adjustable bounds, from the arguments now bound */
+  args.forEach(function(n){ /* adjustable bounds, from the arguments now bound */
     var v=u.vars[n],w=vw[n];if(!v.dims||w.proc)return;
     w.dims=v.dims.map(function(d){var lo=ev(d[0],F2);return [lo,d[1]===null?lo:ev(d[1],F2)]});
     w.asz=v.dims.some(function(d){return d[1]===null});w.n=nElems(w.dims);
   });
   Object.keys(u.st).forEach(function(n){var v=u.vars[n];if(v&&v.dims&&v.dims.some(function(d){return d[0].k!=='k'||d[1]&&d[1].k!=='k'})){var w=Object.assign({},u.st[n]);w.dims=v.dims.map(function(d){var lo=ev(d[0],F2);return [lo,d[1]===null?lo:ev(d[1],F2)]});w.n=nElems(w.dims);vw[n]=w}});
   rt.depth++;
-  try{yield* this.exec(u,F2)}finally{rt.depth--}
+  try{yield* this.exec(u,F2,ent?ent.at:0)}finally{rt.depth--}
   if(node){ /* the result, as the caller takes its type to be */
-    var res=u.st[u.name],v=res?rd(res,0):zero(node.ty,node.len),rt2=res?res.ty:node.ty;
+    var res=u.st[ent?ent.name:u.name],v=res?rd(res,0):zero(node.ty,node.len),rt2=res?res.ty:node.ty;
     if(rt2===node.ty)return node.ty==='s'?fit(v,node.len>0?node.len:v.length):v;
     if(node.ty==='s')return fit(typeof v==='string'?v:aOf(v,rt2),node.len>0?node.len:4);
     if(rt2==='s')v=charNum(v),rt2='i';
@@ -1668,8 +1708,8 @@ Prog.prototype.actual=function(a,F){ /* the place an argument names */
   return null;
 };
 Prog.prototype.temp=function(v,a){var ty=a.ty==='p'?'i':a.ty,len=ty==='s'?String(v).length:a.len;return view([v],0,ty,len)};
-Prog.prototype.exec=function*(u,F){
-  var S=u.stmts,pc=0,loops=[],rt=this.rt,self=this;
+Prog.prototype.exec=function*(u,F,start){
+  var S=u.stmts,pc=start||0,loops=[],rt=this.rt,self=this;
   function jump(l){
     var t=u.labels[l];
     if(t===undefined)throw new Abort(1,['label '+l+' not defined']);
@@ -1760,6 +1800,7 @@ var SYSERR={2:'No such file or directory',13:'Permission denied',20:'Not a direc
 var EOF=-1;
 function Runtime(prog,words){
   this.prog=prog;prog.rt=this;this.depth=0;this.ob='';this.units={};this.files={};
+  this.nmlKey='&';this.nmlNew=true;this.nmlFlag=false; /* namelistkey_, t_getc's newline and rsnmle.c's nameflag, kept from one read to the next */
   var S=P.stdin();
   this.units[5]={n:5,name:'stdin',ib:S?S.map(function(l){return l+'\n'}).join(''):'',ip:0,ieof:!!S,tty:!S,useek:false,uend:false,uwrt:false,ufmt:true};
   this.units[6]={n:6,name:'stdout',out:'tty',uwrt:true,useek:false,ufmt:true,rec:'',rp:0,reclen:0};
@@ -1839,7 +1880,7 @@ Runtime.prototype.fatal=function(e,c){ /* err.c fatal: the error, the unit, what
   if(c&&c.internal){}
   else if(lun!==undefined)L.push('logical unit '+lun+", named '"+(lname===undefined?'':lname)+"'");
   if(c&&c.elist){
-    L.push('lately: '+(c.reading?'reading':'writing')+(c.direct?' direct ':' sequential ')+(c.fmtd>0?'formatted':c.fmtd===0?'unformatted':'list')+' '+(c.internal?'internal':'external')+' I/O');
+    L.push('lately: '+(c.reading?'reading':'writing')+(c.direct?' direct ':' sequential ')+(c.fmtd>0?'formatted':c.fmtd===0?'unformatted':c.fmtd===-2?'namelist':'list')+' '+(c.internal?'internal':'external')+' I/O');
     if(c.fmtd){
       var f=c.fmt||'';
       if(n===100&&e.ptr!==undefined)L.push('format: '+fmtSeg(f,e.ptr,true));
@@ -1918,6 +1959,13 @@ Fio.prototype.doFio=function(it){ /* it: an item {get, set, ty, len}, or null at
 /* writing (wsfe.c, wrtfmt.c) */
 Fio.prototype.putn=function(c){
   var u=this.u;
+  if(this.dir){ /* wdfe.c y_putc: into the record, which is recl long */
+    if(c===''||c==='\n')return;
+    var d=this.dir,at=d.recnum*d.url+u.rp,ib=u.ib;
+    if(u.rp>=d.url)throw new IOErr(110,'write dfe');
+    if(ib.length<at)ib+='\0'.repeat(at-ib.length);
+    u.ib=ib.slice(0,at)+c+ib.slice(at+1);u.rp++;u.dirty=true;return;
+  }
   if(c==='\n'){this.rt.emit(u,u.rec+'\n');u.rec='';u.rp=u.reclen=0;this.cursor=0;return}
   if(c==='')return;
   if(u.rp<u.rec.length)u.rec=u.rec.slice(0,u.rp)+c+u.rec.slice(u.rp+1);else u.rec+=c;
@@ -1926,6 +1974,15 @@ Fio.prototype.putn=function(c){
 Fio.prototype.puts=function(t){for(var i=0;i<t.length;i++)this.putn(t.charAt(i))};
 Fio.prototype.xtab=function(){ /* c_sfe.c x_tab */
   var u=this.u,n;
+  if(this.dir){ /* c_dfe.c y_tab */
+    if(u.reclen<u.rp)u.reclen=u.rp;
+    if(u.rp+this.cursor<0)this.cursor=-u.rp;
+    n=u.reclen-u.rp;
+    if(!this.reading&&this.cursor-n>0){u.rp=u.reclen;this.cursor-=n;while(this.cursor--)this.putn(' ');this.cursor=0;return 0}
+    u.rp+=this.cursor;this.cursor=0;
+    if(u.rp>=this.dir.url)throw new IOErr(110,'dfe');
+    return 0;
+  }
   if(u.reclen<u.rp)u.reclen=u.rp;
   if(u.useek||u.internal){
     if(u.rp+this.cursor<0)this.cursor=-u.rp;
@@ -1984,6 +2041,10 @@ function aOf(v,ty){ /* a number's bytes as characters (an A edit of a numeric it
 }
 Fio.prototype.newrec=function(){
   var u=this.u;
+  if(this.dir){ /* rdfe.c y_rnew, wdfe.c y_wnew: on to the next record, the rest of this one blanks when writing */
+    if(!this.reading){if(u.reclen>u.rp)u.rp=u.reclen;while(u.rp<this.dir.url)this.putn(' ')}
+    this.dir.recnum++;u.rp=u.reclen=this.cursor=0;return 0;
+  }
   if(this.reading){ /* x_rnew */
     if(u.uend)return EOF;
     var ch;while((ch=this.rt.getc(u))!=='\n'&&ch!==EOF);
@@ -1994,7 +2055,7 @@ Fio.prototype.newrec=function(){
   this.putn('\n');return 0;
 };
 Fio.prototype.doend=function(last){
-  if(this.reading)return this.newrec();
+  if(this.reading||this.dir)return this.newrec();
   var u=this.u;if(u.reclen>u.rp)u.rp=u.reclen;
   if(last===10)this.putn('\n');
   else{if(u.rec){this.rt.emit(u,u.rec);u.rec=''}u.rp++}
@@ -2003,6 +2064,10 @@ Fio.prototype.doend=function(last){
 /* reading (rsfe.c, rdfmt.c) */
 Fio.prototype.getn=function(){ /* x_getc */
   var u=this.u;if(u.uend)return EOF;
+  if(this.dir){ /* rdfe.c y_getc: the record's characters, blanks past its end, the end of the file there */
+    if(u.rp++<this.dir.url){var at=this.dir.recnum*this.dir.url+u.rp-1;if(at<u.ib.length)return u.ib.charAt(at);u.uend=true;return EOF}
+    return ' ';
+  }
   var ch=this.rt.getc(u);
   if(ch!==EOF&&ch!=='\n'){u.rp++;return ch}
   if(ch==='\n'){u.ip--;return '\n'}
@@ -2307,8 +2372,282 @@ Prog.prototype.fmtOf=function*(s,F,u){ /* the format's text, or '*' */
   var v=yield* this.val(f.e,F);
   return String(v);
 };
+/* ---------- namelist I/O (wsnmle.c, rsnmle.c, nmlio.h) ---------- */
+var NMLT=(function(){ /* rsnmle.c ltab: SP 1, B 2, AP 4, EX 8, INTG 16, RL 32, LGC 64 */
+  var t={},IRL=16|32|64;t['\t']=t['\n']=1|2;t[' ']=1|2;t['"']=t["'"]=4;t['+']=t['-']=32|16;t[',']=1;t['.']=32|64;
+  for(var d=0;d<10;d++)t[String(d)]=IRL;'DEde'.split('').forEach(function(c){t[c]=8});'FfTt'.split('').forEach(function(c){t[c]=64});
+  return t;
+})();
+function nmlIs(c,b){return c!==EOF&&!!((NMLT[c]||0)&b)}
+function isalpha(c){return c!==EOF&&/^[A-Za-z]$/.test(c)}
+function isalnum(c){return c!==EOF&&/^[A-Za-z0-9]$/.test(c)}
+/* a namelist read: rsnmle.c step for step, on the unit's characters (t_getc drops the first of each line) */
+function Nread(rt,u,items){this.rt=rt;this.u=u;this.items=items;this.ch=EOF;this.leof=u.uend;this.lcount=0;this.ltype=null;this.lx=0;this.ly=0;this.lchar=null}
+Nread.prototype.GETC=function(){
+  var u=this.u,rt=this.rt,c;
+  for(;;){
+    if(u.uend){this.leof=true;return this.ch=EOF}
+    c=rt.getc(u);
+    if(c!==EOF){
+      if(c==='\n')rt.nmlNew=true;
+      else if(rt.nmlNew){rt.nmlNew=false;continue}
+      return this.ch=c;
+    }
+    u.uend=true;this.leof=true;return this.ch=EOF;
+  }
+};
+Nread.prototype.UNGETC=function(){if(this.ch!==EOF)this.u.ip--};
+Nread.prototype.fail=function(n,s){throw new IOErr(n,s)};
+Nread.prototype.read=function(){ /* s_rsne */
+  var rt=this.rt,nml=this.name,nm_rd='namelist read',n=0,self=this,ch,i;
+  function rderr(){var e=self.leof?EOF:125;self.flushErr(e,nm_rd)}
+  while(nmlIs(ch=this.GETC(),2));
+  if(ch!=='&'&&ch!=='$')return rderr();
+  rt.nmlKey=ch;
+  for(i=0;i<nml.length;i++)if(this.GETC()!==nml.charAt(i)){nm_rd='incorrect namelist name';return rderr()}
+  if(!nmlIs(this.GETC(),2))return rderr();
+  while(nmlIs(this.GETC(),2));
+  if(this.leof)return rderr();
+  this.UNGETC();
+  while(this.GETC()!==rt.nmlKey){
+    this.UNGETC();
+    if(!rt.nmlFlag){var nmv=this.rdName();if(nmv===null)return rderr();this.var=nmv}
+    var it=null;for(i=0;i<this.items.length;i++)if(this.items[i].n===this.var){it=this.items[i];break}
+    if(!it){nm_rd='incorrect variable name';return rderr()}
+    var gp=this.getPars(it);
+    if(typeof gp==='number'){this.flushErr(gp,nm_rd);return}
+    while(nmlIs(this.GETC(),2));
+    if(this.ch!=='=')return rderr();
+    rt.nmlFlag=false;
+    n=this.lread(gp.n,it.w,gp.at);
+    if(n){this.flushErr(n,nm_rd);return}
+    while(nmlIs(this.GETC(),2));
+    if(this.ch===',')while(nmlIs(this.GETC(),2));
+    this.UNGETC();
+    if(this.leof)return rderr();
+  }
+  if(this.GETC()!=='e'||this.GETC()!=='n'||this.GETC()!=='d')return rderr();
+  while(this.GETC()!=='\n'&&this.ch!==EOF);
+};
+Nread.prototype.flushErr=function(n,s){ /* rderr_n: the end, or after an error the rest of the line, then err() */
+  if(n===EOF)this.fail(EOF,s);
+  if(this.ch!=='\n')while(this.GETC()!=='\n'&&this.ch!==EOF);
+  this.fail(n,s);
+};
+Nread.prototype.getPars=function(it){
+  var w=it.w;
+  if(!w.dims)return {n:1,at:0};
+  if(this.GETC()!=='('){this.UNGETC();return {n:w.n,at:0}}
+  var subs=[];
+  while(this.ch!==')'){
+    if(subs.length>=7)return 125;
+    var v=this.getInt();if(typeof v!=='number'||v===null)return v===EOF?EOF:125;
+    subs.push(v);
+    this.GETC();if(this.leof)return EOF;
+    if(this.ch!==','&&this.ch!==')')return 125;
+  }
+  if(subs.length!==w.dims.length)return 125;
+  var off=0,mul=1;subs.forEach(function(x,k){off+=(x-w.dims[k][0])*mul;mul*=w.dims[k][1]-w.dims[k][0]+1});
+  if(off<0||off>=w.n)return 125;
+  return {n:w.n-off,at:off};
+};
+Nread.prototype.getInt=function(){
+  var sign=0,v=0,cnt=0;
+  if(this.GETC()==='-')sign=-1;else if(this.ch==='+');else this.UNGETC();
+  if(this.ch===EOF)return EOF;
+  while(isdig(this.GETC())){v=10*v+(+this.ch);cnt++}
+  this.UNGETC();
+  if(cnt===0)return 125;
+  return sign?-v:v;
+};
+Nread.prototype.rdName=function(){
+  if(!isalpha(this.GETC())){this.UNGETC();return null}
+  var s=this.ch;
+  while(isalnum(this.GETC())){if(s.length>=16)return null;s+=this.ch}
+  this.UNGETC();
+  return s;
+};
+Nread.prototype.rdInt=function(){ /* rd_int: the value, and 0 for none or a + with 0, -1 for a - with 0, else how many digits */
+  var sign=0,i=0,y=0;
+  if(this.GETC()==='-')sign=-1;else if(this.ch==='+')sign=0;else this.UNGETC();
+  while(isdig(this.GETC())){i++;y=10*y+(+this.ch)}
+  this.UNGETC();
+  if(sign)y=-y;
+  return {v:y,r:y===0?sign:i};
+};
+Nread.prototype.getRepet=function(){
+  if(isdig(this.GETC())){this.UNGETC();this.lcount=this.rdInt().v|0;if(this.GETC()!=='*')return this.leof?EOF:109}
+  else{this.lcount=1;this.UNGETC()}
+  return 0;
+};
+Nread.prototype.lR=function(flg){
+  var a=0,b=0,c=0,d=0,da=0,db=0,dc=0,dd=0,sign=0,i,x;
+  if(flg){
+    x=this.rdInt();a=x.v;da=x.r;
+    if(this.GETC()==='*'){if(a<=0)return 122;this.lcount=a|0;x=this.rdInt();b=x.v;db=x.r}
+    else{this.UNGETC();db=da;b=a;this.lcount=1}
+  }else{x=this.rdInt();b=x.v;db=x.r}
+  if(this.GETC()==='.'&&isdig(this.GETC())){this.UNGETC();x=this.rdInt();c=x.v;dc=x.r}
+  else{this.UNGETC();dc=0;c=0}
+  if(nmlIs(this.GETC(),8)){x=this.rdInt();d=x.v;dd=x.r}
+  else if(this.ch==='+'||this.ch==='-'){this.UNGETC();x=this.rdInt();d=x.v;dd=x.r}
+  else{this.UNGETC();dd=0}
+  if(db<0||b<0){sign=1;b=-b}
+  for(i=0;i<dc;i++)c/=10;
+  b=b+c;
+  if(dd>0){for(i=0;i<d;i++)b*=10;for(i=0;i<-d;i++)b/=10}
+  this.lx=sign?-b:b;this.ltype='i';
+  return 0;
+};
+Nread.prototype.lC=function(){
+  var n=this.getRepet();if(n)return n;
+  if(this.GETC()!=='(')this.fail(125,'no (');
+  while(nmlIs(this.GETC(),2));this.UNGETC();
+  this.lR(0);this.ly=this.lx;
+  while(nmlIs(this.GETC(),2));
+  if(this.leof)return EOF;
+  if(this.ch!==',')return 125;
+  while(nmlIs(this.GETC(),2));this.UNGETC();
+  if(this.leof)return EOF;
+  this.lR(0);
+  while(nmlIs(this.GETC(),2));
+  if(this.ch!==')')this.fail(125,'no )');
+  this.ltype='c';return 0;
+};
+Nread.prototype.lL=function(){
+  var key=this.ch,scanned=false,n;
+  if(/^[fFtT]$/.test(this.ch)){
+    scanned=true;
+    var nm=this.rdName();if(nm===null)return this.leof?EOF:125;
+    this.var=nm;
+    while(nmlIs(this.GETC(),2));this.UNGETC();
+    if(this.ch==='='||this.ch==='('){this.rt.nmlFlag=true;return 0}
+  }else{
+    if((n=this.getRepet()))return n;
+    if(this.GETC()==='.')this.GETC();
+    key=this.ch;
+  }
+  if(key==='t'||key==='T')this.lx=1;
+  else if(key==='f'||key==='F')this.lx=0;
+  else{if(this.ch===EOF)return EOF;this.fail(125,'logical not T or F')}
+  this.ltype='l';
+  if(!scanned){while(!nmlIs(this.GETC(),1)&&this.ch!==EOF);this.UNGETC()}
+  if(this.ch===EOF)return EOF;
+  return 0;
+};
+Nread.prototype.lCHAR=function(){
+  var n=this.getRepet(),q,o='';if(n)return n;
+  if(nmlIs(this.GETC(),4))q=this.ch;else if(this.ch===EOF)return EOF;else return 125;
+  this.ltype='s';
+  for(;;){
+    while(this.GETC()!==q&&this.ch!=='\n'&&this.ch!==EOF)o+=this.ch;
+    if(this.ch===EOF)return EOF;
+    if(this.ch==='\n'){if(o.charAt(o.length-1)==='\\')o=o.slice(0,-1)+'\n';continue}
+    if(this.GETC()===q){o+=q;continue}
+    this.UNGETC();this.lchar=o;return 0;
+  }
+};
+Nread.prototype.lread=function(number,w,at){ /* l_read */
+  var rt=this.rt,ty=w.ty,i,n;
+  this.lcount=0;
+  for(i=0;i<number;i++){
+    if(this.leof)return EOF;
+    if(this.lcount===0){
+      this.ltype=null;
+      if(i!==0){
+        while(nmlIs(this.GETC(),2));
+        if(this.leof)return EOF;
+        if(this.ch===rt.nmlKey){this.UNGETC();return 0}
+        if(this.ch!==',')return 125;
+      }
+      while(nmlIs(this.GETC(),2));
+      if(this.leof)return EOF;
+      this.UNGETC();
+      var c=this.ch;
+      if(i!==0&&c===rt.nmlKey)return 0;
+      switch(ty){
+        case 'h':case 'i':if(!nmlIs(c,16))return 0;if((n=this.lR(1)))return n;break;
+        case 'r':case 'd':if(!nmlIs(c,32))return 0;if((n=this.lR(1)))return n;break;
+        case 'c':case 'z':if(!isdig(c)&&c!=='(')return 0;if((n=this.lC()))return n;break;
+        case 'l':if(!nmlIs(c,64))return 0;if((n=this.lL()))return n;if(rt.nmlFlag)return 0;break;
+        case 's':if(!isdig(c)&&!nmlIs(c,4))return 0;if((n=this.lCHAR()))return n;break;
+      }
+      if(this.leof)return EOF;
+      this.GETC();this.UNGETC();
+      if(!nmlIs(this.ch,1)&&this.ch!==rt.nmlKey)return this.leof?EOF:125;
+    }
+    if(!this.ltype)return 125;
+    var k=at+i,v;
+    switch(ty){
+      case 'h':case 'i':v=i32(this.lx);break;
+      case 'l':v=!!this.lx;break;
+      case 'r':v=fr(this.lx);break;
+      case 'd':v=this.lx;break;
+      case 'c':v=[fr(this.ly),fr(this.lx)];break;
+      case 'z':v=[this.ly,this.lx];break;
+      case 's':v=fit(this.lchar,w.len);break;
+    }
+    wr(w,k,v);
+    if(this.lcount>0)this.lcount--;
+  }
+  if(this.lcount>0)return 125;
+  return 0;
+};
+Prog.prototype.nmlio=function*(s,F,u){
+  var rt=this.rt,rdg=s.op==='r',name=rdg?'namelist read':'namelist write',grp=s.fmt.nml,self=this;
+  var items=u.namelists[grp].map(function(n){return {n:n,w:F.vw[n]}});
+  for(;;){
+    var un=null,ctx=null,mark=null;
+    try{
+      var unum=s.unit&&!s.unit.star?yield* this.val(s.unit.e,F):rdg?5:6;
+      un=rt.unit(unum,!rdg,name);
+      ctx=new Ctx(rt,un,rdg,-2,'ext namelist io',false);ctx.elist=true;
+      if(!un.ufmt)throw new IOErr(102,name);
+      if(rdg)rt.nowReading(un);else rt.nowWriting(un);
+      if(!rdg){ /* s_wsne: " &name", then each " name=" and its values as list-directed output writes them, a character one quoted */
+        var key=rt.nmlKey||'&';
+        var put=function(c){if(c==='\n'){rt.emit(un,un.rec+'\n');un.rec='';un.rp=0;return}if(un.rp===0){un.rec+=' ';un.rp=2}else un.rp++;un.rec+=c};
+        var puts=function(t){for(var i=0;i<t.length;i++)put(t.charAt(i))},chk=function(w){if(un.rp+w>79)put('\n')};
+        if(un.rp)put('\n');
+        put(key);puts(grp);put(' ');
+        items.forEach(function(it,i){
+          var w=it.w,cnt=w.n||1;
+          chk(it.n.length+3);if(i)put(',');put(' ');puts(it.n);put('=');
+          for(var k=0;k<cnt;k++){
+            if(k)put(',');
+            var v=rd(w,k);
+            if(w.ty==='s'){chk(w.len+2);put("'");puts(fit(v,w.len));put("'");continue}
+            var x=lwItem(v,w.ty);chk(x[1]);puts(x[0]);
+          }
+        });
+        put('\n');put(key);puts('end');put('\n');
+        return;
+      }
+      mark={ip:un.ip,uend:un.uend,nl:rt.nmlNew,key:rt.nmlKey,fl:rt.nmlFlag};
+      var NR=new Nread(rt,un,items);NR.name=grp;NR.read();
+      return;
+    }catch(e){
+      if(e===NEED){
+        un.ip=mark.ip;un.uend=mark.uend;rt.nmlNew=mark.nl;rt.nmlKey=mark.key;rt.nmlFlag=mark.fl;
+        var l=yield {read:rt.prompt()};
+        if(l===null)un.ieof=true;else un.ib+=l+'\n';
+        continue;
+      }
+      if(e instanceof IOErr){
+        var bad=e.n,flag=bad>0?s.err!==null||!!s.ios:s.end!==null||!!s.ios;
+        if(!flag)rt.fatal(e,ctx);
+        if(s.ios)this.assign(s.ios,bad,F);
+        if(bad>0&&s.err!==null)return {jump:s.err};
+        if(bad<0&&s.end!==null)return {jump:s.end};
+        return;
+      }
+      throw e;
+    }
+  }
+};
 Prog.prototype.io=function*(s,F,u){
   var rt=this.rt,rdg=s.op==='r';
+  if(s.fmt&&s.fmt.nml)return yield* this.nmlio(s,F,u);
   for(;;){
     var un=null,mark=null,ctx=null,fm,self=this,ft=null;
     try{
@@ -2323,6 +2662,7 @@ Prog.prototype.io=function*(s,F,u){
         var unum=s.unit&&!s.unit.star?yield* this.val(s.unit.e,F):rdg?5:6;
         if(fm===null)return yield* this.uio(s,F,unum);
         un=rt.unit(unum,!rdg,fm==='*'?'ext list io':name);
+        if(fm!=='*'&&(s.rec||un.direct))return yield* this.dfio(s,F,un,fm);
       }
       ctx=new Ctx(rt,un,rdg,fm==='*'?-1:1,fm==='*'?'ext list io':fm,!!un.internal);
       if(un.internal&&fm==='*')ctx.fmt='int list io';
@@ -2368,6 +2708,31 @@ Prog.prototype.io=function*(s,F,u){
       }
       throw e;
     }
+  }
+};
+/* direct access, formatted (c_dfe.c, rdfe.c, wdfe.c): record rec is the recl characters at (rec-1)*recl, a written one filled out
+   with blanks, the file grown with NULs to reach it; a read past the record's end gets blanks, past the file's end its end; a write
+   past it is off the end of the record */
+Prog.prototype.dfio=function*(s,F,un,fm){
+  var rt=this.rt,rdg=s.op==='r',name=rdg?'read dfe':'write dfe',ctx=new Ctx(rt,un,rdg,1,fm,false);ctx.elist=true;ctx.direct=true;
+  try{
+    if(!s.rec){ctx.direct=false;throw new IOErr(105,rdg?'read sfe':'write sfe')}
+    if(!un.ufmt)throw new IOErr(102,name);
+    if(!un.direct)throw new IOErr(104,name);
+    var rec=yield* this.val(s.rec,F),ft;
+    if(!rdg){un.uend=false;rt.nowWriting(un)}else rt.nowReading(un);
+    try{ft=parsF(fm)}catch(e){if(e instanceof FmtErr){var fe=new IOErr(100,name);fe.ptr=e.ptr;throw fe}throw e}
+    var FI=new Fio(rt,un,ctx,ft,rdg);FI.dir={url:un.recl,recnum:Math.max(0,rec-1)};
+    yield* this.items(s.list,F,rdg,function(it){splitC(it,function(x){x.done=false;FI.doFio(x)})});
+    FI.doFio(null);
+    un.nextrec=FI.dir.recnum+1;
+  }catch(e){
+    if(!(e instanceof IOErr))throw e;
+    var flag=e.n>0?s.err!==null||!!s.ios:s.end!==null||!!s.ios;
+    if(!flag)rt.fatal(e,ctx);
+    if(s.ios)this.assign(s.ios,e.n,F);
+    if(e.n>0&&s.err!==null)return {jump:s.err};
+    if(e.n<0&&s.end!==null)return {jump:s.end};
   }
 };
 /* unformatted sequential I/O (sue.c, douio.c): each record its length, its bytes as the VAX keeps them, its length again */
@@ -2685,11 +3050,13 @@ function f77Obj(res){
       if(!has(comm,nm)){comm[nm]=0;commOrder.push(nm)}
       comm[nm]=Math.max(comm[nm],sz);
     });
-    var n=24;
-    u.stmts.forEach(function walk(s){
+    var n=24,ents=u.entries||[];
+    u.stmts.forEach(function walk(s,i){
       if(!s)return;
+      if(typeof i==='number')ents.forEach(function(e){if(e.at===i)syms.push(['T',at+n,'_'+e.name+'_'])}); /* each ENTRY's way in, where it is */
       if(s.k==='lif'){walk(s.s);return}
       n+=10;
+      if(s.k==='io'&&s.fmt&&s.fmt.nml){ref(s.op==='r'?'_s_rsne':'_s_wsne');n+=20;data+=24;return} /* a namelist read or write is one call */
       if(s.k==='io'){
         var f=s.fmt==='*'?'le':!s.fmt?'ue':s.unit&&s.unit.internal?'fi':'fe',w=s.op==='r'?'r':'w';
         if(s.rec)f=f==='ue'?'due':'dfe';
@@ -2705,6 +3072,8 @@ function f77Obj(res){
     if(/"ty":"s"/.test(JSON.stringify(u.stmts.filter(function(s){return s&&s.k==='let'}))))ref('_s_copy');
     Object.keys(u.libs).forEach(function(k){if(k==='cat')ref('_s_cat');else if(/^pow_/.test(k))ref('_'+k)});
     u.exts.forEach(function(x){ref('_'+x+'_')});
+    ents.forEach(function(e){if(e.at>=u.stmts.length)syms.push(['T',at+n,'_'+e.name+'_'])});
+    if(u.kind==='main'&&u.name)syms.push(['T',at+n,'_'+u.name+'_']); /* PROGRAM name: the name too, after MAIN's code */
     text+=Math.ceil(n/2)*2;
   });
   var defs={};syms.forEach(function(s){defs[s[2]]=1});
@@ -2816,7 +3185,7 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
     }
     var all=[];
     var lfiles=[];
-    mods.forEach(function(m){var cr=compile(m.file,m.src,m.opt),ob=f77Obj(cr);lfiles.push(Object.assign({name:m.name},ob));cr.units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
+    mods.forEach(function(m){var cr=compile(m.file,m.src,m.opt),ob=f77Obj(cr);lfiles.push(Object.assign({name:m.name},ob));cr.units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;(u.entries||[]).forEach(function(e){defs[e.name]=true});u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
     var und=refs.filter(function(x){return !has(defs,x)&&!has(LIBF,x)&&!has(LIBS,x)});
     if(!defs.MAIN_)und.push('MAIN');
     P.writeFile(out,[],false);

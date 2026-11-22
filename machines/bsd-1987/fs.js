@@ -74,7 +74,8 @@ Phosphor.setup(function(P){
   sys('/usr/spool/lpd','d');
   sys('/usr/spool/lpd/lock','f',{mode:'-rw-r--r--',body:['96']}); /* lpd's process id, as the running lpd keeps it (ps: /usr/lib/lpd) */
   sys('/tmp','d',{mode:'drwxrwxrwx'});
-  sys('/vmunix','f',{bin:true,size:501862});
+  sys('/vmunix','f',{bin:true,size:407552,date:new Date(1986,5,6,19,56)}); /* as the tape has them: the kernel and the second-stage bootstrap */
+  sys('/boot','f',{bin:true,size:27648,mode:'-rw-r--r--',date:new Date(1986,5,6,14,49)});
   if(OWNER!==ST.user)sys('/usr/'+OWNER,'d',{owner:OWNER,date:P.fileDate,prot:true});
   /* 4.3BSD's /lib (the compiler's passes, the C library and the start-up objects), and its /usr/lib as far as its programs here
      read it: the macro packages, the terminal tables, learn's lessons, the files of units, bc, diction, explain and style, and the
