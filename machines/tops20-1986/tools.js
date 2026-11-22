@@ -40,10 +40,10 @@ T.filcom=function(){
     if(!t)return loop();
     var out=[];
     var done=function(){say(out);loop()};
-    if(/^\/H(ELP)?$/i.test(t)){out=T.hlp('filcom');return done()}
+    if(/^\/H(ELP)?$/i.test(t)){out=T.helper('filcom');return done()}
     var sw={},m;
     t=t.replace(/\/(\d*)([A-Z])\w*/gi,function(x,n,k){sw[k.toUpperCase()]=n||true;return ''}).trim();
-    if(sw.H){out=T.hlp('filcom');return done()}
+    if(sw.H){out=T.helper('filcom');return done()}
     var bad=Object.keys(sw).filter(function(k){return 'ABCEILOQSTUWX'.indexOf(k)<0})[0];
     if(bad){out=['','?Command error -- Unknown switch '+bad,'',''];return done()}
     if(/[<>]/.test(t)){out=['','?Command error','',''];return done()} /* its file names are TOPS-10's: DSK:NAME.EXT[p,pn], no <directory> */

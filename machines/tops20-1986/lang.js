@@ -2022,7 +2022,7 @@ function forddt(job,first){
       if(/\?$/.test(s)){say([' one of the following:'].concat(T.cols(FDTCMD).map(function(x){return ' '+x.trim()})));return loop()}
       var k=T.kwOf(w,FDTCMD);
       if(!k){T.err('?Does not match switch or keyword - "'+w+'"');return loop()}
-      if(k==='HELP'){say(T.hlp('forddt'));say(['']);return loop()}
+      if(k==='HELP'){var h=T.hlp('forddt');say(h.length?h.concat(['']):['%FDTNHF Cannot find help file; I\'m sorry I can\'t help you']);return loop()} /* FORDDT.MAC v10 HELP: HLP:, then SYS:, then HLPNHF */
       if(k==='START'){say(['']);job.started=true;drive(job);return}
       if(k==='CONTINUE'){if(!job.started){P.typeLine('?Program not started');return loop()}say(['','']);drive(job);return}
       if(k==='STOP'){say(['']);finish(job,new Stop(null));return}
@@ -2143,7 +2143,7 @@ function fortra(){
       var s=String(l).trim();if(!s)return loop();
       var w=up(s.split(/[\s\/]/)[0]),rest=s;
       if(/^EXIT$/.test(w)||w.length>1&&'EXIT'.indexOf(w)===0&&w!=='E')return;
-      if(w.length>1&&'HELP'.indexOf(w)===0){say(T.hlp('fortra'));return loop()}
+      if(w.length>1&&'HELP'.indexOf(w)===0){var h=T.hlp('fortra');say(h.length?h:['%FTNCMD Can\'t open help file;  I\'m sorry but I can\'t help you.']);return loop()} /* CMND20.MAC v10 .HELP, HLPERR */
       if(w==='COMPILE'||w.length>2&&'COMPILE'.indexOf(w)===0)rest=s.slice(w.length).trim();
       var m=rest.match(/^([^\/=+\s]+)(.*)$/);
       if(!m){P.typeLine('?FTNCMD Does not match switch or keyword, or file not found -- "'+up(rest)+'"');return loop()}
@@ -2169,7 +2169,7 @@ function macro(){
     P.ask('*',function(l){
       if(l===null||l===P.INT)return;
       var s=String(l).trim();if(!s)return loop();
-      if(/^\/H(ELP)?$/i.test(s)){say(T.hlp('macro'));return loop()}
+      if(/^\/H(ELP)?$/i.test(s)){say(T.helper('macro'));return loop()}
       var eq=s.indexOf('='),outs=eq<0?'':s.slice(0,eq),ins=eq<0?s:s.slice(eq+1);
       var src=ins.replace(/\/\w+/g,'').split(',')[0].trim(),o=outs.split(','),relName=o[0]?o[0].replace(/\/\w+/g,'').trim():'',lst=o[1]?o[1].replace(/\/\w+/g,'').trim():'';
       if(eq<0)relName=src;
@@ -2191,7 +2191,7 @@ function linker(){
     P.ask('*',function(l){
       if(l===null||l===P.INT)return;
       var s=String(l).trim();if(!s)return loop();
-      if(/^\/H(ELP)?(:\w+)?$/i.test(s)){say(T.hlp('link'));return loop()}
+      if(/^\/H(ELP)?(:\w+)?$/i.test(s)){say(T.helper('link'));return loop()}
       var parts=s.split('='),outs=parts.length>1?parts[0]:'',ins=parts.length>1?parts.slice(1).join('='):parts[0],go=/\/GO\b/i.test(s);
       if(/\/EXECUTE/i.test(s))exec=true;
       var all=(outs?outs.split(','):[]).concat(ins.split(','));
