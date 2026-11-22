@@ -116,6 +116,18 @@ function sync(){ /* a command for the name of each a.out in the file system */
     });
   })(P.find('/',true),0);
 }
+/* csh's doexec and texec (sh.exec.c): each directory of path in turn is tried with execv; the first that fails for a reason other than
+   ENOENT, as a file without x or a directory does with EACCES, is remembered, by the path it was tried as (the bare name for . or an
+   empty entry), and when nothing ran pexerr prints that path and the error in place of "Command not found." */
+function denied(word){
+  if(!word||word.indexOf('/')>=0)return null;
+  var D=String(P.env.PATH==null?'':P.env.PATH).split(':');
+  for(var i=0;i<D.length;i++){
+    var n=P.find((D[i]||'.')+'/'+word,true);
+    if(n&&(n.type==='d'||n.type==='f'&&!n.bin&&!/x/.test(P.modeOf(n))))return D[i]===''||D[i]==='.'?word:D[i]+'/'+word;
+  }
+  return null;
+}
 P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync};
 P.setup(function(){
   setTimeout(sync,0); /* once the visitor's own files are back */
@@ -123,7 +135,10 @@ P.setup(function(){
   var fb=P.fallback;
   P.fallback=function(word,raw,args,typed){ /* a name no command has: an a.out found in PATH */
     if(aoutObj(aoutFind(word))){P.cmds['a.out'](args,raw,[word].concat(args),typed);return true}
-    return fb?fb.apply(this,arguments):false;
+    if(fb&&fb.apply(this,arguments))return true;
+    var den=denied(word);
+    if(den){P.typeLine(den+': Permission denied.','err');P.status(1);return true}
+    return false;
   };
 });
 /* /bin/sh is the Bourne shell (4.3BSD's sh is V7's): sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */

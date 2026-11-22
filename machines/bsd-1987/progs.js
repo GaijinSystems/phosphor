@@ -211,7 +211,7 @@ cmd('diff','/bin',function(a,raw,words){
    -b bytes in octal, -c characters, -a their names; a line the same as the one before is one * ---------- */
 cmd('od','/bin',function(a){
   var A=a.slice(),F=[],showall=false;
-  var T={a:{w:3,s:1,put:'a'},b:{w:3,s:1,r:8},c:{w:3,s:1,put:'c'},d:{w:5,s:2,r:10},o:{w:6,s:2,r:8},B:{w:6,s:2,r:8},x:{w:4,s:2,r:16},h:{w:4,s:2,r:16},i:{w:6,s:2,r:10,sg:true}};
+  var T={a:{w:3,s:1,put:'a'},b:{w:3,s:1,r:8},c:{w:3,s:1,put:'c'},d:{w:5,s:2,r:10},o:{w:6,s:2,r:8},B:{w:6,s:2,r:8},x:{w:4,s:2,r:16},h:{w:4,s:2,r:16},i:{w:6,s:2,r:10,sg:true},l:{w:11,s:4,r:10}}; /* -l: long words in decimal */
   if(A.length&&A[0].charAt(0)==='-'){
     var p=A.shift();
     for(var i=1;i<p.length;i++){var c=p.charAt(i);if(c==='v'){showall=true;continue}if(!T[c]){P.typeLine('od: bad flag -'+c);P.typeLine('usage: od [-abcdfhilopswvx] [file] [[+]offset[.][b] [label]]');P.status(1);return}F.push(T[c])}
@@ -230,7 +230,7 @@ cmd('od','/bin',function(a){
       F.forEach(function(d,j){
         var field=max/Math.ceil(16/d.s),o=j?'\t':at.toString(8).padStart(7,'0')+' ';
         for(var q=0;q<n;q+=d.s){
-          var v=d.s===2?B[q]|B[q+1]<<8:B[q],t;
+          var v=d.s===4?(B[q]|B[q+1]<<8|B[q+2]<<16|B[q+3]<<24):d.s===2?B[q]|B[q+1]<<8:B[q],t;
           if(d.put==='c')t=cv(v).padStart(d.w);else if(d.put==='a'){var c7=v&127;t=c7===127?'del':c7>32?'  '+String.fromCharCode(c7):AN[c7]}else t=num(v,d);
           o+=' '.repeat(Math.max(0,field-d.w))+t;
         }
@@ -2131,22 +2131,29 @@ function grepish(who,fixed){return function(a,raw,words){
     try{re=new RegExp(src)}catch(e){err('egrep: syntax error');P.status(2);return}
   }
   var nfile=A.length;
+  var open=false;
+  function put(l){if(open){O[O.length-1]+=l;open=false}else O.push(l)}
   function scan(s,name){
-    var L=s.split('\n');if(L[L.length-1]==='')L.pop();
+    var L=s.split('\n'),last=L.pop()||null; /* a last line with no newline: egrep's reader stops at the end of the buffer without
+                                                 trying it; fgrep's matches as it reads, so a match there is found (and printed as it is,
+                                                 with no newline), but nothing it does not match, which only the newline would settle */
+    if(last!==null&&fixed&&!f.v&&!f.x&&re.test(last))L.push(last);else last=null;
     var cnt=0;
     for(var k=0;k<L.length;k++){
       if(re.test(L[k])===!f.v){
         succ++;cnt++;
         if(f.s||f.c)continue;
-        if(f.l){O.push(name);return}
-        O.push((nfile>1&&!f.h?name+':':'')+(f.n?(k+1)+':':'')+L[k]);
+        if(f.l){put(name);return}
+        put((nfile>1&&!f.h?name+':':'')+(f.n?(k+1)+':':'')+L[k]);
+        if(last!==null&&k===L.length-1)open=true;
       }
     }
-    if(f.c&&!f.s)O.push((nfile>1&&!f.h?name+':':'')+cnt);
+    if(f.c&&!f.s)put((nfile>1&&!f.h?name+':':'')+cnt);
   }
-  if(!nfile){if(f.l){P.status(1);return}stdinStream(function(s){scan(s,'');P.say(O);P.status(succ?0:1)});return}
-  A.forEach(function(x){var n=readable(x);if(!n){P.say(O);O=[];err(who+": can't open "+x);ret=2;return}scan(bytesOf(n),x)});
-  P.say(O);P.status(ret||(succ?0:1));
+  function flush(){if(open)O.open=true;P.say(O);O=[];open=false}
+  if(!nfile){if(f.l){P.status(1);return}stdinStream(function(s){scan(s,'');flush();P.status(succ?0:1)});return}
+  A.forEach(function(x){var n=readable(x);if(!n){flush();err(who+": can't open "+x);ret=2;return}scan(bytesOf(n),x)});
+  flush();P.status(ret||(succ?0:1));
 }}
 cmd('egrep','/usr/bin',grepish('egrep',false));
 cmd('fgrep','/usr/bin',grepish('fgrep',true));
@@ -2451,11 +2458,9 @@ var SAYS={
   ar:['/bin',['usage: ar [mrxtdpq][uvnbailo] archive files ...'],1,1],
   chgrp:['/bin',['usage: chgrp [-fR] gid file ...'],1,255],
   mt:['/bin',['usage: mt [ -f device ] command [ count ]'],1,1],
-  nm:['/bin',['nm: a.out: cannot open'],1,1],
   pagesize:['/bin',['1024'],0,0],
   hostid:['/bin',['0x2000000'],0,0],
   rmail:['/bin',['Usage: rmail user ...'],1,1],
-  size:['/bin',['size: a.out not found'],1,1],
   tar:['/bin',['tar: usage: tar -{txru}[cvfblmhopwBi] [tapefile] [blocksize] file1 file2...'],1,1],
   tp:['/bin',['Tape open error','End'],0,1],
   at:['/usr/bin',['usage: at [-csm] time [date] [filename]'],1,1],

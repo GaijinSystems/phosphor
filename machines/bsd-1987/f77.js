@@ -9,7 +9,8 @@
    SAVE, assignment, the logical, arithmetic and block IF, DO, GO TO (plain, computed and assigned) with ASSIGN, CONTINUE, CALL,
    RETURN, STOP, PAUSE, END, READ, WRITE and PRINT with a FORMAT, a format in a string, list-directed (*) or unformatted,
    internal files, OPEN, CLOSE, REWIND, BACKSPACE, ENDFILE, the intrinsic functions, and libF77's and libU77's rand, irand,
-   drand, iargc, getarg and exit. Not here: ENTRY, NAMELIST, INQUIRE, direct access, -S's assembly listing.
+   drand, iargc, getarg and exit, INQUIRE, and unformatted direct access (OPEN with ACCESS='DIRECT' and RECL=, READ and WRITE
+   with REC=). Not here: ENTRY, NAMELIST, formatted direct access, -S's assembly listing.
    An a.out keeps the source it was made from (P.bsdAout) and runs it again with this file's run-time (P.bsdRun.f77), a port of
    libI77 and libF77: list-directed and formatted output and input (lwrite.c, lread.c, wrtfmt.c, rdfmt.c, fmt.c, dofio.c, with
    ecvt.c's conversions), the files (open.c, close.c: unit n is the file fort.n), and the run-time's own words for what goes wrong
@@ -566,7 +567,7 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
       case 'save':decl();u.save=true;return;
       case 'automatic':case 'static':decl();return typeStmt('real',rest,st,true);
       case 'format':return formatStmt(st,rest);
-      case 'entry':case 'namelist':case 'include':case 'inquire':case 'punch':throw new Ferr('Execution error: unclassifiable statement');
+      case 'entry':case 'namelist':case 'include':case 'punch':throw new Ferr('Execution error: unclassifiable statement');
       case 'else':case 'elseif':case 'endif':case 'then':case 'none':case 'undefined':break;
     }
     exec(st,s,a);
@@ -1096,6 +1097,7 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
       }
       case 'read':case 'write':case 'print':return ioStmt(a.k,rest);
       case 'open':case 'close':return openClose(a.k,rest);
+      case 'inquire':return inquireStmt(rest);
       case 'rewind':case 'backspace':case 'endfile':return motion(a.k,rest);
     }
     throw new Ferr('Execution error: unclassifiable statement');
@@ -1157,7 +1159,7 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
         else if(key==='end'){o.end=lbl(X)}
         else if(key==='err'){o.err=lbl(X)}
         else if(key==='iostat'){var iv=primary(X,true);if(iv.ty!=='i'||iv.k!=='v'&&iv.k!=='e')throw new Ferr('iostat must be an integer variable');o.ios=iv}
-        else if(key==='rec')throw new Ferr('bad REC= clause');
+        else if(key==='rec'){o.rec=expr(X);if(o.rec.ty!=='i'&&o.rec.ty!=='h')throw new Ferr('bad REC= clause')}
         else throw new Ferr('unknown iocontrol '+key);
       }else{
         if(pos===0)o.unit=unitSpec(X);
@@ -1214,6 +1216,22 @@ function compile(file,L,opt){ /* {out (what f77 types), nerr, units} */
     if(rd&&e.k!=='v'&&e.k!=='e'&&e.k!=='ss')throw new Ferr('non-left side in READ list');
     if(e.ty==='p')throw new Ferr('syntax error');
     return e;
+  }
+  function inquireStmt(rest){ /* INQUIRE (inquire.c): by unit or by file, the specifiers given back into variables */
+    var X=new Toks(lex(rest,0)),sp={},pos=0;
+    X.want('(');
+    do{
+      var t=X.peek();
+      if(t.t==='n'&&X.is('=',1)){X.i+=2;var key=t.v;
+        if(key==='err')sp.err=lbl(X);
+        else if(key==='unit'||key==='file')sp[key]=expr(X);
+        else if(/^(iostat|exist|opened|number|named|name|access|sequential|direct|form|formatted|unformatted|recl|nextrec|blank)$/.test(key))sp[key]=primary(X,true);
+        else throw new Ferr('invalid control '+key+' for statement');
+      }else{if(pos++)throw new Ferr('illegal positional iocontrol');sp.unit=expr(X)}
+    }while(X.eat(','));
+    X.want(')');X.done();
+    if(!sp.unit===!sp.file)throw new Ferr('inquire: unit and file both given or neither');
+    return {k:'inquire',sp:sp};
   }
   function openClose(kw,rest){
     var X=new Toks(lex(rest,0)),sp={},pos=0;
@@ -1724,6 +1742,7 @@ Prog.prototype.stmt=function*(s,F,u){
     case 'pause':{yield {pause:s.msg};return}
     case 'io':return yield* this.io(s,F,u);
     case 'open':case 'close':case 'rewind':case 'backspace':case 'endfile':return yield* this.fileOp(s,F);
+    case 'inquire':return yield* this.inquire(s,F);
   }
 };
 
@@ -1820,7 +1839,7 @@ Runtime.prototype.fatal=function(e,c){ /* err.c fatal: the error, the unit, what
   if(c&&c.internal){}
   else if(lun!==undefined)L.push('logical unit '+lun+", named '"+(lname===undefined?'':lname)+"'");
   if(c&&c.elist){
-    L.push('lately: '+(c.reading?'reading':'writing')+' sequential '+(c.fmtd>0?'formatted':c.fmtd===0?'unformatted':'list')+' '+(c.internal?'internal':'external')+' I/O');
+    L.push('lately: '+(c.reading?'reading':'writing')+(c.direct?' direct ':' sequential ')+(c.fmtd>0?'formatted':c.fmtd===0?'unformatted':'list')+' '+(c.internal?'internal':'external')+' I/O');
     if(c.fmtd){
       var f=c.fmt||'';
       if(n===100&&e.ptr!==undefined)L.push('format: '+fmtSeg(f,e.ptr,true));
@@ -2390,6 +2409,7 @@ Prog.prototype.uio=function*(s,F,unum){
   var rt=this.rt,rdg=s.op==='r',un=null,ctx=null;
   try{
     un=rt.unit(unum,!rdg,'sue',true);
+    if(s.rec||un.direct)return yield* this.dio(s,F,un);
     ctx=new Ctx(rt,un,rdg,0,'',false);ctx.elist=true;
     if(un.ufmt)throw new IOErr(103,'sue');
     if(!un.useek)throw new IOErr(120,'sue');
@@ -2418,6 +2438,75 @@ Prog.prototype.uio=function*(s,F,unum){
     if(e.n<0&&s.end!==null)return {jump:s.end};
   }
 };
+/* direct access, unformatted (due.c, douio.c): record rec is the recl bytes at (rec-1)*recl, written out to its full length (zeros
+   after the items), read from there; reading past the end of the file is its end, which only END= or IOSTAT= catch; nextrec is the
+   record after the last one read or written */
+Prog.prototype.dio=function*(s,F,un){
+  var rt=this.rt,rdg=s.op==='r',ctx=new Ctx(rt,un,rdg,0,'',false);ctx.elist=true;ctx.direct=true;
+  try{
+    if(!s.rec)throw new IOErr(105,rdg?'read sue':'write sue');
+    if(!un.direct)throw new IOErr(104,rdg?'read due':'write due');
+    if(un.ufmt)throw new IOErr(103,'due');
+    var rec=yield* this.val(s.rec,F);
+    if(rec<1)throw new IOErr(130,'due');
+    var at=(rec-1)*un.recl;
+    if(!rdg){
+      var data='';
+      yield* this.items(s.list,F,false,function(it){data+=ubytes(it.get(),it.ty,it.len)});
+      if(data.length>un.recl)throw new IOErr(110,'due');
+      data+='\0'.repeat(un.recl-data.length);
+      var ib=un.ib;if(ib.length<at)ib+='\0'.repeat(at-ib.length);
+      un.ib=ib.slice(0,at)+data+ib.slice(at+un.recl);un.dirty=true;un.nextrec=rec+1;
+      return;
+    }
+    if(at+un.recl>un.ib.length&&at>=un.ib.length)throw new IOErr(EOF,'uio');
+    var pos=0;
+    yield* this.items(s.list,F,true,function(it){
+      var n=usize(it.ty,it.len);
+      if(pos+n>un.recl)throw new IOErr(110,'eor/uio');
+      if(at+pos+n>un.ib.length)throw new IOErr(EOF,'uio');
+      it.set(uval(un.ib,at+pos,it.ty,it.len));pos+=n;
+    });
+    un.nextrec=rec+1;
+  }catch(e){
+    if(!(e instanceof IOErr))throw e;
+    var flag=e.n>0?s.err!==null||!!s.ios:s.end!==null||!!s.ios;
+    if(!flag)rt.fatal(e,ctx);
+    if(s.ios)this.assign(s.ios,e.n,F);
+    if(e.n>0&&s.err!==null)return {jump:s.err};
+    if(e.n<0&&s.end!==null)return {jump:s.end};
+  }
+};
+/* INQUIRE (inquire.c): of a file, whether it exists and whether a unit has it open; of a unit, what it was opened with. Strings are
+   given back blank-padded; for a unit not open, the questions about it are left as they were but exist, opened and number */
+Prog.prototype.inquire=function*(s,F){
+  var rt=this.rt,sp=s.sp,self=this,u=null,exist=false;
+  function put(k,v){if(sp[k])self.assign(sp[k],v,F)}
+  try{
+    if(sp.file){
+      var fn=String(ev(sp.file,F)).replace(/ +$/,'');exist=!!P.find(fn);
+      Object.keys(rt.units).forEach(function(k){var x=rt.units[k];if(x&&x.file&&P.norm(x.name)===P.norm(fn))u=x});
+      put('name',fn);put('named',true);
+    }else{
+      var n=yield* this.val(sp.unit,F);
+      exist=n>=0&&n<100;u=exist?rt.units[n]||null:null;
+    }
+    put('exist',exist);put('opened',!!u);put('number',u?u.n:-1);
+    if(u){
+      if(!sp.file){put('name',u.file?u.name:'');put('named',!!u.file)}
+      put('access',u.direct?'direct':'sequential');put('sequential',u.direct?'no':'yes');put('direct',u.direct?'yes':'no');
+      put('form',u.ufmt?'formatted':'unformatted');put('formatted',u.ufmt?'yes':'no');put('unformatted',u.ufmt?'no':'yes');
+      if(u.direct){put('recl',u.recl);put('nextrec',u.nextrec)}
+      put('blank',u.ublnk?'zero':'null');
+    }
+    if(sp.ios)this.assign(sp.ios,0,F);
+  }catch(e){
+    if(!(e instanceof IOErr))throw e;
+    if(sp.err===undefined&&!sp.ios)rt.fatal(e,null);
+    if(sp.ios)this.assign(sp.ios,e.n,F);
+    if(sp.err!==undefined)return {jump:sp.err};
+  }
+};
 Prog.prototype.intOut=function(un){ /* what was written into a character variable, a record to each element */
   var L=un.ib.split('\n');if(un.rec)L.push(un.rec);if(L.length&&L[L.length-1]===''&&un.ib.slice(-1)==='\n')L.pop();
   if(L.length>un.cnt)throw new IOErr(110,'write sfi');
@@ -2435,11 +2524,13 @@ Prog.prototype.fileOp=function*(s,F){
       var cur=rt.units[n];
       if(cur&&(!sp.file||cur.name===fn)){if(sp.blank)cur.ublnk=String(sv('blank')).charAt(0).toLowerCase()==='z';return}
       if(cur)rt.close(n,'from open');
-      var form=sp.form?String(sv('form')).trim().charAt(0).toLowerCase():'f';
+      var direct=sp.access?String(sv('access')).trim().charAt(0).toLowerCase()==='d':false;
+      var form=sp.form?String(sv('form')).trim().charAt(0).toLowerCase():direct?'u':'f'; /* open.c: direct access is unformatted unless said */
       if(!/[fpu]/.test(form))throw new IOErr(121,'open form=');
       var u=rt.openFile(n,fn,st,'open',false,form);
       if(sp.blank)u.ublnk=String(sv('blank')).charAt(0).toLowerCase()==='z';
       if(sp.recl&&(!sp.access||String(sv('access')).charAt(0).toLowerCase()==='s'))rt.errLine('Warning: open: record length ignored on sequential access');
+      if(direct){var rl=sp.recl?(yield* self.val(sp.recl,F)):0;if(!(rl>0))throw new IOErr(121,'open recl');u.direct=true;u.recl=rl;u.nextrec=1}
       return;
     }
     if(s.k==='close'){if(n<0||n>=100)return;var cs=sp.status?String(sv('status')).trim().charAt(0).toLowerCase():'k';rt.close(n,cs==='d'?'d':'k');return}
@@ -2572,6 +2663,56 @@ function aoutSize(units){ /* the a.out's size: what of libF77, libI77 and the ma
   if(lw)k+=7168;if(fw)k+=9216;if(lr)k+=3072;if(fr2)k+=4096;if(files)k+=2048;
   return k+Math.min(10,Object.keys(libs).length)*1024;
 }
+/* what nm shows of an object f77 made, and its sizes: each program unit's entry point (_MAIN_, or the name with _), its common
+   blocks (_BLNK_ for blank common) as commons of their size, and the routines its statements call in libI77 (the s_, do_ and e_
+   calls of each READ and WRITE, f_open and the rest), libF77 (s_stop, s_paus, s_copy, s_cat, the pow_ routines) and in other
+   units. The text and data are reckoned from the statements, not the real compiler's code */
+function f77Obj(res){
+  var syms=[],refs=[],seen={},text=0,data=0,comm={},commOrder=[];
+  function ref(n){if(!seen[n]){seen[n]=1;refs.push(n)}}
+  function nconst(e){return e&&e.k==='k'&&typeof e.v==='number'?e.v:null}
+  res.units.forEach(function(u){
+    var at=text;
+    if(u.kind!=='bdata')syms.push(['T',at,u.kind==='main'?'_MAIN_':'_'+u.name+'_']);
+    u.commonOrder.forEach(function(b){
+      var sz=0;
+      u.common[b].forEach(function(n){
+        var v=u.vars[n]||{},cnt=1;
+        (v.dims||[]).forEach(function(d){var lo=nconst(d[0]),hi=nconst(d[1]);if(lo===null)lo=1;cnt*=hi===null?1:Math.max(1,hi-lo+1)});
+        sz+=4*words(v.ty||(/^[i-n]/.test(n)?'i':'r'),v.len||4)*cnt;
+      });
+      var nm=b?'_'+b+'_':'_BLNK_';
+      if(!has(comm,nm)){comm[nm]=0;commOrder.push(nm)}
+      comm[nm]=Math.max(comm[nm],sz);
+    });
+    var n=24;
+    u.stmts.forEach(function walk(s){
+      if(!s)return;
+      if(s.k==='lif'){walk(s.s);return}
+      n+=10;
+      if(s.k==='io'){
+        var f=s.fmt==='*'?'le':!s.fmt?'ue':s.unit&&s.unit.internal?'fi':'fe',w=s.op==='r'?'r':'w';
+        if(s.rec)f=f==='ue'?'due':'dfe';
+        var pre=/^d/.test(f)?'_s_'+w+f:'_s_'+w+'s'+f,post=/^d/.test(f)?'_e_'+w+f:'_e_'+w+'s'+f;
+        ref(pre);ref(f==='le'?'_do_lio':/ue$/.test(f)?'_do_uio':'_do_fio');ref(post);
+        if(/"ty":"s"/.test(JSON.stringify(s.list||[])))ref('_s_copy'); /* a character item goes through a temporary */
+        n+=50+6*(s.list?s.list.length:0);data+=16;
+      }
+      else if(s.k==='inquire')ref('_f_inqu');else if(s.k==='open')ref('_f_open');else if(s.k==='close')ref('_f_clos');else if(s.k==='rewind')ref('_f_rew');
+      else if(s.k==='backspace')ref('_f_back');else if(s.k==='endfile')ref('_f_end');
+      else if(s.k==='stop')ref('_s_stop');else if(s.k==='pause')ref('_s_paus');
+    });
+    if(/"ty":"s"/.test(JSON.stringify(u.stmts.filter(function(s){return s&&s.k==='let'}))))ref('_s_copy');
+    Object.keys(u.libs).forEach(function(k){if(k==='cat')ref('_s_cat');else if(/^pow_/.test(k))ref('_'+k)});
+    u.exts.forEach(function(x){ref('_'+x+'_')});
+    text+=Math.ceil(n/2)*2;
+  });
+  var defs={};syms.forEach(function(s){defs[s[2]]=1});
+  commOrder.forEach(function(c){syms.push(['C',comm[c],c])});
+  refs.forEach(function(r){if(!defs[r])syms.push(['U',0,r])});
+  text=Math.ceil(text/4)*4;data=Math.ceil(data/4)*4;
+  return {text:text,data:data,bss:0,syms:syms};
+}
 function objSize(res){ /* an object file's size: its code, data and names, by what it has */
   var n=16;
   res.units.forEach(function(u){
@@ -2657,7 +2798,7 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
     var on=setDotO(f);
     if(!P.writeFile(on,[],false)){diag("Can't open "+on);return false}
     var node=P.named(on);
-    if(node){node.mode='-rw-r--r--';node.size=objSize(res);P.bsdAout.keep(node,{lang:'f77',kind:'o',file:lastField(f),src:src,opt:modOpt(opt)})}
+    if(node){node.mode='-rw-r--r--';node.size=objSize(res);P.bsdAout.keep(node,Object.assign({lang:'f77',kind:'o',file:lastField(f),src:src,opt:modOpt(opt)},f77Obj(res)))}
     return true;
   }
   function modOpt(o){var m={};['C','onetrip','u','U','w'].forEach(function(x){if(o[x])m[x]=true});m.q=true;return m}
@@ -2671,10 +2812,11 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
       if(!n||n.type==='d'||P.unread(n).prot){P.say(['ld:'+f+': cannot open']);if(verbose)P.say(['']);return false}
       var o=P.bsdAout.obj(n);
       if(!o||o.lang!=='f77'||o.kind!=='o')continue;
-      mods.push({file:o.file,src:o.src,opt:o.opt||{}});
+      mods.push({file:o.file,src:o.src,opt:o.opt||{},name:lastField(f)});
     }
     var all=[];
-    mods.forEach(function(m){compile(m.file,m.src,m.opt).units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
+    var lfiles=[];
+    mods.forEach(function(m){var cr=compile(m.file,m.src,m.opt),ob=f77Obj(cr);lfiles.push(Object.assign({name:m.name},ob));cr.units.forEach(function(u){all.push(u);defs[u.kind==='main'?'MAIN_':u.name]=true;u.exts.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x)})})});
     var und=refs.filter(function(x){return !has(defs,x)&&!has(LIBF,x)&&!has(LIBS,x)});
     if(!defs.MAIN_)und.push('MAIN');
     P.writeFile(out,[],false);
@@ -2685,7 +2827,14 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
       if(verbose)P.say(['']);
       return false;
     }
-    if(node){node.mode='-rwxr-xr-x';node.size=aoutSize(all);P.bsdAout.keep(node,{lang:'f77',kind:'aout',mods:mods})}
+    if(node){ /* where ld puts them (aout.js): /lib/crt0.o, the objects, then f77's libraries in drivedefs.h's order */
+      var ao={lang:'f77',kind:'aout',mods:mods},sz=aoutSize(all);
+      if(P.bsdObj){
+        var lay=P.bsdObj.link([P.bsdObj.crt0].concat(lfiles,[{lib:'U77'},{lib:'F77'},{lib:'I77'},{lib:'m'},{lib:'c'}]));
+        ao.text=lay.text;ao.data=lay.data;ao.bss=lay.bss;ao.syms=lay.syms;sz=Math.ceil((1024+lay.text+lay.data+P.bsdObj.symBytes(lay.syms))/1024)*1024;
+      }
+      node.mode='-rwxr-xr-x';node.size=sz;P.bsdAout.keep(node,ao);node.size=sz;
+    }
     if(verbose)P.say(['']);
     return true;
   }

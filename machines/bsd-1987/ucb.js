@@ -1618,18 +1618,9 @@ Object.keys(SAYS).forEach(function(n){
 /* ntalkd: no newline after it */
 cmd('ntalkd','/etc',function(a,raw,w){if(isRoot()){P.status(0);return}P.say(open(w[0]+': getuid: not super-user'));P.status(1)});
 
-/* ---------- the compilers' kin: strip, ranlib, lex, ratfor, efl, struct, cb. What each says about the files it is given that are not
+/* ---------- the compilers' kin: ranlib, lex, ratfor, efl, struct, cb. What each says about the files it is given that are not
    there, as the real ones said it; a file that is there is not compiled here ---------- */
 function exists(f){return !!P.named(f)}
-cmd('strip','/bin',function(a){
-  a.forEach(function(f){
-    var n=readable(f);
-    if(!n){err('strip: '+f+': '+cannot(f));P.status(1);return}
-    if(!n.bin){err('strip: '+f+' not in a.out format');P.status(1);return}
-    if(!n.unstripped){err('strip: '+f+' already stripped');return}
-    delete n.unstripped;n.size=Math.max(1024,n.size-1024);
-  });
-});
 cmd('ranlib','/usr/bin',function(a){a.forEach(function(f){if(!readable(f)){err('ranlib: cannot open '+f);P.status(1)}})});
 cmd('lex','/usr/bin',function(a){
   var F=a.filter(function(x){return x.charAt(0)!=='-'});

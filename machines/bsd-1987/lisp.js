@@ -9,7 +9,8 @@
    franz/sysat.c with their own error texts (franz/lam*.c, fex*.c, error.c). What 4.3BSD's lisp has from its Lisp library
    (/usr/lib/lisp: common0.l to common3.l, macros.l, charmac.l, toplevel.l, pp.l) behaves as that code does: the top level with
    its "-> " prompt, error breaks at <1>:, <2>: ..., (reset), ^D and "Goodbye"; defun, defmacro, backquote, let, push and pop,
-   error and errset, load of a .l file, pp's layout. liszt compiles a .l file into the .o that load then loads, with its
+   error and errset, load of a .l file, pp's layout, arrays (array.l), format (format.l) and loop (loop.l, with its autoload
+   messages). liszt compiles a .l file into the .o that load then loads, with its
    messages (liszt/*.l), and lxref writes its cross reference (liszt/lxref.l). fp is Berkeley FP v4.2 (ucb/fp), which runs in
    Franz Lisp: its scanner, parser and ) commands as fp's own Lisp code has them, its functional forms and primitives
    (codeGen.l, primFp.l), bottom as ?, its pretty printer (fpPP.l) and its messages.
@@ -386,6 +387,10 @@ function* ev(x){
         for(var a=x.cdr;a instanceof Cons;a=a.cdr){var vv=yield* ev(a.car);if(++NP>=NPLIM)yield* nsOver();A.push(vv)}
         try{return d.gen?yield* d.f(A,x):d.f(A,x)}catch(e){if(e instanceof LErr)return yield* signal(e);throw e}
       }
+      if(d instanceof LArr){ /* an array as a function: a cell, or a store into one (array.l arrac-*) */
+        var AA=[];for(var aa=x.cdr;aa instanceof Cons;aa=aa.cdr)AA.push(yield* ev(aa.car));
+        try{return arrCall(d,AA)}catch(e){if(e instanceof LErr)return yield* signal(e);throw e}
+      }
       if(d instanceof Cons){
         var k=d.car;
         if(k===Q.lambda||k===Q.lexpr){
@@ -467,6 +472,7 @@ function* applyFn(fn,A,who){ /* funcall and apply: fn a symbol (its function), a
       if(d.mac){var ex=yield* callBin(d,cons(fn,fromArr(A)));return yield* ev(ex)}
       return yield* callBin(d,A,null);
     }
+    if(d instanceof LArr)return arrCall(d,A);
     if(d instanceof Cons){
       var k=d.car,np0=NP;
       try{
@@ -967,6 +973,176 @@ nl('*catch',function*(l){
 });
 mac('catch',function(f){var A=toArr(f.cdr);return list(S('*catch'),list(Q.quote,A[1]===undefined?null:A[1]),A[0]===undefined?null:A[0])});
 mac('throw',function(f){var A=toArr(f.cdr);return list(S('*throw'),list(Q.quote,A[1]===undefined?null:A[1]),A[0]===undefined?null:A[0])});
+/* arrays (lisplib/array.l): (array name type dim ...) makes one, its cells 0 for fixnum, 0.0 for flonum, else nil, and makes it
+   name's function; called with as many subscripts as it has dimensions it gives a cell, with a value before them it stores it
+   (store, the macro, calls it so); arraydims is (type dim ...), from the array's aux */
+function mkArray(type,dims){
+  var n=dims.reduce(function(a,b){return a*b},1),v=[];
+  for(var i=0;i<n;i++)v.push(type===S('fixnum')?0:type===S('flonum')?new Flo(0):null);
+  var a=new LArr(v);a.type=type;a.dims=dims;return a;
+}
+function arrIndex(a,S0){var ix=0;for(var i=0;i<a.dims.length;i++){if(typeof S0[i]!=='number')throw new LErr('array subscript must be a fixnum',[S0[i]]);ix=ix*a.dims[i]+S0[i]}return ix}
+function arrCall(a,A){
+  var n=a.dims.length;
+  if(A.length===n){var i=arrIndex(a,A);return i>=0&&i<a.v.length?a.v[i]:null}
+  if(A.length===n+1){var j=arrIndex(a,A.slice(1));if(j>=0&&j<a.v.length)a.v[j]=A[0];return A[0]}
+  throw new LErr((n<=2?' ':'')+'wrong number of subscripts to array: ',[A[A.length-1]]);
+}
+def('*array',function(A){
+  if(A.length<3)throw new LErr('no bounds to array declaration ',[]);
+  var type=A[1];if([T,null,S('fixnum'),S('flonum'),S('fixnum-block'),S('flonum-block')].indexOf(type)<0)throw new LErr('array: bad type: ',[type]);
+  var a=mkArray(type===null?S('unmarked_array'):type,A.slice(2).map(function(x){return x|0}));
+  if(A[0] instanceof Sym)A[0].fn=a;
+  return a;
+});
+mac('array',function(f){var A=toArr(f.cdr);return fromArr([S('*array'),list(Q.quote,A[0]===undefined?null:A[0]),list(Q.quote,A[1]===undefined?null:A[1])].concat(A.slice(2)))});
+mac('store',function(f){
+  var r=f.cdr.car,val=f.cdr.cdr instanceof Cons?f.cdr.cdr.car:null,nm=r instanceof Cons?r.car:null,ix=r instanceof Cons?r.cdr:null;
+  if(nm===S('funcall'))return fromArr([S('funcall'),ix.car,val].concat(toArr(ix.cdr)));
+  if(nm===S('arraycall'))return fromArr([S('funcall'),ix.cdr.car,val].concat(toArr(ix.cdr.cdr)));
+  return fromArr([S('funcall'),list(Q.quote,nm),val].concat(toArr(ix)));
+});
+def('getlength',a1('getlength',function(a){if(!(a instanceof LArr))throw new LErr('getlength: non array ',[a]);return a.v.length}));
+def('arraydims',a1('arraydims',function(x){var a=x instanceof Sym?x.fn:x;if(!(a instanceof LArr))throw new LErr('arraydims: non array ',[x]);return fromArr([a.type].concat(a.dims))}));
+def('array-type',a1('array-type',function(a){if(!(a instanceof LArr))throw new LErr('array-type: non array passed ',[a]);return a.type}));
+def('listarray',function(A){var a=A[0] instanceof Sym?A[0].fn:A[0];if(!(a instanceof LArr))throw new LErr('listarray: non array ',[A[0]]);var n=A.length>1?A[1]|0:a.v.length;return fromArr(a.v.slice(0,n))});
+def('fillarray',function(A){var a=A[0] instanceof Sym?A[0].fn:A[0],l=toArr(A[1]);if(a instanceof LArr&&l.length)for(var i=0;i<a.v.length;i++)a.v[i]=l[Math.min(i,l.length-1)];return A[0]});
+
+/* format (lisplib/format.l): the directives ~a (princ), ~s (prin1), ~d, ~b, ~o, ~x (the number in that radix), ~c (the character),
+   ~% (a newline), ~& (one unless at the start of a line), ~~ and ~t (to the column), each with a column count before it that pads
+   it out (on the right for ~a and ~s, the left for the numbers). Its first argument t is the terminal, nil makes the text a symbol
+   it returns, else a port */
+function fmtText(ctl,args,port){
+  var o='',k=0;
+  function arg(){return k<args.length?args[k++]:null}
+  function pad(s,n,left){while(s.length<n)s=left?' '+s:s+' ';return s}
+  for(var i=0;i<ctl.length;i++){
+    var c=ctl.charAt(i);
+    if(c!=='~'){o+=c;continue}
+    var p='';while(i+1<ctl.length&&/[0-9,]/.test(ctl.charAt(i+1)))p+=ctl.charAt(++i);
+    var d=ctl.charAt(++i).toLowerCase(),n=parseInt(p,10)||0;
+    switch(d){
+    case 'a':o+=pad(patomStr(arg()),n,false);break;
+    case 's':o+=pad(prin(arg(),true),n,false);break;
+    case 'd':case 'b':case 'o':case 'x':{var x=arg();o+=pad(typeof x==='number'||typeof x==='bigint'?x.toString({d:10,b:2,o:8,x:16}[d]):patomStr(x),n,true);break}
+    case 'c':{var ch=arg();o+=typeof ch==='number'?String.fromCharCode(ch):patomStr(ch);break}
+    case '%':for(var m=Math.max(1,n);m>0;m--)o+='\n';break;
+    case '&':{var at=o.length?o.charAt(o.length-1)==='\n':col(port)===0;if(!at)o+='\n';break}
+    case '~':o+='~';break;
+    case 't':{var cc=(o.lastIndexOf('\n')<0?col(port)+o.length:o.length-o.lastIndexOf('\n')-1);while(cc<n){o+=' ';cc++}break}
+    default:throw new LErr('format: unknown directive ~'+d,[]);
+    }
+  }
+  return o;
+}
+def('format',function(A){
+  if(A.length<2)throw new LErr('incorrect number of args to',[S('format')]);
+  var dest=A[0],ctl=A[1],t=fmtText(typeof ctl==='string'?ctl:patomStr(ctl),A.slice(2),dest===T?null:dest);
+  if(dest===null)return new Sym(t);
+  out(t,dest===T?outPort():dest);return null;
+});
+
+/* loop (lisplib/loop.l, autoloaded with machacks.l the first time): for x from a [to|below|downto b] [by c], for x in l, for x on l,
+   for x = e [then e], repeat n, with x [= e], while and until, do, collect, append, nconc, sum, count, maximize and minimize (each
+   with into), when, if and unless before one clause, initially, finally and return. It gives what it gathered, or nil */
+var LOOPLOADED=false,LOOPKW='for as repeat with while until do doing collect collecting append appending nconc nconcing sum summing count counting maximize minimize when if unless initially finally return and'.split(' ');
+function numV(x){return x instanceof Flo?x.f:Number(x)}
+function isLoopKw(x){return x instanceof Sym&&LOOPKW.indexOf(x.n)>=0}
+nl('loop',function*(l){
+  if(!LOOPLOADED){LOOPLOADED=true;out('[autoload /usr/lib/lisp/loop]\n[fasl /usr/lib/lisp/loop.o]\n[fasl /usr/lib/lisp/machacks.o]\n')}
+  var W=toArr(l),i=0,iters=[],body=[],init=[],fin=[],saved=[],acc={v:null,kind:null},intos={};
+  function kw(x,n){return x instanceof Sym&&x.n===n}
+  function forms(){var F=[];while(i<W.length&&!isLoopKw(W[i]))F.push(W[i++]);return F}
+  function clause(){ /* one body clause: [kind, ...] */
+    var w=W[i++],n=w instanceof Sym?w.n:'';
+    if(n==='do'||n==='doing')return ['do',forms()];
+    if(n==='return')return ['return',W[i++]];
+    if(/^(collect|append|nconc|sum|count|maximize|minimize)/.test(n)){
+      var e=W[i++],into=null;if(kw(W[i],'into')){i++;into=W[i++]}
+      return ['acc',{collecting:'collect',summing:'sum',counting:'count',appending:'append',nconcing:'nconc',maximizing:'maximize',minimizing:'minimize'}[n]||n,e,into];
+    }
+    if(n==='when'||n==='if'||n==='unless'){var t=W[i++],c=clause(),cs=[c];while(kw(W[i],'and')){i++;cs.push(clause())}return ['cond',n==='unless',t,cs]}
+    if(n==='while'||n==='until')return ['test',n==='until',W[i++]];
+    throw new LErr('loop: unknown keyword',[w]);
+  }
+  while(i<W.length){
+    var w=W[i];
+    if(kw(w,'for')||kw(w,'as')){
+      i++;var v=W[i++],how=W[i++],it={v:v};
+      if(kw(how,'from')||kw(how,'upfrom')||kw(how,'downfrom')){it.k='num';it.from=W[i++];it.down=kw(how,'downfrom');
+        while(i<W.length&&(kw(W[i],'to')||kw(W[i],'upto')||kw(W[i],'below')||kw(W[i],'downto')||kw(W[i],'above')||kw(W[i],'by'))){var b=W[i++].n,e2=W[i++];if(b==='by')it.by=e2;else{it.to=e2;it.excl=b==='below'||b==='above';if(b==='downto'||b==='above')it.down=true}}}
+      else if(kw(how,'in')){it.k='in';it.l=W[i++];if(kw(W[i],'by')){i++;it.by=W[i++]}}
+      else if(kw(how,'on')){it.k='on';it.l=W[i++]}
+      else if(kw(how,'=')){it.k='eq';it.e=W[i++];if(kw(W[i],'then')){i++;it.then=W[i++]}}
+      else throw new LErr('loop: unknown for clause',[how]);
+      iters.push(it);continue;
+    }
+    if(kw(w,'repeat')){i++;iters.push({k:'repeat',n:W[i++]});continue}
+    if(kw(w,'with')){i++;var wv=W[i++],we=null;if(kw(W[i],'=')){i++;we=W[i++]}iters.push({k:'with',v:wv,e:we});continue}
+    if(kw(w,'initially')){i++;init=init.concat(forms());continue}
+    if(kw(w,'finally')){i++;fin=fin.concat(forms());continue}
+    body.push(clause());
+  }
+  function* addTo(kind,into,x){
+    var box=into?(intos[into.n]||(intos[into.n]={v:null,kind:kind,sym:into})):acc;
+    if(!box.kind)box.kind=kind;
+    var cur=into?into.v:box.v,r;
+    if(kind==='collect')r=yield* applyFn(S('append'),[cur,list(x)]);
+    else if(kind==='append'||kind==='nconc')r=yield* applyFn(S('append'),[cur,x]);
+    else if(kind==='sum')r=yield* applyFn(S('plus'),[cur===null?0:cur,x]);
+    else if(kind==='count')r=x!==null?(cur===null?0:cur)+1:(cur===null?0:cur);
+    else if(kind==='maximize')r=cur===null?x:(yield* applyFn(S('greaterp'),[x,cur]))!==null?x:cur;
+    else r=cur===null?x:(yield* applyFn(S('lessp'),[x,cur]))!==null?x:cur;
+    if(into)into.v=r;else box.v=r;
+  }
+  var RET={};
+  function* run(cs){
+    for(var k=0;k<cs.length;k++){
+      var c=cs[k];
+      if(c[0]==='do'){for(var f=0;f<c[1].length;f++)yield* ev(c[1][f])}
+      else if(c[0]==='return'){RET.v=yield* ev(c[1]);return 'ret'}
+      else if(c[0]==='acc')yield* addTo(c[1],c[3],yield* ev(c[2]));
+      else if(c[0]==='test'){var tv=yield* ev(c[2]);if((tv===null)!==c[1])return 'end'}
+      else if(c[0]==='cond'){var cv=yield* ev(c[2]);if((cv!==null)!==c[1]){var r=yield* run(c[3]);if(r)return r}}
+    }
+    return null;
+  }
+  try{
+    for(var q=0;q<iters.length;q++){
+      var it=iters[q];
+      if(it.k==='repeat'){it.left=yield* ev(it.n);continue}
+      if(it.k==='with'){bind1(it.v,it.e===null?null:yield* ev(it.e),saved);continue}
+      if(it.k==='num'){bind1(it.v,yield* ev(it.from),saved);it.lim=it.to===undefined?null:yield* ev(it.to);it.step=it.by===undefined?1:yield* ev(it.by);it.first=true;continue}
+      if(it.k==='in'||it.k==='on'){it.rest=yield* ev(it.l);bind1(it.v,null,saved);continue}
+      if(it.k==='eq')bind1(it.v,null,saved);
+    }
+    var first=true;
+    for(var f0=0;f0<init.length;f0++)yield* ev(init[f0]);
+    for(;;){
+      var done=false;
+      for(var r=0;r<iters.length&&!done;r++){
+        var x=iters[r];
+        if(x.k==='repeat'){if(x.left<=0)done=true;else x.left--}
+        else if(x.k==='num'){
+          if(!x.first)x.v.v=yield* applyFn(S(x.down?'difference':'plus'),[x.v.v,x.step]);x.first=false;
+          if(x.lim!==null){var a0=numV(x.v.v),l0=numV(x.lim);
+            var cmp=x.down?(x.excl?a0<=l0:a0<l0):(x.excl?a0>=l0:a0>l0);if(cmp)done=true}
+        }
+        else if(x.k==='in'){if(!(x.rest instanceof Cons))done=true;else{x.v.v=x.rest.car;x.rest=x.by?yield* applyFn(yield* ev(x.by),[x.rest]):x.rest.cdr}}
+        else if(x.k==='on'){if(!(x.rest instanceof Cons))done=true;else{x.v.v=x.rest;x.rest=x.rest.cdr}}
+        else if(x.k==='eq'){x.v.v=first||x.then===undefined?yield* ev(x.e):yield* ev(x.then)}
+      }
+      if(done)break;
+      first=false;
+      var how2=yield* run(body);
+      if(how2==='ret')return RET.v;
+      if(how2==='end')break;
+      if(++TICK>3000){TICK=0;yield {tick:true}}
+    }
+    for(var f1=0;f1<fin.length;f1++)yield* ev(fin[f1]);
+    return acc.v;
+  }finally{unbind(saved)}
+});
 nl('errset',function*(l){ /* (errset form [flag]): (value), or what the error gives back, its message printed if flag */
   var flag=l instanceof Cons&&l.cdr instanceof Cons?yield* ev(l.cdr.car):T;
   var e0=ESET,np0=NP,P0=PROGS.length,C0=CATCHES.length,L0=LEX.length;ESET=e0+1;
