@@ -18,7 +18,10 @@ Phosphor.setup(function(P){
   /* STARTUP.COM, which SYSINIT has the STARTUP process run at each boot: a short one in its form, not DIGITAL's */
   f('/sys0/sysexe/startup.com;1',['$ ! VAX/VMS system startup','$ SET NOON','$ RUN SYS$SYSTEM:SYSGEN','AUTOCONFIGURE ALL','$ @SYS$MANAGER:VMSIMAGES INSTALL','$ RUN SYS$SYSTEM:JOBCTL','$ @SYS$MANAGER:SYSTARTUP','$ EXIT']);
   P.put('/sys0/sysexe/sysuaf.dat;1','f',{owner:'system',date:SD,bin:true,size:120*512,prot:true});
-  exe('/sys0/syshlp/helplib.hlb;1',1450*512);exe('/sys0/syshlp/edthelp.hlb;1',210*512);exe('/sys0/syshlp/mailhelp.hlb;1',96*512);
+  /* SYS$HELP's libraries, in blocks, as V4.6's DIRECTORY/SIZE lists them */
+  [['acledt',44],['anlrmshlp',16],['cafhelp',10],['debughlp',516],['diskquota',11],['edfhlp',21],['edthelp',154],['exchnghlp',133],['helplib',2235],['instalhlp',16],
+   ['latcp',27],['mailhelp',114],['mnrhelp',26],['ncphelp',240],['patchhelp',56],['phonehelp',13],['sda',53],['shwclhelp',91],['sysgen',66],['teco',45],['tpuhelp',280],
+   ['uafhelp',116],['vmstlrhlp',20],['wp',21]].forEach(function(r){exe('/sys0/syshlp/'+r[0]+'.hlb;1',r[1]*512)});
   exe('/sys0/syslib/dcltables.exe;1',356*512);exe('/sys0/syslib/librtl.exe;1',420*512);exe('/sys0/syslib/starlet.olb;1',3810*512);
   exe('/sys0/sysmsg/sysmsg.exe;1',540*512);exe('/sys0/syserr/errlog.sys;1',220*512);
   f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);

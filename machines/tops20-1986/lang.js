@@ -2022,7 +2022,7 @@ function forddt(job,first){
       if(/\?$/.test(s)){say([' one of the following:'].concat(T.cols(FDTCMD).map(function(x){return ' '+x.trim()})));return loop()}
       var k=T.kwOf(w,FDTCMD);
       if(!k){T.err('?Does not match switch or keyword - "'+w+'"');return loop()}
-      if(k==='HELP'){say(T.hlp('fortra'));say(['']);return loop()}
+      if(k==='HELP'){say(T.hlp('forddt'));say(['']);return loop()}
       if(k==='START'){say(['']);job.started=true;drive(job);return}
       if(k==='CONTINUE'){if(!job.started){P.typeLine('?Program not started');return loop()}say(['','']);drive(job);return}
       if(k==='STOP'){say(['']);finish(job,new Stop(null));return}

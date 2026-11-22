@@ -4,7 +4,7 @@
    E, B and G with their variants. Loaded the first time EDIT runs.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The prompts, messages and layouts are EDIT's, as it runs under TOPS-20 7.1 on KLH10 (the panda distribution); the
-   code is new, and the help it types is this terminal's own (HLP:EDIT.HLP). */
+   code is new; the help it types is HLP:EDIT.HLP, the distribution's own. */
 Phosphor.setup(function(P){
 'use strict';
 var T=P.tops20,up=T.up,say=T.say;

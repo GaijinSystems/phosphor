@@ -382,16 +382,9 @@ verb('edit',2,function(a,q,raw){ /* EDT, in its line mode */
   var U=10000,B=(r.e?P.text(r.e.node):[]).map(function(t,i){return {n:(i+1)*U,t:t}}),cur=0;
   function num(n){var i=Math.floor(n/U),f=n%U?('.'+String(n%U).padStart(4,'0')).replace(/0+$/,''):'';return (String(i).padStart(5)+f).padEnd(12)}
   function line(i){return i<B.length?num(B[i].n)+B[i].t:'[EOB]'}
-  /* HELP in line mode, in the layout of EDT's own (VAX/VMS V4.6): the topic's name between blank lines, its text from the
-     left margin, lines holding a blank between paragraphs, and the commands under "Additional information available:",
-     seven to a line in columns of eleven. The texts are this terminal's own, for the commands it has */
-  var EDTHELP={EXIT:['Writes the buffer to a new version of the file and leaves EDT.'],INSERT:['Puts the lines you type before the current line. CTRL/Z ends the insert.'],
-    QUIT:['Leaves EDT without writing the file.'],TYPE:['Types lines: TYPE n for line n, TYPE WHOLE for them all. RETURN alone','types the next line.'],
-    HELP:['HELP topic gives the help on one of these commands.']};
-  function edtHelp(t){
-    var k=Object.keys(EDTHELP).filter(function(x){return t&&x.indexOf(t)===0})[0]||'HELP';
-    P.say(['',k,''].concat(EDTHELP[k],k==='HELP'?[' ','','Additional information available:','',Object.keys(EDTHELP).sort().map(function(x){return x.padEnd(11)}).join('').trimEnd(),'']:['']));
-  }
+  /* HELP in line mode: EDT's own library, SYS$HELP:EDTHELP.HLB, as V4.6's EDT types it (help.js): no screens and no prompts, the
+     text from the left margin, then the * prompt again. HELP alone is its HELP topic with the list of every command */
+  function edtHelp(t){helpLib('EDTHELP',['help.js','edthelp.js'],function(tree){P.say(P.vmsHelp.text(tree,t,0))},true)}
   if(!r.e)P.typeLine('Input file does not exist');
   P.typeLine(line(0));
   function insert(){
@@ -794,23 +787,9 @@ verb('differences',3,function(a,q,raw){
    under it; with more people than fit, the viewports share the 20 lines. A word that is not a command is a person to
    DIAL. OPERATOR is the only other person logged in, and does not answer: the call rings until a key is pressed, and
    that key then counts as typed. The messages on the message line are PHONE's own; DIRECTORY and HELP fill the screen
-   below the dashes until a key is pressed. The HELP texts are this terminal's own, in the layout of PHONE's */
+   below the dashes until a key is pressed. HELP is PHONE's own library, SYS$HELP:PHONEHELP.HLB */
 var PHONEC=['answer','dial','directory','exit','facsimile','hangup','help','hold','mail','phone','reject','unhold'];
-var PHONEHELP={
-  HELP:['HELP shows how to use PHONE: HELP and the name of a command, or of one of','the topics below, shows that one.','','        HELP topic','','The text stays on the screen until you press a key.'],
-  ANSWER:['Answers the call that is ringing your terminal.','','        ANSWER'],
-  CHARACTERS:['The keys PHONE treats specially:','','DELETE      rubs out the last character','RETURN      ends a command; in a conversation, starts a new line','CTRL/U      clears the command, or the line in your viewport','CTRL/W      draws the whole screen again','CTRL/Z      leaves PHONE (EXIT); in a conversation, hangs up'],
-  DIAL:['Calls a user, on this node or another. The call rings every ten seconds','until it is answered or rejected, or until you press a key. A word that','is no command is taken as the name to call.','','        DIAL [node::]user-name'],
-  DIRECTORY:['Lists the users you could call on a node, and whether each one can be','called now.','','        DIRECTORY [node[::]]'],
-  EXIT:['Hangs up, and leaves PHONE.','','        EXIT'],
-  FACSIMILE:['Sends a file to everyone in the conversation, as if you typed it.','','        FACSIMILE file-spec'],
-  HANGUP:['Ends every link you have, held ones too, and stays in PHONE.','','        HANGUP'],
-  HOLD:['Puts everyone you are talking to on hold.','','        HOLD'],
-  MAIL:['Leaves a one-line message for someone who does not answer.','','        MAIL [node::]user-name "message"'],
-  REJECT:['Turns down the call that is ringing your terminal. REJECT EXIT also','leaves PHONE.','','        REJECT [EXIT]'],
-  SWITCH_HOOK:['In a conversation what you type goes to the others; a line that begins','with the switch hook is a command. It shows in column 1 of the second','line: % unless PHONE/SWITCH_HOOK gave another.'],
-  UNHOLD:['Takes back the last HOLD.','','        UNHOLD']};
-var PHTOPIC={CHARACTERS:'Characters',SWITCH_HOOK:'Switch_hook'}; /* the topics that are no command, as the list shows them */
+var PHTREE=null; /* PHONE's help library, SYS$HELP:PHONEHELP.HLB (help.js, phonehelp.js), loaded when PHONE starts */
 verb('phone',2,function(a,q,raw){
   var hook='%',size=10,scroll=true;
   slashes(raw.replace(/"(?:[^"]|"")*"/g,function(x){return x.replace(/\//g,'\u0001')})).forEach(function(x){
@@ -820,7 +799,7 @@ verb('phone',2,function(a,q,raw){
     else if(abbr(k,'noscroll',3))scroll=false;
   });
   var first=raw.trim().replace(/^\$\s*/,'').replace(/"(?:[^"]|"")*"|\/[^\s\/]*/g,function(x){return x.charAt(0)==='"'?x:' '}).trim().split(/\s+/).slice(1).join(' ');
-  phone(hook,size,scroll,first);
+  helpLib('PHONEHELP',['help.js','phonehelp.js'],function(t){PHTREE=t;phone(hook,size,scroll,first)});
 },['scroll','switch_hook','viewport_size']);
 function phone(hook,size,scroll,first){
   var me=up(P.st.user),node=nodeName(),meName=node+'::'+me;
@@ -867,15 +846,10 @@ function phone(hook,size,scroll,first){
       ring={v:v,t:S.every(10000,function(){msg=ringing(v);draw()})};
       msg=ringing(v);
     }
-    function help(t){ /* the topic's name, its text, and with HELP alone or a topic not there the list of topics */
-      var keys=Object.keys(PHONEHELP).sort(),L=[],T=up(t||'').replace(/^\s+|\s+$/g,''),k=T?keys.filter(function(x){return x.indexOf(T)===0}):['HELP'];
-      if(!k.length)L.push('Sorry, no documentation on  '+T);
-      k.forEach(function(x,i){if(i)L.push('');L.push(x,'');L=L.concat(PHONEHELP[x])});
-      if(!T||!k.length){
-        var row='';L.push('','','Additional information available:','');
-        keys.forEach(function(n){var s=PHTOPIC[n]||n,w=Math.ceil((s.length+1)/11)*11;if(row.length+w>77){L.push(row.trimEnd());row=''}row+=s.padEnd(w)});
-        L.push(row.trimEnd());
-      }
+    function help(t){ /* what LBR gives for the request, from the line under the dashes; the last 20 lines of it when it is longer (V4.6) */
+      var L=P.vmsHelp.text(PHTREE,up(t||'').trim(),0).map(function(l){return l.replace(/[^\t]*\t/g,function(x){return x.slice(0,-1)+' '.repeat(8-(x.length-1)%8)})});
+      if(L[0]==='')L.shift();
+      L.push(''); /* and the line the cursor waits on */
       over=L.slice(-20);msg='Press any key to cancel the help information and continue.';
     }
     function directory(w){
@@ -1164,70 +1138,44 @@ function loggedIn(site,note){
     if(r.e&&!r.e.node.prot&&!r.e.node.bin)P.runScript(P.text(r.e.node));
   });
 }
-/* real DCL HELP stands in for the terminal's. The library's layout, as VAX/VMS V4.6's HELP shows it: the topic's name,
-   its text four columns in, and the topics there are, in order, seven to a line in columns of eleven, under two blank
-   lines and "Additional information available:"; a topic not there is "  Sorry, no documentation on  NAME" and the
-   list again; then "Topic?" until a blank line. The texts are this terminal's own, short ones, not DIGITAL's */
-var TOPICS={ /* each: its lines, as HELP prints them under the name */
-  HELP:['Shows what each command does. HELP name shows one topic; a part of a name','shows every topic it begins. Press RETURN at Topic? to leave.','','Format:','','','  HELP [topic]'],
-  ':=':['NAME := text gives a symbol a string, in capitals, unless it is in quotes.','NAME :== text gives a global symbol one.','','Format:','','','  symbol-name :[=]= string'],
-  '=':['NAME = expression gives a symbol a value: integers, "strings" and symbols,','with + - * / and parentheses. NAME == expression gives a global symbol one.','\'NAME\' in a command puts in its value; inside quotes, \'\'NAME\'.','','Format:','','','  symbol-name =[=] expression'],
-  DIRECTORY:['Lists files. DIR *.COM, DIR/SIZE, DIR/DATE, DIR *.*;*, DIR A.TXT,B.TXT.','','Format:','','','  DIRECTORY [file-spec[,...]]','',
-    '/DATE      Includes the creation date of each file.','/SIZE      Includes the size of each file, in blocks used.'],
-  TYPE:['Prints a file. TYPE README.TXT, or a list: TYPE A.TXT,B.TXT. With no file','type, the type is LIS: TYPE NOW. for a file with none.','','Format:','','','  TYPE file-spec[,...]'],
-  COPY:['COPY from to. Makes a new version of to.','','Format:','','','  COPY input-file-spec output-file-spec'],
-  APPEND:['Adds files to the end of another one.','','Format:','','','  APPEND input-file-spec[,...] output-file-spec'],
-  DELETE:['DELETE FILE.TXT;1. The version number is required.','A wildcard may stand for the name, the type or the version: DELETE *.TMP;*.','','Format:','','','  DELETE file-spec;version[,...]'],
-  PURGE:['Deletes all but the newest version of each file.','With no file-spec, PURGE purges every file in the default directory.','','Format:','','','  PURGE [file-spec]'],
-  RENAME:['RENAME old new.','','Format:','','','  RENAME input-file-spec output-file-spec'],
-  CREATE:['CREATE name, then type it, then ctrl-z. CREATE/DIRECTORY [.NAME].','','Format:','','','  CREATE file-spec','  CREATE/DIRECTORY directory-spec','',
-    '/DIRECTORY Creates a new directory or subdirectory.'],
-  EDIT:['EDT, in its line mode. I to insert, ctrl-z to stop, T WHOLE, EXIT.','QUIT leaves without writing the file. HELP lists these commands.','','Format:','','','  EDIT file-spec'],
-  SEARCH:['Types the lines of files that have a string in them.','','Format:','','','  SEARCH file-spec[,...] search-string[,...]'],
-  DIFFERENCES:['Compares two files, or a file and its last version, line by line.','','Format:','','','  DIFFERENCES input1-file-spec [input2-file-spec]'],
-  PRINT:['Queues files for the line printer, SYS$PRINT. SHOW QUEUE lists the jobs.','','Format:','','','  PRINT file-spec[,...]'],
-  DEFINE:['Gives a logical name an equivalence: DEFINE WORK DUA0:[GUEST.SRC].','ASSIGN is the same, the other way round. DEASSIGN takes it away.','','Format:','','','  DEFINE logical-name equivalence-name'],
-  ASSIGN:['ASSIGN equivalence-name logical-name. See DEFINE.','','Format:','','','  ASSIGN equivalence-name logical-name'],
-  DEASSIGN:['Takes away a logical name.','','Format:','','','  DEASSIGN logical-name'],
-  SET:['SET DEFAULT [.NAME] or [-] to move about.','','Format:','','','  SET option','',
-    'DEFAULT    SET DEFAULT directory-spec','PASSWORD   Not allowed for this account.','PROMPT     SET PROMPT[=string]. In quotes for blanks or small letters;',
-    '           with no string, the prompt is $ again.','PROTECTION SET PROTECTION=(S:RWED,O:RWED,G:RE,W) file-spec','TERMINAL, VERIFY and NOVERIFY are accepted, and change nothing here.'],
-  SHOW:['SHOW TIME (or DAYTIME), USERS, SYSTEM, DEFAULT, PROCESS, MEMORY, DEVICE,','QUOTA, TERMINAL, STATUS, QUEUE, LOGICAL [name]. SHOW SYMBOL name displays','a symbol; SHOW SYMBOL/ALL lists them.','','Format:','','','  SHOW option'],
-  WRITE:['Writes a line to your terminal.','','Format:','','','  WRITE SYS$OUTPUT text'],
-  RUN:['Runs a program. RUN [GAMES]STARTREK. DIR [GAMES] lists them.','','Format:','','','  RUN file-spec'],
-  PHONE:['Talks to another user at their terminal, on a screen of its own. HELP there','lists its commands; EXIT, or CTRL/Z, leaves it.','','Format:','','','  PHONE [phone-command]'],
-  '@':['Executes a command procedure. The file type is .COM unless you give one.','','Format:','','','  @file-spec'],
-  LOGOUT:'Ends your session.',MAIL:'Reads your mail.',ABOUT:'Who owns this machine.',
-  CONNECT:['Plugs the terminal into another machine.','With no name, lists the machines on the line.','','Format:','','','  CONNECT [name]'],
-  CONSOLE:['Walks to the VAX\'s console terminal, OPA0:, in the machine room, and back','again to your own, TXA2:. CTRL/P at your own terminal walks there and types','CTRL/P on it, which gives the console program, >>>.','','Format:','','','  CONSOLE'],
-  SOUND:'Keyclicks on or off.',FILL:'A bigger screen, on or off.',EFFECTS:'Tube effects. EFFECTS AUTO, FULL or LITE.',SOURCE:'Where to get this terminal.'};
-function topicNames(){return Object.keys(TOPICS).filter(function(k){return k==='CONNECT'?P.allowed.length>1:k!=='CONSOLE'||!!P.profile.destroy}).sort()}
-function topicList(){ /* seven columns of eleven; a longer name takes two */
-  var L=['','','  Additional information available:',''],row='';
-  topicNames().forEach(function(n){
-    var w=Math.ceil((n.length+1)/11)*11;
-    if(row.length+w>77){L.push('  '+row.trimEnd());row=''}
-    row+=n.padEnd(w);
-  });
-  if(row)L.push('  '+row.trimEnd());
-  return L.concat(['']);
+/* HELP: VAX/VMS V4.6's HELP facility (help.js) with its library SYS$HELP:HELPLIB.HLB (helplib.js), loaded the first time it
+   runs. HELP/NOPROMPT shows the topic and goes back to DCL. The terminal's own commands are topics this site added to the
+   library, in its form; their texts are this terminal's */
+var SITEHELP={
+  ABOUT:['  Who owns this machine.','','  Format:','','    ABOUT'],
+  CONNECT:['  Plugs the terminal into another machine.  With no name, lists the','  machines on the line.','','  Format:','','    CONNECT [name]'],
+  CONSOLE:['  Walks to the VAX\'s console terminal, OPA0:, in the machine room, and','  back again to your own, TXA2:.  CTRL/P at your own terminal walks there','  and types CTRL/P on it, which gives the console program, >>>.','','  Format:','','    CONSOLE'],
+  EFFECTS:['  Tube effects: EFFECTS AUTO, FULL or LITE.'],
+  FILL:['  A bigger screen, on or off.'],
+  SOUND:['  Keyclicks on or off.'],
+  SOURCE:['  Where to get this terminal.']};
+function siteHelp(){
+  return Object.keys(SITEHELP).filter(function(k){return k==='CONNECT'?P.allowed.length>1:k!=='CONSOLE'||!!P.profile.destroy}).map(function(k){return '1 '+k+'\n'+SITEHELP[k].join('\n')}).join('\n');
 }
-function topicText(k){return ['',k,''].concat([].concat(TOPICS[k]).map(function(l){return l&&'    '+l}))}
+function helpLib(lib,files,then,keep){ /* the library's text, loading it (and HELP) the first time; then(tree), or its error.
+  keep: its lines as they are, trailing blanks too (EDT's HELP types them) */
+  var ok=false;
+  P.queue(function(){return P.load(files).then(function(x){ok=x})});
+  P.queue(function(){
+    var t=ok&&P.vmsHelp&&P.vmsHelp.tree(lib,lib==='HELPLIB'?siteHelp():'',keep);
+    if(!t){err('%HELP-F-OPENIN, error opening SYS$SYSROOT:[SYSHLP]'+lib+'.HLB; as input','-RMS-E-FNF, file not found');return}
+    then(t);
+  });
+}
+P.helpLib=helpLib;
 P.command({names:['help'],noHelpFlag:true,terminal:true,run:function(a,raw,w){
-  function topic(q){
-    var ks=topicNames().filter(function(x){return x.indexOf(q)===0});
-    if(!ks.length){P.say(['  Sorry, no documentation on  '+q].concat(topicList()));return}
-    var L=[];ks.forEach(function(k){L=L.concat(topicText(k))});
-    P.say(L.concat(['']));
+  var s=String(raw||'').replace(/^\s*\$?\s*/,''),v=String(w&&w[0]||'help'),noprompt=false,bad=null,m;
+  if(s.toLowerCase().indexOf(v.toLowerCase())===0)s=s.slice(v.length);
+  if(/\//.test(v))s=v.slice(v.indexOf('/'))+' '+s; /* the verb's own qualifiers, if the line came split there */
+  while((m=/^\s*\/([a-z_]+)(=\S*)?/i.exec(s))){ /* HELP's qualifiers, before the topic: a slash after that is a topic's (HELP DIRECTORY /SIZE) */
+    var k=up(m[1]);
+    if(abbr(k,'NOPROMPT',3))noprompt=true;
+    else if(abbr(k,'PROMPT',2)||abbr(k,'PAGE',2)||abbr(k,'NOPAGE',3)){if(m[2])bad=bad||['%DCL-W-NOVALU, value not allowed - remove value specification',' \\'+k+'=\\']}
+    else if(!abbr(k,'LIBRARY',3)&&!abbr(k,'LIBLIST',4)&&!abbr(k,'USERLIBRARY',2)&&!abbr(k,'OUTPUT',2)&&!abbr(k,'INSTRUCTIONS',2)&&!abbr(k,'NOINSTRUCTIONS',4))break;
+    s=s.slice(m[0].length);
   }
-  var t=up(w.slice(1).join(' ').trim());
-  if(t)topic(t);else P.say(topicText('HELP').concat(topicList()));
-  (function ask(){
-    P.ask('Topic? ',function(l){
-      if(!l||!l.trim()||l===P.INT)return;
-      topic(up(l.trim()));
-      ask();
-    });
-  })();
+  if(bad){err.apply(null,bad);return} /* HELP/PAGE=NOSUCH: DCL's own answer (V4.6) */
+  m=['','',s.trim()];
+  helpLib('HELPLIB',['help.js','helplib.js'],function(t){P.vmsHelp.session(t,m[2],null,noprompt)});
 }});
 })(window.Phosphor);
