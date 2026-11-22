@@ -342,8 +342,8 @@ The letter arrives in the reader, as mail did: `QUERY READER ALL` shows it, `REA
 `QUERY NAMES`, `MSG`, `SPOOL`, `LINK`, `DETACH`, `DEFINE`, `PURGE`, `ORDER`, `CHANGE`, `TRANSFER`, `IPL CMS`,
 `LOGOFF`), `CP` alone or `#CP` gives CP the terminal until `BEGIN`, and CP's line editing works: `#` ends a line
 and starts another, `@` takes back a character, `"` makes the next one plain. `LINK MAINT 191 291 RR` and then
-`ACCESS 291 B` reach another user's disk. `HELP` lists its topics, and among them the terminal's own words, which
-work here as on every machine. After `LOGOFF`, `LOGON GUEST` takes the password the log message gives.
+`ACCESS 291 B` reach another user's disk. Release 6 had no CMS `HELP`; here `HELP` gives the terminal's own words, which
+work here as on every machine, and any other topic is not found. After `LOGOFF`, `LOGON GUEST` takes the password the log message gives.
 
 MAINT, the system programmer, has classes B, C, E and G, as in IBM's Release 6 starter directory: `LOGON MAINT` with
 CPCMS, the password IBM shipped VM/370 with
@@ -411,8 +411,8 @@ parentheses (`dl (a b)` runs `dl` twice), and, as Multics did, `#` erases the ch
 line. `qedx` is a real editor, with no prompt: `a` to type lines, `\f` to stop, `1,$p`, `s/old/new/`, `w name`, `q`.
 An `exec_com` segment (`name.ec`) runs with `&1` to `&9`, `&if [...] &then ... &else`, `&goto`, `&print` and `&quit`.
 
-The letter is the mail in `Guest.mbx`; `help` prints the info segments in `>doc>info` a block at a time, and `help`
-on its own lists, under a heading of their own, the terminal's own words (`about`, `source`, `sound`, `fill`,
+The letter is the mail in `Guest.mbx`; `help` prints the few info segments in `>doc>info` that date from the machine's own
+time a block at a time, and `help` on its own lists, under a heading of their own, the terminal's own words (`about`, `source`, `sound`, `fill`,
 `effects`, `connect`) and your text commands with them. What the guest writes, renames or deletes in the home
 directory is kept in the browser (see [Saves](#saves)), up to the guest's quota of 1024 records, 4 MB; past that a
 write says `Record quota overflow.` `Repair.SysAdmin` is the privileged account that reads and changes nearly
@@ -501,8 +501,9 @@ Commodore 64, light blue on blue, with BASIC V2 (`LOAD"$",8` then `LIST` for the
 `LOAD"NAME",8`), until `RESET`, which is the reset button, or a reload.
 
 The terminal's own commands are words typed at `READY.`: `FILL`, `SOUND ON` and `SOUND OFF`,
-`EFFECTS` (with `AUTO`, `FULL` or `LITE`), `CONNECT` and `SOURCE`; `HELP` lists them, except after an error in a
-program, when it does what BASIC 7.0's `HELP` did: it lists the line the error was in, the error shown in reverse. Both BASICs
+`EFFECTS` (with `AUTO`, `FULL` or `LITE`), `CONNECT` and `SOURCE`. `HELP` is BASIC 7.0's own: after an error in a
+program it lists the line the error was in, the error shown in reverse, and otherwise prints nothing; in C64 mode it is a
+syntax error. Both BASICs
 were written for this terminal and checked against a C128 running in the VICE emulator: the boot
 screens, the messages, the editor's ways and what programs print. The characters are drawn for
 this terminal too; Commodore's ROMs are not used. `SOUND`, `PLAY` and the SID's registers make
