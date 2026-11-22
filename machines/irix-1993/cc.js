@@ -1837,7 +1837,7 @@ function driver(a,raw,words){
     if(ol!=='0'&&ol!=='1'){
       if(verbose){err(['/usr/lib/uopt','-v'].concat(G,W,EB,[tin,tmp('o'),'-t',ts,tmp('os')]).join(' ')+' ');var ru=null;try{ru=compileFile(f,opts,function(){},true,false,true)}catch(e){ru=null}
         var U3=O3&&P.irixO3?P.irixO3((ru||u).U):null; /* -O3: in umerge's order, and the functions it deletes */
-        err('uopt:'+(U3?U3.order.map(function(n){return (ru||u).U.funcs[n]}):(ru||u).U.order.filter(function(e){return e.fn}).map(function(e){return e.fn})).map(function(f){return ' '+f.name+'('+(U3&&U3.gone.has(f.name)?'deleted':blocks(f))+')'}).join('')+' ');times(3)}
+        err('uopt:'+(U3?U3.order.map(function(n){return (ru||u).U.funcs[n]}):(ru||u).U.order.filter(function(e){return e.fn}).map(function(e){return e.fn})).map(function(f){return ' '+f.name+'('+(U3&&U3.gone.has(f.name)?'deleted':blocks(U3&&P.irixMerge?P.irixMerge((ru||u).U,U3,f):f))+')'+(U3&&U3.kept(f.name)?'i':'')}).join('')+' ');times(3)}
       tin=tmp('o');
     }
     pass(['/usr/lib/ugen','-v'].concat(G,W,EB,[tin,'-o',tc],asm?['-l',s]:[],['-t',ts,'-temp',tg]).join(' '),3);
@@ -1885,6 +1885,7 @@ function blocks(F){
   function ex(e,test){
     if(!e||typeof e!=='object'||seen.indexOf(e)>=0)return;seen.push(e);
     if(Array.isArray(e)){e.forEach(function(x){ex(x)});return}
+    if(e.o==='call'&&e.inl){ex(e.args);(function rs(x){if(!x||typeof x!=='object')return;if(x.o==='return')n++;for(var k in x)if(k!=='ty'&&k!=='tk'&&k!=='fn'&&k!=='sym'&&k!=='inl'&&x[k]&&typeof x[k]==='object')rs(x[k])})(e.inl.body);st(e.inl.body);return} /* a body put in its caller: its blocks, and a block after each return in it */
     if(e.o==='call')n++;
     if(e.o==='and'||e.o==='or'){n+=test?1:2;ex(e.a,test);ex(e.b,test);return}
     if(e.o==='not'&&test){ex(e.a,true);return}

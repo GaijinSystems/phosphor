@@ -47,17 +47,20 @@ function flat(v){ /* an address as base + constant + the rest */
   return {base:null,off:0,terms:[v]};
 }
 /* -O3: uld makes every name but main's local to the program (no .globl), and what nothing names is left out: a variable no code
-   or initializer uses, an external nothing uses. umerge puts each call of the program's own functions (but the recursive ones)
-   into its caller, and orders the functions as it walks the calls from main: the functions a function names, the last named
-   first, before it; then the others as they come. uopt then deletes each function nothing calls or takes the address of any
+   or initializer uses, an external nothing uses. umerge puts each call of the program's own functions (but the recursive ones and
+   those of a variable number of arguments, and one called from more than one line unless it is small) into its caller, and orders
+   the functions as it walks the calls from main: the functions a function names, the one named last first, before it; then the
+   others as they come. uopt then deletes each function nothing calls or takes the address of any
    more, and ugen gives it an empty body */
 function o3Plan(U){
   var calls={},refs={},used=new Set(),dataFn=[],inlines={};
-  function add(a,n){if(a.indexOf(n)<0)a.push(n)}
+  function add(a,n){var i=a.indexOf(n);if(i>=0)a.splice(i,1);a.push(n)} /* in the order each is named last */
+  var lines={},ln=0;
   function walk(x,fn){ /* the variables x uses; with fn, the functions it calls and the ones it names otherwise, in turn */
     if(!x||typeof x!=='object')return;
     if(Array.isArray(x)){x.forEach(function(y){walk(y,fn)});return}
-    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&x.f.sym.kind==='fn'){if(fn){add(calls[fn],x.f.sym.name);add(refs[fn],x.f.sym.name);inlines[fn].push(x.f.sym.name)}walk(x.args,fn);return}
+    if(x.line!=null&&!x.ty)ln=x.line; /* a statement: the line the calls in it are on */
+    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&x.f.sym.kind==='fn'){var cn=x.f.sym.name;if(fn){add(calls[fn],cn);add(refs[fn],cn);inlines[fn].push(cn);(lines[cn]||(lines[cn]=new Set())).add(fn+':'+ln)}walk(x.args,fn);return}
     if(x.o==='var'&&x.sym){if(x.sym.kind==='fn'){if(fn)add(refs[fn],x.sym.name);else add(dataFn,x.sym.name)}else used.add(x.sym)}
     for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw'||k==='type')continue;var v=x[k];if(v&&typeof v==='object')walk(v,fn)}
   }
@@ -69,7 +72,8 @@ function o3Plan(U){
     while(st.length){var m=st.pop();if(m===n)return true;if(seen.has(m)||!calls[m])continue;seen.add(m);calls[m].forEach(function(z){st.push(z)})}
     return false;
   }
-  function inl(n){return !!U.funcs[n]&&!rec(n)&&!U.funcs[n].type.va}
+  /* a function called from more than one line is put in its callers only when its ucode is small: 18 instructions at most */
+  function inl(n){var F=U.funcs[n];return !!F&&!rec(n)&&!F.type.va&&!(F.type.knr&&F.params.some(function(p){return p.name==='va_alist'}))&&((lines[n]?lines[n].size:0)<=1||ucodeSize(F.body)<=18)}
   var keep=new Set(),todo=[];
   function want(n){if(U.funcs[n]&&!keep.has(n)){keep.add(n);todo.push(n)}}
   if(U.funcs.main)want('main');dataFn.forEach(want);
@@ -89,22 +93,82 @@ function o3Plan(U){
     else if(x.fn){if(fid[x.fn.name]==null)fid[x.fn.name]=id++}
     else if(x.fe)id++;
   });
-  return {used:used,fid:fid,gone:new Set(names.filter(function(n){return !keep.has(n)})),order:order,
+  return {used:used,fid:fid,gone:new Set(names.filter(function(n){return !keep.has(n)})),order:order,inl:inl,
+    kept:function(n){return !!lines[n]&&!inl(n)&&!rec(n)}, /* called, but not put in its callers: uopt -v marks it */
+    lines:function(n){return lines[n]?lines[n].size:0},
     inlined:function(n){return inlines[n].filter(function(c){return inl(c)&&c!==n})}};
 }
+function ucodeSize(x){ /* about how many ucode instructions accom makes of a statement or an expression (its lines not counted) */
+  if(!x||typeof x!=='object')return 0;
+  if(Array.isArray(x))return x.reduce(function(n,y){return n+ucodeSize(y)},0);
+  function direct(a){return a.o==='var'||a.o==='mem'&&direct(a.a)||a.o==='deref'&&a.a.o==='bin'&&a.a.b.o==='num'&&a.a.a.o==='addr'&&direct(a.a.a.a)||a.o==='deref'&&a.a.o==='addr'&&direct(a.a.a)}
+  function place(a){return direct(a)?0:a.o==='deref'?ucodeSize(a.a):a.o==='mem'?place(a.a):0}
+  switch(x.o){
+    case 'num':case 'str':case 'var':return 1;
+    case 'addr':return x.a.o==='var'||x.a.o==='str'?1:place(x.a)||1;
+    case 'deref':case 'mem':return direct(x)?1:place(x)+1;
+    case 'bin':case 'cmp':case 'pdiff':return ucodeSize(x.a)+ucodeSize(x.b)+1;
+    case 'neg':case 'not':return ucodeSize(x.a)+1;
+    case 'cast':return ucodeSize(x.a)+((x.ty.k==='f')!==(x.a.ty.k==='f')||x.ty.k==='f'&&x.ty.sz!==x.a.ty.sz||x.ty.k==='i'&&x.ty.sz<x.a.ty.sz?1:0);
+    case 'asg':return place(x.a)+ucodeSize(x.b)+1;
+    case 'opasg':return 2*place(x.a)+ucodeSize(x.b)+3;
+    case 'incdec':return 2*place(x.a)+3;
+    case 'call':return 2+x.args.reduce(function(n,a){return n+ucodeSize(a)+1},0)+(x.f.o==='var'?0:ucodeSize(x.f));
+    case 'cond':return ucodeSize(x.c)+ucodeSize(x.a)+ucodeSize(x.b)+2;
+    case 'and':case 'or':return ucodeSize(x.a)+ucodeSize(x.b)+1;
+    case 'comma':return ucodeSize(x.a)+ucodeSize(x.b);
+    case 'block':return ucodeSize(x.L);
+    case 'expr':return ucodeSize(x.e);
+    case 'init':return x.ini.items.reduce(function(n,it){return n+(it.e?ucodeSize(it.e):1)+1},0);
+    case 'if':return ucodeSize(x.c)+1+ucodeSize(x.a)+(x.b?1+ucodeSize(x.b):0);
+    case 'while':case 'do':return ucodeSize(x.c)+2+ucodeSize(x.s);
+    case 'for':return ucodeSize(x.i)+ucodeSize(x.c)+ucodeSize(x.st)+2+ucodeSize(x.s);
+    case 'return':return x.e?ucodeSize(x.e)+2:1;
+    case 'break':case 'continue':case 'goto':return 1;
+    case 'label':case 'case':case 'default':return ucodeSize(x.s);
+    case 'switch':{var cs=x.sw&&x.sw.cases||[],n=cs.length,lo=n?Math.min.apply(null,cs):0,hi=n?Math.max.apply(null,cs):0;
+      return ucodeSize(x.e)+1+(n>=4&&hi-lo<3*n?hi-lo+2:2*n)+ucodeSize(x.s)}
+  }
+  return 0;
+}
 P.irixO3=o3Plan;
+function mergeFn(U,plan,F){ /* -O3: umerge puts the body of each function it inlines where the call was: the callee's parameters, its locals
+    and its result become the caller's locals, a copy for each call */
+  var extra=[],uid=0,R2={};
+  function copy(x,map,lp){
+    if(!x||typeof x!=='object')return x;
+    if(Array.isArray(x))return x.map(function(y){return copy(y,map,lp)});
+    var y={};
+    for(var k in x){var v=x[k];
+      if(k==='ty'||k==='tk'||k==='fn'||k==='sw'||k==='type'){y[k]=v;continue}
+      if(k==='sym'){y[k]=map&&map.has(v)?map.get(v):v;continue}
+      y[k]=v&&typeof v==='object'?copy(v,map,lp):v;
+    }
+    if(lp&&(y.o==='label'||y.o==='goto'))y.name=lp+y.name;
+    if(y.o==='call'&&y.f&&y.f.o==='var'&&y.f.sym&&y.f.sym.kind==='fn'&&U.funcs[y.f.sym.name]&&plan.inl(y.f.sym.name))inline(y);
+    return y;
+  }
+  function clone(l,g){var c={kind:'var',type:l.type,name:l.name,local:true,grp:g};extra.push(c);return c}
+  function inline(y){
+    var C=U.funcs[y.f.sym.name],m=new Map(),g=uid+1;
+    var ps=C.params.map(function(p){var c=clone(p,g);m.set(p,c);return c});
+    C.locals.forEach(function(l,i){var c=clone(l,g);if(!i)c.al8=true;m.set(l,c)}); /* the callee's own locals from a double word on */
+    var t=C.type.ret,k=t.k+t.sz+(t.u?'u':''); /* the result comes back in the result register, $2 or $f0, as from a call */
+    var res=t.k==='v'?null:t.k==='s'?clone({type:t,name:'.'+C.name}):R2[k]||(R2[k]={kind:'var',type:t,name:'$2',local:true,rv:true});
+    var body=copy(C.body,m,'.'+(uid++)+'.');body.inlBody=true;
+    y.inl={C:C,params:ps,res:res,body:body,quiet:plan.lines(C.name)>1}; /* called from more than one line: the copies have no lines of their own */
+  }
+  var body=copy(F.body,null,'');return Object.assign({},F,{body:body,locals:F.locals.concat(extra)});
+}
+P.irixMerge=mergeFn;
 var HSYM={'/usr/include/stdio.h':68}; /* how many symbols each header puts in accom's table */
 function G(U,o){
   var dbg=!!o.gl&&o.gl!=='0',ol=Math.min(2,+(o.ol||1)),O1=ol>=1&&!dbg,out=['\t.verstamp\t2 40'],strLab={};
   /* ---------- the functions ---------- */
-  var lastLine=0,labN=32,srcLast=0,src=o.src||[],fpSeen=false;
-  U.order.forEach(function(x){ /* a floating-point variable declared before a function: ugen's listing then starts at the function */
-    if(x.g&&x.g.kind==='var'&&hasFp(x.g.type)&&(x.g.init||x.g.ext))fpSeen=true;
-    if(x.fn){x.fn.fpSkip=fpSeen;fpSeen=false}
-  });
-  function hasFp(t){return t.k==='f'||t.k==='a'&&hasFp(t.of)}
+  var lastLine=0,labN=32,srcLast=0,src=o.src||[];
   var O3=+o.ol===3&&!dbg,plan=O3?o3Plan(U):null,used=plan?plan.used:new Set(),gone=plan?plan.gone:new Set();
-  var gens={};Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
+  var gens={};Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(O3&&!gone.has(n)?merged(U.funcs[n]):U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
+  function merged(F){return mergeFn(U,plan,F)}
   /* accom's symbol numbers: from 3, each external variable or one defined, each function as it starts and again as it ends, each string */
   var id=3,ids=new Map(),fids=new Map();
   if(dbg)(U.files||[]).forEach(function(n){id+=HSYM[n]||0}); /* with -g the symbol table holds the headers' declarations first */
@@ -192,12 +256,11 @@ function G(U,o){
   (plan?plan.order:Object.keys(U.funcs)).forEach(function(n){gens[n]()});
   return out;
 
-  function listLoc(o2,line,disp){
+  function listLoc(o2,line){ /* ugen's listing: after each .loc the source lines since the line of the one before it (from the first line
+    when the new one is before it, none when it is the same line), but only the line itself when that would be more than six lines */
     o2.push('\t.loc\t2 '+line);
-    if(disp){ /* the dispatch of a switch, moved to its top: listed, but the listing goes on from where it was */
-      var from=disp==='t'?line:srcLast+1;for(var j=from;j<=line;j++)if(j>srcLast)o2.push(' #'+String(j).padStart(4)+'\t'+(src[j-1]!=null?src[j-1]:''));return;
-    }
-    if(line>srcLast){for(var i=srcLast+1;i<=line;i++)o2.push(' #'+String(i).padStart(4)+'\t'+(src[i-1]!=null?src[i-1]:''));srcLast=line}
+    var lo=line===srcLast?line+1:line>srcLast?srcLast+1:1;if(line-lo+1>6)lo=line;
+    for(var i=lo;i<=line;i++)o2.push(' #'+String(i).padStart(4)+'\t'+(src[i-1]!=null?src[i-1]:''));srcLast=line;
   }
 
   function genFunc(F){
@@ -231,7 +294,7 @@ function G(U,o){
     var tmpBase=cur;
 
     /* ---------- accom: the statements as jumps, labels and assignments ---------- */
-    var exitL=lab(),brk=[],cnt=[],post=null,swS=[];
+    var exitL=lab(),brk=[],cnt=[],post=null,swS=[],noLoc=false,IN=null;
     function tmp(ty){ /* one of accom's temporaries, for this statement */
       var c=isF(ty)?'f':'i',L=temps[c],i=L.indexOf(false);
       if(i<0){i=L.length;L.push(true)}else L[i]=true;
@@ -239,14 +302,14 @@ function G(U,o){
       return {t:'tmp',c:c,i:i,ty:c==='f'?ty:INT};
     }
     function tstr(t,v){emit({k:'str',d:{t:'tmp',tmp:t,ty:t.ty},e:v})}
-    function freeTmps(){temps.i=temps.i.map(function(){return false});temps.f=temps.f.map(function(){return false})}
-        function loc(line,force){if(line!=null&&(force||line!==lastLine)){emit({k:'loc',line:line});lastLine=line}}
+    function freeTmps(){temps.i=temps.i.map(function(v,i){return !!(IN&&IN.keep.i[i])});temps.f=temps.f.map(function(v,i){return !!(IN&&IN.keep.f[i])})} /* in a body put in its caller, the caller's stay taken */
+        function loc(line,force){if(line!=null&&!noLoc&&(force||line!==lastLine)){emit({k:'loc',line:line});lastLine=line}}
     function place(l){emit({k:'lab',l:l})}
     var gl={};function gotoL(n){return gl[n]||(gl[n]=lab())}
     function stmts(s){
       if(!s)return;
       switch(s.o){
-        case 'block':s.L.forEach(stmts);if(s!==F.body)loc(s.end,true);return;
+        case 'block':s.L.forEach(stmts);if(s!==F.body&&!s.inlBody)loc(s.end,true);return;
         case 'nop':loc(s.line);return;
         case 'init':loc(s.line);s.ini.items.forEach(function(it){initLocal(s.sym,it)});freeTmps();return;
         case 'expr':loc(s.line);effect(s.e);freeTmps();return;
@@ -291,6 +354,10 @@ function G(U,o){
         case 'continue':loc(s.line,true);jump(cnt[cnt.length-1]);return;
         case 'return':
           loc(s.line);
+          if(IN){ /* in a body put in its caller: the result into its variable, and on past the body */
+            if(s.e){var rd={t:'var',s:S(IN.res),off:0,ty:IN.res.type};storeInto(rd,s.e);flushPost()}
+            freeTmps();jump(IN.exit);return;
+          }
           if(s.e&&F.type.ret.k==='s'){var rv0=val(s.e);flushPost();emit({k:'sret',src:rv0.agg?addrOfLv(rv0.x):rv0,sz:F.type.ret.sz})}
           else if(s.e){var tc=topCall(s.e),e=tc?castTo(callv(tc),s.e):val(s.e);flushPost();emit({k:'ret',e:e,ty:F.type.ret})}
           freeTmps();jump(exitL);return;
@@ -332,7 +399,7 @@ function G(U,o){
       }
       stmts(body);
       if(!top){var li=IR.length-1;while(li>=0&&IR[li].k==='loc')li--;if(!(li>=0&&IR[li].k==='ujp'))jump(Lb);place(Ld);emit(disp)}
-      if(dsec)dsec.forEach(stmts);
+      if(dsec){noLoc=true;dsec.forEach(stmts);noLoc=false} /* with no line of their own */
       if(disp.tabLater){var lj=IR.length-1;while(lj>=0&&IR[lj].k==='loc')lj--;if(!(lj>=0&&IR[lj].k==='ujp'))jump(Lb);emit({k:'swtab',disp:disp})}
       brk.pop();swS.pop();
       place(Lb);freeTmps();
@@ -353,7 +420,7 @@ function G(U,o){
       if(e.o==='opasg'){opAsg(e);flushPost();return}
       if(e.o==='incdec'){var a=lv(e.a);emit({k:'str',d:a,e:incv(a,e)});flushPost();return}
       if(e.o==='comma'){effect(e.a);effect(e.b);return}
-      if(e.o==='call'){var c=callv(e);flushPost();emit({k:'eval',e:c});return}
+      if(e.o==='call'){var c=callv(e);flushPost();if(!e.inl)emit({k:'eval',e:c});return}
       val(e);flushPost();
     }
     function incv(a,e){var ty=a.ty;return {t:'op',op:'add',a:{t:'lod',x:a,ty:ty},b:isF(ty)?{t:'fc',v:e.d,ty:ty}:{t:'c',v:e.d,ty:INT},ty:widen(ty),dec:e.d<0,post:e.post}}
@@ -364,11 +431,11 @@ function G(U,o){
     function storeInto(d,e){
       if(e.o==='cond'&&!d.bits&&d.ty.k!=='s'){ /* x = c ? a : b: the assignment in each arm (one level: an inner ?: is a value) */
         var L1=lab(),L2=lab();cond(e.c,false,L1);arm(function(){emit({k:'str',d:d,e:e.a.o==='call'?callv(e.a):val(e.a)})});jump(L2);place(L1);arm(function(){emit({k:'str',d:d,e:e.b.o==='call'?callv(e.b):val(e.b)})});place(L2);return}
-      if(d.ty.k==='s'){var tcs=topCall(e);if(tcs){emit({k:'scall',d:addrOfLv(d),e:callv(tcs)});return}var sv=val(e);emit({k:'scopy',d:addrOfLv(d),src:sv.agg?addrOfLv(sv.x):sv,sz:d.ty.sz,al:true});return}
+      if(d.ty.k==='s'){var tcs=topCall(e);if(tcs&&!tcs.inl){emit({k:'scall',d:addrOfLv(d),e:callv(tcs)});return}var sv=val(e);emit({k:'scopy',d:addrOfLv(d),src:sv.agg?addrOfLv(sv.x):sv,sz:d.ty.sz,al:true});return}
       var tc=topCall(e);emit({k:'str',d:d,e:tc?castTo(callv(tc),e):val(e)});
     }
     function opAsg(e){
-      var a=lv(e.a),ct=e.ct,l={t:'lod',x:a,ty:a.ty},r=val(e.b);
+      var a=lv(e.a),ct=e.ct,l=held({t:'lod',x:a,ty:a.ty},e.b),r=val(e.b);
       if(!same(a.ty,ct))l={t:'cvt',a:l,ty:ct};
       var v={t:'op',op:OPN[e.op],a:l,b:r,ty:ct};
       if(!same(a.ty,ct))v={t:'cvt',a:v,ty:a.ty};
@@ -405,9 +472,9 @@ function G(U,o){
           return addrOfLv(lv(a));
         }
         case 'deref':case 'mem':return {t:'lod',x:lv(e),ty:e.ty,agg:e.ty.k==='a'||e.ty.k==='s'};
-        case 'bin':return reassoc({t:'op',op:OPN[e.op],a:val(e.a),b:val(e.b),ty:e.ty});
+        case 'bin':{var ba=held(val(e.a),e.b);return reassoc({t:'op',op:OPN[e.op],a:ba,b:val(e.b),ty:e.ty})}
         case 'pdiff':return {t:'op',op:'div',a:{t:'op',op:'sub',a:val(e.a),b:val(e.b),ty:INT},b:{t:'c',v:e.sz,ty:INT},ty:INT,exact:true};
-        case 'cmp':return {t:'cmp',op:e.op,a:val(e.a),b:val(e.b),ty:e.a.ty};
+        case 'cmp':{var ca=held(val(e.a),e.b);return {t:'cmp',op:e.op,a:ca,b:val(e.b),ty:e.a.ty}}
         case 'neg':return {t:e.op==='-'?'neg':'bnot',a:val(e.a),ty:e.ty};
         case 'not':return {t:'lnot',a:val(e.a),ty:e.a.ty};
         case 'cast':{
@@ -464,10 +531,33 @@ function G(U,o){
       return v;
     }
     function truth(v){return v.t==='cmp'||v.t==='lnot'?v:{t:'cmp',op:'!=',a:v,b:isF(v.ty)?{t:'fc',v:0,ty:v.ty}:{t:'c',v:0,ty:INT},ty:v.ty}}
+    function held(v,later){ /* a variable read before a body put in its caller is read where it is, its value not followed */
+      if(inlIn(later))(function hw(n){if(!n||typeof n!=='object')return;if(n.t==='lod'&&n.x.t==='var')n.held=true;['a','b','x'].forEach(function(k){if(n[k])hw(n[k])})})(v);
+      return v;
+    }
+    function inlIn(x){if(!x||typeof x!=='object')return false;if(x.o==='call'&&x.inl)return true;for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw'||k==='inl')continue;var v=x[k];if(v&&typeof v==='object'&&inlIn(v))return true}return false}
     function callv(e){
-      var args=e.args.map(function(a){return val(a)});
+      if(e.inl)return inlined(e);
+      var args=e.args.map(function(a,i){return held(val(a),e.args.slice(i+1))});
       var f=e.f.o==='var'&&e.f.sym.kind==='fn'?{name:e.f.sym.name}:e.f.o==='addr'&&e.f.a.o==='var'&&e.f.a.sym.kind==='fn'?{name:e.f.a.sym.name}:e.f.o==='deref'?{ptr:val(e.f.a)}:{ptr:val(e.f)};
       return {t:'call',f:f,args:args,fn:e.fn,ty:e.ty};
+    }
+    function inlined(e){ /* -O3: the call's arguments into the callee's parameters, then its body; its result is a variable */
+      var I=e.inl,C=I.C,args=e.args.map(function(a){return val(a)});
+      I.params.forEach(function(p,i){
+        var a=args[i];if(!a)return;var d={t:'var',s:S(p),off:0,ty:p.type};
+        if(p.type.k==='s'){emit({k:'scopy',d:addrOfLv(d),src:a.agg?addrOfLv(a.x):a,sz:p.type.sz,al:true});return}
+        if(isF(p.type)!==isF(a.ty)||isF(p.type)&&p.type.sz!==a.ty.sz)a={t:'cvt',a:a,ty:p.type};
+        emit({k:'str',d:d,e:a});
+      });
+      flushPost();
+      var outer=IN,nl=noLoc,ll=lastLine;
+      IN={res:I.res,exit:lab(),keep:{i:temps.i.slice(),f:temps.f.slice()}};if(I.quiet)noLoc=true;
+      U.globals.forEach(function(g){if(g.fn===C&&g.init&&g.line)lastLine=g.line}); /* as accom left the callee: a static's initializer has taken its line */
+      stmts(I.body);var lx=IR.length-1;while(lx>=0&&IR[lx].k==='loc')lx--;if(!(lx>=0&&IR[lx].k==='ujp'))loc(C.l1,true);place(IN.exit); /* the closing line, when the body can reach it */
+      IN=outer;noLoc=nl;lastLine=ll; /* the caller's lines go on from its own */
+      if(!I.res)return {t:'c',v:0,ty:INT};
+      return {t:'lod',x:{t:'var',s:S(I.res),off:0,ty:I.res.type},ty:I.res.type,agg:I.res.type.k==='s'};
     }
     /* a condition: jump to l when it is (sense) true or false */
     function cond(e,sense,l){
@@ -483,8 +573,8 @@ function G(U,o){
       if(post){var t=v.t==='tmp'?v:tmp(isF(v.ty)?v.ty:INT);if(v!==t)tstr(t,v);flushPost();v=t}
       l.refs++;emit({k:'cjp',e:v,sense:sense,l:l});
     }
-    function hasCall(x){if(!x||typeof x!=='object')return false;if(x.o==='call')return true;for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw')continue;var v=x[k];if(Array.isArray(v)){for(var i=0;i<v.length;i++)if(hasCall(v[i]))return true}else if(v&&typeof v==='object'&&hasCall(v))return true}return false}
-    function scanAddr(x){if(!x||typeof x!=='object')return;if(x.o==='var'&&x.sym&&x.sym.param)usedP.add(x.sym);if(x.o==='addr'&&x.a&&x.a.o==='var')addrTaken.add(x.a.sym);if(x.o==='var'&&x.ty&&(x.ty.k==='a'||x.ty.k==='s')&&x.sym)addrTaken.add(x.sym);for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw')continue;var v=x[k];if(Array.isArray(v))v.forEach(scanAddr);else if(v&&typeof v==='object')scanAddr(v)}}
+    function hasCall(x){if(!x||typeof x!=='object')return false;if(x.o==='call'&&!x.inl)return true;for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw')continue;if(k==='inl'){if(hasCall(x.inl.body))return true;continue}var v=x[k];if(Array.isArray(v)){for(var i=0;i<v.length;i++)if(hasCall(v[i]))return true}else if(v&&typeof v==='object'&&hasCall(v))return true}return false}
+    function scanAddr(x){if(!x||typeof x!=='object')return;if(x.o==='var'&&x.sym&&x.sym.param)usedP.add(x.sym);if(x.o==='addr'&&x.a&&x.a.o==='var')addrTaken.add(x.a.sym);if(x.o==='var'&&x.ty&&(x.ty.k==='a'||x.ty.k==='s')&&x.sym)addrTaken.add(x.sym);for(var k in x){if(k==='ty'||k==='sym'||k==='tk'||k==='fn'||k==='sw')continue;var v=x[k];if(k==='inl')scanAddr(v.body);else if(Array.isArray(v))v.forEach(scanAddr);else if(v&&typeof v==='object')scanAddr(v)}}
 
     F.params.forEach(function(p){ /* a char or short parameter comes as an int: accom makes it its type again */
       var t=p.type;if(t.k==='i'&&t.sz<4)emit({k:'narrow',s:S(p),ty:t});
@@ -500,8 +590,8 @@ function G(U,o){
       IR=UO.IR;tmpMax={i:0,f:0};
       var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
-      var anyL=F.locals.some(function(l){var s=S(l);return inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l})});
-      if(anyL)F.locals.forEach(function(l){var s=S(l),a=localAlign(l.type);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory */
+      var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});
+      F.locals.forEach(function(l){if(!keepG.has(l.grp||0))return;var s=S(l),a=localAlign(l.type);if(l.al8)cur=al8(cur);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory (with -O3, those of each function put in its caller by themselves) */
       inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top});
       inMem.forEach(function(s){if(s.spill&&s.top==null){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
       tmpBase=cur;
@@ -511,7 +601,6 @@ function G(U,o){
     return function(){
     if(gone.has(F.name)){ /* deleted by uopt: an empty body */
       out.push('\t.text\t','\t.align\t2','\t.file\t2 "'+o.name+'"');
-      if(F.fpSkip)srcLast=Math.max(srcLast,F.l0-1);
       listLoc(out,F.l0);
       out.push('\t.ent\t'+F.name+' 2',F.name+':','\t.option\tO3','\t.frame\t$sp, 0, $31','\t.loc\t2 '+F.l0,'\t.livereg\t'+liveOf(F.type.ret),'\tj\t$31','\t.end\t'+F.name);
       return;
@@ -767,7 +856,7 @@ function G(U,o){
     }
     /* a call: the arguments where o32 wants them, then jal */
     function callGen(e,dsta){
-      var w=e.ty.k==='s'?4:0,allFp=w===0,iregs=0,fregs=0,proto=e.fn&&e.fn.proto;
+      var w=e.ty.k==='s'?4:0,allFp=w===0,iregs=0,fregs=0,proto=e.fn&&e.fn.proto,c0=code.length;
       if(e.args.some(function(a){return a.t==='call'})){ /* uopt: a call among the arguments is made first, its result taken from $2 in its turn */
         e=Object.assign({},e,{args:e.args.map(function(a){if(a.t!=='call')return a;callGen(a);return isF(a.ty)?{t:'reg',f:0,ty:a.ty}:{t:'reg',r:2,ty:a.ty}})});
       }
@@ -796,7 +885,14 @@ function G(U,o){
         var o4=inReg(gen(p.a));use(o4);I('sw',[R(o4),p.stk+'($sp)']);
       });
       (e.spill||[]).forEach(function(sp){if(sp.st)I(sp.r.f!=null?(isD(sp.r.ty)?'s.d':'s.s'):stOp(sp.m.ty),[sp.r.f!=null?fr(sp.r.f):rn(sp.r.r),memRef(sp.m.s,0)])}); /* uopt: what lives across the call in a caller-saved register */
-      rawI('\t.livereg\t'+hex8((iregs|0xE)>>>0)+','+hex8(fregs>>>0));
+      var lr={raw:'\t.livereg\t'+hex8((iregs|0xE)>>>0)+','+hex8(fregs>>>0)};
+      if(UO&&!rec){ /* after uopt, a saved register set since the last call and read for this one is counted live into it too */
+        var j0=c0;while(j0>0&&code[j0-1].op!=='jal')j0--;
+        var wr=new Map();for(var j=j0;j<code.length;j++){var cj=code[j];if(cj.op&&cj.a&&!/^(s[bhwd]|s\.[sd]|swc1|b.*|j.*)$/.test(cj.op)&&/^\$(1[6-9]|2[0-3])$/.test(cj.a[0]))wr.set(cj.a[0],cj)}
+        var rd=new Set();for(var j2=c0;j2<code.length;j2++){var ck=code[j2];if(ck.op&&ck.a)ck.a.slice(/^(s[bhwd]|s\.[sd]|swc1)$/.test(ck.op)?0:1).forEach(function(x){if(wr.has(x))rd.add(x)})}
+        if(rd.size){lr.fresh=Array.from(rd).map(function(x){return {r:+x.slice(1),w:wr.get(x)}});lr.iregs=iregs|0xE;lr.fregs=fregs}
+      }
+      if(!rec)code.push(lr);
       if(e.f.ptr){var fpr=inReg(gen(e.f.ptr));use(fpr);I('jal',[R(fpr)])}else I('jal',[e.f.name]);
       (e.spill||[]).forEach(function(sp){if(sp.ld)I(sp.r.f!=null?(isD(sp.r.ty)?'l.d':'l.s'):ldOp(sp.m.ty),[sp.r.f!=null?fr(sp.r.f):rn(sp.r.r),memRef(sp.m.s,0)])});
       evt({t:'call'});if(!rec)dropCall();
@@ -976,7 +1072,6 @@ function G(U,o){
     /* ---------- the listing ---------- */
     out.push('\t.text\t','\t.align\t2','\t.file\t2 "'+o.name+'"');
     if(!F.stat&&(!O3||isMain))out.push('\t.globl\t'+F.name);
-    if(F.fpSkip&&O1)srcLast=Math.max(srcLast,F.l0-1);
     listLoc(out,F.l0);
     out.push('\t.ent\t'+F.name+' 2',F.name+':','\t.option\tO'+(dbg?1:O3?3:ol));
     var Fz=Lay.F;
@@ -1011,9 +1106,14 @@ function G(U,o){
     code.forEach(function(c){if(c.lab)ln(c.lab);if(c.tab){var t=c.tab;if(!num.has(t)){num.set(t,labN++);labN++}}});
     var live=liveOf(F.type.ret);
     code.forEach(function(c){
-      if(c.loc!=null){listLoc(out,c.loc,c.disp);return}
+      if(c.loc!=null){listLoc(out,c.loc);return}
       if(c.lab){out.push(ln(c.lab)+':');return}
       if(c.endb){out.push('\t.endb\t'+F.endb);return}
+      if(c.fresh){ /* (the saved register set since the last call: not when a loop's head comes between) */
+        var ci=code.indexOf(c),ir=c.iregs;c.fresh.forEach(function(f){var wi=code.indexOf(f.w),loop=false;
+          for(var k=wi+1;k<ci&&!loop;k++)if(code[k].lab&&code.some(function(b,bi){return bi>k&&b.op&&b.a&&tgt(b)===code[k].lab}))loop=true;
+          if(wi>=0&&!loop)ir|=1<<(31-f.r)});
+        out.push('\t.livereg\t'+hex8(ir>>>0)+','+hex8(c.fregs>>>0));return}
       if(c.raw){out.push(c.raw);return}
       if(c.tab){out.push('\t.rdata\t',ln(c.tab)+':');c.ents.forEach(function(l){out.push('\t.word\t'+ln(l))});out.push('\t.text\t');return}
       out.push('\t'+c.op+'\t'+c.a.map(function(x){return typeof x==='string'?x:x.l?ln(x.l):x.tab?ln(x.tab)+'('+x.r+')':''}).join(', '));
