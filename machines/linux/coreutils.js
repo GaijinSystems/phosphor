@@ -1930,7 +1930,7 @@ function pgrepRun(me,W){
   var me0=P.pidNow&&null,R=procList().filter(function(p){
     if(/^\[/.test(p.cmd)&&(g.o.f||g.o.full))return false;
     var hit=!re||re.test(g.o.f||g.o.full?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm);
-    if(users){var us=users.split(',');hit=hit&&us.indexOf(p.mine?P.st.user:(p.cmd.indexOf('systemd-timesyncd')>=0?'systemd-timesync':p.cmd.indexOf('dbus')>=0?'messagebus':'root'))>=0}
+    if(users){var us=users.split(',');hit=hit&&us.indexOf(p.mine?P.st.user:(p.cmd.indexOf('systemd-timesyncd')>=0?'systemd-timesync':p.cmd.indexOf('dbus')>=0?'messagebus':p.cmd.indexOf('exim4')>=0?'Debian-exim':'root'))>=0}
     return (g.o.v||g.o.inverse)?!hit:hit;
   });
   if(g.o.n||g.o.newest)R=R.length?[R.reduce(function(m,p){return p.pid>m.pid?p:m})]:[];

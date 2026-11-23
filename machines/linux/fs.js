@@ -259,12 +259,12 @@ Phosphor.setup(function(P){
       'games:x:5:60:games:/usr/games:/usr/sbin/nologin','man:x:6:12:man:/var/cache/man:/usr/sbin/nologin','lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin','mail:x:8:8:mail:/var/mail:/usr/sbin/nologin',
       'news:x:9:9:news:/var/spool/news:/usr/sbin/nologin','uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin','proxy:x:13:13:proxy:/bin:/usr/sbin/nologin','www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin','backup:x:34:34:backup:/var/backups:/usr/sbin/nologin','list:x:38:38:Mailing List Manager:/var/list:/usr/sbin/nologin','irc:x:39:39:ircd:/run/ircd:/usr/sbin/nologin','_apt:x:42:65534::/nonexistent:/usr/sbin/nologin',
       'nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin','systemd-network:x:998:998:systemd Network Management:/:/usr/sbin/nologin','systemd-timesync:x:997:997:systemd Time Synchronization:/:/usr/sbin/nologin',
-      'messagebus:x:100:101::/nonexistent:/usr/sbin/nologin','sshd:x:101:65534::/run/sshd:/usr/sbin/nologin',
+      'messagebus:x:100:101::/nonexistent:/usr/sbin/nologin','sshd:x:101:65534::/run/sshd:/usr/sbin/nologin','Debian-exim:x:102:102::/var/spool/exim4:/usr/sbin/nologin',
       OWNER+':x:1000:1000:'+P.profile.name.toLowerCase()+',,,:/home/'+OWNER+':/bin/bash',GUEST+':x:1001:1001:guest,,,:/home/'+GUEST+':/bin/bash'];
   }});
   sys('/etc/group','f',{body:function(){
     return ['root:x:0:','daemon:x:1:','bin:x:2:','sys:x:3:','adm:x:4:'+OWNER,'tty:x:5:','disk:x:6:','mail:x:8:','sudo:x:27:'+OWNER,'audio:x:29:','www-data:x:33:','shadow:x:42:','utmp:x:43:','games:x:60:','users:x:100:'+GUEST,
-      'systemd-journal:x:999:'+OWNER,'systemd-network:x:998:','systemd-timesync:x:997:','messagebus:x:101:','nogroup:x:65534:',OWNER+':x:1000:',GUEST+':x:1001:'];
+      'systemd-journal:x:999:'+OWNER,'systemd-network:x:998:','systemd-timesync:x:997:','messagebus:x:101:','Debian-exim:x:102:','nogroup:x:65534:',OWNER+':x:1000:',GUEST+':x:1001:'];
   }});
 
   /* /proc: worked out when read */

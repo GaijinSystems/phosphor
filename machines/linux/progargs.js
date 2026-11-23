@@ -728,6 +728,81 @@ function col(a){
   });
 }
 D.progArgs.col=col;
+/* init-system-helpers 1.69's service: with systemd running, status, restart and try-restart are systemctl's; start and stop also
+   start or stop the sockets that trigger the service (systemctl -p Triggers show), and reload is systemctl's (a unit that cannot
+   reload goes to its /etc/init.d script); any other action goes to the /etc/init.d script, and this server has none there */
+var TRIG={ssh:['ssh.socket'],dbus:['dbus.socket'],'systemd-journald':['systemd-journald-audit.socket','systemd-journald-dev-log.socket','systemd-journald.socket'],
+  'systemd-udevd':['systemd-udevd-control.socket','systemd-udevd-kernel.socket']};
+function shq(x){return /^[\w.@:\/=+-]+$/.test(x)?x:"'"+x.replace(/'/g,"'\\''")+"'"}
+D.progArgs.service=function(a){
+  var S=null,A=null,O=[];
+  for(var i=0;i<a.length;i++){
+    var x=a[i];
+    if(x==='--help'||x==='-h'||/^--h/.test(x)){err('Usage: service < option > | --status-all | [ service_name [ command | --full-restart ] ]');st(0);return}
+    if(x==='--version'||x==='-V'){err('service ver. 1.69~deb13u1');st(0);return}
+    if(S===null&&a.length-i===1&&x==='--status-all'){st(0);return} /* " [ + ]  name" for each /etc/init.d script whose status says so; this server has none there */
+    if(a.length-i===2&&a[i+1]==='--full-restart'){S=x;A='restart';break}
+    if(S===null)S=x;else if(A===null)A=x;else O.push(x);
+  }
+  var U=S.replace(/\.sh$/,'')+'.service',root=P.st.user==='root';
+  if(/^(restart|status|try-restart)$/.test(A)){P.exec('systemctl '+A+' '+shq(U));return}
+  if(A==='start'||A==='stop'||A==='reload'||A==='force-reload'){
+    if(A==='start'||A==='stop')(root?[]:TRIG[S]||[]).forEach(function(t){P.exec('systemctl '+A+' '+t)});
+    P.exec('systemctl '+(A==='force-reload'?'reload':A)+' '+shq(U));return;
+  }
+  err(S+': unrecognized service');st(1); /* run_via_sysvinit: no /etc/init.d/S */
+};
+/* Debian's vi is vim.tiny (the alternative /etc/alternatives/vi): the same editor by its own name */
+D.progArgs['vim.tiny']=function(a){P.exec(['vi'].concat(a.map(shq)).join(' '))};
+/* systemd 257's systemd-detect-virt on this KVM guest: a VM (kvm), no container, no confidential VM, no chroot or user namespace */
+var VIRTS='none kvm amazon qemu bochs xen uml vmware oracle microsoft zvm parallels bhyve qnx acrn powervm apple sre google vm-other systemd-nspawn lxc-libvirt lxc openvz docker podman rkt wsl proot pouch container-other'.split(' ');
+D.progArgs['systemd-detect-virt']=function(a){
+  var mode='any',q=false,ops=[];
+  for(var i=0;i<a.length;i++){
+    var x=a[i];
+    if(x==='--')continue;
+    if(/^--/.test(x)){
+      if(x==='--container')mode='c';else if(x==='--vm')mode='v';else if(x==='--chroot')mode='r';else if(x==='--private-users')mode='u';else if(x==='--cvm')mode='cvm';
+      else if(x==='--quiet')q=true;else if(x==='--list'){say(VIRTS);st(0);return}else if(x==='--list-cvm'){say(['none','sev','sev-es','sev-snp','tdx','protvirt']);st(0);return}
+      else return false;
+      continue;
+    }
+    if(/^-./.test(x)){for(var j=1;j<x.length;j++){var c=x.charAt(j);if(c==='c')mode='c';else if(c==='v')mode='v';else if(c==='r')mode='r';else if(c==='q')q=true;else return false}continue}
+    ops.push(x);
+  }
+  if(ops.length){err('systemd-detect-virt takes no arguments.');st(1);return}
+  if(mode==='r'||mode==='u'){st(1);return}
+  var v=mode==='c'||mode==='cvm'?'none':'kvm';
+  if(!q)say([v]);st(v==='none'?1:0);
+};
+/* ncurses 6.5's infocmp: a terminal's description (terminfo.js), or two of them compared (-d, the default for two: what differs, the
+   booleans as T:F, numbers and strings as the first's and the second's, NULL for one it lacks, each kind in the order of its names) */
+D.progArgs.infocmp=function(a){
+  if(a.some(function(x){return /^-/.test(x)}))return false;
+  if(a.length>2)return false;
+  P.queue(function(){if(!D.terminfo)return P.load(['terminfo.js'])});
+  P.queue(function(){
+    var T=D.terminfo||{},bad=a.filter(function(x){return !P.has(T,x)})[0];
+    if(bad!==undefined){err('infocmp: error: no match in terminfo database for terminal type "'+bad+'"');P.status(1);return}
+    if(a.length===1){var e=T[a[0]];open('#\tReconstructed via infocmp from file: '+e[0]+'\n'+e[1]);P.status(0);return}
+    var A=capsOf(T[a[0]][1]),B=capsOf(T[a[1]][1]),o=['comparing '+a[0]+' to '+a[1]+'.'];
+    [['booleans','b'],['numbers','n'],['strings','s']].forEach(function(k){
+      o.push('    comparing '+k[0]+'.');
+      var N=Object.keys(A[k[1]]).concat(Object.keys(B[k[1]]).filter(function(n){return !P.has(A[k[1]],n)})).sort();
+      N.forEach(function(n){var x=A[k[1]][n],y=B[k[1]][n];if(x===y||n==='meml'||n==='memu')return; /* the two it prints in a description but leaves out of a comparison, as the real one does */
+        if(k[1]==='b')o.push('\t'+n+': '+(x?'T':'F')+':'+(y?'T':'F')+'.');
+        else if(k[1]==='n')o.push('\t'+n+': '+(x===undefined?'NULL':x)+', '+(y===undefined?'NULL':y)+'.');
+        else o.push('\t'+n+': '+(x===undefined?'NULL':"'"+x+"'")+', '+(y===undefined?'NULL':"'"+y+"'")+'.')});
+    });
+    say(o);P.status(0);
+  });
+};
+function capsOf(src){ /* a description's capabilities: booleans, numbers (name#n) and strings (name=s), as written */
+  var L=src.split('\n').slice(1).join('\n'),C={b:{},n:{},s:{}},m,re=/\t?\s*((?:[^,\\]|\\[\s\S])+),/g;
+  while((m=re.exec(L))){var c=m[1].trim(),k;
+    if((k=c.indexOf('='))>0)C.s[c.slice(0,k)]=c.slice(k+1);else if((k=c.indexOf('#'))>0)C.n[c.slice(0,k)]=c.slice(k+1);else if(!/@$/.test(c))C.b[c]=true}
+  return C;
+}
 /* a handler that gives back false has nothing more than the first answer for those arguments */
 Object.keys(D.progArgs).forEach(function(n){var f=D.progArgs[n];D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
 })(window.Phosphor);

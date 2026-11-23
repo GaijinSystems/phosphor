@@ -507,17 +507,41 @@ function where(x){
   if(P.has(P.paths,x)&&P.has(P.cmds,x)&&inPath(x))return P.paths[x]+'/'+x;
   return null;
 }
-cmd('type','','display information about command type','type [-afptP] name [name ...]','says how each name would be read if it were typed as a command: an alias, a shell builtin, or a file, and which.',function(a,raw,w){
+cmd('type','','display information about command type','type [-afptP] name [name ...]','says how each name would be read if it were typed as a command: an alias, a shell keyword, a shell builtin, or a file, and which. -t gives just one of the words alias, keyword, function, builtin or file; -p the file that would run, if it is one; -P looks for a file in PATH however the name would be read; -a gives every one there is.',function(a,raw,w){
+  /* bash 5.2's type.def and describe_command (command.c): options first (-afptP), then each name: an alias, a keyword, a builtin, a
+     file named with a /, a file in PATH. -t prints one word and -p or -P only the file, nothing for a name not found; the status is 1
+     when any name was not found. This shell has no functions, so no name is one */
+  var W=w.slice(1),fl='',i=0,dash=P.bourne.dash();
+  for(;i<W.length&&/^-./.test(W[i])&&!dash;i++){
+    if(W[i]==='--'){i++;break}
+    var bad1=W[i].slice(1).replace(/[afptP]/g,'');
+    if(bad1){err('bash: type: -'+bad1.charAt(0)+': invalid option');err('type: usage: type [-afptP] name [name ...]');P.queue(function(){P.status(2)});return}
+    fl+=W[i].slice(1);
+  }
+  var N=dash?W.filter(function(x){return x.charAt(0)!=='-'}):W.slice(i);
+  var all=fl.indexOf('a')>=0,force=fl.indexOf('P')>=0,pathOnly=force||fl.indexOf('p')>=0,tOnly=fl.indexOf('t')>=0&&!pathOnly;
+  var KW=['!','case','coproc','do','done','elif','else','esac','fi','for','function','if','in','select','then','until','while','{','}','time','[[',']]'];
   var bad=false;
-  w.slice(1).filter(function(x){return x.charAt(0)!=='-'}).forEach(function(x){
-    var al=P.aliases.filter(function(y){return y.from.length===1&&y.from[0]===x})[0],f;
-    if(al)P.typeLine(x+' is aliased to `'+al.to+"'");
-    else if(P.bourne.dash()&&DASHSPECIAL.indexOf(x)>=0)P.typeLine(x+' is a special shell builtin');
-    else if(BUILTIN.indexOf(x)>=0&&!(P.bourne.dash()&&DASHNOT.indexOf(x)>=0))P.typeLine(x+' is a shell builtin');
-    else if((f=where(x)))P.typeLine(x+' is '+f);
-    else{if(P.bourne.dash())P.typeLine(x+': not found');else err('bash: type: '+x+': not found');bad=true}
+  N.forEach(function(x){
+    var found=false;
+    function say(word,long,path){found=true;if(tOnly)P.typeLine(word);else if(pathOnly){if(path)P.typeLine(path)}else P.typeLine(long)}
+    var al=P.aliases.filter(function(y){return y.from.length===1&&y.from[0]===x})[0];
+    if(!force&&al){say('alias',x+' is aliased to `'+al.to+"'");if(!all)return}
+    if(!force&&!dash&&KW.indexOf(x)>=0){say('keyword',x+' is a shell keyword');if(!all)return}
+    if(!force&&dash&&DASHSPECIAL.indexOf(x)>=0){say('builtin',x+' is a special shell builtin');if(!all)return}
+    else if(!force&&BUILTIN.indexOf(x)>=0&&!(dash&&DASHNOT.indexOf(x)>=0)){say('builtin',x+' is a shell builtin');if(!all)return}
+    if(x.indexOf('/')>=0){var n=P.find(x);if(n&&n.type!=='d'&&/x/.test(P.modeOf(n)))say('file',x+' is '+x,x)}
+    else{
+      var F=[],f=where(x);
+      if(f){
+        if(all)(P.has(P.env,'PATH')?P.env.PATH:'').split(':').forEach(function(p){var q=p.replace(/\/+$/,'');if(q.replace(/^\/(s?bin)$/,'/usr/$1')===P.paths[x]&&F.indexOf(q+'/'+x)<0)F.push(q+'/'+x)});
+        if(!F.length)F=[f];
+        (all?F:F.slice(0,1)).forEach(function(p){say('file',x+' is '+p,p)});
+      }
+    }
+    if(!found){bad=true;if(dash)P.typeLine(x+': not found');else if(!tOnly&&!pathOnly)err('bash: type: '+x+': not found')}
   });
-  if(bad)P.status(P.bourne.dash()?127:1);
+  if(bad)P.status(dash?127:1);
 });
 cmd('command','','execute a simple command or display information about commands','command [-pVv] command [arg ...]',['runs the command with its arguments, passing over any alias or shell function of that name. -v says how the name would be read (the alias, the builtin, or the path), -V says it in words, as type does; -p uses a default PATH.'],function(a,raw,w){
   var W=w.slice(1),v=false,V=false,i=0;
@@ -2414,7 +2438,7 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
     ['message+',497,1,8740,4992,'?','Ss',b,'0:00','/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only'],
     ['root',498,1,6696,2816,'?','Ss',b,'0:00','/usr/sbin/cron -f'],['root',503,1,18292,8576,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-logind'],
     ['root',541,1,11788,7552,'?','Ss',b,'0:00','sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups'],['root',552,1,5872,1920,'tty1','Ss+',b,'0:00','/sbin/agetty -o -- \\u --noreset --noclear - linux'],
-    ['root',553,1,7004,3712,'ttyS0','Ss',b,'0:00','/bin/login -p --'],[P.st.user,655,1,19648,10752,'?','Ss',l,'0:00','/usr/lib/systemd/systemd --user'],
+    ['root',553,1,7004,3712,'ttyS0','Ss',b,'0:00','/bin/login -p --'],['Debian-+',611,1,19064,3476,'?','Ss',b,'0:00','/usr/sbin/exim4 -bdf -q30m'],[P.st.user,655,1,19648,10752,'?','Ss',l,'0:00','/usr/lib/systemd/systemd --user'],
     [P.st.user,656,655,21308,3428,'?','S',l,'0:00','(sd-pam)'],[P.st.user,662,553,8084,4864,'ttyS0','S',l,'0:00','-bash']];
   return R;
 }
@@ -2491,6 +2515,7 @@ cmd('top','/usr/bin','display Linux processes','top [options]',[
 var UNITS=[ /* name, description, pid, command, memory, docs */
   ['cron.service','Regular background program processing daemon',498,'/usr/sbin/cron -f','412K','man:cron(8)'],
   ['dbus.service','D-Bus System Message Bus',497,'/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only','1.6M','man:dbus-daemon(1)'],
+  ['exim4.service','exim Mail Transport Agent',611,'/usr/sbin/exim4 -bdf -q30m','1.4M','man:exim(8) https://exim.org/docs.html'], /* exim4-base's unit: EXIMSERVICE="-bdf -q30m" */
   ['getty@tty1.service','Getty on tty1',552,'/sbin/agetty -o "-- \\\\u" --noreset --noclear - linux','220K','man:agetty(8) man:systemd-getty-generator(8)'],
   /* ifupdown's: oneshot units whose programs have done their work and exited (the installer's network is ifupdown's, not systemd-networkd's):
      [6] = the processes that ran, and whether the unit file is static (no [Install]) */
@@ -2530,7 +2555,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   if(verb==='status'||verb==='is-active'||verb==='show'){
     names.forEach(function(x,i){
       var u=unit(x);
-      if(!u){if(verb==='is-active')P.typeLine('inactive');else err('Unit '+(/\.\w+$/.test(x)?x:x+'.service')+' could not be found.');P.status(verb==='is-active'?3:4);return}
+      if(!u){if(verb==='is-active')P.typeLine('inactive');else err('Unit '+(/\.\w+$/.test(x)?x:x+'.service')+' could not be found.');P.queue(function(){P.status(verb==='is-active'?3:4)});return} /* after the line, which sets 1 */
       if(verb==='is-active'){P.typeLine(u[2]||u[6]?'active':'inactive');return}
       if(i)P.typeLine('');
       var on=!!u[2],t=stamp(BOOT),X=u[6];
@@ -2633,14 +2658,23 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   }
   lines(E.map(function(e){return pfx+e}));
 });
+/* what the console cuts to its 80 columns (systemd's ellipsizing) the journal keeps whole; and what systemd logged after the console's
+   serial getty took the console over, which the console does not show (a real boot of the machine, debian:trixie under QEMU) */
+var BOOTFULL={'Created slice system-serial\\x2dget\u2026slice - Slice /system/serial-getty.':'Created slice system-serial\\x2dgetty.slice - Slice /system/serial-getty.',
+  'Finished systemd-remount-fs.servic\u2026mount Root and Kernel File Systems.':'Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.',
+  'Finished ifupdown-pre.service - He\u2026o synchronize boot up for ifupdown.':'Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.',
+  'Started systemd-udevd.service - Ru\u2026anager for Device Events and Files.':'Started systemd-udevd.service - Rule-based Manager for Device Events and Files.'};
+var BOOTMORE=['Started exim4.service - exim Mail Transport Agent.','Reached target multi-user.target - Multi-User System.','Reached target graphical.target - Graphical Interface.',
+  'Startup finished in 1.311s (kernel) + 3.208s (userspace) = 4.520s.'];
 function sysJournal(u,kern){ /* the whole journal, as root sees it: the kernel's messages from the boot, systemd's as it started each unit, and the login
                                  on the console (pam_unix, logind, the user's own systemd); -k only the kernel's, -u one unit's */
   var h=P.st.hostname,K=[],S=[],L=[],at=function(ms){return jstamp(new Date(BOOT.getTime()+ms))+' '+h+' '},n=0;
   (P.profile.raw.boot||[]).forEach(function(r){
     var l=String(r).replace(/\s*@\d+$/,''),m;
     if((m=/^\[\s*(\d+)\.(\d+)\] (.*)$/.exec(l))){if(!/^systemd\[1\]: /.test(m[3]))K.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+'kernel: '+m[3]);else S.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+m[3]);return}
-    if((m=/^\[  OK  \] (.*)$/.exec(l))){n++;S.push(at(1400+n*130)+'systemd[1]: '+m[1])}
+    if((m=/^(?:\[  OK  \] | {9})([A-Z].*)$/.exec(l))){n++;S.push(at(1400+n*130)+'systemd[1]: '+(BOOTFULL[m[1]]||m[1]))}
   });
+  BOOTMORE.forEach(function(e){n++;S.push(at(1400+n*130)+'systemd[1]: '+e)});
   if(kern)return K;
   var g=P.profile.user,lg=at(48e3);
   L=[lg+'login[553]: pam_unix(login:session): session opened for user '+g+'(uid=1001) by LOGIN(uid=0)',lg+'systemd-logind[503]: New session 1 of user '+g+'.',
@@ -3609,8 +3643,8 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
     P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
   first(V,a);
 }});FIRST[n]=R[n]})};
-var FIRST={},ARGP=/^(lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
-  NOARG=/^(shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
+var FIRST={},ARGP=/^(service|vim\.tiny|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
+  NOARG=/^(vim\.tiny|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
 var ROFF=/^(groff|troff|nroff|tbl|eqn|neqn|pic|soelim|preconv|grotty|grops|gtbl|geqn|gpic)$/; /* groff-base's programs: the real ones (groff.js), whatever they are given */
 D.progFirst=function(n,a){first(FIRST[n],a)};
 function first(V,a){ /* the captured answer to these arguments */

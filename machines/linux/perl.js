@@ -280,7 +280,7 @@ function quotemeta(s){return s.replace(/[^A-Za-z0-9_]/g,'\\$&')}
 /* ================= the running program's state ================= */
 var CUR=null; /* the program now running, for die() in the helpers above */
 function die(msg){throw new Die(CUR?CUR.at(msg):msg+'.\n')}
-var ERRS={1:'Operation not permitted',2:'No such file or directory',9:'Bad file descriptor',11:'Resource temporarily unavailable',13:'Permission denied',17:'File exists',20:'Not a directory',21:'Is a directory',22:'Invalid argument',25:'Inappropriate ioctl for device',39:'Directory not empty'};
+var ERRS={1:'Operation not permitted',2:'No such file or directory',3:'No such process',9:'Bad file descriptor',10:'No child processes',11:'Resource temporarily unavailable',13:'Permission denied',17:'File exists',20:'Not a directory',21:'Is a directory',22:'Invalid argument',25:'Inappropriate ioctl for device',39:'Directory not empty'};
 
 function Runtime(o){
   this.formats={};
@@ -352,6 +352,7 @@ RP.sw=function(v,name,op){if(v===undefined){this.uninit(name,op);return ''}retur
 
 /* output: on the terminal each line goes as it ends (perl's STDOUT is line buffered there); a pipe or a file takes it at the end of each slice */
 RP.outW=function(s){
+  if(this.rp)return;
   this.out+=s;
   if(bool(this.sv('main::|').v)&&!P.piped()){this.emit(this.out);this.out='';return}
   if(!P.piped()&&this.out.indexOf('\n')>=0||this.out.length>65536){var k=this.out.lastIndexOf('\n');if(k>=0){this.emit(this.out.slice(0,k+1));this.out=this.out.slice(k+1)}}
@@ -362,13 +363,16 @@ RP.emit=function(s){
   var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
   P.say(L);
 };
-RP.flush=function(){if(this.out){this.emit(this.out);this.out=''}if(this.errBuf){var e=this.errBuf;this.errBuf='';P.typeLine(fromB(e),'err')}this.flushFiles()};
+RP.flush=function(){if(this.out){this.emit(this.out);this.out=''}this.errFlush();this.flushFiles()};
+RP.errFlush=function(){if(this.errBuf){var e=this.errBuf;this.errBuf='';P.typeLine(fromB(e),'err')}};
 RP.errOut=function(s){ /* STDERR is unbuffered: it can come before a line STDOUT has not finished */
+  if(this.rp)return;
   var L=(this.errBuf+s).split('\n');this.errBuf=L.pop();
   L.forEach(function(l){P.typeLine(fromB(l),'err')});
 };
 RP.flushFiles=function(){var R=this;R.files.forEach(function(f){if(f.buf&&f.path)R.fileFlush(f)})};
 RP.fileFlush=function(f){
+  if(this.rp){f.buf='';return}
   var L=fromB(f.buf).split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
   f.buf='';
   if(L.length)P.writeFile(f.path,L,true);
@@ -680,7 +684,7 @@ RP.open=function(target,args,pkg){ /* open(FH, MODE, PATH) or open(FH, EXPR): 1,
     if(!dir)return this.err(2);
     if(dir.type!=='d')return this.err(20);
     this.flushFiles();
-    if(!P.writeFile(abs,[],mode.indexOf('>>')>=0))return this.err(13);
+    if(!this.rp&&!P.writeFile(abs,[],mode.indexOf('>>')>=0))return this.err(13);
     fh.isOpen=true;fh.mode='>';fh.path=abs;fh.eof=true;
     if(this.files.indexOf(fh)<0)this.files.push(fh);
     return 1;
@@ -694,6 +698,7 @@ RP.openG=function*(target,args,pkg){ /* open, and the piped forms: "cmd |" and -
   else{var e=str(args[0]).trim(),m=/^(\+?[<>]{1,2}|\|)?\s*([\s\S]*?)\s*(\|)?$/.exec(e);mode=m[1]==='|'?'|-':m[3]?'-|':'';if(mode)cmd=m[2]}
   if(!mode||mode!=='-|'&&mode!=='|-')return this.open(target,args,pkg);
   if(cmd===null||cmd===undefined||!String(cmd).trim()){this.errno=2;return 0}
+  if(!listed&&String(cmd).trim()==='-')return yield* this.forkOpen(target,mode,pkg);
   var line=listed?cmd:this.runLine([cmd]);if(line===null){line='sh -c '+shWord(str(cmd))}
   var fh;
   if(target instanceof Box||target instanceof ABox||target instanceof HBox){if(target.v instanceof Ref&&target.v.t==='GLOB'&&target.v.v instanceof FH)fh=target.v.v;else{fh=new FH('$fh');fh.lex=target.lexName||'fh';target.v=new Ref('GLOB',fh)}}
@@ -711,9 +716,15 @@ RP.closeG=function*(v){ /* close, and a pipe's: its command's status in $?, and 
   if(fh&&fh.pipeCmd&&fh.isOpen){
     var t='/tmp/.perl-pipe-'+this.sv('main::$').v+'-'+(++this.qxn),L=fh.pipeBuf.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
     var cmd=fh.pipeCmd;fh.pipeCmd=null;fh.mem=null;fh.isOpen=false;this.pipes=(this.pipes||[]).filter(function(x){return x!==fh});
-    this.flush();P.writeFile(t,L,false);
-    var st=yield {k:'exec',line:cmd+' < '+t};try{P.unlink(t)}catch(e){}
+    this.flush();if(!this.rp)P.writeFile(t,L,false);
+    var st=yield {k:'exec',line:cmd+' < '+t};try{if(!this.rp)P.unlink(t)}catch(e){}
     this.sv('main::?').v=st*256;if(st){this.errno=0;return 0}return 1;
+  }
+  if(fh&&fh.pipeKid&&fh.isOpen){
+    var kid=fh.pipeKid,pp=fh.pipe;fh.pipeKid=null;fh.pipe=null;fh.mem=null;fh.isOpen=false;fh.data='';fh.pos=0;
+    if(fh.mode==='>')yield {k:'pclose',pipe:pp};
+    var w=yield {k:'wait',pid:kid,fl:0};this.sv('main::?').v=w.st;
+    if(w.st){this.errno=0;return 0}return 1;
   }
   if(fh&&fh.pipeSt!==undefined&&fh.isOpen){var ps=fh.pipeSt;fh.pipeSt=undefined;this.close(fh);this.sv('main::?').v=ps*256;if(ps){this.errno=0;return 0}return 1}
   return this.close(v);
@@ -786,8 +797,8 @@ RP.nextArgv=function(fh){ /* <>: the next file named in @ARGV, or the standard i
 };
 RP.startInplace=function(name,f){
   var abs=this.abs(name);
-  if(this.inplace)P.writeFile(abs+this.inplace,f.data.length?f.data.replace(/\n$/,'').split('\n'):[],false);
-  var o=new FH('ARGVOUT');P.writeFile(abs,[],false);o.isOpen=true;o.mode='>';o.path=abs;this.files.push(o);this.G['main::ARGVOUT']=o;this.sel=o;
+  if(this.inplace&&!this.rp)P.writeFile(abs+this.inplace,f.data.length?f.data.replace(/\n$/,'').split('\n'):[],false);
+  var o=new FH('ARGVOUT');if(!this.rp)P.writeFile(abs,[],false);o.isOpen=true;o.mode='>';o.path=abs;this.files.push(o);this.G['main::ARGVOUT']=o;this.sel=o;
 };
 RP.endInplace=function(){var o=this.G['main::ARGVOUT'];if(o&&o.isOpen){this.close(o);this.sel=this.G['main::STDOUT']}};
 RP.readline=function*(v,want){
@@ -806,6 +817,7 @@ RP.readline=function*(v,want){
       if(src.src)src.src.pos=src.pos;
       return r;
     }
+    if(src.pipe&&!src.eof&&src.mode==='<'){var got=yield {k:'pipe',pipe:src.pipe};src.data+=got;src.eof=true;continue} /* what the other end wrote, once it has closed it */
     if(src.kb&&!src.eof){
       this.flush();
       var line=yield {k:'read'};
@@ -822,7 +834,7 @@ RP.eof=function(v,args){
   var src=fh.argv?fh.cur:fh;
   if(!src)return 1;
   if(src.pos<src.data.length)return '';
-  if(src.kb&&!src.eof)return '';
+  if(src.kb&&!src.eof||src.pipe&&!src.eof&&src.mode==='<')return '';
   if(fh.argv&&args&&this.av('main::ARGV').length)return '';
   return 1;
 };
@@ -2109,6 +2121,7 @@ CP.ex=function(n,ctx){
     case 'glob':return wrapL('new Glob('+J(n.name)+','+J(this.full(n.name))+')',ctx);
     case 'globref':return wrapL('R.fh('+this.S(n.e)+','+J(this.pkg)+',true)',ctx);
     case 'bareword':
+      if(this.known.has(n.v))return this.ex(node('call',{name:n.v,args:[],ln:n.ln}),ctx); /* a sub a module imported before this line (use POSIX; ... WNOHANG) */
       if(this.sS)this.error('Bareword "'+n.v+'" not allowed while "strict subs" in use');
       return wrapL(J(n.v),ctx);
     case 'fhname':return wrapL(J(n.name),ctx);
@@ -2557,7 +2570,7 @@ CP.func=function(n,ctx){
     case 'sin':return W('Math.sin(nv('+N1()+'))');case 'cos':return W('Math.cos(nv('+N1()+'))');
     case 'atan2':return W('Math.atan2(nv('+this.S(a0)+'),nv('+this.S(A[1])+'))');
     case 'hex':return W('R.hex('+S1()+')');case 'oct':return W('R.oct('+S1()+')');
-    case 'rand':return W('(Math.random()*(nv('+(a0?this.S(a0):'1')+')||1))');case 'srand':return W('R.srand('+(a0?this.S(a0):'undefined')+')');
+    case 'rand':return W('(R.rand()*(nv('+(a0?this.S(a0):'1')+')||1))');case 'srand':return W('R.srand('+(a0?this.S(a0):'undefined')+')');
     case 'index':case 'rindex':return W('R.'+nm+'('+this.Str(a0,nm)+','+this.Str(A[1],nm)+','+(A[2]?this.N(A[2],nm):'undefined')+')');
     case 'substr':
       if(A.length>=4)return W('R.substr4('+this.place(a0)+','+this.N(A[1],'substr')+','+this.N(A[2],'substr')+','+this.Str(A[3],'substr')+')');
@@ -2606,9 +2619,10 @@ CP.func=function(n,ctx){
     case 'glob':c='R.globF('+this.dflt(a0)+')';return ctx==='L'?c:'R.first('+c+')';
     case 'require':return W(a0&&a0.k==='num'?'1':'R.requireF('+this.dflt(a0)+')');
     case 'dofile':return W('R.dofile('+this.S(a0)+')');
-    case 'kill':return W('R.lenOf('+this.listOf(A)+',1)');
-    case 'wait':case 'waitpid':return W('-1');
-    case 'fork':return W('R.forkF()');
+    case 'kill':return W('(yield* R.killG('+this.listOf(A)+'))');
+    case 'wait':return W('(yield* R.waitG(-1,0))');
+    case 'waitpid':return W('(yield* R.waitG('+(a0?this.S(a0):'-1')+','+(A[1]?this.S(A[1]):'0')+'))');
+    case 'fork':return W('(yield* R.forkG())');
     case 'getppid':return W('R.ppid');
     case 'getlogin':return W(J(P.st.user));
     case 'umask':return W('R.umask('+(a0?this.S(a0):'undefined')+')');
@@ -2672,7 +2686,7 @@ CP.useArgs=function(a){ /* the import list: words and strings, as compile time s
 var MODS={
   'List::Util':{def:[],all:['sum','sum0','max','min','maxstr','minstr','first','any','all','none','notall','reduce','shuffle','uniq','uniqnum','uniqstr','product','pairs','pairkeys','pairvalues','head','tail']},
   'Scalar::Util':{def:[],all:['blessed','reftype','looks_like_number','refaddr','weaken','dualvar','readonly']},
-  'POSIX':{def:['floor','ceil','fmod','strftime','INT_MAX','INT_MIN','DBL_MAX','UINT_MAX','EXIT_SUCCESS','EXIT_FAILURE','isatty','pow','strtol','LONG_MAX','LONG_MIN'],all:['floor','ceil','fmod','strftime','INT_MAX','INT_MIN','DBL_MAX','UINT_MAX','EXIT_SUCCESS','EXIT_FAILURE','isatty','pow','strtol','LONG_MAX','LONG_MIN','round','trunc','lround']},
+  'POSIX':{def:['floor','ceil','fmod','strftime','INT_MAX','INT_MIN','DBL_MAX','UINT_MAX','EXIT_SUCCESS','EXIT_FAILURE','isatty','pow','strtol','LONG_MAX','LONG_MIN','WNOHANG','WUNTRACED','WIFEXITED','WEXITSTATUS','WIFSIGNALED','WTERMSIG','WIFSTOPPED','WSTOPSIG'],tags:{':sys_wait_h':['WNOHANG','WUNTRACED','WIFEXITED','WEXITSTATUS','WIFSIGNALED','WTERMSIG','WIFSTOPPED','WSTOPSIG']},all:['floor','ceil','fmod','strftime','INT_MAX','INT_MIN','DBL_MAX','UINT_MAX','EXIT_SUCCESS','EXIT_FAILURE','isatty','pow','strtol','LONG_MAX','LONG_MIN','round','trunc','lround']},
   'Data::Dumper':{def:['Dumper'],all:['Dumper']},
   'File::Basename':{def:['basename','dirname','fileparse'],all:['basename','dirname','fileparse']},
   'Cwd':{def:['getcwd','cwd'],all:['getcwd','cwd','abs_path','realpath']},
@@ -2708,7 +2722,10 @@ RP.sqrt=function(n){n=Number(n);if(n<0)this.die("Can't take sqrt of "+fmtNum(n))
 RP.log=function(n){n=Number(n);if(n<=0)this.die("Can't take log of "+fmtNum(n));return Math.log(n)};
 RP.hex=function(s){s=s.replace(/^0?[xX]/,'').replace(/_/g,'');var m=/^[0-9a-fA-F]*/.exec(s)[0];if(m.length<s.length&&this.W)this.warn('Illegal hexadecimal digit \''+s.charAt(m.length)+'\' ignored');return m?norm(BigInt('0x'+m)):0};
 RP.oct=function(s){s=s.trim().replace(/_/g,'');if(/^0?[xX]/.test(s))return this.hex(s);if(/^0?[bB]/.test(s)){var b=/^[01]*/.exec(s.replace(/^0?[bB]/,''))[0];return b?norm(BigInt('0b'+b)):0}s=s.replace(/^0?[oO]/,'');var o=/^[0-7]*/.exec(s)[0];if(o.length<s.length&&/^[89]/.test(s.charAt(o.length))&&this.W)this.warn('Illegal octal digit \''+s.charAt(o.length)+'\' ignored');return o?norm(BigInt('0o'+o)):0};
-RP.srand=function(n){return n===undefined?Math.floor(Math.random()*4294967295):toInt(n)};
+RP.srand=function(n){ /* the seed as a 32-bit number (drand48_init_r); none given: one of perl's own choosing, which a forked child is given again */
+  var s;if(n!==undefined)s=toInt(n)>>>0;else if(this.rp)s=this.jnext().r;else s=this.jput({r:Math.floor(Math.random()*4294967296)}).r;
+  this.rs=(BigInt(s)<<16n)|0x330En;return n===undefined||s?s:'0 but true';
+};
 RP.index=function(s,t,p){p=p===undefined?0:Math.max(0,toInt(p));return s.indexOf(t,Math.min(p,s.length))};
 RP.rindex=function(s,t,p){p=p===undefined?s.length:toInt(p);if(p<0)return t===''?0:-1;return s.lastIndexOf(t,p)};
 RP.substr=function(s,o,l){
@@ -2749,8 +2766,10 @@ RP.chmodF=function(L){
   L.slice(1).forEach(function(f){var nd=P.find(R.abs(f));if(!nd){R.errno=2;return}if(!P.mayChmod(nd,R.abs(f))){R.errno=1;return}var s=nd.type==='d'?'d':'-';for(var i=0;i<9;i++)s+=m&(256>>i)?r.charAt(i):'-';nd.mode=s;n++});
   return n;
 };
-RP.sleep=function*(n){if(n===undefined){this.flush();yield {k:'sleep',ms:1e9};return 0}var s=Math.max(0,toInt(n));this.flush();yield {k:'sleep',ms:s*1000};return s};
-RP.sleepF=function*(n){var s=Math.max(0,nv(n));this.flush();yield {k:'sleep',ms:s*1000};return 0};
+/* sleep flushes nothing: what STDOUT holds (a line not yet ended on the terminal, or anything when it is a pipe or a file) waits for
+   the next flush, as perl's buffered output does */
+RP.sleep=function*(n){if(n===undefined){this.errFlush();yield {k:'sleep',ms:1e9};return 0}var s=Math.max(0,toInt(n));this.errFlush();yield {k:'sleep',ms:s*1000};return s};
+RP.sleepF=function*(n){var s=Math.max(0,nv(n));this.errFlush();yield {k:'sleep',ms:s*1000};return 0};
 RP.select=function(f){var old=this.sel;if(f!==undefined){var h=this.fh(f,null,true);if(h)this.sel=h}return old===this.G['main::STDOUT']?'main::STDOUT':old===this.G['main::STDERR']?'main::STDERR':old};
 function shWord(w){return /^[\w.\/=:,+@%-]+$/.test(w)?w:"'"+w.replace(/'/g,"'\\''")+"'"}
 /* system and ``: a line with no shell characters is run directly (and a program that is not there gives -1 and $!);
@@ -3007,7 +3026,54 @@ RP.writeF=function*(f){
   fh.left=Math.max(0,fh.left-body.length);
   return this.write(fh,pre+(body.length?body.join('\n')+'\n':''));
 };
-RP.forkF=function(){this.errno=11;return undefined}; /* a page cannot start a second perl beside itself: fork fails as it does when no process can be made (EAGAIN) */
+/* fork, wait and waitpid. The child is the same program run again from its start: it goes through what the parent did up to the
+   fork in silence, given what the parent was given each time it asked the world something (a line typed, the time, a test of a
+   file, a command's status and output, what fork and wait returned: the journal below), so that it reaches the fork with the same
+   variables, and there fork returns 0 to it. Its output, and changes to files, start from there. Perl flushes its output before
+   forking (PERL_FLUSHALL_FOR_CHILD), so nothing written before the fork comes out twice. Then the processes take turns as Linux
+   runs them: the parent goes on first and the child runs when the parent waits, sleeps or ends; each has its own output buffer,
+   flushed as perl flushes it. wait and waitpid give -1 with $! "No child processes" when there is no child to wait for, and set
+   $? to the child's status (exit's value times 256, 65280 when it died), or to -1. */
+RP.jnext=function(){var e=this.rp[this.rpi++];this.jr.push(e);if(this.rpi>=this.rp.length)this.live();return e};
+RP.jput=function(e){if(this.jr.length<JMAX)this.jr.push(e);else this.jfull=true;return e};
+RP.live=function(){ /* the replay has reached the fork that made this process: from here on it is itself */
+  this.rp=null;this.out='';this.errBuf='';this.files.forEach(function(f){f.buf=''});
+};
+RP.forkOpen=function*(target,mode,pkg){ /* open(FH, "-|") and open(FH, "|-"): a fork, with a pipe from the child's STDOUT to FH, or from FH to its STDIN */
+  var fh;
+  if(target instanceof Box||target instanceof ABox||target instanceof HBox){if(target.v instanceof Ref&&target.v.t==='GLOB'&&target.v.v instanceof FH)fh=target.v.v;else{fh=new FH('$fh');fh.lex=target.lexName||'fh';target.v=new Ref('GLOB',fh)}}
+  else fh=this.fh(target,pkg,true);
+  if(fh.isOpen&&!fh.std)yield* this.closeG(fh);
+  this.flush();
+  var e=yield {k:'fork',pipe:mode};
+  if(e.r===undefined){this.errno=e.e;return undefined}
+  if(e.r===0)return 0;
+  var R=this,pp=e.pobj||{buf:'',closed:true};
+  Object.assign(fh,{pos:0,data:'',buf:'',kb:false,eof:false,std:null,src:null,isDir:false,slurped:false,wpath:null,path:null,mem:null,ln:0,isOpen:true,pipeKid:e.r,pipe:pp});
+  if(mode==='-|')fh.mode='<';
+  else{fh.mode='>';fh.mem={get v(){return pp.buf},set v(x){if(!R.rp)pp.buf=x}}}
+  return e.r;
+};
+var SIGS={HUP:1,INT:2,QUIT:3,ILL:4,TRAP:5,ABRT:6,BUS:7,FPE:8,KILL:9,USR1:10,SEGV:11,USR2:12,PIPE:13,ALRM:14,TERM:15,STKFLT:16,CHLD:17,CONT:18,STOP:19,TSTP:20,TTIN:21,TTOU:22};
+RP.killG=function*(L){ /* kill SIGNAL, PIDS: to this program's own processes as Linux delivers it (the handler in %SIG, or the end of the process);
+                          any other process is counted as signalled, as before */
+  if(!L.length)return 0;
+  var s=str(L[0]).replace(/^-/,'').replace(/^SIG/,''),n=/^\d+$/.test(s)?+s:SIGS[s];
+  if(n===undefined)this.die('Unrecognized signal name "'+s+'"');
+  var name=Object.keys(SIGS).filter(function(k){return SIGS[k]===n})[0]||'NUM'+n;
+  var e=yield {k:'kill',sig:n,name:name,pids:L.slice(1).map(toInt)};if(e.e)this.errno=e.e;return e.r;
+};
+RP.forkG=function*(){this.flush();var e=yield {k:'fork'};if(e.e)this.errno=e.e;return e.r};
+RP.waitG=function*(pid,fl){var e=yield {k:'wait',pid:toInt(pid),fl:toInt(fl)};this.sv('main::?').v=e.st;if(e.e)this.errno=e.e;return e.r};
+RP.rand=function(){ /* perl's own drand48 (util.c, Perl_drand48_r), seeded by srand, or on the first rand as perl seeds itself */
+  if(this.rs===undefined)this.srand();
+  this.rs=(this.rs*0x5DEECE66Dn+0xBn)&0xFFFFFFFFFFFFn;
+  return Number(this.rs)/281474976710656;
+};
+var JMAX=1000000;
+["ftest","stat","unlinkF","mkdirF","rmdirF","renameF","chmodF","time","globF","readlinkF"].forEach(function(n){ /* what the child is given again, not asked again, in its replay */
+  var f=RP[n];RP[n]=function(){if(this.rp){var e=this.jnext();this.errno=e.e;return e.r}var r=f.apply(this,arguments);this.jput({r:r,e:this.errno});return r};
+});
 RP.vec=function(s,o,b){var bits=toInt(b),off=toInt(o)*bits,byte=s.charCodeAt(off>>3)||0;if(bits>=8)return byte;return (byte>>(off&7))&((1<<bits)-1)};
 RP.crypt=function(p,s){return s.slice(0,2)+'xxxxxxxxxxx'};
 RP.readlinkF=function(p){var n=P.find(this.abs(p),true);if(!n||n.type!=='s'){this.errno=n?22:2;return undefined}return n.sym};
@@ -3083,7 +3149,7 @@ function setupModules(R){
   ['first','any','all','none','notall'].forEach(function(k){def('List::Util::'+k,blk(k))});
   def('List::Util::reduce',function*(A){var f=R.dc(A[0]),L=A.slice(1);if(!L.length)return undefined;var cp=R.callerPkg||'main',ba=R.sv(cp+'::a'),bb=R.sv(cp+'::b'),oa=ba.v,ob=bb.v,acc=L[0];
     try{for(var i=1;i<L.length;i++){ba.v=acc;bb.v=L[i];acc=yield* R.call(f,[],0)}}finally{ba.v=oa;bb.v=ob}return acc});
-  def('List::Util::shuffle',function*(A,W){var L=A.slice();for(var i=L.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=L[i];L[i]=L[j];L[j]=t}return ret(W,L)});
+  def('List::Util::shuffle',function*(A,W){var L=A.slice();for(var i=L.length-1;i>0;i--){var j=Math.floor(R.rand()*(i+1)),t=L[i];L[i]=L[j];L[j]=t}return ret(W,L)});
   def('List::Util::uniq',function*(A,W){var s=new Set(),o=[];A.forEach(function(x){var k=x===undefined?'\u0000undef':str(x);if(!s.has(k)){s.add(k);o.push(x)}});return W===1?o:o.length});
   R.subs['List::Util::uniqstr']=R.subs['List::Util::uniq'];
   def('List::Util::uniqnum',function*(A,W){var s=new Set(),o=[];A.forEach(function(x){var k=String(num(x));if(!s.has(k)){s.add(k);o.push(x)}});return W===1?o:o.length});
@@ -3104,6 +3170,10 @@ function setupModules(R){
   def('POSIX::round',function*(A){var x=nv(A[0]);return x<0?-Math.round(-x):Math.round(x)});
   def('POSIX::trunc',function*(A){return Math.trunc(nv(A[0]))});
   R.subs['POSIX::lround']=R.subs['POSIX::round'];
+  [['WNOHANG',1],['WUNTRACED',2]].forEach(function(c){def('POSIX::'+c[0],function*(){return c[1]})});
+  def('POSIX::WIFEXITED',function*(A){return (toInt(A[0])&127)===0?1:NO});def('POSIX::WEXITSTATUS',function*(A){return (toInt(A[0])>>8)&255});
+  def('POSIX::WIFSIGNALED',function*(A){var s=toInt(A[0])&127;return s&&s!==127?1:NO});def('POSIX::WTERMSIG',function*(A){return toInt(A[0])&127});
+  def('POSIX::WIFSTOPPED',function*(A){return (toInt(A[0])&255)===127?1:NO});def('POSIX::WSTOPSIG',function*(A){return (toInt(A[0])>>8)&255});
   def('POSIX::fmod',function*(A){return nv(A[0])%nv(A[1])});
   def('POSIX::pow',function*(A){return Math.pow(nv(A[0]),nv(A[1]))});
   def('POSIX::strftime',function*(A){return R.strftime(A[0],A.slice(1))});
@@ -3261,81 +3331,177 @@ function run(a,raw,w){
     var c=compile(pre?pre+'\n'+src:src,Object.assign({},opts,{line:pre?0:1}));
     if(c.errs){c.errs.forEach(function(e){e.split('\n').forEach(function(l){P.typeLine(fromB(l),'err')})});P.queue(function(){P.status(c.status||255)});return}
     if(o.c){P.typeLine(name+' syntax OK','err');P.queue(function(){P.status(0)});return}
-    var R=new Runtime({file:name,warn:o.warn,stdin:inLines,pid:pid,env:envOf(),uid:uidOf(),needIdx:opts.needIdx});
-    R.evals=0;R.known=prescan(src);R.callers=[];if(c.usedW)R.W=true;R.utf8=!!c.utf8;
-    setupModules(R);
-    if(o.l!==null)R.sv('main::\\').v=o.l;
-    if(o.rs!==undefined)R.sv('main::/').v=o.rs===null?undefined:o.rs;
-    if(o.i!==undefined)R.inplace=o.i;
-    R.av('main::ARGV').push.apply(R.av('main::ARGV'),args.map(toB));
-    if(c.data!==null&&c.data!==undefined){var df=new FH('DATA');df.isOpen=true;df.mode='<';df.data=c.data;df.eof=true;R.G['main::DATA']=df}
-    c.once.forEach(function(u){R.errOut('Name "'+u.f+'" used only once: possible typo at '+name+' line '+u.ln+'.\n')});
-    var mk;
-    try{mk=new Function('R','H',HDR+'return function*(A,W){'+c.body+'}')(R,HELP)}
+    var env=envOf(),uid=uidOf(),T0=null,body=null;
+    function proc(rp,ppid){ /* the program as a process from its start: the first one, or a child of fork going through it again (rp) */
+      var R=new Runtime({file:name,warn:o.warn,stdin:inLines,pid:pid,env:env,uid:uid,needIdx:opts.needIdx});
+      R.rp=rp||null;R.rpi=0;R.jr=[];R.ppid=ppid;
+      if(T0===null)T0=R.sv('main::^T').v;else R.sv('main::^T').v=T0; /* $^T: when the first one started, as a child keeps it */
+      R.evals=0;R.known=prescan(src);R.callers=[];if(c.usedW)R.W=true;R.utf8=!!c.utf8;
+      setupModules(R);
+      if(o.l!==null)R.sv('main::\\').v=o.l;
+      if(o.rs!==undefined)R.sv('main::/').v=o.rs===null?undefined:o.rs;
+      if(o.i!==undefined)R.inplace=o.i;
+      R.av('main::ARGV').push.apply(R.av('main::ARGV'),args.map(toB));
+      if(c.data!==null&&c.data!==undefined){var df=new FH('DATA');df.isOpen=true;df.mode='<';df.data=c.data;df.eof=true;R.G['main::DATA']=df}
+      c.once.forEach(function(u){R.errOut('Name "'+u.f+'" used only once: possible typo at '+name+' line '+u.ln+'.\n')});
+      return {R:R,mk:new Function('R','H',HDR+'return function*(A,W){'+body+'}')(R,HELP)};
+    }
+    var first;
+    try{body=c.body;first=proc(null,ppidOf())}
     catch(e){console.error(e,c.body);P.typeLine('perl: '+e.message,'err');P.queue(function(){P.status(255)});return}
-    drive(R,mk);
+    drive(first,proc);
   }
 }
 function envOf(){var e={HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user};if(P.debian&&P.debian.envAll)return P.debian.envAll();Object.keys(P.env).forEach(function(k){if(typeof P.env[k]==='string')e[k]=P.env[k]});return e}
 function uidOf(){var r=(P.colonRows?P.colonRows('/etc/passwd'):[]).filter(function(x){return x[0]===P.st.user})[0];return r?+r[2]:1001}
 
-function drive(R,mk){
-  var gen=null,sent,status=0,ended=false,phase='main';
-  function finish(){
-    if(ended)return;ended=true;
-    R.flush();
-    var st=status;
-    P.queue(function(){P.status(st)});
+RP.flushOut=function(){if(P.piped()){if(this.out){this.emit(this.out);this.out=''}}this.flushFiles()};
+function ppidOf(){var S=P.bourne&&P.bourne.shells?P.bourne.shells():[];return S.length?S[S.length-1].pid:+(P.vars?P.vars('$$'):0)||undefined} /* perl's parent: the shell that runs it */
+
+/* The processes of one perl command: the first, and those fork made. Each runs in slices of its own; they take turns as Linux's
+   scheduler gives them the processor (the one running goes on until it waits, sleeps or ends, or has run a while), and the
+   command ends when all of them have. */
+function drive(first,proc){
+  var procs=[],runq=[],clock=0,top=null;
+  function mkProc(x,pid,ppid,parent){
+    var p={R:x.R,stack:[x.mk([],undefined)],sent:undefined,err:null,thrown:false,status:0,phase:'main',ended:false,pid:pid,ppid:ppid,
+      parent:parent,kids:[],state:'run',wake:0,waitFor:null,reaped:false};
+    x.R.qxn=0;procs.push(p);runq.push(p);if(parent)parent.kids.push(p);return p;
   }
-  function failed(e){
-    if(e instanceof Exit){status=e.c;return true}
+  top=mkProc(first,first.R.sv('main::$').v,first.R.ppid,null);
+  function finish(p){
+    if(p.ended)return;p.ended=true;p.state='done';
+    p.R.flush();(p.wpipes||[]).forEach(pclose);
+    var par=p.parent;
+    if(par&&!par.ended&&par.state==='wait'&&waits(par,p)){par.sent=par.R.jput(reap(par,par.waitFor));par.waitFor=null;par.state='run';runq.push(par)}
+  }
+  function waits(par,k){return par.waitFor===-1||par.waitFor===k.pid}
+  function failed(p,e){
+    var R=p.R;
+    if(e instanceof Exit){p.status=e.c;return true}
     if(e instanceof Die){
       var v=e.v,msg=v instanceof Ref?str(v):str(v);
       R.errOut(msg);if(!/\n$/.test(msg))R.errOut('\n');
-      status=R.errno||(R.sv('main::?').v>>8)||255;if(status>255)status=255;
+      p.status=R.errno||(R.sv('main::?').v>>8)||255;if(p.status>255||p.status<0)p.status=255;
       return true;
     }
     console.error(e);
-    R.errOut(R.at(jsErr(e)));status=255;return true;
+    R.errOut(R.at(jsErr(e)));p.status=255;return true;
   }
-  function nextPhase(){
-    if(phase==='main'){phase='end';R.ends=R.end.slice()}
-    if(R.ends.length){var f=R.ends.shift();stack=[f(0)];return true}
-    if(phase==='end'&&R.pipes&&R.pipes.length){phase='pipes';stack=[R.closePipesG()];return true}
+  function nextPhase(p){
+    var R=p.R;
+    if(p.phase==='main'){p.phase='end';R.ends=R.end.slice()}
+    if(R.ends.length){var f=R.ends.shift();p.stack=[f(0)];return true}
+    if(p.phase==='end'&&R.pipes&&R.pipes.length){p.phase='pipes';p.stack=[R.closePipesG()];return true}
     return false;
   }
-  var stack=[],err=null,thrown=false;
-  function slice(){
-    var t0=Date.now(),n=0;CUR=R;R.tk=2000;
+  function reap(p,pid){ /* wait and waitpid: the child's pid and $? (-1 and ECHILD when there is no child), or null while it runs */
+    var L=p.kids.filter(function(k){return !k.reaped&&(pid===-1||k.pid===pid)});
+    if(!L.length)return {r:-1,st:-1,e:10};
+    var d=L.filter(function(k){return k.ended})[0];
+    if(d){d.reaped=true;return {r:d.pid,st:d.sig?d.sig:(d.status&255)*256}}
+    return null;
+  }
+  function forkOf(p,pipe){ /* a child: the parent's journal, and fork's 0 at its end */
+    var R=p.R;
+    if(R.jfull||procs.filter(function(q){return !q.ended}).length>=64)return {r:undefined,e:11}; /* no process can be made: EAGAIN */
+    var pid=P.newPid?P.newPid():p.pid+1,pobj=pipe?{buf:'',closed:false,readers:[],writers:pipe==='|-'?1:0}:null;
+    var k=mkProc(proc(R.jr.concat([{r:0,pid:pid,ppid:p.pid,pipe:pipe,pobj:pobj}]),p.pid),pid,p.pid,p);
+    k.R.sv('main::$').v=top.pid;k.R.ppid=top.ppid;
+    if(pobj&&pipe==='|-')(p.wpipes=p.wpipes||[]).push(pobj);
+    return {r:pid,pobj:pobj};
+  }
+  function pipeEnd(p,mode,pp){ /* the child's end of an open(FH, "-|") or "|-": its STDOUT into the pipe, or its STDIN from it */
+    var R=p.R;
+    if(mode==='-|'){var O=R.G['main::STDOUT'];O.std=null;O.mem={get v(){return pp.buf},set v(x){pp.buf=x}};pp.writers++;(p.wpipes=p.wpipes||[]).push(pp)}
+    else{var I=R.G['main::STDIN'];I.kb=false;I.data='';I.pos=0;I.eof=false;I.pipe=pp;I.mode='<'}
+  }
+  function pclose(pp){ /* a writer closes its end: when none is left, the readers get what was written, and then end of file */
+    if(pp.closed)return;if(--pp.writers>0)return;pp.closed=true;
+    pp.readers.splice(0).forEach(function(q){q.sent=q.R.jput({r:pp.buf}).r;q.state='run';runq.push(q)});
+  }
+  function signal(y){ /* kill: a process of this run gets the signal (0: only whether it is there); one long reaped is not */
+    var n=0,e=0;
+    y.pids.forEach(function(pid){
+      var q=procs.filter(function(x){return x.pid===pid&&!x.reaped})[0];
+      if(!q){if(procs.some(function(x){return x.pid===pid})){e=3;return}n++;return} /* not one of these: as before, it is taken to be there */
+      n++;if(!y.sig||q.ended)return;
+      var h=q.R.hv('main::SIG').get(y.name);
+      if(h instanceof Ref&&h.t==='CODE'&&y.sig!==9&&y.sig!==19){(q.sigq=q.sigq||[]).push([h.v,y.name]);if(q.state==='sleep'){q.state='run';runq.push(q)}return}
+      if(h==='IGNORE'&&y.sig!==9&&y.sig!==19||y.sig===17||y.sig===18||y.sig===28)return; /* ignored, or by default nothing (CHLD, CONT, WINCH) */
+      if(y.sig===19||y.sig===20||y.sig===21||y.sig===22)return; /* stopping is not followed here */
+      q.R.out='';q.R.files.forEach(function(f){f.buf=''}); /* what it had not flushed is lost with it */
+      q.sig=y.sig;q.stack.length=0;finish(q);
+    });
+    return n||!e?{r:n}:{r:0,e:e};
+  }
+  function deliver(p){ /* a signal caught: its handler runs before the process goes on from where it was */
+    if(!p.sigq||!p.sigq.length||p.R.rp)return;
+    var sq=p.sigq.shift();p.saved=p.sent;p.sent=undefined;
+    try{p.stack.push(p.R.enter(sq[0],[sq[1]],0));p.stack[p.stack.length-1].sigFrame=true}catch(e){p.err=e;p.thrown=true}
+  }
+  function pick(){
+    while(runq.length&&runq[0].state!=='run')runq.shift();
+    return runq[0]||null;
+  }
+  function step(){
+    var p=pick();
+    if(!p){
+      var sl=procs.filter(function(q){return q.state==='sleep'});
+      if(!sl.length){P.queue(function(){P.status(top.sig?128+top.sig:top.status)});return}
+      var w=Math.min.apply(null,sl.map(function(q){return q.wake}));
+      P.queue(function(){return P.sleep(Math.min(w-clock,2147483647))});
+      P.queue(function(){clock=w;sl.forEach(function(q){if(q.wake<=clock&&q.state==='sleep'){q.state='run';runq.push(q)}});return step()});
+      return;
+    }
+    slice(p);
+  }
+  function slice(p){
+    var R=p.R,t0=Date.now(),n=0;CUR=R;R.tk=2000;
+    function off(st){p.state=st;runq.shift();step()} /* it waits: the next one runs */
+    deliver(p);
     for(;;){
-      var r,top=stack[stack.length-1];
-      try{if(thrown){thrown=false;var e0=err;err=null;r=top.throw(e0)}else r=top.next(sent);sent=undefined}
+      var r,g=p.stack[p.stack.length-1];
+      try{if(p.thrown){p.thrown=false;var e0=p.err;p.err=null;r=g.throw(e0)}else r=g.next(p.sent);p.sent=undefined}
       catch(e){
-        if(stack.length>1){stack.pop();R.leave();err=e;thrown=true;continue} /* into the caller, as perl unwinds */
-        failed(e);stack.length=0;if(nextPhase())continue;finish();return;
+        if(p.stack.length>1){p.stack.pop();R.leave();p.err=e;p.thrown=true;continue} /* into the caller, as perl unwinds */
+        failed(p,e);p.stack.length=0;if(nextPhase(p))continue;finish(p);runq.shift();step();return;
       }
       if(r.done){
-        if(stack.length>1){stack.pop();sent=R.leave(r.value);continue}
-        stack.length=0;if(nextPhase())continue;finish();return;
+        if(p.stack.length>1){var sf=p.stack.pop().sigFrame;p.sent=R.leave(r.value);if(sf){p.sent=p.saved;p.saved=undefined}continue} /* a signal's handler done: back where it was */
+        p.stack.length=0;if(nextPhase(p))continue;finish(p);runq.shift();step();return;
       }
       var y=r.value;
-      if(y.k==='call'){try{stack.push(R.enter(y.f,y.args,y.want))}catch(e){err=e;thrown=true}continue}
-      if(y===R.TICK){R.tk=2000;if(Date.now()-t0<30&&++n<100)continue;R.flushOut();P.queue(function(){return P.sleep(0)});P.queue(slice);return}
-      if(y.k==='read'){R.flush();var got;P.queue(function(){return P.readLine().then(function(l){got=l})});P.queue(function(){sent=got;return slice()});return}
-      if(y.k==='sleep'){R.flush();P.queue(function(){return P.sleep(Math.min(y.ms,2147483647))});P.queue(slice);return}
-      if(y.k==='exec'){R.flush();P.queue(function(){P.exec(y.line)});P.queue(function(){sent=P.statusNow();return slice()});return}
+      if(y.k==='call'){try{p.stack.push(R.enter(y.f,y.args,y.want))}catch(e){p.err=e;p.thrown=true}continue}
+      if(y===R.TICK){R.tk=2000;if(Date.now()-t0<30&&++n<100)continue;if(!R.rp)R.flushOut();if(runq.length>1){runq.shift();runq.push(p)}P.queue(function(){return P.sleep(0)});P.queue(step);return}
+      if(R.rp){ /* a child going through the parent's run again: given what the parent was given */
+        if(y.k==='sleep'||y.k==='pclose')continue;
+        var je=R.jnext();
+        if(y.k==='fork'&&je.r===0){R.sv('main::$').v=je.pid;R.ppid=je.ppid;if(je.pobj)pipeEnd(p,je.pipe,je.pobj)}
+        p.sent=y.k==='fork'||y.k==='wait'?je:je.r;continue;
+      }
+      if(y.k==='fork'){p.sent=R.jput(forkOf(p,y.pipe));continue}
+      if(y.k==='kill'){p.sent=R.jput(signal(y));if(p.ended){runq.shift();step();return}deliver(p);continue}
+      if(y.k==='pipe'){if(y.pipe.closed){p.sent=R.jput({r:y.pipe.buf}).r;continue}y.pipe.readers.push(p);off('pipe');return}
+      if(y.k==='pclose'){pclose(y.pipe);continue}
+      if(y.k==='wait'){
+        var got=reap(p,y.pid<-1||y.pid===0?-1:y.pid);
+        if(!got&&y.fl&1)got={r:0,st:-1}; /* WNOHANG */
+        if(got){p.sent=R.jput(got);continue}
+        p.waitFor=y.pid<-1||y.pid===0?-1:y.pid;off('wait');return; /* the child's end wakes it (finish) */
+      }
+      if(y.k==='read'){R.flush();var got2;P.queue(function(){return P.readLine().then(function(l){got2=l})});P.queue(function(){p.sent=R.jput({r:got2}).r;return slice(p)});return}
+      if(y.k==='sleep'){p.wake=clock+y.ms;off('sleep');return}
+      if(y.k==='exec'){R.flush();P.queue(function(){P.exec(y.line)});P.queue(function(){p.sent=R.jput({r:P.statusNow()}).r;return slice(p)});return}
       if(y.k==='qx'){
         R.flush();var tmpf='/tmp/.perl-qx-'+R.sv('main::$').v+'-'+(++R.qxn);
         P.queue(function(){P.exec(y.line+' > '+tmpf)});
-        P.queue(function(){var st=P.statusNow(),nd=P.find(tmpf),text=nd?P.text(nd):[];var s=text.length?text.join('\n')+(text.open?'':'\n'):'';if(nd)P.unlink(tmpf);sent={st:st,text:s};return slice()});
+        P.queue(function(){var st=P.statusNow(),nd=P.find(tmpf),text=nd?P.text(nd):[];var s=text.length?text.join('\n')+(text.open?'':'\n'):'';if(nd)P.unlink(tmpf);p.sent=R.jput({r:{st:st,text:s}}).r;return slice(p)});
         return;
       }
     }
   }
-  R.qxn=0;
-  R.flushOut=function(){if(P.piped()){if(R.out){R.emit(R.out);R.out=''}}R.flushFiles()};
-  stack=[mk([],undefined)];
-  P.queue(slice);
+  P.queue(step);
 }
 
 P.command({names:['perl','perl5.40.1'],noHelpFlag:true,run:run});
