@@ -1197,21 +1197,42 @@ function nftRule(W,line){ /* a rule's statements as nft lists them, or a syntax 
     if(t.t==='{'){var v=[];i++;while(i<W.length&&W[i].t!=='}'){if(W[i].t!==',')v.push(W[i].t);i++}if(i>=W.length)return {err:nftSyntax(line,null)};i++;return {v:v,set:true}}
     i++;var v1=t.t;while(W[i]&&W[i].t===','&&W[i+1]&&!/^[{};,]$/.test(W[i+1].t)){v1+=','+W[i+1].t;i+=2}return {v:[v1]}; /* a,b: a list of flags */
   }
-  function fmt(x,f){var v=x.v.map(f||function(y){return y});return x.set?'{ '+v.join(', ')+' }':v[0]}
+  /* an anonymous set is listed in the order of its elements' values (set_sort()): numbers, addresses, protocol, ICMP and conntrack
+     names by what they stand for; an interface name by its bytes taken as a little-endian number, so a shorter name first, and
+     names of a length by their last letters first (debian trixie's nft 1.1.3) */
+  function fmt(x,f,key){var v=x.v.map(f||function(y){return y});
+    if(x.set&&key)v=v.map(function(y){return [key(y),y]}).sort(function(a,b){return a[0]<b[0]?-1:a[0]>b[0]?1:0}).map(function(e){return e[1]});
+    return x.set?'{ '+v.join(', ')+' }':v[0]}
   var port=function(y){return P.has(NSERV,y)?String(NSERV[y]):y},quote=function(y){return /^"/.test(y)?y:'"'+y+'"'};
+  var num=function(map){return function(y){return map&&P.has(map,y)?map[y]:/^0x/i.test(y)?parseInt(y,16):parseInt(y,10)}},
+      str=function(y){y=y.replace(/^"|"$/g,'');return String.fromCharCode(y.length)+y.split('').reverse().join('')},
+      addr=function(y){var a=y.split('/')[0],g;
+        if(a.indexOf(':')<0)return a.split('.').map(function(n){return (+n).toString(16).padStart(2,'0')}).join('').padStart(32,'0');
+        var h=a.split('::'),l=h[0]?h[0].split(':'):[],r=h.length>1&&h[1]?h[1].split(':'):[];g=l.concat(new Array(Math.max(0,8-l.length-r.length)).fill('0'),r);
+        return g.map(function(n){return n.padStart(4,'0')}).join('')},
+      /* mark_type: printed as 0x%08x; inet_protocol_type: the name /etc/protocols gives a number, icmpv6 as ipv6-icmp */
+      mark=function(y){var n=num(null)(y);return isNaN(n)?y:'0x'+(n>>>0).toString(16).padStart(8,'0')},
+      proto=function(y){if(y==='icmpv6')return 'ipv6-icmp';if(/^\d+$/.test(y))for(var q in NJP)if(q!=='icmpv6'&&NJP[q]===+y)return q;return y};
   while(i<W.length){
     var w=W[i].t,x;
-    if(/^(tcp|udp)$/.test(w)&&W[i+1]&&/^(dport|sport)$/.test(W[i+1].t)){var kp=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+kp+' '+fmt(x,port));continue}
-    if(/^(ip|ip6)$/.test(w)&&W[i+1]&&/^(saddr|daddr|protocol|nexthdr)$/.test(W[i+1].t)){var k=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+k+' '+fmt(x));continue}
-    if(w==='ct'&&W[i+1]&&/^(state|status|mark)$/.test(W[i+1].t)){var k2=W[i+1].t;i+=2;x=val();if(x.err)return x;
-      if(k2==='state'&&!x.set){x.v=[x.v[0].split(',').sort(function(a,b){return NCT.indexOf(a)-NCT.indexOf(b)}).join(',')]}
-      out.push('ct '+k2+' '+fmt(x));continue}
-    if(/^(iif|oif|iifname|oifname)$/.test(w)){i++;x=val();if(x.err)return x;out.push(w+' '+fmt(x,quote));continue}
-    if(w==='meta'&&W[i+1]){var k3=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push('meta '+k3+' '+fmt(x,/name$/.test(k3)?quote:null));continue}
-    if(/^(icmp|icmpv6)$/.test(w)&&W[i+1]&&W[i+1].t==='type'){i+=2;x=val();if(x.err)return x;out.push(w+' type '+fmt(x));continue}
+    if(/^(tcp|udp)$/.test(w)&&W[i+1]&&/^(dport|sport)$/.test(W[i+1].t)){var kp=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+kp+' '+fmt(x,port,num(null)));continue}
+    if(/^(ip|ip6)$/.test(w)&&W[i+1]&&/^(saddr|daddr|protocol|nexthdr)$/.test(W[i+1].t)){var k=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+k+' '+(/addr$/.test(k)?fmt(x,null,addr):fmt(x,proto,num(NJP))));continue}
+    if(w==='ct'&&W[i+1]&&/^(state|status|mark)$/.test(W[i+1].t)){var k2=W[i+1].t,cm=k2==='state'?NJCT:k2==='status'?NJST:null;i+=2;x=val();if(x.err)return x;
+      if(cm&&!x.set){x.v=[x.v[0].split(',').sort(function(a,b){return (P.has(cm,a)?cm[a]:0)-(P.has(cm,b)?cm[b]:0)}).join(',')]} /* a list of flags, by their bits */
+      out.push('ct '+k2+' '+(cm?fmt(x,null,num(cm)):fmt(x,mark,num(null))));continue}
+    if(/^(iif|oif|iifname|oifname)$/.test(w)){i++;x=val();if(x.err)return x;out.push(w+' '+fmt(x,quote,str));continue}
+    if(w==='meta'&&W[i+1]){var k3=W[i+1].t;i+=2;x=val();if(x.err)return x; /* iif, oif, iifname and oifname are listed without the meta */
+      out.push((/^(iif|oif|iifname|oifname)$/.test(k3)?'':'meta ')+k3+' '+(k3==='mark'?fmt(x,mark,num(null)):k3==='l4proto'?fmt(x,proto,num(NJP)):/^(iif|oif|iifname|oifname)$/.test(k3)?fmt(x,quote,str):fmt(x)));continue}
+    if(/^(icmp|icmpv6)$/.test(w)&&W[i+1]&&W[i+1].t==='type'){i+=2;x=val();if(x.err)return x;out.push(w+' type '+fmt(x,null,num(w==='icmp'?NJI4:NJI6)));continue}
     if(w==='counter'){i++;out.push('counter packets 0 bytes 0');continue}
-    if(w==='log'){i++;var l='log';while(W[i]&&/^(prefix|level)$/.test(W[i].t)){var k4=W[i].t;i++;x=val();if(x.err)return x;l+=' '+k4+' '+(k4==='prefix'?quote(x.v[0]):x.v[0])}out.push(l);continue}
-    if(w==='limit'&&W[i+1]&&W[i+1].t==='rate'){i+=2;x=val();if(x.err)return x;out.push('limit rate '+x.v[0]);continue}
+    if(w==='log'){i++;var lp=null,lv=null;while(W[i]&&/^(prefix|level)$/.test(W[i].t)){var k4=W[i].t;i++;x=val();if(x.err)return x;if(k4==='prefix')lp=quote(x.v[0]);else lv=x.v[0]}
+      out.push('log'+(lp?' prefix '+lp:'')+(lv&&lv!=='warn'?' level '+lv:''));continue} /* the prefix first; warn, the default level, not listed */
+    if(w==='limit'&&W[i+1]&&W[i+1].t==='rate'){i+=2;x=val();if(x.err)return x;var bu='5'; /* the burst: 5 packets unless given */
+      if(W[i]&&W[i].t==='burst'){if(!W[i+1]||!/^\d+$/.test(W[i+1].t))return {err:nftSyntax(line,W[i+1])};if(!W[i+2]||W[i+2].t!=='packets')return {err:nftSyntax(line,W[i+2])};bu=W[i+1].t;i+=3}
+      out.push('limit rate '+x.v[0]+' burst '+bu+' packets');continue}
+    if(w==='queue'){i++;var qn='0',qf=null; /* queue num N bypass: listed as queue flags bypass to N (to 0 with no number) */
+      while(W[i]&&/^(num|to|bypass|flags)$/.test(W[i].t)){if(W[i].t==='bypass'){qf='bypass';i++;continue}if(!W[i+1])return {err:nftSyntax(line,null)};if(W[i].t==='flags')qf=W[i+1].t;else qn=W[i+1].t;i+=2}
+      out.push('queue'+(qf?' flags '+qf:'')+' to '+qn);continue}
     if(/^(jump|goto)$/.test(w)){i++;x=val();if(x.err)return x;out.push(w+' '+x.v[0]);continue}
     if(NVERD.test(w)||w==='notrack'){i++;out.push(w);continue}
     return {err:nftSyntax(line,null)}; /* a word it cannot start a statement with: it reads to the end of the line, and fails there */
@@ -1244,8 +1265,9 @@ function nftJRule(text,fam,o){ /* a rule as nft lists it, as its expressions */
   function match(left,map,op){var x=val(),v=x.v.map(function(y){
       if(/^"/.test(y))return y.slice(1,-1);if(o.n&&map&&P.has(map,y))return map[y];
       if(/^\d+$/.test(y))return +y;if(/^0x[\da-f]+$/i.test(y))return parseInt(y,16);
+      var g=/^(\d+)-(\d+)$/.exec(y);if(g)return {range:[+g[1],+g[2]]};
       var p=/^([\da-f.:]+)\/(\d+)$/i.exec(y);return p?{prefix:{addr:p[1],len:+p[2]}}:y});
-    E.push({match:{op:op||'==',left:left,right:x.set?{set:v}:v.length>1?v:v[0]}})}
+    E.push({match:{op:x.set?'==':op||'==',left:left,right:x.set?{set:v}:v.length>1?v:v[0]}})} /* a set of flags is looked up (==); a list of them is a bit test (in) */
   while(i<W.length){
     var w=W[i].t,k=W[i+1]&&W[i+1].t;
     if(/^(tcp|udp)$/.test(w)&&/^(dport|sport)$/.test(k)||/^(ip|ip6)$/.test(w)&&/^(saddr|daddr|protocol|nexthdr)$/.test(k)||/^(icmp|icmpv6)$/.test(w)&&k==='type'){
@@ -1256,10 +1278,10 @@ function nftJRule(text,fam,o){ /* a rule as nft lists it, as its expressions */
     if(w==='counter'){i+=5;E.push({counter:o.s?null:{packets:0,bytes:0}});continue}
     if(w==='log'){i++;var lg={};while(W[i]&&/^(prefix|level)$/.test(W[i].t)){var lv=W[i+1].t;if(W[i].t==='prefix')lg.prefix=lv.replace(/^"|"$/g,'');else if(lv!=='warn')lg.level=lv;i+=2} /* warn: the default level, not given */
       E.push({log:Object.keys(lg).length?lg:null});continue}
-    if(w==='limit'){var r=/^(\d+)\/(\w+)$/.exec(W[i+2].t);i+=3;E.push({limit:{rate:+r[1],burst:5,per:r[2]}});continue}
+    if(w==='limit'){var r=/^(\d+)\/(\w+)$/.exec(W[i+2].t),bu=5;i+=3;if(W[i]&&W[i].t==='burst'){bu=+W[i+1].t;i+=3}E.push({limit:{rate:+r[1],burst:bu,per:r[2]}});continue}
     if(/^(jump|goto)$/.test(w)){var g={};g[w]={target:k};E.push(g);i+=2;continue}
     if(w==='reject'){i++;E.push({reject:{type:fam==='ip'?'icmp':fam==='ip6'?'icmpv6':'icmpx',expr:o.n?(fam==='ip'?3:fam==='ip6'?4:1):'port-unreachable'}});continue}
-    if(w==='queue'){i++;E.push({queue:{num:0}});continue}
+    if(w==='queue'){i++;var q={num:0},qf=null;if(W[i]&&W[i].t==='flags'){qf=W[i+1].t;i+=2}if(W[i]&&W[i].t==='to'){q.num=+W[i+1].t;i+=2}if(qf)q.flags=qf;E.push({queue:q});continue}
     var s={};s[w]=null;E.push(s);i++; /* accept, drop, return, continue, masquerade, notrack */
   }
   return E;
