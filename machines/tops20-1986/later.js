@@ -5,5 +5,5 @@
 'use strict';
 function image(files,name){P.later(files,{names:[name],hidden:true,noHelpFlag:true,failed:'?Program could not be loaded - "PS:<GAMES>'+name.toUpperCase()+'.EXE.1"'})}
 image('advent.js','adventure'); /* the DEC-20's own: the 350-point FORTRAN version */
-image('../bsd-1987/games/zork.js','dungeon');
+image('../bsd-1987/games/dungeon.js','dungeon');
 })(window.Phosphor);

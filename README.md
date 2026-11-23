@@ -788,7 +788,7 @@ Apple's) under its own name, such as `phosphor-9/zork1-r88/save/...`, so no rele
 `Cave`; on 4.3BSD the case must match, and VMS finds a 4.3BSD save
 with capitals only when its name is typed the same way; TOPS-20's ADVENTURE is the DEC-20's own and keeps its
 suspended game as a saved program in the guest's directory),
-and TOPS-20's DUNGEON saves under `phosphor-9/zork/dsave`, as 4.3BSD's `zork` does.
+and 4.3BSD's `zork` keeps its game under `phosphor-9/zork/dsave`, TOPS-20's DUNGEON (a later version) under `phosphor-9/dungeon/dsave`.
 Nothing is sent anywhere, and clearing the site's data in the browser clears them.
 The C128's disk is a save file too: what the visitor writes, renames or scratches is
 kept under `phosphor-9/c128/disk`; the files the disk came with (the games, and the programs and files
@@ -1050,7 +1050,7 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 | 4.3BSD: `btlgammon` | 4.3BSD | No notice | The old V7 program, so if it is Bell Labs code the Caldera question above applies |
 | 4.3BSD: `doctor` | 4.3BSD's `doctor.l`, which has no notice | The Regents' four-clause BSD licence from Net/2's almost identical copy, kept | Net/2 is the release AT&T's Unix Systems Laboratories sued over |
 | 4.3BSD: `aardvark` | 4.3BSD | No notice on the game; the Regents' and UCLA's on what was around it | No grant for the game text |
-| 4.3BSD: `zork`, TOPS-20: `DUNGEON` (Dungeon) | Dungeon 2.5.6 | Infocom's notice, kept: *commercial usage strictly prohibited* | Non-commercial, and no grant to copy or change it. Microsoft's 2025 MIT release of Zork I to III does not name Dungeon |
+| 4.3BSD: `zork` (Dungeon V2.0a), TOPS-20: `DUNGEON` (Dungeon V2.6A) | 4.3BSD: New Mexico Tech's DEC-20 FORTRAN of V2.0a (Usenix 1987 tape, TUHS), with the text of 4.3BSD's `lib/dtext.dat`; TOPS-20: Dungeon 2.5.6 with 2.5A's text (DEC's RT-11 source disk) | Infocom's notice, kept: *commercial usage strictly prohibited* | Non-commercial, and no grant to copy or change it. Microsoft's 2025 MIT release of Zork I to III does not name Dungeon |
 | Colossal Cave (4.3BSD and VMS) | NetBSD | BSD licence, kept | |
 | TOPS-20: `ADVENTURE` (`advent.js`) | Crowther and Woods' ADVENT.FOR and ADVENT.DAT, 350 points (1977) | No notice in the source; the credits are kept in the file | The program's data file is included as it is |
 | 4.3BSD: `number`, `primes`, `factor`, `banner`, `hangman`, `worm`, `robots`, `snake` (`games.js`, `banner-font.js`) | NetBSD | BSD licence, kept | |

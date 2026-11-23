@@ -61,7 +61,7 @@ behave like the real one; the tables say which.
 | `rogue` | Rogue 5.4.4 |
 | `sail` | Wooden Ships and Iron Men, against computer-sailed ships |
 | `trek` | Star Trek |
-| `zork` | Dungeon, which is what `zork` was on the 4.3BSD tape: its opening and V2.0a wording, with Dungeon 2.5.6 behind them, since the tape's own FORTRAN is lost |
+| `zork` | Dungeon, which is what `zork` was on the 4.3BSD tape: V2.0a, its own text from the tape and the game from New Mexico Tech's FORTRAN of V2.0a, the nearest that survives, without that site's additions (no Puzzle Room; 560 points) |
 
 **VAX/VMS**, `RUN [GAMES]name`, or the name on its own (`DIR [GAMES]` lists them; all six answer to their names,
 though `LOGIN.COM` defines only four of them as foreign commands):
@@ -81,7 +81,7 @@ name at the `@` starts one, as does `RUN GAMES:name`):
 | Game | |
 |---|---|
 | `ADVENTURE` | Colossal Cave, the DEC-20's own: Crowther and Woods' 350-point FORTRAN version of 1977, in capitals as its data file has it. `SUSPEND` stops it, `SAVE` keeps the stopped program and `RUN` of that file goes on; it ends as a FORTRAN program does, with FOROTS's CPU and elapsed times |
-| `DUNGEON` | the same Dungeon as 4.3BSD's `zork`, opening as the DEC-20's did, with its own welcome and first room; ^C goes back to the EXEC |
+| `DUNGEON` | Dungeon V2.6A (18-OCT-80, the revised DECUS version, with the Puzzle Room), opening as the DEC-20's did, with its own welcome and first room; ^C goes back to the EXEC |
 
 **Commodore 128**, on the disk in drive 8 (`DIRECTORY`; `RUN"HELLO"`, or as a C64 `LOAD"HELLO",8`
 and `RUN`). They are David Ahl's own programs from *BASIC Computer Games* (1978), as a 40-column

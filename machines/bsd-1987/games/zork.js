@@ -1,47 +1,46 @@
-/* PHOSPHOR-9 terminal: machine "bsd-1987", zork, which on the 4.3BSD tape was Dungeon (TOPS-20's DUNGEON loads it too). Translated to JavaScript for this terminal,
-   statement by statement and by a script, from the FORTRAN of Dungeon 2.5.6 (actors.f, ballop.f, clockr.f, demons.f, dgame.f, dmain.f,
-   dso.f, dsub.f, dverb1.f, dverb2.f, gdt.f, machdep.f, nobjs.f, np.f, np2.f, objcts.f, rooms.f, sverbs.f, verbs.f, villns.f), with its text
-   from TEXTDATA.DAT and its index from DINDX.DAT. Every one of those source files keeps this notice:
+/* PHOSPHOR-9 terminal: machine "bsd-1987", zork, which on the 4.3BSD tape was Dungeon V2.0a ("Endgame", 10-SEP-78): a PDP-11
+   RT-11 binary, lib/dungeon, run by lib/compat, whose FORTRAN is lost. The nearest FORTRAN that survives is New Mexico Tech's
+   DEC-20 Dungeon: V2.0a with that site's changes (its "v2.1a", 28-nov-78; built Sep 21, 1981), on the Usenix 1987 tape
+   (TUHS, Applications/Shoppa_Tapes/usenix878889.tar.gz, usenix87/Games/Zork/Tops20). Translated to JavaScript for this terminal,
+   statement by statement and by a script, from its zork.f, init.f, vappli.f and gdt.f; zork.f on the tape breaks off inside SOBJS,
+   so from SOBJS on it is the tape's own Ratfor of the same file, tmp/zork.r, put through ratfor. Its routines are Supnik's, whose
+   source files carry this notice (the tape's copy has lost it):
 
 C COPYRIGHT 1980, INFOCOM COMPUTERS AND COMMUNICATIONS, CAMBRIDGE MA. 02142
 C ALL RIGHTS RESERVED, COMMERCIAL USAGE STRICTLY PROHIBITED
 C WRITTEN BY R. M. SUPNIK
 
-   and the distribution's README says of it: "This version still contains the Infocom copyright notices in the source files -- notices
-   which allow non-commercial use of the resulting program."
-
-   The way in is 4.3BSD's games/zork/zork.c, 4.1 82/10/24, which has no notice of its own.
-
-   What differs from 2.5.6, the same in the program this is compared against:
-   - It says what the tape's did: "This version created 10-SEP-78", the revision history as it stood then (from 4.3's lib/dtext.dat), and
-     V2.0a. The game behind the words is still 2.5.6's: the tape's own FORTRAN is lost, and it has the fixes and the Puzzle Room that came after.
-   - The first room is printed by the wrapper, as 4.3's did, and the game then says nothing of its own before the first prompt. The real
-     4.3BSD zork, run under SIMH, does just that: no "Welcome to Dungeon" at the start, though the room counts as seen. So the message of
-     10-SEP-78 is in the text below as record 1, and is no more printed than the real one's is; the history command shows the same date.
+   The text is the tape's own: 4.3BSD's lib/dtext.dat, V2.0a's messages record for record. The rooms, objects and the rest of the
+   data base are New Mexico Tech's zork.txt, whose exit messages come out of INIT as 4.3's records 2769-2857, one for one.
+   What New Mexico Tech added is taken out again, so that this is V2.0a as 4.3BSD ran it (checked against the real one under SIMH):
+   its BEDROOM (room 188), with the bed and the sword moved there (the sword hangs in the living room again); its ROOM or RNAME and
+   AGAIN, and AGAIN's bookkeeping, which made IT mean whatever was last typed, not the last object; the indenting of each answer of
+   TAKE ALL, DROP ALL and PUT ALL; its line-holding carriage control (each record is a line, as V2.0a's); its GDT that let anyone
+   in (V2.0a's asks its challenge, and the real one takes the answer ENCRYP gives here) and folded
+   lower case. Its version, 2.1, is V2.0a's again; and $ in a word of the vocabulary is the radix-50 $ that a typed - matches, as on
+   the PDP-11 (New Mexico Tech's R50CNV dropped it, so EAT-ME was not understood).
+   The way in is 4.3BSD's games/zork/zork.c, 4.1 82/10/24, which has no notice of its own: it prints the first room, and the game
+   then says nothing of its own before the first prompt, as the real one does (the room counts as seen).
    And for this terminal:
-   - The save file, DSAVE.DAT, is zork/dsave in this browser's storage, and is checked on the way back in.
-   - The carriage control the FORTRAN writes for (a blank first column) is obeyed, as DEC's did, not printed, as f2c's does.
-   - The random number generator is machdep.f's. It is seeded with 11, from the date routine that returns 11s: every game has the same dice.
-   - ^C does nothing, as zork.c's signal(2,1) arranged. ^D ends the game, where f2c's runtime stops with an error. A number that is not one, which only the implementers' GDT asks for, stops it as f2c's does.
-   - The TOPS-20 machine runs this file as DUNGEON: there the game prints its own welcome and first room, with no zork.c in front of it,
-     and ^C goes back to the EXEC, as it did on a DEC-20.
+   - The save file, DSAVE.DAT, is zork/dsave in this browser's storage, and is checked on the way back in. (On the real 4.3BSD,
+     SAVE stops the game: compat cannot do its RT-11 call, "EMT 0345 caught".)
+   - The carriage control the FORTRAN writes for (a blank first column) is obeyed; a blank line of text comes out as one space, as it
+     does on the real one; the terminal sets the text's tabs every 8 columns.
+   - Random numbers are 2.5.6's machdep.f's generator, seeded from the date (11s here) alone: under compat the real one's time
+     of day fails ("EMT 0375 caught") and its dice are the same in every game.
+   - ^C does nothing, as zork.c's signal(2,1) arranged. ^D ends the game. A number that is not one, which only the implementers' GDT asks for, stops it.
  */
 (function(P){
 'use strict';
 var DTEXT=[
-[1,"Welcome to Dungeon.                    This version created 10-SEP-78."],
+[1,"Welcome to Dungeon.\t\t\tThis version created 10-SEP-78."],
 [2,"Done."],
 [3,"Revision history:"],
 [3,""],
-[3,"10-SEP-78  Endgame (V2.0a)."],
-[3,"10-AUG-78  DECUS version (V1.1b)."],
-[3,"14-JUN-78  Public version with parser (V1.1a)."],
-[3,"4-MAR-78   Debugging version (V1.0a)."],
-[-3,""],
-[-3,""],
-[-3,""],
-[-3,""],
-[-3,""],
+[3,"10-SEP-78\tEndgame (V2.0a)."],
+[3,"10-AUG-78\tDECUS version (V1.1b)."],
+[3,"14-JUN-78\tPublic version with parser (V1.1a)."],
+[3,"4-MAR-78\tDebugging version (V1.0a)."],
 [4,"Useful commands:"],
 [4,""],
 [4,"   The 'BRIEF' command suppresses printing of long room descriptions"],
@@ -60,12 +59,6 @@ var DTEXT=[
 [4,"   The 'TIME' command tells you how long you have been playing."],
 [4,"   The 'DIAGNOSE' command reports on your injuries, if any."],
 [4,""],
-[4,"Command abbreviations:"],
-[4,""],
-[4,"   The 'INVENTORY' command may be abbreviated 'I'."],
-[4,"   The 'LOOK' command may be abbreviated 'L'."],
-[4,"   The 'QUIT' command may be abbreviated 'Q'."],
-[4,""],
 [4,"Containment:"],
 [4,""],
 [4,"   Some objects can contain other objects.  Many such containers can"],
@@ -75,7 +68,7 @@ var DTEXT=[
 [4,"to see such an object, the container must be either open or"],
 [4,"transparent.  Containers have a capacity, and objects have sizes;"],
 [4,"the number of objects which will fit therefore depends on their"],
-[4,"sizes.  You may put any object you have access to (it need not be"],
+[4,"sizes.  You may PUT any object you have access to (it need not be"],
 [4,"in your hands) into any other object.  At some point, the program"],
 [4,"will attempt to pick it up if you don't already have it, which"],
 [4,"process may fail if you're carrying too much.  Although containers"],
@@ -90,6 +83,7 @@ var DTEXT=[
 [4,"etc.  Knife-throwing may or may not be useful.  You have a"],
 [4,"fighting strength which varies with time.  Being in a fight,"],
 [4,"getting killed, and being injured all lower this strength."],
+[4,"Your carrying capacity may also be reduced after a fight."],
 [4,"Strength is regained with time.  Thus, it is not a good idea to"],
 [4,"fight someone immediately after being killed.  Other details"],
 [4,"should become apparent after a few melees or deaths."],
@@ -107,42 +101,42 @@ var DTEXT=[
 [4,"the following types of things--"],
 [4,""],
 [4,"   Actions:"],
-[4,"   Among the more obvious of these, such as TAKE, PUT, DROP, etc."],
-[4,"   Fairly general forms of these may be used, such as PICK UP,"],
-[4,"   PUT DOWN, etc."],
+[4,"\tAmong the more obvious of these, such as TAKE, PUT, DROP, etc."],
+[4,"\tFairly general forms of these may be used, such as PICK UP,"],
+[4,"\tPUT DOWN, etc."],
 [4,""],
 [4,"   Directions:"],
-[4,"   NORTH, SOUTH, UP, DOWN, etc. and their various abbreviations."],
-[4,"   Other more obscure directions (LAND, CROSS) are appropriate in"],
-[4,"   only certain situations."],
+[4,"\tNORTH, SOUTH, UP, DOWN, etc. and their various abbreviations."],
+[4,"\tOther more obscure directions (LAND, CROSS) are appropriate in"],
+[4,"\tonly certain situations."],
 [4,""],
 [4,"   Objects:"],
-[4,"   Most objects have names and can be referenced by them."],
+[4,"\tMost objects have names and can be referenced by them."],
 [4,""],
 [4,"   Adjectives:"],
-[4,"   Some adjectives are understood and required when there are"],
-[4,"   two objects which can be referenced with the same 'name' (e.g.,"],
-[4,"   DOORs, BUTTONs)."],
+[4,"\tSome adjectives are understood and required when there are"],
+[4,"\ttwo objects which can be referenced with the same 'name' (e.g.,"],
+[4,"\tDOORs, BUTTONs)."],
 [4,""],
 [4,"   Prepositions:"],
-[4,"   It may be necessary in some cases to include prepositions, but"],
-[4,"   the parser attempts to handle cases which aren't ambiguous"],
-[4,"   without.  Thus 'GIVE CAR TO DEMON' will work, as will 'GIVE DEMON"],
-[4,"   CAR'.  'GIVE CAR DEMON' probably won't do anything interesting."],
-[4,"   When a preposition is used, it should be appropriate;  'GIVE CAR"],
-[4,"   WITH DEMON' won't parse."],
+[4,"\tIt may be necessary in some cases to include prepositions, but"],
+[4,"\tthe parser attempts to handle cases which aren't ambiguous"],
+[4,"\twithout.  Thus 'GIVE CAR TO DEMON' will work, as will 'GIVE DEMON"],
+[4,"\tCAR'.  'GIVE CAR DEMON' probably won't do anything interesting."],
+[4,"\tWhen a preposition is used, it should be appropriate;  'GIVE CAR"],
+[4,"\tWITH DEMON' won't parse."],
 [4,""],
 [4,"   Sentences:"],
-[4,"   The parser understands a reasonable number of syntactic construc-"],
-[4,"   tions.  In particular, multiple commands (separated by commas)"],
-[4,"   can be placed on the same line."],
+[4,"\tThe parser understands a reasonable number of syntactic construc-"],
+[4,"\ttions.  In particular, multiple commands (separated by commas)"],
+[4,"\tcan be placed on the same line."],
 [4,""],
 [4,"   Ambiguity:"],
-[4,"   The parser tries to be clever about what to do in the case of"],
-[4,"   actions which require objects that are not explicitly specified."],
-[4,"   If there is only one possible object, the parser will assume"],
-[4,"   that it should be used.  Otherwise, the parser will ask."],
-[4,"   Most questions asked by the parser can be answered."],
+[4,"\tThe parser tries to be clever about what do do in the case of"],
+[4,"\tactions which require objects that are not explicitly specified."],
+[4,"\tIf there is only one possible object, the parser will assume"],
+[4,"\tthat is should be used.  Otherwise, the parser will ask."],
+[4,"\tMost questions asked by the parser can be answered."],
 [5,"Welcome to Dungeon!"],
 [5,""],
 [5,"   You are near a large dungeon, which is reputed to contain vast"],
@@ -182,7 +176,7 @@ var DTEXT=[
 [7,"installed in the land of the living dead, where your fellow adventurers"],
 [7,"may gloat over them."],
 [8,"What?  You don't trust me?  Why, only last week I patched a running"],
-[8,"RSX system and it survived for over thirty seconds.  Oh, well."],
+[8,"VMS system and it survived for over thirty seconds.  Oh, well."],
 [9,"Now let me see..."],
 [9,"Well, we weren't quite able to restore your state.  You can't have"],
 [9,"everything."],
@@ -193,7 +187,7 @@ var DTEXT=[
 [13,"slightly ajar"],
 [14,"You are in the kitchen of the white house.  A table seems to have"],
 [14,"been used recently for the preparation of food.  A passage leads to"],
-[14,"the west, and a dark staircase can be seen leading upward.  To the"],
+[14,"the west and a dark staircase can be seen leading upward.  To the"],
 [14,"east is a small window which is #."],
 [15,"You are in the living room.  There is a door to the east.  To the west"],
 [15,"is a wooden door with strange gothic lettering, which appears to be"],
@@ -244,7 +238,7 @@ var DTEXT=[
 [42,"an enormous mirror which fills the entire wall."],
 [43,"Unfortunately, you have managed to destroy it by your reckless"],
 [43,"actions."],
-[44,"            BOOOOOOOOOM"],
+[44,"\t\tBOOOOOOOOOM"],
 [45,"You are in large room which seems to be air conditioned.  In one"],
 [45,"corner there is a machine (?) which is shaped somewhat like a clothes"],
 [45,"dryer.  On the 'panel' there is a switch which is labelled in an"],
@@ -279,7 +273,7 @@ var DTEXT=[
 [58,"I really don't know, but in any event, something has killed you."],
 [59,"You are outside a large gateway, on which is inscribed:"],
 [59,""],
-[59,"   \"Abandon every hope, all ye who enter here.\""],
+[59,"\t\"Abandon every hope, all ye who enter here.\""],
 [59,""],
 [59,"The gate is open.  Through it you can see a desolation, with a pile of"],
 [59,"mangled corpses in one corner.  Thousands of voices, lamenting some"],
@@ -295,11 +289,11 @@ var DTEXT=[
 [63,"of a greater power, flee through the walls."],
 [64,"You have entered the land of the living dead, a large desolate"],
 [64,"room.  Although it is apparently uninhabited, you can hear the"],
-[64,"sounds of thousands of lost souls weeping and moaning.  In"],
+[64,"sounds of thousands of lost souls weaping and moaning.  In"],
 [64,"the east corner are stacked the remains of dozens of previous"],
 [64,"adventurers who were less fortunate than yourself.  To the east"],
 [64,"is an ornate passage, apparently recently constructed."],
-[65,"Amid the desolation, you spot what appears to be your head,"],
+[65,"amid the desolation, you spot what appears to be your head,"],
 [65,"tastefully impaled on the end of a long pole."],
 [66,"You are standing on the top of flood control dam #3, which was"],
 [66,"quite a tourist attraction in times far distant.  There are paths"],
@@ -351,7 +345,7 @@ var DTEXT=[
 [99,"of the robot.  I really don't know, but in any event, smoke is coming"],
 [99,"out of its ears, and it has stopped moving."],
 [100,"You are on a wide ledge high into the volcano.  The rim of the"],
-[100,"volcano is about 200 feet above, and there is a precipitous drop"],
+[100,"volcano is about 200 feet above and there is a precipitous drop"],
 [100,"below to the floor."],
 [101,"The way to the south is blocked by rubble."],
 [102,"There is a small door to the south."],
@@ -391,11 +385,6 @@ var DTEXT=[
 [119,"all.  One such as yourself is fit to join even the implementers!\""],
 [119,"He then raises his oaken staff and, chuckling, drifts away like a"],
 [119,"wisp of smoke, his laughter fading in the distance."],
-[120,"The best method to discuss problems is over the most appropriate"],
-[120,"Usenet newsgroup, currently rec.games.misc"],
-[120,""],
-[120,""],
-[120,""],
 [120,""],
 [121,"Unfortunately, it is impossible to tell directions in here."],
 [122,"The slag turns out to be rather insubstantial and crumbles into dust"],
@@ -416,7 +405,7 @@ var DTEXT=[
 [135,"There is nothing it can be tied to."],
 [136,"The rope is already attached."],
 [137,"The rope drops over the side and comes within ten feet of the floor."],
-[138,"I see no objects here."],
+[138,"It is not tied to anything."],
 [139,"Although you tied it incorrectly, the rope becomes free."],
 [140,"The rope drops gently to the floor below."],
 [141,"The rope is tied to the railing."],
@@ -441,7 +430,7 @@ var DTEXT=[
 [155,"The lamp is dying."],
 [156,"The candles grow short."],
 [157,"The candles are very short."],
-[158,"The leaves burn, and the neighbors start to complain."],
+[158,"The leaves burn and the neighbors start to complain."],
 [159,"The sight of someone carrying a pile of burning leaves so offends"],
 [159,"the neighbors that they come over and put you out."],
 [160,"As you pick up the rusty knife, your sword gives a single pulse"],
@@ -543,7 +532,7 @@ var DTEXT=[
 [230,"The lights within the room shut off."],
 [231,"The lights within the room come on."],
 [232,"Click."],
-[233,"There is a rumbling sound, and a stream of water appears to burst"],
+[233,"There is a rumbling sound and a stream of water appears to burst"],
 [233,"from the east wall of the room (apparently, a leak has occurred"],
 [233,"in a pipe)."],
 [234,"The blue button appears to be jammed."],
@@ -587,7 +576,7 @@ var DTEXT=[
 [261,"your transgression, we shall deprive you of all your valuables, and"],
 [261,"of your life."],
 [262,"Congratulations!  You've managed to break all the bottles.  Fortunately"],
-[262,"for your feet, they were made of magic glass and disappear immediately."],
+[262,"for your feet, they were made of magic glass and disppear immediately."],
 [263,"As you reach for the sphere, an iron cage falls from the ceiling"],
 [263,"to entrap you.  To make matters worse, poisonous gas starts coming"],
 [263,"into the room."],
@@ -626,7 +615,7 @@ var DTEXT=[
 [286,"How romantic!"],
 [287,"If you must... Poof, you're dead!"],
 [288,"The grue is a sinister, lurking presence in the dark places of the"],
-[288,"earth.  Its favorite diet is adventurers, but its insatiable"],
+[288,"earth.  His favorite diet is adventurers, but its insatiable"],
 [288,"appetite is tempered by its fear of light.  No grue has ever been"],
 [288,"seen by the light of day, and few have survived its fearsome jaws"],
 [288,"to tell the tale."],
@@ -656,7 +645,7 @@ var DTEXT=[
 [305,"You'll have to speak up if you expect me to hear you."],
 [306,"I don't know how to do that.  I win in all cases."],
 [307,"At your service!"],
-[308,"The Frobozz Company, Ltd., created, owns, and operates this dungeon."],
+[308,"The FROBOZZ Company, Ltd., created, owns, and operates this dungeon."],
 [309,"Well, FOO, BAR, and BLETCH to you too!"],
 [310,"It could very well be too late."],
 [311,"The dungeon is ALWAYS open (always room for one more)."],
@@ -751,7 +740,7 @@ var DTEXT=[
 [394,"I don't think that anybody is home."],
 [395,"Why knock on a #?"],
 [396,"It sounds like there is something inside the #."],
-[397,"The contents of the # spill out."],
+[397,"All of the objects in the # spill out."],
 [398,"I can't get to that to move it."],
 [399,"You can't move the #."],
 [400,"You can't turn that on."],
@@ -789,7 +778,7 @@ var DTEXT=[
 [431,"You are in the #."],
 [432,"The # has died."],
 [433,"The troll, disarmed, cowers in terror, pleading for his life in"],
-[433,"the guttural tongue of the trolls."],
+[433,"the guttural tounge of the trolls."],
 [434,"The troll, now worried about this encounter, recovers his"],
 [434,"bloody axe."],
 [435,"An unconscious troll is sprawled on the floor.  All passages out"],
@@ -805,7 +794,7 @@ var DTEXT=[
 [443,"and being for the moment sated, throws it back.  Fortunately, the"],
 [443,"troll has poor control, and the knife falls on the floor.  He does"],
 [443,"not look pleased."],
-[444,"Sadly, a # can't be put in a #."],
+[444,"Sadly, # can't be put in a #."],
 [445,"You can't take the #."],
 [446,"Aren't you forgetting something?"],
 [447,"That would be a good trick."],
@@ -847,19 +836,19 @@ var DTEXT=[
 [482,"You are strong enough to take several wounds."],
 [483,"You have been killed once."],
 [484,"You have been killed twice."],
-[485,"This gives you the rank of Cheater."],
-[486,"This gives you the rank of Wizard."],
-[487,"This gives you the rank of Master."],
-[488,"This gives you the rank of Winner."],
-[489,"This gives you the rank of Hacker."],
-[490,"This gives you the rank of Adventurer."],
-[491,"This gives you the rank of Junior Adventurer."],
-[492,"This gives you the rank of Novice Adventurer."],
-[493,"This gives you the rank of Amateur Adventurer."],
-[494,"This gives you the rank of Beginner."],
+[485,"This gives you the rank of cheater."],
+[486,"This gives you the rank of wizard."],
+[487,"This gives you the rank of master."],
+[488,"This gives you the rank of winner."],
+[489,"This gives you the rank of hacker."],
+[490,"This gives you the rank of adventurer."],
+[491,"This gives you the rank of junior adventurer."],
+[492,"This gives you the rank of novice adventurer."],
+[493,"This gives you the rank of amateur adventurer."],
+[494,"This gives you the rank of beginner."],
 [495,"Your sword is no longer glowing."],
 [496,"Your sword is glowing with a faint blue glow."],
-[497,"Your sword has begun to glow very brightly."],
+[497,"You sword has begun to glow very brightly."],
 [498,"Annoyed to be left unarmed in such an obviously dangerous"],
 [498,"neighborhood, the thief slips off into the shadows."],
 [499,"The robber, somewhat surprised by this turn of events, nimbly"],
@@ -961,7 +950,7 @@ var DTEXT=[
 [578,"You are empty handed."],
 [579,"It is too dark in here to see."],
 [580,"#:"],
-[581,"I couldn't find anything."],
+[581,"I could't find anything."],
 [582,"I couldn't find any valuables."],
 [583,"Someone carrying a large bag is casually leaning against one of the"],
 [583,"walls here.  He does not speak, but it is clear from his aspect that"],
@@ -1045,10 +1034,10 @@ var DTEXT=[
 [635,"You hear in the distance the chirping of a song bird."],
 [636,"A metallic voice says, \"Hello, Intruder!  Your unauthorized presence"],
 [636,"in the vault area of the Bank of Zork has set off all sorts of nasty"],
-[636,"surprises, several of which seem to have been fatal.  This message"],
+[636,"suprises, several of which seem to have been fatal.  This message"],
 [636,"brought to you by the Frobozz Magic Alarm Company.\""],
-[637,"An epicene Gnome of Zurich, wearing a three-piece suit and carrying a"],
-[637,"safety deposit box, materializes in the room.  \"You seem to have"],
+[637,"An epicece Gnome of Zurich, wearing a three-piece suit and carrying a"],
+[637,"safety deposit box materializes in the room.  \"You seem to have"],
 [637,"forgotten to deposit your valuables,\" he says, tapping the lid of the"],
 [637,"box impatiently.  \"We don't usually allow customers to use the boxes"],
 [637,"here, but we can make this ONE exception, I suppose...\"  He looks"],
@@ -1084,7 +1073,7 @@ var DTEXT=[
 [652,"seriously diminished its esthetic appeal."],
 [653,"The concept of using a # is certainly original."],
 [654,"Not to say that using a # isn't original either..."],
-[655,"Your rather indelicate handling of the egg has caused it some damage."],
+[655,"You rather indelicate handling of the egg has caused it some damage."],
 [655,"The egg is now open."],
 [656,"Climbing the walls is of no avail."],
 [657,"Bizarre!"],
@@ -1152,19 +1141,19 @@ var DTEXT=[
 [688,"in the center of the room).  The second is at the left end of the room"],
 [688,"(as you face opposite the entrance).  Through each hole runs a wooden"],
 [688,"pole."],
-[688,"   The pole at the left end of the bar is short, extending about a"],
-[689,"foot above the bar, and ends in a hand grip.  The pole is resting on"],
-[689,"the stone floor."],
-[690,"foot above the bar, and ends in a hand grip.  The pole has been"],
-[690,"dropped into a hole carved in the stone floor."],
-[691,"foot above the bar, and ends in a hand grip.  The pole has been lifted"],
-[691,"out of a hole carved in the stone floor.  There is evidently enough"],
+[688,"   The pole at the left end of the bar extends only about a foot"],
+[689,"above the bar and ends in a hand grip.  The pole is resting on the"],
+[689,"stone floor."],
+[690,"above the bar and ends in a hand grip.  The pole has been dropped"],
+[690,"into a hole carved in the stone floor."],
+[691,"above the bar and ends in a hand grip.  The pole has been lifted out"],
+[691,"of a hole carved in the stone floor.  There is evidently enough"],
 [691,"friction to keep the pole from dropping back down."],
-[692,"foot above the bar, and ends in a hand grip.  The pole has been"],
-[692,"dropped into the stone channel incised in the floor."],
-[693,"foot above the bar, and ends in a hand grip.  The pole is positioned"],
-[693,"above the stone channel in the floor."],
-[694,"   The long pole at the center of the bar extends from the ceiling"],
+[692,"above the bar and ends in a hand grip.  The pole has been dropped"],
+[692,"into the stone channel incised in the floor."],
+[693,"above the bar and ends in a hand grip.  The pole is positioned above"],
+[693,"the stone channel in the floor."],
+[694,"   The pole at the center of the bar extends from the ceiling"],
 [694,"through the bar to the circular area in the stone channel.  The"],
 [694,"bottom end of this pole has a T-bar a bit less than two feet long"],
 [694,"attached to it.  On the T-bar is carved an arrow.  The arrow and"],
@@ -1236,9 +1225,9 @@ var DTEXT=[
 [725,"fastened, and you can see only the flames and smoke of the pit out"],
 [725,"its small window.  On the other side of the cell is a bronze door"],
 [725,"which seems to be #."],
-[726,"   As you gleefully examine your new-found riches, the dungeon"],
-[726,"master himself materializes beside you and says, \"Now that you have"],
-[726,"solved all the mysteries of the dungeon, it is time for you to assume"],
+[726,"   As you gleefully examine your new-found riches, the Dungeon"],
+[726,"Master himself materializes beside you and says, \"Now that you have"],
+[726,"solved all the mysteries of the Dungeon, it is time for you to assume"],
 [726,"your rightfully-earned place in the scheme of things.  Long have I"],
 [726,"waited for one capable of releasing me from my burden!\"  He taps you"],
 [726,"lightly on the head with his staff and mumbles a few well-chosen spells."],
@@ -1253,9 +1242,9 @@ var DTEXT=[
 [727,"Zork.  Should you wish to do this somewhat more quickly in the"],
 [727,"future, you will be given a magic phrase which will at any time"],
 [727,"transport you by magic to this point.  To select the phrase, say"],
-[727,"   INCANT, <word>"],
+[727,"\tINCANT, <word>"],
 [727,"and you will be told your own magic phrase to use by saying"],
-[727,"   INCANT, <phrase>"],
+[727,"\tINCANT, <phrase>"],
 [727,"Good luck, and choose wisely!\""],
 [728,"The button pops back to its original position."],
 [729,"The mirror quietly swings shut."],
@@ -1313,13 +1302,13 @@ var DTEXT=[
 [768,"will be no answer.  Then you hear someone unlatching the small wooden"],
 [768,"panel.  Through the bars of the great door, the wrinkled face of an"],
 [768,"old man appears.  He gazes down at you and intones as follows:"],
-[768,"   \"I am the master of the dungeon, whose task it is to insure"],
+[768,"   \"I am the Master of the Dungeon, whose task it is to insure"],
 [768,"that none but the most scholarly and masterful adventurers are"],
-[768,"admitted into the secret realms of the dungeon.  To ascertain whether"],
+[768,"admitted into the secret realms of the Dungeon.  To ascertain whether"],
 [768,"you meet the stringent requirements laid down by the Great"],
 [768,"Implementers, I will ask three questions which should be easy for"],
 [768,"one of your reputed excellence to answer.  You have undoubtedly"],
-[768,"discovered the answers during your travels through the dungeon."],
+[768,"discovered the answers during your travels through the Dungeon."],
 [768,"Should you answer each of these questions correctly within five"],
 [768,"attempts, then I am obliged to acknowledge your skill and daring and"],
 [768,"admit you to these regions."],
@@ -1331,9 +1320,9 @@ var DTEXT=[
 [772,"\"What is the absolute minimum specified value of the Zorkmid"],
 [772,"treasures, in Zorkmids?\""],
 [773,"\"What object is of use in determining the function of the iced cakes?\""],
-[774,"\"What can be done to the mirror that is useful?\""],
+[774,"\"What can be done to the Mirror that is useful?\""],
 [775,"\"The taking of which object offends the ghosts?\""],
-[776,"\"What object in the dungeon is haunted?\""],
+[776,"\"What object in the Dungeon is haunted?\""],
 [777,"\"In which room is the phrase 'Hello sailor' useful?\""],
 [778,"The door is securely fastened."],
 [779,"The wooden door opens."],
@@ -1356,7 +1345,7 @@ var DTEXT=[
 [792,"headless corpses.  The crypt is #.  Above the entrance is the"],
 [792,"cryptic inscription:"],
 [792,""],
-[792,"         \"Feel Free\"."],
+[792,"\t\t\"Feel Free\"."],
 [793,"The door of the crypt is extremely heavy, but it opens easily."],
 [794,"The crypt is already open."],
 [795,"The crypt is already closed."],
@@ -1394,7 +1383,7 @@ var DTEXT=[
 [825,"The opposite wall is solid rock."],
 [826,"The dungeon master says, \"You are wrong.\"  The dungeon master,"],
 [826,"obviously disappointed in your lack of knowledge, shakes his head"],
-[826,"and mumbles, \"I guess they'll let anyone in the dungeon these days.\""],
+[826,"and mumbles, \"I guess they'll let anyone in the Dungeon these days.\""],
 [826,"With that, he departs."],
 [827,"The dungeon master, obviously pleased, says, \"You are indeed a"],
 [827,"master of lore.  I am proud to be at your service.\"  The massive"],
@@ -1436,48 +1425,6 @@ var DTEXT=[
 [859,"As the last syllable of your spell fades into silence, darkness"],
 [859,"envelops you, and the earth shakes.  Then all is quiet."],
 [860,"The structure won't budge."],
-[861,"You are in a room with an exit to the north and a steel door to the east."],
-[862,"You are in a room with an exit to the north and a passage to the east."],
-[863,"The card slides easily into the slot and vanishes, and the steel"],
-[863,"door slides open, revealing a passageway to the west.  A moment"],
-[863,"later, a previously unseen sign flashes:"],
-[863,"   \"Unauthorized/Illegal Use of Pass Card -- Card Confiscated\""],
-[864,"The item vanishes into the slot.  A moment later, a previously"],
-[864,"unseen sign flashes \"Garbage In, Garbage Out\".  The #,"],
-[864,"now atomized, spews through the slot."],
-[865,"I can't see any ladder here."],
-[866,"Come, come!"],
-[867,"You hit your head on the ceiling and fall off the ladder."],
-[868,"You are in a small square room bounded to the north and west with"],
-[868,"marble walls and to the east and south with sandstone walls."],
-[869,"It appears the thief was correct."],
-[870,"In the ceiling above you is a large circular opening."],
-[871,"The center of the floor is noticeably depressed here."],
-[872,"The west wall here has a large steel door at its center.  On one side"],
-[872,"of the door is a small slit."],
-[873,"The west wall here has a large opening at its center.  On one side"],
-[873,"of the opening in a small slit."],
-[874,"There is a ladder here, firmly attached to the east wall."],
-[875,"There is a ladder here, firmly attached to the west wall."],
-[876,"There is only a passage in that direction."],
-[877,"The wall does not budge."],
-[878,"The wall slides forward and you follow it..."],
-[878,"The architecture of this region is getting complex, so that further"],
-[878,"descriptions will be diagrams of the immediate vicinity in a 3x3"],
-[878,"grid.  The walls here are rock, but of two different types - sandstone"],
-[878,"and marble.  The following notations will be used:"],
-[878,"                   ..  = current position (middle of grid)"],
-[878,"                   MM  = marble wall"],
-[878,"                   SS  = sandstone wall"],
-[878,"                   ??  = unknown (blocked by walls)."],
-[879,"The wall slides forward and you follow it to the following position:"],
-[880,"Your position is as follows:"],
-[881,"The exit is too far above your head."],
-[882,"With the help of the ladder, you exit the puzzle."],
-[883,"Don't be lazy, type the command yourself."],
-[884,"In the MDL sources, NOOBJ is described as a \"hack\".  As we are"],
-[884,"above such practices, NOOBJ is not implemented."],
-[885,"The grating closes."],
 [1,"Your swing misses the # by an inch."],
 [2,"A mightly blow, but it misses the # by a mile."],
 [3,"You charge, but the # jumps nimbly aside."],
@@ -1508,7 +1455,7 @@ var DTEXT=[
 [28,"The haft of your blade knocks out the #."],
 [29,"The # drops to his knees, unconscious."],
 [30,"The # is knocked out!"],
-[31,"It's the end for the # as your knife severs his jugular."],
+[31,"The end for the # as your knife severs his jugular."],
 [32,"The fatal thrust strikes the # square in the heart."],
 [33,"The # takes a final blow and slumps to the floor dead."],
 [34,"The # is slashed on the arm, blood begins to trickle down."],
@@ -1581,7 +1528,7 @@ var DTEXT=[
 [94,"The troll swings.  The blade turns on your armor but crashes broadside"],
 [94,"into your head."],
 [95,"You stagger back under a hail of strokes."],
-[96,"The troll's mighty blow drops you to your knees."],
+[96,"The troll's mightly blow drops you to your knees."],
 [97,"The axe hits your # and sends it spinning."],
 [98,"The troll swings.  You parry, but the force of his blow disarms you."],
 [99,"The axe knocks your # out of your hand.  It falls to the floor."],
@@ -1778,9 +1725,9 @@ var DTEXT=[
 [91,"To the east is a great door made of stone.  Above the door, the"],
 [91,"following words are written:  \"No man shall enter this room without"],
 [91,"solving this riddle--"],
-[91,"   What is tall as a house,"],
-[91,"   Round as a cup,"],
-[91,"   And all the king's horses can't draw it up?\"."],
+[91,"\tWhat is tall as a house,"],
+[91,"\tRound as a cup,"],
+[91,"\tAnd all the king's horses can't draw it up?\"."],
 [92,"This is a former broom closet.  The exits are to the east and west."],
 [95,"You are standing in a small circular room with a pedestal.  A set of"],
 [95,"stairs leads up, and passages leave the the east and west."],
@@ -1805,8 +1752,7 @@ var DTEXT=[
 [102,"cyclops sized)."],
 [103,"This is a large room, whose north wall is solid granite.  A number"],
 [103,"of discarded bags, which crumble at your touch, are scattered about"],
-[103,"on the floor.  There is an exit down and what appears to be a newly"],
-[103,"created passage to the east."],
+[103,"on the floor."],
 [104,"You are in what appears to have been an artist's studio.  The walls"],
 [104,"and floors are splattered with paints of 69 different colors."],
 [104,"Strangely enough, nothing of value is hanging here.  At the north and"],
@@ -1904,20 +1850,20 @@ var DTEXT=[
 [139,"You are in a large room full of assorted heavy machinery.  The room"],
 [139,"smells of burned resistors.  The room is noisy from the whirring"],
 [139,"sounds of the machines.  Along one wall of the room are three buttons"],
-[139,"which are, respectively, round, triangular, and square.  Naturally,"],
+[139,"which are, respectivelly, round, triangular, and square.  Naturally,"],
 [139,"above the buttons are instructions written in EBCDIC.  A large sign"],
 [139,"above all the buttons says in English:"],
 [139,""],
-[139,"             DANGER:  HIGH VOLTAGE"],
+[139,"\t\t    DANGER:  HIGH VOLTAGE"],
 [139,""],
 [139,"There are exits to the west and the south."],
 [140,"You are in a dingy closet adjacent to the machine room.  On one wall"],
 [140,"is a small sticker which reads:"],
 [140,""],
-[140,"           Protected by"],
-[140,"             FROBOZZ"],
-[140,"       Magic Alarm Company"],
-[140,"          (Hello, footpad!)."],
+[140,"\t\tProtected by"],
+[140,"\t\t  FROBOZZ"],
+[140,"\t     Magic Alarm Company"],
+[140,"\t      (Hello, footpad!)."],
 [141,"You are trapped inside an steel cage."],
 [142,"You are at the top of the well.  Well done.  There are etchings on"],
 [142,"the side of the well.  There is a small crack across the floor at the"],
@@ -1930,7 +1876,7 @@ var DTEXT=[
 [144,"objects on the table that the users were indeed mad.  In the eastern"],
 [144,"corner of this room is a small hole no more than four inches high."],
 [144,"There are passageways leading away to the west and the northwest."],
-[145,"You are in an enormous room, in the center of which are four wooden"],
+[145,"You are in an enormous room, in the center  of which are four wooden"],
 [145,"posts delineating a rectangular area, above which is what appears to"],
 [145,"be a wooden roof.  In fact, all objects in this room appear to be"],
 [145,"abnormally large.  To the east is a passageway.  There is a large"],
@@ -1948,19 +1894,19 @@ var DTEXT=[
 [148,"that remains are two signs at the northwest and northeast corners of"],
 [148,"the room, which say"],
 [148,""],
-[148,"   <-- WEST VIEWING ROOM        EAST VIEWING ROOM -->"],
+[148,"\t<-- WEST VIEWING ROOM\t\tEAST VIEWING ROOM -->"],
 [149,"You are in a small square room, which was used by a bank officer"],
-[149,"whose job it was to retrieve safety deposit boxes for the customer."],
+[149,"whose job it was to retrieve safety desposit boxes for the customer."],
 [149,"On the north side of the room is a sign which reads \"Viewing Room\"."],
 [149,"On the west side of the room, above an open door, is a sign reading"],
 [149,""],
-[149,"            BANK PERSONNEL ONLY"],
+[149,"\t\t    BANK PERSONNEL ONLY"],
 [150,"You are in a small square room, which was used by a bank officer"],
-[150,"whose job it was to retrieve safety deposit boxes for the customer."],
+[150,"whose job it was to retrieve safety desposit boxes for the customer."],
 [150,"On the north side of the room is a sign which reads \"Viewing Room\"."],
 [150,"On the east side of the room, above an open door, is a sign reading"],
 [150,""],
-[150,"            BANK PERSONNEL ONLY"],
+[150,"\t\t    BANK PERSONNEL ONLY"],
 [151,"You are in a room used by holders of safety deposit boxes to view"],
 [151,"their contents.  On the north size of the room is a sign which says"],
 [151,""],
@@ -2007,7 +1953,7 @@ var DTEXT=[
 [187,"in a style that bespeaks exquisite taste.  To judge from its"],
 [187,"contents, it is the ultimate storehouse of the treasures of Zork."],
 [187,"   There are chests here containing precious jewels, mountains of"],
-[187,"zorkmids, rare paintings, ancient statuary, and beguiling curios."],
+[187,"Zorkmids, rare paintings, ancient statuary, and beguiling curios."],
 [187,"   In one corner of the room is a bookcase boasting such volumes"],
 [187,"as \"The History of the Great Underground Empire\", \"The Lives of"],
 [187,"the Twelve Flatheads\", \"The Wisdom of the Implementers\", and"],
@@ -2019,10 +1965,6 @@ var DTEXT=[
 [187,"certificates representing a controlling interest in FrobozzCo"],
 [187,"International, the multinational conglomerate and parent company"],
 [187,"of the Frobozz Magic Boat Co., etc."],
-[188,"You are in a small square room, in the middle of which is a recently"],
-[188,"created hole through which you can barely discern the floor some ten"],
-[188,"feet below.  It doesn't seem likely you could climb back up.  There"],
-[188,"are exits to the west and south."],
 [1,"East-West Passage"],
 [2,"West of House"],
 [3,"North of House"],
@@ -2033,26 +1975,26 @@ var DTEXT=[
 [8,"Living Room"],
 [9,"Cellar"],
 [10,"Troll Room"],
-[11,"Maze"],
-[12,"Maze"],
-[13,"Maze"],
-[14,"Maze"],
+[11,"You are in a maze of twisty little passages, all alike."],
+[12,"You are in a maze of twisty little passages, all alike."],
+[13,"You are in a maze of twisty little passages, all alike."],
+[14,"You are in a maze of twisty little passages, all alike."],
 [15,"Dead End"],
-[16,"Maze"],
+[16,"You are in a maze of twisty little passages, all alike."],
 [17,"Dead End"],
-[18,"Maze"],
-[19,"Maze"],
-[20,"Maze"],
+[18,"You are in a maze of twisty little passages, all alike."],
+[19,"You are in a maze of twisty little passages, all alike."],
+[20,"You are in a maze of twisty little passages, all alike."],
 [21,"Dead End"],
-[22,"Maze"],
-[23,"Maze"],
-[24,"Maze"],
+[22,"You are in a maze of twisty little passages, all alike."],
+[23,"You are in a maze of twisty little passages, all alike."],
+[24,"You are in a maze of twisty little passages, all alike."],
 [25,"Grating room"],
-[26,"Maze"],
+[26,"You are in a maze of twisty little passages, all alike."],
 [27,"Dead End"],
-[28,"Maze"],
-[29,"Maze"],
-[30,"Maze"],
+[28,"You are in a maze of twisty little passages, all alike."],
+[29,"You are in a maze of twisty little passages, all alike."],
+[30,"You are in a maze of twisty little passages, all alike."],
 [31,"Forest"],
 [32,"Forest"],
 [33,"Forest"],
@@ -2088,13 +2030,13 @@ var DTEXT=[
 [63,"Smelly Room"],
 [64,"Gas Room"],
 [65,"Ladder Top"],
-[66,"Coal Mine"],
-[67,"Coal Mine"],
-[68,"Coal Mine"],
-[69,"Coal Mine"],
-[70,"Coal Mine"],
-[71,"Coal Mine"],
-[72,"Coal Mine"],
+[66,"You are in a non-descript part of a coal mine."],
+[67,"You are in a non-descript part of a coal mine."],
+[68,"You are in a non-descript part of a coal mine."],
+[69,"You are in a non-descript part of a coal mine."],
+[70,"You are in a non-descript part of a coal mine."],
+[71,"You are in a non-descript part of a coal mine."],
+[72,"You are in a non-descript part of a coal mine."],
 [73,"Ladder Bottom"],
 [74,"Dead End"],
 [75,"Timber Room"],
@@ -2210,9 +2152,6 @@ var DTEXT=[
 [185,"Prison Cell"],
 [186,"Prison Cell"],
 [187,"Nirvana"],
-[188,"Small Square Room"],
-[189,"Side Room"],
-[190,"Room in a Puzzle"],
 [1,"A brown sack is here."],
 [2,"There is a clove of garlic here."],
 [3,"A hot pepper sandwich is here."],
@@ -2256,8 +2195,8 @@ var DTEXT=[
 [47,"There is a large black book here."],
 [48,"There are two candles here."],
 [49,"There is a tour guidebook here."],
-[50,"There is an issue of US NEWS & DUNGEON REPORT dated 28-JUL-80 here."],
-[51,"There is a matchbook whose cover says \"VISIT BEAUTIFUL FCD #3\" here."],
+[50,"There is an issue of US NEWS & DUNGEON REPORT dated 10-SEP-78 here."],
+[51,"There is a matchbook whose cover says, \"VISIT BEAUTIFUL FCD #3\", here."],
 [52,"There is a small leaflet here."],
 [53,"There is a small mailbox here."],
 [54,"There is an object which looks like a tube of toothpaste here."],
@@ -2286,19 +2225,19 @@ var DTEXT=[
 [98,"Attached to the basket on the outside is a piece of wire."],
 [102,"There is a small hook attached to the rock here."],
 [103,"There is a small hook attached to the rock here."],
-[104,"There is an engraved zorkmid coin here."],
+[104,"There is an engraved Zorkmid coin here."],
 [106,"There is a card with writing on it here."],
 [108,"Lord Dimwit's crown is here."],
 [109,"There is a square brick here which feels like clay."],
 [110,"There is a coil of thin shiny wire here."],
-[111,"There is a nervous Volcano Gnome here."],
+[111,"There is a nervous volcano gnome here."],
 [112,"There is a blue label here."],
 [113,"There is a balloon here, broken into pieces."],
 [114,"There is a blue book here."],
 [115,"There is a green book here."],
 [116,"There is a purple book here."],
 [117,"There is a white book here."],
-[118,"There is a Flathead commemorative stamp here."],
+[118,"There is a flathead commemorative stamp here."],
 [120,"There are four heads here, mounted securely on poles."],
 [121,"Many empty Coke bottles are here.  Alas, they can't hold water."],
 [122,"There is an enormous stack of line-printer paper here.  It is barely"],
@@ -2313,13 +2252,13 @@ var DTEXT=[
 [134,"There is a tin of rare spices here."],
 [137,"There is a wooden bucket here, three feet in diameter and three feet"],
 [137,"high."],
-[138,"There is a piece of cake here with the words \"EAT ME\" on it."],
+[138,"There is a piece of cake where with the words \"EAT ME\" on it."],
 [139,"There is a piece of cake with orange icing here."],
 [140,"There is a piece of cake with red icing here."],
 [141,"There is a piece of cake with blue (ecch) icing here."],
 [142,"There is a robot here."],
 [143,"There is a green piece of paper here."],
-[148,"200 neatly stacked zorkmid bills are here."],
+[148,"200 neatly stacked Zorkmid bills are here."],
 [149,"A portrait of J. Pierpont Flathead is here."],
 [152,"There is a Gnome of Zurich here."],
 [153,"There is a small birds nest here."],
@@ -2328,9 +2267,7 @@ var DTEXT=[
 [156,"There is a beautiful brass bauble here."],
 [157,"There is a golden clockwork canary here."],
 [158,"There is a non-functional canary here."],
-[186,"There is a piece of paper on the ground here."],
-[188,"There is a solid gold engraved card here."],
-[215,"The dungeon master is quietly leaning on his staff here."],
+[210,"The dungeon master is quietly leaning on his staff here."],
 [1,"brown sack"],
 [2,"clove of garlic"],
 [3,"lunch"],
@@ -2439,7 +2376,7 @@ var DTEXT=[
 [108,"crown"],
 [109,"brick"],
 [110,"wire coil"],
-[111,"Volcano Gnome"],
+[111,"volcano gnome"],
 [112,"blue label"],
 [113,"broken balloon"],
 [114,"blue book"],
@@ -2476,7 +2413,7 @@ var DTEXT=[
 [145,"large tree"],
 [146,"cliff"],
 [147,"white cliff"],
-[148,"stack of zorkmid bills"],
+[148,"stack of Zorkmid bills"],
 [149,"portrait of J. Pierpont Flathead"],
 [150,"large stone cube"],
 [151,"shimmering curtain of light"],
@@ -2514,34 +2451,29 @@ var DTEXT=[
 [183,"numeral 6"],
 [184,"numeral 7"],
 [185,"numeral 8"],
-[186,"note from the Thief"],
-[187,"small slit"],
-[188,"gold card"],
-[189,"steel door"],
-[193,"cretin"],
-[194,"everything"],
-[195,"valuables"],
-[196,"sailor"],
-[197,"set of teeth"],
-[198,"wall"],
-[199,"lurking grue"],
-[200,"pair of hands"],
-[201,"breath"],
-[202,"flyer"],
-[203,"bird"],
-[204,"tree"],
-[205,"northern wall"],
-[206,"southern wall"],
-[207,"eastern wall"],
-[208,"western wall"],
-[209,"water"],
-[210,"Guardian of Zork"],
-[211,"compass rose"],
-[212,"mirror"],
-[213,"panel"],
-[214,"stone channel"],
-[215,"dungeon master"],
-[216,"ladder"],
+[188,"cretin"],
+[189,"everything"],
+[190,"valuables"],
+[191,"sailor"],
+[192,"set of teeth"],
+[193,"wall"],
+[194,"lurking grue"],
+[195,"pair of hands"],
+[196,"breath"],
+[197,"flyer"],
+[198,"bird"],
+[199,"tree"],
+[200,"northern wall"],
+[201,"southern wall"],
+[202,"eastern wall"],
+[203,"western wall"],
+[204,"water"],
+[205,"Guardian of Zork"],
+[206,"compass rose"],
+[207,"mirror"],
+[208,"panel"],
+[209,"stone channel"],
+[210,"dungeon master"],
 [1,"On the table is an elongated brown sack, smelling of hot peppers."],
 [11,"A bottle is sitting on the table."],
 [12,"A large coil of rope is lying in the corner."],
@@ -2555,7 +2487,7 @@ var DTEXT=[
 [34,"Sitting on the pedestal is a flaming torch, made of ivory."],
 [45,"Lying half buried in the mud is an old trunk, bulging with jewels."],
 [46,"Lying in the corner of the room is a small brass bell."],
-[47,"On the altar is a large black book, open to page 569."],
+[47,"On the alter is a large black book, open to page 569."],
 [48,"On the two ends of the altar are burning candles."],
 [49,"A guidebook entitled \"FLOOD CONTROL DAM #3\" is on the"],
 [49,"reception desk."],
@@ -2563,14 +2495,14 @@ var DTEXT=[
 [60,"the far wall is a work of unparalleled beauty."],
 [85,"At the end of the rainbow is a pot of gold."],
 [92,"A sharp stick, which appears to have been broken at one end, is here."],
-[104,"On the floor is a gold zorkmid coin (a valuable collector's item)."],
+[104,"On the floor is a gold Zorkmid coin (a valuable collector's item)."],
 [108,"The excessively gaudy crown of Lord Dimwit Flathead is here."],
-[121,"There is a large pile of empty Coke bottles here, evidently produced"],
+[121,"There is a large pile of empty coke bottles here, evidently produced"],
 [121,"by the implementers during their long struggle to win totally."],
 [122,"There is a gigantic pile of line-printer output here.  Although the"],
 [122,"paper once contained useful information, almost nothing can be"],
 [122,"distinguished now."],
-[148,"On the floor sit 200 neatly stacked zorkmid bills."],
+[148,"On the floor sit 200 neatly stacked Zorkmid bills."],
 [149,"A portrait of J. Pierpont Flathead hangs on the wall."],
 [153,"On the branch is a small birds nest."],
 [154,"In the bird's nest is a large egg encrusted with precious jewels,"],
@@ -2581,7 +2513,7 @@ var DTEXT=[
 [154,"fragile."],
 [157,"There is a golden clockwork canary nestled in the egg.  It has ruby"],
 [157,"eyes and a silver beak.  Through a crystal window below its left"],
-[157,"wing you can see intricate machinery inside.  It appears to have"],
+[157,"winng you can see intricate machinery inside.  It appears to have"],
 [157,"wound down."],
 [158,"There is a golden clockwork canary nestled in the egg.  It seems to"],
 [158,"have recently had a bad experience.  The mountings for its jewel-like"],
@@ -2589,7 +2521,6 @@ var DTEXT=[
 [158,"crystal window below its left wing you can see the remains of"],
 [158,"intricate machinery.  It is not clear what result winding it would"],
 [158,"have, as the mainspring appears sprung."],
-[188,"Nestled inside the niche is an engraved gold card."],
 [41,"The engravings were incised in the living rock of the cave wall by"],
 [41,"an unknown hand.  They depict, in symbolic form, the beliefs of the"],
 [41,"ancient peoples of Zork.  Skillfully interwoven with the bas reliefs"],
@@ -2603,7 +2534,7 @@ var DTEXT=[
 [44,"final verse seems to consign trespassers to the land of the"],
 [44,"dead.  All evidence indicates that the beliefs of the ancient"],
 [44,"Zorkers were obscure indeed."],
-[47,"            Commandment #12592"],
+[47,"\t\tCommandment #12592"],
 [47,"Oh ye who go about saying unto each other:  \"Hello sailor\":"],
 [47,"Dost thou know the magnitude of thy sin before the gods?"],
 [47,"Yea, verily, thou shalt be ground between two stones."],
@@ -2612,18 +2543,18 @@ var DTEXT=[
 [47,"Even unto the ends of the earth shalt thou wander and"],
 [47,"unto the land of the dead shalt thou be sent at last."],
 [47,"Surely thou shalt repent of thy cunning."],
-[49,"             Guide Book To"],
-[49,"          Flood Control Dam #3"],
+[49,"\t\t   Guide Book To"],
+[49,"\t\tFlood Control Dam #3"],
 [49,""],
 [49,"  Flood control dam #3 (FCD #3) was constructed in year 783 of the"],
 [49,"Great Underground Empire to harness the destructive power of the"],
 [49,"Frigid River.  This work was supported by a grant of 37 million"],
-[49,"zorkmids from the central bureaucracy and your own omnipotent local"],
+[49,"Zorkmids from the central bureaucracy and your own omnipotent local"],
 [49,"tyrant Lord Dimwit Flathead the Excessive.  This impressive structure"],
 [49,"is composed of 3.7 cubic feet of concrete, is 256 feet tall at the"],
 [49,"center, and 193 feet wide at the top.  The reservoir created behind"],
 [49,"the dam has a volume of 37 billion cubic feet, an area of 12 million"],
-[49,"square feet, and a shore line of 36 thousand feet."],
+[49,"square feet, and a shore line of 37 thousand feet."],
 [49,""],
 [49,"  The construction of FCD #3 took 112 days from ground breaking to"],
 [49,"the dedication.  It required a work force of 384 slaves, 34 slave"],
@@ -2636,36 +2567,35 @@ var DTEXT=[
 [49,"  We will now point out some of the more interesting features of"],
 [49,"FCD #3 as we conduct you on a guided tour of the facilities."],
 [49,""],
-[49,"  1)     You start your tour here in the dam lobby."],
-[49,"    You will notice on your right that ..........."],
-[50,"          US NEWS & DUNGEON REPORT"],
-[50,"30-AUG-90                            Late Dungeon Edition"],
+[49,"  1)\tYou start your tour here in the dam lobby."],
+[49,"\tYou will notice on your right that ..........."],
+[50,"\t\t US NEWS & DUNGEON REPORT"],
+[50,"10-SEP-78\t\t\t\t\tLate Dungeon Edition"],
 [50,""],
-[50,"           --- LATE NEWS FLASH!! ---"],
+[50,"\t\t--- LATE NEWS FLASH!! ---"],
 [50,""],
 [50,"The endgame is here!  (Somewhere)"],
-[50,"There have been some puzzling new discoveries near the Thief's hideaway."],
 [50,""],
-[50,"         --- BACKGROUND INFORMATION ---"],
+[50,"\t\t--- BACKGROUND INFORMATION ---"],
 [50,""],
-[50,"This version of Dungeon has been converted from the DECUS version for"],
-[50,"the PDP-11/VAX-11, which was itself completely reimplemented in"],
-[50,"FORTRAN-IV from the original MDL sources created at MIT."],
+[50,"This version of Dungeon for the PDP-11/VAX-11 has been completely"],
+[50,"reimplemented in FORTRAN-IV from the original MDL sources created"],
+[50,"at MIT.  The parser in this version is somewhat simpler than the"],
+[50,"parser in the ARPAnet version;  within this limit, this version"],
+[50,"is fully congruent with the current version on the ARPAnet."],
 [50,""],
-[50,"This version is intended to be reasonable portable to all sorts"],
-[50,"of computers, large and, by 1990 standards, small, except those"],
-[50,"that disobey the laws of physics, i.e. that use EBCDIC."],
+[50,"If you encounter problems, please report them IN WRITING to:"],
 [50,""],
+[50,"\tDigital Equipment Corporation Users Society (DECUS)"],
+[50,"\tOne Iron Way, MR2-3/E55"],
+[50,"\tMarlboro, Mass. 01752"],
+[50,"\tAttention:  Dungeon Maintenance"],
 [50,""],
-[50,"  There is no official maintanence for this version; problems are"],
-[50,"best discussed on the Usenet, currently in newsgroup rec.games.misc."],
-[50,""],
-[50,""],
-[50,""],
-[51,"          [Close cover before striking BKD]"],
+[50,"PHONE CALLS AND IN-PERSON VISITS WILL BE RUDELY REJECTED!"],
+[51,"\t\t[CLOSE COVER BEFORE STRIKING BKD]"],
 [51,""],
-[51,"   You too can make BIG MONEY in the exciting field of"],
-[51,"                 PAPER SHUFFLING!"],
+[51,"\tYOU TOO CAN MAKE BIG MONEY IN THE EXCITING FIELD OF"],
+[51,"\t\t      PAPER SHUFFLING!"],
 [51,""],
 [51,"Mr. TAA of Muddle, Mass. says:  \"Before I took this course I used"],
 [51,"to be a lowly bit twiddler.  Now with what I learned at MIT Tech"],
@@ -2678,8 +2608,8 @@ var DTEXT=[
 [51,"MIT Tech can't promise these fantastic results to everyone, but when"],
 [51,"you earn your MDL degree from MIT Tech your future will be brighter."],
 [51,""],
-[51,"       Send for our free brochure today!"],
-[52,"             Welcome to Dungeon!"],
+[51,"\t\tSEND FOR OUR FREE BROCHURE TODAY!"],
+[52,"\t\t    Welcome to Dungeon!"],
 [52,""],
 [52,"   Dungeon is a game of adventure, danger, and low cunning.  In it"],
 [52,"you will explore some of the most amazing territory ever seen by mortal"],
@@ -2691,6 +2621,7 @@ var DTEXT=[
 [52,"vast treasures long hidden from prying eyes, treasures guarded by"],
 [52,"fearsome monsters and diabolical traps!"],
 [52,""],
+[52,"   No DECsystem should be without one!"],
 [52,""],
 [52,"   Dungeon was created at the Programming Technology Division of the MIT"],
 [52,"Laboratory for Computer Science by Tim Anderson, Marc Blank, Bruce"],
@@ -2701,11 +2632,8 @@ var DTEXT=[
 [52,"a somewhat paranoid DEC engineer who prefers to remain anonymous."],
 [52,""],
 [52,"   On-line information may be obtained with the commands HELP and INFO."],
-[52,""],
-[54,"---> Frobozz Magic Gunk Company <---"],
-[54,"         All Purpose Gunk"],
 [67,"The engravings translate to, \"This space intentionally left blank\"."],
-[91,"   !!!! FROBOZZ MAGIC BOAT COMPANY !!!!"],
+[91,"\t!!!! FROBOZZ Magic Boat Company !!!!"],
 [91,""],
 [91,"Hello, sailor!"],
 [91,""],
@@ -2726,33 +2654,32 @@ var DTEXT=[
 [91,""],
 [91,"Good luck!"],
 [104,""],
-[104,"          --------------------------"],
-[104,"         /       Gold Zorkmid        \\"],
-[104,"        /  T e n   T h o u s a n d    \\"],
-[104,"       /        Z o r k m i d s        \\"],
-[104,"      /                                 \\"],
-[104,"     /        ||||||||||||||||||         \\"],
-[104,"    /        !||||          ||||!         \\"],
-[104,"   |          |||   ^^  ^^   |||           |"],
-[104,"   |          |||   OO  OO   |||           |"],
-[104,"   | In Frobs  |||    <<    |||  We Trust  |"],
-[104,"   |            || (______) ||             |"],
-[104,"   |             |          |              |"],
-[104,"   |             |__________|              |"],
-[104,"    \\                                     /"],
-[104,"     \\     -- Lord Dimwit Flathead --    /"],
-[104,"      \\     -- Beloved of Zorkers --    /"],
-[104,"       \\                               /"],
-[104,"        \\       * 722 G.U.E. *        /"],
-[104,"         \\                           /"],
-[104,"          \\                         /"],
-[104,"            -----------------------"],
+[104,"\t       --------------------------"],
+[104,"\t      /       Gold Zorkmid        \\"],
+[104,"\t     /  T e n   T h o u s a n d    \\"],
+[104,"\t    /        Z o r k m i d s        \\"],
+[104,"\t   /                                 \\"],
+[104,"\t  /        ||||||||||||||||||         \\"],
+[104,"\t /        !||||          ||||!         \\"],
+[104,"\t|          |||   ^^  ^^   |||           |"],
+[104,"\t|          |||   OO  OO   |||           |"],
+[104,"\t| In Frobs  |||    <<    |||  We Trust  |"],
+[104,"\t|            || (______) ||             |"],
+[104,"\t|             |          |              |"],
+[104,"\t|             |__________|              |"],
+[104,"\t \\                                     /"],
+[104,"\t  \\     -- Lord Dimwit Flathead --    /"],
+[104,"\t   \\     -- Beloved of Zorkers --    /"],
+[104,"\t    \\                               /"],
+[104,"\t     \\       * 722 G.U.E. *        /"],
+[104,"\t      \\                           /"],
+[104,"\t       \\                         /"],
+[104,"\t         -----------------------"],
 [106,"Warning:"],
 [106,"   This room was constructed over very weak rock strata.  Detonation"],
 [106,"of exposives in this room is strictly prohibited!"],
-[106,"                  Frobozz Magic Safe Company"],
-[106,"                  per M. Agrippa, foreman"],
-[112,"   !!!! FROBOZZ MAGIC BALLOON COMPANY !!!!"],
+[106,"\t\t\tFROBOZZ Magic Safe Company"],
+[112,"\t!!!! FROBOZZ Magic Balloon Company !!!!"],
 [112,""],
 [112,"Hello, aviator!"],
 [112,""],
@@ -2781,34 +2708,34 @@ var DTEXT=[
 [118,">          ||||       _\\                 <"],
 [118,"|           ||| (____|                   |"],
 [118,"|            ||      |                   |"],
-[118,">             |______|       Our         <"],
-[118,"|               /   \\     Excessive      |"],
-[118,"|              /     \\      Leader       |"],
+[118,">             |______|       OUR         <"],
+[118,"|               /   \\     EXCESSIVE      |"],
+[118,"|              /     \\      LEADER       |"],
 [118,">             |       |                  <"],
 [118,"|             |       |                  |"],
 [118,"|                                        |"],
-[118,">    G.U.E. POSTAGE        3 Zorkmids    <"],
+[118,">    G.U.E. POSTAGE        3 ZORKMIDS    <"],
 [118,"|                                        |"],
 [118,"---^----^----^----^----^----^----^----^---"],
 [119,"Here lie the implementers, whose heads were placed on poles by the"],
 [119,"keeper of the dungeon for amazing untastefulness."],
 [122,"<DEFINE FEEL-FREE (LOSER)"],
-[122,"   <TELL \"FEEL FREE, CHOMPER!\">"],
-[122,"   <MEMQ ......"],
+[122,"\t<TELL \"FEEL FREE, CHOMPER!\">"],
+[122,"\t<MEMQ ......"],
 [122,"The rest is, alas, unintelligable (as were the implementers)."],
-[130,"           o  b  o"],
+[130,"\t\to  b  o"],
 [130,""],
-[130,"           A  G  I"],
-[130,"            E   L"],
+[130,"\t\tA  G  I"],
+[130,"\t\t E   L"],
 [130,""],
-[130,"           m  p  a"],
-[131,"           o  b  o"],
-[131,"       r             z"],
-[131,"    f   M  A  G  I  C    z"],
-[131,"    c    W  E   L  L     y"],
-[131,"       o             n"],
-[131,"           m  p  a"],
-[143,"   !!!! FROBOZZ MAGIC ROBOT COMPANY !!!!"],
+[130,"\t\tm  p  a"],
+[131,"\t        o  b  o"],
+[131,"\t    r             z"],
+[131,"\t f   M  A  G  I  C    z"],
+[131,"\t c    W  E   L  L     y"],
+[131,"\t    o             n"],
+[131,"\t        m  p  a"],
+[143,"\t!!!! FROBOZZ Magic Robot Company !!!!"],
 [143,""],
 [143,"Hello, master!"],
 [143,""],
@@ -2818,7 +2745,7 @@ var DTEXT=[
 [143,"Instructions for use:"],
 [143,""],
 [143,"   To activate me, use the following formula--"],
-[143,"   TELL ROBOT, something to do (CR)"],
+[143,"\tTELL ROBOT, something to do (CR)"],
 [143,"   The comma is mandatory."],
 [143,"   Command me as you will!"],
 [143,""],
@@ -2828,7 +2755,7 @@ var DTEXT=[
 [143,""],
 [143,"At your service!"],
 [148,""],
-[148," _______________________________________________________________"],
+[148,"________________________________________________________________"],
 [148,"| 1  0   0         GREAT UNDERGROUND EMPIRE           1  0   0  |"],
 [148,"| 1 0 0 0 0                                           1 0 0 0 0 |"],
 [148,"| 1 0 0 0 0                                           1 0 0 0 0 |"],
@@ -2871,140 +2798,108 @@ var DTEXT=[
 [149,"            J.  PIERPONT  FLATHEAD"],
 [149,"                   CHAIRMAN"],
 [150,"             Bank of Zork"],
-[150,"                 VAULT"],
-[150,"               *722 GUE*"],
+[150,"                VAULT"],
+[150,"              *722 GUE*"],
 [150,"       Frobozz Magic Vault Company"],
-[186,"The paper is rather worn;  although the writing is barely legible"],
-[186,"(the author probably had only a used pencil), it is a very elegant"],
-[186,"copperplate."],
-[186,""],
-[186,"To Whom It May Concern:"],
-[186,""],
-[186,"   I regret to report that the rumours regarding treasure contained"],
-[186,"in the chamber to which this passage leads have no basis in fact."],
-[186,"Should you nevertheless be sufficiently foolhardy to enter, it will"],
-[186,"be quite impossible for you to exit."],
-[186,""],
-[186,"                           Sincerely yours,"],
-[186,"                           The Thief"],
-[188," __________________________________________________________"],
-[188,"|                                                          |"],
-[188,"|             FROBOZZ MAGIC SECURITY SYSTEMS               |"],
-[188,"|   Door Pass                  Royal Zork Puzzle Museum    |"],
-[188,"|                                                          |"],
-[188,"|                    #632-988-496-XTHF                     |"],
-[188,"|                                                          |"],
-[188,"|                                                          |"],
-[188,"|    USE OF THIS PASS BY UNAUTHORIZED PERSONS OR AFTER     |"],
-[188,"|  EXPIRATION DATE WILL RESULT IN IMMEDIATE CONFISCATION   |"],
-[188,"|                                                          |"],
-[188,"|                                                          |"],
-[188,"|                             (approved)                   |"],
-[188,"|                             Will Weng                    |"],
-[188,"|                              789 G.U.E.                  |"],
-[188,"|                                                          |"],
-[188,"|                                       Expires 792 G.U.E. |"],
-[188,"|__________________________________________________________|"],
-[2877,"The door is locked, and there is evidently no key."],
-[2878,"The windows are all barred."],
-[2879,"The windows are all barred."],
-[2880,"Only Santa Claus climbs down chimneys."],
-[2881,"The door is nailed shut."],
-[2882,"You try to ascend the ramp, but it is impossible, and you slide back down."],
-[2883,"The troll fends you off with a menacing gesture."],
-[2884,"The troll fends you off with a menacing gesture."],
-[2885,"The troll fends you off with a menacing gesture."],
-[2886,"The grating is locked."],
-[2887,"There is no tree here suitable for climbing."],
-[2888,"There is no tree here suitable for climbing."],
-[2889,"There is no tree here suitable for climbing."],
-[2890,"There is no tree here suitable for climbing."],
-[2891,"The grating is locked."],
-[2892,"The coffin will not fit through this passage."],
-[2893,"The stairs are too steep for carrying the coffin."],
-[2894,"You are not equipped for swimming."],
-[2895,"You are not equipped for swimming."],
-[2896,"The dam blocks your way."],
-[2897,"You must specify which direction here."],
-[2898,"You are not equipped for swimming."],
-[2899,"You are not equipped for swimming."],
-[2900,"The way is too narrow."],
-[2901,"The passage is too narrow to accomodate coffins."],
-[2902,"You hear the whir from the round room but can find no entrance."],
-[2903,"You wouldn't fit and would die if you could."],
-[2904,"You cannot fit through this passage with that load."],
-[2905,"Not a chance."],
-[2906,"You cannot fit through this passage with that load."],
-[2907,"You cannot fit through this passage with that load."],
-[2908,"You cannot go down without fracturing many bones."],
-[2909,"You cannot reach the rope."],
-[2910,"Not even a human fly could get up it."],
-[2911,"The chasm probably leads directly to the infernal regions."],
-[2912,"Are you out of your mind?"],
-[2913,"It is too narrow even for most insects."],
-[2914,"Your way is blocked by an invisible force."],
-[2915,"Some invisible force prevents you from passing through the gate."],
-[2916,"Some invisible force prevents you from passing through the gate."],
-[2917,"The north wall is solid rock."],
-[2918,"The cyclops doesn't look like he'll let you pass."],
-[2919,"The chimney is too narrow for you and all of your baggage."],
-[2920,"You cannot go upstream due to the strong current."],
-[2921,"The white cliffs prevent you from landing here."],
-[2922,"You cannot go upstream due to the strong current."],
-[2923,"The white cliffs prevent you from landing here."],
-[2924,"You cannot go upstream due to the strong current."],
-[2925,"You must specify which direction here."],
-[2926,"The path is too narrow."],
-[2927,"The path is too narrow."],
-[2928,"You must specify which direction here."],
-[2929,"You cannot go upstream due to the strong current."],
-[2930,"You cannot go upstream due to the strong current."],
-[2931,"I wouldn't jump from here."],
-[2932,"I wouldn't try that."],
-[2933,"It is impossible to cross this distance."],
-[2934,"It's a long way down."],
-[2935,"It's a long way down."],
-[2936,"The walls cannot be climbed."],
-[2937,"Only a mouse could get in there."],
-[2938,"There is a chasm too wide to jump across."],
-[2939,"There is a chasm too wide to jump across."],
-[2940,"There is a chasm too wide to jump across."],
-[2941,"You cannot climb any higher."],
-[2942,"There is a curtain of light there."],
-[2943,"An alarm rings briefly, and an invisible force prevents you from leaving."],
-[2944,"An alarm rings briefly, and an invisible force prevents you from leaving."],
-[2945,"The wall is solid rock."],
-[2946,"The panel is closed."],
-[2947,"The panel is closed."],
-[2948,"The panel is closed."],
-[2949,"The panel is closed."],
-[2950,"The panel is closed."],
-[2951,"The panel is closed."],
-[2952,"The panel is closed."],
-[2953,"The panel is closed."],
-[2954,"The panel is closed."],
-[2955,"The panel is closed."],
-[2956,"The panel is closed."],
-[2957,"The panel is closed."],
-[2958,"The panel is closed."],
-[2959,"The panel is closed."],
-[2960,"The panel is closed."],
-[2961,"You would be burned to a crisp in no time."],
-[2962,"You would be burned to a crisp in no time."],
-[2963,"The bronze door is closed."],
-[2964,"The door is securely fastened."],
-[2965,"The door is securely fastened."],
-[2966,"The door is closed."],
+[2769,"The door is locked, and there is evidently no key."],
+[2770,"The windows are all barred."],
+[2771,"The windows are all barred."],
+[2772,"Only Santa Claus climbs down chimneys."],
+[2773,"The door is nailed shut."],
+[2774,"You try to ascend the ramp, but is impossible, and you slide back down."],
+[2775,"The troll fends you off with a menacing gesture."],
+[2776,"The troll fends you off with a menacing gesture."],
+[2777,"The troll fends you off with a menacing gesture."],
+[2778,"The grating is locked."],
+[2779,"There is no tree here suitable for climbing."],
+[2780,"There is no tree here suitable for climbing."],
+[2781,"There is no tree here suitable for climbing."],
+[2782,"There is no tree here suitable for climbing."],
+[2783,"The grating is locked."],
+[2784,"The coffin will not fit through this passage."],
+[2785,"The stairs are too steep for carrying the coffin."],
+[2786,"You are not equipped for swimming."],
+[2787,"You are not equipped for swimming."],
+[2788,"The dam blocks your way."],
+[2789,"You must specify which direction here."],
+[2790,"You are not equipped for swimming."],
+[2791,"You are not equipped for swimming."],
+[2792,"The way is too narrow."],
+[2793,"The passage is too narrow to accomodate coffins."],
+[2794,"You hear the whir from the carousel room but can find no entrance."],
+[2795,"You wouldn't fit and would die if you could."],
+[2796,"You cannot fit through this passage with that load."],
+[2797,"Not a chance."],
+[2798,"You cannot fit through this passage with that load."],
+[2799,"You cannot fit through this passage with that load."],
+[2800,"You cannot go down without fracturing many bones."],
+[2801,"You cannot reach the rope."],
+[2802,"Not even a human fly could get up it."],
+[2803,"The chasm probably leads directly to the infernal regions."],
+[2804,"Are you out of your mind?"],
+[2805,"It is too narrow even for most insects."],
+[2806,"Your way is blocked by an invisible force."],
+[2807,"Some invisible force prevents you from passing through the gate."],
+[2808,"Some invisible force prevents you from passing through the gate."],
+[2809,"The north wall is solid rock."],
+[2810,"The cyclops doesn't look like he'll let you pass."],
+[2811,"The chimney is too narrow for you and all of your baggage."],
+[2812,"You cannot go upstream due to the strong current."],
+[2813,"The white cliffs prevent you from landing here."],
+[2814,"You cannot go upstream due to the strong current."],
+[2815,"The white cliffs prevent you from landing here."],
+[2816,"You cannot go upstream due to the strong current."],
+[2817,"You must specify which direction here."],
+[2818,"The path is too narrow."],
+[2819,"The path is too narrow."],
+[2820,"You must specify which direction here."],
+[2821,"You cannot go upstream due to the strong current."],
+[2822,"You cannot go upstream due to the strong current."],
+[2823,"I wouldn't jump from here."],
+[2824,"I wouldn't try that."],
+[2825,"It is impossible to cross this distance."],
+[2826,"It's a long way down."],
+[2827,"It's a long way down."],
+[2828,"The walls cannot be climbed."],
+[2829,"Only a mouse could get in there."],
+[2830,"There is a chasm too wide to jump across."],
+[2831,"There is a chasm too wide to jump across."],
+[2832,"There is a chasm too wide to jump across."],
+[2833,"You cannot climb any higher."],
+[2834,"There is a curtain of light there."],
+[2835,"An alarm rings briefly, and an invisible force prevents you from leaving."],
+[2836,"An alarm rings briefly, and an invisible force prevents you from leaving."],
+[2837,"The wall is solid rock."],
+[2838,"The panel is closed."],
+[2839,"The panel is closed."],
+[2840,"The panel is closed."],
+[2841,"The panel is closed."],
+[2842,"The panel is closed."],
+[2843,"The panel is closed."],
+[2844,"The panel is closed."],
+[2845,"The panel is closed."],
+[2846,"The panel is closed."],
+[2847,"The panel is closed."],
+[2848,"The panel is closed."],
+[2849,"The panel is closed."],
+[2850,"The panel is closed."],
+[2851,"The panel is closed."],
+[2852,"The panel is closed."],
+[2853,"You would be burned to a crisp in no time."],
+[2854,"You would be burned to a crisp in no time."],
+[2855,"The bronze door is closed."],
+[2856,"The door is securely fastened."],
+[2857,"The door is securely fastened."],
 [-1,""]
 ];
-var DINDX=[2,0,1,585,191,100,190,-1994,-1613,-1615,-1617,-1619,0,0,-1621,0,0,-1622,-1624,-1625,-1626,-1627,-1628,-1629,-1630,-1631,-1632,-1633,-1634,-1635,-1636,-1637,0,-1638,-1639,-1640,-1641,-1642,-1643,-1644,-1646,-1648,-1650,0,-1651,-1654,0,0,0,-1657,-1659,-1662,0,-1664,-1666,-1668,-1671,0,0,-1675,-1677,-1679,-1681,-1683,-1685,-1688,-1694,-1697,-1699,-1703,-1706,-1709,-1710,-1713,-1714,-1715,-1716,-1717,-1718,-1719,-1720,-1723,-1724,-1727,0,0,0,0,-1730,-1732,0,-1735,-1736,-1738,-1741,-1743,-1744,-1745,-1746,-1753,0,0,-1754,-1756,-1760,0,-1762,-1765,0,-1772,-1775,-1779,-1786,-1789,-1794,-1796,-1799,-1802,-1805,-1807,-1810,0,-1812,-1815,-1817,-1819,-1820,0,-1822,-1825,-1830,-1833,-1838,-1847,-1850,-1852,-1855,-1858,-1860,-1863,0,-1868,0,-1871,0,0,-1873,-1883,-1890,-1891,-1894,-1897,-1902,-1907,0,-1910,-1921,-1927,-1933,-1941,-1949,-1951,-1952,-1959,0,-1962,-1965,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1969,-1972,0,0,0,0,0,-1975,-1991,0,0,0,0,0,0,0,0,0,0,0,0,1,5,10,15,20,29,39,40,47,54,64,68,71,74,77,78,81,82,86,91,94,95,101,104,108,112,117,118,122,126,129,135,141,146,152,158,167,171,174,188,195,203,206,210,215,220,222,224,227,230,233,236,238,241,243,246,249,252,255,258,260,264,267,269,270,272,275,279,282,286,292,295,299,302,303,307,316,317,318,322,326,331,336,363,366,370,374,378,379,380,382,386,388,395,398,401,403,404,408,411,413,420,422,424,429,432,435,442,447,454,458,462,469,0,474,477,479,481,483,484,493,495,505,507,509,512,0,513,0,515,517,524,529,536,538,539,541,548,575,577,0,578,581,584,588,595,597,600,603,606,609,610,0,0,611,620,621,627,631,634,644,657,678,699,701,713,728,736,744,752,760,768,0,0,0,0,776,803,807,813,815,817,826,831,840,842,0,850,855,859,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,0,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,11,11,11,11,11,6,0,0,7,8,9,0,0,0,10,0,0,0,0,12,12,0,13,0,0,0,0,0,0,0,0,0,0,14,0,0,0,0,0,0,0,0,0,0,15,15,16,17,18,19,0,0,20,0,0,0,0,0,0,0,0,0,21,22,0,0,0,23,0,0,25,0,27,0,0,0,0,0,0,28,28,29,0,30,0,31,0,32,0,33,0,0,0,0,0,0,0,0,0,0,0,0,34,0,35,0,58,36,0,0,37,0,0,0,0,0,24,0,0,0,0,0,0,0,26,0,48,0,0,47,42,41,40,39,38,51,45,45,44,44,43,43,39,39,39,39,46,50,49,0,0,52,53,54,55,56,57,0,59,60,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,10,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,30,0,0,0,0,0,0,0,10,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,10,0,0,0,0,0,0,0,15,0,0,0,0,0,0,0,0,0,0,15,20,0,0,0,0,0,0,0,0,35,0,0,0,0,0,0,0,0,0,0,0,0,0,8192,25632,25632,25632,25632,25664,8256,25664,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,25632,25632,25632,25632,25632,25632,8192,8192,8704,4128,8704,8704,4128,8192,8192,8192,8192,8192,8192,8192,24576,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,9216,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,9216,9216,8192,9216,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,24576,24576,8192,25600,25600,25088,24576,8192,8192,8192,8192,8192,24576,26144,5664,5664,5664,9728,9728,5664,5664,8192,9728,9728,9728,8192,8224,9728,25632,25120,25632,25632,25632,8192,3104,3104,3104,3104,8192,8192,8192,8192,24576,8192,8192,8192,8192,8192,8224,8320,8320,8192,8192,8192,24608,8192,8192,8192,8192,8192,8192,8192,24576,8192,8208,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24576,24576,24576,0,0,0,0,0,0,0,0,0,0,886,3155,7178,10277,-31707,1027,5124,7199,-29440,-2877,7170,3077,1057,-27392,-2878,7170,3077,5152,-31488,-2879,1027,5124,3108,7942,0,63,-18682,0,63,7176,9223,10496,-2880,3845,0,63,-17659,0,63,-22522,3078,7782,-2881,13,-21751,0,66,3082,5202,7424,-2882,-22776,0,66,7177,3665,-2883,1,1537,-2884,1,-27125,-2885,1,7178,1035,5132,-29682,5131,1038,-29683,7180,1038,-23536,7181,1035,-29681,-27634,3089,1037,-26606,-25584,10256,3091,7186,-23530,9245,7186,2063,3092,-27618,2067,7188,-28651,-31724,1042,3096,10263,5148,7194,-24554,3094,7196,-23528,2073,10263,8220,-26598,10020,-2886,65,-26600,7184,6168,3100,9238,-31717,-27622,3094,10266,5143,-25576,7198,8221,2067,-27629,7197,5139,-30619,1055,3105,5152,7199,-23296,-2887,1028,3108,5154,7199,-23296,-2888,1056,3108,5156,7171,-23405,3197,1059,5154,7200,-23296,-2889,1059,4221,5154,7200,-23296,-2890,11033,-2891,65,6149,4131,1060,3108,7201,-27616,5121,10279,3157,-25562,7205,3151,-24532,11304,7210,5669,-2892,275,9776,-2893,275,15912,-2894,6,-31192,-2895,6,1065,5159,9259,10496,-2896,-20224,-2897,1071,11304,15912,-2898,6,-27096,-2899,6,11307,3111,-31699,12330,10280,-23296,-2900,9261,5252,-29146,-2901,275,1066,3116,-25042,0,8,7304,-27603,4137,-23500,8231,3170,-27565,3159,7252,-23466,7224,1078,-29644,7225,1079,-29643,1074,-22481,1079,7219,-22435,5170,-26568,5173,6195,-31649,3122,7226,-31690,3123,-31488,-2902,3128,10249,-31685,5178,8252,-30659,7246,-27589,7227,1086,-22272,-2903,5181,7231,-30654,10304,-29634,-23489,10313,-23480,1093,6211,-29634,5186,7238,9284,-30651,7235,2118,-29626,9286,2119,5186,-25533,10311,1096,7235,5188,9284,-29627,4165,9286,-24504,3138,7238,10305,-27577,2122,5195,-23487,-27575,1097,-26036,-2904,29,3149,9472,-2905,14923,-2906,29,-30133,-2907,29,-24500,-29636,3110,-21936,-2908,7,7248,10321,-23296,-2909,1106,5224,3082,-23296,-2910,7177,1105,5225,-22272,-2911,1626,0,516,5722,0,516,3679,0,516,7681,0,516,8752,0,516,2644,0,516,4665,0,516,6667,0,516,-17864,0,1284,1109,2097,-27565,5157,3156,-22272,-2912,5169,3170,-25344,-2913,5169,3190,1112,-25511,-26537,-29609,1107,-28581,10330,-29092,-2914,10,3215,-25509,9269,3678,-2915,11,-18850,-2916,11,3209,14429,-25507,7251,3127,-23456,7263,-29599,-25504,5168,10346,3158,-31645,5218,1124,-29596,5219,-25501,7198,1638,-2917,13,-22937,-2918,12,5221,-29688,10341,-29508,1105,8297,-23034,-2919,782,1106,5224,-25452,1122,9314,-21397,7274,12394,10348,9472,-2920,-29440,-2921,10349,9472,-2922,-29440,-2923,10352,3182,7285,9472,-2924,-20224,-2925,11373,-27025,-2926,30,11376,-31122,-2927,30,10353,3183,7284,12544,-2928,-23296,-2929,10354,7283,12403,-23296,-2930,11377,1140,-27528,11376,-27533,11373,-24458,5237,-24489,-18312,10354,1139,13431,3705,0,27,-22919,0,27,3194,-25480,4219,9849,0,27,8825,0,27,-24967,0,27,1146,-23428,9341,-22405,10364,5154,-25565,-31608,7299,-20349,12421,-25467,11392,5254,10496,-2931,-24962,0,17,3116,10496,-2932,-17152,-2933,11394,5255,10496,-2934,-24962,0,17,1155,-18301,-31611,5246,-25554,7262,1949,0,119,-18531,0,119,1675,0,1056,5771,0,1056,3723,0,1568,7819,0,1056,2704,0,1056,4752,0,1568,6800,0,1056,8848,0,1056,-17776,0,1568,7306,-27508,-31605,3216,-22272,-2935,7260,-23296,-2936,7310,8330,-29440,-2937,3218,8448,-2938,7424,-2939,-22272,-2940,14481,-25455,10273,-23296,-2941,8341,2198,-27543,1175,5268,-25445,1176,5268,-29541,-27500,-27500,1280,-2942,7829,-2943,1824,3734,-2944,1824,-27492,-31589,15241,0,119,-26743,0,119,1183,10399,-27392,-2945,5278,9374,-31584,1697,0,2080,2721,0,2080,8865,0,2080,-27489,1698,0,2080,2722,0,2080,8866,0,2080,5280,-18767,-2946,2336,1699,0,2080,2723,0,2080,8867,0,2080,5793,0,2080,4769,0,2080,6817,0,2080,-18767,-2947,2336,1700,0,2080,2724,0,2080,8868,0,2080,5794,0,2080,4770,0,2080,6818,0,2080,-18767,-2948,2336,1189,-27485,1190,2214,8358,5796,0,2080,4772,0,2080,-25948,0,2080,1970,0,173,14258,0,173,5797,0,2080,4773,0,2080,-25947,0,2080,14001,-2949,2336,7857,-2950,2336,1186,-27488,14001,-2951,2336,3761,-2952,2336,1186,-27488,14001,-2953,2336,7857,-2954,2336,1187,-27487,14001,-2955,2336,3761,-2956,2336,1187,-27487,14001,-2957,2336,7857,-2958,2336,1188,-27486,14001,-2959,2336,3761,-2960,2336,1188,-27486,1697,0,2592,5793,0,2592,3745,0,2592,7841,0,2592,2721,0,2592,8865,0,2592,4769,0,2592,6817,0,2592,-17759,0,2592,1203,-26714,0,173,7348,3253,1976,0,2988,-27470,5299,-31562,1206,-27469,3253,7348,1207,6072,0,175,-18504,0,175,5302,1280,-2961,-22272,-2962,15286,0,175,1974,0,175,-26701,-2963,2988,-18176,-2964,1280,-2965,6075,0,172,-17477,0,172,5309,7271,-21826,0,3104,1212,-28994,-2966,3373,1726,0,3616,2750,0,3616,3774,0,3616,4798,0,3616,5822,0,3616,6846,0,3616,7869,0,3616,8894,0,3616,-22852,0,3616,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,216,-2185,-2186,-2187,-2188,-2189,-2190,0,-2191,-2192,-2193,-2194,-2195,-2196,-2197,-2198,-2199,0,-2200,-2201,-2203,-2204,-2205,-2206,-2207,-2208,-2209,-2210,0,0,-2211,-2212,-2213,-2214,-2215,-2216,0,-2217,-2218,-2219,-2220,-2221,0,-2222,0,-2223,-2224,-2225,-2226,-2227,-2228,-2229,-2230,-2231,-2232,-2233,-2234,-2235,0,-2236,-2237,-2238,-2240,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2241,-2242,-2243,-2244,-2245,-2246,-2247,-2248,0,-2249,-2250,-2251,-2252,-2253,0,0,0,-2256,-2257,-2258,0,-2259,0,-2260,-2261,-2262,-2263,-2264,-2265,-2266,-2267,-2268,-2269,-2270,0,-2271,-2272,-2273,-2275,-2276,-2277,-2278,0,0,0,0,0,-2279,-2281,-2282,0,0,-2283,-2285,-2286,-2287,-2288,-2289,-2290,0,0,0,0,-2291,-2292,0,0,-2293,-2294,-2295,-2296,-2297,-2298,-2299,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2300,0,-2301,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2302,0,0,0,0,0,-2303,-2304,-2305,-2306,-2307,-2308,-2309,-2310,-2311,-2312,-2313,-2314,-2315,-2316,-2317,-2318,-2319,-2320,-2321,-2322,-2323,-2324,-2325,-2326,-2327,-2328,-2329,-2330,-2331,-2332,-2333,-2334,-2335,-2336,-2337,0,-2338,-2339,-2340,-2341,-2342,0,-2343,-2344,-2345,-2346,-2347,-2348,-2349,-2350,-2351,-2352,-2353,-2354,-2355,-2356,-2357,-2358,-2359,-2360,-2361,-2362,-2363,-2364,-2365,-2366,-2367,-2368,-2369,-2370,-2371,-2372,-2373,-2374,-2375,-2376,-2377,-2378,-2379,-2380,-2381,-2382,-2383,-2384,-2385,-2386,-2387,-2388,-2389,-2390,-2391,-2392,-2393,-2394,-2395,-2396,-2397,-2398,-2399,-2400,-2401,-2402,-2403,-2404,-2405,-2406,-2407,-2408,-2409,-2410,-2411,-2412,-2413,-2414,-2415,-2416,-2417,-2418,-2419,-2420,-2421,-2422,-2423,-2424,-2425,-2426,-2427,-2428,-2429,-2430,-2431,-2432,-2433,-2434,-2435,-2436,-2437,-2438,-2439,-2440,-2441,-2442,-2443,-2444,-2445,-2446,-2447,-2448,-2449,-2450,-2451,-2452,-2453,-2454,-2455,-2456,-2457,-2458,-2459,-2460,-2461,-2462,-2463,-2464,-2465,-2466,-2467,-2468,-2469,-2470,-2471,-2472,-2473,-2474,-2475,-2476,-2477,-2478,-2479,-2480,-2481,-2482,-2483,-2484,-2485,-2486,-2487,-2488,-2489,0,0,0,-2490,-2491,-2492,-2493,-2494,-2495,-2496,-2497,-2498,-2499,-2500,-2501,-2502,-2503,-2504,-2505,-2506,-2507,-2508,-2509,-2510,-2511,-2512,-2513,0,0,0,0,-2514,0,0,0,0,0,0,0,0,0,-2515,-2516,-2517,-2518,-2519,0,0,0,0,0,-2520,-2521,0,0,0,0,0,0,0,0,-2522,-2523,0,-2524,0,0,0,0,0,0,0,0,0,0,-2525,-2526,-2527,-2528,-2529,0,0,0,0,0,0,0,0,0,0,-2531,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2533,0,0,0,0,0,0,-2534,0,0,0,0,0,0,0,0,0,0,0,-2535,0,0,0,-2536,0,0,0,0,0,0,0,0,0,0,0,0,-2537,-2539,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2542,-2543,0,0,0,-2544,-2545,0,0,-2551,-2555,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2561,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,100,0,2,3,101,4,0,5,6,0,7,102,103,0,104,0,0,8,0,0,0,9,9,105,0,0,0,0,10,10,0,0,0,0,0,11,0,0,0,0,106,107,0,0,108,0,0,12,0,0,0,109,13,14,110,0,111,15,16,17,18,18,18,19,0,0,112,0,0,0,0,20,21,21,21,21,113,0,0,0,22,23,0,24,0,114,0,0,0,0,0,115,0,0,25,0,0,0,26,0,0,0,123,27,28,0,0,0,0,0,0,0,130,116,29,0,0,0,0,117,118,118,118,0,0,119,0,0,0,0,120,121,122,122,122,30,0,0,0,0,37,32,0,0,33,34,0,35,0,0,36,36,125,125,125,125,126,126,0,0,41,0,0,42,43,44,45,46,47,48,49,0,0,0,0,129,0,0,0,0,52,0,0,0,0,0,124,0,0,0,0,38,31,0,0,0,39,0,40,40,40,40,101,127,0,50,51,0,128,131,0,0,0,0,-24432,-23552,-23552,-24576,-24560,-24576,-32640,-24576,-30592,-22400,-24320,-24576,-24576,-24576,-24512,-24576,-32256,-24560,-32736,-32768,-24576,-24576,-24572,-32768,-24576,-24576,-24576,-32224,-32224,-32736,-24576,-24576,-24448,-24499,-30720,-32256,-24576,-24576,8320,-24576,-16384,-32224,-24448,-15872,8192,-24576,-8048,-24503,-8176,-8176,-8192,-8176,-32640,-8064,-24572,-24572,-24572,-32736,-24448,-24560,-32736,-32768,-28160,-32254,-28160,4608,-15872,-32256,-32256,-32254,-32768,-32768,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,8192,8192,-24560,-24560,-24572,-24560,-8176,-24576,-32768,-24448,-24576,-24572,-24576,-32768,-32640,-32768,-32768,-32768,-32768,-8192,-32640,-8176,-32768,-24576,-24576,-24560,-32736,-8176,-24576,-8048,-8048,-8048,-8048,-8176,-11776,-32768,-24576,-8176,-30720,-24576,-32256,-32768,-32256,-32256,-32256,-15872,-15872,-22528,-32736,8192,-32768,-32768,-32768,-23552,-7168,-7168,-7168,-32736,-8176,-32256,-32256,-32256,-32256,-8176,-8176,-15872,-32256,-32736,-24560,-24448,-24448,-24576,-24576,-24576,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,4608,-28160,-28160,-28160,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-8176,-32256,-8192,-32256,0,0,-32256,-32256,-24064,-24064,-32256,-32256,-32256,-32768,-32252,-32252,-32256,-32256,-32256,-32256,-32256,-32256,-32256,-30720,-32224,-32256,-32256,-32256,-32256,-32736,-32256,0,0,0,0,0,0,0,32,0,0,0,0,0,0,32,4096,512,512,0,0,32,0,128,512,512,0,0,32,0,8192,0,32,32,0,0,0,8192,0,40,0,0,0,0,0,8192,0,0,8192,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,0,128,512,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,32,2048,0,0,0,0,0,10,0,0,0,-32768,0,0,0,10,1,0,4096,0,0,0,0,0,8,0,9,0,0,0,0,0,0,0,0,0,32,8224,0,0,0,0,0,8224,0,0,0,-32768,-32768,0,0,0,0,0,10,0,0,0,0,9216,0,2048,2048,2048,2048,8192,8192,0,0,128,8,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,128,16,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,0,0,0,9216,0,0,0,0,0,0,0,0,0,0,5,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,12,9,0,0,0,15,4,3,14,0,0,5,0,0,10,0,0,2,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,10,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,10,0,0,0,15,0,0,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,0,0,0,0,5,0,1,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,10,5,0,0,0,8,11,7,6,0,0,3,0,0,10,0,0,5,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,10,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,13,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,12,0,0,0,10,0,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,15,5,0,0,0,0,5,0,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,5,5,10,20,10,10000,5,10000,5,4,10,5,30,15,5,10000,25,10000,25,20,20,10,10000,15,20,10,10000,10000,10000,5,20,55,20,10000,10000,10,50,40,10,5,10000,10,5,35,5,5,10,5,2,2,2,10000,10,6,10,5,10000,10,15,10000,10,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,15,8,20,20,5,20,2,3,5,10,5,15,20,70,10000,10000,10000,10000,10000,10,10000,1,10000,10,9,1,10000,1,40,10,10,10,10,1,5,5,15,70,10000,60,0,10,5,5,5,5,5,10,0,8,10000,10000,100,10,4,4,4,0,3,5,5,5,5,10,25,5,5,5,20,6,6,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,4,5,4,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,0,0,0,0,0,50,0,10000,4,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,35,0,50,0,0,0,20,0,0,0,5,0,0,0,0,0,0,0,0,0,10,7,0,0,0,10000,5,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,100,0,0,0,20,0,0,0,100,6,0,0,0,0,0,15,0,10,0,2,0,0,0,0,2,2,2,2,0,0,0,0,0,10000,0,0,0,0,0,0,0,0,5,0,0,0,0,100,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,20,6,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1000,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0,74,78,77,0,8,6,0,7,7,8,8,0,8,36,10,0,16,16,16,16,16,49,92,50,51,45,46,47,44,80,61,76,64,75,83,0,90,93,95,96,40,96,97,97,99,8,99,0,2,100,0,100,100,101,103,105,190,0,5,98,25,8,8,2,91,77,0,93,94,98,79,93,98,100,100,100,100,100,78,120,122,116,106,0,41,0,0,106,120,112,0,118,118,126,0,0,0,131,133,131,135,0,135,0,7,42,0,0,0,134,134,134,134,0,137,137,137,137,0,0,141,140,139,139,139,143,142,146,146,146,144,145,143,144,144,144,144,138,138,147,33,123,110,154,156,155,155,0,147,0,0,0,0,0,177,177,177,177,177,177,177,177,177,177,177,159,160,179,166,185,182,183,183,183,183,183,183,183,183,183,183,188,26000,18500,26000,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,178,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,19,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,39,0,0,0,0,0,0,0,0,0,0,0,53,0,0,54,0,0,0,0,0,0,61,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,90,0,0,0,94,0,0,0,98,98,98,0,0,0,0,105,0,105,0,0,0,0,0,0,0,0,0,116,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,153,0,0,154,155,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2562,0,0,-2568,0,0,-2575,0,-2584,-2610,-2634,-2651,0,-2674,0,0,0,0,0,0,0,0,0,0,0,0,-2676,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2677,0,0,0,0,0,0,0,0,0,0,0,0,-2697,0,-2719,0,0,0,0,0,-2724,0,-2739,-2740,-2741,-2742,-2743,-2762,0,0,-2764,0,0,0,0,0,0,0,-2768,-2774,0,0,0,0,0,0,0,0,0,0,0,-2780,0,0,0,0,-2799,-2818,-2842,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2846,0,-2859,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,63,65,66,84,119,146,146,147,172,172,172,173,174,175,189,0,0,0,0,0,6,36,9,122,157,124,125,111,184,186,187,181,186,184,189,0,0,0,0,0,24,0,0,350,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,5,12,0,0,0,0,0,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1,0,0,1,0,0,1,0,1,1,0,0,3,19,61,58,0,0,0,0,0,0,0,0,0,14,13,0,0,4,5,3,0,3,2,138,178,0,0,0,0,0,0,0,0,0,193,142,215,0,0,1,2,0,0,3,3,0,0,0,0,0,885,1022,-1,-2,-3,-14,-115,-148,-149,-153,-155,-158,-159,-161,-162,-163,-167,-170,-173,-174,-175,-176,-177,-180,-181,-183,-184,-185,-186,-188,-189,-190,-191,-192,-195,-197,-200,-202,-203,-206,-207,-209,-210,-211,-214,-216,-217,-224,-225,-226,-227,-229,-231,-234,-236,-237,-242,-244,-245,-246,-249,-256,-258,-261,-262,-265,-271,-273,-276,-279,-282,-284,-285,-286,-287,-288,-289,-290,-291,-292,-293,-294,-295,-296,-298,-300,-301,-303,-304,-305,-306,-307,-308,-309,-310,-311,-312,-313,-316,-317,-318,-322,-325,-326,-327,-328,-330,-333,-334,-336,-337,-338,-339,-340,-341,-344,-345,-348,-350,-352,-356,-363,-369,-370,-372,-373,-374,-375,-376,-377,-379,-380,-381,-382,-383,-384,-385,-386,-387,-388,-389,-390,-391,-392,-393,-395,-396,-398,-400,-401,-402,-404,-406,-407,-408,-409,-410,-411,-412,-413,-414,-416,-418,-422,-426,-427,-428,-429,-430,-432,-433,-437,-439,-440,-441,-442,-443,-444,-445,-446,-447,-448,-449,-450,-452,-453,-454,-455,-456,-457,-459,-462,-464,-466,-467,-468,-469,-470,-471,-473,-474,-475,-477,-478,-479,-480,-482,-484,-485,-486,-487,-488,-489,-490,-491,-492,-493,-494,-495,-496,-498,-499,-500,-501,-502,-503,-504,-505,-508,-509,-510,-512,-513,-514,-515,-518,-519,-520,-521,-522,-523,-524,-525,-526,-527,-528,-529,-530,-532,-535,-536,-537,-538,-539,-540,-541,-542,-543,-544,-549,-551,-552,-555,-558,-560,-563,-567,-568,-569,-570,-571,-572,-573,-574,-576,-577,-579,-580,-581,-582,-583,-584,-585,-588,-589,-590,-593,-595,-596,-597,-602,-604,-605,-606,-608,-609,-612,-614,-615,-616,-617,-618,-619,-620,-622,-623,-625,-626,-627,-628,-629,-630,-631,-632,-633,-634,-635,-636,-637,-638,-639,-640,-641,-642,-643,-644,-645,-646,-647,-648,-649,-650,-651,-652,-653,-654,-655,-658,-659,-661,-662,-663,-664,-665,-666,-667,-668,-669,-670,-671,-672,-673,-674,-675,-676,-677,-678,-679,-680,-681,-682,-683,-684,-685,-686,-688,-689,-692,-693,-694,-695,-696,-697,-698,-699,-700,-701,-702,-703,-704,-705,-706,-707,-708,-709,-710,-711,-712,-713,-714,-715,-716,-717,-718,-719,-720,-721,-722,-723,-724,-725,-726,-727,-728,-729,-730,-731,-732,-733,-734,-735,-736,-737,-738,-739,-740,-741,-742,-743,-744,-745,-746,-747,-748,-749,-750,-751,-753,-754,-755,-756,-757,-758,-759,-760,-762,-764,-766,-768,-769,-770,-771,-772,-773,-774,-777,-778,-779,-780,-781,-782,-783,-784,-785,-786,-787,-788,-789,-790,-791,-793,-794,-795,-796,-797,-798,-799,-800,-801,-802,-803,-804,-805,-806,-807,-808,-809,-810,-811,-812,-813,-814,-815,-816,-817,-818,-819,-820,-821,-822,-823,-824,-825,-826,-827,-828,-829,-830,-831,-832,-834,-836,-837,-839,-840,-842,-844,-846,-847,-850,-851,-853,-854,-856,-857,-858,-859,-861,-862,-863,-864,-865,-866,-867,-868,-869,-870,-871,-872,-873,-874,-875,-876,-877,-878,-879,-880,-881,-883,-884,-885,-887,-888,-889,-890,-891,-893,-894,-895,-896,-897,-898,-899,-900,-901,-902,-903,-904,-905,-906,-907,-908,-909,-910,-911,-912,-913,-914,-915,-916,-917,-918,-919,-921,-924,-925,-926,-927,-928,-930,-931,-932,-933,-934,-935,-938,-941,-943,-945,-949,-951,-953,-955,-957,-958,-959,-960,-961,-963,-964,-965,-966,-967,-968,-969,-970,-971,-972,-974,-978,-981,-983,-985,-987,-988,-989,-990,-991,-992,-993,-994,-995,-996,-997,-998,-999,-1000,-1003,-1005,-1007,-1008,-1009,-1010,-1011,-1012,-1013,-1014,-1015,-1019,-1025,-1028,-1029,-1030,-1033,-1037,-1039,-1040,-1041,-1042,-1048,-1049,-1050,-1051,-1052,-1054,-1055,-1056,-1058,-1059,-1060,-1061,-1062,-1064,-1065,-1066,-1067,-1068,-1069,-1070,-1071,-1072,-1073,-1074,-1075,-1076,-1077,-1078,-1079,-1080,-1081,-1082,-1083,-1084,-1088,-1093,-1098,-1099,-1101,-1102,-1103,-1125,-1127,-1129,-1132,-1134,-1136,-1141,-1142,-1143,-1144,-1145,-1146,-1147,-1148,-1149,-1152,-1156,-1161,-1164,-1166,-1168,-1169,-1171,-1176,-1187,-1188,-1189,-1190,-1191,-1192,-1193,-1194,-1195,-1198,-1200,-1201,-1204,-1208,-1218,-1229,-1230,-1231,-1232,-1233,-1234,-1235,-1236,-1237,-1238,-1239,-1241,-1242,-1243,-1244,-1246,-1250,-1252,-1255,-1256,-1260,-1261,-1262,-1263,-1264,-1265,-1266,-1267,-1268,-1269,-1270,-1271,-1272,-1273,-1274,-1275,-1276,-1277,-1278,-1280,-1281,-1296,-1297,-1299,-1300,-1302,-1303,-1304,-1305,-1306,-1307,-1308,-1309,-1310,-1311,-1312,-1313,-1314,-1315,-1316,-1317,-1318,-1319,-1320,-1321,-1329,-1330,-1331,-1332,-1333,-1334,-1335,-1336,-1337,-1338,-1339,-1340,-1341,-1342,-1343,-1344,-1345,-1346,-1347,-1348,-1349,-1350,-1351,-1352,-1353,-1354,-1355,-1356,-1357,-1359,-1361,-1362,-1363,-1364,-1368,-1371,-1372,-1373,-1374,-1375,-1376,-1377,-1378,-1379,-1382,-1383,-1384,-1385,-1386,-1387,-1389,-1390,-1391,-1392,-1393,-1394,-1395,-1396,-1397,-1398,-1399,-1400,-1401,-1402,-1403,-1404,-1405,-1407,-1408,-1409,-1410,-1414,-1417,-1418,-1419,-1420,-1422,-1423,-1424,-1425,-1427,-1429,-1430,-1431,-1432,-1433,-1442,-1443,-1444,-1445,-1446,-1447,-1449,-1450,-1451,-1452,-1453,-1454,-1455,-1456,-1457,-1458,-1459,-1460,-1461,-1462,-1463,-1464,-1465,-1466,-1467,-1468,-1469,-1470,-1471,-1472,-1473,-1474,-1475,-1476,-1477,-1478,-1479,-1480,-1481,-1482,-1483,-1484,-1485,-1486,-1487,-1488,-1489,-1490,-1491,-1492,-1493,-1494,-1495,-1496,-1497,-1498,-1499,-1500,-1501,-1502,-1503,-1504,-1505,-1506,-1507,-1509,-1510,-1511,-1512,-1513,-1514,-1515,-1517,-1519,-1520,-1521,-1522,-1524,-1526,-1527,-1528,-1529,-1530,-1531,-1532,-1533,-1534,-1536,-1537,-1538,-1539,-1540,-1541,-1542,-1543,-1544,-1545,-1546,-1547,-1549,-1550,-1552,-1553,-1554,-1555,-1556,-1557,-1558,-1559,-1560,-1562,-1563,-1564,-1565,-1566,-1568,-1569,-1571,-1572,-1573,-1574,-1576,-1578,-1580,-1581,-1583,-1585,-1586,-1587,-1589,-1591,-1592,-1594,-1596,-1597,-1599,-1601,-1602,-1604,-1606,-1607,-1608,-1609,-1611,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+var DINDX=[2,0,1,560,186,100,187,-1932,-1556,-1558,-1560,-1562,0,0,-1564,0,0,-1565,-1567,-1568,-1569,-1570,-1571,-1572,-1573,-1574,-1575,-1576,-1577,-1578,-1579,-1580,0,-1581,-1582,-1583,-1584,-1585,-1586,-1587,-1589,-1591,-1593,0,-1594,-1597,0,0,0,-1600,-1602,-1605,0,-1607,-1609,-1611,-1614,0,0,-1618,-1620,-1622,-1624,-1626,-1628,-1631,-1637,-1640,-1642,-1646,-1649,-1652,-1653,-1656,-1657,-1658,-1659,-1660,-1661,-1662,-1663,-1666,-1667,-1670,0,0,0,0,-1673,-1675,0,-1678,-1679,-1681,-1684,-1686,-1687,-1688,-1689,-1696,0,0,-1697,-1699,-1703,0,-1705,-1708,0,-1715,-1718,-1721,-1728,-1731,-1736,-1738,-1741,-1744,-1747,-1749,-1752,0,-1754,-1757,-1759,-1761,-1762,0,-1764,-1767,-1772,-1775,-1780,-1789,-1792,-1794,-1797,-1800,-1802,-1805,0,-1810,0,-1813,0,0,-1815,-1825,-1832,-1833,-1836,-1839,-1844,-1849,0,-1852,-1863,-1869,-1875,-1883,-1891,-1893,-1894,-1901,0,-1904,-1907,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1911,-1914,0,0,0,0,0,-1917,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,5,10,15,20,29,39,40,47,54,64,68,71,74,77,78,81,82,86,91,94,95,101,104,108,112,117,118,122,126,129,135,141,146,152,158,167,171,174,188,195,203,206,210,215,220,222,224,227,230,233,236,238,241,243,246,249,252,255,258,260,264,267,269,270,272,275,279,282,286,292,295,299,302,303,307,316,317,318,322,326,331,336,363,366,370,374,378,379,380,382,386,388,395,398,401,403,404,408,411,413,420,422,423,428,431,434,441,446,453,457,461,468,0,473,476,478,480,482,483,492,494,504,506,508,511,0,512,0,514,516,523,528,535,537,538,540,547,574,576,0,577,580,583,587,594,596,599,602,605,608,609,0,0,610,619,620,626,630,633,643,656,677,698,700,712,727,735,743,751,759,767,0,0,0,0,775,802,806,812,814,816,825,830,839,841,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,0,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,11,11,11,11,11,6,0,0,7,8,9,0,0,0,10,0,0,0,0,12,12,0,13,0,0,0,0,0,0,0,0,0,0,14,0,0,0,0,0,0,0,0,0,0,15,15,16,17,18,19,0,0,20,0,0,0,0,0,0,0,0,0,21,22,0,0,0,23,0,0,25,0,27,0,0,0,0,0,0,28,28,29,0,30,0,31,0,32,0,33,0,0,0,0,0,0,0,0,0,0,0,0,34,0,35,0,58,36,0,0,37,0,0,0,0,0,24,0,0,0,0,0,0,0,26,0,48,0,0,47,42,41,40,39,38,51,45,45,44,44,43,43,39,39,39,39,46,50,49,0,0,52,53,54,55,56,57,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,10,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,30,0,0,0,0,0,0,0,10,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,10,0,0,0,0,0,0,0,15,0,0,0,0,0,0,0,0,0,0,15,20,0,0,0,0,0,0,0,0,35,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8192,25632,25632,25632,25632,25664,8256,25664,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,25632,25632,25632,25632,25632,25632,8192,8192,8704,4128,8704,8704,4128,8192,8192,8192,8192,8192,8192,8192,24576,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,9216,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,9216,9216,8192,9216,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,8192,24576,24576,8192,25600,25600,25088,24576,8192,8192,8192,8192,8192,24576,26144,5664,5664,5664,9728,9728,5664,5664,8192,9728,9728,9728,8192,8224,9728,25632,25120,25632,25632,25632,8192,3104,3104,3104,3104,8192,8192,8192,8192,24576,8192,8192,8192,8192,8192,8224,8320,8320,8192,8192,8192,24608,8192,8192,8192,8192,8192,8192,8192,24576,8192,8208,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,24592,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,849,3155,7178,10277,33829,1027,5124,7199,36096,-2769,7170,3077,1057,38144,-2770,7170,3077,5152,34048,-2771,1027,5124,3108,7942,0,63,46854,0,63,7176,9223,10496,-2772,3845,0,63,47877,0,63,43014,3078,7782,-2773,13,43785,0,66,3082,5202,7424,-2774,42760,0,66,7177,3665,-2775,1,1537,-2776,1,38411,-2777,1,7178,1035,5132,35854,5131,1038,35853,7180,1038,42000,7181,1035,35855,37902,3089,1037,38930,39952,10256,3091,7186,42006,9245,7186,2063,3092,37918,2067,7188,36885,33812,1042,3096,10263,5148,7194,40982,3094,7196,42008,2073,10263,8220,38938,10020,-2778,65,38936,7184,6168,3100,9238,33819,37914,3094,10266,5143,39960,7198,8221,2067,37907,7197,5139,34917,1055,3105,5152,7199,42240,-2779,1028,3108,5154,7199,42240,-2780,1056,3108,5156,7171,42131,3197,1059,5154,7200,42240,-2781,1059,4221,5154,7200,42240,-2782,11033,-2783,65,6149,4131,1060,3108,7201,37920,5121,10279,3157,39974,7205,3151,41004,11304,7210,5669,-2784,275,9776,-2785,275,15912,-2786,6,34344,-2787,6,1065,5159,9259,10496,-2788,45312,-2789,1071,11304,15912,-2790,6,38440,-2791,6,11307,3111,33837,12330,10280,42240,-2792,9261,5252,36390,-2793,275,1066,3116,40494,0,8,7304,37933,4137,42036,8231,3170,37971,3159,7252,42070,7224,1078,35892,7225,1079,35893,1074,43055,1079,7219,43101,5170,38968,5173,6195,33887,3122,7226,33846,3123,34048,-2794,3128,10249,33851,5178,8252,34877,7246,37947,7227,1086,43264,-2795,5181,7231,34882,10304,35902,42047,10313,42056,1093,6211,35902,5186,7238,9284,34885,7235,2118,35910,9286,2119,5186,40003,10311,1096,7235,5188,9284,35909,4165,9286,41032,3138,7238,10305,37959,2122,5195,42049,37961,1097,39500,-2796,29,3149,9472,-2797,14923,-2798,29,35403,-2799,29,41036,35900,3110,43600,-2800,7,7248,10321,42240,-2801,1106,5224,3082,42240,-2802,7177,1105,5225,43264,-2803,1626,0,516,5722,0,516,3679,0,516,7681,0,516,8752,0,516,2644,0,516,4665,0,516,6667,0,516,47672,0,1284,1109,2097,37971,5157,3156,43264,-2804,5169,3170,40192,-2805,5169,3190,1112,40025,38999,35927,1107,36955,10330,36444,-2806,10,3215,40027,9269,3678,-2807,11,46686,-2808,11,3209,14429,40029,7251,3127,42080,7263,35937,40032,5168,10346,3158,33891,5218,1124,35940,5219,40035,7198,1638,-2809,13,42599,-2810,12,5221,35848,43109,1105,8297,42502,-2811,782,1106,5224,40084,1122,9314,44139,7274,12394,10348,9472,-2812,36096,-2813,10349,9472,-2814,36096,-2815,10352,3182,7285,9472,-2816,45312,-2817,11373,38511,-2818,30,11376,34414,-2819,30,10353,3183,7284,12544,-2820,42240,-2821,10354,7283,12403,42240,-2822,11377,1140,38008,11376,38003,11373,41078,5237,41047,47224,10354,1139,13431,3705,0,27,42617,0,27,3194,40056,4219,9849,0,27,8825,0,27,40569,0,27,1146,42108,9341,43131,10364,5154,39971,33928,7299,45187,12421,40069,11392,5254,10496,-2823,40574,0,17,3116,10496,-2824,48384,-2825,11394,5255,10496,-2826,40574,0,17,1155,47235,33925,5246,39982,7262,1949,0,119,47005,0,119,1675,0,1056,5771,0,1056,3723,0,1568,7819,0,1056,2704,0,1056,4752,0,1568,6800,0,1056,8848,0,1056,47760,0,1568,7306,38028,33931,3216,43264,-2827,7260,42240,-2828,7310,8330,36096,-2829,3218,8448,-2830,7424,-2831,43264,-2832,14481,40081,10273,42240,-2833,8341,2198,37993,1175,5268,40091,1176,5268,35995,38036,38036,1280,-2834,7829,-2835,1824,3734,-2836,1824,38044,33947,15241,0,119,38793,0,119,1183,10399,38144,-2837,5278,9374,33952,1697,0,2080,2721,0,2080,8865,0,2080,38047,1698,0,2080,2722,0,2080,8866,0,2080,5280,46769,-2838,2336,1699,0,2080,2723,0,2080,8867,0,2080,5793,0,2080,4769,0,2080,6817,0,2080,46769,-2839,2336,1700,0,2080,2724,0,2080,8868,0,2080,5794,0,2080,4770,0,2080,6818,0,2080,46769,-2840,2336,1189,38051,1190,2214,8358,5796,0,2080,4772,0,2080,39588,0,2080,1970,0,173,14258,0,173,5797,0,2080,4773,0,2080,39589,0,2080,14001,-2841,2336,7857,-2842,2336,1186,38048,14001,-2843,2336,3761,-2844,2336,1186,38048,14001,-2845,2336,7857,-2846,2336,1187,38049,14001,-2847,2336,3761,-2848,2336,1187,38049,14001,-2849,2336,7857,-2850,2336,1188,38050,14001,-2851,2336,3761,-2852,2336,1188,38050,1697,0,2592,5793,0,2592,3745,0,2592,7841,0,2592,2721,0,2592,8865,0,2592,4769,0,2592,6817,0,2592,47777,0,2592,1203,38822,0,173,7348,3253,1976,0,2988,38066,5299,33974,1206,38067,3253,7348,1207,6072,0,175,47032,0,175,5302,1280,-2853,43264,-2854,15286,0,175,1974,0,175,38835,-2855,2988,47360,-2856,1280,-2857,6075,0,172,48059,0,172,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,210,-2120,-2121,-2122,-2123,-2124,-2125,0,-2126,-2127,-2128,-2129,-2130,-2131,-2132,-2133,-2134,0,-2135,-2136,-2138,-2139,-2140,-2141,-2142,-2143,-2144,-2145,0,0,-2146,-2147,-2148,-2149,-2150,-2151,0,-2152,-2153,-2154,-2155,-2156,0,-2157,0,-2158,-2159,-2160,-2161,-2162,-2163,-2164,-2165,-2166,-2167,-2168,-2169,-2170,0,-2171,-2172,-2173,-2175,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2176,-2177,-2178,-2179,-2180,-2181,-2182,-2183,0,-2184,-2185,-2186,-2187,-2188,0,0,0,-2191,-2192,-2193,0,-2194,0,-2195,-2196,-2197,-2198,-2199,-2200,-2201,-2202,-2203,-2204,-2205,0,-2206,-2207,-2208,-2210,-2211,-2212,-2213,0,0,0,0,0,-2214,-2216,-2217,0,0,-2218,-2220,-2221,-2222,-2223,-2224,-2225,0,0,0,0,-2226,-2227,0,0,-2228,-2229,-2230,-2231,-2232,-2233,-2234,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2235,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2236,-2237,-2238,-2239,-2240,-2241,-2242,-2243,-2244,-2245,-2246,-2247,-2248,-2249,-2250,-2251,-2252,-2253,-2254,-2255,-2256,-2257,-2258,-2259,-2260,-2261,-2262,-2263,-2264,-2265,-2266,-2267,-2268,-2269,-2270,0,-2271,-2272,-2273,-2274,-2275,0,-2276,-2277,-2278,-2279,-2280,-2281,-2282,-2283,-2284,-2285,-2286,-2287,-2288,-2289,-2290,-2291,-2292,-2293,-2294,-2295,-2296,-2297,-2298,-2299,-2300,-2301,-2302,-2303,-2304,-2305,-2306,-2307,-2308,-2309,-2310,-2311,-2312,-2313,-2314,-2315,-2316,-2317,-2318,-2319,-2320,-2321,-2322,-2323,-2324,-2325,-2326,-2327,-2328,-2329,-2330,-2331,-2332,-2333,-2334,-2335,-2336,-2337,-2338,-2339,-2340,-2341,-2342,-2343,-2344,-2345,-2346,-2347,-2348,-2349,-2350,-2351,-2352,-2353,-2354,-2355,-2356,-2357,-2358,-2359,-2360,-2361,-2362,-2363,-2364,-2365,-2366,-2367,-2368,-2369,-2370,-2371,-2372,-2373,-2374,-2375,-2376,-2377,-2378,-2379,-2380,-2381,-2382,-2383,-2384,-2385,-2386,-2387,-2388,-2389,-2390,-2391,-2392,-2393,-2394,-2395,-2396,-2397,-2398,-2399,-2400,-2401,-2402,-2403,-2404,-2405,-2406,-2407,-2408,-2409,-2410,-2411,-2412,-2413,-2414,-2415,-2416,-2417,-2418,0,0,-2419,-2420,-2421,-2422,-2423,-2424,-2425,-2426,-2427,-2428,-2429,-2430,-2431,-2432,-2433,-2434,-2435,-2436,-2437,-2438,-2439,-2440,-2441,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2442,0,0,0,0,0,0,0,0,0,-2443,-2444,-2445,-2446,-2447,0,0,0,0,0,-2448,-2449,0,0,0,0,0,0,0,0,-2450,-2451,0,-2452,0,0,0,0,0,0,0,0,0,0,-2453,-2454,-2455,-2456,-2457,0,0,0,0,0,0,0,0,0,0,-2459,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2461,0,0,0,0,0,0,-2462,0,0,0,0,0,0,0,0,0,0,0,-2463,0,0,0,-2464,0,0,0,0,0,0,0,0,0,0,0,0,-2465,-2467,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2470,-2471,0,0,0,-2472,-2473,0,0,-2479,-2483,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,100,0,2,3,101,4,0,5,6,0,7,102,103,0,104,0,0,8,0,0,0,9,9,105,0,0,0,0,10,10,0,0,0,0,0,11,0,0,0,0,106,107,0,0,108,0,0,12,0,0,0,109,13,14,110,0,111,15,16,17,18,18,18,19,0,0,112,0,0,0,0,20,21,21,21,21,113,0,0,0,22,23,0,24,0,114,0,0,0,0,0,115,0,0,25,0,0,0,26,0,0,0,123,27,28,0,0,0,0,0,0,0,130,116,29,0,0,0,0,117,118,118,118,0,0,119,0,0,0,0,120,121,122,122,122,30,0,0,0,0,37,32,0,0,33,34,0,35,0,0,36,36,125,125,125,125,126,126,0,0,41,0,0,42,43,44,45,46,47,48,49,0,0,0,0,129,0,0,0,0,0,124,0,0,0,0,38,31,0,0,0,39,0,40,40,40,40,101,127,0,50,51,0,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,41096,41984,41984,40960,40976,40960,32896,40960,34944,43136,41216,40960,40960,40960,41024,40960,33280,40976,32800,32768,40960,40960,40964,32768,40960,40960,40960,33312,33312,32800,40960,40960,41088,41037,34944,33280,40960,40960,8320,40960,49152,33312,41088,49664,8192,40960,57488,41033,57360,57360,57344,57360,32896,41088,40964,40964,40964,32800,41088,40976,32800,32768,37376,37378,37376,4608,49664,33280,33280,33282,32768,32768,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,8192,8192,40976,40976,40964,40976,57360,40960,32768,41088,40960,40964,40960,32768,32896,32768,32768,32768,32768,57344,32896,57472,32768,40960,41088,41088,32800,57472,40960,57488,57488,57488,57488,57360,53760,32768,40960,57360,34816,40960,33280,32768,33280,33280,33280,49664,49664,43008,32800,8192,32768,32768,32768,41984,58368,58368,58368,32800,57360,33280,33280,33280,33280,57360,57360,49664,33280,32800,40976,41088,41088,40960,40960,40960,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,4608,37376,37376,37376,33280,33280,33280,33280,33280,33280,33280,33280,33280,33280,0,33280,33280,41472,41472,33280,33280,33280,32768,33284,33284,33280,33280,33280,33280,33280,33280,33280,34816,33312,33280,33280,33280,33280,32800,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,4096,512,512,0,0,32,0,128,512,512,0,0,32,0,8192,0,32,32,0,0,0,8192,0,40,0,0,0,0,0,8192,0,0,8192,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,0,128,512,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,32,2048,0,0,0,0,0,10,0,0,0,32768,0,0,0,10,1,0,4096,0,0,0,0,0,8,0,9,0,0,0,0,0,0,0,0,0,32,8224,0,0,0,0,0,8224,0,0,0,32768,32768,0,0,0,0,0,10,0,0,0,0,9216,0,2048,2048,2048,2048,8192,8192,0,0,128,8,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,16,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,0,0,0,9216,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,12,9,0,0,0,15,4,3,14,0,0,5,0,0,10,0,0,2,0,15,0,0,0,0,0,0,0,0,0,0,0,0,0,10,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,10,0,0,0,15,0,0,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,10,10,0,0,0,0,5,0,1,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,10,5,0,0,0,8,11,7,6,0,0,3,0,0,10,0,0,5,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,10,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,13,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,12,0,0,0,10,0,0,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,15,5,0,0,0,0,5,0,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,5,5,10,20,10,10000,5,10000,5,4,10,5,30,15,5,10000,25,10000,25,20,20,10,10000,15,20,10,10000,10000,10000,5,20,55,20,10000,10000,10,50,40,10,5,10000,10,5,35,5,5,10,5,2,2,2,10000,10,6,10,5,10000,10,15,10000,10,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,15,8,20,20,5,20,2,3,5,10,5,15,20,70,10000,10000,10000,10000,10000,10,10000,1,10000,10,9,1,10000,1,40,10,10,10,10,1,5,5,15,70,10000,60,0,10,5,5,5,5,5,10,0,8,10000,10000,100,10,4,4,4,0,3,5,5,5,5,10,25,5,5,5,20,6,6,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,0,0,0,0,0,50,0,10000,4,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,35,0,50,0,0,0,20,0,0,0,5,0,0,0,0,0,0,0,0,0,10,7,0,0,0,10000,5,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,100,0,0,0,20,0,0,0,100,6,0,0,0,0,0,15,0,10,0,2,0,0,0,0,2,2,2,2,0,0,0,0,0,10000,0,0,0,0,0,0,0,0,5,0,0,0,0,100,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,20,6,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1000,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0,74,78,77,0,8,6,0,7,7,8,8,0,8,36,10,0,16,16,16,16,16,49,92,50,51,45,46,47,44,80,61,76,64,75,83,0,90,93,95,96,40,96,97,97,99,8,99,0,2,100,0,100,100,101,103,105,156,0,5,98,25,8,8,2,91,77,0,93,94,98,79,93,98,100,100,100,100,100,78,120,122,116,106,0,41,0,0,106,120,112,0,118,118,126,0,0,0,131,133,131,135,0,135,0,7,42,0,0,0,134,134,134,134,0,137,137,137,137,0,0,141,140,139,139,139,143,142,146,146,146,144,145,143,144,144,144,144,138,138,147,33,123,110,154,156,155,155,0,147,0,0,0,0,0,177,177,177,177,177,177,177,177,177,177,177,159,160,179,166,185,182,183,183,183,183,183,183,183,183,183,183,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,178,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,0,19,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,39,0,0,0,0,0,0,0,0,0,0,0,53,0,0,54,0,0,0,0,0,0,61,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,90,0,0,0,94,0,0,0,98,98,98,0,0,0,0,105,0,105,0,0,0,0,0,0,0,0,0,116,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,153,0,0,154,155,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2489,0,0,-2495,0,0,-2502,0,-2511,-2537,-2560,-2577,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2600,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-2601,0,0,0,0,0,0,0,0,0,0,0,0,-2621,0,-2643,0,0,0,0,0,-2647,0,-2662,-2663,-2664,-2665,-2666,-2685,0,0,-2687,0,0,0,0,0,0,0,-2691,-2697,0,0,0,0,0,0,0,0,0,0,0,-2703,0,0,0,0,-2722,-2741,-2765,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,14,63,65,66,84,119,146,146,147,172,172,172,173,174,175,0,6,36,9,122,157,124,125,111,184,186,187,181,186,184,0,24,0,0,350,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,5,12,0,0,0,0,0,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1,0,0,1,0,0,1,0,1,1,0,0,3,19,61,58,0,0,0,0,0,0,0,0,0,14,13,0,0,4,5,3,0,3,2,138,178,0,0,0,0,0,0,0,0,0,188,142,210,0,0,1,2,0,0,3,3,0,0,0,0,0,860,997,-1,-2,-3,-9,-105,-138,-139,-143,-145,-148,-149,-151,-152,-153,-157,-160,-163,-164,-165,-166,-167,-170,-171,-173,-174,-175,-176,-178,-179,-180,-181,-182,-185,-187,-190,-192,-193,-196,-197,-199,-200,-201,-204,-206,-207,-214,-215,-216,-217,-219,-221,-224,-226,-227,-232,-234,-235,-236,-239,-246,-248,-251,-252,-255,-261,-263,-266,-269,-272,-274,-275,-276,-277,-278,-279,-280,-281,-282,-283,-284,-285,-286,-288,-290,-291,-293,-294,-295,-296,-297,-298,-299,-300,-301,-302,-303,-306,-307,-308,-312,-315,-316,-317,-318,-320,-323,-324,-326,-327,-328,-329,-330,-331,-334,-335,-338,-340,-342,-346,-353,-354,-355,-357,-358,-359,-360,-361,-362,-364,-365,-366,-367,-368,-369,-370,-371,-372,-373,-374,-375,-376,-377,-378,-380,-381,-383,-385,-386,-387,-389,-391,-392,-393,-394,-395,-396,-397,-398,-399,-401,-403,-407,-411,-412,-413,-414,-415,-417,-418,-422,-424,-425,-426,-427,-428,-429,-430,-431,-432,-433,-434,-435,-437,-438,-439,-440,-441,-442,-444,-447,-449,-451,-452,-453,-454,-455,-456,-458,-459,-460,-462,-463,-464,-465,-467,-469,-470,-471,-472,-473,-474,-475,-476,-477,-478,-479,-480,-481,-483,-484,-485,-486,-487,-488,-489,-490,-493,-494,-495,-497,-498,-499,-500,-503,-504,-505,-506,-507,-508,-509,-510,-511,-512,-513,-514,-515,-517,-520,-521,-522,-523,-524,-525,-526,-527,-528,-529,-534,-536,-537,-540,-543,-545,-548,-552,-553,-554,-555,-556,-557,-558,-559,-561,-562,-564,-565,-566,-567,-568,-569,-570,-573,-574,-575,-578,-580,-581,-582,-587,-589,-590,-591,-593,-594,-597,-599,-600,-601,-602,-603,-604,-605,-607,-608,-610,-611,-612,-613,-614,-615,-616,-617,-618,-619,-620,-621,-622,-623,-624,-625,-626,-627,-628,-629,-630,-631,-632,-633,-634,-635,-636,-637,-638,-639,-640,-643,-644,-646,-647,-648,-649,-650,-651,-652,-653,-654,-655,-656,-657,-658,-659,-660,-661,-662,-663,-664,-665,-666,-667,-668,-669,-670,-671,-673,-674,-677,-678,-679,-680,-681,-682,-683,-684,-685,-686,-687,-688,-689,-690,-691,-692,-693,-694,-695,-696,-697,-698,-699,-700,-701,-702,-703,-704,-705,-706,-707,-708,-709,-710,-711,-712,-713,-714,-715,-716,-717,-718,-719,-720,-721,-722,-723,-724,-725,-726,-727,-728,-729,-730,-731,-732,-733,-734,-735,-736,-738,-739,-740,-741,-742,-743,-744,-745,-747,-749,-751,-753,-754,-755,-756,-757,-758,-759,-762,-763,-764,-765,-766,-767,-768,-769,-770,-771,-772,-773,-774,-775,-776,-778,-779,-780,-781,-782,-783,-784,-785,-786,-787,-788,-789,-790,-791,-792,-793,-794,-795,-796,-797,-798,-799,-800,-801,-802,-803,-804,-805,-806,-807,-808,-809,-810,-811,-812,-813,-814,-815,-816,-817,-819,-821,-822,-824,-825,-827,-829,-831,-832,-835,-836,-838,-839,-841,-842,-843,-844,-846,-847,-848,-849,-850,-851,-852,-853,-854,-855,-856,-857,-858,-859,-860,-861,-862,-863,-864,-865,-866,-868,-869,-870,-872,-873,-874,-875,-876,-878,-879,-880,-881,-882,-883,-884,-885,-886,-887,-888,-889,-890,-891,-892,-893,-894,-895,-896,-897,-898,-899,-900,-901,-902,-903,-904,-906,-909,-910,-911,-912,-913,-915,-916,-917,-918,-919,-920,-923,-926,-928,-930,-934,-936,-938,-940,-942,-943,-944,-945,-946,-948,-949,-950,-951,-952,-953,-954,-955,-956,-957,-959,-963,-966,-968,-970,-972,-973,-974,-975,-976,-977,-978,-979,-980,-981,-982,-983,-984,-985,-988,-990,-992,-993,-994,-995,-996,-997,-998,-999,-1000,-1004,-1010,-1013,-1014,-1015,-1018,-1022,-1024,-1025,-1026,-1027,-1033,-1034,-1035,-1036,-1037,-1039,-1040,-1041,-1043,-1044,-1045,-1046,-1047,-1049,-1050,-1051,-1052,-1053,-1054,-1055,-1056,-1057,-1058,-1059,-1060,-1061,-1062,-1063,-1064,-1065,-1066,-1067,-1068,-1069,-1073,-1078,-1083,-1084,-1086,-1087,-1088,-1110,-1112,-1114,-1117,-1119,-1121,-1126,-1127,-1128,-1129,-1130,-1131,-1132,-1133,-1134,-1137,-1141,-1146,-1149,-1151,-1153,-1154,-1156,-1161,-1172,-1173,-1174,-1175,-1176,-1177,-1178,-1179,-1180,-1183,-1185,-1186,-1189,-1193,-1203,-1214,-1215,-1216,-1217,-1218,-1219,-1220,-1221,-1222,-1223,-1224,-1226,-1227,-1228,-1229,-1231,-1235,-1237,-1240,-1241,-1245,-1246,-1247,-1248,-1249,-1250,-1251,-1252,-1253,-1254,-1255,-1256,-1257,-1258,-1259,-1260,-1261,-1262,-1263,-1265,-1266,-1281,-1282,-1284,-1285,-1287,-1288,-1289,-1290,-1291,-1292,-1293,-1294,-1295,-1296,-1297,-1298,-1299,-1300,-1301,-1302,-1303,-1304,-1305,-1306,-1314,-1315,-1316,-1317,-1318,-1319,-1320,-1321,-1322,-1323,-1324,-1325,-1326,-1327,-1328,-1329,-1330,-1331,-1332,-1333,-1334,-1335,-1336,-1337,-1338,-1339,-1340,-1341,-1342,-1344,-1346,-1347,-1348,-1349,-1353,-1356,-1357,-1358,-1359,-1360,-1361,-1362,-1363,-1364,-1367,-1368,-1369,-1370,-1371,-1372,-1374,-1375,-1376,-1377,-1378,-1379,-1380,-1381,-1382,-1383,-1384,-1385,-1386,-1387,-1388,-1389,-1390,-1392,-1393,-1394,-1395,-1396,-1397,-1398,-1399,-1400,-1401,-1402,-1403,-1404,-1405,-1406,-1407,-1408,-1409,-1410,-1411,-1412,-1413,-1414,-1415,-1416,-1417,-1418,-1419,-1420,-1421,-1422,-1423,-1424,-1425,-1426,-1427,-1428,-1429,-1430,-1431,-1432,-1433,-1434,-1435,-1436,-1437,-1438,-1439,-1440,-1441,-1442,-1443,-1444,-1445,-1446,-1447,-1448,-1449,-1450,-1452,-1453,-1454,-1455,-1456,-1457,-1458,-1460,-1462,-1463,-1464,-1465,-1467,-1469,-1470,-1471,-1472,-1473,-1474,-1475,-1476,-1477,-1479,-1480,-1481,-1482,-1483,-1484,-1485,-1486,-1487,-1488,-1489,-1490,-1492,-1493,-1495,-1496,-1497,-1498,-1499,-1500,-1501,-1502,-1503,-1505,-1506,-1507,-1508,-1509,-1511,-1512,-1514,-1515,-1516,-1517,-1519,-1521,-1523,-1524,-1526,-1528,-1529,-1530,-1532,-1534,-1535,-1537,-1539,-1540,-1542,-1544,-1545,-1547,-1549,-1550,-1551,-1552,-1554,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
 var READ={},STOP={};
 function Z(n){var a=new Array(n);for(var i=0;i<n;i++)a[i]=0;return a}
 function CZ(a,k,n){for(var i=0;i<n;i++)a[k+i]='\0'}
+function LAND(a,b){return a&&b}function LOR(a,b){return a||b}
 function DIV(a,b){if(b===0)throw new RangeError('divide');return Math.trunc(a/b)|0}
 function ICHAR(c){return c===0?0:String(c).charCodeAt(0)}
-P.command({names:['zork','dungeon'],run:function(a,raw,words){
-var DEC=String(words&&words[0]||'').toLowerCase()==='dungeon'; /* TOPS-20's DUNGEON: the game greets and shows the room itself, and ^C goes back to the EXEC */
+P.command({names:['zork'],run:function(){
 var o='',pipe=P.stdin(),np=0,G;
 /* ---------- output, a record at a time; the first character of each is carriage control ---------- */
 function pr(s){
@@ -3018,6 +2913,12 @@ function record(s,more){
   var c=s.charAt(0);
   s=s.slice(1);
   if(c==='0')s='\n'+s;
+  if(!more&&(c===' '||c==='')&&s==='')s=' '; /* a blank line of the text comes out as one space, as the real one's does */
+  if(s.indexOf('\t')>=0){ /* the terminal sets the text's tabs every 8 columns */
+    var col=o.length-o.lastIndexOf('\n')-1,t='';
+    for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='\n')col=-1;if(ch==='\t'){var n=8-col%8;t+=' '.repeat(n);col+=n}else{t+=ch;col++}}
+    s=t;
+  }
   pr(more?s:s+'\n');
 }
 /* ---------- FORMAT ---------- */
@@ -3029,7 +2930,7 @@ function parseformat(s){
     var L=[];
     while(i<s.length){
       var c=s.charAt(i);
-      if(c===' '||c===','){i++;continue}
+      if(c===' '||c==='\t'||c===','){i++;continue}
       if(c===')'){i++;break}
       if(c==="'"){
         var t='';i++;
@@ -3086,6 +2987,7 @@ function WSTART(f){
       else if(e.k==='A'){s=String(v);if(e.w&&s.length<e.w)s=s.padStart(e.w);else if(e.w)s=s.slice(0,e.w)}
       else if(e.k==='L')s=v?'T':'F';
       else if(e.k==='Z')s=((v|0)>>>0).toString(16).toUpperCase();
+      else if(e.k==='O')s=((v|0)>>>0).toString(8);
       else s=String(v);
       if(e.k!=='A'&&e.w){if(s.length>e.w)s='*'.repeat(e.w);else s=s.padStart(e.w)}
       add(s);
@@ -3099,6 +3001,10 @@ function WSTART(f){
 }
 function RSTART(f,l){
   if(l===null)throw STOP;
+  if(f===null){ /* list-directed: numbers, by commas or spaces */
+    var V=String(l).split(/[\s,]+/).filter(function(x){return x!==''});
+    return function(){var t=V.length?V.shift():'0';if(!/^[-+]?[0-9]+$/.test(t))throw new RangeError('read');return parseInt(t,10)|0};
+  }
   var pf=parseformat(f),F=pf.F,i=0,at=0,s=String(l);
   return function(){
     for(;;){
@@ -3135,15 +3041,15 @@ function DBREC(x){
   if(!r)throw new RangeError('no record '+x);
   return function(){
     if(i<0){i=0;return r[0]}
-    var c=i<r[1].length?r[1].charCodeAt(i):32;
+    var c=i<r[1].length?r[1].charAt(i):' ';
     i++;
-    return String.fromCharCode(c^10);
+    return c;
   };
 }
 /* ---------- the save file ---------- */
-var save=null,saveat=0,writing=false,SAVELEN=3050;
+var save=null,saveat=0,writing=false,SAVELEN=3355;
 function goodsave(s){
-  return Array.isArray(s)&&s.length===SAVELEN&&s.every(function(v){return Number.isInteger(v)&&Math.abs(v)<=0x7fffffff});
+  return Array.isArray(s)&&s.length===SAVELEN&&s.every(function(v){return Number.isInteger(v)&&Math.abs(v)<=0x7fffffff||typeof v==="string"&&v.length===1}); /* VEDIT is a character */
 }
 function IOPEN(name,status){
   if(name==='DINDX.DAT'){dxat=0;return true}
@@ -3169,10 +3075,9 @@ function GETTIM(H,H_,M,M_,S,S_){
   M[M_]=Math.floor((t-Math.floor(t/3600)*3600)/60);
   S[S_]=t%60;
 }
-var C_XINFMT=Z(1);
 var C_PRSVEC=Z(5);
 var C_ORPHS=Z(5);
-var C_LAST=Z(1);
+var C_LAST=Z(4);
 var C_PV=Z(5);
 var C_SYNTAX=Z(11);
 var C_SYNFLG=Z(6);
@@ -3180,28 +3085,26 @@ var C_OBJFLG=Z(7);
 var C_PLAY=Z(3);
 var C_STATE=Z(11);
 var C_SCREEN=Z(23);
-var C_PUZZLE=Z(88);
 var C_RMSG=Z(1051);
-var C_INPUTL=Z(1);
-var C_INPUT=Z(78);
+var C_INPUT=Z(1);
+var C_INPUTC=Z(78);
 var C_STAR=Z(2);
 var C_VERS=Z(3);
 var C_TIME=Z(4);
 var C_BATS=Z(9);
-var C_CHAN=Z(4);
+var C_CHAN=Z(3);
 var C_DEBUG=Z(3);
-var C_HYPER=Z(1);
-var C_ROOMS=Z(1002);
+var C_ROOMS=Z(1077);
 var C_RFLAG=Z(12);
-var C_RINDEX=Z(86);
-var C_EXITS=Z(901);
+var C_RINDEX=Z(83);
+var C_EXITS=Z(871);
 var C_CURXT=Z(5);
 var C_XPARS=Z(14);
-var C_XSRCH=Z(10);
-var C_OBJCTS=Z(3081);
-var C_OROOM2=Z(41);
+var C_XSRCH=Z(8);
+var C_OBJCTS=Z(3501);
+var C_OROOM2=Z(31);
 var C_OFLAGS=Z(32);
-var C_OINDEX=Z(121);
+var C_OINDEX=Z(117);
 var C_CEVENT=Z(76);
 var C_CINDEX=Z(24);
 var C_HACK=Z(5);
@@ -3210,38 +3113,98 @@ var C_ADVS=Z(29);
 var C_AFLAGS=Z(1);
 var C_AINDEX=Z(3);
 var C_VINDEX=Z(70);
-var C_FINDEX=Z(68);
-var C_RANSEED=Z(1);
+var C_FINDEX=Z(77);
 var C_BUZVOC=Z(20);
 var C_PRPVOC=Z(45);
 var C_DIRVOC=Z(75);
-var C_ADJVOC=Z(405);
-var C_VRBVOC=Z(935);
-var C_OBJVOC=Z(1021);
-var L_DUNGEO=Z(1);
-var L_BD1=Z(0);
-var L_AAPPLI=Z(4);
-var L_THIEFD=Z(15);
-var L_BALLOP=Z(3);
-var L_LIGHTP=Z(4);
-var L_CEVAPP=Z(41);
-var L_LITINT=Z(0);
-var L_FIGHTD=Z(12);
-var L_BLOW=Z(150);
-var L_SWORDD=Z(5);
-var L_INFEST=Z(1);
-var L_GAME=Z(21);
+var C_ADJVOC=Z(400);
+var C_VRBVOC=Z(907);
+var C_OBJVOC=Z(1050);
+var C_SPARE=Z(1);
+var C_RANSD=Z(1);
+var L_DUNGEO=Z(2);
+var L_GAME=Z(22);
 CZ(L_GAME,9,4);
 CZ(L_GAME,13,3);
 var L_XENDMV=Z(4);
 var L_XVEHIC=Z(3);
-var L_INIT=Z(27);
-var L_PRINCR=Z(9);
+var L_RSPEAK=Z(0);
+var L_RSPSUB=Z(0);
+var L_RSPSB2=Z(170);
+CZ(L_RSPSB2,0,78);
+CZ(L_RSPSB2,78,78);
+var L_OBJACT=Z(2);
+var L_BUG=Z(0);
+var L_NEWSTA=Z(0);
+var L_QHERE=Z(3);
+var L_QEMPTY=Z(3);
+var L_JIGSUP=Z(20);
+var L_OACTOR=Z(3);
+var L_PROB=Z(2);
+var L_RMINFO=Z(6);
+var L_RAPPLI=Z(4);
+var L_PROTCT=Z(1);
+var L_RDLINE=Z(3);
+var L_PARSE=Z(46);
+var L_ORPHAN=Z(0);
+var L_LEX=Z(9);
+CZ(L_LEX,0,1);
+var L_SPARSE=Z(22);
+var L_GETOBJ=Z(11);
+var L_SCHLST=Z(10);
+var L_THISIT=Z(4);
+var L_SYNMCH=Z(12);
+var L_UNPACK=Z(2);
+var L_SYNEQL=Z(1);
+var L_TAKEIT=Z(3);
+var L_GWIM=Z(6);
+var L_CLOCKD=Z(3);
+var L_OAPPLI=Z(30);
+var L_SVERBS=Z(170);
+CZ(L_SVERBS,27,78);
+CZ(L_SVERBS,105,6);
+CZ(L_SVERBS,111,6);
+CZ(L_SVERBS,117,6);
+var L_TAKE=Z(7);
+var L_DROP=Z(6);
+var L_PUT=Z(9);
+var L_VALUAC=Z(14);
+var L_SAVEGM=Z(1);
+var L_RSTRGM=Z(3);
+var L_WALK=Z(7);
+var L_CXAPPL=Z(5);
+var L_AAPPLI=Z(4);
+var L_THIEFD=Z(14);
+var L_FIGHTD=Z(12);
+var L_BLOW=Z(150);
+var L_SWORDD=Z(5);
+var L_INFEST=Z(1);
+var L_CEVAPP=Z(41);
+var L_LITINT=Z(0);
+var L_RAPPL1=Z(15);
+var L_INIT=Z(152);
+var L_VAPPLI=Z(30);
+var L_GDT=Z(116);
+CZ(L_GDT,36,6);
+CZ(L_GDT,42,6);
+CZ(L_GDT,51,36);
+CZ(L_GDT,93,1);
+var L_SOBJS=Z(14);
+var L_BALLOP=Z(3);
+var L_LIGHTP=Z(4);
+var L_TROLLP=Z(4);
+var L_CYCLOP=Z(2);
+var L_THIEFP=Z(8);
+var L_RAPPL2=Z(8);
+var L_LOOKTO=Z(4);
+var L_EWTELL=Z(2);
+var L_NOBJS=Z(16);
+var L_MIRPAN=Z(3);
+var L_PRINCR=Z(7);
 var L_INVENT=Z(5);
 var L_PRINCO=Z(2);
 var L_MOVETO=Z(6);
-var L_SCORE=Z(20);
-CZ(L_SCORE,15,1);
+var L_SCORE=Z(19);
 var L_SCRUPD=Z(0);
 var L_FINDXT=Z(3);
 var L_FWIM=Z(5);
@@ -3260,88 +3223,15 @@ var L_GHERE=Z(1);
 var L_MRHERE=Z(1);
 var L_ENCRYP=Z(25);
 CZ(L_ENCRYP,0,6);
-CZ(L_ENCRYP,6,6);
-CZ(L_ENCRYP,12,6);
-var L_CPGOTO=Z(2);
-var L_CPINFO=Z(27);
-CZ(L_CPINFO,8,8);
-CZ(L_CPINFO,16,5);
-CZ(L_CPINFO,21,1);
-var L_RSPEAK=Z(0);
-var L_RSPSUB=Z(0);
-var L_RSPSB2=Z(164);
-CZ(L_RSPSB2,0,74);
-CZ(L_RSPSB2,74,74);
-var L_OBJACT=Z(2);
-var L_BUG=Z(0);
-var L_NEWSTA=Z(0);
-var L_QHERE=Z(3);
-var L_QEMPTY=Z(3);
-var L_JIGSUP=Z(20);
-var L_OACTOR=Z(3);
-var L_PROB=Z(2);
-var L_RMDESC=Z(6);
-var L_RAPPLI=Z(4);
-var L_TAKE=Z(7);
-var L_DROP=Z(6);
-var L_PUT=Z(8);
-var L_VALUAC=Z(14);
-var L_SAVEGM=Z(1);
-var L_RSTRGM=Z(3);
-var L_WALK=Z(7);
-var L_CXAPPL=Z(8);
-var L_GDT=Z(102);
-CZ(L_GDT,0,38);
-CZ(L_GDT,38,1);
-CZ(L_GDT,80,2);
-var L_ZAND=Z(1);
-var L_ZOR=Z(1);
-var L_ZXOR=Z(1);
-var L_ZNOT=Z(1);
 var L_EXIT=Z(0);
-var L_ITIME=Z(0);
-var L_KDATE=Z(0);
-var L_INIRND=Z(0);
-var L_ZRND=Z(3);
-var L_MACHDV=Z(0);
-var L_NOBJS=Z(19);
-var L_MIRPAN=Z(3);
-var L_SOBJS=Z(14);
-var L_SPARSE=Z(23);
-var L_GETOBJ=Z(11);
-var L_SCHLST=Z(10);
-var L_THISIT=Z(4);
-var L_SYNMCH=Z(12);
-var L_UNPACK=Z(2);
-var L_SYNEQL=Z(1);
-var L_TAKEIT=Z(3);
-var L_GWIM=Z(6);
-var L_RDLINE=Z(3);
-var L_PARSE=Z(45);
-var L_ORPHAN=Z(0);
-var L_LEX=Z(20);
-CZ(L_LEX,0,1);
-CZ(L_LEX,1,9);
-var L_BD87=Z(0);
-var L_OAPPLI=Z(30);
-var L_RAPPL1=Z(15);
-var L_RAPPL2=Z(8);
-var L_LOOKTO=Z(4);
-var L_EWTELL=Z(2);
-var L_SVERBS=Z(176);
-CZ(L_SVERBS,32,78);
-CZ(L_SVERBS,110,6);
-CZ(L_SVERBS,116,6);
-CZ(L_SVERBS,122,6);
-CZ(L_SVERBS,156,1);
-var L_VAPPLI=Z(32);
-var L_CLOCKD=Z(3);
-var L_TROLLP=Z(4);
-var L_CYCLOP=Z(2);
-var L_THIEFP=Z(8);
+var L_ZTIME=Z(0);
+var L_ZDATE=Z(0);
+var L_SETRAN=Z(0);
+var L_RND=Z(3);
+var L_G50=Z(2);
 C_VERS[0]=2;
 C_VERS[1]=0;
-C_VERS[2]=1;
+C_VERS[2]="A";
 C_SYNFLG[0]=16384;
 C_SYNFLG[1]=8192;
 C_SYNFLG[2]=4096;
@@ -3373,106 +3263,17 @@ C_SCREEN[8]=152;
 C_SCREEN[9]=7168;
 C_SCREEN[10]=151;
 C_SCREEN[11]=151;
-C_SCREEN[12]=207;
+C_SCREEN[12]=202;
 C_SCREEN[13]=3072;
 C_SCREEN[14]=152;
-C_SCREEN[15]=208;
+C_SCREEN[15]=203;
 C_SCREEN[16]=7168;
 C_SCREEN[17]=153;
-C_SCREEN[18]=206;
+C_SCREEN[18]=201;
 C_SCREEN[19]=5120;
 C_SCREEN[20]=154;
-C_SCREEN[21]=205;
+C_SCREEN[21]=200;
 C_SCREEN[22]=1024;
-C_HYPER[0]=500;
-C_PUZZLE[0]=1024;
-C_PUZZLE[1]=-8;
-C_PUZZLE[2]=2048;
-C_PUZZLE[3]=-7;
-C_PUZZLE[4]=3072;
-C_PUZZLE[5]=1;
-C_PUZZLE[6]=4096;
-C_PUZZLE[7]=9;
-C_PUZZLE[8]=5120;
-C_PUZZLE[9]=8;
-C_PUZZLE[10]=6144;
-C_PUZZLE[11]=7;
-C_PUZZLE[12]=7168;
-C_PUZZLE[13]=-1;
-C_PUZZLE[14]=8192;
-C_PUZZLE[15]=-9;
-C_PUZZLE[16]=205;
-C_PUZZLE[17]=-8;
-C_PUZZLE[18]=206;
-C_PUZZLE[19]=8;
-C_PUZZLE[20]=207;
-C_PUZZLE[21]=1;
-C_PUZZLE[22]=208;
-C_PUZZLE[23]=-1;
-C_PUZZLE[24]=1;
-C_PUZZLE[25]=1;
-C_PUZZLE[26]=1;
-C_PUZZLE[27]=1;
-C_PUZZLE[28]=1;
-C_PUZZLE[29]=1;
-C_PUZZLE[30]=1;
-C_PUZZLE[31]=1;
-C_PUZZLE[32]=1;
-C_PUZZLE[33]=0;
-C_PUZZLE[34]=-1;
-C_PUZZLE[35]=0;
-C_PUZZLE[36]=0;
-C_PUZZLE[37]=-1;
-C_PUZZLE[38]=0;
-C_PUZZLE[39]=1;
-C_PUZZLE[40]=1;
-C_PUZZLE[41]=-1;
-C_PUZZLE[42]=0;
-C_PUZZLE[43]=1;
-C_PUZZLE[44]=0;
-C_PUZZLE[45]=-2;
-C_PUZZLE[46]=0;
-C_PUZZLE[47]=1;
-C_PUZZLE[48]=1;
-C_PUZZLE[49]=0;
-C_PUZZLE[50]=0;
-C_PUZZLE[51]=0;
-C_PUZZLE[52]=0;
-C_PUZZLE[53]=1;
-C_PUZZLE[54]=0;
-C_PUZZLE[55]=1;
-C_PUZZLE[56]=1;
-C_PUZZLE[57]=-3;
-C_PUZZLE[58]=0;
-C_PUZZLE[59]=0;
-C_PUZZLE[60]=-1;
-C_PUZZLE[61]=-1;
-C_PUZZLE[62]=0;
-C_PUZZLE[63]=1;
-C_PUZZLE[64]=1;
-C_PUZZLE[65]=0;
-C_PUZZLE[66]=0;
-C_PUZZLE[67]=-1;
-C_PUZZLE[68]=0;
-C_PUZZLE[69]=0;
-C_PUZZLE[70]=0;
-C_PUZZLE[71]=1;
-C_PUZZLE[72]=1;
-C_PUZZLE[73]=1;
-C_PUZZLE[74]=1;
-C_PUZZLE[75]=0;
-C_PUZZLE[76]=0;
-C_PUZZLE[77]=0;
-C_PUZZLE[78]=1;
-C_PUZZLE[79]=1;
-C_PUZZLE[80]=1;
-C_PUZZLE[81]=1;
-C_PUZZLE[82]=1;
-C_PUZZLE[83]=1;
-C_PUZZLE[84]=1;
-C_PUZZLE[85]=1;
-C_PUZZLE[86]=1;
-C_PUZZLE[87]=1;
 C_CINDEX[0]=1;
 C_CINDEX[1]=2;
 C_CINDEX[2]=3;
@@ -3519,8 +3320,6 @@ C_XSRCH[4]=1024;
 C_XSRCH[5]=5120;
 C_XSRCH[6]=13312;
 C_XSRCH[7]=14336;
-C_XSRCH[8]=3072;
-C_XSRCH[9]=7168;
 C_AINDEX[0]=1;
 C_AINDEX[1]=2;
 C_AINDEX[2]=3;
@@ -3620,9 +3419,6 @@ C_RINDEX[79]=183;
 C_RINDEX[80]=184;
 C_RINDEX[81]=185;
 C_RINDEX[82]=186;
-C_RINDEX[83]=188;
-C_RINDEX[84]=189;
-C_RINDEX[85]=190;
 C_VINDEX[0]=1;
 C_VINDEX[1]=2;
 C_VINDEX[2]=3;
@@ -3829,178 +3625,19 @@ C_OINDEX[100]=173;
 C_OINDEX[101]=175;
 C_OINDEX[102]=178;
 C_OINDEX[103]=185;
-C_OINDEX[104]=186;
-C_OINDEX[105]=187;
-C_OINDEX[106]=188;
-C_OINDEX[107]=189;
-C_OINDEX[114]=192;
-C_OINDEX[117]=193;
-C_OINDEX[115]=194;
-C_OINDEX[116]=195;
-C_OINDEX[111]=196;
-C_OINDEX[113]=197;
-C_OINDEX[109]=198;
-C_OINDEX[108]=200;
-C_OINDEX[110]=201;
-C_OINDEX[112]=202;
-C_OINDEX[118]=205;
-C_OINDEX[119]=209;
-C_OINDEX[120]=215;
-L_CEVAPP[0]=50;
-L_CEVAPP[1]=20;
-L_CEVAPP[2]=10;
-L_CEVAPP[3]=5;
-L_CEVAPP[4]=0;
-L_CEVAPP[5]=156;
-L_CEVAPP[6]=156;
-L_CEVAPP[7]=156;
-L_CEVAPP[8]=157;
-L_CEVAPP[9]=0;
-L_CEVAPP[10]=50;
-L_CEVAPP[11]=30;
-L_CEVAPP[12]=20;
-L_CEVAPP[13]=10;
-L_CEVAPP[14]=4;
-L_CEVAPP[15]=0;
-L_CEVAPP[16]=154;
-L_CEVAPP[17]=154;
-L_CEVAPP[18]=154;
-L_CEVAPP[19]=154;
-L_CEVAPP[20]=155;
-L_CEVAPP[21]=0;
-L_FIGHTD[11]=1;
-L_BLOW[129]=0;
-L_BLOW[147]=1;
-L_BLOW[139]=2;
-L_BLOW[148]=3;
-L_BLOW[149]=4;
-L_BLOW[141]=5;
-L_BLOW[144]=6;
-L_BLOW[143]=7;
-L_BLOW[142]=8;
-L_BLOW[3]=1;
-L_BLOW[4]=2;
-L_BLOW[5]=3;
-L_BLOW[6]=13;
-L_BLOW[7]=23;
-L_BLOW[8]=24;
-L_BLOW[9]=25;
-L_BLOW[10]=35;
-L_BLOW[11]=36;
-L_BLOW[12]=46;
-L_BLOW[13]=47;
-L_BLOW[14]=57;
-L_BLOW[15]=0;
-L_BLOW[16]=0;
-L_BLOW[17]=0;
-L_BLOW[18]=0;
-L_BLOW[19]=5;
-L_BLOW[20]=5;
-L_BLOW[21]=1;
-L_BLOW[22]=1;
-L_BLOW[23]=2;
-L_BLOW[24]=2;
-L_BLOW[25]=2;
-L_BLOW[26]=2;
-L_BLOW[27]=0;
-L_BLOW[28]=0;
-L_BLOW[29]=0;
-L_BLOW[30]=0;
-L_BLOW[31]=0;
-L_BLOW[32]=5;
-L_BLOW[33]=5;
-L_BLOW[34]=3;
-L_BLOW[35]=3;
-L_BLOW[36]=1;
-L_BLOW[37]=0;
-L_BLOW[38]=0;
-L_BLOW[39]=0;
-L_BLOW[40]=5;
-L_BLOW[41]=5;
-L_BLOW[42]=3;
-L_BLOW[43]=3;
-L_BLOW[44]=3;
-L_BLOW[45]=1;
-L_BLOW[46]=2;
-L_BLOW[47]=2;
-L_BLOW[48]=2;
-L_BLOW[49]=0;
-L_BLOW[50]=0;
-L_BLOW[51]=0;
-L_BLOW[52]=0;
-L_BLOW[53]=0;
-L_BLOW[54]=5;
-L_BLOW[55]=5;
-L_BLOW[56]=3;
-L_BLOW[57]=3;
-L_BLOW[58]=4;
-L_BLOW[59]=4;
-L_BLOW[60]=0;
-L_BLOW[61]=0;
-L_BLOW[62]=0;
-L_BLOW[63]=5;
-L_BLOW[64]=5;
-L_BLOW[65]=3;
-L_BLOW[66]=3;
-L_BLOW[67]=3;
-L_BLOW[68]=4;
-L_BLOW[69]=4;
-L_BLOW[70]=4;
-L_BLOW[71]=0;
-L_BLOW[72]=5;
-L_BLOW[73]=5;
-L_BLOW[74]=3;
-L_BLOW[75]=3;
-L_BLOW[76]=3;
-L_BLOW[77]=3;
-L_BLOW[78]=4;
-L_BLOW[79]=4;
-L_BLOW[80]=4;
-L_BLOW[81]=5000;
-L_BLOW[82]=3005;
-L_BLOW[83]=3008;
-L_BLOW[84]=4011;
-L_BLOW[85]=3015;
-L_BLOW[86]=3018;
-L_BLOW[87]=1021;
-L_BLOW[88]=0;
-L_BLOW[89]=0;
-L_BLOW[90]=5022;
-L_BLOW[91]=3027;
-L_BLOW[92]=3030;
-L_BLOW[93]=4033;
-L_BLOW[94]=3037;
-L_BLOW[95]=3040;
-L_BLOW[96]=1043;
-L_BLOW[97]=0;
-L_BLOW[98]=0;
-L_BLOW[99]=4044;
-L_BLOW[100]=2048;
-L_BLOW[101]=4050;
-L_BLOW[102]=4054;
-L_BLOW[103]=5058;
-L_BLOW[104]=4063;
-L_BLOW[105]=4067;
-L_BLOW[106]=3071;
-L_BLOW[107]=1074;
-L_BLOW[108]=4075;
-L_BLOW[109]=1079;
-L_BLOW[110]=4080;
-L_BLOW[111]=4084;
-L_BLOW[112]=4088;
-L_BLOW[113]=4092;
-L_BLOW[114]=4096;
-L_BLOW[115]=4100;
-L_BLOW[116]=1104;
-L_BLOW[117]=4105;
-L_BLOW[118]=2109;
-L_BLOW[119]=4111;
-L_BLOW[120]=4115;
-L_BLOW[121]=4119;
-L_BLOW[122]=4123;
-L_BLOW[123]=4127;
-L_BLOW[124]=3131;
-L_BLOW[125]=3134;
+C_OINDEX[110]=187;
+C_OINDEX[113]=188;
+C_OINDEX[111]=189;
+C_OINDEX[112]=190;
+C_OINDEX[107]=191;
+C_OINDEX[109]=192;
+C_OINDEX[105]=193;
+C_OINDEX[104]=195;
+C_OINDEX[106]=196;
+C_OINDEX[108]=197;
+C_OINDEX[114]=200;
+C_OINDEX[115]=204;
+C_OINDEX[116]=210;
 L_GAME[9]="E";
 L_GAME[10]="C";
 L_GAME[11]="H";
@@ -4008,44 +3645,6 @@ L_GAME[12]="O";
 L_GAME[13]="G";
 L_GAME[14]="D";
 L_GAME[15]="T";
-L_PRINCR[3]=153;
-L_SCORE[0]=20;
-L_SCORE[1]=19;
-L_SCORE[2]=18;
-L_SCORE[3]=16;
-L_SCORE[4]=12;
-L_SCORE[5]=8;
-L_SCORE[6]=4;
-L_SCORE[7]=2;
-L_SCORE[8]=1;
-L_SCORE[9]=0;
-L_SCORE[10]=20;
-L_SCORE[11]=15;
-L_SCORE[12]=10;
-L_SCORE[13]=5;
-L_SCORE[14]=0;
-L_FIGHTS[2]=7;
-L_FIGHTS[1]=2;
-L_ENCRYP[0]="E";
-L_ENCRYP[1]="C";
-L_ENCRYP[2]="O";
-L_ENCRYP[3]="R";
-L_ENCRYP[4]="M";
-L_ENCRYP[5]="S";
-L_CPINFO[0]=-9;
-L_CPINFO[1]=-8;
-L_CPINFO[2]=-7;
-L_CPINFO[3]=-1;
-L_CPINFO[4]=1;
-L_CPINFO[5]=7;
-L_CPINFO[6]=8;
-L_CPINFO[7]=9;
-L_CPINFO[16]="SS";
-L_CPINFO[17]="SS";
-L_CPINFO[18]="SS";
-L_CPINFO[19]="  ";
-L_CPINFO[20]="MM";
-L_CPINFO[21]="??";
 L_JIGSUP[4]=8;
 L_JIGSUP[5]=6;
 L_JIGSUP[6]=36;
@@ -4056,96 +3655,8 @@ L_JIGSUP[10]=34;
 L_JIGSUP[11]=6;
 L_JIGSUP[12]=5;
 L_RAPPLI[3]=38;
-L_GDT[85]=38;
-L_GDT[0]="DR";
-L_GDT[1]="DO";
-L_GDT[2]="DA";
-L_GDT[3]="DC";
-L_GDT[4]="DX";
-L_GDT[5]="DH";
-L_GDT[6]="DL";
-L_GDT[7]="DV";
-L_GDT[8]="DF";
-L_GDT[9]="DS";
-L_GDT[10]="AF";
-L_GDT[11]="HE";
-L_GDT[12]="NR";
-L_GDT[13]="NT";
-L_GDT[14]="NC";
-L_GDT[15]="ND";
-L_GDT[16]="RR";
-L_GDT[17]="RT";
-L_GDT[18]="RC";
-L_GDT[19]="RD";
-L_GDT[20]="TK";
-L_GDT[21]="EX";
-L_GDT[22]="AR";
-L_GDT[23]="AO";
-L_GDT[24]="AA";
-L_GDT[25]="AC";
-L_GDT[26]="AX";
-L_GDT[27]="AV";
-L_GDT[28]="D2";
-L_GDT[29]="DN";
-L_GDT[30]="AN";
-L_GDT[31]="DM";
-L_GDT[32]="DT";
-L_GDT[33]="AH";
-L_GDT[34]="DP";
-L_GDT[35]="PD";
-L_GDT[36]="DZ";
-L_GDT[37]="AZ";
-L_GDT[39]=2;
-L_GDT[40]=2;
-L_GDT[41]=2;
-L_GDT[42]=2;
-L_GDT[43]=2;
-L_GDT[44]=0;
-L_GDT[45]=0;
-L_GDT[46]=2;
-L_GDT[47]=2;
-L_GDT[48]=0;
-L_GDT[49]=1;
-L_GDT[50]=0;
-L_GDT[51]=0;
-L_GDT[52]=0;
-L_GDT[53]=0;
-L_GDT[54]=0;
-L_GDT[55]=0;
-L_GDT[56]=0;
-L_GDT[57]=0;
-L_GDT[58]=0;
-L_GDT[59]=1;
-L_GDT[60]=0;
-L_GDT[61]=3;
-L_GDT[62]=3;
-L_GDT[63]=3;
-L_GDT[64]=3;
-L_GDT[65]=1;
-L_GDT[66]=3;
-L_GDT[67]=2;
-L_GDT[68]=2;
-L_GDT[69]=1;
-L_GDT[70]=2;
-L_GDT[71]=1;
-L_GDT[72]=0;
-L_GDT[73]=0;
-L_GDT[74]=0;
-L_GDT[75]=0;
-L_GDT[76]=1;
-L_SPARSE[22]=1600;
-L_SPARSE[16]=36852;
-L_THISIT[3]=1600;
-L_SYNMCH[8]=1600;
-L_LEX[1]="A";
-L_LEX[2]="Z";
-L_LEX[3]=" ";
-L_LEX[4]="1";
-L_LEX[5]="9";
-L_LEX[6]=" ";
-L_LEX[7]="-";
-L_LEX[8]="-";
-L_LEX[9]=" ";
+L_SPARSE[21]=1600;
+L_SPARSE[17]=36852;
 C_BUZVOC[0]=2164;
 C_BUZVOC[1]=0;
 C_BUZVOC[2]=4200;
@@ -4396,232 +3907,232 @@ C_ADJVOC[106]=85;
 C_ADJVOC[107]=104;
 C_ADJVOC[108]=157;
 C_ADJVOC[109]=158;
-C_ADJVOC[110]=188;
-C_ADJVOC[111]=15295;
-C_ADJVOC[112]=29800;
-C_ADJVOC[113]=34;
-C_ADJVOC[114]=30456;
-C_ADJVOC[115]=25929;
-C_ADJVOC[116]=37;
-C_ADJVOC[117]=37415;
-C_ADJVOC[118]=6614;
-C_ADJVOC[119]=38;
-C_ADJVOC[120]=67;
-C_ADJVOC[121]=136;
-C_ADJVOC[122]=137;
-C_ADJVOC[123]=165;
-C_ADJVOC[124]=173;
-C_ADJVOC[125]=174;
-C_ADJVOC[126]=175;
-C_ADJVOC[127]=37415;
-C_ADJVOC[128]=6400;
-C_ADJVOC[129]=38;
-C_ADJVOC[130]=67;
-C_ADJVOC[131]=136;
-C_ADJVOC[132]=137;
-C_ADJVOC[133]=165;
-C_ADJVOC[134]=173;
-C_ADJVOC[135]=174;
-C_ADJVOC[136]=175;
-C_ADJVOC[137]=31205;
-C_ADJVOC[138]=8480;
-C_ADJVOC[139]=39;
-C_ADJVOC[140]=125;
-C_ADJVOC[141]=189;
-C_ADJVOC[142]=6614;
-C_ADJVOC[143]=32204;
-C_ADJVOC[144]=39;
-C_ADJVOC[145]=9654;
-C_ADJVOC[146]=5800;
-C_ADJVOC[147]=40;
-C_ADJVOC[148]=2163;
-C_ADJVOC[149]=14614;
-C_ADJVOC[150]=41;
-C_ADJVOC[151]=44;
-C_ADJVOC[152]=30921;
-C_ADJVOC[153]=19680;
-C_ADJVOC[154]=5;
-C_ADJVOC[155]=46;
-C_ADJVOC[156]=52;
-C_ADJVOC[157]=53;
-C_ADJVOC[158]=89;
-C_ADJVOC[159]=102;
-C_ADJVOC[160]=103;
-C_ADJVOC[161]=153;
-C_ADJVOC[162]=187;
-C_ADJVOC[163]=3681;
-C_ADJVOC[164]=5240;
-C_ADJVOC[165]=47;
-C_ADJVOC[166]=162;
-C_ADJVOC[167]=32621;
-C_ADJVOC[168]=28800;
-C_ADJVOC[169]=49;
-C_ADJVOC[170]=35579;
-C_ADJVOC[171]=5421;
-C_ADJVOC[172]=55;
-C_ADJVOC[173]=35563;
-C_ADJVOC[174]=15021;
-C_ADJVOC[175]=62;
-C_ADJVOC[176]=11681;
-C_ADJVOC[177]=31160;
-C_ADJVOC[178]=10;
-C_ADJVOC[179]=126;
-C_ADJVOC[180]=132;
-C_ADJVOC[181]=32721;
-C_ADJVOC[182]=25600;
-C_ADJVOC[183]=66;
-C_ADJVOC[184]=10335;
-C_ADJVOC[185]=23200;
-C_ADJVOC[186]=68;
-C_ADJVOC[187]=31215;
-C_ADJVOC[188]=22600;
-C_ADJVOC[189]=69;
-C_ADJVOC[190]=150;
-C_ADJVOC[191]=214;
-C_ADJVOC[192]=20854;
-C_ADJVOC[193]=11685;
-C_ADJVOC[194]=72;
-C_ADJVOC[195]=29004;
-C_ADJVOC[196]=0;
-C_ADJVOC[197]=79;
-C_ADJVOC[198]=94;
-C_ADJVOC[199]=140;
-C_ADJVOC[200]=161;
-C_ADJVOC[201]=170;
-C_ADJVOC[202]=171;
-C_ADJVOC[203]=40212;
-C_ADJVOC[204]=19823;
-C_ADJVOC[205]=80;
-C_ADJVOC[206]=159;
-C_ADJVOC[207]=3701;
-C_ADJVOC[208]=8000;
-C_ADJVOC[209]=82;
-C_ADJVOC[210]=112;
-C_ADJVOC[211]=114;
-C_ADJVOC[212]=141;
-C_ADJVOC[213]=35253;
-C_ADJVOC[214]=25978;
-C_ADJVOC[215]=83;
-C_ADJVOC[216]=20847;
-C_ADJVOC[217]=14520;
+C_ADJVOC[110]=15295;
+C_ADJVOC[111]=29800;
+C_ADJVOC[112]=34;
+C_ADJVOC[113]=30456;
+C_ADJVOC[114]=25929;
+C_ADJVOC[115]=37;
+C_ADJVOC[116]=37415;
+C_ADJVOC[117]=6614;
+C_ADJVOC[118]=38;
+C_ADJVOC[119]=67;
+C_ADJVOC[120]=136;
+C_ADJVOC[121]=137;
+C_ADJVOC[122]=165;
+C_ADJVOC[123]=173;
+C_ADJVOC[124]=174;
+C_ADJVOC[125]=175;
+C_ADJVOC[126]=37415;
+C_ADJVOC[127]=6400;
+C_ADJVOC[128]=38;
+C_ADJVOC[129]=67;
+C_ADJVOC[130]=136;
+C_ADJVOC[131]=137;
+C_ADJVOC[132]=165;
+C_ADJVOC[133]=173;
+C_ADJVOC[134]=174;
+C_ADJVOC[135]=175;
+C_ADJVOC[136]=31205;
+C_ADJVOC[137]=8480;
+C_ADJVOC[138]=39;
+C_ADJVOC[139]=125;
+C_ADJVOC[140]=6614;
+C_ADJVOC[141]=32204;
+C_ADJVOC[142]=39;
+C_ADJVOC[143]=9654;
+C_ADJVOC[144]=5800;
+C_ADJVOC[145]=40;
+C_ADJVOC[146]=2163;
+C_ADJVOC[147]=14614;
+C_ADJVOC[148]=41;
+C_ADJVOC[149]=44;
+C_ADJVOC[150]=30921;
+C_ADJVOC[151]=19680;
+C_ADJVOC[152]=5;
+C_ADJVOC[153]=46;
+C_ADJVOC[154]=52;
+C_ADJVOC[155]=53;
+C_ADJVOC[156]=89;
+C_ADJVOC[157]=102;
+C_ADJVOC[158]=103;
+C_ADJVOC[159]=153;
+C_ADJVOC[160]=3681;
+C_ADJVOC[161]=5240;
+C_ADJVOC[162]=47;
+C_ADJVOC[163]=162;
+C_ADJVOC[164]=32621;
+C_ADJVOC[165]=28800;
+C_ADJVOC[166]=49;
+C_ADJVOC[167]=35579;
+C_ADJVOC[168]=5421;
+C_ADJVOC[169]=55;
+C_ADJVOC[170]=35563;
+C_ADJVOC[171]=15021;
+C_ADJVOC[172]=62;
+C_ADJVOC[173]=11681;
+C_ADJVOC[174]=31160;
+C_ADJVOC[175]=10;
+C_ADJVOC[176]=126;
+C_ADJVOC[177]=132;
+C_ADJVOC[178]=32721;
+C_ADJVOC[179]=25600;
+C_ADJVOC[180]=66;
+C_ADJVOC[181]=10335;
+C_ADJVOC[182]=23200;
+C_ADJVOC[183]=68;
+C_ADJVOC[184]=31215;
+C_ADJVOC[185]=22600;
+C_ADJVOC[186]=69;
+C_ADJVOC[187]=150;
+C_ADJVOC[188]=209;
+C_ADJVOC[189]=20854;
+C_ADJVOC[190]=11685;
+C_ADJVOC[191]=72;
+C_ADJVOC[192]=29004;
+C_ADJVOC[193]=0;
+C_ADJVOC[194]=79;
+C_ADJVOC[195]=94;
+C_ADJVOC[196]=140;
+C_ADJVOC[197]=161;
+C_ADJVOC[198]=170;
+C_ADJVOC[199]=171;
+C_ADJVOC[200]=40212;
+C_ADJVOC[201]=19823;
+C_ADJVOC[202]=80;
+C_ADJVOC[203]=159;
+C_ADJVOC[204]=3701;
+C_ADJVOC[205]=8000;
+C_ADJVOC[206]=82;
+C_ADJVOC[207]=112;
+C_ADJVOC[208]=114;
+C_ADJVOC[209]=141;
+C_ADJVOC[210]=35253;
+C_ADJVOC[211]=25978;
+C_ADJVOC[212]=83;
+C_ADJVOC[213]=20847;
+C_ADJVOC[214]=14520;
+C_ADJVOC[215]=90;
+C_ADJVOC[216]=30601;
+C_ADJVOC[217]=37418;
 C_ADJVOC[218]=90;
-C_ADJVOC[219]=30601;
-C_ADJVOC[220]=37418;
-C_ADJVOC[221]=90;
-C_ADJVOC[222]=32054;
-C_ADJVOC[223]=0;
-C_ADJVOC[224]=91;
-C_ADJVOC[225]=30721;
-C_ADJVOC[226]=29440;
-C_ADJVOC[227]=92;
-C_ADJVOC[228]=37163;
-C_ADJVOC[229]=17818;
-C_ADJVOC[230]=98;
-C_ADJVOC[231]=5295;
-C_ADJVOC[232]=32320;
-C_ADJVOC[233]=100;
-C_ADJVOC[234]=3921;
-C_ADJVOC[235]=14565;
-C_ADJVOC[236]=101;
-C_ADJVOC[237]=11261;
-C_ADJVOC[238]=7400;
-C_ADJVOC[239]=108;
-C_ADJVOC[240]=31101;
-C_ADJVOC[241]=2325;
-C_ADJVOC[242]=109;
-C_ADJVOC[243]=127;
-C_ADJVOC[244]=5281;
-C_ADJVOC[245]=40000;
-C_ADJVOC[246]=109;
-C_ADJVOC[247]=30729;
-C_ADJVOC[248]=23400;
+C_ADJVOC[219]=32054;
+C_ADJVOC[220]=0;
+C_ADJVOC[221]=91;
+C_ADJVOC[222]=30721;
+C_ADJVOC[223]=29440;
+C_ADJVOC[224]=92;
+C_ADJVOC[225]=37163;
+C_ADJVOC[226]=17818;
+C_ADJVOC[227]=98;
+C_ADJVOC[228]=5295;
+C_ADJVOC[229]=32320;
+C_ADJVOC[230]=100;
+C_ADJVOC[231]=3921;
+C_ADJVOC[232]=14565;
+C_ADJVOC[233]=101;
+C_ADJVOC[234]=11261;
+C_ADJVOC[235]=7400;
+C_ADJVOC[236]=108;
+C_ADJVOC[237]=31101;
+C_ADJVOC[238]=2325;
+C_ADJVOC[239]=109;
+C_ADJVOC[240]=127;
+C_ADJVOC[241]=5281;
+C_ADJVOC[242]=40000;
+C_ADJVOC[243]=109;
+C_ADJVOC[244]=30729;
+C_ADJVOC[245]=23400;
+C_ADJVOC[246]=110;
+C_ADJVOC[247]=32329;
+C_ADJVOC[248]=22400;
 C_ADJVOC[249]=110;
-C_ADJVOC[250]=32329;
-C_ADJVOC[251]=22400;
-C_ADJVOC[252]=110;
-C_ADJVOC[253]=11925;
-C_ADJVOC[254]=8560;
-C_ADJVOC[255]=115;
-C_ADJVOC[256]=143;
-C_ADJVOC[257]=26458;
-C_ADJVOC[258]=26085;
-C_ADJVOC[259]=116;
-C_ADJVOC[260]=37129;
-C_ADJVOC[261]=32200;
-C_ADJVOC[262]=117;
-C_ADJVOC[263]=147;
-C_ADJVOC[264]=160;
-C_ADJVOC[265]=20858;
-C_ADJVOC[266]=3685;
-C_ADJVOC[267]=119;
-C_ADJVOC[268]=5411;
-C_ADJVOC[269]=8000;
-C_ADJVOC[270]=121;
-C_ADJVOC[271]=8536;
-C_ADJVOC[272]=33000;
-C_ADJVOC[273]=121;
-C_ADJVOC[274]=29421;
-C_ADJVOC[275]=22560;
-C_ADJVOC[276]=128;
-C_ADJVOC[277]=32729;
-C_ADJVOC[278]=2167;
-C_ADJVOC[279]=129;
-C_ADJVOC[280]=28858;
-C_ADJVOC[281]=8000;
-C_ADJVOC[282]=134;
-C_ADJVOC[283]=24092;
-C_ADJVOC[284]=24567;
-C_ADJVOC[285]=135;
-C_ADJVOC[286]=8060;
-C_ADJVOC[287]=43725;
-C_ADJVOC[288]=138;
-C_ADJVOC[289]=8060;
-C_ADJVOC[290]=21000;
-C_ADJVOC[291]=138;
-C_ADJVOC[292]=24721;
-C_ADJVOC[293]=22685;
-C_ADJVOC[294]=139;
-C_ADJVOC[295]=8123;
-C_ADJVOC[296]=12800;
-C_ADJVOC[297]=141;
-C_ADJVOC[298]=29403;
-C_ADJVOC[299]=18600;
-C_ADJVOC[300]=147;
-C_ADJVOC[301]=30725;
-C_ADJVOC[302]=8720;
-C_ADJVOC[303]=147;
-C_ADJVOC[304]=52430;
-C_ADJVOC[305]=0;
-C_ADJVOC[306]=148;
-C_ADJVOC[307]=22601;
-C_ADJVOC[308]=32000;
-C_ADJVOC[309]=148;
-C_ADJVOC[310]=30729;
-C_ADJVOC[311]=21325;
-C_ADJVOC[312]=151;
-C_ADJVOC[313]=42458;
-C_ADJVOC[314]=14528;
-C_ADJVOC[315]=152;
-C_ADJVOC[316]=3578;
-C_ADJVOC[317]=7160;
-C_ADJVOC[318]=153;
-C_ADJVOC[319]=154;
-C_ADJVOC[320]=155;
-C_ADJVOC[321]=8563;
-C_ADJVOC[322]=29659;
-C_ADJVOC[323]=154;
-C_ADJVOC[324]=155;
-C_ADJVOC[325]=3401;
-C_ADJVOC[326]=34409;
-C_ADJVOC[327]=156;
-C_ADJVOC[328]=5295;
-C_ADJVOC[329]=5263;
-C_ADJVOC[330]=157;
-C_ADJVOC[331]=158;
-C_ADJVOC[332]=21003;
-C_ADJVOC[333]=12854;
-C_ADJVOC[334]=157;
-C_ADJVOC[335]=158;
+C_ADJVOC[250]=11925;
+C_ADJVOC[251]=8560;
+C_ADJVOC[252]=115;
+C_ADJVOC[253]=143;
+C_ADJVOC[254]=26458;
+C_ADJVOC[255]=26085;
+C_ADJVOC[256]=116;
+C_ADJVOC[257]=37129;
+C_ADJVOC[258]=32200;
+C_ADJVOC[259]=117;
+C_ADJVOC[260]=147;
+C_ADJVOC[261]=160;
+C_ADJVOC[262]=20858;
+C_ADJVOC[263]=3685;
+C_ADJVOC[264]=119;
+C_ADJVOC[265]=5411;
+C_ADJVOC[266]=8000;
+C_ADJVOC[267]=121;
+C_ADJVOC[268]=29421;
+C_ADJVOC[269]=22560;
+C_ADJVOC[270]=128;
+C_ADJVOC[271]=32729;
+C_ADJVOC[272]=2167;
+C_ADJVOC[273]=129;
+C_ADJVOC[274]=28858;
+C_ADJVOC[275]=8000;
+C_ADJVOC[276]=134;
+C_ADJVOC[277]=24092;
+C_ADJVOC[278]=24567;
+C_ADJVOC[279]=135;
+C_ADJVOC[280]=8060;
+C_ADJVOC[281]=43725;
+C_ADJVOC[282]=138;
+C_ADJVOC[283]=8060;
+C_ADJVOC[284]=21000;
+C_ADJVOC[285]=138;
+C_ADJVOC[286]=24721;
+C_ADJVOC[287]=22685;
+C_ADJVOC[288]=139;
+C_ADJVOC[289]=8123;
+C_ADJVOC[290]=12800;
+C_ADJVOC[291]=141;
+C_ADJVOC[292]=29403;
+C_ADJVOC[293]=18600;
+C_ADJVOC[294]=147;
+C_ADJVOC[295]=30725;
+C_ADJVOC[296]=8720;
+C_ADJVOC[297]=147;
+C_ADJVOC[298]=52430;
+C_ADJVOC[299]=0;
+C_ADJVOC[300]=148;
+C_ADJVOC[301]=22601;
+C_ADJVOC[302]=32000;
+C_ADJVOC[303]=148;
+C_ADJVOC[304]=30729;
+C_ADJVOC[305]=21325;
+C_ADJVOC[306]=151;
+C_ADJVOC[307]=42458;
+C_ADJVOC[308]=14528;
+C_ADJVOC[309]=152;
+C_ADJVOC[310]=3578;
+C_ADJVOC[311]=7160;
+C_ADJVOC[312]=153;
+C_ADJVOC[313]=154;
+C_ADJVOC[314]=155;
+C_ADJVOC[315]=8563;
+C_ADJVOC[316]=29659;
+C_ADJVOC[317]=154;
+C_ADJVOC[318]=155;
+C_ADJVOC[319]=3401;
+C_ADJVOC[320]=34409;
+C_ADJVOC[321]=156;
+C_ADJVOC[322]=5295;
+C_ADJVOC[323]=5263;
+C_ADJVOC[324]=157;
+C_ADJVOC[325]=158;
+C_ADJVOC[326]=21003;
+C_ADJVOC[327]=12854;
+C_ADJVOC[328]=157;
+C_ADJVOC[329]=158;
+C_ADJVOC[330]=3258;
+C_ADJVOC[331]=8000;
+C_ADJVOC[332]=195;
+C_ADJVOC[333]=31014;
+C_ADJVOC[334]=11200;
+C_ADJVOC[335]=198;
 C_ADJVOC[336]=20848;
 C_ADJVOC[337]=24281;
 C_ADJVOC[338]=163;
@@ -4643,7 +4154,7 @@ C_ADJVOC[353]=168;
 C_ADJVOC[354]=5413;
 C_ADJVOC[355]=25659;
 C_ADJVOC[356]=169;
-C_ADJVOC[357]=211;
+C_ADJVOC[357]=206;
 C_ADJVOC[358]=3935;
 C_ADJVOC[359]=23445;
 C_ADJVOC[360]=172;
@@ -4657,40 +4168,34 @@ C_ADJVOC[367]=174;
 C_ADJVOC[368]=31254;
 C_ADJVOC[369]=0;
 C_ADJVOC[370]=177;
-C_ADJVOC[371]=3258;
-C_ADJVOC[372]=8000;
+C_ADJVOC[371]=23018;
+C_ADJVOC[372]=32320;
 C_ADJVOC[373]=200;
-C_ADJVOC[374]=31014;
-C_ADJVOC[375]=11200;
-C_ADJVOC[376]=203;
-C_ADJVOC[377]=23018;
+C_ADJVOC[374]=23018;
+C_ADJVOC[375]=32325;
+C_ADJVOC[376]=200;
+C_ADJVOC[377]=31021;
 C_ADJVOC[378]=32320;
-C_ADJVOC[379]=205;
-C_ADJVOC[380]=23018;
+C_ADJVOC[379]=201;
+C_ADJVOC[380]=31021;
 C_ADJVOC[381]=32325;
-C_ADJVOC[382]=205;
-C_ADJVOC[383]=31021;
-C_ADJVOC[384]=32320;
-C_ADJVOC[385]=206;
-C_ADJVOC[386]=31021;
-C_ADJVOC[387]=32325;
-C_ADJVOC[388]=206;
-C_ADJVOC[389]=8059;
+C_ADJVOC[382]=201;
+C_ADJVOC[383]=8059;
+C_ADJVOC[384]=32000;
+C_ADJVOC[385]=202;
+C_ADJVOC[386]=8059;
+C_ADJVOC[387]=32218;
+C_ADJVOC[388]=202;
+C_ADJVOC[389]=37019;
 C_ADJVOC[390]=32000;
-C_ADJVOC[391]=207;
-C_ADJVOC[392]=8059;
+C_ADJVOC[391]=203;
+C_ADJVOC[392]=37019;
 C_ADJVOC[393]=32218;
-C_ADJVOC[394]=207;
-C_ADJVOC[395]=37019;
-C_ADJVOC[396]=32000;
-C_ADJVOC[397]=208;
-C_ADJVOC[398]=37019;
-C_ADJVOC[399]=32218;
-C_ADJVOC[400]=208;
-C_ADJVOC[401]=7254;
-C_ADJVOC[402]=11415;
-C_ADJVOC[403]=215;
-C_ADJVOC[404]=-1;
+C_ADJVOC[394]=203;
+C_ADJVOC[395]=7254;
+C_ADJVOC[396]=11415;
+C_ADJVOC[397]=210;
+C_ADJVOC[398]=-1;
 C_VRBVOC[0]=3929;
 C_VRBVOC[1]=8240;
 C_VRBVOC[2]=1;
@@ -4762,27 +4267,27 @@ C_VRBVOC[67]=84;
 C_VRBVOC[68]=13012;
 C_VRBVOC[69]=25600;
 C_VRBVOC[70]=1;
-C_VRBVOC[71]=40;
+C_VRBVOC[71]=50;
 C_VRBVOC[72]=14966;
 C_VRBVOC[73]=24000;
 C_VRBVOC[74]=1;
-C_VRBVOC[75]=41;
+C_VRBVOC[75]=51;
 C_VRBVOC[76]=13179;
 C_VRBVOC[77]=32618;
 C_VRBVOC[78]=34244;
 C_VRBVOC[79]=2405;
 C_VRBVOC[80]=1;
-C_VRBVOC[81]=42;
+C_VRBVOC[81]=52;
 C_VRBVOC[82]=3243;
 C_VRBVOC[83]=17600;
 C_VRBVOC[84]=1;
-C_VRBVOC[85]=43;
+C_VRBVOC[85]=53;
 C_VRBVOC[86]=30767;
 C_VRBVOC[87]=12800;
 C_VRBVOC[88]=21653;
 C_VRBVOC[89]=3685;
 C_VRBVOC[90]=1;
-C_VRBVOC[91]=44;
+C_VRBVOC[91]=54;
 C_VRBVOC[92]=5135;
 C_VRBVOC[93]=21440;
 C_VRBVOC[94]=19819;
@@ -4790,15 +4295,15 @@ C_VRBVOC[95]=8000;
 C_VRBVOC[96]=3258;
 C_VRBVOC[97]=9600;
 C_VRBVOC[98]=1;
-C_VRBVOC[99]=45;
+C_VRBVOC[99]=55;
 C_VRBVOC[100]=7254;
 C_VRBVOC[101]=11415;
 C_VRBVOC[102]=1;
-C_VRBVOC[103]=46;
+C_VRBVOC[103]=56;
 C_VRBVOC[104]=10335;
 C_VRBVOC[105]=3826;
 C_VRBVOC[106]=1;
-C_VRBVOC[107]=47;
+C_VRBVOC[107]=57;
 C_VRBVOC[108]=10215;
 C_VRBVOC[109]=0;
 C_VRBVOC[110]=3685;
@@ -4806,21 +4311,21 @@ C_VRBVOC[111]=32128;
 C_VRBVOC[112]=3258;
 C_VRBVOC[113]=0;
 C_VRBVOC[114]=1;
-C_VRBVOC[115]=48;
+C_VRBVOC[115]=58;
 C_VRBVOC[116]=29016;
 C_VRBVOC[117]=8580;
 C_VRBVOC[118]=1;
-C_VRBVOC[119]=49;
+C_VRBVOC[119]=59;
 C_VRBVOC[120]=13421;
 C_VRBVOC[121]=30400;
 C_VRBVOC[122]=30528;
 C_VRBVOC[123]=8181;
 C_VRBVOC[124]=1;
-C_VRBVOC[125]=50;
+C_VRBVOC[125]=60;
 C_VRBVOC[126]=37174;
 C_VRBVOC[127]=0;
 C_VRBVOC[128]=1;
-C_VRBVOC[129]=51;
+C_VRBVOC[129]=61;
 C_VRBVOC[130]=40212;
 C_VRBVOC[131]=19200;
 C_VRBVOC[132]=30538;
@@ -4828,13 +4333,13 @@ C_VRBVOC[133]=8053;
 C_VRBVOC[134]=30735;
 C_VRBVOC[135]=34400;
 C_VRBVOC[136]=1;
-C_VRBVOC[137]=52;
+C_VRBVOC[137]=62;
 C_VRBVOC[138]=13416;
 C_VRBVOC[139]=0;
 C_VRBVOC[140]=30849;
 C_VRBVOC[141]=25600;
 C_VRBVOC[142]=1;
-C_VRBVOC[143]=53;
+C_VRBVOC[143]=63;
 C_VRBVOC[144]=10443;
 C_VRBVOC[145]=17600;
 C_VRBVOC[146]=30729;
@@ -4844,15 +4349,15 @@ C_VRBVOC[149]=22400;
 C_VRBVOC[150]=5658;
 C_VRBVOC[151]=30600;
 C_VRBVOC[152]=1;
-C_VRBVOC[153]=54;
+C_VRBVOC[153]=64;
 C_VRBVOC[154]=42218;
 C_VRBVOC[155]=17600;
 C_VRBVOC[156]=1;
-C_VRBVOC[157]=55;
+C_VRBVOC[157]=65;
 C_VRBVOC[158]=11921;
 C_VRBVOC[159]=22780;
 C_VRBVOC[160]=1;
-C_VRBVOC[161]=20536;
+C_VRBVOC[161]=20546;
 C_VRBVOC[162]=30462;
 C_VRBVOC[163]=8000;
 C_VRBVOC[164]=1;
@@ -4891,741 +4396,713 @@ C_VRBVOC[196]=2179;
 C_VRBVOC[197]=37018;
 C_VRBVOC[198]=1;
 C_VRBVOC[199]=96;
-C_VRBVOC[200]=1881;
-C_VRBVOC[201]=14960;
-C_VRBVOC[202]=1;
-C_VRBVOC[203]=57;
-C_VRBVOC[204]=23015;
-C_VRBVOC[205]=3600;
-C_VRBVOC[206]=1;
-C_VRBVOC[207]=58;
-C_VRBVOC[208]=4047;
-C_VRBVOC[209]=0;
-C_VRBVOC[210]=11929;
-C_VRBVOC[211]=25800;
-C_VRBVOC[212]=5413;
-C_VRBVOC[213]=26081;
-C_VRBVOC[214]=1;
-C_VRBVOC[215]=59;
-C_VRBVOC[216]=9801;
-C_VRBVOC[217]=32858;
-C_VRBVOC[218]=5413;
-C_VRBVOC[219]=21014;
-C_VRBVOC[220]=31247;
-C_VRBVOC[221]=11419;
-C_VRBVOC[222]=14565;
-C_VRBVOC[223]=1600;
-C_VRBVOC[224]=1;
-C_VRBVOC[225]=60;
-C_VRBVOC[226]=29415;
-C_VRBVOC[227]=20800;
-C_VRBVOC[228]=1;
-C_VRBVOC[229]=65;
-C_VRBVOC[230]=24090;
-C_VRBVOC[231]=8140;
-C_VRBVOC[232]=1;
-C_VRBVOC[233]=66;
-C_VRBVOC[234]=29361;
-C_VRBVOC[235]=21000;
-C_VRBVOC[236]=1;
-C_VRBVOC[237]=67;
-C_VRBVOC[238]=6606;
-C_VRBVOC[239]=19260;
-C_VRBVOC[240]=1;
-C_VRBVOC[241]=20583;
-C_VRBVOC[242]=6619;
-C_VRBVOC[243]=5529;
-C_VRBVOC[244]=37121;
-C_VRBVOC[245]=32000;
-C_VRBVOC[246]=8961;
-C_VRBVOC[247]=21174;
-C_VRBVOC[248]=1;
-C_VRBVOC[249]=20600;
-C_VRBVOC[250]=9972;
-C_VRBVOC[251]=19200;
-C_VRBVOC[252]=11;
-C_VRBVOC[253]=24710;
-C_VRBVOC[254]=25088;
-C_VRBVOC[255]=128;
-C_VRBVOC[256]=0;
-C_VRBVOC[257]=25090;
-C_VRBVOC[258]=256;
-C_VRBVOC[259]=0;
-C_VRBVOC[260]=16518;
-C_VRBVOC[261]=25088;
-C_VRBVOC[262]=128;
-C_VRBVOC[263]=0;
-C_VRBVOC[264]=9974;
-C_VRBVOC[265]=6400;
-C_VRBVOC[266]=30605;
-C_VRBVOC[267]=17600;
-C_VRBVOC[268]=37125;
-C_VRBVOC[269]=29000;
-C_VRBVOC[270]=30605;
-C_VRBVOC[271]=0;
-C_VRBVOC[272]=4;
-C_VRBVOC[273]=16511;
-C_VRBVOC[274]=24576;
-C_VRBVOC[275]=-1;
-C_VRBVOC[276]=-1;
-C_VRBVOC[277]=10212;
-C_VRBVOC[278]=19823;
-C_VRBVOC[279]=2;
-C_VRBVOC[280]=85;
-C_VRBVOC[281]=20565;
-C_VRBVOC[282]=17963;
-C_VRBVOC[283]=17600;
-C_VRBVOC[284]=3580;
-C_VRBVOC[285]=8000;
-C_VRBVOC[286]=32061;
-C_VRBVOC[287]=23200;
-C_VRBVOC[288]=1;
-C_VRBVOC[289]=20587;
-C_VRBVOC[290]=19823;
-C_VRBVOC[291]=8720;
-C_VRBVOC[292]=1;
-C_VRBVOC[293]=20590;
-C_VRBVOC[294]=26459;
-C_VRBVOC[295]=12800;
-C_VRBVOC[296]=26325;
-C_VRBVOC[297]=31160;
-C_VRBVOC[298]=1;
-C_VRBVOC[299]=20592;
-C_VRBVOC[300]=29174;
-C_VRBVOC[301]=11200;
-C_VRBVOC[302]=25801;
-C_VRBVOC[303]=19200;
-C_VRBVOC[304]=1;
-C_VRBVOC[305]=20567;
-C_VRBVOC[306]=29642;
-C_VRBVOC[307]=0;
-C_VRBVOC[308]=4858;
-C_VRBVOC[309]=8779;
-C_VRBVOC[310]=32621;
-C_VRBVOC[311]=5120;
-C_VRBVOC[312]=10214;
-C_VRBVOC[313]=6885;
-C_VRBVOC[314]=1;
-C_VRBVOC[315]=20591;
-C_VRBVOC[316]=30721;
-C_VRBVOC[317]=17800;
-C_VRBVOC[318]=1;
-C_VRBVOC[319]=20601;
-C_VRBVOC[320]=31049;
-C_VRBVOC[321]=22400;
-C_VRBVOC[322]=1;
-C_VRBVOC[323]=20609;
-C_VRBVOC[324]=34180;
-C_VRBVOC[325]=14600;
-C_VRBVOC[326]=10325;
-C_VRBVOC[327]=8000;
-C_VRBVOC[328]=1;
-C_VRBVOC[329]=20593;
-C_VRBVOC[330]=36852;
-C_VRBVOC[331]=17600;
-C_VRBVOC[332]=9;
-C_VRBVOC[333]=20622;
-C_VRBVOC[334]=16470;
-C_VRBVOC[335]=25090;
-C_VRBVOC[336]=-1;
-C_VRBVOC[337]=-1;
-C_VRBVOC[338]=16470;
-C_VRBVOC[339]=25093;
-C_VRBVOC[340]=-1;
-C_VRBVOC[341]=-1;
-C_VRBVOC[342]=2420;
-C_VRBVOC[343]=1731;
-C_VRBVOC[344]=9967;
-C_VRBVOC[345]=13600;
-C_VRBVOC[346]=14970;
-C_VRBVOC[347]=34325;
-C_VRBVOC[348]=13180;
-C_VRBVOC[349]=0;
-C_VRBVOC[350]=13658;
-C_VRBVOC[351]=32000;
-C_VRBVOC[352]=7;
-C_VRBVOC[353]=24717;
-C_VRBVOC[354]=8704;
-C_VRBVOC[355]=0;
-C_VRBVOC[356]=128;
-C_VRBVOC[357]=18434;
-C_VRBVOC[358]=0;
-C_VRBVOC[359]=512;
-C_VRBVOC[360]=3801;
-C_VRBVOC[361]=28960;
-C_VRBVOC[362]=4;
-C_VRBVOC[363]=16514;
-C_VRBVOC[364]=8704;
-C_VRBVOC[365]=0;
-C_VRBVOC[366]=2;
-C_VRBVOC[367]=3941;
-C_VRBVOC[368]=30720;
-C_VRBVOC[369]=5285;
-C_VRBVOC[370]=2160;
-C_VRBVOC[371]=5;
-C_VRBVOC[372]=21592;
-C_VRBVOC[373]=28760;
-C_VRBVOC[374]=25090;
-C_VRBVOC[375]=-1;
-C_VRBVOC[376]=-1;
-C_VRBVOC[377]=4058;
-C_VRBVOC[378]=22400;
-C_VRBVOC[379]=14694;
-C_VRBVOC[380]=15205;
-C_VRBVOC[381]=14963;
-C_VRBVOC[382]=14965;
-C_VRBVOC[383]=7;
-C_VRBVOC[384]=24713;
-C_VRBVOC[385]=25088;
-C_VRBVOC[386]=16;
-C_VRBVOC[387]=0;
-C_VRBVOC[388]=26626;
-C_VRBVOC[389]=8;
-C_VRBVOC[390]=0;
-C_VRBVOC[391]=5289;
-C_VRBVOC[392]=20880;
-C_VRBVOC[393]=12;
-C_VRBVOC[394]=16541;
-C_VRBVOC[395]=8199;
-C_VRBVOC[396]=0;
-C_VRBVOC[397]=2048;
-C_VRBVOC[398]=16542;
-C_VRBVOC[399]=8198;
-C_VRBVOC[400]=0;
-C_VRBVOC[401]=2048;
-C_VRBVOC[402]=16540;
-C_VRBVOC[403]=8192;
-C_VRBVOC[404]=0;
-C_VRBVOC[405]=2048;
-C_VRBVOC[406]=5295;
-C_VRBVOC[407]=30600;
-C_VRBVOC[408]=4;
-C_VRBVOC[409]=16510;
-C_VRBVOC[410]=25088;
-C_VRBVOC[411]=4224;
-C_VRBVOC[412]=0;
-C_VRBVOC[413]=6767;
-C_VRBVOC[414]=0;
-C_VRBVOC[415]=4;
-C_VRBVOC[416]=16473;
-C_VRBVOC[417]=18434;
-C_VRBVOC[418]=4;
-C_VRBVOC[419]=0;
-C_VRBVOC[420]=6779;
-C_VRBVOC[421]=8522;
-C_VRBVOC[422]=4;
-C_VRBVOC[423]=16515;
-C_VRBVOC[424]=8192;
-C_VRBVOC[425]=0;
-C_VRBVOC[426]=2;
-C_VRBVOC[427]=7129;
-C_VRBVOC[428]=22840;
-C_VRBVOC[429]=14922;
-C_VRBVOC[430]=14485;
-C_VRBVOC[431]=31321;
-C_VRBVOC[432]=19695;
-C_VRBVOC[433]=4;
-C_VRBVOC[434]=16520;
-C_VRBVOC[435]=25088;
-C_VRBVOC[436]=256;
-C_VRBVOC[437]=0;
-C_VRBVOC[438]=7135;
-C_VRBVOC[439]=25600;
-C_VRBVOC[440]=29012;
-C_VRBVOC[441]=8059;
-C_VRBVOC[442]=11;
-C_VRBVOC[443]=17553;
-C_VRBVOC[444]=16896;
-C_VRBVOC[445]=-1;
-C_VRBVOC[446]=-1;
-C_VRBVOC[447]=24721;
-C_VRBVOC[448]=16896;
-C_VRBVOC[449]=-1;
-C_VRBVOC[450]=-1;
-C_VRBVOC[451]=25093;
-C_VRBVOC[452]=-1;
-C_VRBVOC[453]=-1;
-C_VRBVOC[454]=8060;
-C_VRBVOC[455]=0;
-C_VRBVOC[456]=5414;
-C_VRBVOC[457]=31253;
-C_VRBVOC[458]=11802;
-C_VRBVOC[459]=3685;
-C_VRBVOC[460]=21654;
-C_VRBVOC[461]=5120;
-C_VRBVOC[462]=32059;
-C_VRBVOC[463]=32200;
-C_VRBVOC[464]=4;
-C_VRBVOC[465]=16519;
-C_VRBVOC[466]=31232;
-C_VRBVOC[467]=1024;
-C_VRBVOC[468]=0;
-C_VRBVOC[469]=8980;
-C_VRBVOC[470]=14967;
-C_VRBVOC[471]=7021;
-C_VRBVOC[472]=30600;
-C_VRBVOC[473]=4;
-C_VRBVOC[474]=16508;
-C_VRBVOC[475]=31232;
-C_VRBVOC[476]=64;
-C_VRBVOC[477]=0;
-C_VRBVOC[478]=11582;
-C_VRBVOC[479]=8000;
-C_VRBVOC[480]=12854;
-C_VRBVOC[481]=6400;
-C_VRBVOC[482]=7014;
-C_VRBVOC[483]=2405;
-C_VRBVOC[484]=11;
-C_VRBVOC[485]=29842;
-C_VRBVOC[486]=8708;
-C_VRBVOC[487]=32;
-C_VRBVOC[488]=0;
-C_VRBVOC[489]=26770;
-C_VRBVOC[490]=8704;
-C_VRBVOC[491]=32;
-C_VRBVOC[492]=0;
-C_VRBVOC[493]=25088;
-C_VRBVOC[494]=-1;
-C_VRBVOC[495]=-1;
-C_VRBVOC[496]=13012;
-C_VRBVOC[497]=19800;
-C_VRBVOC[498]=13160;
+C_VRBVOC[200]=47589;
+C_VRBVOC[201]=47589;
+C_VRBVOC[202]=47589;
+C_VRBVOC[203]=47589;
+C_VRBVOC[204]=1;
+C_VRBVOC[205]=97;
+C_VRBVOC[206]=47589;
+C_VRBVOC[207]=47589;
+C_VRBVOC[208]=1;
+C_VRBVOC[209]=255;
+C_VRBVOC[210]=6606;
+C_VRBVOC[211]=19260;
+C_VRBVOC[212]=1;
+C_VRBVOC[213]=20583;
+C_VRBVOC[214]=6619;
+C_VRBVOC[215]=5529;
+C_VRBVOC[216]=37121;
+C_VRBVOC[217]=32000;
+C_VRBVOC[218]=8961;
+C_VRBVOC[219]=21174;
+C_VRBVOC[220]=1;
+C_VRBVOC[221]=20600;
+C_VRBVOC[222]=9972;
+C_VRBVOC[223]=19200;
+C_VRBVOC[224]=11;
+C_VRBVOC[225]=24710;
+C_VRBVOC[226]=25088;
+C_VRBVOC[227]=128;
+C_VRBVOC[228]=0;
+C_VRBVOC[229]=25090;
+C_VRBVOC[230]=256;
+C_VRBVOC[231]=0;
+C_VRBVOC[232]=16518;
+C_VRBVOC[233]=25088;
+C_VRBVOC[234]=128;
+C_VRBVOC[235]=0;
+C_VRBVOC[236]=9974;
+C_VRBVOC[237]=6400;
+C_VRBVOC[238]=30605;
+C_VRBVOC[239]=17600;
+C_VRBVOC[240]=37125;
+C_VRBVOC[241]=29000;
+C_VRBVOC[242]=30605;
+C_VRBVOC[243]=0;
+C_VRBVOC[244]=4;
+C_VRBVOC[245]=16511;
+C_VRBVOC[246]=24576;
+C_VRBVOC[247]=-1;
+C_VRBVOC[248]=-1;
+C_VRBVOC[249]=10212;
+C_VRBVOC[250]=19823;
+C_VRBVOC[251]=2;
+C_VRBVOC[252]=85;
+C_VRBVOC[253]=20565;
+C_VRBVOC[254]=17963;
+C_VRBVOC[255]=17600;
+C_VRBVOC[256]=3580;
+C_VRBVOC[257]=8000;
+C_VRBVOC[258]=32061;
+C_VRBVOC[259]=23200;
+C_VRBVOC[260]=1;
+C_VRBVOC[261]=20587;
+C_VRBVOC[262]=19823;
+C_VRBVOC[263]=8720;
+C_VRBVOC[264]=1;
+C_VRBVOC[265]=20590;
+C_VRBVOC[266]=26459;
+C_VRBVOC[267]=12800;
+C_VRBVOC[268]=26325;
+C_VRBVOC[269]=31160;
+C_VRBVOC[270]=1;
+C_VRBVOC[271]=20592;
+C_VRBVOC[272]=29174;
+C_VRBVOC[273]=11200;
+C_VRBVOC[274]=25801;
+C_VRBVOC[275]=19200;
+C_VRBVOC[276]=1;
+C_VRBVOC[277]=20567;
+C_VRBVOC[278]=29642;
+C_VRBVOC[279]=0;
+C_VRBVOC[280]=4858;
+C_VRBVOC[281]=8779;
+C_VRBVOC[282]=32621;
+C_VRBVOC[283]=5120;
+C_VRBVOC[284]=10214;
+C_VRBVOC[285]=6885;
+C_VRBVOC[286]=1;
+C_VRBVOC[287]=20591;
+C_VRBVOC[288]=30721;
+C_VRBVOC[289]=17800;
+C_VRBVOC[290]=1;
+C_VRBVOC[291]=20601;
+C_VRBVOC[292]=31049;
+C_VRBVOC[293]=22400;
+C_VRBVOC[294]=1;
+C_VRBVOC[295]=20609;
+C_VRBVOC[296]=34180;
+C_VRBVOC[297]=14600;
+C_VRBVOC[298]=10325;
+C_VRBVOC[299]=8000;
+C_VRBVOC[300]=1;
+C_VRBVOC[301]=20593;
+C_VRBVOC[302]=36852;
+C_VRBVOC[303]=17600;
+C_VRBVOC[304]=9;
+C_VRBVOC[305]=20622;
+C_VRBVOC[306]=16470;
+C_VRBVOC[307]=25090;
+C_VRBVOC[308]=-1;
+C_VRBVOC[309]=-1;
+C_VRBVOC[310]=16470;
+C_VRBVOC[311]=25093;
+C_VRBVOC[312]=-1;
+C_VRBVOC[313]=-1;
+C_VRBVOC[314]=2420;
+C_VRBVOC[315]=1731;
+C_VRBVOC[316]=9967;
+C_VRBVOC[317]=13600;
+C_VRBVOC[318]=14970;
+C_VRBVOC[319]=34325;
+C_VRBVOC[320]=13180;
+C_VRBVOC[321]=0;
+C_VRBVOC[322]=13658;
+C_VRBVOC[323]=32000;
+C_VRBVOC[324]=7;
+C_VRBVOC[325]=24717;
+C_VRBVOC[326]=8704;
+C_VRBVOC[327]=0;
+C_VRBVOC[328]=128;
+C_VRBVOC[329]=18434;
+C_VRBVOC[330]=0;
+C_VRBVOC[331]=512;
+C_VRBVOC[332]=3801;
+C_VRBVOC[333]=28960;
+C_VRBVOC[334]=4;
+C_VRBVOC[335]=16514;
+C_VRBVOC[336]=8704;
+C_VRBVOC[337]=0;
+C_VRBVOC[338]=2;
+C_VRBVOC[339]=3941;
+C_VRBVOC[340]=30720;
+C_VRBVOC[341]=5285;
+C_VRBVOC[342]=2160;
+C_VRBVOC[343]=5;
+C_VRBVOC[344]=21592;
+C_VRBVOC[345]=28760;
+C_VRBVOC[346]=25090;
+C_VRBVOC[347]=-1;
+C_VRBVOC[348]=-1;
+C_VRBVOC[349]=4058;
+C_VRBVOC[350]=22400;
+C_VRBVOC[351]=14694;
+C_VRBVOC[352]=15205;
+C_VRBVOC[353]=14963;
+C_VRBVOC[354]=14965;
+C_VRBVOC[355]=7;
+C_VRBVOC[356]=24713;
+C_VRBVOC[357]=25088;
+C_VRBVOC[358]=16;
+C_VRBVOC[359]=0;
+C_VRBVOC[360]=26626;
+C_VRBVOC[361]=8;
+C_VRBVOC[362]=0;
+C_VRBVOC[363]=5289;
+C_VRBVOC[364]=20880;
+C_VRBVOC[365]=12;
+C_VRBVOC[366]=16541;
+C_VRBVOC[367]=8199;
+C_VRBVOC[368]=0;
+C_VRBVOC[369]=2048;
+C_VRBVOC[370]=16542;
+C_VRBVOC[371]=8198;
+C_VRBVOC[372]=0;
+C_VRBVOC[373]=2048;
+C_VRBVOC[374]=16540;
+C_VRBVOC[375]=8192;
+C_VRBVOC[376]=0;
+C_VRBVOC[377]=2048;
+C_VRBVOC[378]=5295;
+C_VRBVOC[379]=30600;
+C_VRBVOC[380]=4;
+C_VRBVOC[381]=16510;
+C_VRBVOC[382]=25088;
+C_VRBVOC[383]=4224;
+C_VRBVOC[384]=0;
+C_VRBVOC[385]=6767;
+C_VRBVOC[386]=0;
+C_VRBVOC[387]=4;
+C_VRBVOC[388]=16473;
+C_VRBVOC[389]=18434;
+C_VRBVOC[390]=4;
+C_VRBVOC[391]=0;
+C_VRBVOC[392]=6779;
+C_VRBVOC[393]=8522;
+C_VRBVOC[394]=4;
+C_VRBVOC[395]=16515;
+C_VRBVOC[396]=8192;
+C_VRBVOC[397]=0;
+C_VRBVOC[398]=2;
+C_VRBVOC[399]=7129;
+C_VRBVOC[400]=22840;
+C_VRBVOC[401]=14922;
+C_VRBVOC[402]=14485;
+C_VRBVOC[403]=31321;
+C_VRBVOC[404]=19695;
+C_VRBVOC[405]=4;
+C_VRBVOC[406]=16520;
+C_VRBVOC[407]=25088;
+C_VRBVOC[408]=256;
+C_VRBVOC[409]=0;
+C_VRBVOC[410]=7135;
+C_VRBVOC[411]=25600;
+C_VRBVOC[412]=29012;
+C_VRBVOC[413]=8059;
+C_VRBVOC[414]=11;
+C_VRBVOC[415]=17553;
+C_VRBVOC[416]=16896;
+C_VRBVOC[417]=-1;
+C_VRBVOC[418]=-1;
+C_VRBVOC[419]=24721;
+C_VRBVOC[420]=16896;
+C_VRBVOC[421]=-1;
+C_VRBVOC[422]=-1;
+C_VRBVOC[423]=25093;
+C_VRBVOC[424]=-1;
+C_VRBVOC[425]=-1;
+C_VRBVOC[426]=8060;
+C_VRBVOC[427]=0;
+C_VRBVOC[428]=5414;
+C_VRBVOC[429]=34125;
+C_VRBVOC[430]=11802;
+C_VRBVOC[431]=3685;
+C_VRBVOC[432]=21654;
+C_VRBVOC[433]=5120;
+C_VRBVOC[434]=32059;
+C_VRBVOC[435]=32200;
+C_VRBVOC[436]=4;
+C_VRBVOC[437]=16519;
+C_VRBVOC[438]=31232;
+C_VRBVOC[439]=1024;
+C_VRBVOC[440]=0;
+C_VRBVOC[441]=8980;
+C_VRBVOC[442]=14967;
+C_VRBVOC[443]=7021;
+C_VRBVOC[444]=30600;
+C_VRBVOC[445]=4;
+C_VRBVOC[446]=16508;
+C_VRBVOC[447]=31232;
+C_VRBVOC[448]=64;
+C_VRBVOC[449]=0;
+C_VRBVOC[450]=11582;
+C_VRBVOC[451]=8000;
+C_VRBVOC[452]=12854;
+C_VRBVOC[453]=6400;
+C_VRBVOC[454]=7014;
+C_VRBVOC[455]=2405;
+C_VRBVOC[456]=11;
+C_VRBVOC[457]=29842;
+C_VRBVOC[458]=8708;
+C_VRBVOC[459]=32;
+C_VRBVOC[460]=0;
+C_VRBVOC[461]=26770;
+C_VRBVOC[462]=8704;
+C_VRBVOC[463]=32;
+C_VRBVOC[464]=0;
+C_VRBVOC[465]=25088;
+C_VRBVOC[466]=-1;
+C_VRBVOC[467]=-1;
+C_VRBVOC[468]=13012;
+C_VRBVOC[469]=19800;
+C_VRBVOC[470]=13160;
+C_VRBVOC[471]=0;
+C_VRBVOC[472]=2;
+C_VRBVOC[473]=1175;
+C_VRBVOC[474]=20631;
+C_VRBVOC[475]=3695;
+C_VRBVOC[476]=36800;
+C_VRBVOC[477]=15;
+C_VRBVOC[478]=25702;
+C_VRBVOC[479]=25095;
+C_VRBVOC[480]=-1;
+C_VRBVOC[481]=-1;
+C_VRBVOC[482]=25090;
+C_VRBVOC[483]=4;
+C_VRBVOC[484]=0;
+C_VRBVOC[485]=16496;
+C_VRBVOC[486]=25095;
+C_VRBVOC[487]=-1;
+C_VRBVOC[488]=-1;
+C_VRBVOC[489]=16501;
+C_VRBVOC[490]=25093;
+C_VRBVOC[491]=-1;
+C_VRBVOC[492]=-1;
+C_VRBVOC[493]=14966;
+C_VRBVOC[494]=19260;
+C_VRBVOC[495]=4;
+C_VRBVOC[496]=28774;
+C_VRBVOC[497]=25090;
+C_VRBVOC[498]=4;
 C_VRBVOC[499]=0;
-C_VRBVOC[500]=2;
-C_VRBVOC[501]=1175;
-C_VRBVOC[502]=20631;
-C_VRBVOC[503]=3695;
-C_VRBVOC[504]=36800;
-C_VRBVOC[505]=15;
-C_VRBVOC[506]=25702;
-C_VRBVOC[507]=25095;
+C_VRBVOC[500]=16853;
+C_VRBVOC[501]=25600;
+C_VRBVOC[502]=19401;
+C_VRBVOC[503]=25600;
+C_VRBVOC[504]=5;
+C_VRBVOC[505]=91;
+C_VRBVOC[506]=16475;
+C_VRBVOC[507]=25089;
 C_VRBVOC[508]=-1;
 C_VRBVOC[509]=-1;
-C_VRBVOC[510]=25090;
-C_VRBVOC[511]=4;
-C_VRBVOC[512]=0;
-C_VRBVOC[513]=16496;
-C_VRBVOC[514]=25095;
-C_VRBVOC[515]=-1;
-C_VRBVOC[516]=-1;
-C_VRBVOC[517]=16501;
-C_VRBVOC[518]=25093;
-C_VRBVOC[519]=-1;
-C_VRBVOC[520]=-1;
-C_VRBVOC[521]=14966;
-C_VRBVOC[522]=19260;
-C_VRBVOC[523]=4;
-C_VRBVOC[524]=28774;
-C_VRBVOC[525]=25090;
-C_VRBVOC[526]=4;
-C_VRBVOC[527]=0;
-C_VRBVOC[528]=16853;
-C_VRBVOC[529]=25600;
-C_VRBVOC[530]=19401;
-C_VRBVOC[531]=25600;
-C_VRBVOC[532]=5;
-C_VRBVOC[533]=91;
-C_VRBVOC[534]=16475;
-C_VRBVOC[535]=25089;
+C_VRBVOC[510]=17972;
+C_VRBVOC[511]=19200;
+C_VRBVOC[512]=21658;
+C_VRBVOC[513]=6618;
+C_VRBVOC[514]=30881;
+C_VRBVOC[515]=40000;
+C_VRBVOC[516]=31201;
+C_VRBVOC[517]=3200;
+C_VRBVOC[518]=6779;
+C_VRBVOC[519]=25660;
+C_VRBVOC[520]=7;
+C_VRBVOC[521]=24715;
+C_VRBVOC[522]=8704;
+C_VRBVOC[523]=0;
+C_VRBVOC[524]=128;
+C_VRBVOC[525]=18434;
+C_VRBVOC[526]=0;
+C_VRBVOC[527]=512;
+C_VRBVOC[528]=18175;
+C_VRBVOC[529]=5240;
+C_VRBVOC[530]=28856;
+C_VRBVOC[531]=0;
+C_VRBVOC[532]=12;
+C_VRBVOC[533]=17526;
+C_VRBVOC[534]=25091;
+C_VRBVOC[535]=-1;
 C_VRBVOC[536]=-1;
-C_VRBVOC[537]=-1;
-C_VRBVOC[538]=17972;
-C_VRBVOC[539]=19200;
-C_VRBVOC[540]=21658;
-C_VRBVOC[541]=6618;
-C_VRBVOC[542]=30881;
-C_VRBVOC[543]=40000;
-C_VRBVOC[544]=31201;
-C_VRBVOC[545]=3200;
-C_VRBVOC[546]=6779;
-C_VRBVOC[547]=25660;
-C_VRBVOC[548]=7;
-C_VRBVOC[549]=24715;
-C_VRBVOC[550]=8704;
+C_VRBVOC[537]=16502;
+C_VRBVOC[538]=25098;
+C_VRBVOC[539]=-1;
+C_VRBVOC[540]=-1;
+C_VRBVOC[541]=16525;
+C_VRBVOC[542]=9734;
+C_VRBVOC[543]=32;
+C_VRBVOC[544]=0;
+C_VRBVOC[545]=19567;
+C_VRBVOC[546]=13600;
+C_VRBVOC[547]=11;
+C_VRBVOC[548]=17531;
+C_VRBVOC[549]=31232;
+C_VRBVOC[550]=64;
 C_VRBVOC[551]=0;
-C_VRBVOC[552]=128;
-C_VRBVOC[553]=18434;
-C_VRBVOC[554]=0;
-C_VRBVOC[555]=512;
-C_VRBVOC[556]=18175;
-C_VRBVOC[557]=5240;
-C_VRBVOC[558]=28856;
-C_VRBVOC[559]=0;
-C_VRBVOC[560]=12;
-C_VRBVOC[561]=17526;
-C_VRBVOC[562]=25091;
-C_VRBVOC[563]=-1;
+C_VRBVOC[552]=24713;
+C_VRBVOC[553]=25088;
+C_VRBVOC[554]=64;
+C_VRBVOC[555]=0;
+C_VRBVOC[556]=22530;
+C_VRBVOC[557]=8;
+C_VRBVOC[558]=0;
+C_VRBVOC[559]=19803;
+C_VRBVOC[560]=17600;
+C_VRBVOC[561]=4;
+C_VRBVOC[562]=16476;
+C_VRBVOC[563]=8192;
 C_VRBVOC[564]=-1;
-C_VRBVOC[565]=16502;
-C_VRBVOC[566]=25098;
-C_VRBVOC[567]=-1;
-C_VRBVOC[568]=-1;
-C_VRBVOC[569]=16525;
-C_VRBVOC[570]=9734;
-C_VRBVOC[571]=32;
-C_VRBVOC[572]=0;
-C_VRBVOC[573]=19567;
-C_VRBVOC[574]=13600;
-C_VRBVOC[575]=11;
-C_VRBVOC[576]=17531;
-C_VRBVOC[577]=31232;
-C_VRBVOC[578]=64;
-C_VRBVOC[579]=0;
-C_VRBVOC[580]=24713;
-C_VRBVOC[581]=25088;
-C_VRBVOC[582]=64;
-C_VRBVOC[583]=0;
-C_VRBVOC[584]=22530;
-C_VRBVOC[585]=8;
-C_VRBVOC[586]=0;
-C_VRBVOC[587]=19803;
-C_VRBVOC[588]=17600;
-C_VRBVOC[589]=4;
-C_VRBVOC[590]=16476;
-C_VRBVOC[591]=8192;
-C_VRBVOC[592]=-1;
-C_VRBVOC[593]=-1;
-C_VRBVOC[594]=19815;
-C_VRBVOC[595]=17600;
-C_VRBVOC[596]=19200;
-C_VRBVOC[597]=0;
-C_VRBVOC[598]=31201;
-C_VRBVOC[599]=29000;
-C_VRBVOC[600]=11266;
-C_VRBVOC[601]=8000;
-C_VRBVOC[602]=13;
-C_VRBVOC[603]=119;
-C_VRBVOC[604]=16503;
-C_VRBVOC[605]=24579;
-C_VRBVOC[606]=-1;
-C_VRBVOC[607]=-1;
-C_VRBVOC[608]=16537;
-C_VRBVOC[609]=25096;
-C_VRBVOC[610]=-1;
+C_VRBVOC[565]=-1;
+C_VRBVOC[566]=19815;
+C_VRBVOC[567]=17600;
+C_VRBVOC[568]=19200;
+C_VRBVOC[569]=0;
+C_VRBVOC[570]=31201;
+C_VRBVOC[571]=29000;
+C_VRBVOC[572]=11266;
+C_VRBVOC[573]=8000;
+C_VRBVOC[574]=13;
+C_VRBVOC[575]=119;
+C_VRBVOC[576]=16503;
+C_VRBVOC[577]=24579;
+C_VRBVOC[578]=-1;
+C_VRBVOC[579]=-1;
+C_VRBVOC[580]=16537;
+C_VRBVOC[581]=25096;
+C_VRBVOC[582]=-1;
+C_VRBVOC[583]=-1;
+C_VRBVOC[584]=16536;
+C_VRBVOC[585]=24581;
+C_VRBVOC[586]=-1;
+C_VRBVOC[587]=-1;
+C_VRBVOC[588]=21012;
+C_VRBVOC[589]=32000;
+C_VRBVOC[590]=19577;
+C_VRBVOC[591]=33966;
+C_VRBVOC[592]=4;
+C_VRBVOC[593]=28773;
+C_VRBVOC[594]=25090;
+C_VRBVOC[595]=8;
+C_VRBVOC[596]=0;
+C_VRBVOC[597]=21422;
+C_VRBVOC[598]=8000;
+C_VRBVOC[599]=4;
+C_VRBVOC[600]=16506;
+C_VRBVOC[601]=8192;
+C_VRBVOC[602]=-1;
+C_VRBVOC[603]=-1;
+C_VRBVOC[604]=26452;
+C_VRBVOC[605]=19200;
+C_VRBVOC[606]=32847;
+C_VRBVOC[607]=0;
+C_VRBVOC[608]=8;
+C_VRBVOC[609]=17530;
+C_VRBVOC[610]=8704;
 C_VRBVOC[611]=-1;
-C_VRBVOC[612]=16536;
-C_VRBVOC[613]=24581;
-C_VRBVOC[614]=-1;
+C_VRBVOC[612]=-1;
+C_VRBVOC[613]=16506;
+C_VRBVOC[614]=8714;
 C_VRBVOC[615]=-1;
-C_VRBVOC[616]=21012;
-C_VRBVOC[617]=32000;
-C_VRBVOC[618]=19577;
-C_VRBVOC[619]=33966;
-C_VRBVOC[620]=4;
-C_VRBVOC[621]=28773;
-C_VRBVOC[622]=25090;
-C_VRBVOC[623]=8;
-C_VRBVOC[624]=0;
-C_VRBVOC[625]=21422;
-C_VRBVOC[626]=8000;
-C_VRBVOC[627]=4;
-C_VRBVOC[628]=16506;
-C_VRBVOC[629]=8192;
+C_VRBVOC[616]=-1;
+C_VRBVOC[617]=21654;
+C_VRBVOC[618]=11200;
+C_VRBVOC[619]=12843;
+C_VRBVOC[620]=17600;
+C_VRBVOC[621]=10335;
+C_VRBVOC[622]=3200;
+C_VRBVOC[623]=6453;
+C_VRBVOC[624]=1885;
+C_VRBVOC[625]=5;
+C_VRBVOC[626]=21642;
+C_VRBVOC[627]=28810;
+C_VRBVOC[628]=18434;
+C_VRBVOC[629]=-1;
 C_VRBVOC[630]=-1;
-C_VRBVOC[631]=-1;
-C_VRBVOC[632]=26452;
-C_VRBVOC[633]=19200;
-C_VRBVOC[634]=32847;
-C_VRBVOC[635]=0;
-C_VRBVOC[636]=8;
-C_VRBVOC[637]=17530;
-C_VRBVOC[638]=8704;
-C_VRBVOC[639]=-1;
-C_VRBVOC[640]=-1;
-C_VRBVOC[641]=16506;
-C_VRBVOC[642]=8714;
-C_VRBVOC[643]=-1;
-C_VRBVOC[644]=-1;
-C_VRBVOC[645]=21654;
-C_VRBVOC[646]=11200;
-C_VRBVOC[647]=12843;
-C_VRBVOC[648]=17600;
-C_VRBVOC[649]=10335;
-C_VRBVOC[650]=3200;
-C_VRBVOC[651]=6453;
-C_VRBVOC[652]=1885;
-C_VRBVOC[653]=5;
-C_VRBVOC[654]=21642;
-C_VRBVOC[655]=28810;
-C_VRBVOC[656]=18434;
-C_VRBVOC[657]=-1;
-C_VRBVOC[658]=-1;
-C_VRBVOC[659]=24645;
-C_VRBVOC[660]=22400;
-C_VRBVOC[661]=11;
-C_VRBVOC[662]=17533;
-C_VRBVOC[663]=25088;
-C_VRBVOC[664]=4224;
-C_VRBVOC[665]=0;
-C_VRBVOC[666]=24701;
-C_VRBVOC[667]=25088;
-C_VRBVOC[668]=4224;
-C_VRBVOC[669]=0;
-C_VRBVOC[670]=22530;
-C_VRBVOC[671]=4;
-C_VRBVOC[672]=512;
-C_VRBVOC[673]=25963;
-C_VRBVOC[674]=17600;
-C_VRBVOC[675]=4;
-C_VRBVOC[676]=16516;
-C_VRBVOC[677]=25095;
-C_VRBVOC[678]=8192;
-C_VRBVOC[679]=32;
-C_VRBVOC[680]=26101;
-C_VRBVOC[681]=11200;
-C_VRBVOC[682]=11701;
-C_VRBVOC[683]=8000;
-C_VRBVOC[684]=25660;
-C_VRBVOC[685]=5120;
-C_VRBVOC[686]=4;
-C_VRBVOC[687]=28778;
-C_VRBVOC[688]=25090;
-C_VRBVOC[689]=-1;
-C_VRBVOC[690]=-1;
-C_VRBVOC[691]=26211;
-C_VRBVOC[692]=8000;
-C_VRBVOC[693]=3925;
-C_VRBVOC[694]=2040;
-C_VRBVOC[695]=16042;
-C_VRBVOC[696]=0;
-C_VRBVOC[697]=7;
-C_VRBVOC[698]=24714;
-C_VRBVOC[699]=8704;
-C_VRBVOC[700]=0;
-C_VRBVOC[701]=128;
-C_VRBVOC[702]=18434;
-C_VRBVOC[703]=0;
-C_VRBVOC[704]=512;
-C_VRBVOC[705]=26221;
-C_VRBVOC[706]=28800;
-C_VRBVOC[707]=31049;
-C_VRBVOC[708]=19680;
-C_VRBVOC[709]=11;
-C_VRBVOC[710]=17555;
-C_VRBVOC[711]=17408;
-C_VRBVOC[712]=256;
-C_VRBVOC[713]=0;
-C_VRBVOC[714]=24723;
-C_VRBVOC[715]=17408;
-C_VRBVOC[716]=256;
-C_VRBVOC[717]=0;
-C_VRBVOC[718]=24581;
-C_VRBVOC[719]=-1;
-C_VRBVOC[720]=-1;
-C_VRBVOC[721]=26453;
-C_VRBVOC[722]=25600;
-C_VRBVOC[723]=4;
-C_VRBVOC[724]=24730;
-C_VRBVOC[725]=24583;
+C_VRBVOC[631]=24645;
+C_VRBVOC[632]=22400;
+C_VRBVOC[633]=11;
+C_VRBVOC[634]=17533;
+C_VRBVOC[635]=25088;
+C_VRBVOC[636]=4224;
+C_VRBVOC[637]=0;
+C_VRBVOC[638]=24701;
+C_VRBVOC[639]=25088;
+C_VRBVOC[640]=4224;
+C_VRBVOC[641]=0;
+C_VRBVOC[642]=22530;
+C_VRBVOC[643]=4;
+C_VRBVOC[644]=512;
+C_VRBVOC[645]=25963;
+C_VRBVOC[646]=17600;
+C_VRBVOC[647]=4;
+C_VRBVOC[648]=16516;
+C_VRBVOC[649]=25095;
+C_VRBVOC[650]=8192;
+C_VRBVOC[651]=32;
+C_VRBVOC[652]=26101;
+C_VRBVOC[653]=11200;
+C_VRBVOC[654]=11701;
+C_VRBVOC[655]=8000;
+C_VRBVOC[656]=25660;
+C_VRBVOC[657]=5120;
+C_VRBVOC[658]=4;
+C_VRBVOC[659]=28778;
+C_VRBVOC[660]=25090;
+C_VRBVOC[661]=-1;
+C_VRBVOC[662]=-1;
+C_VRBVOC[663]=26211;
+C_VRBVOC[664]=8000;
+C_VRBVOC[665]=3925;
+C_VRBVOC[666]=2040;
+C_VRBVOC[667]=16042;
+C_VRBVOC[668]=0;
+C_VRBVOC[669]=7;
+C_VRBVOC[670]=24714;
+C_VRBVOC[671]=8704;
+C_VRBVOC[672]=0;
+C_VRBVOC[673]=128;
+C_VRBVOC[674]=18434;
+C_VRBVOC[675]=0;
+C_VRBVOC[676]=512;
+C_VRBVOC[677]=26221;
+C_VRBVOC[678]=28800;
+C_VRBVOC[679]=31049;
+C_VRBVOC[680]=19680;
+C_VRBVOC[681]=11;
+C_VRBVOC[682]=17555;
+C_VRBVOC[683]=17408;
+C_VRBVOC[684]=256;
+C_VRBVOC[685]=0;
+C_VRBVOC[686]=24723;
+C_VRBVOC[687]=17408;
+C_VRBVOC[688]=256;
+C_VRBVOC[689]=0;
+C_VRBVOC[690]=24581;
+C_VRBVOC[691]=-1;
+C_VRBVOC[692]=-1;
+C_VRBVOC[693]=26453;
+C_VRBVOC[694]=25600;
+C_VRBVOC[695]=4;
+C_VRBVOC[696]=24730;
+C_VRBVOC[697]=24583;
+C_VRBVOC[698]=-1;
+C_VRBVOC[699]=-1;
+C_VRBVOC[700]=26460;
+C_VRBVOC[701]=0;
+C_VRBVOC[702]=14979;
+C_VRBVOC[703]=8740;
+C_VRBVOC[704]=31221;
+C_VRBVOC[705]=9840;
+C_VRBVOC[706]=26081;
+C_VRBVOC[707]=5000;
+C_VRBVOC[708]=8;
+C_VRBVOC[709]=29840;
+C_VRBVOC[710]=25093;
+C_VRBVOC[711]=-1;
+C_VRBVOC[712]=-1;
+C_VRBVOC[713]=16529;
+C_VRBVOC[714]=25094;
+C_VRBVOC[715]=-1;
+C_VRBVOC[716]=-1;
+C_VRBVOC[717]=28849;
+C_VRBVOC[718]=30600;
+C_VRBVOC[719]=19566;
+C_VRBVOC[720]=32000;
+C_VRBVOC[721]=5;
+C_VRBVOC[722]=21613;
+C_VRBVOC[723]=16493;
+C_VRBVOC[724]=25095;
+C_VRBVOC[725]=-1;
 C_VRBVOC[726]=-1;
-C_VRBVOC[727]=-1;
-C_VRBVOC[728]=26460;
-C_VRBVOC[729]=0;
-C_VRBVOC[730]=14979;
-C_VRBVOC[731]=8740;
-C_VRBVOC[732]=31221;
-C_VRBVOC[733]=9840;
-C_VRBVOC[734]=26081;
-C_VRBVOC[735]=5000;
-C_VRBVOC[736]=8;
-C_VRBVOC[737]=29840;
-C_VRBVOC[738]=25093;
-C_VRBVOC[739]=-1;
-C_VRBVOC[740]=-1;
-C_VRBVOC[741]=16529;
-C_VRBVOC[742]=25094;
-C_VRBVOC[743]=-1;
-C_VRBVOC[744]=-1;
-C_VRBVOC[745]=28849;
-C_VRBVOC[746]=30600;
-C_VRBVOC[747]=19566;
-C_VRBVOC[748]=32000;
-C_VRBVOC[749]=5;
-C_VRBVOC[750]=21613;
-C_VRBVOC[751]=16493;
-C_VRBVOC[752]=25095;
-C_VRBVOC[753]=-1;
-C_VRBVOC[754]=-1;
-C_VRBVOC[755]=29001;
-C_VRBVOC[756]=6400;
-C_VRBVOC[757]=30849;
-C_VRBVOC[758]=20800;
-C_VRBVOC[759]=11;
-C_VRBVOC[760]=17508;
-C_VRBVOC[761]=29184;
-C_VRBVOC[762]=16384;
-C_VRBVOC[763]=0;
-C_VRBVOC[764]=24676;
-C_VRBVOC[765]=29184;
-C_VRBVOC[766]=16384;
-C_VRBVOC[767]=0;
-C_VRBVOC[768]=25090;
-C_VRBVOC[769]=-1;
-C_VRBVOC[770]=-1;
-C_VRBVOC[771]=31218;
-C_VRBVOC[772]=14845;
-C_VRBVOC[773]=12;
-C_VRBVOC[774]=24717;
-C_VRBVOC[775]=9728;
-C_VRBVOC[776]=32;
-C_VRBVOC[777]=0;
-C_VRBVOC[778]=18434;
-C_VRBVOC[779]=0;
-C_VRBVOC[780]=512;
-C_VRBVOC[781]=17549;
-C_VRBVOC[782]=9728;
-C_VRBVOC[783]=32;
-C_VRBVOC[784]=0;
-C_VRBVOC[785]=20603;
-C_VRBVOC[786]=31329;
-C_VRBVOC[787]=22680;
-C_VRBVOC[788]=32338;
-C_VRBVOC[789]=34380;
-C_VRBVOC[790]=7;
-C_VRBVOC[791]=24716;
-C_VRBVOC[792]=18432;
-C_VRBVOC[793]=0;
-C_VRBVOC[794]=512;
-C_VRBVOC[795]=8707;
-C_VRBVOC[796]=0;
-C_VRBVOC[797]=128;
-C_VRBVOC[798]=32051;
-C_VRBVOC[799]=8000;
-C_VRBVOC[800]=11420;
-C_VRBVOC[801]=0;
-C_VRBVOC[802]=13412;
-C_VRBVOC[803]=6400;
-C_VRBVOC[804]=4858;
-C_VRBVOC[805]=29800;
-C_VRBVOC[806]=29013;
-C_VRBVOC[807]=24885;
-C_VRBVOC[808]=4;
-C_VRBVOC[809]=16516;
-C_VRBVOC[810]=25088;
-C_VRBVOC[811]=8192;
-C_VRBVOC[812]=32;
-C_VRBVOC[813]=32212;
-C_VRBVOC[814]=19200;
-C_VRBVOC[815]=5413;
-C_VRBVOC[816]=20854;
-C_VRBVOC[817]=29017;
-C_VRBVOC[818]=33819;
-C_VRBVOC[819]=4;
-C_VRBVOC[820]=16527;
-C_VRBVOC[821]=8192;
-C_VRBVOC[822]=0;
-C_VRBVOC[823]=1024;
-C_VRBVOC[824]=32338;
-C_VRBVOC[825]=24920;
-C_VRBVOC[826]=13658;
-C_VRBVOC[827]=19200;
-C_VRBVOC[828]=5141;
-C_VRBVOC[829]=5240;
-C_VRBVOC[830]=14;
-C_VRBVOC[831]=24724;
-C_VRBVOC[832]=18432;
-C_VRBVOC[833]=-1;
-C_VRBVOC[834]=-1;
-C_VRBVOC[835]=8707;
-C_VRBVOC[836]=32;
-C_VRBVOC[837]=0;
-C_VRBVOC[838]=24724;
-C_VRBVOC[839]=18432;
-C_VRBVOC[840]=-1;
-C_VRBVOC[841]=-1;
-C_VRBVOC[842]=8706;
-C_VRBVOC[843]=32;
+C_VRBVOC[727]=29001;
+C_VRBVOC[728]=6400;
+C_VRBVOC[729]=30849;
+C_VRBVOC[730]=20800;
+C_VRBVOC[731]=11;
+C_VRBVOC[732]=17508;
+C_VRBVOC[733]=29184;
+C_VRBVOC[734]=16384;
+C_VRBVOC[735]=0;
+C_VRBVOC[736]=24676;
+C_VRBVOC[737]=29184;
+C_VRBVOC[738]=16384;
+C_VRBVOC[739]=0;
+C_VRBVOC[740]=25090;
+C_VRBVOC[741]=-1;
+C_VRBVOC[742]=-1;
+C_VRBVOC[743]=31218;
+C_VRBVOC[744]=14845;
+C_VRBVOC[745]=12;
+C_VRBVOC[746]=24717;
+C_VRBVOC[747]=9728;
+C_VRBVOC[748]=32;
+C_VRBVOC[749]=0;
+C_VRBVOC[750]=18434;
+C_VRBVOC[751]=0;
+C_VRBVOC[752]=512;
+C_VRBVOC[753]=17549;
+C_VRBVOC[754]=9728;
+C_VRBVOC[755]=32;
+C_VRBVOC[756]=0;
+C_VRBVOC[757]=20603;
+C_VRBVOC[758]=31329;
+C_VRBVOC[759]=22680;
+C_VRBVOC[760]=32338;
+C_VRBVOC[761]=34380;
+C_VRBVOC[762]=7;
+C_VRBVOC[763]=24716;
+C_VRBVOC[764]=18432;
+C_VRBVOC[765]=0;
+C_VRBVOC[766]=512;
+C_VRBVOC[767]=8707;
+C_VRBVOC[768]=0;
+C_VRBVOC[769]=128;
+C_VRBVOC[770]=32051;
+C_VRBVOC[771]=8000;
+C_VRBVOC[772]=11420;
+C_VRBVOC[773]=0;
+C_VRBVOC[774]=13412;
+C_VRBVOC[775]=6400;
+C_VRBVOC[776]=4858;
+C_VRBVOC[777]=29800;
+C_VRBVOC[778]=29013;
+C_VRBVOC[779]=24885;
+C_VRBVOC[780]=4;
+C_VRBVOC[781]=16516;
+C_VRBVOC[782]=25088;
+C_VRBVOC[783]=8192;
+C_VRBVOC[784]=32;
+C_VRBVOC[785]=32212;
+C_VRBVOC[786]=19200;
+C_VRBVOC[787]=5413;
+C_VRBVOC[788]=20854;
+C_VRBVOC[789]=29017;
+C_VRBVOC[790]=33819;
+C_VRBVOC[791]=4;
+C_VRBVOC[792]=16527;
+C_VRBVOC[793]=8192;
+C_VRBVOC[794]=0;
+C_VRBVOC[795]=1024;
+C_VRBVOC[796]=32338;
+C_VRBVOC[797]=24920;
+C_VRBVOC[798]=13658;
+C_VRBVOC[799]=19200;
+C_VRBVOC[800]=5141;
+C_VRBVOC[801]=5240;
+C_VRBVOC[802]=14;
+C_VRBVOC[803]=24724;
+C_VRBVOC[804]=18432;
+C_VRBVOC[805]=-1;
+C_VRBVOC[806]=-1;
+C_VRBVOC[807]=8707;
+C_VRBVOC[808]=32;
+C_VRBVOC[809]=0;
+C_VRBVOC[810]=24724;
+C_VRBVOC[811]=18432;
+C_VRBVOC[812]=-1;
+C_VRBVOC[813]=-1;
+C_VRBVOC[814]=8706;
+C_VRBVOC[815]=32;
+C_VRBVOC[816]=0;
+C_VRBVOC[817]=32365;
+C_VRBVOC[818]=0;
+C_VRBVOC[819]=9659;
+C_VRBVOC[820]=32214;
+C_VRBVOC[821]=11;
+C_VRBVOC[822]=28786;
+C_VRBVOC[823]=25092;
+C_VRBVOC[824]=-1;
+C_VRBVOC[825]=-1;
+C_VRBVOC[826]=24691;
+C_VRBVOC[827]=8704;
+C_VRBVOC[828]=32;
+C_VRBVOC[829]=0;
+C_VRBVOC[830]=27138;
+C_VRBVOC[831]=4;
+C_VRBVOC[832]=0;
+C_VRBVOC[833]=32858;
+C_VRBVOC[834]=22400;
+C_VRBVOC[835]=30620;
+C_VRBVOC[836]=0;
+C_VRBVOC[837]=22;
+C_VRBVOC[838]=25716;
+C_VRBVOC[839]=25088;
+C_VRBVOC[840]=2;
+C_VRBVOC[841]=0;
+C_VRBVOC[842]=26626;
+C_VRBVOC[843]=4;
 C_VRBVOC[844]=0;
-C_VRBVOC[845]=32365;
-C_VRBVOC[846]=0;
-C_VRBVOC[847]=9659;
-C_VRBVOC[848]=32214;
-C_VRBVOC[849]=11;
-C_VRBVOC[850]=28786;
-C_VRBVOC[851]=25092;
-C_VRBVOC[852]=-1;
-C_VRBVOC[853]=-1;
-C_VRBVOC[854]=24691;
-C_VRBVOC[855]=8704;
-C_VRBVOC[856]=32;
-C_VRBVOC[857]=0;
-C_VRBVOC[858]=27138;
-C_VRBVOC[859]=4;
-C_VRBVOC[860]=0;
-C_VRBVOC[861]=32858;
-C_VRBVOC[862]=22400;
-C_VRBVOC[863]=30620;
-C_VRBVOC[864]=0;
-C_VRBVOC[865]=22;
-C_VRBVOC[866]=25716;
-C_VRBVOC[867]=25088;
-C_VRBVOC[868]=2;
+C_VRBVOC[845]=16507;
+C_VRBVOC[846]=31242;
+C_VRBVOC[847]=64;
+C_VRBVOC[848]=0;
+C_VRBVOC[849]=16508;
+C_VRBVOC[850]=31243;
+C_VRBVOC[851]=64;
+C_VRBVOC[852]=0;
+C_VRBVOC[853]=24735;
+C_VRBVOC[854]=25088;
+C_VRBVOC[855]=2;
+C_VRBVOC[856]=0;
+C_VRBVOC[857]=8196;
+C_VRBVOC[858]=-1;
+C_VRBVOC[859]=-1;
+C_VRBVOC[860]=34172;
+C_VRBVOC[861]=24131;
+C_VRBVOC[862]=7;
+C_VRBVOC[863]=24669;
+C_VRBVOC[864]=8704;
+C_VRBVOC[865]=-1;
+C_VRBVOC[866]=-1;
+C_VRBVOC[867]=30722;
+C_VRBVOC[868]=4;
 C_VRBVOC[869]=0;
-C_VRBVOC[870]=26626;
-C_VRBVOC[871]=4;
-C_VRBVOC[872]=0;
-C_VRBVOC[873]=16507;
-C_VRBVOC[874]=31242;
-C_VRBVOC[875]=64;
-C_VRBVOC[876]=0;
-C_VRBVOC[877]=16508;
-C_VRBVOC[878]=31243;
-C_VRBVOC[879]=64;
-C_VRBVOC[880]=0;
-C_VRBVOC[881]=24735;
-C_VRBVOC[882]=25088;
-C_VRBVOC[883]=2;
-C_VRBVOC[884]=0;
-C_VRBVOC[885]=8196;
-C_VRBVOC[886]=-1;
-C_VRBVOC[887]=-1;
-C_VRBVOC[888]=34172;
-C_VRBVOC[889]=24131;
-C_VRBVOC[890]=7;
-C_VRBVOC[891]=24669;
-C_VRBVOC[892]=8704;
-C_VRBVOC[893]=-1;
-C_VRBVOC[894]=-1;
-C_VRBVOC[895]=30722;
-C_VRBVOC[896]=4;
-C_VRBVOC[897]=0;
-C_VRBVOC[898]=36851;
-C_VRBVOC[899]=8000;
-C_VRBVOC[900]=31258;
-C_VRBVOC[901]=26329;
-C_VRBVOC[902]=2081;
-C_VRBVOC[903]=29320;
-C_VRBVOC[904]=31201;
-C_VRBVOC[905]=29612;
-C_VRBVOC[906]=8;
-C_VRBVOC[907]=17512;
-C_VRBVOC[908]=8192;
-C_VRBVOC[909]=32;
-C_VRBVOC[910]=0;
-C_VRBVOC[911]=16488;
-C_VRBVOC[912]=8199;
-C_VRBVOC[913]=32;
-C_VRBVOC[914]=0;
-C_VRBVOC[915]=36862;
-C_VRBVOC[916]=8000;
-C_VRBVOC[917]=10081;
-C_VRBVOC[918]=34180;
-C_VRBVOC[919]=3921;
-C_VRBVOC[920]=22569;
-C_VRBVOC[921]=4;
-C_VRBVOC[922]=16492;
-C_VRBVOC[923]=16384;
-C_VRBVOC[924]=-1;
-C_VRBVOC[925]=-1;
-C_VRBVOC[926]=37174;
-C_VRBVOC[927]=6400;
-C_VRBVOC[928]=5;
-C_VRBVOC[929]=20635;
-C_VRBVOC[930]=16539;
-C_VRBVOC[931]=25095;
-C_VRBVOC[932]=-1;
-C_VRBVOC[933]=-1;
-C_VRBVOC[934]=-1;
+C_VRBVOC[870]=36851;
+C_VRBVOC[871]=8000;
+C_VRBVOC[872]=31258;
+C_VRBVOC[873]=26329;
+C_VRBVOC[874]=2081;
+C_VRBVOC[875]=29320;
+C_VRBVOC[876]=31201;
+C_VRBVOC[877]=29612;
+C_VRBVOC[878]=8;
+C_VRBVOC[879]=17512;
+C_VRBVOC[880]=8192;
+C_VRBVOC[881]=32;
+C_VRBVOC[882]=0;
+C_VRBVOC[883]=16488;
+C_VRBVOC[884]=8199;
+C_VRBVOC[885]=32;
+C_VRBVOC[886]=0;
+C_VRBVOC[887]=36862;
+C_VRBVOC[888]=8000;
+C_VRBVOC[889]=10081;
+C_VRBVOC[890]=34180;
+C_VRBVOC[891]=3921;
+C_VRBVOC[892]=22569;
+C_VRBVOC[893]=4;
+C_VRBVOC[894]=16492;
+C_VRBVOC[895]=16384;
+C_VRBVOC[896]=-1;
+C_VRBVOC[897]=-1;
+C_VRBVOC[898]=37174;
+C_VRBVOC[899]=6400;
+C_VRBVOC[900]=5;
+C_VRBVOC[901]=20635;
+C_VRBVOC[902]=16539;
+C_VRBVOC[903]=25095;
+C_VRBVOC[904]=-1;
+C_VRBVOC[905]=-1;
+C_VRBVOC[906]=-1;
 C_OBJVOC[0]=3247;
 C_OBJVOC[1]=0;
 C_OBJVOC[2]=1;
@@ -5660,997 +5137,983 @@ C_OBJVOC[30]=25965;
 C_OBJVOC[31]=5000;
 C_OBJVOC[32]=4;
 C_OBJVOC[33]=143;
-C_OBJVOC[34]=186;
-C_OBJVOC[35]=30881;
-C_OBJVOC[36]=11200;
-C_OBJVOC[37]=4;
-C_OBJVOC[38]=5401;
-C_OBJVOC[39]=19200;
-C_OBJVOC[40]=5;
-C_OBJVOC[41]=25972;
-C_OBJVOC[42]=8000;
-C_OBJVOC[43]=5;
-C_OBJVOC[44]=18;
-C_OBJVOC[45]=38;
-C_OBJVOC[46]=78;
-C_OBJVOC[47]=87;
-C_OBJVOC[48]=88;
-C_OBJVOC[49]=13001;
-C_OBJVOC[50]=25600;
-C_OBJVOC[51]=5;
-C_OBJVOC[52]=9967;
-C_OBJVOC[53]=34329;
-C_OBJVOC[54]=6;
-C_OBJVOC[55]=20843;
-C_OBJVOC[56]=13174;
-C_OBJVOC[57]=7;
-C_OBJVOC[58]=25776;
-C_OBJVOC[59]=50800;
-C_OBJVOC[60]=7;
-C_OBJVOC[61]=25776;
-C_OBJVOC[62]=50840;
-C_OBJVOC[63]=7;
-C_OBJVOC[64]=7145;
-C_OBJVOC[65]=8720;
-C_OBJVOC[66]=7;
-C_OBJVOC[67]=19564;
-C_OBJVOC[68]=0;
-C_OBJVOC[69]=7;
-C_OBJVOC[70]=6761;
-C_OBJVOC[71]=21414;
-C_OBJVOC[72]=8;
-C_OBJVOC[73]=4859;
-C_OBJVOC[74]=8000;
-C_OBJVOC[75]=9;
-C_OBJVOC[76]=123;
-C_OBJVOC[77]=3820;
-C_OBJVOC[78]=32485;
-C_OBJVOC[79]=10;
-C_OBJVOC[80]=121;
-C_OBJVOC[81]=5414;
-C_OBJVOC[82]=32049;
-C_OBJVOC[83]=10;
-C_OBJVOC[84]=36860;
-C_OBJVOC[85]=8720;
-C_OBJVOC[86]=11;
-C_OBJVOC[87]=209;
-C_OBJVOC[88]=28041;
-C_OBJVOC[89]=23209;
-C_OBJVOC[90]=11;
-C_OBJVOC[91]=209;
-C_OBJVOC[92]=19577;
-C_OBJVOC[93]=33964;
-C_OBJVOC[94]=11;
-C_OBJVOC[95]=209;
-C_OBJVOC[96]=14095;
-C_OBJVOC[97]=0;
-C_OBJVOC[98]=11;
-C_OBJVOC[99]=209;
-C_OBJVOC[100]=29416;
-C_OBJVOC[101]=8000;
-C_OBJVOC[102]=12;
-C_OBJVOC[103]=101;
-C_OBJVOC[104]=13013;
-C_OBJVOC[105]=25600;
-C_OBJVOC[106]=12;
-C_OBJVOC[107]=5409;
-C_OBJVOC[108]=19200;
-C_OBJVOC[109]=12;
-C_OBJVOC[110]=110;
-C_OBJVOC[111]=18169;
-C_OBJVOC[112]=9800;
-C_OBJVOC[113]=13;
-C_OBJVOC[114]=21;
-C_OBJVOC[115]=3681;
-C_OBJVOC[116]=6600;
-C_OBJVOC[117]=13;
-C_OBJVOC[118]=14;
-C_OBJVOC[119]=31335;
-C_OBJVOC[120]=28960;
-C_OBJVOC[121]=14;
-C_OBJVOC[122]=24723;
-C_OBJVOC[123]=13529;
-C_OBJVOC[124]=14;
-C_OBJVOC[125]=11681;
-C_OBJVOC[126]=20978;
-C_OBJVOC[127]=14;
-C_OBJVOC[128]=19253;
-C_OBJVOC[129]=25600;
-C_OBJVOC[130]=15;
-C_OBJVOC[131]=16;
-C_OBJVOC[132]=22;
-C_OBJVOC[133]=19254;
-C_OBJVOC[134]=32218;
-C_OBJVOC[135]=15;
-C_OBJVOC[136]=16;
-C_OBJVOC[137]=22;
-C_OBJVOC[138]=29647;
-C_OBJVOC[139]=0;
-C_OBJVOC[140]=17;
-C_OBJVOC[141]=4858;
-C_OBJVOC[142]=25820;
-C_OBJVOC[143]=17;
-C_OBJVOC[144]=19401;
-C_OBJVOC[145]=35419;
-C_OBJVOC[146]=18;
-C_OBJVOC[147]=19401;
-C_OBJVOC[148]=9600;
-C_OBJVOC[149]=18;
-C_OBJVOC[150]=32735;
-C_OBJVOC[151]=19680;
-C_OBJVOC[152]=19;
-C_OBJVOC[153]=2565;
-C_OBJVOC[154]=0;
-C_OBJVOC[155]=20;
-C_OBJVOC[156]=6774;
-C_OBJVOC[157]=22618;
-C_OBJVOC[158]=3;
-C_OBJVOC[159]=17825;
-C_OBJVOC[160]=30400;
-C_OBJVOC[161]=23;
-C_OBJVOC[162]=17825;
-C_OBJVOC[163]=0;
-C_OBJVOC[164]=23;
-C_OBJVOC[165]=30620;
-C_OBJVOC[166]=0;
-C_OBJVOC[167]=23;
-C_OBJVOC[168]=3814;
-C_OBJVOC[169]=8760;
-C_OBJVOC[170]=24;
-C_OBJVOC[171]=30845;
-C_OBJVOC[172]=19420;
-C_OBJVOC[173]=24;
-C_OBJVOC[174]=3804;
-C_OBJVOC[175]=40000;
-C_OBJVOC[176]=24;
-C_OBJVOC[177]=73;
-C_OBJVOC[178]=5409;
-C_OBJVOC[179]=23160;
-C_OBJVOC[180]=25;
-C_OBJVOC[181]=3258;
-C_OBJVOC[182]=0;
-C_OBJVOC[183]=26;
-C_OBJVOC[184]=165;
-C_OBJVOC[185]=168;
-C_OBJVOC[186]=22603;
-C_OBJVOC[187]=18081;
-C_OBJVOC[188]=27;
-C_OBJVOC[189]=25801;
-C_OBJVOC[190]=29299;
-C_OBJVOC[191]=27;
-C_OBJVOC[192]=21178;
-C_OBJVOC[193]=29418;
-C_OBJVOC[194]=28;
-C_OBJVOC[195]=29;
-C_OBJVOC[196]=212;
-C_OBJVOC[197]=14525;
-C_OBJVOC[198]=0;
-C_OBJVOC[199]=30;
-C_OBJVOC[200]=20859;
-C_OBJVOC[201]=30400;
-C_OBJVOC[202]=30;
-C_OBJVOC[203]=11681;
-C_OBJVOC[204]=5165;
-C_OBJVOC[205]=30;
-C_OBJVOC[206]=29642;
-C_OBJVOC[207]=40000;
-C_OBJVOC[208]=31;
-C_OBJVOC[209]=32729;
-C_OBJVOC[210]=6614;
-C_OBJVOC[211]=32;
-C_OBJVOC[212]=10218;
-C_OBJVOC[213]=17600;
-C_OBJVOC[214]=32;
-C_OBJVOC[215]=5406;
-C_OBJVOC[216]=9974;
-C_OBJVOC[217]=33;
-C_OBJVOC[218]=4859;
-C_OBJVOC[219]=17820;
-C_OBJVOC[220]=33;
-C_OBJVOC[221]=32618;
-C_OBJVOC[222]=5120;
-C_OBJVOC[223]=34;
-C_OBJVOC[224]=4847;
-C_OBJVOC[225]=8000;
-C_OBJVOC[226]=35;
-C_OBJVOC[227]=36;
-C_OBJVOC[228]=124;
-C_OBJVOC[229]=125;
-C_OBJVOC[230]=7253;
-C_OBJVOC[231]=4121;
-C_OBJVOC[232]=35;
-C_OBJVOC[233]=36;
-C_OBJVOC[234]=3259;
-C_OBJVOC[235]=17820;
-C_OBJVOC[236]=35;
-C_OBJVOC[237]=36;
-C_OBJVOC[238]=98;
-C_OBJVOC[239]=113;
-C_OBJVOC[240]=3921;
-C_OBJVOC[241]=5012;
-C_OBJVOC[242]=37;
-C_OBJVOC[243]=16223;
-C_OBJVOC[244]=8480;
-C_OBJVOC[245]=37;
-C_OBJVOC[246]=32373;
-C_OBJVOC[247]=3418;
-C_OBJVOC[248]=38;
-C_OBJVOC[249]=3824;
-C_OBJVOC[250]=0;
-C_OBJVOC[251]=39;
-C_OBJVOC[252]=53;
-C_OBJVOC[253]=105;
-C_OBJVOC[254]=31218;
-C_OBJVOC[255]=1769;
-C_OBJVOC[256]=40;
-C_OBJVOC[257]=35575;
-C_OBJVOC[258]=19574;
-C_OBJVOC[259]=40;
-C_OBJVOC[260]=8567;
-C_OBJVOC[261]=28862;
-C_OBJVOC[262]=41;
-C_OBJVOC[263]=14979;
-C_OBJVOC[264]=5529;
-C_OBJVOC[265]=41;
-C_OBJVOC[266]=44;
-C_OBJVOC[267]=11535;
-C_OBJVOC[268]=31200;
-C_OBJVOC[269]=42;
-C_OBJVOC[270]=31049;
-C_OBJVOC[271]=29180;
-C_OBJVOC[272]=42;
-C_OBJVOC[273]=9965;
-C_OBJVOC[274]=22560;
-C_OBJVOC[275]=42;
-C_OBJVOC[276]=11921;
-C_OBJVOC[277]=14880;
-C_OBJVOC[278]=43;
-C_OBJVOC[279]=26321;
-C_OBJVOC[280]=40218;
-C_OBJVOC[281]=44;
-C_OBJVOC[282]=47;
-C_OBJVOC[283]=32741;
-C_OBJVOC[284]=22840;
-C_OBJVOC[285]=45;
-C_OBJVOC[286]=5125;
-C_OBJVOC[287]=31200;
-C_OBJVOC[288]=45;
-C_OBJVOC[289]=3412;
-C_OBJVOC[290]=19200;
-C_OBJVOC[291]=46;
-C_OBJVOC[292]=3815;
-C_OBJVOC[293]=17600;
-C_OBJVOC[294]=47;
-C_OBJVOC[295]=49;
-C_OBJVOC[296]=114;
-C_OBJVOC[297]=115;
-C_OBJVOC[298]=116;
-C_OBJVOC[299]=117;
-C_OBJVOC[300]=3562;
-C_OBJVOC[301]=19400;
-C_OBJVOC[302]=47;
-C_OBJVOC[303]=11815;
-C_OBJVOC[304]=6495;
-C_OBJVOC[305]=47;
-C_OBJVOC[306]=4854;
-C_OBJVOC[307]=6885;
-C_OBJVOC[308]=48;
-C_OBJVOC[309]=25649;
-C_OBJVOC[310]=28800;
-C_OBJVOC[311]=48;
-C_OBJVOC[312]=12049;
-C_OBJVOC[313]=6602;
-C_OBJVOC[314]=49;
-C_OBJVOC[315]=12049;
-C_OBJVOC[316]=6600;
-C_OBJVOC[317]=49;
-C_OBJVOC[318]=25656;
-C_OBJVOC[319]=8720;
-C_OBJVOC[320]=50;
-C_OBJVOC[321]=122;
-C_OBJVOC[322]=143;
-C_OBJVOC[323]=186;
-C_OBJVOC[324]=22623;
-C_OBJVOC[325]=31041;
-C_OBJVOC[326]=50;
-C_OBJVOC[327]=15179;
-C_OBJVOC[328]=33800;
-C_OBJVOC[329]=50;
-C_OBJVOC[330]=29016;
-C_OBJVOC[331]=24740;
-C_OBJVOC[332]=50;
-C_OBJVOC[333]=20847;
-C_OBJVOC[334]=2649;
-C_OBJVOC[335]=50;
-C_OBJVOC[336]=22623;
-C_OBJVOC[337]=30400;
-C_OBJVOC[338]=50;
-C_OBJVOC[339]=20860;
-C_OBJVOC[340]=5122;
-C_OBJVOC[341]=51;
-C_OBJVOC[342]=20860;
-C_OBJVOC[343]=5120;
-C_OBJVOC[344]=51;
-C_OBJVOC[345]=20860;
-C_OBJVOC[346]=5125;
-C_OBJVOC[347]=51;
-C_OBJVOC[348]=1782;
-C_OBJVOC[349]=8740;
-C_OBJVOC[350]=52;
-C_OBJVOC[351]=25653;
-C_OBJVOC[352]=25932;
-C_OBJVOC[353]=52;
-C_OBJVOC[354]=19401;
-C_OBJVOC[355]=10085;
-C_OBJVOC[356]=52;
-C_OBJVOC[357]=3815;
-C_OBJVOC[358]=18085;
-C_OBJVOC[359]=52;
-C_OBJVOC[360]=20849;
-C_OBJVOC[361]=19295;
-C_OBJVOC[362]=53;
-C_OBJVOC[363]=32842;
-C_OBJVOC[364]=8000;
-C_OBJVOC[365]=54;
-C_OBJVOC[366]=32615;
-C_OBJVOC[367]=32336;
-C_OBJVOC[368]=54;
-C_OBJVOC[369]=26460;
-C_OBJVOC[370]=33000;
-C_OBJVOC[371]=55;
-C_OBJVOC[372]=20860;
-C_OBJVOC[373]=8729;
-C_OBJVOC[374]=55;
-C_OBJVOC[375]=11701;
-C_OBJVOC[376]=8000;
-C_OBJVOC[377]=55;
-C_OBJVOC[378]=37525;
-C_OBJVOC[379]=22528;
-C_OBJVOC[380]=56;
-C_OBJVOC[381]=30538;
-C_OBJVOC[382]=8924;
-C_OBJVOC[383]=57;
-C_OBJVOC[384]=5803;
-C_OBJVOC[385]=19816;
-C_OBJVOC[386]=58;
-C_OBJVOC[387]=21414;
-C_OBJVOC[388]=31205;
-C_OBJVOC[389]=58;
-C_OBJVOC[390]=5121;
-C_OBJVOC[391]=19563;
-C_OBJVOC[392]=59;
-C_OBJVOC[393]=5656;
-C_OBJVOC[394]=0;
-C_OBJVOC[395]=59;
-C_OBJVOC[396]=11802;
-C_OBJVOC[397]=19420;
-C_OBJVOC[398]=59;
-C_OBJVOC[399]=25649;
-C_OBJVOC[400]=23209;
-C_OBJVOC[401]=60;
-C_OBJVOC[402]=149;
-C_OBJVOC[403]=2340;
-C_OBJVOC[404]=0;
-C_OBJVOC[405]=60;
-C_OBJVOC[406]=149;
-C_OBJVOC[407]=4854;
-C_OBJVOC[408]=35259;
-C_OBJVOC[409]=60;
-C_OBJVOC[410]=25963;
-C_OBJVOC[411]=32858;
-C_OBJVOC[412]=60;
-C_OBJVOC[413]=37418;
-C_OBJVOC[414]=17600;
-C_OBJVOC[415]=60;
-C_OBJVOC[416]=20859;
-C_OBJVOC[417]=32218;
-C_OBJVOC[418]=60;
-C_OBJVOC[419]=215;
-C_OBJVOC[420]=32329;
-C_OBJVOC[421]=8240;
-C_OBJVOC[422]=61;
-C_OBJVOC[423]=29402;
-C_OBJVOC[424]=3418;
-C_OBJVOC[425]=61;
-C_OBJVOC[426]=5529;
-C_OBJVOC[427]=21174;
-C_OBJVOC[428]=61;
-C_OBJVOC[429]=3254;
-C_OBJVOC[430]=6780;
-C_OBJVOC[431]=61;
-C_OBJVOC[432]=5535;
-C_OBJVOC[433]=24440;
-C_OBJVOC[434]=61;
-C_OBJVOC[435]=11414;
-C_OBJVOC[436]=32000;
-C_OBJVOC[437]=61;
-C_OBJVOC[438]=11414;
-C_OBJVOC[439]=32485;
-C_OBJVOC[440]=61;
-C_OBJVOC[441]=20854;
-C_OBJVOC[442]=0;
-C_OBJVOC[443]=61;
-C_OBJVOC[444]=32341;
-C_OBJVOC[445]=11200;
-C_OBJVOC[446]=61;
-C_OBJVOC[447]=3247;
-C_OBJVOC[448]=20854;
-C_OBJVOC[449]=61;
-C_OBJVOC[450]=31209;
-C_OBJVOC[451]=19685;
-C_OBJVOC[452]=62;
-C_OBJVOC[453]=37174;
-C_OBJVOC[454]=7023;
-C_OBJVOC[455]=63;
-C_OBJVOC[456]=3812;
-C_OBJVOC[457]=32000;
-C_OBJVOC[458]=64;
-C_OBJVOC[459]=23260;
-C_OBJVOC[460]=0;
-C_OBJVOC[461]=64;
-C_OBJVOC[462]=11921;
-C_OBJVOC[463]=32200;
-C_OBJVOC[464]=65;
-C_OBJVOC[465]=11921;
-C_OBJVOC[466]=32374;
-C_OBJVOC[467]=65;
-C_OBJVOC[468]=7015;
-C_OBJVOC[469]=28800;
-C_OBJVOC[470]=66;
-C_OBJVOC[471]=67;
-C_OBJVOC[472]=68;
-C_OBJVOC[473]=69;
-C_OBJVOC[474]=164;
-C_OBJVOC[475]=172;
-C_OBJVOC[476]=173;
-C_OBJVOC[477]=174;
-C_OBJVOC[478]=175;
-C_OBJVOC[479]=189;
+C_OBJVOC[34]=30881;
+C_OBJVOC[35]=11200;
+C_OBJVOC[36]=4;
+C_OBJVOC[37]=5401;
+C_OBJVOC[38]=19200;
+C_OBJVOC[39]=5;
+C_OBJVOC[40]=25972;
+C_OBJVOC[41]=8000;
+C_OBJVOC[42]=5;
+C_OBJVOC[43]=38;
+C_OBJVOC[44]=78;
+C_OBJVOC[45]=87;
+C_OBJVOC[46]=88;
+C_OBJVOC[47]=122;
+C_OBJVOC[48]=13001;
+C_OBJVOC[49]=25600;
+C_OBJVOC[50]=5;
+C_OBJVOC[51]=9967;
+C_OBJVOC[52]=34329;
+C_OBJVOC[53]=6;
+C_OBJVOC[54]=20843;
+C_OBJVOC[55]=13174;
+C_OBJVOC[56]=7;
+C_OBJVOC[57]=25776;
+C_OBJVOC[58]=50800;
+C_OBJVOC[59]=7;
+C_OBJVOC[60]=25776;
+C_OBJVOC[61]=50840;
+C_OBJVOC[62]=7;
+C_OBJVOC[63]=7145;
+C_OBJVOC[64]=8720;
+C_OBJVOC[65]=7;
+C_OBJVOC[66]=19564;
+C_OBJVOC[67]=0;
+C_OBJVOC[68]=7;
+C_OBJVOC[69]=6761;
+C_OBJVOC[70]=21414;
+C_OBJVOC[71]=8;
+C_OBJVOC[72]=4859;
+C_OBJVOC[73]=8000;
+C_OBJVOC[74]=9;
+C_OBJVOC[75]=123;
+C_OBJVOC[76]=3820;
+C_OBJVOC[77]=32485;
+C_OBJVOC[78]=10;
+C_OBJVOC[79]=123;
+C_OBJVOC[80]=5414;
+C_OBJVOC[81]=32049;
+C_OBJVOC[82]=10;
+C_OBJVOC[83]=36860;
+C_OBJVOC[84]=8720;
+C_OBJVOC[85]=11;
+C_OBJVOC[86]=204;
+C_OBJVOC[87]=28041;
+C_OBJVOC[88]=23209;
+C_OBJVOC[89]=11;
+C_OBJVOC[90]=204;
+C_OBJVOC[91]=19577;
+C_OBJVOC[92]=33964;
+C_OBJVOC[93]=11;
+C_OBJVOC[94]=204;
+C_OBJVOC[95]=14095;
+C_OBJVOC[96]=0;
+C_OBJVOC[97]=11;
+C_OBJVOC[98]=204;
+C_OBJVOC[99]=29416;
+C_OBJVOC[100]=8000;
+C_OBJVOC[101]=12;
+C_OBJVOC[102]=101;
+C_OBJVOC[103]=13013;
+C_OBJVOC[104]=25600;
+C_OBJVOC[105]=12;
+C_OBJVOC[106]=5409;
+C_OBJVOC[107]=19200;
+C_OBJVOC[108]=12;
+C_OBJVOC[109]=110;
+C_OBJVOC[110]=18169;
+C_OBJVOC[111]=9800;
+C_OBJVOC[112]=13;
+C_OBJVOC[113]=21;
+C_OBJVOC[114]=3681;
+C_OBJVOC[115]=6600;
+C_OBJVOC[116]=13;
+C_OBJVOC[117]=14;
+C_OBJVOC[118]=31335;
+C_OBJVOC[119]=28960;
+C_OBJVOC[120]=14;
+C_OBJVOC[121]=24723;
+C_OBJVOC[122]=13529;
+C_OBJVOC[123]=14;
+C_OBJVOC[124]=11681;
+C_OBJVOC[125]=20978;
+C_OBJVOC[126]=14;
+C_OBJVOC[127]=19253;
+C_OBJVOC[128]=25600;
+C_OBJVOC[129]=15;
+C_OBJVOC[130]=16;
+C_OBJVOC[131]=22;
+C_OBJVOC[132]=19254;
+C_OBJVOC[133]=32218;
+C_OBJVOC[134]=15;
+C_OBJVOC[135]=16;
+C_OBJVOC[136]=22;
+C_OBJVOC[137]=29647;
+C_OBJVOC[138]=0;
+C_OBJVOC[139]=17;
+C_OBJVOC[140]=4858;
+C_OBJVOC[141]=25820;
+C_OBJVOC[142]=17;
+C_OBJVOC[143]=19401;
+C_OBJVOC[144]=35419;
+C_OBJVOC[145]=18;
+C_OBJVOC[146]=19401;
+C_OBJVOC[147]=9600;
+C_OBJVOC[148]=18;
+C_OBJVOC[149]=32735;
+C_OBJVOC[150]=19680;
+C_OBJVOC[151]=19;
+C_OBJVOC[152]=2565;
+C_OBJVOC[153]=0;
+C_OBJVOC[154]=20;
+C_OBJVOC[155]=6774;
+C_OBJVOC[156]=22618;
+C_OBJVOC[157]=3;
+C_OBJVOC[158]=17825;
+C_OBJVOC[159]=30400;
+C_OBJVOC[160]=23;
+C_OBJVOC[161]=17825;
+C_OBJVOC[162]=0;
+C_OBJVOC[163]=23;
+C_OBJVOC[164]=30620;
+C_OBJVOC[165]=0;
+C_OBJVOC[166]=23;
+C_OBJVOC[167]=3814;
+C_OBJVOC[168]=8760;
+C_OBJVOC[169]=24;
+C_OBJVOC[170]=30845;
+C_OBJVOC[171]=19420;
+C_OBJVOC[172]=24;
+C_OBJVOC[173]=3804;
+C_OBJVOC[174]=40000;
+C_OBJVOC[175]=24;
+C_OBJVOC[176]=73;
+C_OBJVOC[177]=5409;
+C_OBJVOC[178]=23160;
+C_OBJVOC[179]=25;
+C_OBJVOC[180]=3258;
+C_OBJVOC[181]=0;
+C_OBJVOC[182]=26;
+C_OBJVOC[183]=165;
+C_OBJVOC[184]=168;
+C_OBJVOC[185]=22603;
+C_OBJVOC[186]=18081;
+C_OBJVOC[187]=27;
+C_OBJVOC[188]=25801;
+C_OBJVOC[189]=29299;
+C_OBJVOC[190]=27;
+C_OBJVOC[191]=21178;
+C_OBJVOC[192]=29418;
+C_OBJVOC[193]=28;
+C_OBJVOC[194]=29;
+C_OBJVOC[195]=207;
+C_OBJVOC[196]=14525;
+C_OBJVOC[197]=0;
+C_OBJVOC[198]=30;
+C_OBJVOC[199]=20859;
+C_OBJVOC[200]=30400;
+C_OBJVOC[201]=30;
+C_OBJVOC[202]=11681;
+C_OBJVOC[203]=5165;
+C_OBJVOC[204]=30;
+C_OBJVOC[205]=29642;
+C_OBJVOC[206]=40000;
+C_OBJVOC[207]=31;
+C_OBJVOC[208]=32729;
+C_OBJVOC[209]=6614;
+C_OBJVOC[210]=32;
+C_OBJVOC[211]=10218;
+C_OBJVOC[212]=17600;
+C_OBJVOC[213]=32;
+C_OBJVOC[214]=5406;
+C_OBJVOC[215]=9974;
+C_OBJVOC[216]=33;
+C_OBJVOC[217]=4859;
+C_OBJVOC[218]=17820;
+C_OBJVOC[219]=33;
+C_OBJVOC[220]=32618;
+C_OBJVOC[221]=5120;
+C_OBJVOC[222]=34;
+C_OBJVOC[223]=4847;
+C_OBJVOC[224]=8000;
+C_OBJVOC[225]=35;
+C_OBJVOC[226]=36;
+C_OBJVOC[227]=124;
+C_OBJVOC[228]=125;
+C_OBJVOC[229]=7253;
+C_OBJVOC[230]=4121;
+C_OBJVOC[231]=35;
+C_OBJVOC[232]=36;
+C_OBJVOC[233]=3259;
+C_OBJVOC[234]=17820;
+C_OBJVOC[235]=35;
+C_OBJVOC[236]=36;
+C_OBJVOC[237]=98;
+C_OBJVOC[238]=113;
+C_OBJVOC[239]=3921;
+C_OBJVOC[240]=5012;
+C_OBJVOC[241]=37;
+C_OBJVOC[242]=16223;
+C_OBJVOC[243]=8480;
+C_OBJVOC[244]=37;
+C_OBJVOC[245]=32373;
+C_OBJVOC[246]=3418;
+C_OBJVOC[247]=38;
+C_OBJVOC[248]=3824;
+C_OBJVOC[249]=0;
+C_OBJVOC[250]=39;
+C_OBJVOC[251]=53;
+C_OBJVOC[252]=105;
+C_OBJVOC[253]=31218;
+C_OBJVOC[254]=1769;
+C_OBJVOC[255]=40;
+C_OBJVOC[256]=35575;
+C_OBJVOC[257]=19574;
+C_OBJVOC[258]=40;
+C_OBJVOC[259]=8567;
+C_OBJVOC[260]=28862;
+C_OBJVOC[261]=41;
+C_OBJVOC[262]=14979;
+C_OBJVOC[263]=5529;
+C_OBJVOC[264]=41;
+C_OBJVOC[265]=44;
+C_OBJVOC[266]=11535;
+C_OBJVOC[267]=31200;
+C_OBJVOC[268]=42;
+C_OBJVOC[269]=31049;
+C_OBJVOC[270]=29180;
+C_OBJVOC[271]=42;
+C_OBJVOC[272]=9965;
+C_OBJVOC[273]=22560;
+C_OBJVOC[274]=42;
+C_OBJVOC[275]=11921;
+C_OBJVOC[276]=14880;
+C_OBJVOC[277]=43;
+C_OBJVOC[278]=26321;
+C_OBJVOC[279]=40218;
+C_OBJVOC[280]=44;
+C_OBJVOC[281]=47;
+C_OBJVOC[282]=32741;
+C_OBJVOC[283]=22840;
+C_OBJVOC[284]=45;
+C_OBJVOC[285]=5125;
+C_OBJVOC[286]=31200;
+C_OBJVOC[287]=45;
+C_OBJVOC[288]=3412;
+C_OBJVOC[289]=19200;
+C_OBJVOC[290]=46;
+C_OBJVOC[291]=3815;
+C_OBJVOC[292]=17600;
+C_OBJVOC[293]=47;
+C_OBJVOC[294]=49;
+C_OBJVOC[295]=114;
+C_OBJVOC[296]=115;
+C_OBJVOC[297]=116;
+C_OBJVOC[298]=117;
+C_OBJVOC[299]=3562;
+C_OBJVOC[300]=19400;
+C_OBJVOC[301]=47;
+C_OBJVOC[302]=11815;
+C_OBJVOC[303]=6495;
+C_OBJVOC[304]=47;
+C_OBJVOC[305]=4854;
+C_OBJVOC[306]=6885;
+C_OBJVOC[307]=48;
+C_OBJVOC[308]=25649;
+C_OBJVOC[309]=28800;
+C_OBJVOC[310]=48;
+C_OBJVOC[311]=12049;
+C_OBJVOC[312]=6602;
+C_OBJVOC[313]=49;
+C_OBJVOC[314]=12049;
+C_OBJVOC[315]=6600;
+C_OBJVOC[316]=49;
+C_OBJVOC[317]=25656;
+C_OBJVOC[318]=8720;
+C_OBJVOC[319]=50;
+C_OBJVOC[320]=122;
+C_OBJVOC[321]=143;
+C_OBJVOC[322]=22623;
+C_OBJVOC[323]=31041;
+C_OBJVOC[324]=50;
+C_OBJVOC[325]=15179;
+C_OBJVOC[326]=33800;
+C_OBJVOC[327]=50;
+C_OBJVOC[328]=29016;
+C_OBJVOC[329]=24740;
+C_OBJVOC[330]=50;
+C_OBJVOC[331]=20847;
+C_OBJVOC[332]=2649;
+C_OBJVOC[333]=50;
+C_OBJVOC[334]=22623;
+C_OBJVOC[335]=30400;
+C_OBJVOC[336]=50;
+C_OBJVOC[337]=20860;
+C_OBJVOC[338]=5122;
+C_OBJVOC[339]=51;
+C_OBJVOC[340]=20860;
+C_OBJVOC[341]=5120;
+C_OBJVOC[342]=51;
+C_OBJVOC[343]=20860;
+C_OBJVOC[344]=5125;
+C_OBJVOC[345]=51;
+C_OBJVOC[346]=1782;
+C_OBJVOC[347]=8740;
+C_OBJVOC[348]=52;
+C_OBJVOC[349]=25653;
+C_OBJVOC[350]=25932;
+C_OBJVOC[351]=52;
+C_OBJVOC[352]=19401;
+C_OBJVOC[353]=10085;
+C_OBJVOC[354]=52;
+C_OBJVOC[355]=3815;
+C_OBJVOC[356]=18085;
+C_OBJVOC[357]=52;
+C_OBJVOC[358]=20849;
+C_OBJVOC[359]=19295;
+C_OBJVOC[360]=53;
+C_OBJVOC[361]=32842;
+C_OBJVOC[362]=8000;
+C_OBJVOC[363]=54;
+C_OBJVOC[364]=32615;
+C_OBJVOC[365]=32336;
+C_OBJVOC[366]=54;
+C_OBJVOC[367]=26460;
+C_OBJVOC[368]=33000;
+C_OBJVOC[369]=55;
+C_OBJVOC[370]=20860;
+C_OBJVOC[371]=8729;
+C_OBJVOC[372]=55;
+C_OBJVOC[373]=11701;
+C_OBJVOC[374]=8000;
+C_OBJVOC[375]=55;
+C_OBJVOC[376]=37525;
+C_OBJVOC[377]=22528;
+C_OBJVOC[378]=56;
+C_OBJVOC[379]=30538;
+C_OBJVOC[380]=8924;
+C_OBJVOC[381]=57;
+C_OBJVOC[382]=5803;
+C_OBJVOC[383]=19816;
+C_OBJVOC[384]=58;
+C_OBJVOC[385]=21414;
+C_OBJVOC[386]=31205;
+C_OBJVOC[387]=58;
+C_OBJVOC[388]=5121;
+C_OBJVOC[389]=19563;
+C_OBJVOC[390]=59;
+C_OBJVOC[391]=5656;
+C_OBJVOC[392]=0;
+C_OBJVOC[393]=59;
+C_OBJVOC[394]=11802;
+C_OBJVOC[395]=19420;
+C_OBJVOC[396]=59;
+C_OBJVOC[397]=25649;
+C_OBJVOC[398]=23209;
+C_OBJVOC[399]=60;
+C_OBJVOC[400]=149;
+C_OBJVOC[401]=2340;
+C_OBJVOC[402]=0;
+C_OBJVOC[403]=60;
+C_OBJVOC[404]=149;
+C_OBJVOC[405]=4854;
+C_OBJVOC[406]=35259;
+C_OBJVOC[407]=60;
+C_OBJVOC[408]=25963;
+C_OBJVOC[409]=32858;
+C_OBJVOC[410]=60;
+C_OBJVOC[411]=37418;
+C_OBJVOC[412]=17600;
+C_OBJVOC[413]=60;
+C_OBJVOC[414]=20859;
+C_OBJVOC[415]=32218;
+C_OBJVOC[416]=60;
+C_OBJVOC[417]=210;
+C_OBJVOC[418]=32329;
+C_OBJVOC[419]=8240;
+C_OBJVOC[420]=61;
+C_OBJVOC[421]=29402;
+C_OBJVOC[422]=3418;
+C_OBJVOC[423]=61;
+C_OBJVOC[424]=5529;
+C_OBJVOC[425]=21174;
+C_OBJVOC[426]=61;
+C_OBJVOC[427]=3254;
+C_OBJVOC[428]=6780;
+C_OBJVOC[429]=61;
+C_OBJVOC[430]=5535;
+C_OBJVOC[431]=24440;
+C_OBJVOC[432]=61;
+C_OBJVOC[433]=11414;
+C_OBJVOC[434]=32000;
+C_OBJVOC[435]=61;
+C_OBJVOC[436]=11414;
+C_OBJVOC[437]=32485;
+C_OBJVOC[438]=61;
+C_OBJVOC[439]=20854;
+C_OBJVOC[440]=0;
+C_OBJVOC[441]=61;
+C_OBJVOC[442]=32341;
+C_OBJVOC[443]=11200;
+C_OBJVOC[444]=61;
+C_OBJVOC[445]=3247;
+C_OBJVOC[446]=20854;
+C_OBJVOC[447]=61;
+C_OBJVOC[448]=31209;
+C_OBJVOC[449]=19685;
+C_OBJVOC[450]=62;
+C_OBJVOC[451]=37174;
+C_OBJVOC[452]=7023;
+C_OBJVOC[453]=63;
+C_OBJVOC[454]=3812;
+C_OBJVOC[455]=32000;
+C_OBJVOC[456]=64;
+C_OBJVOC[457]=23260;
+C_OBJVOC[458]=0;
+C_OBJVOC[459]=64;
+C_OBJVOC[460]=11921;
+C_OBJVOC[461]=32200;
+C_OBJVOC[462]=65;
+C_OBJVOC[463]=11921;
+C_OBJVOC[464]=32374;
+C_OBJVOC[465]=65;
+C_OBJVOC[466]=7015;
+C_OBJVOC[467]=28800;
+C_OBJVOC[468]=66;
+C_OBJVOC[469]=67;
+C_OBJVOC[470]=68;
+C_OBJVOC[471]=69;
+C_OBJVOC[472]=164;
+C_OBJVOC[473]=172;
+C_OBJVOC[474]=173;
+C_OBJVOC[475]=174;
+C_OBJVOC[476]=175;
+C_OBJVOC[477]=32721;
+C_OBJVOC[478]=25775;
+C_OBJVOC[479]=66;
 C_OBJVOC[480]=32721;
-C_OBJVOC[481]=25775;
+C_OBJVOC[481]=26684;
 C_OBJVOC[482]=66;
-C_OBJVOC[483]=32721;
-C_OBJVOC[484]=26684;
-C_OBJVOC[485]=66;
-C_OBJVOC[486]=31329;
-C_OBJVOC[487]=32128;
-C_OBJVOC[488]=70;
-C_OBJVOC[489]=76;
-C_OBJVOC[490]=79;
-C_OBJVOC[491]=80;
-C_OBJVOC[492]=81;
-C_OBJVOC[493]=82;
-C_OBJVOC[494]=170;
-C_OBJVOC[495]=13001;
-C_OBJVOC[496]=6400;
-C_OBJVOC[497]=71;
-C_OBJVOC[498]=120;
-C_OBJVOC[499]=5418;
-C_OBJVOC[500]=26365;
-C_OBJVOC[501]=72;
+C_OBJVOC[483]=31329;
+C_OBJVOC[484]=32128;
+C_OBJVOC[485]=70;
+C_OBJVOC[486]=76;
+C_OBJVOC[487]=79;
+C_OBJVOC[488]=80;
+C_OBJVOC[489]=81;
+C_OBJVOC[490]=82;
+C_OBJVOC[491]=170;
+C_OBJVOC[492]=13001;
+C_OBJVOC[493]=6400;
+C_OBJVOC[494]=71;
+C_OBJVOC[495]=120;
+C_OBJVOC[496]=5418;
+C_OBJVOC[497]=26365;
+C_OBJVOC[498]=72;
+C_OBJVOC[499]=73;
+C_OBJVOC[500]=3804;
+C_OBJVOC[501]=14619;
 C_OBJVOC[502]=73;
-C_OBJVOC[503]=3804;
-C_OBJVOC[504]=14619;
-C_OBJVOC[505]=73;
-C_OBJVOC[506]=6453;
-C_OBJVOC[507]=0;
+C_OBJVOC[503]=6453;
+C_OBJVOC[504]=0;
+C_OBJVOC[505]=74;
+C_OBJVOC[506]=11260;
+C_OBJVOC[507]=8760;
 C_OBJVOC[508]=74;
-C_OBJVOC[509]=11260;
-C_OBJVOC[510]=8760;
-C_OBJVOC[511]=74;
-C_OBJVOC[512]=76;
-C_OBJVOC[513]=11260;
-C_OBJVOC[514]=8000;
-C_OBJVOC[515]=74;
-C_OBJVOC[516]=76;
-C_OBJVOC[517]=9724;
-C_OBJVOC[518]=0;
-C_OBJVOC[519]=74;
+C_OBJVOC[509]=76;
+C_OBJVOC[510]=11260;
+C_OBJVOC[511]=8000;
+C_OBJVOC[512]=74;
+C_OBJVOC[513]=76;
+C_OBJVOC[514]=9724;
+C_OBJVOC[515]=0;
+C_OBJVOC[516]=74;
+C_OBJVOC[517]=28849;
+C_OBJVOC[518]=19200;
+C_OBJVOC[519]=75;
 C_OBJVOC[520]=28849;
-C_OBJVOC[521]=19200;
+C_OBJVOC[521]=19574;
 C_OBJVOC[522]=75;
-C_OBJVOC[523]=28849;
-C_OBJVOC[524]=19574;
-C_OBJVOC[525]=75;
-C_OBJVOC[526]=4060;
-C_OBJVOC[527]=32614;
-C_OBJVOC[528]=76;
-C_OBJVOC[529]=79;
-C_OBJVOC[530]=80;
-C_OBJVOC[531]=81;
-C_OBJVOC[532]=82;
-C_OBJVOC[533]=127;
-C_OBJVOC[534]=128;
-C_OBJVOC[535]=129;
-C_OBJVOC[536]=170;
-C_OBJVOC[537]=176;
-C_OBJVOC[538]=4042;
-C_OBJVOC[539]=3685;
-C_OBJVOC[540]=77;
-C_OBJVOC[541]=19401;
-C_OBJVOC[542]=17600;
+C_OBJVOC[523]=4060;
+C_OBJVOC[524]=32614;
+C_OBJVOC[525]=76;
+C_OBJVOC[526]=79;
+C_OBJVOC[527]=80;
+C_OBJVOC[528]=81;
+C_OBJVOC[529]=82;
+C_OBJVOC[530]=127;
+C_OBJVOC[531]=128;
+C_OBJVOC[532]=129;
+C_OBJVOC[533]=170;
+C_OBJVOC[534]=176;
+C_OBJVOC[535]=4042;
+C_OBJVOC[536]=3685;
+C_OBJVOC[537]=77;
+C_OBJVOC[538]=19401;
+C_OBJVOC[539]=17600;
+C_OBJVOC[540]=78;
+C_OBJVOC[541]=7129;
+C_OBJVOC[542]=25600;
 C_OBJVOC[543]=78;
-C_OBJVOC[544]=7129;
-C_OBJVOC[545]=25600;
+C_OBJVOC[544]=13412;
+C_OBJVOC[545]=8000;
 C_OBJVOC[546]=78;
-C_OBJVOC[547]=13412;
-C_OBJVOC[548]=8000;
-C_OBJVOC[549]=78;
-C_OBJVOC[550]=107;
-C_OBJVOC[551]=3260;
-C_OBJVOC[552]=0;
-C_OBJVOC[553]=83;
-C_OBJVOC[554]=28849;
-C_OBJVOC[555]=22495;
-C_OBJVOC[556]=84;
-C_OBJVOC[557]=26220;
-C_OBJVOC[558]=0;
-C_OBJVOC[559]=85;
-C_OBJVOC[560]=31201;
-C_OBJVOC[561]=32845;
+C_OBJVOC[547]=107;
+C_OBJVOC[548]=3260;
+C_OBJVOC[549]=0;
+C_OBJVOC[550]=83;
+C_OBJVOC[551]=28849;
+C_OBJVOC[552]=22495;
+C_OBJVOC[553]=84;
+C_OBJVOC[554]=26220;
+C_OBJVOC[555]=0;
+C_OBJVOC[556]=85;
+C_OBJVOC[557]=31201;
+C_OBJVOC[558]=32845;
+C_OBJVOC[559]=86;
+C_OBJVOC[560]=30541;
+C_OBJVOC[561]=19860;
 C_OBJVOC[562]=86;
-C_OBJVOC[563]=30541;
-C_OBJVOC[564]=19860;
+C_OBJVOC[563]=29403;
+C_OBJVOC[564]=17600;
 C_OBJVOC[565]=86;
-C_OBJVOC[566]=29403;
-C_OBJVOC[567]=17600;
-C_OBJVOC[568]=86;
-C_OBJVOC[569]=3801;
-C_OBJVOC[570]=32000;
-C_OBJVOC[571]=87;
-C_OBJVOC[572]=88;
-C_OBJVOC[573]=90;
-C_OBJVOC[574]=26081;
-C_OBJVOC[575]=31209;
-C_OBJVOC[576]=87;
-C_OBJVOC[577]=88;
-C_OBJVOC[578]=26453;
-C_OBJVOC[579]=25600;
+C_OBJVOC[566]=3801;
+C_OBJVOC[567]=32000;
+C_OBJVOC[568]=87;
+C_OBJVOC[569]=88;
+C_OBJVOC[570]=90;
+C_OBJVOC[571]=26081;
+C_OBJVOC[572]=31209;
+C_OBJVOC[573]=87;
+C_OBJVOC[574]=88;
+C_OBJVOC[575]=26453;
+C_OBJVOC[576]=25600;
+C_OBJVOC[577]=89;
+C_OBJVOC[578]=1978;
+C_OBJVOC[579]=26453;
 C_OBJVOC[580]=89;
 C_OBJVOC[581]=1978;
-C_OBJVOC[582]=26453;
+C_OBJVOC[582]=43861;
 C_OBJVOC[583]=89;
-C_OBJVOC[584]=1978;
-C_OBJVOC[585]=43861;
-C_OBJVOC[586]=89;
-C_OBJVOC[587]=19242;
-C_OBJVOC[588]=8480;
-C_OBJVOC[589]=91;
-C_OBJVOC[590]=112;
-C_OBJVOC[591]=9974;
-C_OBJVOC[592]=8658;
-C_OBJVOC[593]=91;
-C_OBJVOC[594]=31209;
-C_OBJVOC[595]=5240;
-C_OBJVOC[596]=92;
-C_OBJVOC[597]=3258;
-C_OBJVOC[598]=29012;
-C_OBJVOC[599]=93;
-C_OBJVOC[600]=4055;
-C_OBJVOC[601]=40000;
-C_OBJVOC[602]=94;
-C_OBJVOC[603]=8525;
-C_OBJVOC[604]=28852;
-C_OBJVOC[605]=95;
-C_OBJVOC[606]=30735;
-C_OBJVOC[607]=35412;
-C_OBJVOC[608]=96;
-C_OBJVOC[609]=12041;
-C_OBJVOC[610]=23000;
+C_OBJVOC[584]=19242;
+C_OBJVOC[585]=8480;
+C_OBJVOC[586]=91;
+C_OBJVOC[587]=112;
+C_OBJVOC[588]=9974;
+C_OBJVOC[589]=8658;
+C_OBJVOC[590]=91;
+C_OBJVOC[591]=31209;
+C_OBJVOC[592]=5240;
+C_OBJVOC[593]=92;
+C_OBJVOC[594]=3258;
+C_OBJVOC[595]=29012;
+C_OBJVOC[596]=93;
+C_OBJVOC[597]=4055;
+C_OBJVOC[598]=40000;
+C_OBJVOC[599]=94;
+C_OBJVOC[600]=8525;
+C_OBJVOC[601]=28852;
+C_OBJVOC[602]=95;
+C_OBJVOC[603]=30735;
+C_OBJVOC[604]=35412;
+C_OBJVOC[605]=96;
+C_OBJVOC[606]=12041;
+C_OBJVOC[607]=23000;
+C_OBJVOC[608]=97;
+C_OBJVOC[609]=5521;
+C_OBJVOC[610]=25600;
 C_OBJVOC[611]=97;
-C_OBJVOC[612]=5521;
-C_OBJVOC[613]=25600;
+C_OBJVOC[612]=30729;
+C_OBJVOC[613]=32000;
 C_OBJVOC[614]=97;
-C_OBJVOC[615]=30729;
-C_OBJVOC[616]=32000;
+C_OBJVOC[615]=13654;
+C_OBJVOC[616]=17600;
 C_OBJVOC[617]=97;
-C_OBJVOC[618]=13654;
-C_OBJVOC[619]=17600;
-C_OBJVOC[620]=97;
-C_OBJVOC[621]=3252;
-C_OBJVOC[622]=19815;
-C_OBJVOC[623]=98;
-C_OBJVOC[624]=113;
-C_OBJVOC[625]=29003;
-C_OBJVOC[626]=8660;
-C_OBJVOC[627]=99;
-C_OBJVOC[628]=37178;
-C_OBJVOC[629]=8000;
-C_OBJVOC[630]=101;
-C_OBJVOC[631]=110;
-C_OBJVOC[632]=13415;
-C_OBJVOC[633]=17600;
-C_OBJVOC[634]=102;
-C_OBJVOC[635]=103;
-C_OBJVOC[636]=42218;
-C_OBJVOC[637]=18129;
-C_OBJVOC[638]=104;
-C_OBJVOC[639]=148;
-C_OBJVOC[640]=5409;
-C_OBJVOC[641]=22400;
-C_OBJVOC[642]=104;
-C_OBJVOC[643]=30446;
-C_OBJVOC[644]=8000;
-C_OBJVOC[645]=105;
-C_OBJVOC[646]=4858;
-C_OBJVOC[647]=6400;
+C_OBJVOC[618]=3252;
+C_OBJVOC[619]=19815;
+C_OBJVOC[620]=98;
+C_OBJVOC[621]=113;
+C_OBJVOC[622]=29003;
+C_OBJVOC[623]=8660;
+C_OBJVOC[624]=99;
+C_OBJVOC[625]=37178;
+C_OBJVOC[626]=8000;
+C_OBJVOC[627]=101;
+C_OBJVOC[628]=110;
+C_OBJVOC[629]=13415;
+C_OBJVOC[630]=17600;
+C_OBJVOC[631]=102;
+C_OBJVOC[632]=103;
+C_OBJVOC[633]=42218;
+C_OBJVOC[634]=18129;
+C_OBJVOC[635]=104;
+C_OBJVOC[636]=148;
+C_OBJVOC[637]=5409;
+C_OBJVOC[638]=22400;
+C_OBJVOC[639]=104;
+C_OBJVOC[640]=30446;
+C_OBJVOC[641]=8000;
+C_OBJVOC[642]=105;
+C_OBJVOC[643]=4858;
+C_OBJVOC[644]=6400;
+C_OBJVOC[645]=106;
+C_OBJVOC[646]=23020;
+C_OBJVOC[647]=8000;
 C_OBJVOC[648]=106;
-C_OBJVOC[649]=188;
-C_OBJVOC[650]=23020;
-C_OBJVOC[651]=8000;
-C_OBJVOC[652]=106;
-C_OBJVOC[653]=186;
-C_OBJVOC[654]=30895;
-C_OBJVOC[655]=32000;
-C_OBJVOC[656]=107;
-C_OBJVOC[657]=187;
-C_OBJVOC[658]=5535;
-C_OBJVOC[659]=37360;
-C_OBJVOC[660]=108;
-C_OBJVOC[661]=3929;
-C_OBJVOC[662]=5240;
-C_OBJVOC[663]=109;
-C_OBJVOC[664]=10459;
-C_OBJVOC[665]=8000;
-C_OBJVOC[666]=110;
-C_OBJVOC[667]=11775;
-C_OBJVOC[668]=21000;
-C_OBJVOC[669]=111;
-C_OBJVOC[670]=152;
-C_OBJVOC[671]=31201;
-C_OBJVOC[672]=21440;
-C_OBJVOC[673]=118;
-C_OBJVOC[674]=32613;
-C_OBJVOC[675]=3200;
+C_OBJVOC[649]=30895;
+C_OBJVOC[650]=32000;
+C_OBJVOC[651]=107;
+C_OBJVOC[652]=5535;
+C_OBJVOC[653]=37360;
+C_OBJVOC[654]=108;
+C_OBJVOC[655]=3929;
+C_OBJVOC[656]=5240;
+C_OBJVOC[657]=109;
+C_OBJVOC[658]=10459;
+C_OBJVOC[659]=8000;
+C_OBJVOC[660]=110;
+C_OBJVOC[661]=11775;
+C_OBJVOC[662]=21000;
+C_OBJVOC[663]=111;
+C_OBJVOC[664]=152;
+C_OBJVOC[665]=31201;
+C_OBJVOC[666]=21440;
+C_OBJVOC[667]=118;
+C_OBJVOC[668]=32613;
+C_OBJVOC[669]=3200;
+C_OBJVOC[670]=119;
+C_OBJVOC[671]=5545;
+C_OBJVOC[672]=26400;
+C_OBJVOC[673]=119;
+C_OBJVOC[674]=11921;
+C_OBJVOC[675]=35400;
 C_OBJVOC[676]=119;
-C_OBJVOC[677]=5545;
-C_OBJVOC[678]=26400;
-C_OBJVOC[679]=119;
-C_OBJVOC[680]=11921;
-C_OBJVOC[681]=35400;
-C_OBJVOC[682]=119;
-C_OBJVOC[683]=13001;
-C_OBJVOC[684]=7160;
+C_OBJVOC[677]=13001;
+C_OBJVOC[678]=7160;
+C_OBJVOC[679]=120;
+C_OBJVOC[680]=26212;
+C_OBJVOC[681]=8760;
+C_OBJVOC[682]=120;
+C_OBJVOC[683]=14936;
+C_OBJVOC[684]=19413;
 C_OBJVOC[685]=120;
-C_OBJVOC[686]=26212;
-C_OBJVOC[687]=8760;
+C_OBJVOC[686]=19819;
+C_OBJVOC[687]=8739;
 C_OBJVOC[688]=120;
-C_OBJVOC[689]=14936;
-C_OBJVOC[690]=19413;
-C_OBJVOC[691]=120;
-C_OBJVOC[692]=19819;
-C_OBJVOC[693]=8739;
-C_OBJVOC[694]=120;
-C_OBJVOC[695]=5411;
-C_OBJVOC[696]=8760;
-C_OBJVOC[697]=121;
-C_OBJVOC[698]=19579;
-C_OBJVOC[699]=32374;
+C_OBJVOC[689]=5411;
+C_OBJVOC[690]=8760;
+C_OBJVOC[691]=121;
+C_OBJVOC[692]=19579;
+C_OBJVOC[693]=32374;
+C_OBJVOC[694]=122;
+C_OBJVOC[695]=31201;
+C_OBJVOC[696]=5240;
+C_OBJVOC[697]=122;
+C_OBJVOC[698]=26329;
+C_OBJVOC[699]=23215;
 C_OBJVOC[700]=122;
-C_OBJVOC[701]=31201;
-C_OBJVOC[702]=5240;
-C_OBJVOC[703]=122;
-C_OBJVOC[704]=26329;
-C_OBJVOC[705]=23215;
-C_OBJVOC[706]=122;
-C_OBJVOC[707]=31048;
-C_OBJVOC[708]=8725;
-C_OBJVOC[709]=126;
-C_OBJVOC[710]=3252;
-C_OBJVOC[711]=19200;
-C_OBJVOC[712]=126;
-C_OBJVOC[713]=8803;
-C_OBJVOC[714]=13174;
-C_OBJVOC[715]=130;
-C_OBJVOC[716]=131;
-C_OBJVOC[717]=36852;
-C_OBJVOC[718]=19960;
-C_OBJVOC[719]=130;
-C_OBJVOC[720]=131;
-C_OBJVOC[721]=198;
-C_OBJVOC[722]=205;
-C_OBJVOC[723]=206;
-C_OBJVOC[724]=207;
-C_OBJVOC[725]=208;
-C_OBJVOC[726]=36852;
-C_OBJVOC[727]=19200;
-C_OBJVOC[728]=130;
-C_OBJVOC[729]=131;
-C_OBJVOC[730]=159;
-C_OBJVOC[731]=160;
-C_OBJVOC[732]=161;
-C_OBJVOC[733]=162;
-C_OBJVOC[734]=163;
-C_OBJVOC[735]=164;
-C_OBJVOC[736]=198;
-C_OBJVOC[737]=205;
-C_OBJVOC[738]=206;
-C_OBJVOC[739]=207;
-C_OBJVOC[740]=208;
-C_OBJVOC[741]=10081;
-C_OBJVOC[742]=30840;
-C_OBJVOC[743]=132;
-C_OBJVOC[744]=26215;
-C_OBJVOC[745]=19200;
-C_OBJVOC[746]=133;
-C_OBJVOC[747]=30623;
-C_OBJVOC[748]=1885;
-C_OBJVOC[749]=133;
-C_OBJVOC[750]=32374;
-C_OBJVOC[751]=0;
+C_OBJVOC[701]=31048;
+C_OBJVOC[702]=8725;
+C_OBJVOC[703]=126;
+C_OBJVOC[704]=3252;
+C_OBJVOC[705]=19200;
+C_OBJVOC[706]=126;
+C_OBJVOC[707]=8803;
+C_OBJVOC[708]=13174;
+C_OBJVOC[709]=130;
+C_OBJVOC[710]=131;
+C_OBJVOC[711]=36852;
+C_OBJVOC[712]=19960;
+C_OBJVOC[713]=130;
+C_OBJVOC[714]=131;
+C_OBJVOC[715]=193;
+C_OBJVOC[716]=200;
+C_OBJVOC[717]=201;
+C_OBJVOC[718]=202;
+C_OBJVOC[719]=203;
+C_OBJVOC[720]=36852;
+C_OBJVOC[721]=19200;
+C_OBJVOC[722]=130;
+C_OBJVOC[723]=131;
+C_OBJVOC[724]=159;
+C_OBJVOC[725]=160;
+C_OBJVOC[726]=161;
+C_OBJVOC[727]=162;
+C_OBJVOC[728]=163;
+C_OBJVOC[729]=164;
+C_OBJVOC[730]=193;
+C_OBJVOC[731]=200;
+C_OBJVOC[732]=201;
+C_OBJVOC[733]=202;
+C_OBJVOC[734]=203;
+C_OBJVOC[735]=10081;
+C_OBJVOC[736]=30840;
+C_OBJVOC[737]=132;
+C_OBJVOC[738]=26215;
+C_OBJVOC[739]=19200;
+C_OBJVOC[740]=133;
+C_OBJVOC[741]=30623;
+C_OBJVOC[742]=1885;
+C_OBJVOC[743]=133;
+C_OBJVOC[744]=32374;
+C_OBJVOC[745]=0;
+C_OBJVOC[746]=134;
+C_OBJVOC[747]=30446;
+C_OBJVOC[748]=10335;
+C_OBJVOC[749]=134;
+C_OBJVOC[750]=31049;
+C_OBJVOC[751]=5019;
 C_OBJVOC[752]=134;
-C_OBJVOC[753]=30446;
-C_OBJVOC[754]=10335;
-C_OBJVOC[755]=134;
-C_OBJVOC[756]=31049;
-C_OBJVOC[757]=5019;
-C_OBJVOC[758]=134;
-C_OBJVOC[759]=32042;
-C_OBJVOC[760]=19400;
-C_OBJVOC[761]=135;
-C_OBJVOC[762]=26219;
-C_OBJVOC[763]=32000;
-C_OBJVOC[764]=136;
-C_OBJVOC[765]=166;
-C_OBJVOC[766]=167;
-C_OBJVOC[767]=26219;
-C_OBJVOC[768]=32760;
-C_OBJVOC[769]=136;
-C_OBJVOC[770]=4043;
-C_OBJVOC[771]=17820;
-C_OBJVOC[772]=137;
-C_OBJVOC[773]=4851;
-C_OBJVOC[774]=8000;
-C_OBJVOC[775]=138;
-C_OBJVOC[776]=139;
-C_OBJVOC[777]=140;
-C_OBJVOC[778]=141;
-C_OBJVOC[779]=14529;
-C_OBJVOC[780]=22680;
-C_OBJVOC[781]=139;
-C_OBJVOC[782]=140;
-C_OBJVOC[783]=141;
-C_OBJVOC[784]=29402;
-C_OBJVOC[785]=24800;
+C_OBJVOC[753]=32042;
+C_OBJVOC[754]=19400;
+C_OBJVOC[755]=135;
+C_OBJVOC[756]=26219;
+C_OBJVOC[757]=32000;
+C_OBJVOC[758]=136;
+C_OBJVOC[759]=166;
+C_OBJVOC[760]=167;
+C_OBJVOC[761]=26219;
+C_OBJVOC[762]=32760;
+C_OBJVOC[763]=136;
+C_OBJVOC[764]=4043;
+C_OBJVOC[765]=17820;
+C_OBJVOC[766]=137;
+C_OBJVOC[767]=4851;
+C_OBJVOC[768]=8000;
+C_OBJVOC[769]=138;
+C_OBJVOC[770]=139;
+C_OBJVOC[771]=140;
+C_OBJVOC[772]=141;
+C_OBJVOC[773]=14529;
+C_OBJVOC[774]=22680;
+C_OBJVOC[775]=139;
+C_OBJVOC[776]=140;
+C_OBJVOC[777]=141;
+C_OBJVOC[778]=29402;
+C_OBJVOC[779]=24800;
+C_OBJVOC[780]=142;
+C_OBJVOC[781]=29402;
+C_OBJVOC[782]=4200;
+C_OBJVOC[783]=142;
+C_OBJVOC[784]=6136;
+C_OBJVOC[785]=24000;
 C_OBJVOC[786]=142;
-C_OBJVOC[787]=29402;
-C_OBJVOC[788]=4200;
+C_OBJVOC[787]=30084;
+C_OBJVOC[788]=51200;
 C_OBJVOC[789]=142;
-C_OBJVOC[790]=6136;
-C_OBJVOC[791]=24000;
-C_OBJVOC[792]=142;
-C_OBJVOC[793]=30084;
-C_OBJVOC[794]=51200;
-C_OBJVOC[795]=142;
-C_OBJVOC[796]=25654;
-C_OBJVOC[797]=8480;
-C_OBJVOC[798]=159;
-C_OBJVOC[799]=160;
-C_OBJVOC[800]=161;
-C_OBJVOC[801]=162;
-C_OBJVOC[802]=163;
-C_OBJVOC[803]=164;
-C_OBJVOC[804]=213;
-C_OBJVOC[805]=26212;
-C_OBJVOC[806]=8000;
-C_OBJVOC[807]=166;
-C_OBJVOC[808]=167;
-C_OBJVOC[809]=32081;
-C_OBJVOC[810]=28800;
-C_OBJVOC[811]=168;
-C_OBJVOC[812]=33082;
-C_OBJVOC[813]=2320;
-C_OBJVOC[814]=168;
-C_OBJVOC[815]=2338;
-C_OBJVOC[816]=24920;
-C_OBJVOC[817]=169;
-C_OBJVOC[818]=26209;
-C_OBJVOC[819]=23200;
-C_OBJVOC[820]=169;
-C_OBJVOC[821]=3401;
-C_OBJVOC[822]=20800;
-C_OBJVOC[823]=171;
-C_OBJVOC[824]=6761;
-C_OBJVOC[825]=19200;
-C_OBJVOC[826]=177;
-C_OBJVOC[827]=31254;
-C_OBJVOC[828]=6761;
-C_OBJVOC[829]=177;
-C_OBJVOC[830]=49600;
+C_OBJVOC[790]=25654;
+C_OBJVOC[791]=8480;
+C_OBJVOC[792]=159;
+C_OBJVOC[793]=160;
+C_OBJVOC[794]=161;
+C_OBJVOC[795]=162;
+C_OBJVOC[796]=163;
+C_OBJVOC[797]=164;
+C_OBJVOC[798]=208;
+C_OBJVOC[799]=26212;
+C_OBJVOC[800]=8000;
+C_OBJVOC[801]=166;
+C_OBJVOC[802]=167;
+C_OBJVOC[803]=32081;
+C_OBJVOC[804]=28800;
+C_OBJVOC[805]=168;
+C_OBJVOC[806]=33082;
+C_OBJVOC[807]=2320;
+C_OBJVOC[808]=168;
+C_OBJVOC[809]=2338;
+C_OBJVOC[810]=24920;
+C_OBJVOC[811]=169;
+C_OBJVOC[812]=26209;
+C_OBJVOC[813]=23200;
+C_OBJVOC[814]=169;
+C_OBJVOC[815]=3401;
+C_OBJVOC[816]=20800;
+C_OBJVOC[817]=171;
+C_OBJVOC[818]=6761;
+C_OBJVOC[819]=19200;
+C_OBJVOC[820]=177;
+C_OBJVOC[821]=31254;
+C_OBJVOC[822]=6761;
+C_OBJVOC[823]=177;
+C_OBJVOC[824]=49600;
+C_OBJVOC[825]=0;
+C_OBJVOC[826]=178;
+C_OBJVOC[827]=24565;
+C_OBJVOC[828]=0;
+C_OBJVOC[829]=178;
+C_OBJVOC[830]=51200;
 C_OBJVOC[831]=0;
-C_OBJVOC[832]=178;
-C_OBJVOC[833]=24565;
+C_OBJVOC[832]=179;
+C_OBJVOC[833]=32935;
 C_OBJVOC[834]=0;
-C_OBJVOC[835]=178;
-C_OBJVOC[836]=51200;
+C_OBJVOC[835]=179;
+C_OBJVOC[836]=52800;
 C_OBJVOC[837]=0;
-C_OBJVOC[838]=179;
-C_OBJVOC[839]=32935;
-C_OBJVOC[840]=0;
-C_OBJVOC[841]=179;
-C_OBJVOC[842]=52800;
+C_OBJVOC[838]=180;
+C_OBJVOC[839]=32338;
+C_OBJVOC[840]=8200;
+C_OBJVOC[841]=180;
+C_OBJVOC[842]=54400;
 C_OBJVOC[843]=0;
-C_OBJVOC[844]=180;
-C_OBJVOC[845]=32338;
-C_OBJVOC[846]=8200;
-C_OBJVOC[847]=180;
-C_OBJVOC[848]=54400;
+C_OBJVOC[844]=181;
+C_OBJVOC[845]=10221;
+C_OBJVOC[846]=28800;
+C_OBJVOC[847]=181;
+C_OBJVOC[848]=56000;
 C_OBJVOC[849]=0;
-C_OBJVOC[850]=181;
-C_OBJVOC[851]=10221;
-C_OBJVOC[852]=28800;
-C_OBJVOC[853]=181;
-C_OBJVOC[854]=56000;
+C_OBJVOC[850]=182;
+C_OBJVOC[851]=9982;
+C_OBJVOC[852]=8000;
+C_OBJVOC[853]=182;
+C_OBJVOC[854]=57600;
 C_OBJVOC[855]=0;
-C_OBJVOC[856]=182;
-C_OBJVOC[857]=9982;
-C_OBJVOC[858]=8000;
-C_OBJVOC[859]=182;
-C_OBJVOC[860]=57600;
+C_OBJVOC[856]=183;
+C_OBJVOC[857]=30784;
+C_OBJVOC[858]=0;
+C_OBJVOC[859]=183;
+C_OBJVOC[860]=59200;
 C_OBJVOC[861]=0;
-C_OBJVOC[862]=183;
-C_OBJVOC[863]=30784;
-C_OBJVOC[864]=0;
-C_OBJVOC[865]=183;
-C_OBJVOC[866]=59200;
+C_OBJVOC[862]=184;
+C_OBJVOC[863]=30622;
+C_OBJVOC[864]=8560;
+C_OBJVOC[865]=184;
+C_OBJVOC[866]=60800;
 C_OBJVOC[867]=0;
-C_OBJVOC[868]=184;
-C_OBJVOC[869]=30622;
-C_OBJVOC[870]=8560;
-C_OBJVOC[871]=184;
-C_OBJVOC[872]=60800;
+C_OBJVOC[868]=185;
+C_OBJVOC[869]=8367;
+C_OBJVOC[870]=13600;
+C_OBJVOC[871]=185;
+C_OBJVOC[872]=15200;
 C_OBJVOC[873]=0;
-C_OBJVOC[874]=185;
-C_OBJVOC[875]=8367;
-C_OBJVOC[876]=13600;
-C_OBJVOC[877]=185;
-C_OBJVOC[878]=36858;
-C_OBJVOC[879]=22774;
-C_OBJVOC[880]=186;
-C_OBJVOC[881]=30889;
-C_OBJVOC[882]=32000;
-C_OBJVOC[883]=187;
-C_OBJVOC[884]=15200;
-C_OBJVOC[885]=0;
-C_OBJVOC[886]=192;
-C_OBJVOC[887]=32321;
-C_OBJVOC[888]=32000;
-C_OBJVOC[889]=192;
-C_OBJVOC[890]=32329;
-C_OBJVOC[891]=30400;
-C_OBJVOC[892]=192;
-C_OBJVOC[893]=21000;
-C_OBJVOC[894]=0;
-C_OBJVOC[895]=193;
-C_OBJVOC[896]=21819;
-C_OBJVOC[897]=8486;
-C_OBJVOC[898]=193;
-C_OBJVOC[899]=5525;
-C_OBJVOC[900]=32374;
-C_OBJVOC[901]=193;
-C_OBJVOC[902]=2092;
-C_OBJVOC[903]=0;
-C_OBJVOC[904]=194;
-C_OBJVOC[905]=8885;
-C_OBJVOC[906]=29820;
-C_OBJVOC[907]=194;
-C_OBJVOC[908]=32725;
-C_OBJVOC[909]=2381;
-C_OBJVOC[910]=195;
-C_OBJVOC[911]=35252;
-C_OBJVOC[912]=33642;
+C_OBJVOC[874]=187;
+C_OBJVOC[875]=32321;
+C_OBJVOC[876]=32000;
+C_OBJVOC[877]=187;
+C_OBJVOC[878]=32329;
+C_OBJVOC[879]=30400;
+C_OBJVOC[880]=187;
+C_OBJVOC[881]=21000;
+C_OBJVOC[882]=0;
+C_OBJVOC[883]=188;
+C_OBJVOC[884]=21819;
+C_OBJVOC[885]=8486;
+C_OBJVOC[886]=188;
+C_OBJVOC[887]=5525;
+C_OBJVOC[888]=32374;
+C_OBJVOC[889]=188;
+C_OBJVOC[890]=2092;
+C_OBJVOC[891]=0;
+C_OBJVOC[892]=189;
+C_OBJVOC[893]=8885;
+C_OBJVOC[894]=29820;
+C_OBJVOC[895]=189;
+C_OBJVOC[896]=32725;
+C_OBJVOC[897]=2381;
+C_OBJVOC[898]=190;
+C_OBJVOC[899]=35252;
+C_OBJVOC[900]=33642;
+C_OBJVOC[901]=190;
+C_OBJVOC[902]=30449;
+C_OBJVOC[903]=19818;
+C_OBJVOC[904]=191;
+C_OBJVOC[905]=32205;
+C_OBJVOC[906]=32320;
+C_OBJVOC[907]=192;
+C_OBJVOC[908]=11941;
+C_OBJVOC[909]=8000;
+C_OBJVOC[910]=194;
+C_OBJVOC[911]=12854;
+C_OBJVOC[912]=6400;
 C_OBJVOC[913]=195;
-C_OBJVOC[914]=30449;
-C_OBJVOC[915]=19818;
-C_OBJVOC[916]=196;
-C_OBJVOC[917]=32205;
-C_OBJVOC[918]=32320;
-C_OBJVOC[919]=197;
-C_OBJVOC[920]=11941;
-C_OBJVOC[921]=8000;
-C_OBJVOC[922]=199;
-C_OBJVOC[923]=12854;
-C_OBJVOC[924]=6400;
-C_OBJVOC[925]=200;
-C_OBJVOC[926]=12854;
-C_OBJVOC[927]=7160;
-C_OBJVOC[928]=200;
-C_OBJVOC[929]=20054;
-C_OBJVOC[930]=11960;
-C_OBJVOC[931]=201;
-C_OBJVOC[932]=1978;
-C_OBJVOC[933]=0;
-C_OBJVOC[934]=201;
-C_OBJVOC[935]=2489;
-C_OBJVOC[936]=2415;
-C_OBJVOC[937]=202;
-C_OBJVOC[938]=10105;
-C_OBJVOC[939]=8720;
-C_OBJVOC[940]=202;
-C_OBJVOC[941]=32725;
-C_OBJVOC[942]=8000;
-C_OBJVOC[943]=144;
-C_OBJVOC[944]=145;
-C_OBJVOC[945]=204;
-C_OBJVOC[946]=5289;
-C_OBJVOC[947]=9840;
-C_OBJVOC[948]=146;
-C_OBJVOC[949]=147;
-C_OBJVOC[950]=19404;
-C_OBJVOC[951]=11400;
-C_OBJVOC[952]=146;
-C_OBJVOC[953]=147;
-C_OBJVOC[954]=26218;
-C_OBJVOC[955]=32721;
-C_OBJVOC[956]=149;
-C_OBJVOC[957]=31201;
-C_OBJVOC[958]=5240;
-C_OBJVOC[959]=148;
-C_OBJVOC[960]=3572;
-C_OBJVOC[961]=19960;
-C_OBJVOC[962]=148;
-C_OBJVOC[963]=35261;
-C_OBJVOC[964]=20000;
-C_OBJVOC[965]=150;
-C_OBJVOC[966]=5642;
-C_OBJVOC[967]=8000;
-C_OBJVOC[968]=150;
-C_OBJVOC[969]=19420;
-C_OBJVOC[970]=32218;
-C_OBJVOC[971]=67;
-C_OBJVOC[972]=150;
-C_OBJVOC[973]=5658;
-C_OBJVOC[974]=32049;
-C_OBJVOC[975]=151;
-C_OBJVOC[976]=19567;
-C_OBJVOC[977]=13600;
-C_OBJVOC[978]=151;
-C_OBJVOC[979]=22619;
-C_OBJVOC[980]=32000;
-C_OBJVOC[981]=153;
-C_OBJVOC[982]=8287;
-C_OBJVOC[983]=0;
-C_OBJVOC[984]=154;
-C_OBJVOC[985]=155;
-C_OBJVOC[986]=3261;
-C_OBJVOC[987]=3685;
-C_OBJVOC[988]=156;
-C_OBJVOC[989]=4854;
-C_OBJVOC[990]=2345;
-C_OBJVOC[991]=157;
-C_OBJVOC[992]=158;
-C_OBJVOC[993]=3578;
-C_OBJVOC[994]=6400;
-C_OBJVOC[995]=203;
-C_OBJVOC[996]=31014;
-C_OBJVOC[997]=11289;
-C_OBJVOC[998]=203;
-C_OBJVOC[999]=12041;
-C_OBJVOC[1000]=28960;
-C_OBJVOC[1001]=210;
-C_OBJVOC[1002]=12041;
-C_OBJVOC[1003]=28969;
+C_OBJVOC[914]=12854;
+C_OBJVOC[915]=7160;
+C_OBJVOC[916]=195;
+C_OBJVOC[917]=20054;
+C_OBJVOC[918]=11960;
+C_OBJVOC[919]=196;
+C_OBJVOC[920]=1978;
+C_OBJVOC[921]=0;
+C_OBJVOC[922]=196;
+C_OBJVOC[923]=2489;
+C_OBJVOC[924]=2415;
+C_OBJVOC[925]=197;
+C_OBJVOC[926]=10105;
+C_OBJVOC[927]=8720;
+C_OBJVOC[928]=197;
+C_OBJVOC[929]=32725;
+C_OBJVOC[930]=8000;
+C_OBJVOC[931]=144;
+C_OBJVOC[932]=145;
+C_OBJVOC[933]=199;
+C_OBJVOC[934]=5289;
+C_OBJVOC[935]=9840;
+C_OBJVOC[936]=146;
+C_OBJVOC[937]=147;
+C_OBJVOC[938]=19404;
+C_OBJVOC[939]=11400;
+C_OBJVOC[940]=146;
+C_OBJVOC[941]=147;
+C_OBJVOC[942]=26218;
+C_OBJVOC[943]=32721;
+C_OBJVOC[944]=149;
+C_OBJVOC[945]=31201;
+C_OBJVOC[946]=5240;
+C_OBJVOC[947]=148;
+C_OBJVOC[948]=3572;
+C_OBJVOC[949]=19960;
+C_OBJVOC[950]=148;
+C_OBJVOC[951]=35261;
+C_OBJVOC[952]=20000;
+C_OBJVOC[953]=150;
+C_OBJVOC[954]=5642;
+C_OBJVOC[955]=8000;
+C_OBJVOC[956]=150;
+C_OBJVOC[957]=19420;
+C_OBJVOC[958]=32218;
+C_OBJVOC[959]=67;
+C_OBJVOC[960]=150;
+C_OBJVOC[961]=5658;
+C_OBJVOC[962]=32049;
+C_OBJVOC[963]=151;
+C_OBJVOC[964]=19567;
+C_OBJVOC[965]=13600;
+C_OBJVOC[966]=151;
+C_OBJVOC[967]=22619;
+C_OBJVOC[968]=32000;
+C_OBJVOC[969]=153;
+C_OBJVOC[970]=8287;
+C_OBJVOC[971]=0;
+C_OBJVOC[972]=154;
+C_OBJVOC[973]=155;
+C_OBJVOC[974]=3261;
+C_OBJVOC[975]=3685;
+C_OBJVOC[976]=156;
+C_OBJVOC[977]=4854;
+C_OBJVOC[978]=2345;
+C_OBJVOC[979]=157;
+C_OBJVOC[980]=158;
+C_OBJVOC[981]=3578;
+C_OBJVOC[982]=6400;
+C_OBJVOC[983]=198;
+C_OBJVOC[984]=31014;
+C_OBJVOC[985]=11289;
+C_OBJVOC[986]=198;
+C_OBJVOC[987]=12041;
+C_OBJVOC[988]=28960;
+C_OBJVOC[989]=205;
+C_OBJVOC[990]=12041;
+C_OBJVOC[991]=28969;
+C_OBJVOC[992]=205;
+C_OBJVOC[993]=29419;
+C_OBJVOC[994]=8000;
+C_OBJVOC[995]=206;
+C_OBJVOC[996]=31218;
+C_OBJVOC[997]=33740;
+C_OBJVOC[998]=207;
+C_OBJVOC[999]=5121;
+C_OBJVOC[1000]=22965;
+C_OBJVOC[1001]=209;
+C_OBJVOC[1002]=17805;
+C_OBJVOC[1003]=25818;
 C_OBJVOC[1004]=210;
-C_OBJVOC[1005]=29419;
-C_OBJVOC[1006]=8000;
-C_OBJVOC[1007]=211;
-C_OBJVOC[1008]=31218;
-C_OBJVOC[1009]=33740;
-C_OBJVOC[1010]=212;
-C_OBJVOC[1011]=5121;
-C_OBJVOC[1012]=22965;
-C_OBJVOC[1013]=214;
-C_OBJVOC[1014]=17805;
-C_OBJVOC[1015]=25818;
-C_OBJVOC[1016]=215;
-C_OBJVOC[1017]=19244;
-C_OBJVOC[1018]=6618;
-C_OBJVOC[1019]=216;
-C_OBJVOC[1020]=-1;
+C_OBJVOC[1005]=-1;
+L_THISIT[3]=1600;
+L_SYNMCH[8]=1600;
 L_OAPPLI[18]=99;
-L_RAPPL2[4]=38;
-L_SVERBS[160]=39;
-L_SVERBS[161]=64;
+L_SVERBS[154]=49;
+L_SVERBS[155]=69;
 L_SVERBS[7]=4;
 L_SVERBS[8]=5;
 L_SVERBS[9]=3;
@@ -6668,1022 +6131,421 @@ L_SVERBS[20]=5314;
 L_SVERBS[21]=5319;
 L_SVERBS[22]=324;
 L_SVERBS[23]=325;
-L_SVERBS[24]=883;
-L_SVERBS[25]=884;
-L_SVERBS[26]=120;
-L_SVERBS[27]=120;
-L_SVERBS[28]=0;
-L_SVERBS[29]=0;
-L_SVERBS[30]=0;
-L_SVERBS[31]=0;
-L_SVERBS[128]=0;
-L_SVERBS[129]=6;
-L_SVERBS[130]=1;
-L_SVERBS[131]=6;
-L_SVERBS[132]=2;
-L_SVERBS[133]=5;
-L_SVERBS[134]=3;
-L_SVERBS[135]=5;
-L_SVERBS[136]=4;
-L_SVERBS[137]=3;
-L_SVERBS[138]=4;
-L_SVERBS[139]=6;
-L_SVERBS[140]=4;
-L_SVERBS[141]=6;
+L_SVERBS[24]=0;
+L_SVERBS[25]=0;
+L_SVERBS[26]=0;
+L_SVERBS[123]=0;
+L_SVERBS[124]=6;
+L_SVERBS[125]=1;
+L_SVERBS[126]=6;
+L_SVERBS[127]=2;
+L_SVERBS[128]=5;
+L_SVERBS[129]=3;
+L_SVERBS[130]=5;
+L_SVERBS[131]=4;
+L_SVERBS[132]=3;
+L_SVERBS[133]=4;
+L_SVERBS[134]=6;
+L_SVERBS[135]=4;
+L_SVERBS[136]=6;
+L_SVERBS[137]=4;
+L_SVERBS[138]=5;
+L_SVERBS[139]=5;
+L_SVERBS[140]=5;
+L_SVERBS[141]=5;
 L_SVERBS[142]=4;
 L_SVERBS[143]=5;
-L_SVERBS[144]=5;
-L_SVERBS[145]=5;
-L_SVERBS[146]=5;
-L_SVERBS[147]=4;
-L_SVERBS[148]=5;
-L_SVERBS[149]=6;
+L_SVERBS[144]=6;
+L_SVERBS[145]=6;
+L_SVERBS[146]=10;
+L_SVERBS[147]=7;
+L_SVERBS[148]=4;
+L_SVERBS[149]=7;
 L_SVERBS[150]=6;
-L_SVERBS[151]=10;
-L_SVERBS[152]=7;
-L_SVERBS[153]=4;
-L_SVERBS[154]=7;
-L_SVERBS[155]=6;
-L_SVERBS[32]="T";
-L_SVERBS[33]="E";
-L_SVERBS[34]="M";
-L_SVERBS[35]="P";
-L_SVERBS[36]="L";
-L_SVERBS[37]="E";
-L_SVERBS[38]="F";
-L_SVERBS[39]="O";
-L_SVERBS[40]="R";
-L_SVERBS[41]="E";
-L_SVERBS[42]="S";
-L_SVERBS[43]="T";
-L_SVERBS[44]="3";
-L_SVERBS[45]="0";
-L_SVERBS[46]="0";
-L_SVERBS[47]="0";
-L_SVERBS[48]="3";
-L_SVERBS[49]="F";
-L_SVERBS[50]="L";
-L_SVERBS[51]="A";
-L_SVERBS[52]="S";
-L_SVERBS[53]="K";
-L_SVERBS[54]="R";
-L_SVERBS[55]="U";
-L_SVERBS[56]="B";
-L_SVERBS[57]="F";
-L_SVERBS[58]="O";
-L_SVERBS[59]="N";
-L_SVERBS[60]="D";
-L_SVERBS[61]="L";
+L_SVERBS[27]="T";
+L_SVERBS[28]="E";
+L_SVERBS[29]="M";
+L_SVERBS[30]="P";
+L_SVERBS[31]="L";
+L_SVERBS[32]="E";
+L_SVERBS[33]="F";
+L_SVERBS[34]="O";
+L_SVERBS[35]="R";
+L_SVERBS[36]="E";
+L_SVERBS[37]="S";
+L_SVERBS[38]="T";
+L_SVERBS[39]="3";
+L_SVERBS[40]="0";
+L_SVERBS[41]="0";
+L_SVERBS[42]="0";
+L_SVERBS[43]="3";
+L_SVERBS[44]="F";
+L_SVERBS[45]="L";
+L_SVERBS[46]="A";
+L_SVERBS[47]="S";
+L_SVERBS[48]="K";
+L_SVERBS[49]="R";
+L_SVERBS[50]="U";
+L_SVERBS[51]="B";
+L_SVERBS[52]="F";
+L_SVERBS[53]="O";
+L_SVERBS[54]="N";
+L_SVERBS[55]="D";
+L_SVERBS[56]="L";
+L_SVERBS[57]="E";
+L_SVERBS[58]="C";
+L_SVERBS[59]="A";
+L_SVERBS[60]="R";
+L_SVERBS[61]="R";
 L_SVERBS[62]="E";
-L_SVERBS[63]="C";
-L_SVERBS[64]="A";
-L_SVERBS[65]="R";
-L_SVERBS[66]="R";
-L_SVERBS[67]="E";
-L_SVERBS[68]="S";
-L_SVERBS[69]="T";
+L_SVERBS[63]="S";
+L_SVERBS[64]="T";
+L_SVERBS[65]="O";
+L_SVERBS[66]="U";
+L_SVERBS[67]="C";
+L_SVERBS[68]="H";
+L_SVERBS[69]="B";
 L_SVERBS[70]="O";
-L_SVERBS[71]="U";
-L_SVERBS[72]="C";
-L_SVERBS[73]="H";
+L_SVERBS[71]="N";
+L_SVERBS[72]="E";
+L_SVERBS[73]="S";
 L_SVERBS[74]="B";
 L_SVERBS[75]="O";
-L_SVERBS[76]="N";
-L_SVERBS[77]="E";
+L_SVERBS[76]="D";
+L_SVERBS[77]="Y";
 L_SVERBS[78]="S";
-L_SVERBS[79]="B";
-L_SVERBS[80]="O";
-L_SVERBS[81]="D";
-L_SVERBS[82]="Y";
-L_SVERBS[83]="S";
-L_SVERBS[84]="K";
-L_SVERBS[85]="E";
-L_SVERBS[86]="L";
-L_SVERBS[87]="E";
-L_SVERBS[88]="T";
-L_SVERBS[89]="R";
-L_SVERBS[90]="U";
-L_SVERBS[91]="S";
-L_SVERBS[92]="T";
-L_SVERBS[93]="Y";
-L_SVERBS[94]="K";
-L_SVERBS[95]="N";
-L_SVERBS[96]="I";
-L_SVERBS[97]="F";
-L_SVERBS[98]="E";
-L_SVERBS[99]="N";
-L_SVERBS[100]="O";
-L_SVERBS[101]="N";
+L_SVERBS[79]="K";
+L_SVERBS[80]="E";
+L_SVERBS[81]="L";
+L_SVERBS[82]="E";
+L_SVERBS[83]="T";
+L_SVERBS[84]="R";
+L_SVERBS[85]="U";
+L_SVERBS[86]="S";
+L_SVERBS[87]="T";
+L_SVERBS[88]="Y";
+L_SVERBS[89]="K";
+L_SVERBS[90]="N";
+L_SVERBS[91]="I";
+L_SVERBS[92]="F";
+L_SVERBS[93]="E";
+L_SVERBS[94]="N";
+L_SVERBS[95]="O";
+L_SVERBS[96]="N";
+L_SVERBS[97]="E";
+L_SVERBS[98]="N";
+L_SVERBS[99]="O";
+L_SVERBS[100]="W";
+L_SVERBS[101]="H";
 L_SVERBS[102]="E";
-L_SVERBS[103]="N";
-L_SVERBS[104]="O";
-L_SVERBS[105]="W";
-L_SVERBS[106]="H";
-L_SVERBS[107]="E";
-L_SVERBS[108]="R";
-L_SVERBS[109]=" ";
-L_VAPPLI[24]=39;
-L_VAPPLI[25]=99;
+L_SVERBS[103]="R";
+L_SVERBS[104]=" ";
+L_FIGHTD[11]=1;
+L_BLOW[128]=0;
+L_BLOW[147]=1;
+L_BLOW[138]=2;
+L_BLOW[148]=3;
+L_BLOW[149]=4;
+L_BLOW[140]=5;
+L_BLOW[143]=6;
+L_BLOW[142]=7;
+L_BLOW[141]=8;
+L_BLOW[2]=1;
+L_BLOW[3]=2;
+L_BLOW[4]=3;
+L_BLOW[5]=13;
+L_BLOW[6]=23;
+L_BLOW[7]=24;
+L_BLOW[8]=25;
+L_BLOW[9]=35;
+L_BLOW[10]=36;
+L_BLOW[11]=46;
+L_BLOW[12]=47;
+L_BLOW[13]=57;
+L_BLOW[14]=0;
+L_BLOW[15]=0;
+L_BLOW[16]=0;
+L_BLOW[17]=0;
+L_BLOW[18]=5;
+L_BLOW[19]=5;
+L_BLOW[20]=1;
+L_BLOW[21]=1;
+L_BLOW[22]=2;
+L_BLOW[23]=2;
+L_BLOW[24]=2;
+L_BLOW[25]=2;
+L_BLOW[26]=0;
+L_BLOW[27]=0;
+L_BLOW[28]=0;
+L_BLOW[29]=0;
+L_BLOW[30]=0;
+L_BLOW[31]=5;
+L_BLOW[32]=5;
+L_BLOW[33]=3;
+L_BLOW[34]=3;
+L_BLOW[35]=1;
+L_BLOW[36]=0;
+L_BLOW[37]=0;
+L_BLOW[38]=0;
+L_BLOW[39]=5;
+L_BLOW[40]=5;
+L_BLOW[41]=3;
+L_BLOW[42]=3;
+L_BLOW[43]=3;
+L_BLOW[44]=1;
+L_BLOW[45]=2;
+L_BLOW[46]=2;
+L_BLOW[47]=2;
+L_BLOW[48]=0;
+L_BLOW[49]=0;
+L_BLOW[50]=0;
+L_BLOW[51]=0;
+L_BLOW[52]=0;
+L_BLOW[53]=5;
+L_BLOW[54]=5;
+L_BLOW[55]=3;
+L_BLOW[56]=3;
+L_BLOW[57]=4;
+L_BLOW[58]=4;
+L_BLOW[59]=0;
+L_BLOW[60]=0;
+L_BLOW[61]=0;
+L_BLOW[62]=5;
+L_BLOW[63]=5;
+L_BLOW[64]=3;
+L_BLOW[65]=3;
+L_BLOW[66]=3;
+L_BLOW[67]=4;
+L_BLOW[68]=4;
+L_BLOW[69]=4;
+L_BLOW[70]=0;
+L_BLOW[71]=5;
+L_BLOW[72]=5;
+L_BLOW[73]=3;
+L_BLOW[74]=3;
+L_BLOW[75]=3;
+L_BLOW[76]=3;
+L_BLOW[77]=4;
+L_BLOW[78]=4;
+L_BLOW[79]=4;
+L_BLOW[80]=5000;
+L_BLOW[81]=3005;
+L_BLOW[82]=3008;
+L_BLOW[83]=4011;
+L_BLOW[84]=3015;
+L_BLOW[85]=3018;
+L_BLOW[86]=1021;
+L_BLOW[87]=0;
+L_BLOW[88]=0;
+L_BLOW[89]=5022;
+L_BLOW[90]=3027;
+L_BLOW[91]=3030;
+L_BLOW[92]=4033;
+L_BLOW[93]=3037;
+L_BLOW[94]=3040;
+L_BLOW[95]=1043;
+L_BLOW[96]=0;
+L_BLOW[97]=0;
+L_BLOW[98]=4044;
+L_BLOW[99]=2048;
+L_BLOW[100]=4050;
+L_BLOW[101]=4054;
+L_BLOW[102]=5058;
+L_BLOW[103]=4063;
+L_BLOW[104]=4067;
+L_BLOW[105]=3071;
+L_BLOW[106]=1074;
+L_BLOW[107]=4075;
+L_BLOW[108]=1079;
+L_BLOW[109]=4080;
+L_BLOW[110]=4084;
+L_BLOW[111]=4088;
+L_BLOW[112]=4092;
+L_BLOW[113]=4096;
+L_BLOW[114]=4100;
+L_BLOW[115]=1104;
+L_BLOW[116]=4105;
+L_BLOW[117]=2109;
+L_BLOW[118]=4111;
+L_BLOW[119]=4115;
+L_BLOW[120]=4119;
+L_BLOW[121]=4123;
+L_BLOW[122]=4127;
+L_BLOW[123]=3131;
+L_BLOW[124]=3134;
+L_CEVAPP[0]=50;
+L_CEVAPP[1]=20;
+L_CEVAPP[2]=10;
+L_CEVAPP[3]=5;
+L_CEVAPP[4]=0;
+L_CEVAPP[5]=156;
+L_CEVAPP[6]=156;
+L_CEVAPP[7]=156;
+L_CEVAPP[8]=157;
+L_CEVAPP[9]=0;
+L_CEVAPP[10]=50;
+L_CEVAPP[11]=30;
+L_CEVAPP[12]=20;
+L_CEVAPP[13]=10;
+L_CEVAPP[14]=4;
+L_CEVAPP[15]=0;
+L_CEVAPP[16]=154;
+L_CEVAPP[17]=154;
+L_CEVAPP[18]=154;
+L_CEVAPP[19]=154;
+L_CEVAPP[20]=155;
+L_CEVAPP[21]=0;
+L_INIT[151]=365;
+L_INIT[95]="N ";
+L_INIT[96]="NE";
+L_INIT[97]="E ";
+L_INIT[98]="SE";
+L_INIT[99]="S ";
+L_INIT[100]="SW";
+L_INIT[101]="W ";
+L_INIT[102]="NW";
+L_INIT[103]="U ";
+L_INIT[104]="D ";
+L_INIT[105]="LA";
+L_INIT[106]="LN";
+L_INIT[107]="EN";
+L_INIT[108]="EX";
+L_INIT[109]="CR";
+L_INIT[110]=1024;
+L_INIT[111]=2048;
+L_INIT[112]=3072;
+L_INIT[113]=4096;
+L_INIT[114]=5120;
+L_INIT[115]=6144;
+L_INIT[116]=7168;
+L_INIT[117]=8192;
+L_INIT[118]=9216;
+L_INIT[119]=10240;
+L_INIT[120]=11264;
+L_INIT[121]=12288;
+L_INIT[122]=13312;
+L_INIT[123]=14336;
+L_INIT[124]=15360;
+L_VAPPLI[22]=49;
+L_VAPPLI[23]=99;
+L_GDT[99]=36;
+L_GDT[0]=2;
+L_GDT[1]=2;
+L_GDT[2]=2;
+L_GDT[3]=2;
+L_GDT[4]=2;
+L_GDT[5]=0;
+L_GDT[6]=0;
+L_GDT[7]=2;
+L_GDT[8]=2;
+L_GDT[9]=0;
+L_GDT[10]=1;
+L_GDT[11]=0;
+L_GDT[12]=0;
+L_GDT[13]=0;
+L_GDT[14]=0;
+L_GDT[15]=0;
+L_GDT[16]=0;
+L_GDT[17]=0;
+L_GDT[18]=0;
+L_GDT[19]=0;
+L_GDT[20]=1;
+L_GDT[21]=0;
+L_GDT[22]=3;
+L_GDT[23]=3;
+L_GDT[24]=3;
+L_GDT[25]=3;
+L_GDT[26]=1;
+L_GDT[27]=3;
+L_GDT[28]=2;
+L_GDT[29]=2;
+L_GDT[30]=1;
+L_GDT[31]=2;
+L_GDT[32]=1;
+L_GDT[33]=0;
+L_GDT[34]=0;
+L_GDT[35]=0;
+L_GDT[51]="DR";
+L_GDT[52]="DO";
+L_GDT[53]="DA";
+L_GDT[54]="DC";
+L_GDT[55]="DX";
+L_GDT[56]="DH";
+L_GDT[57]="DL";
+L_GDT[58]="DV";
+L_GDT[59]="DF";
+L_GDT[60]="DS";
+L_GDT[61]="AF";
+L_GDT[62]="HE";
+L_GDT[63]="NR";
+L_GDT[64]="NT";
+L_GDT[65]="NC";
+L_GDT[66]="ND";
+L_GDT[67]="RR";
+L_GDT[68]="RT";
+L_GDT[69]="RC";
+L_GDT[70]="RD";
+L_GDT[71]="TK";
+L_GDT[72]="EX";
+L_GDT[73]="AR";
+L_GDT[74]="AO";
+L_GDT[75]="AA";
+L_GDT[76]="AC";
+L_GDT[77]="AX";
+L_GDT[78]="AV";
+L_GDT[79]="DB";
+L_GDT[80]="DN";
+L_GDT[81]="AN";
+L_GDT[82]="DM";
+L_GDT[83]="DT";
+L_GDT[84]="AH";
+L_GDT[85]="DP";
+L_GDT[86]="PD";
+L_RAPPL2[4]=38;
+L_SCORE[0]=20;
+L_SCORE[1]=19;
+L_SCORE[2]=18;
+L_SCORE[3]=16;
+L_SCORE[4]=12;
+L_SCORE[5]=8;
+L_SCORE[6]=4;
+L_SCORE[7]=2;
+L_SCORE[8]=1;
+L_SCORE[9]=0;
+L_SCORE[10]=20;
+L_SCORE[11]=15;
+L_SCORE[12]=10;
+L_SCORE[13]=5;
+L_SCORE[14]=0;
+L_FIGHTS[2]=7;
+L_FIGHTS[1]=2;
+L_ENCRYP[0]="E";
+L_ENCRYP[1]="C";
+L_ENCRYP[2]="O";
+L_ENCRYP[3]="R";
+L_ENCRYP[4]="M";
+L_ENCRYP[5]="S";
 
 /* dmain.f */
 function* DUNGEO(){
-if(INIT()){(yield* GAME());}
+if(INIT(L_DUNGEO,1)){(yield* GAME());}
+EXIT();
 return;
 }
-/* actors.f */
-function AAPPLI(RI,RI_){
-var pc=0;L:for(;;)switch(pc){case 0:
-if((RI[RI_]==0)){pc=10;continue L;}
-L_AAPPLI[2]=1;
-pc=[1000,2000][RI[RI_]-1];if(pc!==undefined)continue L;
-BUG([11],0,RI,RI_);
-case 10:
-L_AAPPLI[2]=0;
-return L_AAPPLI[2];
-case 1000:
-if(((C_PRSVEC[0]!=C_VINDEX[17])||(C_PRSVEC[2]!=C_OINDEX[73]))){pc=1200;continue L;}
-C_CEVENT[C_CINDEX[13]+50]=0;
-C_PLAY[0]=C_AINDEX[0];
-L_AAPPLI[0]=MOVETO(C_RINDEX,47,C_PLAY,0);
-NEWSTA(C_OINDEX,72,[567],0,C_RINDEX,47,[0],0,[0],0);
-NEWSTA(C_OINDEX,84,[0],0,C_RINDEX,47,[0],0,[0],0);
-C_ADVS[C_AINDEX[1]]=C_RINDEX[47];
-C_FINDEX[1]=1;
-C_OBJCTS[C_OINDEX[84]+880]=ZAND(C_OBJCTS,C_OINDEX[84]+880,[ZNOT(C_OFLAGS,6)],0);
-C_OBJCTS[C_OINDEX[74]+880]=ZOR(C_OBJCTS,C_OINDEX[74]+880,C_OFLAGS,2);
-return L_AAPPLI[2];
-case 1200:
-if(((C_PRSVEC[0]!=C_VINDEX[44])&&(C_PRSVEC[0]!=C_VINDEX[43]))){pc=1300;continue L;}
-RSPEAK([568],0);
-return L_AAPPLI[2];
-case 1300:
-if((C_PRSVEC[0]!=C_VINDEX[9])){pc=1400;continue L;}
-RSPEAK([569],0);
-return L_AAPPLI[2];
-case 1400:
-if(((((((((C_PRSVEC[0]==C_VINDEX[50])||(C_PRSVEC[0]==C_VINDEX[40]))||(C_PRSVEC[0]==C_VINDEX[53]))||(C_PRSVEC[0]==C_VINDEX[52]))||(C_PRSVEC[0]==C_VINDEX[20]))||(C_PRSVEC[0]==C_VINDEX[56]))||(C_PRSVEC[0]==C_VINDEX[24]))||(C_PRSVEC[0]==C_VINDEX[58]))){pc=10;continue L;}
-RSPEAK([570],0);
-return L_AAPPLI[2];
-case 2000:
-if((ZAND(C_OBJCTS,C_OINDEX[100]+1100,C_OFLAGS,28)!=0)){pc=2100;continue L;}
-RSPEAK([783],0);
-return L_AAPPLI[2];
-case 2100:
-if((C_PRSVEC[0]!=C_VINDEX[50])){pc=2200;continue L;}
-L_AAPPLI[3]=784;
-if((((C_PLAY[1]==C_RINDEX[77])&&((C_PRSVEC[2]==C_XSRCH[4])||(C_PRSVEC[2]==C_XSRCH[6])))||((C_PLAY[1]==C_RINDEX[78])&&((C_PRSVEC[2]==C_XSRCH[5])||(C_PRSVEC[2]==C_XSRCH[6]))))){L_AAPPLI[3]=785;}
-RSPEAK(L_AAPPLI,3);
-return L_AAPPLI[2];
-case 2200:
-if((((((((((((((C_PRSVEC[0]==C_VINDEX[40])||(C_PRSVEC[0]==C_VINDEX[53]))||(C_PRSVEC[0]==C_VINDEX[52]))||(C_PRSVEC[0]==C_VINDEX[56]))||(C_PRSVEC[0]==C_VINDEX[20]))||(C_PRSVEC[0]==C_VINDEX[24]))||(C_PRSVEC[0]==C_VINDEX[37]))||(C_PRSVEC[0]==C_VINDEX[69]))||(C_PRSVEC[0]==C_VINDEX[60]))||(C_PRSVEC[0]==C_VINDEX[59]))||(C_PRSVEC[0]==C_VINDEX[33]))||(C_PRSVEC[0]==C_VINDEX[34]))||(C_PRSVEC[0]==C_VINDEX[47]))){pc=10;continue L;}
-RSPEAK([786],0);
-return L_AAPPLI[2];
-return L_AAPPLI[2];
-}}
-/* actors.f */
-function THIEFD(){
-function SF_THIEFD_QSTILL(R){return (QHERE(C_OINDEX,40,[R],0)||(C_OBJCTS[C_OINDEX[40]+2420]==(-C_OINDEX[39])))}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_THIEFD[0]=((ZAND(C_DEBUG,1,[(L_THIEFD[7]+16384)],0)!=0))?1:0;
-L_THIEFD[7]=16384;
-L_THIEFD[1]=0;
-case 1025:
-L_THIEFD[8]=C_OBJCTS[C_OINDEX[39]+2200];
-if((L_THIEFD[8]!=0)){C_HACK[0]=L_THIEFD[8];}
-if((C_HACK[0]==C_PLAY[1])){pc=1100;continue L;}
-if((C_HACK[0]!=C_RINDEX[26])){pc=1400;continue L;}
-if((L_THIEFD[8]==0)){pc=1050;continue L;}
-NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
-L_THIEFD[8]=0;
-if(SF_THIEFD_QSTILL(C_RINDEX[26])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
-case 1050:
-L_THIEFD[9]=ROBADV([(-C_OINDEX[39])],0,C_HACK,0,[0],0,[0],0);
-if(QHERE(C_OINDEX,90,C_HACK,0)){C_OBJCTS[C_OINDEX[90]+1100]=ZOR(C_OBJCTS,C_OINDEX[90]+1100,C_OFLAGS,28);}
-pc=1700;continue L;
-case 1100:
-if((C_HACK[0]==C_RINDEX[26])){pc=1700;continue L;}
-if((ZAND(C_ROOMS,C_HACK[0]+801,C_RFLAG,1)!=0)){pc=1400;continue L;}
-if(C_HACK[1]){pc=1300;continue L;}
-if(((L_THIEFD[8]!=0)||PROB([70],0,[70],0))){pc=1150;continue L;}
-if((C_OBJCTS[C_OINDEX[40]+2640]!=C_OINDEX[39])){pc=1700;continue L;}
-NEWSTA(C_OINDEX,39,[583],0,C_HACK,0,[0],0,[0],0);
-C_HACK[1]=1;
-return;
-case 1150:
-if(((L_THIEFD[8]==0)||(ZAND(C_OBJCTS,C_OINDEX[39]+1100,C_OFLAGS,23)==0))){pc=1200;continue L;}
-if(WINNIN(C_OINDEX,39,C_PLAY,0)){pc=1175;continue L;}
-NEWSTA(C_OINDEX,39,[584],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[39]+1100]=ZAND(C_OBJCTS,C_OINDEX[39]+1100,[ZNOT(C_OFLAGS,23)],0);
-if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
-return;
-case 1175:
-if(PROB([90],0,[90],0)){pc=1700;continue L;}
-case 1200:
-if(((L_THIEFD[8]==0)||PROB([70],0,[70],0))){pc=1250;continue L;}
-NEWSTA(C_OINDEX,39,[585],0,[0],0,[0],0,[0],0);
-if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
-return;
-case 1300:
-if((L_THIEFD[8]==0)){pc=1700;continue L;}
-case 1250:
-if(PROB([70],0,[70],0)){return;}
-C_HACK[1]=1;
-L_THIEFD[10]=(ROBRM(C_HACK,0,[100],0,[0],0,[0],0,[(-C_OINDEX[39])],0)+ROBADV(C_PLAY,0,[0],0,[0],0,[(-C_OINDEX[39])],0));
-L_THIEFD[9]=586;
-if((L_THIEFD[8]!=0)){L_THIEFD[9]=588;}
-if((L_THIEFD[10]!=0)){L_THIEFD[9]=(L_THIEFD[9]+1);}
-NEWSTA(C_OINDEX,39,L_THIEFD,9,[0],0,[0],0,[0],0);
-if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
-if(((L_THIEFD[10]!=0)&&(!LIT(C_HACK,0)))){RSPEAK([406],0);}
-L_THIEFD[8]=0;
-pc=1700;continue L;
-case 1400:
-NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
-L_THIEFD[8]=0;
-if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
-if((ZAND(C_ROOMS,C_HACK[0]+801,C_RFLAG,0)==0)){pc=1700;continue L;}
-L_THIEFD[9]=ROBRM(C_HACK,0,[75],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
-if(((((C_HACK[0]<C_RINDEX[4])||(C_HACK[0]>C_RINDEX[6]))||(C_PLAY[1]<C_RINDEX[4]))||(C_PLAY[1]>C_RINDEX[6]))){pc=1500;continue L;}
-L_THIEFD[9]=1;L_THIEFD[11]=C_OBJCTS[0];
-case 100001:
-if(L_THIEFD[9]>L_THIEFD[11]){pc=100002;continue L;}
-if((((!QHERE(L_THIEFD,9,C_HACK,0))||PROB([60],0,[60],0))||(ZAND(C_OBJCTS,L_THIEFD[9]+880,[(C_OFLAGS[0]+C_OFLAGS[2])],0)!=(C_OFLAGS[0]+C_OFLAGS[2])))){pc=1450;continue L;}
-RSPSUB([590],0,C_OBJCTS,L_THIEFD[9]+220);
-if(PROB([40],0,[20],0)){pc=1700;continue L;}
-NEWSTA(L_THIEFD,9,[0],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
-C_OBJCTS[L_THIEFD[9]+1100]=ZOR(C_OBJCTS,L_THIEFD[9]+1100,C_OFLAGS,29);
-pc=1700;continue L;
-case 1450:
-L_THIEFD[9]+=1;pc=100001;continue L;
-case 100002:
-pc=1700;continue L;
-case 1500:
-L_THIEFD[9]=1;L_THIEFD[12]=C_OBJCTS[0];
-case 100003:
-if(L_THIEFD[9]>L_THIEFD[12]){pc=100004;continue L;}
-if(((((!QHERE(L_THIEFD,9,C_HACK,0))||(C_OBJCTS[L_THIEFD[9]+1540]!=0))||PROB([80],0,[60],0))||(ZAND(C_OBJCTS,L_THIEFD[9]+880,[(C_OFLAGS[0]+C_OFLAGS[2])],0)!=(C_OFLAGS[0]+C_OFLAGS[2])))){pc=1550;continue L;}
-NEWSTA(L_THIEFD,9,[0],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
-C_OBJCTS[L_THIEFD[9]+1100]=ZOR(C_OBJCTS,L_THIEFD[9]+1100,C_OFLAGS,29);
-pc=1700;continue L;
-case 1550:
-L_THIEFD[9]+=1;pc=100003;continue L;
-case 100004:
-case 1700:
-if((C_OBJCTS[C_OINDEX[9]+2420]==(-C_OINDEX[39]))){C_FINDEX[6]=0;}
-if(L_THIEFD[1]){pc=1800;continue L;}
-L_THIEFD[1]=((!L_THIEFD[1]))?1:0;
-case 1750:
-C_HACK[0]=(C_HACK[0]-1);
-if((C_HACK[0]<=0)){C_HACK[0]=C_ROOMS[0];}
-if((ZAND(C_ROOMS,C_HACK[0]+801,[((C_RFLAG[2]+C_RFLAG[5])+C_RFLAG[11])],0)!=C_RFLAG[2])){pc=1750;continue L;}
-C_HACK[1]=0;
-pc=1025;continue L;
-case 1800:
-if((C_HACK[0]==C_RINDEX[26])){return;}
-L_THIEFD[13]=591;
-if((C_HACK[0]!=C_PLAY[1])){L_THIEFD[13]=0;}
-L_THIEFD[9]=1;L_THIEFD[14]=C_OBJCTS[0];
-case 100005:
-if(L_THIEFD[9]>L_THIEFD[14]){pc=100006;continue L;}
-if((((C_OBJCTS[L_THIEFD[9]+2420]!=(-C_OINDEX[39]))||PROB([70],0,[70],0))||(C_OBJCTS[L_THIEFD[9]+1540]>0))){pc=1850;continue L;}
-NEWSTA(L_THIEFD,9,L_THIEFD,13,C_HACK,0,[0],0,[0],0);
-L_THIEFD[13]=0;
-case 1850:
-L_THIEFD[9]+=1;pc=100005;continue L;
-case 100006:
-return;
-return;
-}}
-/* ballop.f */
-function BALLOP(ARG,ARG_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_BALLOP[2]=1;
-if((ARG[ARG_]!=2)){pc=200;continue L;}
-if((C_PRSVEC[0]!=C_VINDEX[27])){pc=10;continue L;}
-if((C_FINDEX[47]!=0)){pc=50;continue L;}
-RSPEAK([543],0);
-pc=100;continue L;
-case 50:
-RSPSUB([544],0,C_OBJCTS,C_FINDEX[47]+220);
-case 100:
-if((C_FINDEX[46]!=0)){RSPEAK([545],0);}
-return L_BALLOP[2];
-case 200:
-if((ARG[ARG_]!=1)){pc=500;continue L;}
-if((C_PRSVEC[0]!=C_VINDEX[50])){pc=300;continue L;}
-if(FINDXT(C_PRSVEC,2,C_PLAY,1)){pc=250;continue L;}
-RSPEAK([546],0);
-return L_BALLOP[2];
-case 250:
-if((C_FINDEX[46]==0)){pc=275;continue L;}
-RSPEAK([547],0);
-return L_BALLOP[2];
-case 275:
-if((C_CURXT[0]!=C_XPARS[9])){pc=10;continue L;}
-if((ZAND(C_ROOMS,C_CURXT[1]+801,C_RFLAG,7)==0)){C_STATE[6]=C_CURXT[1];}
-case 10:
-L_BALLOP[2]=0;
-return L_BALLOP[2];
-case 300:
-if(((C_PRSVEC[0]!=C_VINDEX[40])||(C_PRSVEC[2]!=C_FINDEX[47]))){pc=350;continue L;}
-RSPSUB([548],0,C_OBJCTS,C_FINDEX[47]+220);
-return L_BALLOP[2];
-case 350:
-if((((C_PRSVEC[0]!=C_VINDEX[52])||(C_PRSVEC[1]!=C_OINDEX[58]))||QEMPTY(C_OINDEX,58))){pc=10;continue L;}
-RSPEAK([549],0);
-return L_BALLOP[2];
-case 500:
-if(((C_PRSVEC[0]!=C_VINDEX[39])||(ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,2)==0))){pc=600;continue L;}
-if((C_FINDEX[47]!=0)){C_CEVENT[C_CINDEX[5]]=3;}
-pc=10;continue L;
-case 600:
-if(((C_PRSVEC[0]!=C_VINDEX[45])||(C_OBJCTS[C_PRSVEC[2]+2640]!=C_OINDEX[58]))){pc=700;continue L;}
-RSPSUB([550],0,C_OBJCTS,C_PRSVEC[2]+220);
-C_CEVENT[C_CINDEX[6]]=(Math.imul(C_OBJCTS[C_PRSVEC[2]+1760],20))|0;
-C_OBJCTS[C_PRSVEC[2]+880]=ZAND([ZOR(C_OBJCTS,C_PRSVEC[2]+880,[((C_OFLAGS[15]+C_OFLAGS[12])+C_OFLAGS[9])],0)],0,[ZNOT([(C_OFLAGS[2]+C_OFLAGS[1])],0)],0);
-if((C_FINDEX[47]!=0)){return L_BALLOP[2];}
-if((!C_FINDEX[20])){NEWSTA(C_OINDEX,68,[0],0,[0],0,C_OINDEX,57,[0],0);}
-C_FINDEX[20]=1;
-C_FINDEX[47]=C_PRSVEC[2];
-C_CEVENT[C_CINDEX[5]]=3;
-RSPEAK([551],0);
-return L_BALLOP[2];
-case 700:
-if((((C_PRSVEC[0]==C_VINDEX[39])&&(C_FINDEX[47]!=0))&&(ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,2)!=0))){C_CEVENT[C_CINDEX[5]]=3;}
-pc=10;continue L;
-return L_BALLOP[2];
-}}
-/* ballop.f */
-function LIGHTP(OBJ,OBJ_){
-function SF_LIGHTP_QON(R){return (ZAND(C_OBJCTS,R+880,C_OFLAGS,15)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_LIGHTP[1]=1;
-L_LIGHTP[2]=((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]);
-if((OBJ[OBJ_]!=C_OINDEX[31])){pc=20000;continue L;}
-if((C_FINDEX[54]!=0)){pc=19100;continue L;}
-C_FINDEX[54]=1;
-C_CEVENT[C_CINDEX[4]]=50;
-case 19100:
-if((C_PRSVEC[1]==C_OINDEX[31])){pc=10;continue L;}
-if((C_PRSVEC[0]!=C_VINDEX[32])){pc=19200;continue L;}
-L_LIGHTP[3]=513;
-if(SF_LIGHTP_QON(C_OINDEX[31])){L_LIGHTP[3]=514;}
-C_CEVENT[C_CINDEX[4]+50]=0;
-C_OBJCTS[C_OINDEX[31]+880]=ZAND(C_OBJCTS,C_OINDEX[31]+880,[ZNOT(C_OFLAGS,15)],0);
-RSPEAK(L_LIGHTP,3);
-return L_LIGHTP[1];
-case 19200:
-if(((C_PRSVEC[0]!=C_VINDEX[45])&&(C_PRSVEC[0]!=C_VINDEX[31]))){pc=10;continue L;}
-if((ZAND(C_OBJCTS,C_OINDEX[31]+880,C_OFLAGS,9)!=0)){pc=19300;continue L;}
-RSPEAK([515],0);
-return L_LIGHTP[1];
-case 19300:
-if((C_PRSVEC[1]!=0)){pc=19400;continue L;}
-RSPEAK([516],0);
-C_PRSVEC[3]=0;
-return L_LIGHTP[1];
-case 19400:
-if(((C_PRSVEC[1]!=C_OINDEX[32])||(!SF_LIGHTP_QON(C_OINDEX[32])))){pc=19500;continue L;}
-L_LIGHTP[3]=517;
-if(SF_LIGHTP_QON(C_OINDEX[31])){L_LIGHTP[3]=518;}
-C_OBJCTS[C_OINDEX[31]+880]=ZOR(C_OBJCTS,C_OINDEX[31]+880,C_OFLAGS,15);
-C_CEVENT[C_CINDEX[4]+50]=1;
-RSPEAK(L_LIGHTP,3);
-return L_LIGHTP[1];
-case 19500:
-if(((C_PRSVEC[1]!=C_OINDEX[23])||(!SF_LIGHTP_QON(C_OINDEX[23])))){pc=19600;continue L;}
-if(SF_LIGHTP_QON(C_OINDEX[31])){pc=19700;continue L;}
-NEWSTA(C_OINDEX,31,[521],0,[0],0,[0],0,[0],0);
-return L_LIGHTP[1];
-case 19600:
-RSPEAK([519],0);
-return L_LIGHTP[1];
-case 19700:
-RSPEAK([520],0);
-return L_LIGHTP[1];
-case 20000:
-if((OBJ[OBJ_]!=C_OINDEX[32])){BUG([6],0,OBJ,OBJ_);}
-if(((C_PRSVEC[0]!=C_VINDEX[31])||(C_PRSVEC[2]!=C_OINDEX[32]))){pc=20500;continue L;}
-if((C_FINDEX[55]!=0)){pc=20100;continue L;}
-RSPEAK([183],0);
-return L_LIGHTP[1];
-case 20100:
-C_FINDEX[55]=(C_FINDEX[55]-1);
-C_OBJCTS[C_OINDEX[32]+880]=ZOR(C_OBJCTS,C_OINDEX[32]+880,L_LIGHTP,2);
-C_CEVENT[C_CINDEX[3]]=2;
-RSPEAK([184],0);
-return L_LIGHTP[1];
-case 20500:
-if(((C_PRSVEC[0]!=C_VINDEX[32])||(ZAND(C_OBJCTS,C_OINDEX[32]+880,C_OFLAGS,15)==0))){pc=10;continue L;}
-C_OBJCTS[C_OINDEX[32]+880]=ZAND(C_OBJCTS,C_OINDEX[32]+880,[ZNOT(L_LIGHTP,2)],0);
-C_CEVENT[C_CINDEX[3]]=0;
-RSPEAK([185],0);
-return L_LIGHTP[1];
-case 10:
-L_LIGHTP[1]=0;
-return L_LIGHTP[1];
-return L_LIGHTP[1];
-}}
-/* clockr.f */
-function* CEVAPP(RI,RI_){
-function SF_CEVAPP_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-function SF_CEVAPP_QLEDGE(R){return ((((R==C_RINDEX[43])||(R==C_RINDEX[44]))||(R==C_RINDEX[45]))||(R==C_RINDEX[38]))}
-function SF_CEVAPP_QVAIR(R){return ((((R==C_RINDEX[39])||(R==C_RINDEX[40]))||(R==C_RINDEX[41]))||(R==C_RINDEX[42]))}
-var pc=0;L:for(;;)switch(pc){case 0:
-if((RI[RI_]==0)){return;}
-pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000][RI[RI_]-1];if(pc!==undefined)continue L;
-BUG([3],0,RI,RI_);
-case 1000:
-C_ADVS[C_AINDEX[0]+20]=Math.min(0,(C_ADVS[C_AINDEX[0]+20]+1));
-if((C_ADVS[C_AINDEX[0]+20]>=0)){return;}
-C_CEVENT[C_CINDEX[0]]=30;
-return;
-case 2000:
-if((C_PLAY[1]==C_RINDEX[24])){RSPEAK([(71+DIV(C_FINDEX[48],2))],0);}
-C_FINDEX[48]=(C_FINDEX[48]+1);
-if((C_FINDEX[48]<=16)){return;}
-C_CEVENT[C_CINDEX[1]]=0;
-C_ROOMS[C_RINDEX[24]+801]=ZOR(C_ROOMS,C_RINDEX[24]+801,C_RFLAG,7);
-C_ROOMS[C_RINDEX[24]+601]=80;
-if((C_PLAY[1]==C_RINDEX[24])){(yield* JIGSUP([81],0));}
-return;
-case 3000:
-LITINT(C_OINDEX,12,C_FINDEX,56,C_CINDEX,2,L_CEVAPP,10,[12],0);
-return;
-case 4000:
-RSPEAK([153],0);
-C_OBJCTS[C_OINDEX[32]+880]=ZAND(C_OBJCTS,C_OINDEX[32]+880,[ZNOT(C_OFLAGS,15)],0);
-return;
-case 5000:
-LITINT(C_OINDEX,31,C_FINDEX,54,C_CINDEX,4,L_CEVAPP,0,[10],0);
-return;
-case 6000:
-C_CEVENT[C_CINDEX[5]]=3;
-L_CEVAPP[27]=((C_ADVS[C_PLAY[0]+8]==C_OINDEX[57]))?1:0;
-if((C_STATE[6]==C_RINDEX[38])){pc=6800;continue L;}
-if(SF_CEVAPP_QLEDGE(C_STATE[6])){pc=6700;continue L;}
-if((SF_CEVAPP_QOPEN(C_OINDEX[58])&&(C_FINDEX[47]!=0))){pc=6500;continue L;}
-if((C_STATE[6]!=C_RINDEX[39])){pc=6300;continue L;}
-C_STATE[6]=C_RINDEX[38];
-NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6200;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([530],0);}
-return;
-case 6200:
-L_CEVAPP[27]=MOVETO(C_STATE,6,C_PLAY,0);
-if((C_FINDEX[47]==0)){pc=6250;continue L;}
-RSPEAK([531],0);
-L_CEVAPP[27]=(yield* RMDESC([0],0));
-return;
-case 6250:
-NEWSTA(C_OINDEX,57,[532],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
-C_ADVS[C_PLAY[0]+8]=0;
-C_CEVENT[C_CINDEX[5]+50]=0;
-C_CEVENT[C_CINDEX[6]+50]=0;
-C_FINDEX[47]=0;
-C_FINDEX[46]=0;
-return;
-case 6300:
-C_STATE[6]=(C_STATE[6]-1);
-NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6400;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([533],0);}
-return;
-case 6400:
-L_CEVAPP[27]=MOVETO(C_STATE,6,C_PLAY,0);
-RSPEAK([534],0);
-L_CEVAPP[27]=(yield* RMDESC([0],0));
-return;
-case 6500:
-if((C_STATE[6]!=C_RINDEX[42])){pc=6600;continue L;}
-C_CEVENT[C_CINDEX[6]]=0;
-C_CEVENT[C_CINDEX[5]]=0;
-C_FINDEX[47]=0;
-C_FINDEX[46]=0;
-C_STATE[6]=C_RINDEX[38];
-NEWSTA(C_OINDEX,57,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6550;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([535],0);}
-return;
-case 6550:
-(yield* JIGSUP([536],0));
-return;
-case 6600:
-C_STATE[6]=(C_STATE[6]+1);
-NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6650;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([537],0);}
-return;
-case 6650:
-L_CEVAPP[27]=MOVETO(C_STATE,6,C_PLAY,0);
-RSPEAK([538],0);
-L_CEVAPP[27]=(yield* RMDESC([0],0));
-return;
-case 6700:
-C_STATE[6]=(C_STATE[6]+(C_RINDEX[40]-C_RINDEX[43]));
-NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6750;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([539],0);}
-C_CEVENT[C_CINDEX[10]]=10;
-return;
-case 6750:
-L_CEVAPP[27]=MOVETO(C_STATE,6,C_PLAY,0);
-RSPEAK([540],0);
-L_CEVAPP[27]=(yield* RMDESC([0],0));
-return;
-case 6800:
-if(((C_FINDEX[47]==0)||(!SF_CEVAPP_QOPEN(C_OINDEX[58])))){return;}
-C_STATE[6]=C_RINDEX[39];
-NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
-if(L_CEVAPP[27]){pc=6850;continue L;}
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([541],0);}
-return;
-case 6850:
-L_CEVAPP[27]=MOVETO(C_STATE,6,C_PLAY,0);
-RSPEAK([542],0);
-L_CEVAPP[27]=(yield* RMDESC([0],0));
-return;
-case 7000:
-L_CEVAPP[32]=1;L_CEVAPP[33]=C_OBJCTS[0];
-case 100001:
-if(L_CEVAPP[32]>L_CEVAPP[33]){pc=100002;continue L;}
-if(((C_OINDEX[58]==C_OBJCTS[L_CEVAPP[32]+2640])&&(ZAND(C_OBJCTS,L_CEVAPP[32]+880,C_OFLAGS,12)!=0))){pc=7200;continue L;}
-case 7100:
-L_CEVAPP[32]+=1;pc=100001;continue L;
-case 100002:
-BUG([4],0,[0],0);
-case 7200:
-NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);
-C_FINDEX[47]=0;
-if((C_PLAY[1]==C_STATE[6])){RSPSUB([292],0,C_OBJCTS,L_CEVAPP[32]+220);}
-return;
-case 8000:
-if((C_OBJCTS[C_OINDEX[66]+2640]!=C_OINDEX[65])){pc=8500;continue L;}
-L_CEVAPP[34]=C_OBJCTS[C_OINDEX[65]+2200];
-L_CEVAPP[35]=C_OBJCTS[C_OINDEX[65]+2640];
-if(((L_CEVAPP[34]==0)&&(L_CEVAPP[35]!=0))){L_CEVAPP[34]=C_OBJCTS[L_CEVAPP[35]+2200];}
-NEWSTA(C_OINDEX,66,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,65,[0],0,[0],0,[0],0,[0],0);
-if(((L_CEVAPP[34]!=0)&&(L_CEVAPP[34]!=C_PLAY[1]))){pc=8100;continue L;}
-C_ROOMS[C_PLAY[1]+801]=ZOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,7);
-C_ROOMS[C_PLAY[1]+601]=114;
-(yield* JIGSUP([150],0));
-return;
-case 8100:
-RSPEAK([151],0);
-C_STATE[7]=L_CEVAPP[34];
-C_CEVENT[C_CINDEX[9]]=5;
-if((L_CEVAPP[34]!=C_RINDEX[46])){pc=8200;continue L;}
-if((L_CEVAPP[35]!=C_OINDEX[64])){return;}
-NEWSTA(C_OINDEX,64,[0],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[63]+1100]=ZOR(C_OBJCTS,C_OINDEX[63]+1100,C_OFLAGS,28);
-C_FINDEX[14]=1;
-return;
-case 8200:
-L_CEVAPP[32]=1;L_CEVAPP[36]=C_OBJCTS[0];
-case 100003:
-if(L_CEVAPP[32]>L_CEVAPP[36]){pc=100004;continue L;}
-if((QHERE(L_CEVAPP,32,L_CEVAPP,34)&&(ZAND(C_OBJCTS,L_CEVAPP[32]+880,C_OFLAGS,2)!=0))){NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);}
-case 8250:
-L_CEVAPP[32]+=1;pc=100003;continue L;
-case 100004:
-if((L_CEVAPP[34]!=C_RINDEX[1])){return;}
-L_CEVAPP[32]=1;L_CEVAPP[37]=C_OBJCTS[0];
-case 100005:
-if(L_CEVAPP[32]>L_CEVAPP[37]){pc=100006;continue L;}
-if((C_OBJCTS[L_CEVAPP[32]+2640]==C_OINDEX[6])){NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);}
-case 8300:
-L_CEVAPP[32]+=1;pc=100005;continue L;
-case 100006:
-return;
-case 8500:
-if((QHERE(C_OINDEX,66,C_PLAY,1)||(C_OBJCTS[C_OINDEX[66]+2420]==C_PLAY[0]))){RSPEAK([152],0);}
-NEWSTA(C_OINDEX,66,[0],0,[0],0,[0],0,[0],0);
-return;
-case 9000:
-C_ROOMS[C_RINDEX[45]+801]=ZOR(C_ROOMS,C_RINDEX[45]+801,C_RFLAG,7);
-C_ROOMS[C_RINDEX[45]+601]=109;
-if((C_PLAY[1]==C_RINDEX[45])){pc=9100;continue L;}
-RSPEAK([110],0);
-return;
-case 9100:
-if((C_ADVS[C_PLAY[0]+8]!=0)){pc=9200;continue L;}
-(yield* JIGSUP([111],0));
-return;
-case 9200:
-if((C_FINDEX[46]!=0)){pc=9300;continue L;}
-RSPEAK([112],0);
-return;
-case 9300:
-C_STATE[6]=C_RINDEX[38];
-NEWSTA(C_OINDEX,57,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
-C_FINDEX[46]=0;
-C_FINDEX[47]=0;
-C_CEVENT[C_CINDEX[5]+50]=0;
-C_CEVENT[C_CINDEX[6]+50]=0;
-(yield* JIGSUP([113],0));
-return;
-case 10000:
-C_ROOMS[C_STATE[7]+801]=ZOR(C_ROOMS,C_STATE[7]+801,C_RFLAG,7);
-C_ROOMS[C_STATE[7]+601]=114;
-if((C_PLAY[1]==C_STATE[7])){pc=10100;continue L;}
-RSPEAK([115],0);
-if((C_STATE[7]==C_RINDEX[46])){C_CEVENT[C_CINDEX[8]]=8;}
-return;
-case 10100:
-L_CEVAPP[32]=116;
-if((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,9)!=0)){L_CEVAPP[32]=117;}
-(yield* JIGSUP(L_CEVAPP,32));
-return;
-case 11000:
-if(SF_CEVAPP_QLEDGE(C_PLAY[1])){pc=11100;continue L;}
-C_CEVENT[C_CINDEX[10]]=1;
-return;
-case 11100:
-NEWSTA(C_OINDEX,67,[118],0,C_PLAY,1,[0],0,[0],0);
-return;
-case 12000:
-NEWSTA(C_OINDEX,67,[149],0,[0],0,[0],0,[0],0);
-return;
-case 13000:
-if((C_OBJCTS[C_OINDEX[8]+2640]==C_OINDEX[79])){NEWSTA(C_OINDEX,8,[0],0,[0],0,[0],0,[0],0);}
-return;
-case 14000:
-C_ROOMS[C_RINDEX[47]+801]=ZOR(C_ROOMS,C_RINDEX[47]+801,C_RFLAG,7);
-C_ROOMS[C_RINDEX[47]+601]=147;
-(yield* JIGSUP([148],0));
-return;
-case 15000:
-C_FINDEX[32]=1;
-RSPEAK([119],0);
-return;
-case 16000:
-C_CEVENT[C_CINDEX[15]+50]=(((C_PLAY[1]==C_RINDEX[54])||((C_PLAY[1]>=C_RINDEX[7])&&(C_PLAY[1]<C_RINDEX[9]))))?1:0;
-if((C_CEVENT[C_CINDEX[15]+50]&&PROB([10],0,[10],0))){RSPEAK([635],0);}
-return;
-case 17000:
-if((C_PLAY[1]==C_RINDEX[57])){C_CEVENT[C_CINDEX[17]+50]=1;}
-if((C_PLAY[1]==C_RINDEX[58])){(yield* JIGSUP([636],0));}
-return;
-case 18000:
-C_CEVENT[C_CINDEX[18]+50]=1;
-NEWSTA(C_OINDEX,89,[0],0,C_RINDEX,57,[0],0,[0],0);
-if((C_PLAY[1]==C_RINDEX[57])){RSPEAK([637],0);}
-return;
-case 19000:
-NEWSTA(C_OINDEX,89,[0],0,[0],0,[0],0,[0],0);
-if((C_PLAY[1]==C_RINDEX[57])){RSPEAK([638],0);}
-return;
-case 20000:
-if(C_FINDEX[43]){pc=20200;continue L;}
-if((C_PLAY[1]!=C_RINDEX[60])){return;}
-if((!LIT(C_PLAY,1))){pc=20100;continue L;}
-C_CEVENT[C_CINDEX[19]]=3;
-return;
-case 20100:
-RSPEAK([727],0);
-case 20200:
-L_CEVAPP[32]=1;L_CEVAPP[38]=C_OBJCTS[0];
-case 100007:
-if(L_CEVAPP[32]>L_CEVAPP[38]){pc=100008;continue L;}
-NEWSTA(L_CEVAPP,32,[0],0,C_OBJCTS,L_CEVAPP[32]+2200,C_OBJCTS,L_CEVAPP[32]+2640,[0],0);
-case 20300:
-L_CEVAPP[32]+=1;pc=100007;continue L;
-case 100008:
-NEWSTA(C_OINDEX,12,[0],0,[0],0,[0],0,C_AINDEX,0);
-NEWSTA(C_OINDEX,11,[0],0,[0],0,[0],0,C_AINDEX,0);
-C_OBJCTS[C_OINDEX[12]+880]=ZAND([ZOR(C_OBJCTS,C_OINDEX[12]+880,C_OFLAGS,9)],0,[ZNOT(C_OFLAGS,15)],0);
-C_OBJCTS[C_OINDEX[12]+1100]=ZOR(C_OBJCTS,C_OINDEX[12]+1100,C_OFLAGS,29);
-C_CEVENT[C_CINDEX[2]+50]=0;
-C_CEVENT[C_CINDEX[2]]=350;
-C_FINDEX[56]=0;
-C_OBJCTS[C_OINDEX[11]+1100]=ZOR(C_OBJCTS,C_OINDEX[11]+1100,C_OFLAGS,29);
-C_HACK[3]=1;
-C_HACK[4]=0;
-C_HACK[2]=0;
-C_FINDEX[32]=1;
-C_CEVENT[C_CINDEX[3]+50]=0;
-C_CEVENT[C_CINDEX[4]+50]=0;
-SCRUPD(C_ROOMS,C_RINDEX[60]+601);
-C_ROOMS[C_RINDEX[60]+601]=0;
-L_CEVAPP[27]=MOVETO(C_RINDEX,61,C_PLAY,0);
-L_CEVAPP[27]=(yield* RMDESC([3],0));
-return;
-case 21000:
-C_FINDEX[36]=0;
-C_FINDEX[37]=0;
-if((C_PLAY[1]==C_RINDEX[62])){RSPEAK([728],0);}
-if(((C_PLAY[1]==C_RINDEX[76])||(MRHERE(C_PLAY,1)==1))){RSPEAK([729],0);}
-return;
-case 22000:
-if(C_FINDEX[38]){RSPEAK([730],0);}
-C_FINDEX[38]=0;
-return;
-case 23000:
-if((C_ADVS[C_AINDEX[0]]!=C_RINDEX[69])){return;}
-RSPEAK([769],0);
-RSPEAK([(770+C_FINDEX[60])],0);
-C_CEVENT[C_CINDEX[22]]=2;
-return;
-case 24000:
-if((C_ADVS[C_AINDEX[2]]==C_PLAY[1])){return;}
-if(((C_PLAY[1]!=C_RINDEX[80])&&(C_PLAY[1]!=C_RINDEX[81]))){pc=24100;continue L;}
-if(C_FINDEX[42]){RSPEAK([811],0);}
-C_FINDEX[42]=0;
-return;
-case 24100:
-C_FINDEX[42]=1;
-L_CEVAPP[32]=812;
-L_CEVAPP[39]=C_XSRCH[0];L_CEVAPP[40]=C_XSRCH[1];
-case 100009:
-if(L_CEVAPP[39]>L_CEVAPP[40]){pc=100010;continue L;}
-if((FINDXT(L_CEVAPP,39,C_ADVS,C_AINDEX[2])&&(C_CURXT[1]==C_PLAY[1]))){L_CEVAPP[32]=813;}
-case 24200:
-L_CEVAPP[39]+=C_XSRCH[0];pc=100009;continue L;
-case 100010:
-RSPEAK(L_CEVAPP,32);
-NEWSTA(C_OINDEX,120,[0],0,C_PLAY,1,[0],0,[0],0);
-C_ADVS[C_AINDEX[2]]=C_PLAY[1];
-return;
-return;
-}}
-/* clockr.f */
-function LITINT(OBJ,OBJ_,CTR,CTR_,CEV,CEV_,TICKS,TICKS_,TICKLN,TICKLN_){
-var pc=0;L:for(;;)switch(pc){case 0:
-CTR[CTR_]=(CTR[CTR_]+1);
-C_CEVENT[CEV[CEV_]]=TICKS[TICKS_+CTR[CTR_]-1];
-if((C_CEVENT[CEV[CEV_]]!=0)){pc=100;continue L;}
-C_OBJCTS[OBJ[OBJ_]+880]=ZAND(C_OBJCTS,OBJ[OBJ_]+880,[ZNOT([((C_OFLAGS[9]+C_OFLAGS[12])+C_OFLAGS[15])],0)],0);
-if(((C_OBJCTS[OBJ[OBJ_]+2200]==C_PLAY[1])||(C_OBJCTS[OBJ[OBJ_]+2420]==C_PLAY[0]))){RSPSUB([293],0,C_OBJCTS,OBJ[OBJ_]+220);}
-return;
-case 100:
-if(((C_OBJCTS[OBJ[OBJ_]+2200]==C_PLAY[1])||(C_OBJCTS[OBJ[OBJ_]+2420]==C_PLAY[0]))){RSPEAK(TICKS,TICKS_+(CTR[CTR_]+DIV(TICKLN[TICKLN_],2))-1);}
-return;
-return;
-}}
-/* demons.f */
-function* FIGHTD(){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_FIGHTD[3]=1;L_FIGHTD[4]=C_VILL[0];
-case 100001:
-if(L_FIGHTD[3]>L_FIGHTD[4]){pc=100002;continue L;}
-C_VILL[L_FIGHTD[3]+8]=0;
-L_FIGHTD[5]=C_VILL[L_FIGHTD[3]];
-L_FIGHTD[6]=C_OBJCTS[L_FIGHTD[5]+660];
-if((C_PLAY[1]!=C_OBJCTS[L_FIGHTD[5]+2200])){pc=2200;continue L;}
-if(((L_FIGHTD[5]==C_OINDEX[39])&&C_FINDEX[34])){pc=2400;continue L;}
-if((C_OBJCTS[L_FIGHTD[5]+1980]>=0)){pc=2050;continue L;}
-if(((C_VILL[L_FIGHTD[3]+4]==0)||(!PROB(C_VILL,L_FIGHTD[3]+4,C_VILL,L_FIGHTD[3]+4)))){pc=2025;continue L;}
-C_OBJCTS[L_FIGHTD[5]+1980]=Math.abs(C_OBJCTS[L_FIGHTD[5]+1980]);
-C_VILL[L_FIGHTD[3]+4]=0;
-if((L_FIGHTD[6]==0)){pc=2400;continue L;}
-C_PRSVEC[0]=C_VINDEX[3];
-L_FIGHTD[2]=(yield* OAPPLI(L_FIGHTD,6,[0],0));
-pc=2400;continue L;
-case 2025:
-C_VILL[L_FIGHTD[3]+4]=(C_VILL[L_FIGHTD[3]+4]+10);
-pc=2400;continue L;
-case 2050:
-if((ZAND(C_OBJCTS,L_FIGHTD[5]+1100,C_OFLAGS,23)==0)){pc=2100;continue L;}
-C_VILL[L_FIGHTD[3]+8]=L_FIGHTD[5];
-pc=2400;continue L;
-case 2100:
-if((L_FIGHTD[6]==0)){pc=2400;continue L;}
-C_PRSVEC[0]=C_VINDEX[2];
-if((!(yield* OAPPLI(L_FIGHTD,6,[0],0)))){pc=2400;continue L;}
-C_OBJCTS[L_FIGHTD[5]+1100]=ZOR(C_OBJCTS,L_FIGHTD[5]+1100,C_OFLAGS,23);
-C_VILL[L_FIGHTD[3]+8]=L_FIGHTD[5];
-pc=2400;continue L;
-case 2200:
-if(((ZAND(C_OBJCTS,L_FIGHTD[5]+1100,C_OFLAGS,23)==0)||(L_FIGHTD[6]==0))){pc=2300;continue L;}
-C_PRSVEC[0]=C_VINDEX[6];
-L_FIGHTD[2]=(yield* OAPPLI(L_FIGHTD,6,[0],0));
-case 2300:
-if((L_FIGHTD[5]==C_OINDEX[39])){C_FINDEX[34]=0;}
-C_ADVS[C_AINDEX[0]+24]=ZAND(C_ADVS,C_AINDEX[0]+24,[(~C_AFLAGS[0])],0);
-C_OBJCTS[L_FIGHTD[5]+1100]=ZAND(C_OBJCTS,L_FIGHTD[5]+1100,[(~(C_OFLAGS[25]+C_OFLAGS[23]))],0);
-if(((C_OBJCTS[L_FIGHTD[5]+1980]>=0)||(L_FIGHTD[6]==0))){pc=2400;continue L;}
-C_PRSVEC[0]=C_VINDEX[3];
-L_FIGHTD[2]=(yield* OAPPLI(L_FIGHTD,6,[0],0));
-C_OBJCTS[L_FIGHTD[5]+1980]=Math.abs(C_OBJCTS[L_FIGHTD[5]+1980]);
-case 2400:
-L_FIGHTD[3]+=1;pc=100001;continue L;
-case 100002:
-L_FIGHTD[7]=0;
-case 2600:
-L_FIGHTD[3]=1;L_FIGHTD[8]=C_VILL[0];
-case 100003:
-if(L_FIGHTD[3]>L_FIGHTD[8]){pc=100004;continue L;}
-L_FIGHTD[9]=C_VILL[L_FIGHTD[3]+8];
-if((L_FIGHTD[9]==0)){pc=2700;continue L;}
-C_PRSVEC[4]=1;
-L_FIGHTD[6]=C_OBJCTS[L_FIGHTD[9]+660];
-if((L_FIGHTD[6]==0)){pc=2650;continue L;}
-C_PRSVEC[0]=C_VINDEX[6];
-if((yield* OAPPLI(L_FIGHTD,6,[0],0))){pc=2700;continue L;}
-case 2650:
-L_FIGHTD[10]=(yield* BLOW(C_AINDEX,0,L_FIGHTD,9,C_VILL,L_FIGHTD[3]+16,[0],0,L_FIGHTD,7));
-if((L_FIGHTD[10]<0)){return;}
-if((L_FIGHTD[10]==L_FIGHTD[11])){L_FIGHTD[7]=(2+ZRND([3],0));}
-case 2700:
-L_FIGHTD[3]+=1;pc=100003;continue L;
-case 100004:
-L_FIGHTD[7]=(L_FIGHTD[7]-1);
-if((L_FIGHTD[7]>0)){pc=2600;continue L;}
-return;
-return;
-}}
-/* demons.f */
-function* BLOW(H,H_,V,V_,RMK,RMK_,HFLG,HFLG_,OUT,OUT_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_BLOW[127]=C_OBJCTS[V[V_]+660];
-L_BLOW[128]=C_OBJCTS[V[V_]+220];
-L_BLOW[126]=L_BLOW[129];
-if((!HFLG[HFLG_])){pc=1000;continue L;}
-L_BLOW[130]=10;
-C_OBJCTS[V[V_]+1100]=ZOR(C_OBJCTS,V[V_]+1100,C_OFLAGS,23);
-if((ZAND(C_ADVS,H[H_]+24,C_AFLAGS,0)==0)){pc=100;continue L;}
-RSPEAK([591],0);
-C_ADVS[H[H_]+24]=ZAND(C_ADVS,H[H_]+24,[(~C_AFLAGS[0])],0);
-return L_BLOW[126];
-case 100:
-L_BLOW[131]=FIGHTS(H,H_,[1],0);
-L_BLOW[132]=L_BLOW[131];
-L_BLOW[133]=VILSTR(V,V_);
-L_BLOW[134]=L_BLOW[133];
-L_BLOW[135]=0;
-L_BLOW[136]=1;L_BLOW[137]=C_OBJCTS[0];
-case 100001:
-if(L_BLOW[136]>L_BLOW[137]){pc=100002;continue L;}
-if(((C_OBJCTS[L_BLOW[136]+2640]==V[V_])&&(ZAND(C_OBJCTS,L_BLOW[136]+1100,C_OFLAGS,22)!=0))){L_BLOW[135]=L_BLOW[136];}
-case 200:
-L_BLOW[136]+=1;pc=100001;continue L;
-case 100002:
-if((V[V_]==C_ADVS[C_AINDEX[0]+12])){pc=300;continue L;}
-if((L_BLOW[133]!=0)){pc=2000;continue L;}
-RSPSUB([592],0,L_BLOW,128);
-return L_BLOW[126];
-case 300:
-(yield* JIGSUP([593],0));
-return L_BLOW[126];
-case 1000:
-L_BLOW[130]=50;
-C_ADVS[H[H_]+24]=ZAND(C_ADVS,H[H_]+24,[(~C_AFLAGS[0])],0);
-if((ZAND(C_OBJCTS,V[V_]+1100,C_OFLAGS,25)==0)){pc=1200;continue L;}
-C_OBJCTS[V[V_]+1100]=ZAND(C_OBJCTS,V[V_]+1100,[(~C_OFLAGS[25])],0);
-RSPSUB([594],0,L_BLOW,128);
-return L_BLOW[126];
-case 1200:
-L_BLOW[131]=VILSTR(V,V_);
-L_BLOW[132]=L_BLOW[131];
-L_BLOW[133]=FIGHTS(H,H_,[1],0);
-if((L_BLOW[133]<=0)){return L_BLOW[126];}
-L_BLOW[134]=FIGHTS(H,H_,[0],0);
-L_BLOW[135]=Math.abs(FWIM([0],0,C_OFLAGS,22,[0],0,[0],0,H,H_,[1],0));
-case 2000:
-if((L_BLOW[133]>0)){pc=2100;continue L;}
-L_BLOW[138]=L_BLOW[139];
-if(HFLG[HFLG_]){RSPSUB([595],0,L_BLOW,128);}
-pc=3000;continue L;
-case 2100:
-if((L_BLOW[133]-2)<0){pc=2200;continue L;}if((L_BLOW[133]-2)==0){pc=2300;continue L;}pc=2400;continue L;
-case 2200:
-L_BLOW[131]=Math.min(L_BLOW[131],3);
-L_BLOW[140]=L_BLOW[L_BLOW[131]+2];
-pc=2500;continue L;
-case 2300:
-L_BLOW[131]=Math.min(L_BLOW[131],4);
-L_BLOW[140]=L_BLOW[L_BLOW[131]+5];
-pc=2500;continue L;
-case 2400:
-L_BLOW[131]=(L_BLOW[131]-L_BLOW[133]);
-L_BLOW[131]=(Math.min(2,Math.max((-2),L_BLOW[131]))+3);
-L_BLOW[140]=L_BLOW[L_BLOW[131]+9];
-case 2500:
-L_BLOW[138]=L_BLOW[(L_BLOW[140]+ZRND([10],0))+14];
-if((OUT[OUT_]==0)){pc=2600;continue L;}
-if((L_BLOW[138]==L_BLOW[141])){pc=2550;continue L;}
-L_BLOW[138]=L_BLOW[142];
-pc=2600;continue L;
-case 2550:
-L_BLOW[138]=L_BLOW[143];
-case 2600:
-if((((L_BLOW[138]==L_BLOW[141])&&(L_BLOW[135]!=0))&&PROB([25],0,L_BLOW,130))){L_BLOW[138]=L_BLOW[144];}
-L_BLOW[145]=(L_BLOW[((Math.imul((RMK[RMK_]-1),9)+L_BLOW[138])+1)+80])|0;
-if((L_BLOW[145]==0)){pc=3000;continue L;}
-L_BLOW[136]=((((L_BLOW[145]%1000)+ZRND([DIV(L_BLOW[145],1000)],0))+C_STAR[0])+1);
-L_BLOW[146]=L_BLOW[128];
-if(((!HFLG[HFLG_])&&(L_BLOW[135]!=0))){L_BLOW[146]=C_OBJCTS[L_BLOW[135]+220];}
-RSPSUB(L_BLOW,136,L_BLOW,146);
-case 3000:
-pc=[4000,3100,3200,3300,3400,3500,3600,4000,3200][(L_BLOW[138]+1)-1];if(pc!==undefined)continue L;
-case 3100:
-if(HFLG[HFLG_]){L_BLOW[133]=(-L_BLOW[133]);}
-pc=4000;continue L;
-case 3200:
-L_BLOW[133]=0;
-pc=4000;continue L;
-case 3300:
-L_BLOW[133]=Math.max(0,(L_BLOW[133]-1));
-pc=4000;continue L;
-case 3400:
-L_BLOW[133]=Math.max(0,(L_BLOW[133]-2));
-pc=4000;continue L;
-case 3500:
-if(HFLG[HFLG_]){pc=3550;continue L;}
-C_ADVS[H[H_]+24]=ZOR(C_ADVS,H[H_]+24,C_AFLAGS,0);
-pc=4000;continue L;
-case 3550:
-C_OBJCTS[V[V_]+1100]=ZOR(C_OBJCTS,V[V_]+1100,C_OFLAGS,25);
-pc=4000;continue L;
-case 3600:
-NEWSTA(L_BLOW,135,[0],0,C_PLAY,1,[0],0,[0],0);
-L_BLOW[135]=0;
-if(HFLG[HFLG_]){pc=4000;continue L;}
-L_BLOW[135]=Math.abs(FWIM([0],0,C_OFLAGS,22,[0],0,[0],0,H,H_,[1],0));
-if((L_BLOW[135]!=0)){RSPSUB([605],0,C_OBJCTS,L_BLOW[135]+220);}
-case 4000:
-L_BLOW[126]=L_BLOW[138];
-if((!HFLG[HFLG_])){pc=4500;continue L;}
-C_OBJCTS[V[V_]+1980]=L_BLOW[133];
-if((L_BLOW[133]!=0)){pc=4100;continue L;}
-C_OBJCTS[V[V_]+1100]=ZAND(C_OBJCTS,V[V_]+1100,[(~C_OFLAGS[23])],0);
-RSPSUB([572],0,L_BLOW,128);
-NEWSTA(V,V_,[0],0,[0],0,[0],0,[0],0);
-if((L_BLOW[127]==0)){return L_BLOW[126];}
-C_PRSVEC[0]=C_VINDEX[1];
-L_BLOW[2]=(yield* OAPPLI(L_BLOW,127,[0],0));
-return L_BLOW[126];
-case 4100:
-if(((L_BLOW[138]!=L_BLOW[147])||(L_BLOW[127]==0))){return L_BLOW[126];}
-C_PRSVEC[0]=C_VINDEX[4];
-L_BLOW[2]=(yield* OAPPLI(L_BLOW,127,[0],0));
-return L_BLOW[126];
-case 4500:
-C_ADVS[H[H_]+20]=(-10000);
-if((L_BLOW[133]!=0)){C_ADVS[H[H_]+20]=(L_BLOW[133]-L_BLOW[134]);}
-if((L_BLOW[133]>=L_BLOW[134])){pc=4600;continue L;}
-C_CEVENT[C_CINDEX[0]]=30;
-C_CEVENT[C_CINDEX[0]+50]=1;
-case 4600:
-if((FIGHTS(H,H_,[1],0)>0)){return L_BLOW[126];}
-C_ADVS[H[H_]+20]=(1-FIGHTS(H,H_,[0],0));
-(yield* JIGSUP([596],0));
-L_BLOW[126]=(-1);
-return L_BLOW[126];
-return L_BLOW[126];
-}}
-/* demons.f */
-function SWORDD(){
-var pc=0;L:for(;;)switch(pc){case 0:
-if((C_OBJCTS[C_OINDEX[11]+2420]!=C_AINDEX[0])){pc=500;continue L;}
-L_SWORDD[2]=2;
-if(INFEST(C_PLAY,1)){pc=300;continue L;}
-L_SWORDD[2]=1;
-L_SWORDD[3]=C_XSRCH[0];L_SWORDD[4]=C_XSRCH[1];
-case 100001:
-if(L_SWORDD[3]>L_SWORDD[4]){pc=100002;continue L;}
-if((!FINDXT(L_SWORDD,3,C_PLAY,1))){pc=200;continue L;}
-pc=[50,200,50,50][C_CURXT[0]-1];if(pc!==undefined)continue L;
-case 50:
-if(INFEST(C_CURXT,1)){pc=300;continue L;}
-case 200:
-L_SWORDD[3]+=C_XSRCH[0];pc=100001;continue L;
-case 100002:
-L_SWORDD[2]=0;
-case 300:
-if((L_SWORDD[2]==C_HACK[4])){return;}
-RSPEAK([(L_SWORDD[2]+495)],0);
-C_HACK[4]=L_SWORDD[2];
-return;
-case 500:
-C_HACK[3]=0;
-return;
-return;
-}}
-/* demons.f */
-function INFEST(R,R_){
-if((!C_FINDEX[32])){L_INFEST[0]=((((C_OBJCTS[C_OINDEX[37]+2200]==R[R_])||(C_OBJCTS[C_OINDEX[16]+2200]==R[R_]))||((C_OBJCTS[C_OINDEX[39]+2200]==R[R_])&&C_HACK[2])))?1:0;}
-if(C_FINDEX[32]){L_INFEST[0]=(((((R[R_]==C_RINDEX[67])||(R[R_]==C_RINDEX[73]))||(R[R_]==C_RINDEX[74]))||((R[R_]==C_RINDEX[76])&&(C_FINDEX[58]==C_RINDEX[67]))))?1:0;}
-return L_INFEST[0];
-return L_INFEST[0];
-}
-/* dgame.f */
+/* dmain.f */
 function* GAME(){
 var pc=0;L:for(;;)switch(pc){case 0:
-MUTE=!DEC;RSPEAK([1],0);
-L_GAME[4]=(yield* RMDESC([3],0));MUTE=false;
+MUTE=true;RSPEAK([1],0);
+L_GAME[4]=((yield* RMINFO([+1],0)))?1:0;
+MUTE=false;
 case 100:
 C_PLAY[0]=C_AINDEX[0];
-C_PLAY[2]=0;
-if((C_PRSVEC[4]<=1)){(yield* RDLINE(C_INPUT,0,C_INPUTL,0,[1],0));}
+C_PLAY[2]=(0)?1:0;
+if((C_PRSVEC[4]<=1)){(yield* RDLINE(C_INPUTC,0,C_INPUT,0,[1],0));}
 L_GAME[16]=1;L_GAME[17]=3;
 case 100001:
 if(L_GAME[16]>L_GAME[17]){pc=100002;continue L;}
-if((C_INPUT[((L_GAME[16]+C_PRSVEC[4])-1)-1]!=L_GAME[L_GAME[16]+12])){pc=200;continue L;}
+if((C_INPUTC[((L_GAME[16]+C_PRSVEC[4])-1)-1]!=L_GAME[L_GAME[16]+12])){pc=200;continue L;}
 case 150:
 L_GAME[16]+=1;pc=100001;continue L;
 case 100002:
@@ -7691,63 +6553,64 @@ case 100002:
 pc=100;continue L;
 case 200:
 C_STATE[0]=(C_STATE[0]+1);
-C_PRSVEC[3]=PARSE(C_INPUT,0,C_INPUTL,0,[1],0);
+C_PRSVEC[3]=(PARSE(C_INPUTC,0,C_INPUT,0,[+1],0))?1:0;
 if((!C_PRSVEC[3])){pc=400;continue L;}
 if((yield* XVEHIC([1],0))){pc=400;continue L;}
 if((C_PRSVEC[0]==C_VINDEX[51])){pc=2000;continue L;}
 case 300:
-if(((C_PRSVEC[2]==C_OINDEX[116])||(C_PRSVEC[2]==C_OINDEX[115]))){pc=900;continue L;}
-if((!(yield* VAPPLI(C_PRSVEC,0)))){pc=400;continue L;}
+if(((C_PRSVEC[2]==C_OINDEX[112])||(C_PRSVEC[2]==C_OINDEX[111]))){pc=900;continue L;}
+L_GAME[18]=C_PRSVEC[0];
+if((!(yield* VAPPLI(L_GAME,18)))){pc=400;continue L;}
 case 350:
 if(((!C_FINDEX[8])&&(C_PLAY[1]==C_RINDEX[13]))){pc=1000;continue L;}
-L_GAME[4]=(yield* RAPPLI(C_ROOMS,C_PLAY[1]+401));
+L_GAME[4]=((yield* RAPPLI(C_ROOMS,C_PLAY[1]+431)))?1:0;
 case 400:
 (yield* XENDMV(C_PLAY,2));
 if((!LIT(C_PLAY,1))){C_PRSVEC[4]=1;}
 pc=100;continue L;
 case 900:
-(yield* VALUAC(C_OINDEX,116));
+(yield* VALUAC(C_OINDEX,112));
 pc=350;continue L;
 case 1000:
-(yield* RDLINE(C_INPUT,0,C_INPUTL,0,[0],0));
+(yield* RDLINE(C_INPUTC,0,C_INPUT,0,[0],0));
 C_STATE[0]=(C_STATE[0]+1);
-L_GAME[16]=1;L_GAME[18]=4;
+L_GAME[16]=1;L_GAME[19]=4;
 case 100003:
-if(L_GAME[16]>L_GAME[18]){pc=100004;continue L;}
-if((C_INPUT[L_GAME[16]-1]!=L_GAME[L_GAME[16]+8])){pc=1300;continue L;}
+if(L_GAME[16]>L_GAME[19]){pc=100004;continue L;}
+if((C_INPUTC[L_GAME[16]-1]!=L_GAME[L_GAME[16]+8])){pc=1300;continue L;}
 case 1100:
 L_GAME[16]+=1;pc=100003;continue L;
 case 100004:
-L_GAME[16]=5;L_GAME[19]=78;
+L_GAME[16]=5;L_GAME[20]=78;
 case 100005:
-if(L_GAME[16]>L_GAME[19]){pc=100006;continue L;}
-if((C_INPUT[L_GAME[16]-1]!=" ")){pc=1300;continue L;}
+if(L_GAME[16]>L_GAME[20]){pc=100006;continue L;}
+if((C_INPUTC[L_GAME[16]-1]!=" ")){pc=1300;continue L;}
 case 1200:
 L_GAME[16]+=1;pc=100005;continue L;
 case 100006:
 RSPEAK([571],0);
-C_FINDEX[8]=1;
-C_OBJCTS[C_OINDEX[21]+1100]=ZAND(C_OBJCTS,C_OINDEX[21]+1100,[ZNOT(C_OFLAGS,18)],0);
-C_PRSVEC[3]=1;
+C_FINDEX[8]=(1)?1:0;
+C_OBJCTS[C_OINDEX[21]+1250]=(C_OBJCTS[C_OINDEX[21]+1250]&(~C_OFLAGS[18]));
+C_PRSVEC[3]=(1)?1:0;
 C_PRSVEC[4]=1;
 pc=400;continue L;
 case 1300:
-C_PRSVEC[3]=PARSE(C_INPUT,0,C_INPUTL,0,[0],0);
+C_PRSVEC[3]=(PARSE(C_INPUTC,0,C_INPUT,0,[+0],0))?1:0;
 if(((!C_PRSVEC[3])||(C_PRSVEC[0]!=C_VINDEX[50]))){pc=1400;continue L;}
 if(FINDXT(C_PRSVEC,2,C_PLAY,1)){pc=300;continue L;}
 case 1400:
-var W=WSTART("1X,78A1");for(L_GAME[20]=1;L_GAME[20]<=C_INPUTL[0];L_GAME[20]++){W.put(C_INPUT[L_GAME[20]-1]);}W.end();
-C_PLAY[2]=1;
+var W=WSTART("1X,78A1");for(L_GAME[21]=1;L_GAME[21]<=C_INPUT[0];L_GAME[21]++){W.put(C_INPUTC[L_GAME[21]-1]);}W.end();
+C_PLAY[2]=(1)?1:0;
 pc=1000;continue L;
 case 2000:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,21)!=0)){pc=2100;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[21])!=0)){pc=2100;continue L;}
 RSPEAK([602],0);
 pc=350;continue L;
 case 2100:
 C_PLAY[0]=OACTOR(C_PRSVEC,2);
 C_PLAY[1]=C_ADVS[C_PLAY[0]];
 if((C_PRSVEC[4]<=1)){pc=2700;continue L;}
-if(PARSE(C_INPUT,0,C_INPUTL,0,[1],0)){pc=2150;continue L;}
+if(PARSE(C_INPUTC,0,C_INPUT,0,[+1],0)){pc=2150;continue L;}
 case 2700:
 L_GAME[16]=341;
 if(C_PLAY[2]){L_GAME[16]=604;}
@@ -7759,980 +6622,182 @@ pc=350;continue L;
 case 2150:
 if(AAPPLI(C_ADVS,C_PLAY[0]+16)){pc=2400;continue L;}
 if((yield* XVEHIC([1],0))){pc=2400;continue L;}
-if(((C_PRSVEC[2]==C_OINDEX[116])||(C_PRSVEC[2]==C_OINDEX[115]))){pc=2900;continue L;}
+if(((C_PRSVEC[2]==C_OINDEX[112])||(C_PRSVEC[2]==C_OINDEX[111]))){pc=2900;continue L;}
 if((!(yield* VAPPLI(C_PRSVEC,0)))){pc=2400;continue L;}
 case 2350:
-L_GAME[4]=(yield* RAPPLI(C_ROOMS,C_PLAY[1]+401));
+L_GAME[4]=((yield* RAPPLI(C_ROOMS,C_PLAY[1]+431)))?1:0;
 case 2400:
 (yield* XENDMV(C_PLAY,2));
 pc=2600;continue L;
 case 2900:
-(yield* VALUAC(C_OINDEX,116));
+(yield* VALUAC(C_OINDEX,112));
 pc=350;continue L;
 return;
 }}
-/* dgame.f */
+/* dmain.f */
 function* XENDMV(FLAG,FLAG_){
 if((!FLAG[FLAG_])){RSPEAK([341],0);}
 if(C_HACK[2]){THIEFD();}
 if(C_PRSVEC[3]){(yield* FIGHTD());}
 if(C_HACK[3]){SWORDD();}
-if(C_PRSVEC[3]){L_XENDMV[0]=(yield* CLOCKD(L_XENDMV,3));}
-if(C_PRSVEC[3]){L_XENDMV[0]=(yield* XVEHIC([2],0));}
+if(C_PRSVEC[3]){L_XENDMV[0]=((yield* CLOCKD(L_XENDMV,3)))?1:0;}
+if(C_PRSVEC[3]){L_XENDMV[0]=((yield* XVEHIC([2],0)))?1:0;}
 return;
 return;
 }
-/* dgame.f */
+/* dmain.f */
 function* XVEHIC(N,N_){
-L_XVEHIC[1]=0;
+L_XVEHIC[1]=(0)?1:0;
 L_XVEHIC[2]=C_ADVS[C_PLAY[0]+8];
-if((L_XVEHIC[2]!=0)){L_XVEHIC[1]=(yield* OAPPLI(C_OBJCTS,L_XVEHIC[2]+660,N,N_));}
+if((L_XVEHIC[2]!=0)){L_XVEHIC[1]=((yield* OAPPLI(C_OBJCTS,L_XVEHIC[2]+750,N,N_)))?1:0;}
 return L_XVEHIC[1];
 return L_XVEHIC[1];
 }
-/* dgame.f */
-function INIT(){
-var pc=0;L:for(;;)switch(pc){case 0:
-case 10000:
-L_INIT[1]=0;
-L_INIT[2]=1050;
-L_INIT[3]=220;
-L_INIT[4]=200;
-L_INIT[5]=4;
-L_INIT[6]=4;
-L_INIT[7]=25;
-L_INIT[8]=46;
-L_INIT[9]=22;
-L_INIT[10]=900;
-L_INIT[11]=20;
-L_INIT[12]=15;
-C_RMSG[0]=0;
-C_OBJCTS[0]=0;
-C_ROOMS[0]=0;
-C_VILL[0]=0;
-C_ADVS[0]=0;
-C_CEVENT[0]=0;
-C_EXITS[0]=1;
-C_OROOM2[0]=0;
-C_STATE[5]=10;
-C_STATE[3]=C_STATE[5];
-C_STATE[9]=0;
-C_STATE[10]=0;
-C_STATE[4]=100;
-C_STATE[2]=0;
-C_STATE[1]=0;
-C_STATE[0]=0;
-C_TIME[0]=0;
-C_STATE[7]=0;
-C_STATE[8]=0;
-C_PRSVEC[0]=0;
-C_PRSVEC[1]=0;
-C_PRSVEC[2]=0;
-C_PRSVEC[4]=1;
-C_ORPHS[0]=0;
-C_ORPHS[1]=0;
-C_ORPHS[2]=0;
-C_ORPHS[3]=0;
-C_ORPHS[4]=0;
-C_HACK[1]=0;
-C_HACK[2]=1;
-C_HACK[3]=0;
-C_HACK[4]=0;
-L_INIT[13]=1;
-C_STAR[0]=0;
-MACHDV();
-L_INIT[14]=1;L_INIT[15]=L_INIT[7];
-case 100001:
-if(L_INIT[14]>L_INIT[15]){pc=100002;continue L;}
-C_CEVENT[L_INIT[14]+50]=0;
-C_CEVENT[L_INIT[14]]=0;
-C_CEVENT[L_INIT[14]+25]=0;
-case 5:
-L_INIT[14]+=1;pc=100001;continue L;
-case 100002:
-L_INIT[14]=1;L_INIT[16]=L_INIT[8];
-case 100003:
-if(L_INIT[14]>L_INIT[16]){pc=100004;continue L;}
-C_FINDEX[L_INIT[14]-1]=0;
-case 10:
-L_INIT[14]+=1;pc=100003;continue L;
-case 100004:
-C_FINDEX[23]=1;
-C_FINDEX[18]=1;
-C_FINDEX[27]=1;
-C_FINDEX[39]=1;
-C_FINDEX[40]=1;
-C_FINDEX[42]=1;
-L_INIT[14]=1;L_INIT[17]=L_INIT[9];
-case 100005:
-if(L_INIT[14]>L_INIT[17]){pc=100006;continue L;}
-C_FINDEX[L_INIT[14]+45]=0;
-case 12:
-L_INIT[14]+=1;pc=100005;continue L;
-case 100006:
-C_FINDEX[55]=4;
-C_FINDEX[63]=1;
-C_FINDEX[64]=1;
-C_FINDEX[57]=270;
-C_FINDEX[58]=C_RINDEX[65];
-C_FINDEX[67]=10;
-L_INIT[14]=1;L_INIT[18]=L_INIT[11];
-case 100007:
-if(L_INIT[14]>L_INIT[18]){pc=100008;continue L;}
-C_OROOM2[L_INIT[14]+20]=0;
-C_OROOM2[L_INIT[14]]=0;
-case 15:
-L_INIT[14]+=1;pc=100007;continue L;
-case 100008:
-L_INIT[14]=1;L_INIT[19]=L_INIT[10];
-case 100009:
-if(L_INIT[14]>L_INIT[19]){pc=100010;continue L;}
-C_EXITS[L_INIT[14]]=0;
-case 20:
-L_INIT[14]+=1;pc=100009;continue L;
-case 100010:
-L_INIT[14]=1;L_INIT[20]=L_INIT[5];
-case 100011:
-if(L_INIT[14]>L_INIT[20]){pc=100012;continue L;}
-C_VILL[L_INIT[14]+8]=0;
-C_VILL[L_INIT[14]+4]=0;
-C_VILL[L_INIT[14]]=0;
-C_VILL[L_INIT[14]+12]=0;
-C_VILL[L_INIT[14]+16]=0;
-case 30:
-L_INIT[14]+=1;pc=100011;continue L;
-case 100012:
-L_INIT[14]=1;L_INIT[21]=L_INIT[3];
-case 100013:
-if(L_INIT[14]>L_INIT[21]){pc=100014;continue L;}
-C_OBJCTS[L_INIT[14]]=0;
-C_OBJCTS[L_INIT[14]+220]=0;
-C_OBJCTS[L_INIT[14]+440]=0;
-C_OBJCTS[L_INIT[14]+2860]=0;
-C_OBJCTS[L_INIT[14]+660]=0;
-C_OBJCTS[L_INIT[14]+880]=0;
-C_OBJCTS[L_INIT[14]+1100]=0;
-C_OBJCTS[L_INIT[14]+1320]=0;
-C_OBJCTS[L_INIT[14]+1540]=0;
-C_OBJCTS[L_INIT[14]+1760]=0;
-C_OBJCTS[L_INIT[14]+1980]=0;
-C_OBJCTS[L_INIT[14]+2640]=0;
-C_OBJCTS[L_INIT[14]+2420]=0;
-C_OBJCTS[L_INIT[14]+2200]=0;
-case 40:
-L_INIT[14]+=1;pc=100013;continue L;
-case 100014:
-C_ROOMS[1]=0;
-L_INIT[14]=1;L_INIT[22]=L_INIT[4];
-case 100015:
-if(L_INIT[14]>L_INIT[22]){pc=100016;continue L;}
-C_ROOMS[L_INIT[14]+1]=0;
-C_ROOMS[L_INIT[14]+401]=0;
-C_ROOMS[L_INIT[14]+801]=0;
-C_ROOMS[L_INIT[14]+601]=0;
-C_ROOMS[L_INIT[14]+201]=0;
-case 50:
-L_INIT[14]+=1;pc=100015;continue L;
-case 100016:
-L_INIT[14]=1;L_INIT[23]=L_INIT[2];
-case 100017:
-if(L_INIT[14]>L_INIT[23]){pc=100018;continue L;}
-C_RMSG[L_INIT[14]]=0;
-case 60:
-L_INIT[14]+=1;pc=100017;continue L;
-case 100018:
-L_INIT[14]=1;L_INIT[24]=L_INIT[6];
-case 100019:
-if(L_INIT[14]>L_INIT[24]){pc=100020;continue L;}
-C_ADVS[L_INIT[14]]=0;
-C_ADVS[L_INIT[14]+4]=0;
-C_ADVS[L_INIT[14]+8]=0;
-C_ADVS[L_INIT[14]+12]=0;
-C_ADVS[L_INIT[14]+16]=0;
-C_ADVS[L_INIT[14]+20]=0;
-C_ADVS[L_INIT[14]+24]=0;
-case 70:
-L_INIT[14]+=1;pc=100019;continue L;
-case 100020:
-C_DEBUG[0]=0;
-C_DEBUG[1]=0;
-C_DEBUG[2]=0;
-C_SCREEN[0]=0;
-C_SCREEN[1]=0;
-C_SCREEN[2]=0;
-if(!IOPEN("DINDX.DAT","OLD")){pc=1900;continue L;}
-var R=RINDX("I8");L_INIT[14]=R();L_INIT[25]=R();L_INIT[26]=R();
-if(((L_INIT[14]!=C_VERS[0])||(L_INIT[25]!=C_VERS[1]))){pc=1925;continue L;}
-var R=RINDX("I8");C_STATE[3]=R();C_STAR[1]=R();C_STATE[10]=R();
-var R=RINDX("I8");C_ROOMS[0]=R();C_ROOMS[1]=R();for(var ii=0;ii<200;ii++){C_ROOMS[2+ii]=R();}for(var ii=0;ii<200;ii++){C_ROOMS[202+ii]=R();}for(var ii=0;ii<200;ii++){C_ROOMS[402+ii]=R();}for(var ii=0;ii<200;ii++){C_ROOMS[602+ii]=R();}for(var ii=0;ii<200;ii++){C_ROOMS[802+ii]=R();}
-var R=RINDX("I8");C_EXITS[0]=R();for(var ii=0;ii<900;ii++){C_EXITS[1+ii]=R();}
-var R=RINDX("I8");C_OBJCTS[0]=R();for(var ii=0;ii<220;ii++){C_OBJCTS[1+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[221+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[441+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[661+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[881+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[1101+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[1321+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[1541+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[1761+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[1981+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[2201+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[2421+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[2641+ii]=R();}for(var ii=0;ii<220;ii++){C_OBJCTS[2861+ii]=R();}
-var R=RINDX("I8");C_OROOM2[0]=R();for(var ii=0;ii<20;ii++){C_OROOM2[1+ii]=R();}for(var ii=0;ii<20;ii++){C_OROOM2[21+ii]=R();}
-var R=RINDX("I8");C_CEVENT[0]=R();for(var ii=0;ii<25;ii++){C_CEVENT[1+ii]=R();}for(var ii=0;ii<25;ii++){C_CEVENT[26+ii]=R();}
-var R=RINDX("L4");for(var ii=0;ii<25;ii++){C_CEVENT[51+ii]=R();}
-var R=RINDX("I8");C_VILL[0]=R();for(var ii=0;ii<4;ii++){C_VILL[1+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[5+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[9+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[13+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[17+ii]=R();}
-var R=RINDX("I8");C_ADVS[0]=R();for(var ii=0;ii<4;ii++){C_ADVS[1+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[5+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[9+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[13+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[17+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[21+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[25+ii]=R();}
-var R=RINDX("I8");C_STAR[0]=R();C_RMSG[0]=R();for(var ii=0;ii<1050;ii++){C_RMSG[1+ii]=R();}
-ICLOSE("11");
-if(!IOPEN("DTEXT.DAT","OLD")){pc=1950;continue L;}
-pc=1025;continue L;
-case 1025:
-ITIME(C_TIME,1,C_TIME,2,C_TIME,3);
-KDATE(L_INIT,14,L_INIT,25,L_INIT,26);
-INIRND([ZOR([ZOR(L_INIT,14,L_INIT,25)],0,L_INIT,26)],0,[ZOR([ZOR(C_TIME,1,C_TIME,2)],0,C_TIME,3)],0);
-C_PLAY[0]=C_AINDEX[0];
-C_HACK[0]=C_OBJCTS[C_OINDEX[39]+2200];
-C_STATE[6]=C_OBJCTS[C_OINDEX[57]+2200];
-C_PLAY[1]=C_ADVS[C_PLAY[0]];
-C_LAST[0]=C_ADVS[C_AINDEX[0]+12];
-L_INIT[1]=1;
-return L_INIT[1];
-case 1900:
-var W=WSTART("' I can''t open \"DINDX.DAT\".'");W.end();
-var W=WSTART("' Suddenly a sinister, wraithlike figure appears before you',     /' seeming to float in the air.  In a low, sorrowful voice ',     'he says,'/' \"Alas, the very nature of the world has changed, '   'and the dungeon'/' cannot be found.  All must now pass away.\"',  '  Raising his oaken staff'/' in farewell, he fades into the ',   'spreading darkness.  In his place'/' appears a tastefully ',     'lettered sign reading:'//23X,'INITIALIZATION FAILURE'//         ' The darkness becomes all encompassing, and your vision fails.'");W.end();
-return L_INIT[1];
-case 1925:
-var W=WSTART("' \"DINDX.DAT\" is version ',I1,'.',I1,A1,'.'/                  ' I require version ',I1,'.',I1,A1,'.'");W.put(L_INIT[14]);W.put(L_INIT[25]);W.put(L_INIT[26]);W.put(C_VERS[0]);W.put(C_VERS[1]);W.put(C_VERS[2]);W.end();
-var W=WSTART("' Suddenly a sinister, wraithlike figure appears before you',     /' seeming to float in the air.  In a low, sorrowful voice ',     'he says,'/' \"Alas, the very nature of the world has changed, '   'and the dungeon'/' cannot be found.  All must now pass away.\"',  '  Raising his oaken staff'/' in farewell, he fades into the ',   'spreading darkness.  In his place'/' appears a tastefully ',     'lettered sign reading:'//23X,'INITIALIZATION FAILURE'//         ' The darkness becomes all encompassing, and your vision fails.'");W.end();
-return L_INIT[1];
-case 1950:
-var W=WSTART("' I can''t open \"DTEXT.DAT\".'");W.end();
-var W=WSTART("' Suddenly a sinister, wraithlike figure appears before you',     /' seeming to float in the air.  In a low, sorrowful voice ',     'he says,'/' \"Alas, the very nature of the world has changed, '   'and the dungeon'/' cannot be found.  All must now pass away.\"',  '  Raising his oaken staff'/' in farewell, he fades into the ',   'spreading darkness.  In his place'/' appears a tastefully ',     'lettered sign reading:'//23X,'INITIALIZATION FAILURE'//         ' The darkness becomes all encompassing, and your vision fails.'");W.end();
-return L_INIT[1];
-return L_INIT[1];
-}}
-/* dso.f */
-function PRINCR(FULL,FULL_,RM,RM_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_PRINCR[4]=329;
-L_PRINCR[5]=1;L_PRINCR[6]=C_OBJCTS[0];
-case 100001:
-if(L_PRINCR[5]>L_PRINCR[6]){pc=100002;continue L;}
-if((((!QHERE(L_PRINCR,5,RM,RM_))||(ZAND(C_OBJCTS,L_PRINCR[5]+880,[(C_OFLAGS[0]+C_OFLAGS[6])],0)!=C_OFLAGS[0]))||(L_PRINCR[5]==C_ADVS[C_PLAY[0]+8]))){pc=500;continue L;}
-if(((!FULL[FULL_])&&(C_FINDEX[22]||(C_FINDEX[21]&&(ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,0)!=0))))){pc=200;continue L;}
-L_PRINCR[7]=C_OBJCTS[L_PRINCR[5]+440];
-if(((L_PRINCR[7]==0)||(ZAND(C_OBJCTS,L_PRINCR[5]+1100,C_OFLAGS,29)!=0))){L_PRINCR[7]=C_OBJCTS[L_PRINCR[5]];}
-RSPEAK(L_PRINCR,7);
-pc=500;continue L;
-case 200:
-RSPSUB(L_PRINCR,4,C_OBJCTS,L_PRINCR[5]+220);
-L_PRINCR[4]=502;
-case 500:
-L_PRINCR[5]+=1;pc=100001;continue L;
-case 100002:
-L_PRINCR[5]=1;L_PRINCR[8]=C_OBJCTS[0];
-case 100003:
-if(L_PRINCR[5]>L_PRINCR[8]){pc=100004;continue L;}
-if(((!QHERE(L_PRINCR,5,RM,RM_))||(ZAND(C_OBJCTS,L_PRINCR[5]+880,[(C_OFLAGS[0]+C_OFLAGS[6])],0)!=C_OFLAGS[0]))){pc=1000;continue L;}
-if((ZAND(C_OBJCTS,L_PRINCR[5]+1100,C_OFLAGS,21)!=0)){INVENT([OACTOR(L_PRINCR,5)],0);}
-if((((ZAND(C_OBJCTS,L_PRINCR[5]+880,C_OFLAGS,4)==0)&&(ZAND(C_OBJCTS,L_PRINCR[5]+1100,C_OFLAGS,28)==0))||QEMPTY(L_PRINCR,5))){pc=1000;continue L;}
-if(!(L_PRINCR[5]==C_OINDEX[90])){pc=100005;continue L;}
-L_PRINCR[2]=(((ZAND(C_OBJCTS,C_OINDEX[93]+1100,C_OFLAGS,29)==0)&&(C_OBJCTS[C_OINDEX[93]+2640]==C_OINDEX[90])))?1:0;
-if(!L_PRINCR[2]){pc=100007;continue L;}
-L_PRINCR[7]=C_OBJCTS[C_OINDEX[93]+440];
-RSPEAK(L_PRINCR,7);
-pc=1000;continue L;
-case 100007:
-case 100008:
-case 100005:
-case 100006:
-if(!(L_PRINCR[5]==C_OINDEX[91])){pc=100009;continue L;}
-L_PRINCR[2]=(((ZAND(C_OBJCTS,C_OINDEX[94]+1100,C_OFLAGS,29)==0)&&(C_OBJCTS[C_OINDEX[94]+2640]==C_OINDEX[91])))?1:0;
-if(!L_PRINCR[2]){pc=100011;continue L;}
-L_PRINCR[7]=C_OBJCTS[C_OINDEX[94]+440];
-RSPEAK(L_PRINCR,7);
-pc=1000;continue L;
-case 100011:
-case 100012:
-case 100009:
-case 100010:
-if(!(L_PRINCR[5]==L_PRINCR[3])){pc=100013;continue L;}
-L_PRINCR[2]=(((ZAND(C_OBJCTS,C_OINDEX[90]+1100,C_OFLAGS,29)==0)&&(C_OBJCTS[C_OINDEX[90]+2640]==L_PRINCR[3])))?1:0;
-if(!L_PRINCR[2]){pc=100015;continue L;}
-L_PRINCR[7]=C_OBJCTS[C_OINDEX[90]+440];
-RSPEAK(L_PRINCR,7);
-pc=1000;continue L;
-case 100015:
-case 100016:
-case 100013:
-case 100014:
-L_PRINCR[4]=573;
-if((L_PRINCR[5]!=C_OINDEX[6])){pc=600;continue L;}
-L_PRINCR[4]=574;
-if(((C_FINDEX[21]||C_FINDEX[22])&&(!FULL[FULL_]))){pc=1000;continue L;}
-case 600:
-PRINCO(L_PRINCR,5,L_PRINCR,4);
-case 1000:
-L_PRINCR[5]+=1;pc=100003;continue L;
-case 100004:
-return;
-return;
-}}
-/* dso.f */
-function INVENT(ADV,ADV_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_INVENT[1]=575;
-if((ADV[ADV_]!=C_AINDEX[0])){L_INVENT[1]=576;}
-L_INVENT[2]=1;L_INVENT[3]=C_OBJCTS[0];
-case 100001:
-if(L_INVENT[2]>L_INVENT[3]){pc=100002;continue L;}
-if(((C_OBJCTS[L_INVENT[2]+2420]!=ADV[ADV_])||(ZAND(C_OBJCTS,L_INVENT[2]+880,C_OFLAGS,0)==0))){pc=10;continue L;}
-RSPSUB(L_INVENT,1,C_OBJCTS,C_ADVS[ADV[ADV_]+12]+220);
-L_INVENT[1]=0;
-RSPSUB([502],0,C_OBJCTS,L_INVENT[2]+220);
-case 10:
-L_INVENT[2]+=1;pc=100001;continue L;
-case 100002:
-if((L_INVENT[1]==0)){pc=25;continue L;}
-if((ADV[ADV_]==C_AINDEX[0])){RSPEAK([578],0);}
-return;
-case 25:
-L_INVENT[2]=1;L_INVENT[4]=C_OBJCTS[0];
-case 100003:
-if(L_INVENT[2]>L_INVENT[4]){pc=100004;continue L;}
-if((((C_OBJCTS[L_INVENT[2]+2420]!=ADV[ADV_])||(ZAND(C_OBJCTS,L_INVENT[2]+880,C_OFLAGS,0)==0))||((ZAND(C_OBJCTS,L_INVENT[2]+880,C_OFLAGS,4)==0)&&(ZAND(C_OBJCTS,L_INVENT[2]+1100,C_OFLAGS,28)==0)))){pc=100;continue L;}
-if((!QEMPTY(L_INVENT,2))){PRINCO(L_INVENT,2,[573],0);}
-case 100:
-L_INVENT[2]+=1;pc=100003;continue L;
-case 100004:
-return;
-return;
-}}
-/* dso.f */
-function PRINCO(OBJ,OBJ_,DESC,DESC_){
-var pc=0;L:for(;;)switch(pc){case 0:
-RSPSUB(DESC,DESC_,C_OBJCTS,OBJ[OBJ_]+220);
-L_PRINCO[0]=1;L_PRINCO[1]=C_OBJCTS[0];
-case 100001:
-if(L_PRINCO[0]>L_PRINCO[1]){pc=100002;continue L;}
-if((C_OBJCTS[L_PRINCO[0]+2640]==OBJ[OBJ_])){RSPSUB([502],0,C_OBJCTS,L_PRINCO[0]+220);}
-case 100:
-L_PRINCO[0]+=1;pc=100001;continue L;
-case 100002:
-return;
-return;
-}}
-/* dso.f */
-function MOVETO(NR,NR_,WHO,WHO_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_MOVETO[3]=0;
-L_MOVETO[1]=((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,2)!=0))?1:0;
-L_MOVETO[2]=((ZAND(C_ROOMS,NR[NR_]+801,C_RFLAG,2)!=0))?1:0;
-L_MOVETO[4]=C_ADVS[WHO[WHO_]+8];
-if((L_MOVETO[4]!=0)){pc=100;continue L;}
-if(L_MOVETO[2]){pc=500;continue L;}
-RSPEAK([427],0);
-return L_MOVETO[3];
-case 100:
-L_MOVETO[5]=0;
-if((L_MOVETO[4]==C_OINDEX[53])){L_MOVETO[5]=C_RFLAG[3];}
-if((L_MOVETO[4]==C_OINDEX[57])){L_MOVETO[5]=C_RFLAG[4];}
-if((L_MOVETO[4]==C_OINDEX[79])){L_MOVETO[5]=C_RFLAG[8];}
-L_MOVETO[0]=((ZAND(C_ROOMS,NR[NR_]+801,L_MOVETO,5)==0))?1:0;
-if((((!L_MOVETO[2])&&L_MOVETO[0])||(((L_MOVETO[2]&&L_MOVETO[1])&&L_MOVETO[0])&&(L_MOVETO[5]!=C_RFLAG[2])))){pc=800;continue L;}
-case 500:
-L_MOVETO[3]=1;
-if((ZAND(C_ROOMS,NR[NR_]+801,C_RFLAG,7)==0)){pc=600;continue L;}
-RSPEAK(C_ROOMS,NR[NR_]+601);
-return L_MOVETO[3];
-case 600:
-if((WHO[WHO_]!=C_AINDEX[0])){NEWSTA(C_ADVS,WHO[WHO_]+12,[0],0,NR,NR_,[0],0,[0],0);}
-if((L_MOVETO[4]!=0)){NEWSTA(L_MOVETO,4,[0],0,NR,NR_,[0],0,[0],0);}
-C_PLAY[1]=NR[NR_];
-C_ADVS[WHO[WHO_]]=C_PLAY[1];
-SCRUPD(C_ROOMS,NR[NR_]+601);
-C_ROOMS[NR[NR_]+601]=0;
-return L_MOVETO[3];
-case 800:
-RSPSUB([428],0,C_OBJCTS,L_MOVETO[4]+220);
-return L_MOVETO[3];
-return L_MOVETO[3];
-}}
-/* dso.f */
-function SCORE(FLG,FLG_){
-var pc=0;L:for(;;)switch(pc){case 0:
-if(FLG[FLG_]){L_SCORE[16]=0;}
-L_SCORE[15]=". ";
-if((C_STATE[0]!=1)){L_SCORE[15]="s.";}
-L_SCORE[16]=C_ADVS[C_PLAY[0]+4];
-if(C_FINDEX[32]){pc=60;continue L;}
-var W=WSTART("' Your score is',I4,' [total of',I4,' points], in'            ,I5,' move',A2");W.put(L_SCORE[16]);W.put(C_STATE[3]);W.put(C_STATE[0]);W.put(L_SCORE[15]);W.end();
-L_SCORE[17]=1;L_SCORE[18]=10;
-case 100001:
-if(L_SCORE[17]>L_SCORE[18]){pc=100002;continue L;}
-if((DIV(Math.imul(L_SCORE[16],20),C_STATE[3])>=L_SCORE[L_SCORE[17]-1])){pc=50;continue L;}
-case 10:
-L_SCORE[17]+=1;pc=100001;continue L;
-case 100002:
-case 50:
-RSPEAK([(484+L_SCORE[17])],0);
-return;
-case 60:
-var W=WSTART("' Your score in the endgame is',I4,' [total of',I4,           ' points], in',I5,' move',A2");W.put(C_STATE[9]);W.put(C_STATE[10]);W.put(C_STATE[0]);W.put(L_SCORE[15]);W.end();
-L_SCORE[17]=1;L_SCORE[19]=5;
-case 100003:
-if(L_SCORE[17]>L_SCORE[19]){pc=100004;continue L;}
-if((DIV(Math.imul(C_STATE[9],20),C_STATE[10])>=L_SCORE[L_SCORE[17]+9])){pc=80;continue L;}
-case 70:
-L_SCORE[17]+=1;pc=100003;continue L;
-case 100004:
-case 80:
-RSPEAK([(786+L_SCORE[17])],0);
-return;
-return;
-}}
-/* dso.f */
-function SCRUPD(N,N_){
-var pc=0;L:for(;;)switch(pc){case 0:
-if(C_FINDEX[32]){pc=100;continue L;}
-C_ADVS[C_PLAY[0]+4]=(C_ADVS[C_PLAY[0]+4]+N[N_]);
-C_STATE[2]=(C_STATE[2]+N[N_]);
-if((C_ADVS[C_PLAY[0]+4]<(C_STATE[3]-Math.imul(10,C_STATE[1])))){return;}
-C_CEVENT[C_CINDEX[14]+50]=1;
-C_CEVENT[C_CINDEX[14]]=15;
-return;
-case 100:
-C_STATE[9]=(C_STATE[9]+N[N_]);
-return;
-return;
-}}
-/* dso.f */
-function FINDXT(DIR,DIR_,RM,RM_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_FINDXT[0]=1;
-L_FINDXT[1]=C_ROOMS[RM[RM_]+201];
-if((L_FINDXT[1]==0)){pc=1000;continue L;}
-case 100:
-L_FINDXT[2]=C_EXITS[L_FINDXT[1]];
-C_CURXT[1]=ZAND(L_FINDXT,2,C_XPARS,0);
-C_CURXT[0]=(ZAND([DIV(ZAND(L_FINDXT,2,[ZNOT(C_XPARS,13)],0),C_XPARS[3])],0,C_XPARS,2)+1);
-pc=[110,120,130,130][C_CURXT[0]-1];if(pc!==undefined)continue L;
-BUG([10],0,C_CURXT,0);
-case 130:
-C_CURXT[4]=ZAND(C_EXITS,(L_FINDXT[1]+2),C_XPARS,0);
-C_CURXT[3]=DIV(C_EXITS[(L_FINDXT[1]+2)],C_XPARS[4]);
-case 120:
-C_CURXT[2]=C_EXITS[(L_FINDXT[1]+1)];
-case 110:
-L_FINDXT[1]=(L_FINDXT[1]+C_XPARS[C_CURXT[0]+4]);
-if((ZAND(L_FINDXT,2,C_XPARS,1)==DIR[DIR_])){return L_FINDXT[0];}
-if((ZAND(L_FINDXT,2,C_XPARS,13)==0)){pc=100;continue L;}
-case 1000:
-L_FINDXT[0]=0;
-return L_FINDXT[0];
-return L_FINDXT[0];
-}}
-/* dso.f */
-function FWIM(F1,F1_,F2,F2_,RM,RM_,CON,CON_,ADV,ADV_,NOCARE,NOCARE_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_FWIM[0]=0;
-L_FWIM[1]=1;L_FWIM[2]=C_OBJCTS[0];
-case 100001:
-if(L_FWIM[1]>L_FWIM[2]){pc=100002;continue L;}
-if(((((RM[RM_]==0)||(C_OBJCTS[L_FWIM[1]+2200]!=RM[RM_]))&&((ADV[ADV_]==0)||(C_OBJCTS[L_FWIM[1]+2420]!=ADV[ADV_])))&&((CON[CON_]==0)||(C_OBJCTS[L_FWIM[1]+2640]!=CON[CON_])))){pc=1000;continue L;}
-if((ZAND(C_OBJCTS,L_FWIM[1]+880,C_OFLAGS,0)==0)){pc=1000;continue L;}
-if((((!NOCARE[NOCARE_])&&(ZAND(C_OBJCTS,L_FWIM[1]+880,C_OFLAGS,2)==0))||((ZAND(C_OBJCTS,L_FWIM[1]+880,F1,F1_)==0)&&(ZAND(C_OBJCTS,L_FWIM[1]+1100,F2,F2_)==0)))){pc=500;continue L;}
-if((L_FWIM[0]==0)){pc=400;continue L;}
-L_FWIM[0]=(-L_FWIM[0]);
-return L_FWIM[0];
-case 400:
-L_FWIM[0]=L_FWIM[1];
-case 500:
-if((ZAND(C_OBJCTS,L_FWIM[1]+1100,C_OFLAGS,28)==0)){pc=1000;continue L;}
-L_FWIM[3]=1;L_FWIM[4]=C_OBJCTS[0];
-case 100003:
-if(L_FWIM[3]>L_FWIM[4]){pc=100004;continue L;}
-if((((C_OBJCTS[L_FWIM[3]+2640]!=L_FWIM[1])||(ZAND(C_OBJCTS,L_FWIM[3]+880,C_OFLAGS,0)==0))||((ZAND(C_OBJCTS,L_FWIM[3]+880,F1,F1_)==0)&&(ZAND(C_OBJCTS,L_FWIM[3]+1100,F2,F2_)==0)))){pc=700;continue L;}
-if((L_FWIM[0]==0)){pc=600;continue L;}
-L_FWIM[0]=(-L_FWIM[0]);
-return L_FWIM[0];
-case 600:
-L_FWIM[0]=L_FWIM[3];
-case 700:
-L_FWIM[3]+=1;pc=100003;continue L;
-case 100004:
-case 1000:
-L_FWIM[1]+=1;pc=100001;continue L;
-case 100002:
-return L_FWIM[0];
-return L_FWIM[0];
-}}
-/* dso.f */
-function* YESNO(Q,Q_,Y,Y_,N,N_){
-var pc=0;L:for(;;)switch(pc){case 0:
-case 100:
-RSPEAK(Q,Q_);
-var R=RSTART("A1",yield READ);L_YESNO[0]=R();
-if(((L_YESNO[0]=="Y")||(L_YESNO[0]=="y"))){pc=200;continue L;}
-if(((L_YESNO[0]=="N")||(L_YESNO[0]=="n"))){pc=300;continue L;}
-RSPEAK([6],0);
-pc=100;continue L;
-case 200:
-L_YESNO[1]=1;
-RSPEAK(Y,Y_);
-return L_YESNO[1];
-case 300:
-L_YESNO[1]=0;
-RSPEAK(N,N_);
-return L_YESNO[1];
-return L_YESNO[1];
-}}
-/* dso.f */
-function ROBADV(ADV,ADV_,NR,NR_,NC,NC_,NA,NA_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_ROBADV[0]=0;
-L_ROBADV[1]=1;L_ROBADV[2]=C_OBJCTS[0];
-case 100001:
-if(L_ROBADV[1]>L_ROBADV[2]){pc=100002;continue L;}
-if((((C_OBJCTS[L_ROBADV[1]+2420]!=ADV[ADV_])||(C_OBJCTS[L_ROBADV[1]+1540]<=0))||(ZAND(C_OBJCTS,L_ROBADV[1]+1100,C_OFLAGS,18)!=0))){pc=100;continue L;}
-NEWSTA(L_ROBADV,1,[0],0,NR,NR_,NC,NC_,NA,NA_);
-L_ROBADV[0]=(L_ROBADV[0]+1);
-case 100:
-L_ROBADV[1]+=1;pc=100001;continue L;
-case 100002:
-return L_ROBADV[0];
-return L_ROBADV[0];
-}}
-/* dso.f */
-function ROBRM(RM,RM_,PR,PR_,NR,NR_,NC,NC_,NA,NA_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_ROBRM[2]=0;
-L_ROBRM[3]=1;L_ROBRM[4]=C_OBJCTS[0];
-case 100001:
-if(L_ROBRM[3]>L_ROBRM[4]){pc=100002;continue L;}
-if((!QHERE(L_ROBRM,3,RM,RM_))){pc=100;continue L;}
-if(((((C_OBJCTS[L_ROBRM[3]+1540]<=0)||(ZAND(C_OBJCTS,L_ROBRM[3]+1100,C_OFLAGS,18)!=0))||(ZAND(C_OBJCTS,L_ROBRM[3]+880,C_OFLAGS,0)==0))||(!PROB(PR,PR_,PR,PR_)))){pc=50;continue L;}
-NEWSTA(L_ROBRM,3,[0],0,NR,NR_,NC,NC_,NA,NA_);
-L_ROBRM[2]=(L_ROBRM[2]+1);
-C_OBJCTS[L_ROBRM[3]+1100]=ZOR(C_OBJCTS,L_ROBRM[3]+1100,C_OFLAGS,29);
-pc=100;continue L;
-case 50:
-if((ZAND(C_OBJCTS,L_ROBRM[3]+1100,C_OFLAGS,21)!=0)){L_ROBRM[2]=(L_ROBRM[2]+ROBADV([OACTOR(L_ROBRM,3)],0,NR,NR_,NC,NC_,NA,NA_));}
-case 100:
-L_ROBRM[3]+=1;pc=100001;continue L;
-case 100002:
-return L_ROBRM[2];
-return L_ROBRM[2];
-}}
-/* dso.f */
-function WINNIN(VL,VL_,HR,HR_){
-L_WINNIN[2]=C_OBJCTS[VL[VL_]+1980];
-L_WINNIN[3]=(L_WINNIN[2]-FIGHTS(HR,HR_,[1],0));
-L_WINNIN[1]=PROB([90],0,[100],0);
-if((L_WINNIN[3]>3)){return L_WINNIN[1];}
-L_WINNIN[1]=PROB([75],0,[85],0);
-if((L_WINNIN[3]>0)){return L_WINNIN[1];}
-L_WINNIN[1]=PROB([50],0,[30],0);
-if((L_WINNIN[3]==0)){return L_WINNIN[1];}
-L_WINNIN[1]=PROB([25],0,[25],0);
-if((L_WINNIN[2]>1)){return L_WINNIN[1];}
-L_WINNIN[1]=PROB([10],0,[0],0);
-return L_WINNIN[1];
-return L_WINNIN[1];
-}
-/* dso.f */
-function FIGHTS(H,H_,FLG,FLG_){
-L_FIGHTS[0]=((L_FIGHTS[1]+DIV((Math.imul((L_FIGHTS[2]-L_FIGHTS[1]),C_ADVS[H[H_]+4])+DIV(C_STATE[3],2)),C_STATE[3])))|0;
-if(FLG[FLG_]){L_FIGHTS[0]=(L_FIGHTS[0]+C_ADVS[H[H_]+20]);}
-return L_FIGHTS[0];
-return L_FIGHTS[0];
-}
-/* dso.f */
-function VILSTR(V,V_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_VILSTR[0]=C_OBJCTS[V[V_]+1980];
-if((L_VILSTR[0]<=0)){return L_VILSTR[0];}
-if(((V[V_]!=C_OINDEX[39])||(!C_FINDEX[34]))){pc=100;continue L;}
-C_FINDEX[34]=0;
-L_VILSTR[0]=Math.min(L_VILSTR[0],2);
-case 100:
-L_VILSTR[1]=1;L_VILSTR[2]=C_VILL[0];
-case 100001:
-if(L_VILSTR[1]>L_VILSTR[2]){pc=100002;continue L;}
-if(((C_VILL[L_VILSTR[1]]==V[V_])&&(C_PRSVEC[1]==C_VILL[L_VILSTR[1]+12]))){L_VILSTR[0]=Math.max(1,(L_VILSTR[0]-1));}
-case 200:
-L_VILSTR[1]+=1;pc=100001;continue L;
-case 100002:
-return L_VILSTR[0];
-return L_VILSTR[0];
-}}
-/* dso.f */
-function GTTIME(T,T_){
-ITIME(L_GTTIME,0,L_GTTIME,1,L_GTTIME,2);
-T[T_]=(((Math.imul(L_GTTIME[0],60)+L_GTTIME[1])-(Math.imul(C_TIME[1],60)+C_TIME[2])))|0;
-if((T[T_]<0)){T[T_]=(T[T_]+1440);}
-T[T_]=(T[T_]+C_TIME[0]);
-return;
-return;
-}
-/* dso.f */
-function OPNCLS(OBJ,OBJ_,SO,SO_,SC,SC_){
-function SF_OPNCLS_QOPEN(O){return (ZAND(C_OBJCTS,O+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_OPNCLS[1]=1;
-if((C_PRSVEC[0]==C_VINDEX[34])){pc=100;continue L;}
-if((C_PRSVEC[0]==C_VINDEX[33])){pc=50;continue L;}
-L_OPNCLS[1]=0;
-return L_OPNCLS[1];
-case 50:
-if(SF_OPNCLS_QOPEN(OBJ[OBJ_])){pc=200;continue L;}
-RSPEAK(SO,SO_);
-C_OBJCTS[OBJ[OBJ_]+1100]=ZOR(C_OBJCTS,OBJ[OBJ_]+1100,C_OFLAGS,28);
-return L_OPNCLS[1];
-case 100:
-if((!SF_OPNCLS_QOPEN(OBJ[OBJ_]))){pc=200;continue L;}
-RSPEAK(SC,SC_);
-C_OBJCTS[OBJ[OBJ_]+1100]=ZAND(C_OBJCTS,OBJ[OBJ_]+1100,[ZNOT(C_OFLAGS,28)],0);
-return L_OPNCLS[1];
-case 200:
-RSPEAK([(125+ZRND([3],0))],0);
-return L_OPNCLS[1];
-return L_OPNCLS[1];
-}}
-/* dso.f */
-function LIT(RM,RM_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_LIT[1]=1;
-if((ZAND(C_ROOMS,RM[RM_]+801,C_RFLAG,1)!=0)){return L_LIT[1];}
-L_LIT[2]=1;L_LIT[3]=C_OBJCTS[0];
-case 100001:
-if(L_LIT[2]>L_LIT[3]){pc=100002;continue L;}
-if(QHERE(L_LIT,2,RM,RM_)){pc=100;continue L;}
-L_LIT[4]=C_OBJCTS[L_LIT[2]+2420];
-if((L_LIT[4]<=0)){pc=1000;continue L;}
-if((C_ADVS[L_LIT[4]]!=RM[RM_])){pc=1000;continue L;}
-case 100:
-if((ZAND(C_OBJCTS,L_LIT[2]+880,C_OFLAGS,15)!=0)){return L_LIT[1];}
-if(((ZAND(C_OBJCTS,L_LIT[2]+880,C_OFLAGS,0)==0)||((ZAND(C_OBJCTS,L_LIT[2]+880,C_OFLAGS,4)==0)&&(ZAND(C_OBJCTS,L_LIT[2]+1100,C_OFLAGS,28)==0)))){pc=1000;continue L;}
-L_LIT[5]=1;L_LIT[6]=C_OBJCTS[0];
-case 100003:
-if(L_LIT[5]>L_LIT[6]){pc=100004;continue L;}
-if(((C_OBJCTS[L_LIT[5]+2640]==L_LIT[2])&&(ZAND(C_OBJCTS,L_LIT[5]+880,C_OFLAGS,15)!=0))){return L_LIT[1];}
-case 500:
-L_LIT[5]+=1;pc=100003;continue L;
-case 100004:
-case 1000:
-L_LIT[2]+=1;pc=100001;continue L;
-case 100002:
-L_LIT[1]=0;
-return L_LIT[1];
-return L_LIT[1];
-}}
-/* dso.f */
-function WEIGHT(RM,RM_,CN,CN_,AD,AD_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_WEIGHT[1]=0;
-L_WEIGHT[2]=1;L_WEIGHT[3]=C_OBJCTS[0];
-case 100001:
-if(L_WEIGHT[2]>L_WEIGHT[3]){pc=100002;continue L;}
-if((C_OBJCTS[L_WEIGHT[2]+1760]>=10000)){pc=100;continue L;}
-if(((QHERE(L_WEIGHT,2,RM,RM_)&&(RM[RM_]!=0))||((C_OBJCTS[L_WEIGHT[2]+2420]==AD[AD_])&&(AD[AD_]!=0)))){pc=50;continue L;}
-L_WEIGHT[4]=L_WEIGHT[2];
-case 25:
-L_WEIGHT[4]=C_OBJCTS[L_WEIGHT[4]+2640];
-if((L_WEIGHT[4]==0)){pc=100;continue L;}
-if((L_WEIGHT[4]!=CN[CN_])){pc=25;continue L;}
-case 50:
-L_WEIGHT[1]=(L_WEIGHT[1]+C_OBJCTS[L_WEIGHT[2]+1760]);
-case 100:
-L_WEIGHT[2]+=1;pc=100001;continue L;
-case 100002:
-return L_WEIGHT[1];
-return L_WEIGHT[1];
-}}
-/* dso.f */
-function GHERE(OBJ,OBJ_,RM,RM_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_GHERE[0]=1;
-pc=[1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,2000,3000,4000,5000,5000,5000,6000,7000,8000,9000,9100,8000,10000,11000][(OBJ[OBJ_]-C_STAR[1])-1];if(pc!==undefined)continue L;
-BUG([60],0,OBJ,OBJ_);
-case 1000:
-return L_GHERE[0];
-case 2000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[7])&&(RM[RM_]<C_RINDEX[9]))||(RM[RM_]==C_RINDEX[54])))?1:0;
-return L_GHERE[0];
-case 3000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[7])&&(RM[RM_]<C_RINDEX[9]))&&(RM[RM_]!=C_RINDEX[8])))?1:0;
-return L_GHERE[0];
-case 4000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[56])&&(RM[RM_]<=C_RINDEX[59]))||(RM[RM_]==C_RINDEX[85])))?1:0;
-return L_GHERE[0];
-case 5000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[56])&&(RM[RM_]<C_RINDEX[59]))||(RM[RM_]==C_RINDEX[85])))?1:0;
-return L_GHERE[0];
-case 6000:
-L_GHERE[0]=((ZAND(C_ROOMS,RM[RM_]+801,[(C_RFLAG[3]+C_RFLAG[6])],0)!=0))?1:0;
-return L_GHERE[0];
-case 7000:
-L_GHERE[0]=(((((RM[RM_]>=C_RINDEX[66])&&(RM[RM_]<=C_RINDEX[68]))||((RM[RM_]>=C_RINDEX[71])&&(RM[RM_]<=C_RINDEX[75])))||(RM[RM_]==C_RINDEX[76])))?1:0;
-return L_GHERE[0];
-case 8000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[64])&&(RM[RM_]<=C_RINDEX[68]))||(RM[RM_]==C_RINDEX[76])))?1:0;
-return L_GHERE[0];
-case 9100:
-if((RM[RM_]==C_RINDEX[69])){return L_GHERE[0];}
-case 9000:
-L_GHERE[0]=((((RM[RM_]>=C_RINDEX[64])&&(RM[RM_]<=C_RINDEX[66]))||((RM[RM_]>=C_RINDEX[70])&&(RM[RM_]<=C_RINDEX[72]))))?1:0;
-return L_GHERE[0];
-case 10000:
-L_GHERE[0]=(((((RM[RM_]==C_RINDEX[69])||(RM[RM_]==C_RINDEX[78]))||(RM[RM_]==C_RINDEX[79]))||(RM[RM_]==C_RINDEX[80])))?1:0;
-return L_GHERE[0];
-case 11000:
-L_GHERE[0]=((RM[RM_]==C_RINDEX[85]))?1:0;
-return L_GHERE[0];
-return L_GHERE[0];
-}}
-/* dso.f */
-function MRHERE(RM,RM_){
-var pc=0;L:for(;;)switch(pc){case 0:
-if(((RM[RM_]<C_RINDEX[70])||(RM[RM_]>C_RINDEX[75]))){pc=100;continue L;}
-L_MRHERE[0]=1;
-if((((RM[RM_]-C_RINDEX[70])%2)==DIV(C_FINDEX[57],180))){L_MRHERE[0]=2;}
-return L_MRHERE[0];
-case 100:
-L_MRHERE[0]=0;
-if(((Math.abs((C_FINDEX[58]-RM[RM_]))!=1)||((C_FINDEX[57]%180)==0))){return L_MRHERE[0];}
-L_MRHERE[0]=1;
-if((((RM[RM_]<C_FINDEX[58])&&(C_FINDEX[57]<180))||((RM[RM_]>C_FINDEX[58])&&(C_FINDEX[57]>180)))){L_MRHERE[0]=2;}
-return L_MRHERE[0];
-return L_MRHERE[0];
-}}
-/* dso.f */
-function ENCRYP(INW,INW_,OUTW,OUTW_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_ENCRYP[18]=0;
-L_ENCRYP[19]=0;
-L_ENCRYP[20]=1;
-L_ENCRYP[21]=1;L_ENCRYP[22]=6;
-case 100001:
-if(L_ENCRYP[21]>L_ENCRYP[22]){pc=100002;continue L;}
-L_ENCRYP[L_ENCRYP[21]+11]=String.fromCharCode((ICHAR(L_ENCRYP[L_ENCRYP[21]-1])-64));
-if((ICHAR(INW[INW_+L_ENCRYP[20]-1])<=64)){L_ENCRYP[20]=1;}
-L_ENCRYP[L_ENCRYP[21]+5]=String.fromCharCode((ICHAR(INW[INW_+L_ENCRYP[20]-1])-64));
-L_ENCRYP[19]=(L_ENCRYP[19]+ICHAR(L_ENCRYP[L_ENCRYP[21]+11]));
-L_ENCRYP[18]=(L_ENCRYP[18]+ICHAR(L_ENCRYP[L_ENCRYP[21]+5]));
-L_ENCRYP[20]=(L_ENCRYP[20]+1);
-case 100:
-L_ENCRYP[21]+=1;pc=100001;continue L;
-case 100002:
-L_ENCRYP[23]=(((L_ENCRYP[18]%8)+Math.imul(8,(L_ENCRYP[19]%8))))|0;
-L_ENCRYP[21]=1;L_ENCRYP[24]=6;
-case 100003:
-if(L_ENCRYP[21]>L_ENCRYP[24]){pc=100004;continue L;}
-L_ENCRYP[20]=ZAND([ZXOR([ZXOR([ICHAR(L_ENCRYP[L_ENCRYP[21]+5])],0,[ICHAR(L_ENCRYP[L_ENCRYP[21]+11])],0)],0,L_ENCRYP,23)],0,[31],0);
-L_ENCRYP[23]=((L_ENCRYP[23]+1)%32);
-if((L_ENCRYP[20]>26)){L_ENCRYP[20]=(L_ENCRYP[20]%26);}
-OUTW[OUTW_+L_ENCRYP[21]-1]=String.fromCharCode((Math.max(1,L_ENCRYP[20])+64));
-case 200:
-L_ENCRYP[21]+=1;pc=100003;continue L;
-case 100004:
-return;
-return;
-}}
-/* dso.f */
-function CPGOTO(ST,ST_){
-var pc=0;L:for(;;)switch(pc){case 0:
-C_ROOMS[C_RINDEX[85]+801]=ZAND(C_ROOMS,C_RINDEX[85]+801,[ZNOT(C_RFLAG,0)],0);
-L_CPGOTO[0]=1;L_CPGOTO[1]=C_OBJCTS[0];
-case 100001:
-if(L_CPGOTO[0]>L_CPGOTO[1]){pc=100002;continue L;}
-if(((C_OBJCTS[L_CPGOTO[0]+2200]==C_RINDEX[85])&&(ZAND(C_OBJCTS,L_CPGOTO[0]+1100,[(C_OFLAGS[21]+C_OFLAGS[24])],0)==0))){NEWSTA(L_CPGOTO,0,[0],0,[Math.imul(C_FINDEX[67],C_HYPER[0])],0,[0],0,[0],0);}
-if((C_OBJCTS[L_CPGOTO[0]+2200]==Math.imul(ST[ST_],C_HYPER[0]))){NEWSTA(L_CPGOTO,0,[0],0,C_RINDEX,85,[0],0,[0],0);}
-case 100:
-L_CPGOTO[0]+=1;pc=100001;continue L;
-case 100002:
-C_FINDEX[67]=ST[ST_];
-return;
-return;
-}}
-/* dso.f */
-function CPINFO(RMK,RMK_,ST,ST_){
-var pc=0;L:for(;;)switch(pc){case 0:
-RSPEAK(RMK,RMK_);
-L_CPINFO[22]=1;L_CPINFO[23]=8;
-case 100001:
-if(L_CPINFO[22]>L_CPINFO[23]){pc=100002;continue L;}
-L_CPINFO[24]=L_CPINFO[L_CPINFO[22]-1];
-L_CPINFO[L_CPINFO[22]+7]=L_CPINFO[(C_PUZZLE[(ST[ST_]+L_CPINFO[24])+23]+4)+15];
-if(((Math.abs(L_CPINFO[24])==1)||(Math.abs(L_CPINFO[24])==8))){pc=100;continue L;}
-L_CPINFO[25]=8;
-if((L_CPINFO[24]<0)){L_CPINFO[25]=(-8);}
-L_CPINFO[26]=(L_CPINFO[24]-L_CPINFO[25]);
-if(((C_PUZZLE[(ST[ST_]+L_CPINFO[25])+23]!=0)&&(C_PUZZLE[(ST[ST_]+L_CPINFO[26])+23]!=0))){L_CPINFO[L_CPINFO[22]+7]=L_CPINFO[21];}
-case 100:
-L_CPINFO[22]+=1;pc=100001;continue L;
-case 100002:
-var W=WSTART("'       |',A2,1X,A2,1X,A2,'|'/,                          ' West  |',A2,' .. ',A2,'|  East',/                              '       |',A2,1X,A2,1X,A2,'|'");for(var ii=0;ii<8;ii++){W.put(L_CPINFO[8+ii]);}W.end();
-if((ST[ST_]==10)){RSPEAK([870],0);}
-if((ST[ST_]==37)){RSPEAK([871],0);}
-L_CPINFO[22]=872;
-if(C_FINDEX[44]){L_CPINFO[22]=873;}
-if((ST[ST_]==52)){RSPEAK(L_CPINFO,22);}
-if((C_PUZZLE[(ST[ST_]+1)+23]==(-2))){RSPEAK([874],0);}
-if((C_PUZZLE[(ST[ST_]-1)+23]==(-3))){RSPEAK([875],0);}
-return;
-return;
-}}
-/* dsub.f */
+/* dmain.f */
 function RSPEAK(N,N_){
 RSPSB2(N,N_,[0],0,[0],0);
 return;
 return;
 }
-/* dsub.f */
+/* dmain.f */
 function RSPSUB(N,N_,S1,S1_){
 RSPSB2(N,N_,S1,S1_,[0],0);
 return;
 return;
 }
-/* dsub.f */
+/* dmain.f */
 function RSPSB2(A,A_,B,B_,C,C_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_RSPSB2[148]=A[A_];
-L_RSPSB2[149]=B[B_];
-L_RSPSB2[150]=C[C_];
-if((L_RSPSB2[148]>0)){L_RSPSB2[148]=C_RMSG[L_RSPSB2[148]];}
-if((L_RSPSB2[149]>0)){L_RSPSB2[149]=C_RMSG[L_RSPSB2[149]];}
-if((L_RSPSB2[150]>0)){L_RSPSB2[150]=C_RMSG[L_RSPSB2[150]];}
-L_RSPSB2[148]=Math.abs(L_RSPSB2[148]);
-L_RSPSB2[149]=Math.abs(L_RSPSB2[149]);
-L_RSPSB2[150]=Math.abs(L_RSPSB2[150]);
-if((L_RSPSB2[148]==0)){return;}
-C_PLAY[2]=1;
-var R=DBREC(L_RSPSB2[148]);L_RSPSB2[151]=R();for(var ii=0;ii<74;ii++){L_RSPSB2[0+ii]=R();}
-case 100:
-L_RSPSB2[152]=1;L_RSPSB2[153]=74;
+L_RSPSB2[156]=A[A_];
+L_RSPSB2[157]=B[B_];
+L_RSPSB2[158]=C[C_];
+if((L_RSPSB2[156]>0)){L_RSPSB2[156]=C_RMSG[L_RSPSB2[156]];}
+if((L_RSPSB2[157]>0)){L_RSPSB2[157]=C_RMSG[L_RSPSB2[157]];}
+if((L_RSPSB2[158]>0)){L_RSPSB2[158]=C_RMSG[L_RSPSB2[158]];}
+L_RSPSB2[156]=Math.abs(L_RSPSB2[156]);
+L_RSPSB2[157]=Math.abs(L_RSPSB2[157]);
+L_RSPSB2[158]=Math.abs(L_RSPSB2[158]);
+if((L_RSPSB2[156]==0)){return;}
+C_PLAY[2]=(1)?1:0;
+var R=DBREC(L_RSPSB2[156]);L_RSPSB2[159]=R();for(var ii=0;ii<78;ii++){L_RSPSB2[0+ii]=R();}
+case 250:
+if((L_RSPSB2[157]==0)){pc=400;continue L;}
+L_RSPSB2[160]=1;L_RSPSB2[161]=78;
 case 100001:
-if(L_RSPSB2[152]>L_RSPSB2[153]){pc=100002;continue L;}
-L_RSPSB2[L_RSPSB2[152]-1]=String.fromCharCode(ZXOR([ICHAR(L_RSPSB2[L_RSPSB2[152]-1])],0,[10],0));
-case 150:
-L_RSPSB2[152]+=1;pc=100001;continue L;
-case 100002:
-case 200:
-if((L_RSPSB2[149]==0)){pc=400;continue L;}
-L_RSPSB2[152]=1;L_RSPSB2[154]=74;
-case 100003:
-if(L_RSPSB2[152]>L_RSPSB2[154]){pc=100004;continue L;}
-if((L_RSPSB2[L_RSPSB2[152]-1]=="#")){pc=1000;continue L;}
+if(L_RSPSB2[160]>L_RSPSB2[161]){pc=100002;continue L;}
+if((L_RSPSB2[L_RSPSB2[160]-1]=="#")){pc=1000;continue L;}
 case 300:
-L_RSPSB2[152]+=1;pc=100003;continue L;
-case 100004:
+L_RSPSB2[160]+=1;pc=100001;continue L;
+case 100002:
 case 400:
-L_RSPSB2[152]=74;L_RSPSB2[155]=1;
-case 100005:
-if(L_RSPSB2[152]<L_RSPSB2[155]){pc=100006;continue L;}
-if((L_RSPSB2[L_RSPSB2[152]-1]!=" ")){pc=600;continue L;}
+L_RSPSB2[160]=78;L_RSPSB2[162]=1;
+case 100003:
+if(L_RSPSB2[160]<L_RSPSB2[162]){pc=100004;continue L;}
+if((L_RSPSB2[L_RSPSB2[160]-1]!=" ")){pc=600;continue L;}
 case 500:
-L_RSPSB2[152]+=(-1);pc=100005;continue L;
-case 100006:
+L_RSPSB2[160]+=(-1);pc=100003;continue L;
+case 100004:
 case 600:
-var W=WSTART("1X,74A1");for(L_RSPSB2[156]=1;L_RSPSB2[156]<=L_RSPSB2[152];L_RSPSB2[156]++){W.put(L_RSPSB2[L_RSPSB2[156]-1]);}W.end();
-L_RSPSB2[148]=(L_RSPSB2[148]+1);
-var R=DBREC(L_RSPSB2[148]);L_RSPSB2[157]=R();for(var ii=0;ii<74;ii++){L_RSPSB2[0+ii]=R();}
-if((L_RSPSB2[151]==L_RSPSB2[157])){pc=100;continue L;}
+var W=WSTART("1X,78A1");for(L_RSPSB2[163]=1;L_RSPSB2[163]<=L_RSPSB2[160];L_RSPSB2[163]++){W.put(L_RSPSB2[L_RSPSB2[163]-1]);}W.end();
+L_RSPSB2[156]=(L_RSPSB2[156]+1);
+var R=DBREC(L_RSPSB2[156]);L_RSPSB2[164]=R();for(var ii=0;ii<78;ii++){L_RSPSB2[0+ii]=R();}
+if((L_RSPSB2[159]==L_RSPSB2[164])){pc=250;continue L;}
 return;
 case 1000:
-L_RSPSB2[158]=1;
-L_RSPSB2[159]=(L_RSPSB2[152]+1);L_RSPSB2[160]=74;
-case 100007:
-if(L_RSPSB2[159]>L_RSPSB2[160]){pc=100008;continue L;}
-L_RSPSB2[L_RSPSB2[158]+73]=L_RSPSB2[L_RSPSB2[159]-1];
-L_RSPSB2[158]=(L_RSPSB2[158]+1);
+L_RSPSB2[165]=1;
+L_RSPSB2[166]=(L_RSPSB2[160]+1);L_RSPSB2[167]=78;
+case 100005:
+if(L_RSPSB2[166]>L_RSPSB2[167]){pc=100006;continue L;}
+L_RSPSB2[L_RSPSB2[165]+77]=L_RSPSB2[L_RSPSB2[166]-1];
+L_RSPSB2[165]=(L_RSPSB2[165]+1);
 case 1100:
-L_RSPSB2[159]+=1;pc=100007;continue L;
-case 100008:
-var R=DBREC(L_RSPSB2[149]);L_RSPSB2[156]=R();for(L_RSPSB2[159]=L_RSPSB2[152];L_RSPSB2[159]<=74;L_RSPSB2[159]++){L_RSPSB2[L_RSPSB2[159]-1]=R();}
-L_RSPSB2[159]=L_RSPSB2[152];L_RSPSB2[161]=74;
-case 100009:
-if(L_RSPSB2[159]>L_RSPSB2[161]){pc=100010;continue L;}
-L_RSPSB2[L_RSPSB2[159]-1]=String.fromCharCode(ZXOR([ICHAR(L_RSPSB2[L_RSPSB2[159]-1])],0,[10],0));
-case 1150:
-L_RSPSB2[159]+=1;pc=100009;continue L;
-case 100010:
-L_RSPSB2[156]=74;L_RSPSB2[162]=1;
-case 100011:
-if(L_RSPSB2[156]<L_RSPSB2[162]){pc=100012;continue L;}
-if((L_RSPSB2[L_RSPSB2[156]-1]!=" ")){pc=1300;continue L;}
+L_RSPSB2[166]+=1;pc=100005;continue L;
+case 100006:
+var R=DBREC(L_RSPSB2[157]);L_RSPSB2[163]=R();for(L_RSPSB2[166]=L_RSPSB2[160];L_RSPSB2[166]<=78;L_RSPSB2[166]++){L_RSPSB2[L_RSPSB2[166]-1]=R();}
+L_RSPSB2[163]=78;L_RSPSB2[168]=1;
+case 100007:
+if(L_RSPSB2[163]<L_RSPSB2[168]){pc=100008;continue L;}
+if((L_RSPSB2[L_RSPSB2[163]-1]!=" ")){pc=1300;continue L;}
 case 1200:
-L_RSPSB2[156]+=(-1);pc=100011;continue L;
-case 100012:
+L_RSPSB2[163]+=(-1);pc=100007;continue L;
+case 100008:
 case 1300:
-L_RSPSB2[159]=1;
-L_RSPSB2[158]=(L_RSPSB2[156]+1);L_RSPSB2[163]=74;
-case 100013:
-if(L_RSPSB2[158]>L_RSPSB2[163]){pc=100014;continue L;}
-L_RSPSB2[L_RSPSB2[158]-1]=L_RSPSB2[L_RSPSB2[159]+73];
-L_RSPSB2[159]=(L_RSPSB2[159]+1);
+L_RSPSB2[166]=1;
+L_RSPSB2[165]=(L_RSPSB2[163]+1);L_RSPSB2[169]=78;
+case 100009:
+if(L_RSPSB2[165]>L_RSPSB2[169]){pc=100010;continue L;}
+L_RSPSB2[L_RSPSB2[165]-1]=L_RSPSB2[L_RSPSB2[166]+77];
+L_RSPSB2[166]=(L_RSPSB2[166]+1);
 case 1400:
-L_RSPSB2[158]+=1;pc=100013;continue L;
-case 100014:
-L_RSPSB2[149]=L_RSPSB2[150];
-L_RSPSB2[150]=0;
-pc=200;continue L;
+L_RSPSB2[165]+=1;pc=100009;continue L;
+case 100010:
+L_RSPSB2[157]=L_RSPSB2[158];
+L_RSPSB2[158]=0;
+pc=250;continue L;
 return;
 }}
-/* dsub.f */
-function* OBJACT(){
+/* dmain.f */
+function* OBJACT(X,X_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_OBJACT[1]=1;
+L_OBJACT[1]=(1)?1:0;
 if((C_PRSVEC[1]==0)){pc=100;continue L;}
-if((yield* OAPPLI(C_OBJCTS,C_PRSVEC[1]+660,[0],0))){return L_OBJACT[1];}
+if((yield* OAPPLI(C_OBJCTS,C_PRSVEC[1]+750,[0],0))){return L_OBJACT[1];}
 case 100:
 if((C_PRSVEC[2]==0)){pc=200;continue L;}
-if((yield* OAPPLI(C_OBJCTS,C_PRSVEC[2]+660,[0],0))){return L_OBJACT[1];}
+if((yield* OAPPLI(C_OBJCTS,C_PRSVEC[2]+750,[0],0))){return L_OBJACT[1];}
 case 200:
-L_OBJACT[1]=0;
+L_OBJACT[1]=(0)?1:0;
 return L_OBJACT[1];
 return L_OBJACT[1];
 }}
-/* dsub.f */
+/* dmain.f */
 function BUG(A,A_,B,B_){
 var W=WSTART("' PROGRAM ERROR ',I2,', PARAMETER=',I6");W.put(A[A_]);W.put(B[B_]);W.end();
 if((C_DEBUG[0]!=0)){return;}
 EXIT();
 return;
 }
-/* dsub.f */
+/* dmain.f */
 function NEWSTA(O,O_,R,R_,RM,RM_,CN,CN_,AD,AD_){
 RSPEAK(R,R_);
-C_OBJCTS[O[O_]+2200]=RM[RM_];
-C_OBJCTS[O[O_]+2640]=CN[CN_];
-C_OBJCTS[O[O_]+2420]=AD[AD_];
+C_OBJCTS[O[O_]+2500]=RM[RM_];
+C_OBJCTS[O[O_]+3000]=CN[CN_];
+C_OBJCTS[O[O_]+2750]=AD[AD_];
 return;
 return;
 }
-/* dsub.f */
+/* dmain.f */
 function QHERE(OBJ,OBJ_,RM,RM_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_QHERE[0]=1;
-if((C_OBJCTS[OBJ[OBJ_]+2200]==RM[RM_])){return L_QHERE[0];}
+L_QHERE[0]=(1)?1:0;
+if((C_OBJCTS[OBJ[OBJ_]+2500]==RM[RM_])){return L_QHERE[0];}
 L_QHERE[1]=1;L_QHERE[2]=C_OROOM2[0];
 case 100001:
 if(L_QHERE[1]>L_QHERE[2]){pc=100002;continue L;}
-if(((C_OROOM2[L_QHERE[1]]==OBJ[OBJ_])&&(C_OROOM2[L_QHERE[1]+20]==RM[RM_]))){return L_QHERE[0];}
+if(((C_OROOM2[L_QHERE[1]]==OBJ[OBJ_])&&(C_OROOM2[L_QHERE[1]+15]==RM[RM_]))){return L_QHERE[0];}
 case 100:
 L_QHERE[1]+=1;pc=100001;continue L;
 case 100002:
-L_QHERE[0]=0;
+L_QHERE[0]=(0)?1:0;
 return L_QHERE[0];
 return L_QHERE[0];
 }}
-/* dsub.f */
+/* dmain.f */
 function QEMPTY(OBJ,OBJ_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_QEMPTY[0]=0;
+L_QEMPTY[0]=(0)?1:0;
 L_QEMPTY[1]=1;L_QEMPTY[2]=C_OBJCTS[0];
 case 100001:
 if(L_QEMPTY[1]>L_QEMPTY[2]){pc=100002;continue L;}
-if((C_OBJCTS[L_QEMPTY[1]+2640]==OBJ[OBJ_])){return L_QEMPTY[0];}
+if((C_OBJCTS[L_QEMPTY[1]+3000]==OBJ[OBJ_])){return L_QEMPTY[0];}
 case 100:
 L_QEMPTY[1]+=1;pc=100001;continue L;
 case 100002:
-L_QEMPTY[0]=1;
+L_QEMPTY[0]=(1)?1:0;
 return L_QEMPTY[0];
 return L_QEMPTY[0];
 }}
-/* dsub.f */
+/* dmain.f */
 function* JIGSUP(DESC,DESC_){
 var pc=0;L:for(;;)switch(pc){case 0:
 RSPEAK(DESC,DESC_);
@@ -8740,7 +6805,7 @@ C_PRSVEC[4]=1;
 if((C_DEBUG[0]!=0)){return;}
 C_ADVS[C_PLAY[0]+8]=0;
 if((C_PLAY[0]==C_AINDEX[0])){pc=100;continue L;}
-RSPSUB([432],0,C_OBJCTS,C_ADVS[C_PLAY[0]+12]+220);
+RSPSUB([432],0,C_OBJCTS,C_ADVS[C_PLAY[0]+12]+250);
 NEWSTA(C_ADVS,C_PLAY[0]+12,[0],0,[0],0,[0],0,[0],0);
 return;
 case 100:
@@ -8750,23 +6815,23 @@ if((!(yield* YESNO([10],0,[9],0,[8],0)))){pc=1100;continue L;}
 L_JIGSUP[13]=1;L_JIGSUP[14]=C_OBJCTS[0];
 case 100001:
 if(L_JIGSUP[13]>L_JIGSUP[14]){pc=100002;continue L;}
-if(QHERE(L_JIGSUP,13,C_PLAY,1)){C_OBJCTS[L_JIGSUP[13]+1100]=ZAND(C_OBJCTS,L_JIGSUP[13]+1100,[ZNOT(C_OFLAGS,23)],0);}
+if(QHERE(L_JIGSUP,13,C_PLAY,1)){C_OBJCTS[L_JIGSUP[13]+1250]=(C_OBJCTS[L_JIGSUP[13]+1250]&(~C_OFLAGS[23]));}
 case 50:
 L_JIGSUP[13]+=1;pc=100001;continue L;
 case 100002:
 C_STATE[1]=(C_STATE[1]+1);
 SCRUPD([(-10)],0);
-L_JIGSUP[3]=MOVETO(C_RINDEX,7,C_PLAY,0);
-C_FINDEX[18]=1;
-if((C_OBJCTS[C_OINDEX[22]+2420]==C_PLAY[0])){NEWSTA(C_OINDEX,22,[0],0,C_RINDEX,12,[0],0,[0],0);}
-C_OBJCTS[C_OINDEX[43]+1100]=ZAND(C_OBJCTS,C_OINDEX[43]+1100,[ZNOT(C_OFLAGS,29)],0);
-C_OBJCTS[C_OINDEX[84]+880]=ZAND([ZOR(C_OBJCTS,C_OINDEX[84]+880,C_OFLAGS,0)],0,[ZNOT(C_OFLAGS,6)],0);
-if(((C_OBJCTS[C_OINDEX[12]+2200]!=0)||(C_OBJCTS[C_OINDEX[12]+2420]==C_PLAY[0]))){NEWSTA(C_OINDEX,12,[0],0,C_RINDEX,1,[0],0,[0],0);}
+L_JIGSUP[3]=(MOVETO(C_RINDEX,7,C_PLAY,0))?1:0;
+C_FINDEX[18]=(1)?1:0;
+if((C_OBJCTS[C_OINDEX[22]+2750]==C_PLAY[0])){NEWSTA(C_OINDEX,22,[0],0,C_RINDEX,12,[0],0,[0],0);}
+C_OBJCTS[C_OINDEX[43]+1250]=(C_OBJCTS[C_OINDEX[43]+1250]&(~C_OFLAGS[29]));
+C_OBJCTS[C_OINDEX[84]+1000]=((C_OBJCTS[C_OINDEX[84]+1000]|C_OFLAGS[0])&(~C_OFLAGS[6]));
+if(((C_OBJCTS[C_OINDEX[12]+2500]!=0)||(C_OBJCTS[C_OINDEX[12]+2750]==C_PLAY[0]))){NEWSTA(C_OINDEX,12,[0],0,C_RINDEX,1,[0],0,[0],0);}
 L_JIGSUP[15]=1;
 L_JIGSUP[13]=1;L_JIGSUP[16]=C_OBJCTS[0];
 case 100003:
 if(L_JIGSUP[13]>L_JIGSUP[16]){pc=100004;continue L;}
-if(((C_OBJCTS[L_JIGSUP[13]+2420]!=C_PLAY[0])||(C_OBJCTS[L_JIGSUP[13]+1540]!=0))){pc=200;continue L;}
+if(((C_OBJCTS[L_JIGSUP[13]+2750]!=C_PLAY[0])||(C_OBJCTS[L_JIGSUP[13]+1750]!=0))){pc=200;continue L;}
 L_JIGSUP[15]=(L_JIGSUP[15]+1);
 if((L_JIGSUP[15]>9)){pc=400;continue L;}
 NEWSTA(L_JIGSUP,13,[0],0,L_JIGSUP,L_JIGSUP[15]+3,[0],0,[0],0);
@@ -8779,10 +6844,10 @@ L_JIGSUP[17]=(((C_RFLAG[4]+C_RFLAG[3])+C_RFLAG[5])+C_RFLAG[11]);
 L_JIGSUP[13]=1;L_JIGSUP[18]=C_OBJCTS[0];
 case 100005:
 if(L_JIGSUP[13]>L_JIGSUP[18]){pc=100006;continue L;}
-if(((C_OBJCTS[L_JIGSUP[13]+2420]!=C_PLAY[0])||(C_OBJCTS[L_JIGSUP[13]+1540]==0))){pc=300;continue L;}
+if(((C_OBJCTS[L_JIGSUP[13]+2750]!=C_PLAY[0])||(C_OBJCTS[L_JIGSUP[13]+1750]==0))){pc=300;continue L;}
 case 250:
 L_JIGSUP[15]=(L_JIGSUP[15]-1);
-if((ZAND(C_ROOMS,L_JIGSUP[15]+801,L_JIGSUP,17)!=0)){pc=250;continue L;}
+if(((C_ROOMS[L_JIGSUP[15]+861]&L_JIGSUP[17])!=0)){pc=250;continue L;}
 NEWSTA(L_JIGSUP,13,[0],0,L_JIGSUP,15,[0],0,[0],0);
 case 300:
 L_JIGSUP[13]+=1;pc=100005;continue L;
@@ -8790,10 +6855,10 @@ case 100006:
 L_JIGSUP[13]=1;L_JIGSUP[19]=C_OBJCTS[0];
 case 100007:
 if(L_JIGSUP[13]>L_JIGSUP[19]){pc=100008;continue L;}
-if((C_OBJCTS[L_JIGSUP[13]+2420]!=C_PLAY[0])){pc=500;continue L;}
+if((C_OBJCTS[L_JIGSUP[13]+2750]!=C_PLAY[0])){pc=500;continue L;}
 case 450:
 L_JIGSUP[15]=(L_JIGSUP[15]-1);
-if((ZAND(C_ROOMS,L_JIGSUP[15]+801,L_JIGSUP,17)!=0)){pc=450;continue L;}
+if(((C_ROOMS[L_JIGSUP[15]+861]&L_JIGSUP[17])!=0)){pc=450;continue L;}
 NEWSTA(L_JIGSUP,13,[0],0,L_JIGSUP,15,[0],0,[0],0);
 case 500:
 L_JIGSUP[13]+=1;pc=100007;continue L;
@@ -8805,12 +6870,12 @@ pc=1100;continue L;
 case 1000:
 RSPEAK([7],0);
 case 1100:
-SCORE([0],0);
+SCORE([+0],0);
 ICLOSE("DBCH");
 EXIT();
 return;
 }}
-/* dsub.f */
+/* dmain.f */
 function OACTOR(OBJ,OBJ_){
 var pc=0;L:for(;;)switch(pc){case 0:
 L_OACTOR[1]=1;L_OACTOR[2]=C_ADVS[0];
@@ -8825,18 +6890,18 @@ BUG([40],0,OBJ,OBJ_);
 return L_OACTOR[0];
 return L_OACTOR[0];
 }}
-/* dsub.f */
+/* dmain.f */
 function PROB(G,G_,B,B_){
 L_PROB[1]=G[G_];
 if(C_FINDEX[33]){L_PROB[1]=B[B_];}
-L_PROB[0]=((ZRND([100],0)<L_PROB[1]))?1:0;
+L_PROB[0]=((RND([100],0)<L_PROB[1]))?1:0;
 return L_PROB[0];
 return L_PROB[0];
 }
-/* dsub.f */
-function* RMDESC(FULL,FULL_){
+/* dmain.f */
+function* RMINFO(FULL,FULL_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_RMDESC[3]=1;
+L_RMINFO[3]=(1)?1:0;
 if((C_PRSVEC[2]<C_XSRCH[0])){pc=50;continue L;}
 C_SCREEN[0]=C_PRSVEC[2];
 C_PRSVEC[2]=0;
@@ -8844,1684 +6909,166 @@ case 50:
 if((C_PLAY[1]==C_ADVS[C_AINDEX[0]])){pc=100;continue L;}
 RSPEAK([2],0);
 C_PRSVEC[0]=C_VINDEX[5];
-return L_RMDESC[3];
+return L_RMINFO[3];
 case 100:
 if(LIT(C_PLAY,1)){pc=300;continue L;}
 RSPEAK([430],0);
-L_RMDESC[3]=0;
-return L_RMDESC[3];
+L_RMINFO[3]=(0)?1:0;
+return L_RMINFO[3];
 case 300:
-L_RMDESC[4]=C_ROOMS[C_PLAY[1]+401];
-if((FULL[FULL_]==1)){pc=600;continue L;}
-L_RMDESC[5]=(C_ROOMS[1]-C_PLAY[1]);
-if(((FULL[FULL_]==0)&&(C_FINDEX[22]||((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,0)!=0)&&(C_FINDEX[21]||PROB([80],0,[80],0)))))){pc=400;continue L;}
-L_RMDESC[5]=C_ROOMS[C_PLAY[1]+1];
-if(((L_RMDESC[5]!=0)||(L_RMDESC[4]==0))){pc=400;continue L;}
+L_RMINFO[4]=C_ROOMS[C_PLAY[1]+431];
+L_RMINFO[5]=(C_ROOMS[1]-C_PLAY[1]);
+if(((!FULL[FULL_])&&(C_FINDEX[22]||(((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[0])!=0)&&(C_FINDEX[21]||PROB([80],0,[80],0)))))){pc=400;continue L;}
+L_RMINFO[5]=C_ROOMS[C_PLAY[1]+1];
+if(((L_RMINFO[5]!=0)||(L_RMINFO[4]==0))){pc=400;continue L;}
 C_PRSVEC[0]=C_VINDEX[27];
-if((!(yield* RAPPLI(L_RMDESC,4)))){pc=100;continue L;}
+if((!(yield* RAPPLI(L_RMINFO,4)))){pc=100;continue L;}
 C_PRSVEC[0]=C_VINDEX[7];
 pc=500;continue L;
 case 400:
-RSPEAK(L_RMDESC,5);
+RSPEAK(L_RMINFO,5);
 case 500:
-if((C_ADVS[C_PLAY[0]+8]!=0)){RSPSUB([431],0,C_OBJCTS,C_ADVS[C_PLAY[0]+8]+220);}
-case 600:
-if((FULL[FULL_]!=2)){PRINCR([+(FULL[FULL_]!=0)],0,C_PLAY,1);}
-C_ROOMS[C_PLAY[1]+801]=ZOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,0);
-if(((FULL[FULL_]!=0)||(L_RMDESC[4]==0))){return L_RMDESC[3];}
+if((C_ADVS[C_PLAY[0]+8]!=0)){RSPSUB([431],0,C_OBJCTS,C_ADVS[C_PLAY[0]+8]+250);}
+PRINCR(FULL,FULL_,C_PLAY,1);
+C_ROOMS[C_PLAY[1]+861]=(C_ROOMS[C_PLAY[1]+861]|C_RFLAG[0]);
+if((FULL[FULL_]||(L_RMINFO[4]==0))){return L_RMINFO[3];}
 C_PRSVEC[0]=C_VINDEX[5];
-if((!(yield* RAPPLI(L_RMDESC,4)))){pc=100;continue L;}
+if((!(yield* RAPPLI(L_RMINFO,4)))){pc=100;continue L;}
 C_PRSVEC[0]=C_VINDEX[7];
-return L_RMDESC[3];
-return L_RMDESC[3];
+return L_RMINFO[3];
+return L_RMINFO[3];
 }}
-/* dsub.f */
+/* dmain.f */
 function* RAPPLI(RI,RI_){
-L_RAPPLI[2]=1;
+L_RAPPLI[2]=(1)?1:0;
 if((RI[RI_]==0)){return L_RAPPLI[2];}
-if((RI[RI_]<L_RAPPLI[3])){L_RAPPLI[2]=(yield* RAPPL1(RI,RI_));}
-if((RI[RI_]>=L_RAPPLI[3])){L_RAPPLI[2]=(yield* RAPPL2(RI,RI_));}
+if((RI[RI_]<L_RAPPLI[3])){L_RAPPLI[2]=((yield* RAPPL1(RI,RI_)))?1:0;}
+if((RI[RI_]>=L_RAPPLI[3])){L_RAPPLI[2]=((yield* RAPPL2(RI,RI_)))?1:0;}
 return L_RAPPLI[2];
 return L_RAPPLI[2];
 }
-/* dverb1.f */
-function* TAKE(FLG,FLG_){
-function SF_TAKE_QOPEN(O){return (ZAND(C_OBJCTS,O+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_TAKE[4]=0;
-L_TAKE[5]=C_OBJCTS[C_PRSVEC[2]+660];
-if((C_PRSVEC[2]<=C_STAR[1])){pc=100;continue L;}
-L_TAKE[4]=(yield* OBJACT());
-return L_TAKE[4];
-case 100:
-L_TAKE[6]=C_OBJCTS[C_PRSVEC[2]+2640];
-if((C_PRSVEC[2]!=C_ADVS[C_PLAY[0]+8])){pc=400;continue L;}
-RSPEAK([672],0);
-return L_TAKE[4];
-case 400:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,2)!=0)){pc=500;continue L;}
-if((!(yield* OAPPLI(L_TAKE,5,[0],0)))){RSPEAK([(552+ZRND([5],0))],0);}
-return L_TAKE[4];
-case 500:
-if(((L_TAKE[6]!=0)||QHERE(C_PRSVEC,2,C_PLAY,1))){pc=600;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2420]==C_PLAY[0])){RSPEAK([557],0);}
-return L_TAKE[4];
-case 600:
-if((((L_TAKE[6]!=0)&&(C_OBJCTS[L_TAKE[6]+2420]==C_PLAY[0]))||((WEIGHT([0],0,C_PRSVEC,2,C_PLAY,0)+C_OBJCTS[C_PRSVEC[2]+1760])<=C_STATE[4]))){pc=700;continue L;}
-RSPEAK([558],0);
-return L_TAKE[4];
-case 700:
-L_TAKE[4]=1;
-if((yield* OAPPLI(L_TAKE,5,[0],0))){return L_TAKE[4];}
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_PLAY,0);
-C_OBJCTS[C_PRSVEC[2]+1100]=ZOR(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,29);
-SCRUPD(C_OBJCTS,C_PRSVEC[2]+1320);
-C_OBJCTS[C_PRSVEC[2]+1320]=0;
-if(FLG[FLG_]){RSPEAK([559],0);}
-return L_TAKE[4];
-return L_TAKE[4];
-}}
-/* dverb1.f */
-function* DROP(){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_DROP[3]=1;
-L_DROP[4]=C_OBJCTS[C_PRSVEC[2]+2640];
-if((L_DROP[4]==0)){pc=200;continue L;}
-if((C_OBJCTS[L_DROP[4]+2420]!=C_PLAY[0])){pc=1000;continue L;}
-if((ZAND(C_OBJCTS,L_DROP[4]+1100,C_OFLAGS,28)!=0)){pc=300;continue L;}
-RSPSUB([525],0,C_OBJCTS,L_DROP[4]+220);
-return L_DROP[3];
-case 200:
-if((C_OBJCTS[C_PRSVEC[2]+2420]!=C_PLAY[0])){pc=1000;continue L;}
-case 300:
-if((C_ADVS[C_PLAY[0]+8]==0)){pc=400;continue L;}
-C_PRSVEC[1]=C_ADVS[C_PLAY[0]+8];
-L_DROP[0]=(yield* PUT());
-C_PRSVEC[1]=0;
-return L_DROP[3];
-case 400:
-NEWSTA(C_PRSVEC,2,[0],0,C_PLAY,1,[0],0,[0],0);
-if((C_PLAY[1]==C_RINDEX[54])){NEWSTA(C_PRSVEC,2,[0],0,C_RINDEX,8,[0],0,[0],0);}
-SCRUPD(C_OBJCTS,C_PRSVEC[2]+1320);
-C_OBJCTS[C_PRSVEC[2]+1320]=0;
-C_OBJCTS[C_PRSVEC[2]+1100]=ZOR(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,29);
-if((yield* OBJACT())){return L_DROP[3];}
-L_DROP[5]=0;
-if((C_PRSVEC[0]==C_VINDEX[53])){L_DROP[5]=528;}
-if((C_PRSVEC[0]==C_VINDEX[56])){L_DROP[5]=529;}
-if(((L_DROP[5]!=0)&&(C_PLAY[1]==C_RINDEX[54]))){L_DROP[5]=659;}
-RSPSUB(L_DROP,5,C_OBJCTS,C_PRSVEC[2]+220);
-return L_DROP[3];
-case 1000:
-RSPEAK([527],0);
-return L_DROP[3];
-return L_DROP[3];
-}}
-/* dverb1.f */
-function* PUT(){
-function SF_PUT_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_PUT[4]=0;
-if(((C_PRSVEC[2]<=C_STAR[1])&&(C_PRSVEC[1]<=C_STAR[1]))){pc=200;continue L;}
-if((!(yield* OBJACT()))){RSPEAK([560],0);}
-L_PUT[4]=1;
-return L_PUT[4];
-case 200:
-if(((SF_PUT_QOPEN(C_PRSVEC[1])||(ZAND(C_OBJCTS,C_PRSVEC[1]+880,[(C_OFLAGS[3]+C_OFLAGS[8])],0)!=0))||(ZAND(C_OBJCTS,C_PRSVEC[1]+1100,C_OFLAGS,30)!=0))){pc=300;continue L;}
-RSPEAK([561],0);
-return L_PUT[4];
-case 300:
-if(SF_PUT_QOPEN(C_PRSVEC[1])){pc=400;continue L;}
-RSPEAK([562],0);
-return L_PUT[4];
-case 400:
-if((C_PRSVEC[2]!=C_PRSVEC[1])){pc=500;continue L;}
-RSPEAK([563],0);
-return L_PUT[4];
-case 500:
-if((C_OBJCTS[C_PRSVEC[2]+2640]!=C_PRSVEC[1])){pc=600;continue L;}
-RSPSB2([564],0,C_OBJCTS,C_PRSVEC[2]+220,C_OBJCTS,C_PRSVEC[1]+220);
-L_PUT[4]=1;
-return L_PUT[4];
-case 600:
-if((((WEIGHT([0],0,C_PRSVEC,2,[0],0)+WEIGHT([0],0,C_PRSVEC,1,[0],0))+C_OBJCTS[C_PRSVEC[2]+1760])<=C_OBJCTS[C_PRSVEC[1]+1980])){pc=700;continue L;}
-RSPEAK([565],0);
-return L_PUT[4];
-case 700:
-L_PUT[5]=C_PRSVEC[2];
-case 725:
-if(QHERE(L_PUT,5,C_PLAY,1)){pc=750;continue L;}
-L_PUT[5]=C_OBJCTS[L_PUT[5]+2640];
-if((L_PUT[5]!=0)){pc=725;continue L;}
-pc=800;continue L;
-case 750:
-L_PUT[6]=C_PRSVEC[2];
-L_PUT[7]=C_PRSVEC[1];
-C_PRSVEC[0]=C_VINDEX[40];
-C_PRSVEC[1]=0;
-if((!(yield* TAKE([0],0)))){return L_PUT[4];}
-C_PRSVEC[0]=C_VINDEX[52];
-C_PRSVEC[2]=L_PUT[6];
-C_PRSVEC[1]=L_PUT[7];
-pc=1000;continue L;
-case 800:
-if((C_OBJCTS[C_PRSVEC[2]+2640]==0)){pc=1000;continue L;}
-if(SF_PUT_QOPEN(C_OBJCTS[C_PRSVEC[2]+2640])){pc=900;continue L;}
-RSPSUB([566],0,C_OBJCTS,C_PRSVEC[2]+220);
-return L_PUT[4];
-case 900:
-SCRUPD(C_OBJCTS,C_PRSVEC[2]+1320);
-C_OBJCTS[C_PRSVEC[2]+1320]=0;
-C_OBJCTS[C_PRSVEC[2]+1100]=ZOR(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,29);
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_PLAY,0);
-case 1000:
-if((yield* OBJACT())){return L_PUT[4];}
-NEWSTA(C_PRSVEC,2,[2],0,[0],0,C_PRSVEC,1,[0],0);
-L_PUT[4]=1;
-return L_PUT[4];
-return L_PUT[4];
-}}
-/* dverb1.f */
-function* VALUAC(V,V_){
-function SF_VALUAC_NOTVAL(R){return ((L_VALUAC[9]==V[V_])&&(C_OBJCTS[R+1540]<=0))}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_VALUAC[1]=1;
-L_VALUAC[8]=579;
-if((!LIT(C_PLAY,1))){pc=4000;continue L;}
-L_VALUAC[8]=677;
-L_VALUAC[9]=C_PRSVEC[2];
-L_VALUAC[10]=C_PLAY[1];
-case 100:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=1000;continue L;}
-C_PRSVEC[2]=1;L_VALUAC[11]=C_OBJCTS[0];
-case 100001:
-if(C_PRSVEC[2]>L_VALUAC[11]){pc=100002;continue L;}
-if(((((!QHERE(C_PRSVEC,2,C_PLAY,1))||(ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,0)==0))||(ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,21)!=0))||SF_VALUAC_NOTVAL(C_PRSVEC[2]))){pc=500;continue L;}
-if(((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,2)==0)&&(ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,26)==0))){pc=500;continue L;}
-L_VALUAC[1]=0;
-RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+220);
-L_VALUAC[2]=(yield* TAKE([1],0));
-if((L_VALUAC[10]!=C_PLAY[1])){return;}
-case 500:
-C_PRSVEC[2]+=1;pc=100001;continue L;
-case 100002:
-pc=3000;continue L;
-case 1000:
-if((C_PRSVEC[0]!=C_VINDEX[53])){pc=2000;continue L;}
-C_PRSVEC[2]=1;L_VALUAC[12]=C_OBJCTS[0];
-case 100003:
-if(C_PRSVEC[2]>L_VALUAC[12]){pc=100004;continue L;}
-if(((C_OBJCTS[C_PRSVEC[2]+2420]!=C_PLAY[0])||SF_VALUAC_NOTVAL(C_PRSVEC[2]))){pc=1500;continue L;}
-L_VALUAC[1]=0;
-RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+220);
-L_VALUAC[2]=(yield* DROP());
-if((L_VALUAC[10]!=C_PLAY[1])){return;}
-case 1500:
-C_PRSVEC[2]+=1;pc=100003;continue L;
-case 100004:
-pc=3000;continue L;
-case 2000:
-if((C_PRSVEC[0]!=C_VINDEX[52])){pc=3000;continue L;}
-C_PRSVEC[2]=1;L_VALUAC[13]=C_OBJCTS[0];
-case 100005:
-if(C_PRSVEC[2]>L_VALUAC[13]){pc=100006;continue L;}
-if(((((C_OBJCTS[C_PRSVEC[2]+2420]!=C_PLAY[0])||(C_PRSVEC[2]==C_PRSVEC[1]))||SF_VALUAC_NOTVAL(C_PRSVEC[2]))||(ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,0)==0))){pc=2500;continue L;}
-L_VALUAC[1]=0;
-RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+220);
-L_VALUAC[2]=(yield* PUT());
-if((L_VALUAC[10]!=C_PLAY[1])){return;}
-case 2500:
-C_PRSVEC[2]+=1;pc=100005;continue L;
-case 100006:
-case 3000:
-L_VALUAC[8]=581;
-if((L_VALUAC[9]==V[V_])){L_VALUAC[8]=582;}
-case 4000:
-if(L_VALUAC[1]){RSPEAK(L_VALUAC,8);}
-return;
-return;
-}}
-/* dverb2.f */
-function SAVEGM(){
-var pc=0;L:for(;;)switch(pc){case 0:
-C_PRSVEC[3]=0;
-if(!IOPEN("DSAVE.DAT","UNKNOWN")){pc=100;continue L;}
-GTTIME(L_SAVEGM,0);
-SAVEPUT(C_VERS[0]);SAVEPUT(C_VERS[1]);SAVEPUT(C_VERS[2]);
-SAVEPUT(C_PLAY[0]);SAVEPUT(C_PLAY[1]);SAVEPUT(C_HACK[0]);SAVEPUT(C_PLAY[2]);SAVEPUT(C_HACK[1]);SAVEPUT(C_HACK[2]);SAVEPUT(C_HACK[3]);SAVEPUT(C_HACK[4]);for(var ii=0;ii<64;ii++){SAVEPUT(C_PUZZLE[24+ii]);}
-SAVEPUT(L_SAVEGM[0]);SAVEPUT(C_STATE[0]);SAVEPUT(C_STATE[1]);SAVEPUT(C_STATE[2]);SAVEPUT(C_STATE[9]);SAVEPUT(C_STATE[4]);SAVEPUT(C_STATE[5]);SAVEPUT(C_STATE[6]);SAVEPUT(C_STATE[7]);SAVEPUT(C_STATE[8]);SAVEPUT(C_SCREEN[0]);SAVEPUT(C_SCREEN[1]);SAVEPUT(C_SCREEN[2]);
-for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[221+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[881+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1101+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1321+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1541+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1761+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[1981+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[2201+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[2421+ii]);}for(var ii=0;ii<220;ii++){SAVEPUT(C_OBJCTS[2641+ii]);}
-for(var ii=0;ii<200;ii++){SAVEPUT(C_ROOMS[602+ii]);}for(var ii=0;ii<200;ii++){SAVEPUT(C_ROOMS[802+ii]);}
-for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[1+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[5+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[9+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[21+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[25+ii]);}
-for(var ii=0;ii<46;ii++){SAVEPUT(C_FINDEX[0+ii]);}for(var ii=0;ii<22;ii++){SAVEPUT(C_FINDEX[46+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_VILL[5+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[51+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[1+ii]);}
-ICLOSE("11");
-RSPEAK([597],0);
-return;
-case 100:
-RSPEAK([598],0);
-return;
-return;
-}}
-/* dverb2.f */
-function RSTRGM(){
-var pc=0;L:for(;;)switch(pc){case 0:
-C_PRSVEC[3]=0;
-if(!IOPEN("DSAVE.DAT","OLD")){pc=100;continue L;}
-L_RSTRGM[0]=SAVEGET();L_RSTRGM[1]=SAVEGET();L_RSTRGM[2]=SAVEGET();
-if(((L_RSTRGM[0]!=C_VERS[0])||(L_RSTRGM[1]!=C_VERS[1]))){pc=200;continue L;}
-C_PLAY[0]=SAVEGET();C_PLAY[1]=SAVEGET();C_HACK[0]=SAVEGET();C_PLAY[2]=SAVEGET();C_HACK[1]=SAVEGET();C_HACK[2]=SAVEGET();C_HACK[3]=SAVEGET();C_HACK[4]=SAVEGET();for(var ii=0;ii<64;ii++){C_PUZZLE[24+ii]=SAVEGET();}
-C_TIME[0]=SAVEGET();C_STATE[0]=SAVEGET();C_STATE[1]=SAVEGET();C_STATE[2]=SAVEGET();C_STATE[9]=SAVEGET();C_STATE[4]=SAVEGET();C_STATE[5]=SAVEGET();C_STATE[6]=SAVEGET();C_STATE[7]=SAVEGET();C_STATE[8]=SAVEGET();C_SCREEN[0]=SAVEGET();C_SCREEN[1]=SAVEGET();C_SCREEN[2]=SAVEGET();
-for(var ii=0;ii<220;ii++){C_OBJCTS[1+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[221+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[881+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[1101+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[1321+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[1541+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[1761+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[1981+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[2201+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[2421+ii]=SAVEGET();}for(var ii=0;ii<220;ii++){C_OBJCTS[2641+ii]=SAVEGET();}
-for(var ii=0;ii<200;ii++){C_ROOMS[602+ii]=SAVEGET();}for(var ii=0;ii<200;ii++){C_ROOMS[802+ii]=SAVEGET();}
-for(var ii=0;ii<4;ii++){C_ADVS[1+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[5+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[9+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[21+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[25+ii]=SAVEGET();}
-for(var ii=0;ii<46;ii++){C_FINDEX[0+ii]=SAVEGET();}for(var ii=0;ii<22;ii++){C_FINDEX[46+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_VILL[5+ii]=SAVEGET();}for(var ii=0;ii<25;ii++){C_CEVENT[51+ii]=SAVEGET();}for(var ii=0;ii<25;ii++){C_CEVENT[1+ii]=SAVEGET();}
-ICLOSE("11");
-RSPEAK([599],0);
-return;
-case 100:
-RSPEAK([598],0);
-return;
-case 200:
-RSPEAK([600],0);
-ICLOSE("1");
-return;
-return;
-}}
-/* dverb2.f */
-function* WALK(){
-function SF_WALK_QOPEN(O){return (ZAND(C_OBJCTS,O+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_WALK[6]=1;
-if((((C_PLAY[0]!=C_AINDEX[0])||LIT(C_PLAY,1))||PROB([25],0,[25],0))){pc=500;continue L;}
-if((!FINDXT(C_PRSVEC,2,C_PLAY,1))){pc=450;continue L;}
-pc=[400,200,100,300][C_CURXT[0]-1];if(pc!==undefined)continue L;
-BUG([9],0,C_CURXT,0);
-case 100:
-if((CXAPPL(C_CURXT,3)!=0)){pc=400;continue L;}
-if(C_FINDEX[C_CURXT[4]-1]){pc=400;continue L;}
-case 200:
-(yield* JIGSUP([523],0));
-return L_WALK[6];
-case 300:
-if((CXAPPL(C_CURXT,3)!=0)){pc=400;continue L;}
-if(SF_WALK_QOPEN(C_CURXT[4])){pc=400;continue L;}
-(yield* JIGSUP([523],0));
-return L_WALK[6];
-case 400:
-if(LIT(C_CURXT,1)){pc=900;continue L;}
-case 450:
-(yield* JIGSUP([522],0));
-return L_WALK[6];
-case 500:
-if(FINDXT(C_PRSVEC,2,C_PLAY,1)){pc=550;continue L;}
-case 525:
-C_CURXT[2]=678;
-if((C_PRSVEC[2]==C_XSRCH[3])){C_CURXT[2]=679;}
-if((C_PRSVEC[2]==C_XSRCH[2])){C_CURXT[2]=680;}
-if((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,10)!=0)){C_CURXT[2]=524;}
-RSPEAK(C_CURXT,2);
-C_PRSVEC[4]=1;
-return L_WALK[6];
-case 550:
-pc=[900,600,700,800][C_CURXT[0]-1];if(pc!==undefined)continue L;
-BUG([9],0,C_CURXT,0);
-case 700:
-if((CXAPPL(C_CURXT,3)!=0)){pc=900;continue L;}
-if(C_FINDEX[C_CURXT[4]-1]){pc=900;continue L;}
-case 600:
-if((C_CURXT[2]==0)){pc=525;continue L;}
-RSPEAK(C_CURXT,2);
-C_PRSVEC[4]=1;
-return L_WALK[6];
-case 800:
-if((CXAPPL(C_CURXT,3)!=0)){pc=900;continue L;}
-if(SF_WALK_QOPEN(C_CURXT[4])){pc=900;continue L;}
-if((C_CURXT[2]==0)){C_CURXT[2]=525;}
-RSPSUB(C_CURXT,2,C_OBJCTS,C_CURXT[4]+220);
-C_PRSVEC[4]=1;
-return L_WALK[6];
-case 900:
-L_WALK[6]=MOVETO(C_CURXT,1,C_PLAY,0);
-if(L_WALK[6]){L_WALK[6]=(yield* RMDESC([0],0));}
-return L_WALK[6];
-return L_WALK[6];
-}}
-/* dverb2.f */
-function CXAPPL(RI,RI_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_CXAPPL[0]=0;
-if((RI[RI_]==0)){return L_CXAPPL[0];}
-pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000][RI[RI_]-1];if(pc!==undefined)continue L;
-BUG([5],0,RI,RI_);
-case 1000:
-C_FINDEX[18]=((C_OBJCTS[C_OINDEX[22]+2420]!=C_PLAY[0]))?1:0;
-return L_CXAPPL[0];
-case 2000:
-if(C_FINDEX[3]){return L_CXAPPL[0];}
-case 2500:
-RSPEAK([121],0);
-case 5000:
-L_CXAPPL[1]=(Math.imul(C_XPARS[C_XPARS[11]+4],ZRND([8],0)))|0;
-C_CURXT[1]=ZAND(C_EXITS,(C_ROOMS[C_PLAY[1]+201]+L_CXAPPL[1]),C_XPARS,0);
-L_CXAPPL[0]=C_CURXT[1];
-return L_CXAPPL[0];
-case 3000:
-C_FINDEX[13]=0;
-L_CXAPPL[2]=0;
-L_CXAPPL[1]=1;L_CXAPPL[3]=C_OBJCTS[0];
-case 100001:
-if(L_CXAPPL[1]>L_CXAPPL[3]){pc=100002;continue L;}
-if((C_OBJCTS[L_CXAPPL[1]+2420]==C_PLAY[0])){L_CXAPPL[2]=(L_CXAPPL[2]+1);}
-case 3100:
-L_CXAPPL[1]+=1;pc=100001;continue L;
-case 100002:
-if((L_CXAPPL[2]>2)){return L_CXAPPL[0];}
-C_CURXT[2]=446;
-if((C_OBJCTS[C_OINDEX[12]+2420]!=C_PLAY[0])){return L_CXAPPL[0];}
-C_FINDEX[13]=1;
-if((ZAND(C_OBJCTS,C_OINDEX[43]+1100,C_OFLAGS,28)==0)){C_OBJCTS[C_OINDEX[43]+1100]=ZAND(C_OBJCTS,C_OINDEX[43]+1100,[ZNOT(C_OFLAGS,29)],0);}
-return L_CXAPPL[0];
-case 4000:
-if(C_FINDEX[3]){pc=2500;continue L;}
-C_FINDEX[31]=0;
-return L_CXAPPL[0];
-case 6000:
-if(C_FINDEX[3]){pc=2500;continue L;}
-C_FINDEX[31]=1;
-return L_CXAPPL[0];
-case 7000:
-C_FINDEX[31]=(((C_OBJCTS[C_OINDEX[86]+2200]!=0)&&(C_OBJCTS[C_OINDEX[87]+2200]!=0)))?1:0;
-return L_CXAPPL[0];
-case 8000:
-C_FINDEX[31]=0;
-if((C_FINDEX[58]!=C_CURXT[1])){pc=8100;continue L;}
-if(((C_PRSVEC[2]==C_XSRCH[4])||(C_PRSVEC[2]==C_XSRCH[5]))){pc=8200;continue L;}
-if(((C_FINDEX[57]%180)!=0)){pc=8300;continue L;}
-C_CURXT[1]=((Math.imul((C_CURXT[1]-C_RINDEX[64]),2)+C_RINDEX[70]))|0;
-if((C_PRSVEC[2]>C_XSRCH[5])){C_CURXT[1]=(C_CURXT[1]+1);}
-case 8100:
-L_CXAPPL[0]=C_CURXT[1];
-return L_CXAPPL[0];
-case 8200:
-C_CURXT[2]=814;
-if(((C_FINDEX[57]%180)==0)){return L_CXAPPL[0];}
-case 8300:
-L_CXAPPL[4]=C_FINDEX[57];
-if((C_PRSVEC[2]==C_XSRCH[5])){L_CXAPPL[4]=180;}
-C_CURXT[2]=815;
-if((((L_CXAPPL[4]>180)&&(!C_FINDEX[39]))||((L_CXAPPL[4]<180)&&(!C_FINDEX[40])))){C_CURXT[2]=816;}
-return L_CXAPPL[0];
-case 9000:
-if((MRHERE(C_PLAY,1)!=1)){pc=9100;continue L;}
-if(C_FINDEX[39]){C_CURXT[2]=805;}
-C_FINDEX[31]=C_FINDEX[37];
-return L_CXAPPL[0];
-case 9100:
-C_FINDEX[31]=0;
-C_CURXT[2]=817;
-return L_CXAPPL[0];
-case 10000:
-C_FINDEX[31]=0;
-L_CXAPPL[4]=(Math.imul(DIV((C_PRSVEC[2]-C_XSRCH[4]),C_XSRCH[4]),45))|0;
-if(((!C_FINDEX[37])||((((C_FINDEX[57]+270)%360)!=L_CXAPPL[4])&&(C_PRSVEC[2]!=C_XSRCH[7])))){pc=10200;continue L;}
-C_CURXT[1]=((((Math.imul((C_FINDEX[58]-C_RINDEX[64]),2)+C_RINDEX[70])+1)-DIV(C_FINDEX[57],180)))|0;
-if(((C_FINDEX[57]%180)==0)){pc=10100;continue L;}
-C_CURXT[1]=(C_FINDEX[58]+1);
-if((C_FINDEX[57]>180)){C_CURXT[1]=(C_FINDEX[58]-1);}
-case 10100:
-L_CXAPPL[0]=C_CURXT[1];
-return L_CXAPPL[0];
-case 10200:
-if(((!C_FINDEX[38])||((((C_FINDEX[57]+180)%360)!=L_CXAPPL[4])&&(C_PRSVEC[2]!=C_XSRCH[7])))){return L_CXAPPL[0];}
-C_CURXT[1]=(C_FINDEX[58]+1);
-if((C_FINDEX[57]==0)){C_CURXT[1]=(C_FINDEX[58]-1);}
-RSPEAK([818],0);
-C_FINDEX[38]=0;
-L_CXAPPL[0]=C_CURXT[1];
-return L_CXAPPL[0];
-case 11000:
-if((C_FINDEX[63]!=4)){C_CURXT[2]=678;}
-return L_CXAPPL[0];
-case 12000:
-C_FINDEX[31]=1;
-C_FINDEX[67]=10;
-return L_CXAPPL[0];
-case 13000:
-C_FINDEX[67]=52;
-return L_CXAPPL[0];
-case 14000:
-C_FINDEX[31]=0;
-if((C_PRSVEC[2]!=C_XSRCH[3])){pc=14100;continue L;}
-if((C_FINDEX[67]!=10)){return L_CXAPPL[0];}
-C_CURXT[2]=881;
-if((C_PUZZLE[(C_FINDEX[67]+1)+23]!=(-2))){return L_CXAPPL[0];}
-RSPEAK([882],0);
-C_FINDEX[31]=1;
-return L_CXAPPL[0];
-case 14100:
-if((((C_FINDEX[67]!=52)||(C_PRSVEC[2]!=C_XSRCH[9]))||(!C_FINDEX[44]))){pc=14200;continue L;}
-C_FINDEX[31]=1;
-return L_CXAPPL[0];
-case 14200:
-L_CXAPPL[1]=1;L_CXAPPL[5]=16;
-case 100003:
-if(L_CXAPPL[1]>L_CXAPPL[5]){pc=100004;continue L;}
-if((C_PRSVEC[2]==C_PUZZLE[L_CXAPPL[1]-1])){pc=14400;continue L;}
-case 14300:
-L_CXAPPL[1]+=2;pc=100003;continue L;
-case 100004:
-return L_CXAPPL[0];
-case 14400:
-L_CXAPPL[2]=C_PUZZLE[(L_CXAPPL[1]+1)-1];
-L_CXAPPL[6]=(C_FINDEX[67]+L_CXAPPL[2]);
-L_CXAPPL[7]=8;
-if((L_CXAPPL[2]<0)){L_CXAPPL[7]=(-8);}
-if(((((Math.abs(L_CXAPPL[2])==1)||(Math.abs(L_CXAPPL[2])==8))||((C_PUZZLE[(C_FINDEX[67]+L_CXAPPL[7])+23]==0)||(C_PUZZLE[(L_CXAPPL[6]-L_CXAPPL[7])+23]==0)))&&(C_PUZZLE[L_CXAPPL[6]+23]==0))){pc=14500;continue L;}
-return L_CXAPPL[0];
-case 14500:
-CPGOTO(L_CXAPPL,6);
-C_CURXT[1]=C_RINDEX[85];
-L_CXAPPL[0]=C_CURXT[1];
-return L_CXAPPL[0];
-return L_CXAPPL[0];
-}}
-/* gdt.f */
-function* GDT(){
-function SF_GDT_VALID1(A1,L1){return ((A1>0)&&(A1<=L1))}
-function SF_GDT_VALID2(A1,A2,L1){return ((SF_GDT_VALID1(A1,L1)&&SF_GDT_VALID1(A2,L1))&&(A1<=A2))}
-function SF_GDT_VALID3(A1,L1,A2,L2){return (SF_GDT_VALID1(A1,L1)&&SF_GDT_VALID1(A2,L2))}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_GDT[82]=46;
-L_GDT[83]=22;
-var W=WSTART("1X,'CODE?'");W.end();
-var R=RSTART("2A2",yield READ);for(var ii=0;ii<2;ii++){L_GDT[80+ii]=R();}
-if(((L_GDT[1+79]!="BE")||(L_GDT[2+79]!="AR"))){return;}
-case 2000:
-var W=WSTART("' GDT:'");W.end();
-var R=RSTART("A2",yield READ);L_GDT[38]=R();
-if((L_GDT[38]=="  ")){pc=2000;continue L;}
-L_GDT[84]=1;L_GDT[86]=L_GDT[85];
-case 100001:
-if(L_GDT[84]>L_GDT[86]){pc=100002;continue L;}
-if((L_GDT[38]==L_GDT[L_GDT[84]-1])){pc=2300;continue L;}
-case 2100:
-L_GDT[84]+=1;pc=100001;continue L;
-case 100002:
-case 2200:
-var W=WSTART("' ?'");W.end();
-pc=2000;continue L;
-case 2300:
-pc=[2400,2500,2600,2700][(L_GDT[L_GDT[84]+38]+1)-1];if(pc!==undefined)continue L;
-pc=2200;continue L;
-case 2700:
-var W=WSTART("' Idx,Ary:  '");W.end();
-var R=RSTART("2I6",yield READ);L_GDT[87]=R();L_GDT[88]=R();
-pc=2400;continue L;
-case 2600:
-var W=WSTART("' Limits:   '");W.end();
-var R=RSTART("2I6",yield READ);L_GDT[87]=R();L_GDT[88]=R();
-if((L_GDT[88]==0)){L_GDT[88]=L_GDT[87];}
-pc=2400;continue L;
-case 2500:
-var W=WSTART("' Entry:    '");W.end();
-var R=RSTART("I6",yield READ);L_GDT[87]=R();
-case 2400:
-pc=[10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,37000,38000,39000,40000,41000,42000,43000,44000,45000,46000,47000][L_GDT[84]-1];if(pc!==undefined)continue L;
-pc=2200;continue L;
-case 10000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_ROOMS[0]))){pc=2200;continue L;}
-var W=WSTART("' RM#  DESC1  EXITS ACTION  VALUE  FLAGS'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[89]=L_GDT[88];
-case 100003:
-if(L_GDT[84]>L_GDT[89]){pc=100004;continue L;}
-var W=WSTART("1X,I3,4(1X,I6),1X,Z6");W.put(L_GDT[84]);for(L_GDT[90]=1;L_GDT[90]<=5;L_GDT[90]++){W.put(C_ROOMS[L_GDT[84]+L_GDT[90]*200-199]);}W.end();
-case 10100:
-L_GDT[84]+=1;pc=100003;continue L;
-case 100004:
-pc=2000;continue L;
-case 11000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_OBJCTS[0]))){pc=2200;continue L;}
-var W=WSTART("' OB# DESC1 DESC2 DESCO ACT FLAGS1 FLAGS2 FVL TVL        SIZE CAPAC ROOM ADV CON  READ'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[91]=L_GDT[88];
-case 100005:
-if(L_GDT[84]>L_GDT[91]){pc=100006;continue L;}
-var W=WSTART("1X,I3,3I6,I4,2Z7,2I4,2I6,1X,3I4,I6");W.put(L_GDT[84]);for(L_GDT[90]=1;L_GDT[90]<=14;L_GDT[90]++){W.put(C_OBJCTS[L_GDT[84]+L_GDT[90]*220-220]);}W.end();
-case 11100:
-L_GDT[84]+=1;pc=100005;continue L;
-case 100006:
-pc=2000;continue L;
-case 12000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_ADVS[0]))){pc=2200;continue L;}
-var W=WSTART("' AD#   ROOM  SCORE  VEHIC OBJECT ACTION  STREN  FLAGS'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[92]=L_GDT[88];
-case 100007:
-if(L_GDT[84]>L_GDT[92]){pc=100008;continue L;}
-var W=WSTART("1X,I3,6(1X,I6),1X,Z6");W.put(L_GDT[84]);for(L_GDT[90]=1;L_GDT[90]<=7;L_GDT[90]++){W.put(C_ADVS[L_GDT[84]+L_GDT[90]*4-4]);}W.end();
-case 12100:
-L_GDT[84]+=1;pc=100007;continue L;
-case 100008:
-pc=2000;continue L;
-case 13000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_CEVENT[0]))){pc=2200;continue L;}
-var W=WSTART("' CL#   TICK ACTION  FLAG'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[93]=L_GDT[88];
-case 100009:
-if(L_GDT[84]>L_GDT[93]){pc=100010;continue L;}
-var W=WSTART("1X,I3,1X,I6,1X,I6,5X,L1");W.put(L_GDT[84]);for(L_GDT[90]=1;L_GDT[90]<=2;L_GDT[90]++){W.put(C_CEVENT[L_GDT[84]+L_GDT[90]*25-25]);}W.put(C_CEVENT[L_GDT[84]+50]);W.end();
-case 13100:
-L_GDT[84]+=1;pc=100009;continue L;
-case 100010:
-pc=2000;continue L;
-case 14000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_EXITS[0]))){pc=2200;continue L;}
-var W=WSTART("'   RANGE   CONTENTS'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[94]=L_GDT[88];
-case 100011:
-if(L_GDT[84]>L_GDT[94]){pc=100012;continue L;}
-L_GDT[90]=Math.min((L_GDT[84]+9),L_GDT[88]);
-var W=WSTART("1X,I3,'-',I3,3X,10Z7");W.put(L_GDT[84]);W.put(L_GDT[90]);for(L_GDT[95]=L_GDT[84];L_GDT[95]<=L_GDT[90];L_GDT[95]++){W.put(C_EXITS[L_GDT[95]]);}W.end();
-case 14100:
-L_GDT[84]+=10;pc=100011;continue L;
-case 100012:
-pc=2000;continue L;
-case 15000:
-var W=WSTART("' THFPOS=',I6,', THFFLG=',L2,',THFACT=',L2/            ' SWDACT=',L2,', SWDSTA=',I2");W.put(C_HACK[0]);W.put(C_HACK[1]);W.put(C_HACK[2]);W.put(C_HACK[3]);W.put(C_HACK[4]);W.end();
-pc=2000;continue L;
-case 16000:
-var W=WSTART("' R=',I6,', X=',I6,', O=',I6,', C=',I6/                ' V=',I6,', A=',I6,', M=',I6,', R2=',I5/                          ' MBASE=',I6,', STRBIT=',I6");W.put(C_ROOMS[0]);W.put(C_EXITS[0]);W.put(C_OBJCTS[0]);W.put(C_CEVENT[0]);W.put(C_VILL[0]);W.put(C_ADVS[0]);W.put(C_RMSG[0]);W.put(C_OROOM2[0]);W.put(C_STAR[0]);W.put(C_STAR[1]);W.end();
-pc=2000;continue L;
-case 17000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_VILL[0]))){pc=2200;continue L;}
-var W=WSTART("' VL# OBJECT   PROB   OPPS   BEST  MELEE'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[96]=L_GDT[88];
-case 100013:
-if(L_GDT[84]>L_GDT[96]){pc=100014;continue L;}
-var W=WSTART("1X,I3,5(1X,I6)");W.put(L_GDT[84]);for(L_GDT[90]=1;L_GDT[90]<=5;L_GDT[90]++){W.put(C_VILL[L_GDT[84]+L_GDT[90]*4-4]);}W.end();
-case 17100:
-L_GDT[84]+=1;pc=100013;continue L;
-case 100014:
-pc=2000;continue L;
-case 18000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],L_GDT[82]))){pc=2200;continue L;}
-L_GDT[84]=L_GDT[87];L_GDT[97]=L_GDT[88];
-case 100015:
-if(L_GDT[84]>L_GDT[97]){pc=100016;continue L;}
-var W=WSTART("' Flag #',I2,' = ',L1");W.put(L_GDT[84]);W.put(C_FINDEX[L_GDT[84]-1]);W.end();
-case 18100:
-L_GDT[84]+=1;pc=100015;continue L;
-case 100016:
-pc=2000;continue L;
-case 19000:
-var W=WSTART("' Parse vector=',3(1X,I6),1X,L6,1X,I6");W.put(C_PRSVEC[0]);W.put(C_PRSVEC[2]);W.put(C_PRSVEC[1]);W.put(C_PRSVEC[3]);W.put(C_PRSVEC[4]);W.end();
-var W=WSTART("' Play vector= ',2(1X,I6),1X,L6");W.put(C_PLAY[0]);W.put(C_PLAY[1]);W.put(C_PLAY[2]);W.end();
-var W=WSTART("' State vector=',9(1X,I6)/14X,2(1X,I6)");W.put(C_STATE[0]);W.put(C_STATE[1]);W.put(C_STATE[2]);W.put(C_STATE[3]);W.put(C_STATE[4]);W.put(C_STATE[5]);W.put(C_STATE[6]);W.put(C_STATE[7]);W.put(C_STATE[8]);W.put(C_STATE[9]);W.put(C_STATE[10]);W.end();
-var W=WSTART("' Scol vector= ',1X,Z6,2(1X,I6)");W.put(C_SCREEN[0]);W.put(C_SCREEN[1]);W.put(C_SCREEN[2]);W.end();
-pc=2000;continue L;
-case 20000:
-if((!SF_GDT_VALID1(L_GDT[87],L_GDT[82]))){pc=2200;continue L;}
-var W=WSTART("' Old=',L2,6X,'New: '");W.put(C_FINDEX[L_GDT[87]-1]);W.end();
-var R=RSTART("L1",yield READ);C_FINDEX[L_GDT[87]-1]=R();
-pc=2000;continue L;
-case 21000:
-var W=WSTART("' Valid commands are:'/' AA- Alter ADVS'/              ' AC- Alter CEVENT'/' AF- Alter FINDEX'/' AH- Alter HERE'/        ' AN- Alter switches'/' AO- Alter OBJCTS'/' AR- Alter ROOMS'/     ' AV- Alter VILLS'/' AX- Alter EXITS'/                            ' AZ- Alter PUZZLE'/' DA- Display ADVS'/                          ' DC- Display CEVENT'/' DF- Display FINDEX'/' DH- Display HACKS'/ ' DL- Display lengths'/' DM- Display RTEXT'/                      ' DN- Display switches'/                                          ' DO- Display OBJCTS'/' DP- Display parser'/                      ' DR- Display ROOMS'/' DS- Display state'/' DT- Display text'/    ' DV- Display VILLS'/' DX- Display EXITS'/' DZ- Display PUZZLE'/  ' D2- Display ROOM2'/' EX- Exit'/' HE- Type this message'/        ' NC- No cyclops'/' ND- No deaths'/' NR- No robber'/              ' NT- No troll'/' PD- Program detail'/                            ' RC- Restore cyclops'/' RD- Restore deaths'/                     ' RR- Restore robber'/' RT- Restore troll'/' TK- Take.'");W.end();
-pc=2000;continue L;
-case 22000:
-C_HACK[1]=0;
-C_HACK[2]=0;
-NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
-var W=WSTART("' No robber.'");W.end();
-pc=2000;continue L;
-case 23000:
-C_FINDEX[0]=1;
-NEWSTA(C_OINDEX,16,[0],0,[0],0,[0],0,[0],0);
-var W=WSTART("' No troll.'");W.end();
-pc=2000;continue L;
-case 24000:
-C_FINDEX[11]=1;
-NEWSTA(C_OINDEX,37,[0],0,[0],0,[0],0,[0],0);
-var W=WSTART("' No cyclops.'");W.end();
-pc=2000;continue L;
-case 25000:
-C_DEBUG[0]=1;
-var W=WSTART("' No deaths.'");W.end();
-pc=2000;continue L;
-case 26000:
-C_HACK[2]=1;
-var W=WSTART("' Restored robber.'");W.end();
-pc=2000;continue L;
-case 27000:
-C_FINDEX[0]=0;
-NEWSTA(C_OINDEX,16,[0],0,C_RINDEX,3,[0],0,[0],0);
-var W=WSTART("' Restored troll.'");W.end();
-pc=2000;continue L;
-case 28000:
-C_FINDEX[11]=0;
-C_FINDEX[12]=0;
-NEWSTA(C_OINDEX,37,[0],0,C_RINDEX,30,[0],0,[0],0);
-var W=WSTART("' Restored cyclops.'");W.end();
-pc=2000;continue L;
-case 29000:
-C_DEBUG[0]=0;
-var W=WSTART("' Restored deaths.'");W.end();
-pc=2000;continue L;
-case 30000:
-if((!SF_GDT_VALID1(L_GDT[87],C_OBJCTS[0]))){pc=2200;continue L;}
-NEWSTA(L_GDT,87,[0],0,[0],0,[0],0,C_PLAY,0);
-var W=WSTART("' Taken.'");W.end();
-pc=2000;continue L;
-case 31000:
-C_PRSVEC[4]=1;
-return;
-case 32000:
-if((!SF_GDT_VALID3(L_GDT[87],C_ROOMS[0],L_GDT[88],5))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_ROOMS[L_GDT[87]+L_GDT[88]*200-199]);W.end();
-var R=RSTART("I6",yield READ);C_ROOMS[L_GDT[87]+L_GDT[88]*200-199]=R();
-pc=2000;continue L;
-case 33000:
-if((!SF_GDT_VALID3(L_GDT[87],C_OBJCTS[0],L_GDT[88],14))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_OBJCTS[L_GDT[87]+L_GDT[88]*220-220]);W.end();
-var R=RSTART("I6",yield READ);C_OBJCTS[L_GDT[87]+L_GDT[88]*220-220]=R();
-pc=2000;continue L;
-case 34000:
-if((!SF_GDT_VALID3(L_GDT[87],C_ADVS[0],L_GDT[88],7))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_ADVS[L_GDT[87]+L_GDT[88]*4-4]);W.end();
-var R=RSTART("I6",yield READ);C_ADVS[L_GDT[87]+L_GDT[88]*4-4]=R();
-pc=2000;continue L;
-case 35000:
-if((!SF_GDT_VALID3(L_GDT[87],C_CEVENT[0],L_GDT[88],3))){pc=2200;continue L;}
-if((L_GDT[88]==3)){pc=35500;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_CEVENT[L_GDT[87]+L_GDT[88]*25-25]);W.end();
-var R=RSTART("I6",yield READ);C_CEVENT[L_GDT[87]+L_GDT[88]*25-25]=R();
-pc=2000;continue L;
-case 35500:
-var W=WSTART("' Old=',L2,6X,'New: '");W.put(C_CEVENT[L_GDT[87]+50]);W.end();
-var R=RSTART("L1",yield READ);C_CEVENT[L_GDT[87]+50]=R();
-pc=2000;continue L;
-case 36000:
-if((!SF_GDT_VALID1(L_GDT[87],C_EXITS[0]))){pc=2200;continue L;}
-var W=WSTART("' Old= ',Z6,6X,'New: '");W.put(C_EXITS[L_GDT[87]]);W.end();
-var R=RSTART("Z6",yield READ);C_EXITS[L_GDT[87]]=R();
-pc=2000;continue L;
-case 37000:
-if((!SF_GDT_VALID3(L_GDT[87],C_VILL[0],L_GDT[88],5))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_VILL[L_GDT[87]+L_GDT[88]*4-4]);W.end();
-var R=RSTART("I6",yield READ);C_VILL[L_GDT[87]+L_GDT[88]*4-4]=R();
-pc=2000;continue L;
-case 38000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_OROOM2[0]))){pc=2200;continue L;}
-L_GDT[84]=L_GDT[87];L_GDT[98]=L_GDT[88];
-case 100017:
-if(L_GDT[84]>L_GDT[98]){pc=100018;continue L;}
-var W=WSTART("' #',I2,'   Room=',I6,'   Obj=',I6");W.put(L_GDT[84]);W.put(C_OROOM2[L_GDT[84]+20]);W.put(C_OROOM2[L_GDT[84]]);W.end();
-case 38100:
-L_GDT[84]+=1;pc=100017;continue L;
-case 100018:
-pc=2000;continue L;
-case 39000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],L_GDT[83]))){pc=2200;continue L;}
-L_GDT[84]=L_GDT[87];L_GDT[99]=L_GDT[88];
-case 100019:
-if(L_GDT[84]>L_GDT[99]){pc=100020;continue L;}
-var W=WSTART("' Switch #',I2,' = ',I6");W.put(L_GDT[84]);W.put(C_FINDEX[L_GDT[84]+45]);W.end();
-case 39100:
-L_GDT[84]+=1;pc=100019;continue L;
-case 100020:
-pc=2000;continue L;
-case 40000:
-if((!SF_GDT_VALID1(L_GDT[87],L_GDT[83]))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_FINDEX[L_GDT[87]+45]);W.end();
-var R=RSTART("I6",yield READ);C_FINDEX[L_GDT[87]+45]=R();
-pc=2000;continue L;
-case 41000:
-if((!SF_GDT_VALID2(L_GDT[87],L_GDT[88],C_RMSG[0]))){pc=2200;continue L;}
-var W=WSTART("'   RANGE   CONTENTS'");W.end();
-L_GDT[84]=L_GDT[87];L_GDT[100]=L_GDT[88];
-case 100021:
-if(L_GDT[84]>L_GDT[100]){pc=100022;continue L;}
-L_GDT[90]=Math.min((L_GDT[84]+9),L_GDT[88]);
-var W=WSTART("1X,I3,'-',I3,3X,10(1X,I6)");W.put(L_GDT[84]);W.put(L_GDT[90]);for(L_GDT[95]=L_GDT[84];L_GDT[95]<=L_GDT[90];L_GDT[95]++){W.put(C_RMSG[L_GDT[95]]);}W.end();
-case 41100:
-L_GDT[84]+=10;pc=100021;continue L;
-case 100022:
-pc=2000;continue L;
-case 42000:
-RSPEAK(L_GDT,87);
-pc=2000;continue L;
-case 43000:
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_PLAY[1]);W.end();
-var R=RSTART("I6",yield READ);C_PLAY[1]=R();
-C_ADVS[1+1*4-4]=C_PLAY[1];
-pc=2000;continue L;
-case 44000:
-var W=WSTART("' ORPHS= ',I7,Z7,4I7/                                  ' PV=    ',Z7,4I7/' SYN=   ',6Z7/15X,5Z7");for(var ii=0;ii<5;ii++){W.put(C_ORPHS[0+ii]);}W.put(C_LAST[0]);for(var ii=0;ii<5;ii++){W.put(C_PV[0+ii]);}for(var ii=0;ii<11;ii++){W.put(C_SYNTAX[0+ii]);}W.end();
-pc=2000;continue L;
-case 45000:
-var W=WSTART("' Old= ',Z6,6X,'New: '");W.put(C_DEBUG[1]);W.end();
-var R=RSTART("Z6",yield READ);C_DEBUG[1]=R();
-pc=2000;continue L;
-case 46000:
-L_GDT[84]=1;L_GDT[101]=64;
-case 100023:
-if(L_GDT[84]>L_GDT[101]){pc=100024;continue L;}
-var W=WSTART("2X,8I3");for(L_GDT[87]=L_GDT[84];L_GDT[87]<=(L_GDT[84]+7);L_GDT[87]++){W.put(C_PUZZLE[L_GDT[87]+23]);}W.end();
-case 46100:
-L_GDT[84]+=8;pc=100023;continue L;
-case 100024:
-pc=2000;continue L;
-case 47000:
-if((!SF_GDT_VALID1(L_GDT[87],64))){pc=2200;continue L;}
-var W=WSTART("' Old= ',I6,6X,'New: '");W.put(C_PUZZLE[L_GDT[87]+23]);W.end();
-var R=RSTART("I6",yield READ);C_PUZZLE[L_GDT[87]+23]=R();
-pc=2000;continue L;
-return;
-}}
-/* machdep.f */
-function ZAND(I,I_,J,J_){
-L_ZAND[0]=((I[I_]&J[J_])&65535);
-return L_ZAND[0];
-return L_ZAND[0];
+/* dmain.f */
+function PROTCT(X,X_){
+L_PROTCT[0]=(1)?1:0;
+return L_PROTCT[0];
+return L_PROTCT[0];
 }
-/* machdep.f */
-function ZOR(I,I_,J,J_){
-L_ZOR[0]=((I[I_]|J[J_])&65535);
-return L_ZOR[0];
-return L_ZOR[0];
-}
-/* machdep.f */
-function ZXOR(I,I_,J,J_){
-L_ZXOR[0]=((I[I_]^J[J_])&65535);
-return L_ZXOR[0];
-return L_ZXOR[0];
-}
-/* machdep.f */
-function ZNOT(I,I_){
-L_ZNOT[0]=((I[I_]^(-1))&65535);
-return L_ZNOT[0];
-return L_ZNOT[0];
-}
-/* machdep.f */
-function EXIT(){
-throw STOP;
-return;
-}
-/* machdep.f */
-function ITIME(H,H_,M,M_,S,S_){
-GETTIM(H,H_,M,M_,S,S_);
-return;
-return;
-}
-/* machdep.f */
-function KDATE(I,I_,J,J_,K,K_){
-I[I_]=11;
-J[J_]=11;
-K[K_]=11;
-return;
-return;
-}
-/* machdep.f */
-function INIRND(I,I_){
-C_RANSEED[0]=I[I_];
-return;
-return;
-}
-/* machdep.f */
-function ZRND(IRANGE,IRANGE_){
-C_RANSEED[0]=((Math.imul(C_RANSEED[0],69069)+1))|0;
-L_ZRND[1]=DIV(16384,IRANGE[IRANGE_]);
-L_ZRND[2]=DIV(Math.abs(C_RANSEED[0]),L_ZRND[1]);
-L_ZRND[0]=(L_ZRND[2]%IRANGE[IRANGE_]);
-return L_ZRND[0];
-return L_ZRND[0];
-}
-/* machdep.f */
-function MACHDV(){
-C_CHAN[0]=5;
-C_CHAN[1]=6;
-C_CHAN[2]=2;
-C_CHAN[3]=78;
-C_XINFMT[0]="(' >',$            )";
-return;
-return;
-}
-/* nobjs.f */
-function NOBJS(RI,RI_,ARG,ARG_){
-function SF_NOBJS_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
+/* dmain.f */
+function* RDLINE(INBUF,INBUF_,INLNT,INLNT_,WHO,WHO_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_NOBJS[7]=ARG[ARG_];
-if((C_PRSVEC[2]!=0)){L_NOBJS[8]=C_OBJCTS[C_PRSVEC[2]+220];}
-if((C_PRSVEC[1]!=0)){L_NOBJS[9]=C_OBJCTS[C_PRSVEC[1]+220];}
-L_NOBJS[10]=C_ADVS[C_PLAY[0]+8];
-L_NOBJS[6]=1;
-pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000][(RI[RI_]-31)-1];if(pc!==undefined)continue L;
-BUG([6],0,RI,RI_);
+case 5:
+pc=[90,10][(WHO[WHO_]+1)-1];if(pc!==undefined)continue L;
 case 10:
-L_NOBJS[6]=0;
-return L_NOBJS[6];
+var W=WSTART("' >',$");W.end();
+case 90:
+var R=RSTART("78A1",yield READ);for(var ii=0;ii<78;ii++){INBUF[INBUF_+ii]=R();}
+INLNT[INLNT_]=78;L_RDLINE[0]=1;
+case 100001:
+if(INLNT[INLNT_]<L_RDLINE[0]){pc=100002;continue L;}
+if((INBUF[INBUF_+INLNT[INLNT_]-1]!=" ")){pc=300;continue L;}
+case 200:
+INLNT[INLNT_]+=(-1);pc=100001;continue L;
+case 100002:
+pc=5;continue L;
+case 300:
+L_RDLINE[1]=1;L_RDLINE[2]=INLNT[INLNT_];
+case 100003:
+if(L_RDLINE[1]>L_RDLINE[2]){pc=100004;continue L;}
+if(((INBUF[INBUF_+L_RDLINE[1]-1]>="a")&&(INBUF[INBUF_+L_RDLINE[1]-1]<="z"))){INBUF[INBUF_+L_RDLINE[1]-1]=String.fromCharCode((ICHAR(INBUF[INBUF_+L_RDLINE[1]-1])-32));}
+case 400:
+L_RDLINE[1]+=1;pc=100003;continue L;
+case 100004:
+C_PRSVEC[4]=1;
+return;
+return;
+}}
+/* dmain.f */
+function PARSE(INBUF,INBUF_,INLNT,INLNT_,VBFLAG,VBFLAG_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_PARSE[43]=(0)?1:0;
+C_PRSVEC[0]=0;
+C_PRSVEC[1]=0;
+C_PRSVEC[2]=0;
+if((!LEX(INBUF,INBUF_,INLNT,INLNT_,L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_))){pc=100;continue L;}
+if(SPARSE(L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_)<0){pc=100;continue L;}if(SPARSE(L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_)==0){pc=200;continue L;}pc=300;continue L;
+case 200:
+if((!VBFLAG[VBFLAG_])){pc=350;continue L;}
+if((!SYNMCH(L_PARSE,45))){pc=100;continue L;}
+if(((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<C_XSRCH[0]))){C_LAST[1-1]=C_PRSVEC[2];}
+case 300:
+L_PARSE[43]=(1)?1:0;
+case 350:
+ORPHAN([0],0,[0],0,[0],0,[0],0,[0],0);
+return L_PARSE[43];
+case 100:
+C_PRSVEC[4]=1;
+return L_PARSE[43];
+return L_PARSE[43];
+}}
+/* dmain.f */
+function ORPHAN(O1,O1_,O2,O2_,O3,O3_,O4,O4_,O5,O5_){
+C_ORPHS[0]=O1[O1_];
+C_ORPHS[1]=O2[O2_];
+C_ORPHS[2]=O3[O3_];
+C_ORPHS[3]=O4[O4_];
+C_ORPHS[4]=O5[O5_];
+return;
+return;
+}
+/* dmain.f */
+function LEX(INBUF,INBUF_,INLNT,INLNT_,OUTBUF,OUTBUF_,OP,OP_,VBFLAG,VBFLAG_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_LEX[3]=1;L_LEX[4]=40;
+case 100001:
+if(L_LEX[3]>L_LEX[4]){pc=100002;continue L;}
+OUTBUF[OUTBUF_+L_LEX[3]-1]=0;
+case 100:
+L_LEX[3]+=1;pc=100001;continue L;
+case 100002:
+L_LEX[2]=(0)?1:0;
+OP[OP_]=(-1);
+case 50:
+OP[OP_]=(OP[OP_]+2);
+L_LEX[5]=0;
+case 200:
+if((C_PRSVEC[4]>INLNT[INLNT_])){pc=1000;continue L;}
+L_LEX[0]=INBUF[INBUF_+C_PRSVEC[4]-1];
+C_PRSVEC[4]=(C_PRSVEC[4]+1);
+if((L_LEX[0]==".")){pc=1000;continue L;}
+if((L_LEX[0]==",")){pc=2000;continue L;}
+if((L_LEX[0]==" ")){pc=6000;continue L;}
+L_LEX[6]=G50(L_LEX,0);
+if((L_LEX[6]!=0)){pc=4000;continue L;}
+if(VBFLAG[VBFLAG_]){RSPEAK([601],0);}
+return L_LEX[2];
 case 1000:
-if((C_PRSVEC[0]!=C_VINDEX[43])){pc=1100;continue L;}
-RSPEAK([639],0);
-return L_NOBJS[6];
-case 1100:
-if((C_PRSVEC[0]==C_VINDEX[45])){RSPEAK([640],0);}
-pc=10;continue L;
+C_PRSVEC[4]=1;
 case 2000:
-L_NOBJS[11]=C_OINDEX[88];
-case 2100:
-if((C_PRSVEC[2]!=L_NOBJS[11])){pc=2400;continue L;}
-if(((((C_PRSVEC[0]!=C_VINDEX[20])&&(C_PRSVEC[0]!=C_VINDEX[30]))&&(C_PRSVEC[0]!=C_VINDEX[40]))&&(C_PRSVEC[0]!=C_VINDEX[19]))){pc=2200;continue L;}
-RSPEAK([673],0);
-return L_NOBJS[6];
-case 2200:
-if((((C_PRSVEC[0]!=C_VINDEX[47])&&(C_PRSVEC[0]!=C_VINDEX[48]))&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=2400;continue L;}
-RSPSUB([674],0,L_NOBJS,9);
-return L_NOBJS[6];
-case 2400:
-if(((C_PRSVEC[0]!=C_VINDEX[56])||(C_PRSVEC[1]!=L_NOBJS[11]))){pc=10;continue L;}
-if((C_PLAY[1]==C_RINDEX[59])){pc=2600;continue L;}
-NEWSTA(C_PRSVEC,2,[0],0,C_RINDEX,59,[0],0,[0],0);
-RSPSUB([675],0,L_NOBJS,8);
-C_CEVENT[C_CINDEX[16]]=0;
-C_SCREEN[1]=0;
-return L_NOBJS[6];
-case 2600:
-if((C_SCREEN[1]==0)){pc=2900;continue L;}
-NEWSTA(C_PRSVEC,2,[0],0,C_SCREEN,1,[0],0,[0],0);
-RSPSUB([676],0,L_NOBJS,8);
-C_CEVENT[C_CINDEX[16]]=0;
-C_SCREEN[1]=0;
-return L_NOBJS[6];
-case 2900:
-RSPEAK([213],0);
-return L_NOBJS[6];
-case 3000:
-if(((C_PRSVEC[0]!=C_VINDEX[54])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=3200;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+1540]!=0)){pc=3100;continue L;}
-NEWSTA(C_PRSVEC,2,[641],0,[0],0,[0],0,[0],0);
-return L_NOBJS[6];
-case 3100:
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
-RSPSUB([642],0,L_NOBJS,8);
-NEWSTA(C_OINDEX,89,[0],0,[0],0,[0],0,[0],0);
-C_CEVENT[C_CINDEX[18]]=0;
-L_NOBJS[2]=MOVETO(C_RINDEX,55,C_PLAY,0);
-return L_NOBJS[6];
-case 3200:
-if((((C_PRSVEC[0]!=C_VINDEX[48])&&(C_PRSVEC[0]!=C_VINDEX[47]))&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=3300;continue L;}
-NEWSTA(C_OINDEX,89,[643],0,[0],0,[0],0,[0],0);
-C_CEVENT[C_CINDEX[18]]=0;
-return L_NOBJS[6];
-case 3300:
-RSPEAK([644],0);
-return L_NOBJS[6];
+if(((L_LEX[5]==0)&&(OP[OP_]==1))){return L_LEX[2];}
+if((L_LEX[5]==0)){OP[OP_]=(OP[OP_]-2);}
+L_LEX[2]=(1)?1:0;
+return L_LEX[2];
 case 4000:
-if(((C_PRSVEC[0]!=C_VINDEX[33])||(C_PRSVEC[2]!=C_OINDEX[90]))){pc=4500;continue L;}
-if((!SF_NOBJS_QOPEN(C_OINDEX[90]))){pc=4100;continue L;}
-RSPEAK([649],0);
-return L_NOBJS[6];
+if((L_LEX[5]>=6)){pc=200;continue L;}
+L_LEX[7]=(OP[OP_]+DIV(L_LEX[5],3));
+pc=[4100,4200,4300][((L_LEX[5]%3)+1)-1];if(pc!==undefined)continue L;
 case 4100:
-if((C_PRSVEC[1]!=0)){pc=4200;continue L;}
-RSPEAK([650],0);
-return L_NOBJS[6];
+L_LEX[8]=(Math.imul(L_LEX[6],780))|0;
+OUTBUF[OUTBUF_+L_LEX[7]-1]=((OUTBUF[OUTBUF_+L_LEX[7]-1]+L_LEX[8])+L_LEX[8]);
 case 4200:
-if((C_PRSVEC[1]!=C_OINDEX[108])){pc=4300;continue L;}
-RSPEAK([651],0);
-return L_NOBJS[6];
+OUTBUF[OUTBUF_+L_LEX[7]-1]=((OUTBUF[OUTBUF_+L_LEX[7]-1]+Math.imul(L_LEX[6],39)))|0;
 case 4300:
-L_NOBJS[7]=652;
-if(((ZAND(C_OBJCTS,C_PRSVEC[1]+880,C_OFLAGS,13)!=0)||(ZAND(C_OBJCTS,C_PRSVEC[1]+1100,C_OFLAGS,22)!=0))){pc=4600;continue L;}
-L_NOBJS[7]=653;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,23)!=0)){L_NOBJS[7]=654;}
-C_OBJCTS[C_PRSVEC[2]+1100]=ZOR(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,23);
-RSPSUB(L_NOBJS,7,L_NOBJS,9);
-return L_NOBJS[6];
-case 4500:
-if(((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=4800;continue L;}
-L_NOBJS[7]=655;
-case 4600:
-NEWSTA(C_OINDEX,91,L_NOBJS,7,C_OBJCTS,C_OINDEX[90]+2200,C_OBJCTS,C_OINDEX[90]+2640,C_OBJCTS,C_OINDEX[90]+2420);
-NEWSTA(C_OINDEX,90,[0],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[91]+1540]=2;
-if((C_OBJCTS[C_OINDEX[93]+2640]!=C_OINDEX[90])){pc=4700;continue L;}
-RSPEAK(C_OBJCTS,C_OINDEX[94]+440);
-C_OBJCTS[C_OINDEX[94]+1540]=1;
-return L_NOBJS[6];
-case 4700:
-NEWSTA(C_OINDEX,94,[0],0,[0],0,[0],0,[0],0);
-return L_NOBJS[6];
-case 4800:
-if(((C_PRSVEC[0]!=C_VINDEX[53])||(C_PLAY[1]!=C_RINDEX[54]))){pc=10;continue L;}
-NEWSTA(C_OINDEX,91,[658],0,C_RINDEX,8,[0],0,[0],0);
-NEWSTA(C_OINDEX,90,[0],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[91]+1540]=2;
-if((C_OBJCTS[C_OINDEX[93]+2640]!=C_OINDEX[90])){pc=4700;continue L;}
-C_OBJCTS[C_OINDEX[94]+1540]=1;
-return L_NOBJS[6];
-case 5000:
-if((C_PRSVEC[0]!=C_VINDEX[65])){pc=10;continue L;}
-if((C_PRSVEC[2]==C_OINDEX[93])){pc=5100;continue L;}
-RSPEAK([645],0);
-return L_NOBJS[6];
-case 5100:
-if(((!C_FINDEX[35])&&((C_PLAY[1]==C_RINDEX[54])||((C_PLAY[1]>=C_RINDEX[7])&&(C_PLAY[1]<C_RINDEX[9]))))){pc=5200;continue L;}
-RSPEAK([646],0);
-return L_NOBJS[6];
-case 5200:
-C_FINDEX[35]=1;
-L_NOBJS[7]=C_PLAY[1];
-if((L_NOBJS[7]==C_RINDEX[54])){L_NOBJS[7]=C_RINDEX[8];}
-NEWSTA(C_OINDEX,92,[647],0,L_NOBJS,7,[0],0,[0],0);
-return L_NOBJS[6];
+OUTBUF[OUTBUF_+L_LEX[7]-1]=(OUTBUF[OUTBUF_+L_LEX[7]-1]+L_LEX[6]);
+L_LEX[5]=(L_LEX[5]+1);
+pc=200;continue L;
 case 6000:
-if((((C_PRSVEC[0]!=C_VINDEX[66])&&(C_PRSVEC[0]!=C_VINDEX[67]))&&(C_PRSVEC[0]!=C_VINDEX[68]))){pc=10;continue L;}
-RSPEAK([648],0);
-return L_NOBJS[6];
-case 7000:
-if((((Math.abs((C_PLAY[1]-C_FINDEX[58]))!=1)||(MRHERE(C_PLAY,1)!=0))||(C_PRSVEC[0]!=C_VINDEX[20]))){pc=7100;continue L;}
-RSPEAK([860],0);
-return L_NOBJS[6];
-case 7100:
-if((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,10)==0)){pc=10;continue L;}
-RSPEAK([662],0);
-return L_NOBJS[6];
-case 8000:
-if((C_PRSVEC[0]!=C_VINDEX[35])){pc=8100;continue L;}
-RSPEAK([666],0);
-return L_NOBJS[6];
-case 8100:
-if((C_PRSVEC[0]!=C_VINDEX[28])){pc=10;continue L;}
-RSPEAK([667],0);
-return L_NOBJS[6];
-case 9000:
-if((C_PLAY[1]!=C_RINDEX[85])){pc=9500;continue L;}
-if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-L_NOBJS[7]=1;L_NOBJS[12]=8;
-case 100001:
-if(L_NOBJS[7]>L_NOBJS[12]){pc=100002;continue L;}
-if((C_PRSVEC[2]==C_PUZZLE[L_NOBJS[7]+15])){pc=9200;continue L;}
-case 9100:
-L_NOBJS[7]+=2;pc=100001;continue L;
-case 100002:
-BUG([80],0,C_PRSVEC,2);
-case 9200:
-L_NOBJS[13]=C_PUZZLE[(L_NOBJS[7]+1)+15];
-L_NOBJS[14]=(C_FINDEX[67]+L_NOBJS[13]);
-L_NOBJS[15]=C_PUZZLE[L_NOBJS[14]+23];
-pc=[9300,9300,9300,9250,9350][(L_NOBJS[15]+4)-1];if(pc!==undefined)continue L;
-case 9250:
-RSPEAK([876],0);
-return L_NOBJS[6];
-case 9300:
-if((C_PUZZLE[(L_NOBJS[14]+L_NOBJS[13])+23]==0)){pc=9400;continue L;}
-case 9350:
-RSPEAK([877],0);
-return L_NOBJS[6];
-case 9400:
-L_NOBJS[7]=878;
-if(C_FINDEX[45]){L_NOBJS[7]=879;}
-C_FINDEX[45]=1;
-C_PUZZLE[(L_NOBJS[14]+L_NOBJS[13])+23]=L_NOBJS[15];
-C_PUZZLE[L_NOBJS[14]+23]=0;
-CPGOTO(L_NOBJS,14);
-CPINFO(L_NOBJS,7,L_NOBJS,14);
-PRINCR([1],0,C_PLAY,1);
-C_ROOMS[C_PLAY[1]+801]=ZOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,0);
-return L_NOBJS[6];
-case 9500:
-if((C_PLAY[1]!=C_SCREEN[2])){pc=9700;continue L;}
-L_NOBJS[7]=1;L_NOBJS[16]=12;
-case 100003:
-if(L_NOBJS[7]>L_NOBJS[16]){pc=100004;continue L;}
-L_NOBJS[11]=C_SCREEN[(L_NOBJS[7]+1)+10];
-if((C_SCREEN[L_NOBJS[7]+10]==C_PLAY[1])){pc=2100;continue L;}
-case 9600:
-L_NOBJS[7]+=3;pc=100003;continue L;
-case 100004:
-case 9700:
-if((C_PLAY[1]!=C_RINDEX[59])){pc=10;continue L;}
-L_NOBJS[11]=C_OINDEX[118];
-pc=2100;continue L;
-case 10000:
-if((C_PRSVEC[0]!=C_VINDEX[17])){pc=10100;continue L;}
-L_NOBJS[7]=749;
-if((C_FINDEX[59]==2)){L_NOBJS[7]=750;}
-RSPEAK(L_NOBJS,7);
-C_FINDEX[59]=2;
-return L_NOBJS[6];
-case 10100:
-if(((C_PRSVEC[0]!=C_VINDEX[18])&&(C_PRSVEC[0]!=C_VINDEX[20]))){pc=10;continue L;}
-if((C_FINDEX[59]!=0)){pc=10200;continue L;}
-RSPEAK([751],0);
-return L_NOBJS[6];
-case 10200:
-if(((C_FINDEX[57]%180)!=0)){pc=10300;continue L;}
-C_FINDEX[59]=0;
-RSPEAK([752],0);
-return L_NOBJS[6];
-case 10300:
-if(((C_FINDEX[57]!=270)||(C_FINDEX[58]!=C_RINDEX[65]))){pc=10400;continue L;}
-C_FINDEX[59]=0;
-RSPEAK([753],0);
-return L_NOBJS[6];
-case 10400:
-RSPEAK([(753+C_FINDEX[59])],0);
-C_FINDEX[59]=1;
-return L_NOBJS[6];
-case 11000:
-if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-if(C_FINDEX[36]){pc=11300;continue L;}
-RSPEAK([756],0);
-L_NOBJS[7]=1;L_NOBJS[17]=C_OBJCTS[0];
-case 100005:
-if(L_NOBJS[7]>L_NOBJS[17]){pc=100006;continue L;}
-if((QHERE(L_NOBJS,7,C_RINDEX,63)&&(L_NOBJS[7]!=C_OINDEX[98]))){pc=11200;continue L;}
-case 11100:
-L_NOBJS[7]+=1;pc=100005;continue L;
-case 100006:
-RSPEAK([757],0);
-return L_NOBJS[6];
-case 11200:
-C_CEVENT[C_CINDEX[20]+50]=1;
-C_CEVENT[C_CINDEX[20]]=7;
-C_FINDEX[36]=1;
-C_FINDEX[37]=1;
-return L_NOBJS[6];
-case 11300:
-RSPEAK([758],0);
-return L_NOBJS[6];
-case 12000:
-if(((C_PRSVEC[0]!=C_VINDEX[40])||(C_PRSVEC[2]!=C_OINDEX[98]))){pc=12100;continue L;}
-RSPEAK([759],0);
-return L_NOBJS[6];
-case 12100:
-L_NOBJS[7]=C_PRSVEC[2];
-if(((C_PRSVEC[0]==C_VINDEX[52])&&(C_PRSVEC[1]==C_OINDEX[98]))){pc=12200;continue L;}
-if((((C_PRSVEC[0]!=C_VINDEX[46])||(C_PRSVEC[2]!=C_OINDEX[98]))||(C_PRSVEC[1]==0))){pc=10;continue L;}
-L_NOBJS[7]=C_PRSVEC[1];
-case 12200:
-if((C_OBJCTS[L_NOBJS[7]+2420]!=C_PLAY[0])){pc=12300;continue L;}
-NEWSTA(L_NOBJS,7,[0],0,C_PLAY,1,[0],0,[0],0);
-RSPSUB([760],0,C_OBJCTS,L_NOBJS[7]+220);
-return L_NOBJS[6];
-case 12300:
-L_NOBJS[13]=761;
-if(QHERE(L_NOBJS,13,C_PLAY,1)){L_NOBJS[7]=762;}
-RSPSUB(L_NOBJS,13,C_OBJCTS,L_NOBJS[7]+220);
-return L_NOBJS[6];
-case 13000:
-if(((C_PLAY[1]==C_RINDEX[82])||((C_FINDEX[63]==4)&&((C_PLAY[1]==C_RINDEX[80])||(C_PLAY[1]==C_RINDEX[77]))))){pc=13100;continue L;}
-RSPEAK([763],0);
-return L_NOBJS[6];
-case 13100:
-if((!OPNCLS(C_OINDEX,99,[764],0,[765],0))){pc=10;continue L;}
-if(((C_PLAY[1]==C_RINDEX[82])&&SF_NOBJS_QOPEN(C_OINDEX[99]))){RSPEAK([766],0);}
-return L_NOBJS[6];
-case 14000:
-if(((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=14100;continue L;}
-RSPEAK([767],0);
-return L_NOBJS[6];
-case 14100:
-if((C_PRSVEC[0]!=C_VINDEX[26])){pc=10;continue L;}
-if(C_FINDEX[41]){pc=14200;continue L;}
-C_FINDEX[41]=1;
-C_CEVENT[C_CINDEX[22]+50]=1;
-C_CEVENT[C_CINDEX[22]]=2;
-C_FINDEX[60]=ZRND([8],0);
-C_FINDEX[61]=0;
-C_FINDEX[62]=0;
-RSPEAK([768],0);
-RSPEAK([769],0);
-RSPEAK([(770+C_FINDEX[60])],0);
-return L_NOBJS[6];
-case 14200:
-RSPEAK([798],0);
-return L_NOBJS[6];
-case 15000:
-if((C_PRSVEC[0]!=C_VINDEX[33])){pc=10;continue L;}
-RSPEAK([778],0);
-return L_NOBJS[6];
-case 16000:
-L_NOBJS[6]=OPNCLS(C_OINDEX,101,[779],0,[780],0);
-return L_NOBJS[6];
-case 17000:
-if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-RSPEAK([809],0);
-if(SF_NOBJS_QOPEN(C_OINDEX[101])){RSPEAK([810],0);}
-L_NOBJS[7]=1;L_NOBJS[18]=C_OBJCTS[0];
-case 100007:
-if(L_NOBJS[7]>L_NOBJS[18]){pc=100008;continue L;}
-if(((C_OBJCTS[L_NOBJS[7]+2200]==C_RINDEX[80])&&(ZAND(C_OBJCTS,L_NOBJS[7]+880,C_OFLAGS,3)==0))){NEWSTA(L_NOBJS,7,[0],0,[Math.imul(C_FINDEX[63],C_HYPER[0])],0,[0],0,[0],0);}
-if((C_OBJCTS[L_NOBJS[7]+2200]==Math.imul(C_FINDEX[64],C_HYPER[0]))){NEWSTA(L_NOBJS,7,[0],0,C_RINDEX,80,[0],0,[0],0);}
-case 17100:
-L_NOBJS[7]+=1;pc=100007;continue L;
-case 100008:
-C_OBJCTS[C_OINDEX[99]+1100]=ZAND(C_OBJCTS,C_OINDEX[99]+1100,[ZNOT(C_OFLAGS,28)],0);
-C_OBJCTS[C_OINDEX[101]+1100]=ZAND(C_OBJCTS,C_OINDEX[101]+1100,[ZNOT(C_OFLAGS,28)],0);
-C_OBJCTS[C_OINDEX[99]+880]=ZAND(C_OBJCTS,C_OINDEX[99]+880,[ZNOT(C_OFLAGS,0)],0);
-if((C_FINDEX[64]==4)){C_OBJCTS[C_OINDEX[99]+880]=ZOR(C_OBJCTS,C_OINDEX[99]+880,C_OFLAGS,0);}
-if((C_ADVS[C_AINDEX[0]]!=C_RINDEX[80])){pc=17400;continue L;}
-if((C_FINDEX[63]!=4)){pc=17200;continue L;}
-C_OBJCTS[C_OINDEX[99]+880]=ZOR(C_OBJCTS,C_OINDEX[99]+880,C_OFLAGS,0);
-L_NOBJS[2]=MOVETO(C_RINDEX,82,C_AINDEX,0);
-pc=17400;continue L;
-case 17200:
-L_NOBJS[2]=MOVETO(C_RINDEX,81,C_AINDEX,0);
-case 17400:
-C_FINDEX[63]=C_FINDEX[64];
-return L_NOBJS[6];
-case 18000:
-if((C_PRSVEC[0]!=C_VINDEX[37])){pc=18100;continue L;}
-C_FINDEX[64]=(ZRND([8],0)+1);
-RSPSUB([797],0,[(712+C_FINDEX[64])],0);
-return L_NOBJS[6];
-case 18100:
-if((((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[52]))&&(C_PRSVEC[0]!=C_VINDEX[69]))){pc=10;continue L;}
-if((C_PRSVEC[1]!=0)){pc=18200;continue L;}
-RSPEAK([806],0);
-return L_NOBJS[6];
-case 18200:
-if(((C_PRSVEC[1]>=C_OINDEX[102])&&(C_PRSVEC[1]<=C_OINDEX[103]))){pc=18300;continue L;}
-RSPEAK([807],0);
-return L_NOBJS[6];
-case 18300:
-C_FINDEX[64]=((C_PRSVEC[1]-C_OINDEX[102])+1);
-RSPSUB([808],0,[(712+C_FINDEX[64])],0);
-return L_NOBJS[6];
-case 19000:
-L_NOBJS[6]=MIRPAN([832],0,[0],0);
-return L_NOBJS[6];
-case 20000:
-if((C_PLAY[1]!=C_RINDEX[69])){pc=20100;continue L;}
-if(((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=10;continue L;}
-RSPEAK([843],0);
-return L_NOBJS[6];
-case 20100:
-L_NOBJS[6]=MIRPAN([838],0,[1],0);
-return L_NOBJS[6];
-case 21000:
-if(((C_PRSVEC[0]!=C_VINDEX[52])||(C_PRSVEC[1]!=C_OINDEX[105]))){pc=10;continue L;}
-if((C_PRSVEC[2]!=C_OINDEX[106])){pc=21100;continue L;}
-NEWSTA(C_PRSVEC,2,[863],0,[0],0,[0],0,[0],0);
-C_FINDEX[44]=1;
-C_OBJCTS[C_OINDEX[107]+880]=ZAND(C_OBJCTS,C_OINDEX[107]+880,[ZNOT(C_OFLAGS,0)],0);
-return L_NOBJS[6];
-case 21100:
-if(((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,10)==0)&&(ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)==0))){pc=21200;continue L;}
-RSPEAK([(ZRND([5],0)+552)],0);
-return L_NOBJS[6];
-case 21200:
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
-RSPSUB([864],0,L_NOBJS,8);
-return L_NOBJS[6];
-return L_NOBJS[6];
+if((L_LEX[5]==0)){pc=200;continue L;}
+pc=50;continue L;
+return L_LEX[2];
 }}
-/* nobjs.f */
-function MIRPAN(ST,ST_,PNF,PNF_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_MIRPAN[0]=1;
-L_MIRPAN[1]=MRHERE(C_PLAY,1);
-if((L_MIRPAN[1]!=0)){pc=100;continue L;}
-RSPEAK(ST,ST_);
-return L_MIRPAN[0];
-case 100:
-L_MIRPAN[2]=0;
-if((((L_MIRPAN[1]==1)&&(!C_FINDEX[39]))||((L_MIRPAN[1]==2)&&(!C_FINDEX[40])))){L_MIRPAN[2]=1;}
-if(((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[33]))){pc=200;continue L;}
-RSPEAK([(ST[ST_]+1)],0);
-return L_MIRPAN[0];
-case 200:
-if((PNF[PNF_]||(((C_PRSVEC[0]!=C_VINDEX[62])&&(C_PRSVEC[0]!=C_VINDEX[28]))&&(C_PRSVEC[0]!=C_VINDEX[27])))){pc=300;continue L;}
-RSPEAK([(844+L_MIRPAN[2])],0);
-return L_MIRPAN[0];
-case 300:
-if((C_PRSVEC[0]!=C_VINDEX[46])){pc=400;continue L;}
-RSPEAK([((ST[ST_]+2)+L_MIRPAN[2])],0);
-if(((L_MIRPAN[1]==1)&&(!PNF[PNF_]))){C_FINDEX[39]=0;}
-if(((L_MIRPAN[1]==2)&&(!PNF[PNF_]))){C_FINDEX[40]=0;}
-return L_MIRPAN[0];
-case 400:
-if((PNF[PNF_]||(L_MIRPAN[2]==0))){pc=500;continue L;}
-RSPEAK([846],0);
-return L_MIRPAN[0];
-case 500:
-if((C_PRSVEC[0]!=C_VINDEX[20])){pc=600;continue L;}
-RSPEAK([((ST[ST_]+3)+L_MIRPAN[1])],0);
-return L_MIRPAN[0];
-case 600:
-L_MIRPAN[0]=0;
-return L_MIRPAN[0];
-return L_MIRPAN[0];
-}}
-/* nobjs.f */
-function SOBJS(RI,RI_,ARG,ARG_){
-function SF_SOBJS_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-if(!((C_PRSVEC[2]<221)&&(C_PRSVEC[2]>0))){pc=100001;continue L;}
-if((C_PRSVEC[2]!=0)){L_SOBJS[7]=C_OBJCTS[C_PRSVEC[2]+220];}
-case 100001:
-case 100002:
-if((C_PRSVEC[1]!=0)){L_SOBJS[8]=C_OBJCTS[C_PRSVEC[1]+220];}
-L_SOBJS[9]=C_ADVS[C_PLAY[0]+8];
-L_SOBJS[6]=1;
-pc=[1000,3000,4000,6000,7000,8000,9000,13000,14000,16000,17000,21000,23000,24000,27000,28000,29000,30000,31000,33000,34000,36000,37000,38000,41000,42000,43000,44000,46000,53000,56000][RI[RI_]-1];if(pc!==undefined)continue L;
-BUG([6],0,RI,RI_);
-case 10:
-L_SOBJS[6]=0;
-return L_SOBJS[6];
-case 1000:
-if((C_OBJCTS[C_OINDEX[2]+2640]==0)){pc=10;continue L;}
-NEWSTA(C_OINDEX,2,[122],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 3000:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=10;continue L;}
-RSPEAK([128],0);
-return L_SOBJS[6];
-case 4000:
-if((C_PRSVEC[0]!=C_VINDEX[56])){pc=4100;continue L;}
-NEWSTA(C_PRSVEC,2,[129],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 4100:
-if((C_PRSVEC[0]!=C_VINDEX[46])){pc=10;continue L;}
-NEWSTA(C_PRSVEC,2,[131],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 6000:
-if((C_PLAY[1]==C_RINDEX[17])){pc=6100;continue L;}
-C_FINDEX[6]=0;
-if((C_PRSVEC[0]!=C_VINDEX[21])){pc=6050;continue L;}
-RSPEAK([134],0);
-return L_SOBJS[6];
-case 6050:
-if((C_PRSVEC[0]!=C_VINDEX[22])){pc=10;continue L;}
-RSPEAK([135],0);
-return L_SOBJS[6];
-case 6100:
-if(((C_PRSVEC[0]!=C_VINDEX[22])||(C_PRSVEC[1]!=C_OINDEX[47]))){pc=6200;continue L;}
-if(C_FINDEX[6]){pc=6150;continue L;}
-C_FINDEX[6]=1;
-C_OBJCTS[C_OINDEX[9]+880]=ZOR(C_OBJCTS,C_OINDEX[9]+880,C_OFLAGS,6);
-C_OBJCTS[C_OINDEX[9]+1100]=ZOR(C_OBJCTS,C_OINDEX[9]+1100,C_OFLAGS,20);
-NEWSTA(C_OINDEX,9,[137],0,C_RINDEX,17,[0],0,[0],0);
-return L_SOBJS[6];
-case 6150:
-RSPEAK([136],0);
-return L_SOBJS[6];
-case 6200:
-if((C_PRSVEC[0]!=C_VINDEX[21])){pc=6300;continue L;}
-if(C_FINDEX[6]){pc=6250;continue L;}
-RSPEAK([134],0);
-return L_SOBJS[6];
-case 6250:
-C_FINDEX[6]=0;
-C_OBJCTS[C_OINDEX[9]+880]=ZAND(C_OBJCTS,C_OINDEX[9]+880,[ZNOT(C_OFLAGS,6)],0);
-C_OBJCTS[C_OINDEX[9]+1100]=ZAND(C_OBJCTS,C_OINDEX[9]+1100,[ZNOT(C_OFLAGS,20)],0);
-RSPEAK([139],0);
-return L_SOBJS[6];
-case 6300:
-if((C_FINDEX[6]||(C_PRSVEC[0]!=C_VINDEX[53]))){pc=6400;continue L;}
-NEWSTA(C_OINDEX,9,[140],0,C_RINDEX,18,[0],0,[0],0);
-return L_SOBJS[6];
-case 6400:
-if(((C_PRSVEC[0]!=C_VINDEX[40])||(!C_FINDEX[6]))){pc=10;continue L;}
-RSPEAK([141],0);
-return L_SOBJS[6];
-case 7000:
-if(((C_PRSVEC[0]==C_VINDEX[40])&&(C_PLAY[0]==C_AINDEX[0]))){C_HACK[3]=1;}
-pc=10;continue L;
-case 8000:
-if((C_PRSVEC[0]!=C_VINDEX[56])){pc=8100;continue L;}
-NEWSTA(C_OINDEX,12,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,13,[142],0,C_PLAY,1,[0],0,[0],0);
-return L_SOBJS[6];
-case 8100:
-if((C_PRSVEC[0]==C_VINDEX[31])){C_CEVENT[C_CINDEX[2]+50]=1;}
-if((C_PRSVEC[0]==C_VINDEX[32])){C_CEVENT[C_CINDEX[2]+50]=0;}
-pc=10;continue L;
-case 9000:
-if((C_PRSVEC[0]!=C_VINDEX[17])){pc=9100;continue L;}
-RSPEAK([143],0);
-return L_SOBJS[6];
-case 9100:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=9200;continue L;}
-RSPEAK([144],0);
-return L_SOBJS[6];
-case 9200:
-if((C_PRSVEC[0]!=C_VINDEX[30])){pc=9300;continue L;}
-RSPEAK([(145+C_FINDEX[53])],0);
-C_FINDEX[53]=1;
-C_OBJCTS[C_OINDEX[43]+880]=ZOR(C_OBJCTS,C_OINDEX[43]+880,C_OFLAGS,0);
-return L_SOBJS[6];
-case 9300:
-if((((C_PRSVEC[0]!=C_VINDEX[63])||(C_FINDEX[53]!=0))||SF_SOBJS_QOPEN(C_OINDEX[43]))){pc=10;continue L;}
-RSPEAK([345],0);
-return L_SOBJS[6];
-case 13000:
-L_SOBJS[10]=(ROBRM(C_PLAY,1,[100],0,C_RINDEX,21,[0],0,[0],0)+ROBADV(C_PLAY,0,C_RINDEX,21,[0],0,[0],0));
-if((L_SOBJS[10]!=0)){RSPEAK([162],0);}
-return L_SOBJS[6];
-case 14000:
-if((C_FINDEX[17]||(C_PRSVEC[0]!=C_VINDEX[19]))){pc=14500;continue L;}
-L_SOBJS[11]=ZXOR(C_PLAY,1,[1],0);
-L_SOBJS[10]=1;L_SOBJS[12]=C_OBJCTS[0];
-case 100003:
-if(L_SOBJS[10]>L_SOBJS[12]){pc=100004;continue L;}
-if((C_OBJCTS[L_SOBJS[10]+2200]==C_PLAY[1])){C_OBJCTS[L_SOBJS[10]+2200]=(-1);}
-if((C_OBJCTS[L_SOBJS[10]+2200]==L_SOBJS[11])){C_OBJCTS[L_SOBJS[10]+2200]=C_PLAY[1];}
-if((C_OBJCTS[L_SOBJS[10]+2200]==(-1))){C_OBJCTS[L_SOBJS[10]+2200]=L_SOBJS[11];}
-case 14100:
-L_SOBJS[10]+=1;pc=100003;continue L;
-case 100004:
-L_SOBJS[5]=MOVETO(L_SOBJS,11,C_PLAY,0);
-RSPEAK([163],0);
-return L_SOBJS[6];
-case 14500:
-if((((C_PRSVEC[0]!=C_VINDEX[27])&&(C_PRSVEC[0]!=C_VINDEX[62]))&&(C_PRSVEC[0]!=C_VINDEX[28]))){pc=14600;continue L;}
-L_SOBJS[10]=164;
-if(C_FINDEX[17]){L_SOBJS[10]=165;}
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 14600:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=14700;continue L;}
-RSPEAK([166],0);
-return L_SOBJS[6];
-case 14700:
-if(((C_PRSVEC[0]!=C_VINDEX[46])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=10;continue L;}
-L_SOBJS[10]=167;
-if(C_FINDEX[17]){L_SOBJS[10]=168;}
-C_FINDEX[17]=1;
-C_FINDEX[33]=1;
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 16000:
-if((C_PRSVEC[0]!=C_VINDEX[17])){pc=16100;continue L;}
-if(C_FINDEX[27]){pc=16400;continue L;}
-NEWSTA(C_OINDEX,24,[175],0,C_RINDEX,14,[0],0,[0],0);
-NEWSTA(C_OINDEX,25,[0],0,C_RINDEX,15,[0],0,[0],0);
-C_FINDEX[27]=1;
-return L_SOBJS[6];
-case 16100:
-if((C_PRSVEC[0]!=C_VINDEX[18])){pc=16200;continue L;}
-if((!C_FINDEX[27])){pc=16400;continue L;}
-NEWSTA(C_OINDEX,24,[176],0,C_RINDEX,15,[0],0,[0],0);
-NEWSTA(C_OINDEX,25,[0],0,C_RINDEX,14,[0],0,[0],0);
-C_FINDEX[27]=0;
-if((!LIT(C_PLAY,1))){RSPEAK([406],0);}
-return L_SOBJS[6];
-case 16200:
-if(((C_PRSVEC[2]!=C_OINDEX[25])&&(C_PRSVEC[1]!=C_OINDEX[25]))){pc=16300;continue L;}
-RSPEAK([130],0);
-return L_SOBJS[6];
-case 16300:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=10;continue L;}
-RSPEAK([177],0);
-return L_SOBJS[6];
-case 16400:
-RSPEAK([(125+ZRND([3],0))],0);
-return L_SOBJS[6];
-case 17000:
-L_SOBJS[10]=178;
-if((C_PRSVEC[2]!=C_OINDEX[27])){L_SOBJS[10]=179;}
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 21000:
-if(((C_PRSVEC[0]!=C_VINDEX[52])||(C_PRSVEC[1]!=C_OINDEX[33]))){pc=10;continue L;}
-RSPEAK([186],0);
-return L_SOBJS[6];
-case 23000:
-if(((((((C_PRSVEC[0]!=C_VINDEX[40])||(C_OBJCTS[C_PRSVEC[2]+2640]!=0))||(C_OBJCTS[C_PRSVEC[2]+2200]!=C_RINDEX[26]))||(C_OBJCTS[C_OINDEX[39]+2200]!=C_RINDEX[26]))||(ZAND(C_OBJCTS,C_OINDEX[39]+1100,C_OFLAGS,23)==0))||(!C_HACK[2]))){pc=10;continue L;}
-RSPEAK([204],0);
-return L_SOBJS[6];
-case 24000:
-if((C_PRSVEC[0]!=C_VINDEX[46])){pc=10;continue L;}
-RSPEAK([205],0);
-C_OBJCTS[C_PRSVEC[2]+1320]=0;
-C_OBJCTS[C_PRSVEC[2]+1540]=0;
-C_OBJCTS[C_PRSVEC[2]]=207;
-C_OBJCTS[C_PRSVEC[2]+220]=206;
-return L_SOBJS[6];
-case 27000:
-if((C_PRSVEC[0]!=C_VINDEX[24])){pc=10;continue L;}
-if((C_PRSVEC[1]!=C_OINDEX[35])){pc=27500;continue L;}
-if(C_FINDEX[25]){pc=27100;continue L;}
-RSPEAK([210],0);
-return L_SOBJS[6];
-case 27100:
-if(C_FINDEX[5]){pc=27200;continue L;}
-C_FINDEX[5]=1;
-RSPEAK([211],0);
-C_OBJCTS[C_OINDEX[22]+1100]=ZAND(C_OBJCTS,C_OINDEX[22]+1100,[ZNOT(C_OFLAGS,18)],0);
-C_OBJCTS[C_OINDEX[28]+880]=ZOR(C_OBJCTS,C_OINDEX[28]+880,C_OFLAGS,0);
-C_ROOMS[C_RINDEX[10]+801]=ZAND([ZOR(C_ROOMS,C_RINDEX[10]+801,C_RFLAG,2)],0,[ZNOT([(C_RFLAG[3]+C_RFLAG[0])],0)],0);
-return L_SOBJS[6];
-case 27200:
-C_FINDEX[5]=0;
-RSPEAK([212],0);
-if(QHERE(C_OINDEX,28,C_RINDEX,10)){C_OBJCTS[C_OINDEX[28]+880]=ZAND(C_OBJCTS,C_OINDEX[28]+880,[ZNOT(C_OFLAGS,0)],0);}
-C_ROOMS[C_RINDEX[10]+801]=ZAND([ZOR(C_ROOMS,C_RINDEX[10]+801,C_RFLAG,3)],0,[ZNOT(C_RFLAG,2)],0);
-return L_SOBJS[6];
-case 27500:
-RSPSUB([299],0,L_SOBJS,8);
-return L_SOBJS[6];
-case 28000:
-if(((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=10;continue L;}
-if(C_FINDEX[24]){pc=28200;continue L;}
-RSPEAK([214],0);
-return L_SOBJS[6];
-case 28200:
-L_SOBJS[10]=215;
-if((C_PLAY[1]!=C_RINDEX[9])){L_SOBJS[10]=216;}
-L_SOBJS[6]=OPNCLS(C_OINDEX,42,L_SOBJS,10,[885],0);
-C_ROOMS[C_RINDEX[5]+801]=ZAND(C_ROOMS,C_RINDEX[5]+801,[ZNOT(C_RFLAG,1)],0);
-if(SF_SOBJS_QOPEN(C_OINDEX[42])){C_ROOMS[C_RINDEX[5]+801]=ZOR(C_ROOMS,C_RINDEX[5]+801,C_RFLAG,1);}
-if((!LIT(C_PLAY,1))){RSPEAK([406],0);}
-return L_SOBJS[6];
-case 29000:
-if((C_PLAY[1]!=C_RINDEX[1])){pc=29100;continue L;}
-L_SOBJS[6]=OPNCLS(C_OINDEX,43,[218],0,[219],0);
-return L_SOBJS[6];
-case 29100:
-if((C_PLAY[1]!=C_RINDEX[2])){pc=10;continue L;}
-if(((C_PRSVEC[0]!=C_VINDEX[33])||SF_SOBJS_QOPEN(C_OINDEX[43]))){pc=29200;continue L;}
-RSPEAK([220],0);
-return L_SOBJS[6];
-case 29200:
-L_SOBJS[6]=OPNCLS(C_OINDEX,43,[0],0,[22],0);
-return L_SOBJS[6];
-case 30000:
-L_SOBJS[10]=0;
-if((C_PRSVEC[0]==C_VINDEX[33])){L_SOBJS[10]=221;}
-if((C_PRSVEC[0]==C_VINDEX[45])){L_SOBJS[10]=222;}
-if((C_PRSVEC[0]==C_VINDEX[46])){L_SOBJS[10]=(223+ZRND([3],0));}
-if((L_SOBJS[10]==0)){pc=10;continue L;}
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 31000:
-if((C_PRSVEC[0]!=C_VINDEX[24])){pc=10;continue L;}
-if((C_PRSVEC[1]!=C_OINDEX[36])){pc=31500;continue L;}
-if(SF_SOBJS_QOPEN(C_OINDEX[4])){pc=31600;continue L;}
-RSPEAK([226],0);
-if((C_OBJCTS[C_OINDEX[3]+2640]!=C_OINDEX[4])){pc=31400;continue L;}
-NEWSTA(C_OINDEX,3,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,5,[0],0,[0],0,C_OINDEX,4,[0],0);
-return L_SOBJS[6];
-case 31400:
-L_SOBJS[10]=1;L_SOBJS[13]=C_OBJCTS[0];
-case 100005:
-if(L_SOBJS[10]>L_SOBJS[13]){pc=100006;continue L;}
-if((C_OBJCTS[L_SOBJS[10]+2640]!=C_OINDEX[4])){pc=31450;continue L;}
-NEWSTA(L_SOBJS,10,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,2,[0],0,[0],0,C_OINDEX,4,[0],0);
-case 31450:
-L_SOBJS[10]+=1;pc=100005;continue L;
-case 100006:
-return L_SOBJS[6];
-case 31500:
-RSPSUB([300],0,L_SOBJS,8);
-return L_SOBJS[6];
-case 31600:
-RSPEAK([227],0);
-return L_SOBJS[6];
-case 33000:
-if((((C_PRSVEC[2]!=C_OINDEX[45])||(C_PRSVEC[0]!=C_VINDEX[14]))||(C_FINDEX[48]<=0))){pc=10;continue L;}
-if((C_PRSVEC[1]!=C_OINDEX[34])){pc=33100;continue L;}
-C_FINDEX[48]=(-1);
-C_CEVENT[C_CINDEX[1]]=0;
-RSPEAK([577],0);
-return L_SOBJS[6];
-case 33100:
-RSPSUB([301],0,L_SOBJS,8);
-return L_SOBJS[6];
-case 34000:
-if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-pc=[34100,34200,34300,34400][((C_PRSVEC[2]-C_OINDEX[46])+1)-1];if(pc!==undefined)continue L;
-pc=10;continue L;
-case 34100:
-C_ROOMS[C_PLAY[1]+801]=ZXOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,1);
-L_SOBJS[10]=230;
-if((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,1)!=0)){L_SOBJS[10]=231;}
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 34200:
-C_FINDEX[25]=1;
-RSPEAK([232],0);
-return L_SOBJS[6];
-case 34300:
-C_FINDEX[25]=0;
-RSPEAK([232],0);
-return L_SOBJS[6];
-case 34400:
-if((C_FINDEX[48]!=0)){pc=34500;continue L;}
-RSPEAK([233],0);
-C_FINDEX[48]=1;
-C_CEVENT[C_CINDEX[1]]=(-1);
-return L_SOBJS[6];
-case 34500:
-RSPEAK([234],0);
-return L_SOBJS[6];
-case 36000:
-if((C_PRSVEC[0]!=C_VINDEX[10])){pc=10;continue L;}
-if((C_OBJCTS[C_OINDEX[50]+2200]!=0)){pc=36100;continue L;}
-RSPEAK([235],0);
-return L_SOBJS[6];
-case 36100:
-if((C_PRSVEC[1]!=C_OINDEX[52])){pc=36200;continue L;}
-NEWSTA(C_OINDEX,50,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,53,[236],0,C_PLAY,1,[0],0,[0],0);
-C_FINDEX[29]=0;
-return L_SOBJS[6];
-case 36200:
-L_SOBJS[10]=237;
-if((C_PRSVEC[1]!=C_OINDEX[110])){L_SOBJS[10]=303;}
-RSPSUB(L_SOBJS,10,L_SOBJS,8);
-return L_SOBJS[6];
-case 37000:
-if((C_PRSVEC[0]!=C_VINDEX[10])){pc=37100;continue L;}
-RSPEAK([238],0);
-return L_SOBJS[6];
-case 37100:
-if((C_PRSVEC[0]!=C_VINDEX[14])){pc=10;continue L;}
-if((C_PRSVEC[1]!=C_OINDEX[34])){pc=33100;continue L;}
-NEWSTA(C_OINDEX,50,[239],0,C_OBJCTS,C_OINDEX[51]+2200,C_OBJCTS,C_OINDEX[51]+2640,C_OBJCTS,C_OINDEX[51]+2420);
-NEWSTA(C_OINDEX,51,[0],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 38000:
-if((ARG[ARG_]!=0)){pc=10;continue L;}
-if(((C_PRSVEC[0]!=C_VINDEX[38])||(C_OBJCTS[C_OINDEX[54]+2420]!=C_PLAY[0]))){pc=38100;continue L;}
-NEWSTA(C_OINDEX,53,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,51,[240],0,C_PLAY,1,[0],0,[0],0);
-C_FINDEX[29]=1;
-return L_SOBJS[6];
-case 38100:
-if((C_PRSVEC[0]!=C_VINDEX[10])){pc=38200;continue L;}
-RSPEAK([367],0);
-return L_SOBJS[6];
-case 38200:
-if((C_PRSVEC[0]!=C_VINDEX[11])){pc=10;continue L;}
-if((L_SOBJS[9]==C_OINDEX[53])){pc=38300;continue L;}
-if((C_OBJCTS[C_OINDEX[53]+2200]==0)){pc=38400;continue L;}
-NEWSTA(C_OINDEX,53,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,50,[241],0,C_PLAY,1,[0],0,[0],0);
-C_FINDEX[29]=1;
-return L_SOBJS[6];
-case 38300:
-RSPEAK([242],0);
-return L_SOBJS[6];
-case 38400:
-RSPEAK([243],0);
-return L_SOBJS[6];
-case 41000:
-if((((C_PRSVEC[0]!=C_VINDEX[22])||(C_PRSVEC[2]!=C_OINDEX[60]))||((C_PRSVEC[1]!=C_OINDEX[61])&&(C_PRSVEC[1]!=C_OINDEX[62])))){pc=41500;continue L;}
-C_FINDEX[46]=C_PRSVEC[1];
-C_CEVENT[C_CINDEX[5]+50]=0;
-RSPEAK([248],0);
-return L_SOBJS[6];
-case 41500:
-if(((C_PRSVEC[0]!=C_VINDEX[21])||(C_PRSVEC[2]!=C_OINDEX[60]))){pc=10;continue L;}
-if((C_FINDEX[46]!=0)){pc=41600;continue L;}
-RSPEAK([249],0);
-return L_SOBJS[6];
-case 41600:
-RSPEAK([250],0);
-C_FINDEX[46]=0;
-C_CEVENT[C_CINDEX[5]]=3;
-C_CEVENT[C_CINDEX[5]+50]=1;
-return L_SOBJS[6];
-case 42000:
-L_SOBJS[10]=0;
-if((C_PRSVEC[0]==C_VINDEX[40])){L_SOBJS[10]=251;}
-if(((C_PRSVEC[0]==C_VINDEX[33])&&C_FINDEX[14])){L_SOBJS[10]=253;}
-if(((C_PRSVEC[0]==C_VINDEX[33])&&(!C_FINDEX[14]))){L_SOBJS[10]=254;}
-if(((C_PRSVEC[0]==C_VINDEX[34])&&C_FINDEX[14])){L_SOBJS[10]=253;}
-if(((C_PRSVEC[0]==C_VINDEX[34])&&(!C_FINDEX[14]))){L_SOBJS[10]=255;}
-if((L_SOBJS[10]==0)){pc=10;continue L;}
-RSPEAK(L_SOBJS,10);
-return L_SOBJS[6];
-case 43000:
-if((C_PRSVEC[0]!=C_VINDEX[45])){pc=10;continue L;}
-RSPEAK([256],0);
-C_CEVENT[C_CINDEX[7]]=2;
-return L_SOBJS[6];
-case 44000:
-if(((C_PRSVEC[0]!=C_VINDEX[54])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=44500;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+1540]==0)){pc=44100;continue L;}
-RSPSUB([257],0,L_SOBJS,7);
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
-NEWSTA(C_OINDEX,67,[0],0,[0],0,[0],0,[0],0);
-C_FINDEX[16]=1;
-return L_SOBJS[6];
-case 44100:
-RSPSUB([258],0,L_SOBJS,7);
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 44500:
-RSPEAK([259],0);
-if((!C_FINDEX[15])){C_CEVENT[C_CINDEX[11]]=5;}
-C_FINDEX[15]=1;
-return L_SOBJS[6];
-case 46000:
-if(((C_PRSVEC[0]!=C_VINDEX[56])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=10;continue L;}
-NEWSTA(C_PRSVEC,2,[262],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 53000:
-if((C_PRSVEC[0]!=C_VINDEX[54])){pc=53200;continue L;}
-NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_AINDEX,1);
-RSPSUB([302],0,L_SOBJS,7);
-return L_SOBJS[6];
-case 53200:
-if(((C_PRSVEC[0]!=C_VINDEX[46])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=10;continue L;}
-NEWSTA(C_OINDEX,84,[285],0,[0],0,[0],0,[0],0);
-return L_SOBJS[6];
-case 56000:
-if((C_PRSVEC[0]!=C_VINDEX[28])){pc=56100;continue L;}
-RSPEAK([288],0);
-return L_SOBJS[6];
-case 56100:
-if((C_PRSVEC[0]!=C_VINDEX[35])){pc=10;continue L;}
-RSPEAK([289],0);
-return L_SOBJS[6];
-return L_SOBJS[6];
-}}
-/* np.f */
+/* dmain.f */
 function SPARSE(LBUF,LBUF_,LLNT,LLNT_,VBFLAG,VBFLAG_){
-function SF_SPARSE_OTEST(R){return ((R>0)&&(R<L_SPARSE[22]))}
+function SF_SPARSE_OTEST(R){return ((R>0)&&(R<L_SPARSE[21]))}
 var pc=0;L:for(;;)switch(pc){case 0:
 L_SPARSE[4]=(-1);
 L_SPARSE[5]=0;
@@ -10533,147 +7080,141 @@ C_PV[2]=0;
 C_PV[3]=0;
 C_PV[4]=0;
 L_SPARSE[8]=20;
-L_SPARSE[9]=45;
+L_SPARSE[9]=48;
 L_SPARSE[10]=75;
-L_SPARSE[11]=1;
-case 9801:
-L_SPARSE[12]=LBUF[LBUF_+L_SPARSE[11]-1];
-L_SPARSE[13]=LBUF[LBUF_+(L_SPARSE[11]+1)-1];
-if((L_SPARSE[12]==0)){pc=1500;continue L;}
-L_SPARSE[14]=1;L_SPARSE[15]=L_SPARSE[8];
+L_SPARSE[11]=1;L_SPARSE[12]=LLNT[LLNT_];
 case 100001:
-if(L_SPARSE[14]>L_SPARSE[15]){pc=100002;continue L;}
-if(((L_SPARSE[12]==C_BUZVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_BUZVOC[(L_SPARSE[14]+1)-1]))){pc=1000;continue L;}
-case 50:
-L_SPARSE[14]+=2;pc=100001;continue L;
-case 100002:
-if((C_PV[0]!=0)){pc=75;continue L;}
-L_SPARSE[14]=1;
-case 125:
-if(((L_SPARSE[12]==C_VRBVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_VRBVOC[(L_SPARSE[14]+1)-1]))){pc=3000;continue L;}
-case 150:
-L_SPARSE[14]=(L_SPARSE[14]+2);
-if((!SF_SPARSE_OTEST(C_VRBVOC[L_SPARSE[14]-1]))){pc=125;continue L;}
-L_SPARSE[14]=((L_SPARSE[14]+C_VRBVOC[L_SPARSE[14]-1])+1);
-if((C_VRBVOC[L_SPARSE[14]-1]!=(-1))){pc=125;continue L;}
-case 75:
-if(((C_PV[0]!=0)&&((C_VRBVOC[C_PV[0]-1]!=L_SPARSE[16])||(L_SPARSE[6]!=0)))){pc=200;continue L;}
-L_SPARSE[14]=1;L_SPARSE[17]=L_SPARSE[10];
+if(L_SPARSE[11]>L_SPARSE[12]){pc=100002;continue L;}
+L_SPARSE[13]=LBUF[LBUF_+L_SPARSE[11]-1];
+L_SPARSE[14]=LBUF[LBUF_+(L_SPARSE[11]+1)-1];
+if((L_SPARSE[13]==0)){pc=1500;continue L;}
+L_SPARSE[15]=1;L_SPARSE[16]=L_SPARSE[8];
 case 100003:
-if(L_SPARSE[14]>L_SPARSE[17]){pc=100004;continue L;}
-if(((L_SPARSE[12]==C_DIRVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_DIRVOC[(L_SPARSE[14]+1)-1]))){pc=2000;continue L;}
-case 100:
-L_SPARSE[14]+=3;pc=100003;continue L;
+if(L_SPARSE[15]>L_SPARSE[16]){pc=100004;continue L;}
+if(((L_SPARSE[13]==C_BUZVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_BUZVOC[(L_SPARSE[15]+1)-1]))){pc=1000;continue L;}
+case 50:
+L_SPARSE[15]+=2;pc=100003;continue L;
 case 100004:
-case 200:
-L_SPARSE[14]=1;L_SPARSE[18]=L_SPARSE[9];
+if((C_PV[0]!=0)){pc=75;continue L;}
+L_SPARSE[15]=1;
+case 125:
+if(((L_SPARSE[13]==C_VRBVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_VRBVOC[(L_SPARSE[15]+1)-1]))){pc=3000;continue L;}
+case 150:
+L_SPARSE[15]=(L_SPARSE[15]+2);
+if((!SF_SPARSE_OTEST(C_VRBVOC[L_SPARSE[15]-1]))){pc=125;continue L;}
+L_SPARSE[15]=((L_SPARSE[15]+C_VRBVOC[L_SPARSE[15]-1])+1);
+if((C_VRBVOC[L_SPARSE[15]-1]!=(-1))){pc=125;continue L;}
+case 75:
+if(((C_PV[0]!=0)&&((C_VRBVOC[C_PV[0]-1]!=L_SPARSE[17])||(L_SPARSE[6]!=0)))){pc=200;continue L;}
+L_SPARSE[15]=1;L_SPARSE[18]=L_SPARSE[10];
 case 100005:
-if(L_SPARSE[14]>L_SPARSE[18]){pc=100006;continue L;}
-if(((L_SPARSE[12]==C_PRPVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_PRPVOC[(L_SPARSE[14]+1)-1]))){pc=4000;continue L;}
-case 250:
-L_SPARSE[14]+=3;pc=100005;continue L;
+if(L_SPARSE[15]>L_SPARSE[18]){pc=100006;continue L;}
+if(((L_SPARSE[13]==C_DIRVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_DIRVOC[(L_SPARSE[15]+1)-1]))){pc=2000;continue L;}
+case 100:
+L_SPARSE[15]+=3;pc=100005;continue L;
 case 100006:
-L_SPARSE[14]=1;
+case 200:
+L_SPARSE[15]=1;L_SPARSE[19]=L_SPARSE[9];
+case 100007:
+if(L_SPARSE[15]>L_SPARSE[19]){pc=100008;continue L;}
+if(((L_SPARSE[13]==C_PRPVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_PRPVOC[(L_SPARSE[15]+1)-1]))){pc=4000;continue L;}
+case 250:
+L_SPARSE[15]+=3;pc=100007;continue L;
+case 100008:
+L_SPARSE[15]=1;
 case 300:
-if(((L_SPARSE[12]==C_ADJVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_ADJVOC[(L_SPARSE[14]+1)-1]))){pc=5000;continue L;}
-L_SPARSE[14]=(L_SPARSE[14]+1);
+if(((L_SPARSE[13]==C_ADJVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_ADJVOC[(L_SPARSE[15]+1)-1]))){pc=5000;continue L;}
+L_SPARSE[15]=(L_SPARSE[15]+1);
 case 325:
-L_SPARSE[14]=(L_SPARSE[14]+1);
-if(SF_SPARSE_OTEST(C_ADJVOC[L_SPARSE[14]-1])){pc=325;continue L;}
-if((C_ADJVOC[L_SPARSE[14]-1]!=(-1))){pc=300;continue L;}
-L_SPARSE[14]=1;
+L_SPARSE[15]=(L_SPARSE[15]+1);
+if(SF_SPARSE_OTEST(C_ADJVOC[L_SPARSE[15]-1])){pc=325;continue L;}
+if((C_ADJVOC[L_SPARSE[15]-1]!=(-1))){pc=300;continue L;}
+L_SPARSE[15]=1;
 case 450:
-if(((L_SPARSE[12]==C_OBJVOC[L_SPARSE[14]-1])&&(L_SPARSE[13]==C_OBJVOC[(L_SPARSE[14]+1)-1]))){pc=600;continue L;}
-L_SPARSE[14]=(L_SPARSE[14]+1);
+if(((L_SPARSE[13]==C_OBJVOC[L_SPARSE[15]-1])&&(L_SPARSE[14]==C_OBJVOC[(L_SPARSE[15]+1)-1]))){pc=600;continue L;}
+L_SPARSE[15]=(L_SPARSE[15]+1);
 case 500:
-L_SPARSE[14]=(L_SPARSE[14]+1);
-if(SF_SPARSE_OTEST(C_OBJVOC[L_SPARSE[14]-1])){pc=500;continue L;}
-if((C_OBJVOC[L_SPARSE[14]-1]!=(-1))){pc=450;continue L;}
+L_SPARSE[15]=(L_SPARSE[15]+1);
+if(SF_SPARSE_OTEST(C_OBJVOC[L_SPARSE[15]-1])){pc=500;continue L;}
+if((C_OBJVOC[L_SPARSE[15]-1]!=(-1))){pc=450;continue L;}
 if(VBFLAG[VBFLAG_]){RSPEAK([601],0);}
 return L_SPARSE[4];
 case 600:
-L_SPARSE[19]=GETOBJ(L_SPARSE,14,L_SPARSE,5,[0],0);
-if((L_SPARSE[19]<=0)){pc=6000;continue L;}
-if((L_SPARSE[19]!=C_OINDEX[114])){pc=650;continue L;}
-L_SPARSE[19]=GETOBJ([0],0,[0],0,C_LAST,0);
-if((L_SPARSE[19]<=0)){pc=6000;continue L;}
+L_SPARSE[20]=GETOBJ(L_SPARSE,15,L_SPARSE,5,[0],0);
+if((L_SPARSE[20]<=0)){pc=6000;continue L;}
+if((L_SPARSE[20]!=C_OINDEX[110])){pc=650;continue L;}
+L_SPARSE[20]=GETOBJ([0],0,[0],0,C_LAST,1-1);
+if((L_SPARSE[20]<=0)){pc=6000;continue L;}
 case 650:
 if((L_SPARSE[6]==9)){pc=8000;continue L;}
 if((L_SPARSE[7]==2)){pc=7000;continue L;}
 L_SPARSE[7]=(L_SPARSE[7]+1);
-if((L_SPARSE[7]==1)){C_PV[1]=L_SPARSE[19];}
-if((L_SPARSE[7]==2)){C_PV[2]=L_SPARSE[19];}
-if((L_SPARSE[7]==1)){C_PV[3]=L_SPARSE[6];}
-if((L_SPARSE[7]==2)){C_PV[4]=L_SPARSE[6];}
+C_PV[L_SPARSE[7]]=L_SPARSE[20];
+C_PV[L_SPARSE[7]+2]=L_SPARSE[6];
 case 700:
 L_SPARSE[6]=0;
 L_SPARSE[5]=0;
 case 1000:
-L_SPARSE[11]=(L_SPARSE[11]+2);
-if((L_SPARSE[11]<=LLNT[LLNT_])){pc=9801;continue L;}
+L_SPARSE[11]+=2;pc=100001;continue L;
+case 100002:
 case 1500:
-if((C_PV[0]==0)){C_PV[0]=ZAND(C_ORPHS,0,C_ORPHS,1);}
+if((C_PV[0]==0)){C_PV[0]=(C_ORPHS[0]&C_ORPHS[1]);}
 if((C_PV[0]==0)){pc=9000;continue L;}
 if((L_SPARSE[5]!=0)){pc=10000;continue L;}
 if(((((((C_ORPHS[0]!=0)&&(C_ORPHS[3]!=0))&&(L_SPARSE[6]==0))&&(C_PV[1]!=0))&&(C_PV[2]==0))&&(C_PV[0]==C_ORPHS[1]))){pc=11000;continue L;}
 L_SPARSE[4]=0;
 if((L_SPARSE[6]==0)){pc=1750;continue L;}
-if((L_SPARSE[7]==1)){L_SPARSE[20]=C_PV[3];}
-if((L_SPARSE[7]==2)){L_SPARSE[20]=C_PV[4];}
-if(((L_SPARSE[7]==0)||(L_SPARSE[20]!=0))){pc=12000;continue L;}
-if((L_SPARSE[7]==1)){C_PV[3]=L_SPARSE[6];}
-if((L_SPARSE[7]==2)){C_PV[4]=L_SPARSE[6];}
+if(((L_SPARSE[7]==0)||(C_PV[L_SPARSE[7]+2]!=0))){pc=12000;continue L;}
+C_PV[L_SPARSE[7]+2]=L_SPARSE[6];
 case 1750:
 return L_SPARSE[4];
 case 2000:
 C_PRSVEC[0]=C_VINDEX[50];
-C_PRSVEC[2]=C_DIRVOC[(L_SPARSE[14]+2)-1];
+C_PRSVEC[2]=C_DIRVOC[(L_SPARSE[15]+2)-1];
 L_SPARSE[4]=1;
 return L_SPARSE[4];
 case 3000:
-C_PV[0]=L_SPARSE[14];
+C_PV[0]=L_SPARSE[15];
 C_ORPHS[1]=0;
 pc=1000;continue L;
 case 4000:
 if((L_SPARSE[6]!=0)){pc=4500;continue L;}
-L_SPARSE[6]=C_PRPVOC[(L_SPARSE[14]+2)-1];
+L_SPARSE[6]=C_PRPVOC[(L_SPARSE[15]+2)-1];
 L_SPARSE[5]=0;
 pc=1000;continue L;
 case 4500:
 if(VBFLAG[VBFLAG_]){RSPEAK([616],0);}
 return L_SPARSE[4];
 case 5000:
-L_SPARSE[5]=L_SPARSE[14];
-L_SPARSE[14]=ZAND(C_ORPHS,4,C_ORPHS,0);
-if(((L_SPARSE[14]!=0)&&(L_SPARSE[11]>=LLNT[LLNT_]))){pc=600;continue L;}
+L_SPARSE[5]=L_SPARSE[15];
+L_SPARSE[15]=(C_ORPHS[4]&C_ORPHS[0]);
+if(((L_SPARSE[15]!=0)&&(L_SPARSE[11]>=LLNT[LLNT_]))){pc=600;continue L;}
 pc=1000;continue L;
 case 6000:
-if((L_SPARSE[19]<0)){pc=6100;continue L;}
+if((L_SPARSE[20]<0)){pc=6100;continue L;}
 L_SPARSE[11]=579;
 if(LIT(C_PLAY,1)){L_SPARSE[11]=618;}
 if(VBFLAG[VBFLAG_]){RSPEAK(L_SPARSE,11);}
 return L_SPARSE[4];
 case 6100:
-if((L_SPARSE[19]!=(-10000))){pc=6200;continue L;}
-if(VBFLAG[VBFLAG_]){RSPSUB([620],0,C_OBJCTS,C_ADVS[C_PLAY[0]+8]+220);}
+if((L_SPARSE[20]!=(-10000))){pc=6200;continue L;}
+if(VBFLAG[VBFLAG_]){RSPSUB([620],0,C_OBJCTS,C_ADVS[C_PLAY[0]+8]+250);}
 return L_SPARSE[4];
 case 6200:
 if(VBFLAG[VBFLAG_]){RSPEAK([619],0);}
-if((C_PV[0]==0)){C_PV[0]=ZAND(C_ORPHS,0,C_ORPHS,1);}
-ORPHAN([(-1)],0,C_PV,0,C_PV,1,L_SPARSE,6,L_SPARSE,14);
+if((C_PV[0]==0)){C_PV[0]=(C_ORPHS[0]&C_ORPHS[1]);}
+ORPHAN([(-1)],0,C_PV,0,C_PV,1,L_SPARSE,6,L_SPARSE,15);
 return L_SPARSE[4];
 case 7000:
 if(VBFLAG[VBFLAG_]){RSPEAK([617],0);}
 return L_SPARSE[4];
 case 8000:
-if((L_SPARSE[7]==1)){L_SPARSE[21]=C_PV[1];}
-if((L_SPARSE[7]==2)){L_SPARSE[21]=C_PV[2];}
-if((L_SPARSE[21]==L_SPARSE[19])){pc=700;continue L;}
+if((C_PV[L_SPARSE[7]]==L_SPARSE[20])){pc=700;continue L;}
 if(VBFLAG[VBFLAG_]){RSPEAK([601],0);}
 return L_SPARSE[4];
 case 9000:
 if((C_PV[1]==0)){pc=10000;continue L;}
-if(VBFLAG[VBFLAG_]){RSPSUB([621],0,C_OBJCTS,C_PV[1]+220);}
+if(VBFLAG[VBFLAG_]){RSPSUB([621],0,C_OBJCTS,C_PV[1]+250);}
 ORPHAN([(-1)],0,[0],0,C_PV,1,[0],0,[0],0);
 return L_SPARSE[4];
 case 10000:
@@ -10694,25 +7235,25 @@ ORPHAN([(-1)],0,C_PV,0,[0],0,L_SPARSE,6,[0],0);
 pc=1750;continue L;
 return L_SPARSE[4];
 }}
-/* np.f */
+/* dmain.f */
 function GETOBJ(OIDX,OIDX_,AIDX,AIDX_,SPCOBJ,SPCOBJ_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_GETOBJ[3]=0;
+L_GETOBJ[3]=(0)?1:0;
 L_GETOBJ[6]=C_ADVS[C_PLAY[0]+8];
 L_GETOBJ[7]=0;
 if((!LIT(C_PLAY,1))){pc=200;continue L;}
 L_GETOBJ[7]=SCHLST(OIDX,OIDX_,AIDX,AIDX_,C_PLAY,1,[0],0,[0],0,SPCOBJ,SPCOBJ_);
 if(L_GETOBJ[7]<0){pc=1000;continue L;}if(L_GETOBJ[7]==0){pc=200;continue L;}pc=100;continue L;
 case 100:
-if((((L_GETOBJ[6]==0)||(L_GETOBJ[6]==L_GETOBJ[7]))||(ZAND(C_OBJCTS,L_GETOBJ[7]+1100,C_OFLAGS,16)!=0))){pc=200;continue L;}
-if((C_OBJCTS[L_GETOBJ[7]+2640]==L_GETOBJ[6])){pc=200;continue L;}
-L_GETOBJ[3]=1;
+if((((L_GETOBJ[6]==0)||(L_GETOBJ[6]==L_GETOBJ[7]))||((C_OBJCTS[L_GETOBJ[7]+1250]&C_OFLAGS[16])!=0))){pc=200;continue L;}
+if((C_OBJCTS[L_GETOBJ[7]+3000]==L_GETOBJ[6])){pc=200;continue L;}
+L_GETOBJ[3]=(1)?1:0;
 case 200:
 if((L_GETOBJ[6]==0)){pc=400;continue L;}
 L_GETOBJ[8]=SCHLST(OIDX,OIDX_,AIDX,AIDX_,[0],0,L_GETOBJ,6,[0],0,SPCOBJ,SPCOBJ_);
 if(L_GETOBJ[8]<0){pc=1100;continue L;}if(L_GETOBJ[8]==0){pc=400;continue L;}pc=300;continue L;
 case 300:
-L_GETOBJ[3]=0;
+L_GETOBJ[3]=(0)?1:0;
 if((L_GETOBJ[7]==L_GETOBJ[8])){pc=400;continue L;}
 if((L_GETOBJ[7]!=0)){L_GETOBJ[8]=(-L_GETOBJ[8]);}
 L_GETOBJ[7]=L_GETOBJ[8];
@@ -10742,16 +7283,16 @@ case 1500:
 return L_GETOBJ[5];
 return L_GETOBJ[5];
 }}
-/* np.f */
+/* dmain.f */
 function SCHLST(OIDX,OIDX_,AIDX,AIDX_,RM,RM_,CN,CN_,AD,AD_,SPCOBJ,SPCOBJ_){
-function SF_SCHLST_NOTRAN(O){return ((ZAND(C_OBJCTS,O+880,C_OFLAGS,4)==0)&&(ZAND(C_OBJCTS,O+1100,C_OFLAGS,28)==0))}
-function SF_SCHLST_NOVIS(O){return (ZAND(C_OBJCTS,O+880,C_OFLAGS,0)==0)}
+function SF_SCHLST_NOTRAN(O){return (((C_OBJCTS[O+1000]&C_OFLAGS[4])==0)&&((C_OBJCTS[O+1250]&C_OFLAGS[28])==0))}
+function SF_SCHLST_NOVIS(O){return ((C_OBJCTS[O+1000]&C_OFLAGS[0])==0)}
 var pc=0;L:for(;;)switch(pc){case 0:
 L_SCHLST[4]=0;
 L_SCHLST[5]=1;L_SCHLST[6]=C_OBJCTS[0];
 case 100001:
 if(L_SCHLST[5]>L_SCHLST[6]){pc=100002;continue L;}
-if((SF_SCHLST_NOVIS(L_SCHLST[5])||((((RM[RM_]==0)||(!QHERE(L_SCHLST,5,RM,RM_)))&&((CN[CN_]==0)||(C_OBJCTS[L_SCHLST[5]+2640]!=CN[CN_])))&&((AD[AD_]==0)||(C_OBJCTS[L_SCHLST[5]+2420]!=AD[AD_]))))){pc=1000;continue L;}
+if((SF_SCHLST_NOVIS(L_SCHLST[5])||((((RM[RM_]==0)||(!QHERE(L_SCHLST,5,RM,RM_)))&&((CN[CN_]==0)||(C_OBJCTS[L_SCHLST[5]+3000]!=CN[CN_])))&&((AD[AD_]==0)||(C_OBJCTS[L_SCHLST[5]+2750]!=AD[AD_]))))){pc=1000;continue L;}
 if((!THISIT(OIDX,OIDX_,AIDX,AIDX_,L_SCHLST,5,SPCOBJ,SPCOBJ_))){pc=200;continue L;}
 if((L_SCHLST[4]!=0)){pc=2000;continue L;}
 L_SCHLST[4]=L_SCHLST[5];
@@ -10761,12 +7302,12 @@ L_SCHLST[7]=1;L_SCHLST[8]=C_OBJCTS[0];
 case 100003:
 if(L_SCHLST[7]>L_SCHLST[8]){pc=100004;continue L;}
 if((SF_SCHLST_NOVIS(L_SCHLST[7])||(!THISIT(OIDX,OIDX_,AIDX,AIDX_,L_SCHLST,7,SPCOBJ,SPCOBJ_)))){pc=500;continue L;}
-L_SCHLST[9]=C_OBJCTS[L_SCHLST[7]+2640];
+L_SCHLST[9]=C_OBJCTS[L_SCHLST[7]+3000];
 case 300:
 if((L_SCHLST[9]==L_SCHLST[5])){pc=400;continue L;}
 if((L_SCHLST[9]==0)){pc=500;continue L;}
-if(((SF_SCHLST_NOVIS(L_SCHLST[9])||SF_SCHLST_NOTRAN(L_SCHLST[9]))||(ZAND(C_OBJCTS,L_SCHLST[9]+1100,C_OFLAGS,31)==0))){pc=500;continue L;}
-L_SCHLST[9]=C_OBJCTS[L_SCHLST[9]+2640];
+if(((SF_SCHLST_NOVIS(L_SCHLST[9])||SF_SCHLST_NOTRAN(L_SCHLST[9]))||((C_OBJCTS[L_SCHLST[9]+1250]&C_OFLAGS[31])==0))){pc=500;continue L;}
+L_SCHLST[9]=C_OBJCTS[L_SCHLST[9]+3000];
 pc=300;continue L;
 case 400:
 if((L_SCHLST[4]!=0)){pc=2000;continue L;}
@@ -10783,11 +7324,11 @@ L_SCHLST[4]=(-L_SCHLST[4]);
 return L_SCHLST[4];
 return L_SCHLST[4];
 }}
-/* np.f */
+/* dmain.f */
 function THISIT(OIDX,OIDX_,AIDX,AIDX_,OBJ,OBJ_,SPCOBJ,SPCOBJ_){
 function SF_THISIT_NOTEST(O){return ((O<=0)||(O>=L_THISIT[3]))}
 var pc=0;L:for(;;)switch(pc){case 0:
-L_THISIT[1]=0;
+L_THISIT[1]=(0)?1:0;
 if(((SPCOBJ[SPCOBJ_]!=0)&&(OBJ[OBJ_]==SPCOBJ[SPCOBJ_]))){pc=500;continue L;}
 L_THISIT[2]=(OIDX[OIDX_]+1);
 case 100:
@@ -10801,18 +7342,18 @@ L_THISIT[2]=(L_THISIT[2]+1);
 if(SF_THISIT_NOTEST(C_ADJVOC[L_THISIT[2]-1])){return L_THISIT[1];}
 if((C_ADJVOC[L_THISIT[2]-1]!=OBJ[OBJ_])){pc=200;continue L;}
 case 500:
-L_THISIT[1]=1;
+L_THISIT[1]=(1)?1:0;
 return L_THISIT[1];
 return L_THISIT[1];
 }}
-/* np.f */
-function SYNMCH(){
+/* dmain.f */
+function SYNMCH(X,X_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_SYNMCH[3]=0;
+L_SYNMCH[3]=(0)?1:0;
 L_SYNMCH[4]=C_PV[0];
 L_SYNMCH[5]=0;
 L_SYNMCH[6]=0;
-L_SYNMCH[7]=ZAND(C_ORPHS,0,C_ORPHS,3);
+L_SYNMCH[7]=(C_ORPHS[0]&C_ORPHS[3]);
 case 100:
 L_SYNMCH[4]=(L_SYNMCH[4]+2);
 if(((C_VRBVOC[L_SYNMCH[4]-1]<=0)||(C_VRBVOC[L_SYNMCH[4]-1]>=L_SYNMCH[8]))){pc=100;continue L;}
@@ -10820,59 +7361,59 @@ L_SYNMCH[9]=((L_SYNMCH[4]+C_VRBVOC[L_SYNMCH[4]-1])+1);
 L_SYNMCH[4]=(L_SYNMCH[4]+1);
 case 200:
 UNPACK(L_SYNMCH,4,L_SYNMCH,10);
-L_SYNMCH[11]=ZAND(C_SYNTAX,1,C_OBJFLG,6);
+L_SYNMCH[11]=(C_SYNTAX[1]&C_OBJFLG[6]);
 if((!SYNEQL(C_PV,3,C_PV,1,C_SYNTAX,1,C_SYNTAX,2,C_SYNTAX,3))){pc=1000;continue L;}
-L_SYNMCH[11]=ZAND(C_SYNTAX,6,C_OBJFLG,6);
+L_SYNMCH[11]=(C_SYNTAX[6]&C_OBJFLG[6]);
 if(SYNEQL(C_PV,4,C_PV,2,C_SYNTAX,6,C_SYNTAX,7,C_SYNTAX,8)){pc=6000;continue L;}
 if(C_PV[2]<0){pc=3000;continue L;}if(C_PV[2]==0){pc=500;continue L;}pc=3000;continue L;
 case 1000:
 if(C_PV[1]<0){pc=3000;continue L;}if(C_PV[1]==0){pc=500;continue L;}pc=3000;continue L;
 case 500:
 if(((L_SYNMCH[7]==0)||(L_SYNMCH[7]==L_SYNMCH[11]))){L_SYNMCH[6]=L_SYNMCH[4];}
-if((ZAND(C_SYNTAX,0,C_SYNFLG,4)!=0)){L_SYNMCH[5]=L_SYNMCH[4];}
+if(((C_SYNTAX[0]&C_SYNFLG[4])!=0)){L_SYNMCH[5]=L_SYNMCH[4];}
 case 3000:
 L_SYNMCH[4]=L_SYNMCH[10];
 if((L_SYNMCH[4]<L_SYNMCH[9])){pc=200;continue L;}
 if((L_SYNMCH[5]==0)){L_SYNMCH[5]=L_SYNMCH[6];}
 if((L_SYNMCH[5]==0)){pc=10000;continue L;}
 UNPACK(L_SYNMCH,5,L_SYNMCH,6);
-if(((ZAND(C_SYNTAX,0,C_SYNFLG,0)==0)||(C_PV[1]!=0))){pc=4000;continue L;}
-C_PV[1]=ZAND(C_ORPHS,0,C_ORPHS,2);
+if((((C_SYNTAX[0]&C_SYNFLG[0])==0)||(C_PV[1]!=0))){pc=4000;continue L;}
+C_PV[1]=(C_ORPHS[0]&C_ORPHS[2]);
 if((C_PV[1]==0)){pc=3500;continue L;}
 if(SYNEQL(C_PV,3,C_PV,1,C_SYNTAX,1,C_SYNTAX,2,C_SYNTAX,3)){pc=4000;continue L;}
 case 3500:
 C_PV[1]=GWIM(C_SYNTAX,1,C_SYNTAX,4,C_SYNTAX,5);
 if((C_PV[1]>0)){pc=4000;continue L;}
-ORPHAN([(-1)],0,C_PV,0,[0],0,[ZAND(C_SYNTAX,1,C_OBJFLG,6)],0,[0],0);
+ORPHAN([(-1)],0,C_PV,0,[0],0,[(C_SYNTAX[1]&C_OBJFLG[6])],0,[0],0);
 RSPEAK([623],0);
 return L_SYNMCH[3];
 case 4000:
-if(((ZAND(C_SYNTAX,0,C_SYNFLG,1)==0)||(C_PV[2]!=0))){pc=6000;continue L;}
+if((((C_SYNTAX[0]&C_SYNFLG[1])==0)||(C_PV[2]!=0))){pc=6000;continue L;}
 C_PV[2]=GWIM(C_SYNTAX,6,C_SYNTAX,9,C_SYNTAX,10);
 if((C_PV[2]>0)){pc=6000;continue L;}
-if((C_PV[1]==0)){C_PV[1]=ZAND(C_ORPHS,0,C_ORPHS,2);}
-ORPHAN([(-1)],0,C_PV,0,C_PV,1,[ZAND(C_SYNTAX,1,C_OBJFLG,6)],0,[0],0);
+if((C_PV[1]==0)){C_PV[1]=(C_ORPHS[0]&C_ORPHS[2]);}
+ORPHAN([(-1)],0,C_PV,0,C_PV,1,[(C_SYNTAX[1]&C_OBJFLG[6])],0,[0],0);
 RSPEAK([624],0);
 return L_SYNMCH[3];
 case 10000:
 RSPEAK([601],0);
 return L_SYNMCH[3];
 case 6000:
-if((ZAND(C_SYNTAX,0,C_SYNFLG,3)==0)){pc=5000;continue L;}
+if(((C_SYNTAX[0]&C_SYNFLG[3])==0)){pc=5000;continue L;}
 L_SYNMCH[4]=C_PV[1];
 C_PV[1]=C_PV[2];
 C_PV[2]=L_SYNMCH[4];
 case 5000:
-C_PRSVEC[0]=ZAND(C_SYNTAX,0,C_SYNFLG,5);
+C_PRSVEC[0]=(C_SYNTAX[0]&C_SYNFLG[5]);
 C_PRSVEC[2]=C_PV[1];
 C_PRSVEC[1]=C_PV[2];
 if((!TAKEIT(C_PRSVEC,2,C_SYNTAX,1))){return L_SYNMCH[3];}
 if((!TAKEIT(C_PRSVEC,1,C_SYNTAX,6))){return L_SYNMCH[3];}
-L_SYNMCH[3]=1;
+L_SYNMCH[3]=(1)?1:0;
 return L_SYNMCH[3];
 return L_SYNMCH[3];
 }}
-/* np.f */
+/* dmain.f */
 function UNPACK(OLDJ,OLDJ_,J,J_){
 var pc=0;L:for(;;)switch(pc){case 0:
 L_UNPACK[0]=1;L_UNPACK[1]=11;
@@ -10884,10 +7425,10 @@ L_UNPACK[0]+=1;pc=100001;continue L;
 case 100002:
 C_SYNTAX[0]=C_VRBVOC[OLDJ[OLDJ_]-1];
 J[J_]=(OLDJ[OLDJ_]+1);
-if((ZAND(C_SYNTAX,0,C_SYNFLG,0)==0)){return;}
+if(((C_SYNTAX[0]&C_SYNFLG[0])==0)){return;}
 C_SYNTAX[2]=(-1);
 C_SYNTAX[3]=(-1);
-if((ZAND(C_SYNTAX,0,C_SYNFLG,2)==0)){pc=100;continue L;}
+if(((C_SYNTAX[0]&C_SYNFLG[2])==0)){pc=100;continue L;}
 C_SYNTAX[4]=(-1);
 C_SYNTAX[5]=(-1);
 C_SYNTAX[1]=((C_OBJFLG[0]+C_OBJFLG[1])+C_OBJFLG[5]);
@@ -10897,55 +7438,55 @@ C_SYNTAX[1]=C_VRBVOC[J[J_]-1];
 C_SYNTAX[4]=C_VRBVOC[(J[J_]+1)-1];
 C_SYNTAX[5]=C_VRBVOC[(J[J_]+2)-1];
 J[J_]=(J[J_]+3);
-if((ZAND(C_SYNTAX,1,C_OBJFLG,4)==0)){pc=200;continue L;}
+if(((C_SYNTAX[1]&C_OBJFLG[4])==0)){pc=200;continue L;}
 C_SYNTAX[2]=C_SYNTAX[4];
 C_SYNTAX[3]=C_SYNTAX[5];
 case 200:
-if((ZAND(C_SYNTAX,0,C_SYNFLG,1)==0)){return;}
+if(((C_SYNTAX[0]&C_SYNFLG[1])==0)){return;}
 C_SYNTAX[7]=(-1);
 C_SYNTAX[8]=(-1);
 C_SYNTAX[6]=C_VRBVOC[J[J_]-1];
 C_SYNTAX[9]=C_VRBVOC[(J[J_]+1)-1];
 C_SYNTAX[10]=C_VRBVOC[(J[J_]+2)-1];
 J[J_]=(J[J_]+3);
-if((ZAND(C_SYNTAX,6,C_OBJFLG,4)==0)){return;}
+if(((C_SYNTAX[6]&C_OBJFLG[4])==0)){return;}
 C_SYNTAX[7]=C_SYNTAX[9];
 C_SYNTAX[8]=C_SYNTAX[10];
 return;
 return;
 }}
-/* np.f */
+/* dmain.f */
 function SYNEQL(PREP,PREP_,OBJ,OBJ_,SPREP,SPREP_,SFL1,SFL1_,SFL2,SFL2_){
 var pc=0;L:for(;;)switch(pc){case 0:
 if((OBJ[OBJ_]==0)){pc=100;continue L;}
-L_SYNEQL[0]=(((PREP[PREP_]==ZAND(SPREP,SPREP_,C_OBJFLG,6))&&(ZOR([ZAND(SFL1,SFL1_,C_OBJCTS,OBJ[OBJ_]+880)],0,[ZAND(SFL2,SFL2_,C_OBJCTS,OBJ[OBJ_]+1100)],0)!=0)))?1:0;
+L_SYNEQL[0]=(((PREP[PREP_]==(SPREP[SPREP_]&C_OBJFLG[6]))&&(((SFL1[SFL1_]&C_OBJCTS[OBJ[OBJ_]+1000])|(SFL2[SFL2_]&C_OBJCTS[OBJ[OBJ_]+1250]))!=0)))?1:0;
 return L_SYNEQL[0];
 case 100:
 L_SYNEQL[0]=((((PREP[PREP_]==0)&&(SFL1[SFL1_]==0))&&(SFL2[SFL2_]==0)))?1:0;
 return L_SYNEQL[0];
 return L_SYNEQL[0];
 }}
-/* np.f */
+/* dmain.f */
 function TAKEIT(OBJ,OBJ_,SFLAG,SFLAG_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_TAKEIT[0]=0;
+L_TAKEIT[0]=(0)?1:0;
 if(((OBJ[OBJ_]==0)||(OBJ[OBJ_]>C_STAR[1]))){pc=4000;continue L;}
-L_TAKEIT[1]=C_OBJCTS[OBJ[OBJ_]+220];
-L_TAKEIT[2]=C_OBJCTS[OBJ[OBJ_]+2640];
-if(((L_TAKEIT[2]==0)||(ZAND(SFLAG,SFLAG_,C_OBJFLG,5)==0))){pc=500;continue L;}
-if((ZAND(C_OBJCTS,L_TAKEIT[2]+1100,C_OFLAGS,28)!=0)){pc=500;continue L;}
+L_TAKEIT[1]=C_OBJCTS[OBJ[OBJ_]+250];
+L_TAKEIT[2]=C_OBJCTS[OBJ[OBJ_]+3000];
+if(((L_TAKEIT[2]==0)||((SFLAG[SFLAG_]&C_OBJFLG[5])==0))){pc=500;continue L;}
+if(((C_OBJCTS[L_TAKEIT[2]+1250]&C_OFLAGS[28])!=0)){pc=500;continue L;}
 RSPSUB([566],0,L_TAKEIT,1);
 return L_TAKEIT[0];
 case 500:
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,1)==0)){pc=1000;continue L;}
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,2)==0)){pc=2000;continue L;}
+if(((SFLAG[SFLAG_]&C_OBJFLG[1])==0)){pc=1000;continue L;}
+if(((SFLAG[SFLAG_]&C_OBJFLG[2])==0)){pc=2000;continue L;}
 if((SCHLST([0],0,[0],0,C_PLAY,1,[0],0,[0],0,OBJ,OBJ_)<=0)){pc=4000;continue L;}
-if(((ZAND(C_OBJCTS,OBJ[OBJ_]+880,C_OFLAGS,2)!=0)&&(ZAND(C_OBJCTS,OBJ[OBJ_]+1100,C_OFLAGS,26)==0))){pc=3000;continue L;}
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,3)==0)){pc=4000;continue L;}
+if(((C_OBJCTS[OBJ[OBJ_]+1000]&C_OFLAGS[2])!=0)){pc=3000;continue L;}
+if(((SFLAG[SFLAG_]&C_OBJFLG[3])==0)){pc=4000;continue L;}
 RSPSUB([445],0,L_TAKEIT,1);
 return L_TAKEIT[0];
 case 2000:
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,3)==0)){pc=4000;continue L;}
+if(((SFLAG[SFLAG_]&C_OBJFLG[3])==0)){pc=4000;continue L;}
 case 1000:
 if((SCHLST([0],0,[0],0,C_PLAY,1,[0],0,[0],0,OBJ,OBJ_)<=0)){pc=4000;continue L;}
 RSPSUB([665],0,L_TAKEIT,1);
@@ -10955,28 +7496,28 @@ if((OBJ[OBJ_]!=C_ADVS[C_PLAY[0]+8])){pc=3500;continue L;}
 RSPEAK([672],0);
 return L_TAKEIT[0];
 case 3500:
-if((((L_TAKEIT[2]!=0)&&(C_OBJCTS[L_TAKEIT[2]+2420]==C_PLAY[0]))||((WEIGHT([0],0,OBJ,OBJ_,C_PLAY,0)+C_OBJCTS[OBJ[OBJ_]+1760])<=C_STATE[4]))){pc=3700;continue L;}
+if((((L_TAKEIT[2]!=0)&&(C_OBJCTS[L_TAKEIT[2]+2750]==C_PLAY[0]))||((WEIGHT([0],0,OBJ,OBJ_,C_PLAY,0)+C_OBJCTS[OBJ[OBJ_]+2000])<=C_STATE[4]))){pc=3700;continue L;}
 RSPEAK([558],0);
 return L_TAKEIT[0];
 case 3700:
 NEWSTA(OBJ,OBJ_,[559],0,[0],0,[0],0,C_PLAY,0);
-C_OBJCTS[OBJ[OBJ_]+1100]=ZOR(C_OBJCTS,OBJ[OBJ_]+1100,C_OFLAGS,29);
-SCRUPD(C_OBJCTS,OBJ[OBJ_]+1320);
-C_OBJCTS[OBJ[OBJ_]+1320]=0;
+C_OBJCTS[OBJ[OBJ_]+1250]=(C_OBJCTS[OBJ[OBJ_]+1250]|C_OFLAGS[29]);
+SCRUPD(C_OBJCTS,OBJ[OBJ_]+1500);
+C_OBJCTS[OBJ[OBJ_]+1500]=0;
 case 4000:
-L_TAKEIT[0]=1;
+L_TAKEIT[0]=(1)?1:0;
 return L_TAKEIT[0];
 return L_TAKEIT[0];
 }}
-/* np.f */
+/* dmain.f */
 function GWIM(SFLAG,SFLAG_,SFW1,SFW1_,SFW2,SFW2_){
 var pc=0;L:for(;;)switch(pc){case 0:
 L_GWIM[2]=(-1);
 L_GWIM[3]=C_ADVS[C_PLAY[0]+8];
 L_GWIM[4]=0;
-L_GWIM[1]=((ZAND(SFLAG,SFLAG_,C_OBJFLG,3)==0))?1:0;
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,0)!=0)){L_GWIM[4]=FWIM(SFW1,SFW1_,SFW2,SFW2_,[0],0,[0],0,C_PLAY,0,L_GWIM,1);}
-if((ZAND(SFLAG,SFLAG_,C_OBJFLG,1)!=0)){pc=100;continue L;}
+L_GWIM[1]=(((SFLAG[SFLAG_]&C_OBJFLG[3])==0))?1:0;
+if(((SFLAG[SFLAG_]&C_OBJFLG[0])!=0)){L_GWIM[4]=FWIM(SFW1,SFW1_,SFW2,SFW2_,[0],0,[0],0,C_PLAY,0,L_GWIM,1);}
+if(((SFLAG[SFLAG_]&C_OBJFLG[1])!=0)){pc=100;continue L;}
 case 50:
 L_GWIM[2]=L_GWIM[4];
 return L_GWIM[2];
@@ -10984,8 +7525,8 @@ case 100:
 L_GWIM[5]=FWIM(SFW1,SFW1_,SFW2,SFW2_,C_PLAY,1,[0],0,[0],0,L_GWIM,1);
 if(L_GWIM[5]<0){pc=500;continue L;}if(L_GWIM[5]==0){pc=50;continue L;}pc=200;continue L;
 case 200:
-if((((L_GWIM[3]==0)||(L_GWIM[5]==L_GWIM[3]))||(ZAND(C_OBJCTS,L_GWIM[5]+1100,C_OFLAGS,16)!=0))){pc=300;continue L;}
-if((C_OBJCTS[L_GWIM[5]+2640]!=L_GWIM[3])){pc=50;continue L;}
+if((((L_GWIM[3]==0)||(L_GWIM[5]==L_GWIM[3]))||((C_OBJCTS[L_GWIM[5]+1250]&C_OFLAGS[16])!=0))){pc=300;continue L;}
+if((C_OBJCTS[L_GWIM[5]+3000]!=L_GWIM[3])){pc=50;continue L;}
 case 300:
 if((L_GWIM[4]!=0)){return L_GWIM[2];}
 if((!TAKEIT(L_GWIM,5,SFLAG,SFLAG_))){return L_GWIM[2];}
@@ -10994,156 +7535,50 @@ case 500:
 return L_GWIM[2];
 return L_GWIM[2];
 }}
-/* np.f */
-function* RDLINE(INBUF,INBUF_,INLNT,INLNT_,WHO,WHO_){
+/* dmain.f */
+function* CLOCKD(X,X_){
 var pc=0;L:for(;;)switch(pc){case 0:
-case 5:
-pc=[90,10][(WHO[WHO_]+1)-1];if(pc!==undefined)continue L;
-case 10:
-var W=WSTART(C_XINFMT[0]);W.end();
-case 90:
-var R=RSTART("78A1",yield READ);for(var ii=0;ii<78;ii++){INBUF[INBUF_+ii]=R();}
-INLNT[INLNT_]=78;L_RDLINE[0]=1;
+L_CLOCKD[0]=(0)?1:0;
+L_CLOCKD[1]=1;L_CLOCKD[2]=C_CEVENT[0];
 case 100001:
-if(INLNT[INLNT_]<L_RDLINE[0]){pc=100002;continue L;}
-if((INBUF[INBUF_+INLNT[INLNT_]-1]!=" ")){pc=300;continue L;}
-case 200:
-INLNT[INLNT_]+=(-1);pc=100001;continue L;
-case 100002:
-pc=5;continue L;
-case 300:
-L_RDLINE[1]=1;L_RDLINE[2]=INLNT[INLNT_];
-case 100003:
-if(L_RDLINE[1]>L_RDLINE[2]){pc=100004;continue L;}
-if(((INBUF[INBUF_+L_RDLINE[1]-1]>="a")&&(INBUF[INBUF_+L_RDLINE[1]-1]<="z"))){INBUF[INBUF_+L_RDLINE[1]-1]=String.fromCharCode((ICHAR(INBUF[INBUF_+L_RDLINE[1]-1])-32));}
-case 400:
-L_RDLINE[1]+=1;pc=100003;continue L;
-case 100004:
-C_PRSVEC[4]=1;
-return;
-return;
-}}
-/* np.f */
-function PARSE(INBUF,INBUF_,INLNT,INLNT_,VBFLAG,VBFLAG_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_PARSE[43]=0;
-C_PRSVEC[0]=0;
-C_PRSVEC[1]=0;
-C_PRSVEC[2]=0;
-if((!LEX(INBUF,INBUF_,INLNT,INLNT_,L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_))){pc=100;continue L;}
-if(SPARSE(L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_)<0){pc=100;continue L;}if(SPARSE(L_PARSE,3,L_PARSE,44,VBFLAG,VBFLAG_)==0){pc=200;continue L;}pc=300;continue L;
-case 200:
-if((!VBFLAG[VBFLAG_])){pc=350;continue L;}
-if((!SYNMCH())){pc=100;continue L;}
-if(((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<C_XSRCH[0]))){C_LAST[0]=C_PRSVEC[2];}
-case 300:
-L_PARSE[43]=1;
-case 350:
-ORPHAN([0],0,[0],0,[0],0,[0],0,[0],0);
-return L_PARSE[43];
-case 100:
-C_PRSVEC[4]=1;
-return L_PARSE[43];
-return L_PARSE[43];
-}}
-/* np.f */
-function ORPHAN(O1,O1_,O2,O2_,O3,O3_,O4,O4_,O5,O5_){
-C_ORPHS[0]=O1[O1_];
-C_ORPHS[1]=O2[O2_];
-C_ORPHS[2]=O3[O3_];
-C_ORPHS[3]=O4[O4_];
-C_ORPHS[4]=O5[O5_];
-return;
-return;
-}
-/* np.f */
-function LEX(INBUF,INBUF_,INLNT,INLNT_,OUTBUF,OUTBUF_,OP,OP_,VBFLAG,VBFLAG_){
-var pc=0;L:for(;;)switch(pc){case 0:
-L_LEX[3]=String.fromCharCode(64);
-L_LEX[6]=String.fromCharCode(18);
-L_LEX[9]=String.fromCharCode(18);
-L_LEX[12]=1;L_LEX[13]=40;
-case 100001:
-if(L_LEX[12]>L_LEX[13]){pc=100002;continue L;}
-OUTBUF[OUTBUF_+L_LEX[12]-1]=0;
-case 100:
-L_LEX[12]+=1;pc=100001;continue L;
-case 100002:
-L_LEX[11]=0;
-OP[OP_]=(-1);
+if(L_CLOCKD[1]>L_CLOCKD[2]){pc=100002;continue L;}
+if(((!C_CEVENT[L_CLOCKD[1]+50])||(C_CEVENT[L_CLOCKD[1]]==0))){pc=100;continue L;}
+if((C_CEVENT[L_CLOCKD[1]]<0)){pc=50;continue L;}
+C_CEVENT[L_CLOCKD[1]]=(C_CEVENT[L_CLOCKD[1]]-1);
+if((C_CEVENT[L_CLOCKD[1]]!=0)){pc=100;continue L;}
 case 50:
-OP[OP_]=(OP[OP_]+2);
-L_LEX[14]=0;
-case 200:
-if((C_PRSVEC[4]>INLNT[INLNT_])){pc=1000;continue L;}
-L_LEX[0]=INBUF[INBUF_+C_PRSVEC[4]-1];
-C_PRSVEC[4]=(C_PRSVEC[4]+1);
-if((L_LEX[0]==".")){pc=1000;continue L;}
-if((L_LEX[0]==",")){pc=1000;continue L;}
-if((L_LEX[0]==" ")){pc=6000;continue L;}
-L_LEX[12]=1;L_LEX[15]=9;
-case 100003:
-if(L_LEX[12]>L_LEX[15]){pc=100004;continue L;}
-if(((L_LEX[0]>=L_LEX[L_LEX[12]])&&(L_LEX[0]<=L_LEX[(L_LEX[12]+1)]))){pc=4000;continue L;}
-case 500:
-L_LEX[12]+=3;pc=100003;continue L;
-case 100004:
-if(VBFLAG[VBFLAG_]){RSPEAK([601],0);}
-return L_LEX[11];
-case 1000:
-if((C_PRSVEC[4]>INLNT[INLNT_])){C_PRSVEC[4]=1;}
-if(((L_LEX[14]==0)&&(OP[OP_]==1))){return L_LEX[11];}
-if((L_LEX[14]==0)){OP[OP_]=(OP[OP_]-2);}
-L_LEX[11]=1;
-return L_LEX[11];
-case 4000:
-L_LEX[16]=(ICHAR(L_LEX[0])-ICHAR(L_LEX[(L_LEX[12]+2)]));
-if((L_LEX[14]>=6)){pc=200;continue L;}
-L_LEX[17]=(OP[OP_]+DIV(L_LEX[14],3));
-L_LEX[18]=OUTBUF[OUTBUF_+L_LEX[17]-1];
-pc=[4100,4200,4300][((L_LEX[14]%3)+1)-1];if(pc!==undefined)continue L;
-case 4100:
-L_LEX[19]=(Math.imul(L_LEX[16],780))|0;
-L_LEX[18]=((L_LEX[18]+L_LEX[19])+L_LEX[19]);
-case 4200:
-L_LEX[18]=((L_LEX[18]+Math.imul(L_LEX[16],39)))|0;
-case 4300:
-L_LEX[18]=(L_LEX[18]+L_LEX[16]);
-OUTBUF[OUTBUF_+L_LEX[17]-1]=ZOR(L_LEX,18,[0],0);
-L_LEX[14]=(L_LEX[14]+1);
-pc=200;continue L;
-case 6000:
-if((L_LEX[14]==0)){pc=200;continue L;}
-pc=50;continue L;
-return L_LEX[11];
+L_CLOCKD[0]=(1)?1:0;
+(yield* CEVAPP(C_CEVENT,L_CLOCKD[1]+25));
+case 100:
+L_CLOCKD[1]+=1;pc=100001;continue L;
+case 100002:
+return L_CLOCKD[0];
+return L_CLOCKD[0];
 }}
-/* objcts.f */
+/* dmain.f */
 function* OAPPLI(RI,RI_,ARG,ARG_){
-function SF_OAPPLI_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-function SF_OAPPLI_QON(R){return (ZAND(C_OBJCTS,R+880,C_OFLAGS,15)!=0)}
+function SF_OAPPLI_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+function SF_OAPPLI_QON(R){return ((C_OBJCTS[R+1000]&C_OFLAGS[15])!=0)}
 var pc=0;L:for(;;)switch(pc){case 0:
 if((RI[RI_]==0)){pc=10;continue L;}
 if((RI[RI_]<=L_OAPPLI[18])){pc=100;continue L;}
-if(!((C_PRSVEC[2]<221)&&(C_PRSVEC[2]>0))){pc=100001;continue L;}
-if((C_PRSVEC[2]!=0)){L_OAPPLI[19]=C_OBJCTS[C_PRSVEC[2]+220];}
-case 100001:
-case 100002:
-if((C_PRSVEC[1]!=0)){L_OAPPLI[20]=C_OBJCTS[C_PRSVEC[1]+220];}
+if(((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<=250))){L_OAPPLI[19]=C_OBJCTS[C_PRSVEC[2]+250];}
+if(((C_PRSVEC[1]>0)&&(C_PRSVEC[1]<=250))){L_OAPPLI[20]=C_OBJCTS[C_PRSVEC[1]+250];}
 L_OAPPLI[21]=C_ADVS[C_PLAY[0]+8];
 L_OAPPLI[22]=((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]);
-L_OAPPLI[17]=1;
-pc=[2000,5000,10000,11000,12000,15000,18000,19000,20000,22000,25000,26000,32000,35000,39000,40000,45000,47000,48000,49000,50000,51000,52000,54000,55000,56000,57000,58000,59000,60000,61000,62000][(RI[RI_]-L_OAPPLI[18])-1];if(pc!==undefined)continue L;
+L_OAPPLI[17]=(1)?1:0;
+pc=[2000,5000,10000,11000,12000,15000,18000,19000,20000,22000,25000,26000,32000,35000,39000,40000,45000,47000,48000,49000,50000,51000,52000,54000,55000,56000,57000,58000,59000,60000,61000][(RI[RI_]-L_OAPPLI[18])-1];if(pc!==undefined)continue L;
 BUG([6],0,RI,RI_);
 case 10:
-L_OAPPLI[17]=0;
+L_OAPPLI[17]=(0)?1:0;
 return L_OAPPLI[17];
 case 100:
-if((RI[RI_]<32)){L_OAPPLI[17]=SOBJS(RI,RI_,ARG,ARG_);}
-if((RI[RI_]>=32)){L_OAPPLI[17]=NOBJS(RI,RI_,ARG,ARG_);}
+if((RI[RI_]<32)){L_OAPPLI[17]=(SOBJS(RI,RI_,ARG,ARG_))?1:0;}
+if((RI[RI_]>=32)){L_OAPPLI[17]=(NOBJS(RI,RI_,ARG,ARG_))?1:0;}
 return L_OAPPLI[17];
 case 2000:
 if((C_PLAY[1]!=C_RINDEX[16])){pc=10;continue L;}
-L_OAPPLI[17]=OPNCLS(C_OINDEX,4,[123],0,[124],0);
+L_OAPPLI[17]=(OPNCLS(C_OINDEX,4,[123],0,[124],0))?1:0;
 return L_OAPPLI[17];
 case 5000:
 if((C_PRSVEC[0]!=C_VINDEX[42])){pc=5050;continue L;}
@@ -11155,53 +7590,50 @@ L_OAPPLI[23]=L_OAPPLI[20];
 L_OAPPLI[20]=L_OAPPLI[19];
 L_OAPPLI[19]=L_OAPPLI[23];
 case 5050:
-if(((C_PRSVEC[2]==C_OINDEX[8])||(C_PRSVEC[2]==C_OINDEX[119]))){pc=5100;continue L;}
-RSPEAK([561],0);
+if((C_PRSVEC[0]!=C_VINDEX[56])){pc=5100;continue L;}
+NEWSTA(C_PRSVEC,2,[132],0,[0],0,[0],0,[0],0);
 return L_OAPPLI[17];
 case 5100:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=5400;continue L;}
-if(((C_OBJCTS[C_OINDEX[7]+2420]==C_PLAY[0])&&(C_OBJCTS[C_PRSVEC[2]+2640]!=C_OINDEX[7]))){pc=5500;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2640]==0)){pc=5200;continue L;}
-if(SF_OAPPLI_QOPEN(C_OBJCTS[C_PRSVEC[2]+2640])){pc=5200;continue L;}
-RSPSUB([525],0,C_OBJCTS,C_OBJCTS[C_PRSVEC[2]+2640]+220);
+if((((C_PRSVEC[0]!=C_VINDEX[53])&&(C_PRSVEC[0]!=C_VINDEX[55]))&&(C_PRSVEC[0]!=C_VINDEX[54]))){pc=5200;continue L;}
+if((L_OAPPLI[21]!=0)){pc=5150;continue L;}
+NEWSTA(C_PRSVEC,2,[133],0,[0],0,[0],0,[0],0);
+return L_OAPPLI[17];
+case 5150:
+NEWSTA(C_OINDEX,8,[0],0,[0],0,L_OAPPLI,21,[0],0);
+RSPSUB([296],0,C_OBJCTS,L_OAPPLI[21]+250);
 return L_OAPPLI[17];
 case 5200:
-RSPEAK([615],0);
+if(((C_PRSVEC[0]!=C_VINDEX[40])&&(C_PRSVEC[0]!=C_VINDEX[52]))){pc=10;continue L;}
+if(((L_OAPPLI[21]==C_PRSVEC[1])&&(L_OAPPLI[21]!=0))){pc=5150;continue L;}
+if(((C_PRSVEC[1]!=0)&&(C_PRSVEC[1]!=C_OINDEX[7]))){pc=5300;continue L;}
+if((C_OBJCTS[C_OINDEX[7]+2750]!=C_PLAY[0])){pc=5400;continue L;}
+L_OAPPLI[23]=612;
+if((!SF_OAPPLI_QOPEN(C_OINDEX[7]))){pc=5250;continue L;}
+L_OAPPLI[23]=613;
+if((!QEMPTY(C_OINDEX,7))){pc=5250;continue L;}
+L_OAPPLI[23]=614;
+NEWSTA(C_OINDEX,8,[0],0,[0],0,C_OINDEX,7,[0],0);
+case 5250:
+RSPEAK(L_OAPPLI,23);
 return L_OAPPLI[17];
-case 5400:
-if((C_PRSVEC[0]!=C_VINDEX[52])){pc=5700;continue L;}
-if(((L_OAPPLI[21]!=0)&&(C_PRSVEC[1]==L_OAPPLI[21]))){pc=5800;continue L;}
-if((C_PRSVEC[1]==C_OINDEX[7])){pc=5500;continue L;}
+case 5300:
 RSPSUB([297],0,L_OAPPLI,20);
 NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
 return L_OAPPLI[17];
-case 5500:
-if(SF_OAPPLI_QOPEN(C_OINDEX[7])){pc=5550;continue L;}
-RSPEAK([612],0);
+case 5400:
+if((((C_OBJCTS[C_OINDEX[8]+3000]==C_OINDEX[7])&&(C_PRSVEC[0]==C_VINDEX[40]))&&(C_PRSVEC[1]==0))){pc=5500;continue L;}
+RSPEAK([615],0);
 return L_OAPPLI[17];
-case 5550:
-if(QEMPTY(C_OINDEX,7)){pc=5600;continue L;}
-RSPEAK([613],0);
+case 5500:
+if(QHERE(C_OINDEX,7,C_PLAY,1)){pc=5600;continue L;}
+RSPSUB([566],0,C_OBJCTS,C_OINDEX[7]+250);
 return L_OAPPLI[17];
 case 5600:
-NEWSTA(C_OINDEX,8,[614],0,[0],0,C_OINDEX,7,[0],0);
-return L_OAPPLI[17];
-case 5700:
-if((((C_PRSVEC[0]!=C_VINDEX[53])&&(C_PRSVEC[0]!=C_VINDEX[55]))&&(C_PRSVEC[0]!=C_VINDEX[54]))){pc=5900;continue L;}
-if((L_OAPPLI[21]!=0)){pc=5800;continue L;}
-NEWSTA(C_PRSVEC,2,[133],0,[0],0,[0],0,[0],0);
-return L_OAPPLI[17];
-case 5800:
-NEWSTA(C_OINDEX,8,[0],0,[0],0,L_OAPPLI,21,[0],0);
-RSPSUB([296],0,C_OBJCTS,L_OAPPLI[21]+220);
-return L_OAPPLI[17];
-case 5900:
-if((C_PRSVEC[0]!=C_VINDEX[56])){pc=10;continue L;}
-NEWSTA(C_PRSVEC,2,[132],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,7,[559],0,[0],0,[0],0,C_PLAY,0);
 return L_OAPPLI[17];
 case 10000:
 if((C_PRSVEC[0]!=C_VINDEX[45])){pc=10500;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2200]==0)){pc=10100;continue L;}
+if((C_OBJCTS[C_PRSVEC[2]+2500]==0)){pc=10100;continue L;}
 NEWSTA(C_PRSVEC,2,[158],0,[0],0,[0],0,[0],0);
 return L_OAPPLI[17];
 case 10100:
@@ -11213,15 +7645,15 @@ if((C_PRSVEC[0]!=C_VINDEX[30])){pc=10600;continue L;}
 RSPEAK([2],0);
 return L_OAPPLI[17];
 case 10600:
-if(((C_PRSVEC[0]!=C_VINDEX[63])||(C_FINDEX[49]!=0))){pc=10;continue L;}
+if(((C_PRSVEC[0]!=C_VINDEX[63])||(C_FINDEX[53]!=0))){pc=10;continue L;}
 RSPEAK([344],0);
 return L_OAPPLI[17];
 case 11000:
-L_OAPPLI[17]=TROLLP(ARG,ARG_);
+L_OAPPLI[17]=(TROLLP(ARG,ARG_))?1:0;
 return L_OAPPLI[17];
 case 12000:
 if((C_PRSVEC[0]!=C_VINDEX[40])){pc=12100;continue L;}
-if((C_OBJCTS[C_OINDEX[11]+2420]==C_PLAY[0])){RSPEAK([160],0);}
+if((C_OBJCTS[C_OINDEX[11]+2750]==C_PLAY[0])){RSPEAK([160],0);}
 pc=10;continue L;
 case 12100:
 if(((((C_PRSVEC[0]!=C_VINDEX[48])&&(C_PRSVEC[0]!=C_VINDEX[47]))||(C_PRSVEC[1]!=C_OINDEX[18]))&&(((C_PRSVEC[0]!=C_VINDEX[49])&&(C_PRSVEC[0]!=C_VINDEX[56]))||(C_PRSVEC[2]!=C_OINDEX[18])))){pc=10;continue L;}
@@ -11233,10 +7665,10 @@ if((C_PRSVEC[0]!=C_VINDEX[56])){pc=15500;continue L;}
 if((C_PRSVEC[2]!=C_OINDEX[23])){pc=15400;continue L;}
 NEWSTA(C_OINDEX,20,[169],0,[0],0,[0],0,[0],0);
 C_OBJCTS[C_OINDEX[23]]=174;
-C_OBJCTS[C_OINDEX[23]+220]=173;
-C_OBJCTS[C_OINDEX[23]+880]=ZAND(C_OBJCTS,C_OINDEX[23]+880,[ZNOT(L_OAPPLI,22)],0);
+C_OBJCTS[C_OINDEX[23]+250]=173;
+C_OBJCTS[C_OINDEX[23]+1000]=(C_OBJCTS[C_OINDEX[23]+1000]&(~L_OAPPLI[22]));
 NEWSTA(C_OINDEX,23,[0],0,C_RINDEX,11,[0],0,[0],0);
-C_FINDEX[7]=1;
+C_FINDEX[7]=(1)?1:0;
 if((!LIT(C_PLAY,1))){RSPEAK([170],0);}
 return L_OAPPLI[17];
 case 15400:
@@ -11244,15 +7676,15 @@ RSPEAK([171],0);
 return L_OAPPLI[17];
 case 15500:
 if(((C_PRSVEC[0]!=C_VINDEX[8])||(C_PRSVEC[2]!=C_OINDEX[20]))){pc=10;continue L;}
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+880,L_OAPPLI,22)==L_OAPPLI[22])){pc=15600;continue L;}
+if(((C_OBJCTS[C_PRSVEC[1]+1000]&L_OAPPLI[22])==L_OAPPLI[22])){pc=15600;continue L;}
 RSPSUB([298],0,L_OAPPLI,20);
 return L_OAPPLI[17];
 case 15600:
-C_FINDEX[30]=1;
+C_FINDEX[30]=(1)?1:0;
 if((C_PRSVEC[1]!=C_OINDEX[23])){pc=15700;continue L;}
 C_OBJCTS[C_OINDEX[23]]=174;
-C_OBJCTS[C_OINDEX[23]+220]=173;
-C_OBJCTS[C_OINDEX[23]+880]=ZAND(C_OBJCTS,C_OINDEX[23]+880,[ZNOT(L_OAPPLI,22)],0);
+C_OBJCTS[C_OINDEX[23]+250]=173;
+C_OBJCTS[C_OINDEX[23]+1000]=(C_OBJCTS[C_OINDEX[23]+1000]&(~L_OAPPLI[22]));
 case 15700:
 (yield* JIGSUP([172],0));
 return L_OAPPLI[17];
@@ -11270,19 +7702,19 @@ NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
 (yield* JIGSUP([182],0));
 return L_OAPPLI[17];
 case 19000:
-L_OAPPLI[17]=LIGHTP(C_OINDEX,31);
+L_OAPPLI[17]=(LIGHTP(C_OINDEX,31))?1:0;
 return L_OAPPLI[17];
 case 20000:
-L_OAPPLI[17]=LIGHTP(C_OINDEX,32);
+L_OAPPLI[17]=(LIGHTP(C_OINDEX,32))?1:0;
 return L_OAPPLI[17];
 case 22000:
-L_OAPPLI[17]=(yield* CYCLOP(ARG,ARG_));
+L_OAPPLI[17]=((yield* CYCLOP(ARG,ARG_)))?1:0;
 return L_OAPPLI[17];
 case 25000:
-L_OAPPLI[17]=THIEFP(ARG,ARG_);
+L_OAPPLI[17]=(THIEFP(ARG,ARG_))?1:0;
 return L_OAPPLI[17];
 case 26000:
-L_OAPPLI[17]=OPNCLS(C_OINDEX,41,[208],0,[209],0);
+L_OAPPLI[17]=(OPNCLS(C_OINDEX,41,[208],0,[209],0))?1:0;
 return L_OAPPLI[17];
 case 32000:
 if((C_PRSVEC[0]!=C_VINDEX[40])){pc=32500;continue L;}
@@ -11291,14 +7723,14 @@ return L_OAPPLI[17];
 case 32500:
 if(((C_PRSVEC[0]!=C_VINDEX[45])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=10;continue L;}
 if(C_FINDEX[19]){return L_OAPPLI[17];}
-C_FINDEX[19]=1;
+C_FINDEX[19]=(1)?1:0;
 NEWSTA(C_OINDEX,44,[0],0,C_RINDEX,21,[0],0,[0],0);
 (yield* JIGSUP([229],0));
 return L_OAPPLI[17];
 case 35000:
 RSPEAK([50],0);
-L_OAPPLI[15]=MOVETO(C_BATS,(ZRND([9],0)+1)-1,C_PLAY,0);
-L_OAPPLI[15]=(yield* RMDESC([0],0));
+L_OAPPLI[15]=(MOVETO(C_BATS,(RND([9],0)+1)-1,C_PLAY,0))?1:0;
+L_OAPPLI[15]=((yield* RMINFO([+0],0)))?1:0;
 return L_OAPPLI[17];
 case 39000:
 if((C_PRSVEC[0]!=C_VINDEX[16])){pc=10;continue L;}
@@ -11307,18 +7739,18 @@ if(((C_PLAY[1]==C_RINDEX[37])||(C_PLAY[1]==C_RINDEX[34]))){pc=39200;continue L;}
 RSPEAK([244],0);
 return L_OAPPLI[17];
 case 39200:
-C_OBJCTS[C_OINDEX[48]+880]=ZOR(C_OBJCTS,C_OINDEX[48]+880,C_OFLAGS,0);
+C_OBJCTS[C_OINDEX[48]+1000]=(C_OBJCTS[C_OINDEX[48]+1000]|C_OFLAGS[0]);
 C_FINDEX[26]=((!C_FINDEX[26]))?1:0;
 L_OAPPLI[23]=245;
 if(C_FINDEX[26]){L_OAPPLI[23]=246;}
 RSPEAK(L_OAPPLI,23);
 return L_OAPPLI[17];
 case 39500:
-C_FINDEX[26]=0;
+C_FINDEX[26]=(0)?1:0;
 (yield* JIGSUP([247],0));
 return L_OAPPLI[17];
 case 40000:
-L_OAPPLI[17]=BALLOP(ARG,ARG_);
+L_OAPPLI[17]=(BALLOP(ARG,ARG_))?1:0;
 return L_OAPPLI[17];
 case 45000:
 if((C_PRSVEC[0]!=C_VINDEX[61])){pc=45100;continue L;}
@@ -11334,17 +7766,17 @@ case 47000:
 if((C_FINDEX[1]||(C_PRSVEC[0]!=C_VINDEX[40]))){pc=10;continue L;}
 if((C_PLAY[0]!=C_AINDEX[0])){pc=47500;continue L;}
 RSPEAK([263],0);
-if((C_OBJCTS[C_OINDEX[84]+2200]!=C_PLAY[1])){pc=47200;continue L;}
-L_OAPPLI[15]=MOVETO(C_RINDEX,48,C_PLAY,0);
+if((C_OBJCTS[C_OINDEX[84]+2500]!=C_PLAY[1])){pc=47200;continue L;}
+L_OAPPLI[15]=(MOVETO(C_RINDEX,48,C_PLAY,0))?1:0;
 NEWSTA(C_OINDEX,84,[0],0,C_RINDEX,48,[0],0,[0],0);
 C_ADVS[C_AINDEX[1]]=C_RINDEX[48];
-C_OBJCTS[C_OINDEX[84]+880]=ZOR(C_OBJCTS,C_OINDEX[84]+880,C_OFLAGS,6);
+C_OBJCTS[C_OINDEX[84]+1000]=(C_OBJCTS[C_OINDEX[84]+1000]|C_OFLAGS[6]);
 C_CEVENT[C_CINDEX[13]]=10;
 return L_OAPPLI[17];
 case 47200:
 NEWSTA(C_OINDEX,74,[0],0,[0],0,[0],0,[0],0);
-C_ROOMS[C_RINDEX[47]+801]=ZOR(C_ROOMS,C_RINDEX[47]+801,C_RFLAG,7);
-C_ROOMS[C_RINDEX[47]+601]=147;
+C_ROOMS[C_RINDEX[47]+861]=(C_ROOMS[C_RINDEX[47]+861]|C_RFLAG[7]);
+C_ROOMS[C_RINDEX[47]+646]=147;
 (yield* JIGSUP([148],0));
 return L_OAPPLI[17];
 case 47500:
@@ -11362,61 +7794,61 @@ return L_OAPPLI[17];
 case 48100:
 L_OAPPLI[23]=267;
 if(C_FINDEX[4]){L_OAPPLI[23]=266;}
-C_FINDEX[4]=1;
+C_FINDEX[4]=(1)?1:0;
 RSPEAK(L_OAPPLI,23);
 return L_OAPPLI[17];
 case 48200:
 L_OAPPLI[23]=266;
 if(C_FINDEX[4]){L_OAPPLI[23]=268;}
-C_FINDEX[4]=0;
+C_FINDEX[4]=(0)?1:0;
 RSPEAK(L_OAPPLI,23);
 return L_OAPPLI[17];
 case 48300:
 C_FINDEX[3]=((!C_FINDEX[3]))?1:0;
 if((!QHERE(C_OINDEX,26,C_RINDEX,19))){return L_OAPPLI[17];}
 RSPEAK([269],0);
-C_OBJCTS[C_OINDEX[26]+880]=ZXOR(C_OBJCTS,C_OINDEX[26]+880,C_OFLAGS,0);
-if(C_FINDEX[3]){C_ROOMS[C_RINDEX[19]+801]=ZAND(C_ROOMS,C_RINDEX[19]+801,[ZNOT(C_RFLAG,0)],0);}
+C_OBJCTS[C_OINDEX[26]+1000]=(C_OBJCTS[C_OINDEX[26]+1000]^C_OFLAGS[0]);
+if(C_FINDEX[3]){C_ROOMS[C_RINDEX[19]+861]=(C_ROOMS[C_RINDEX[19]+861]&(~C_RFLAG[0]));}
 return L_OAPPLI[17];
 case 49000:
 if((C_PRSVEC[0]==C_VINDEX[33])){pc=49100;continue L;}
 if(((C_PRSVEC[0]!=C_VINDEX[46])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=10;continue L;}
 NEWSTA(C_OINDEX,76,[270],0,[0],0,[0],0,[0],0);
 case 49100:
-C_ROOMS[C_PLAY[1]+801]=ZOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,7);
-C_ROOMS[C_PLAY[1]+601]=271;
+C_ROOMS[C_PLAY[1]+861]=(C_ROOMS[C_PLAY[1]+861]|C_RFLAG[7]);
+C_ROOMS[C_PLAY[1]+646]=271;
 (yield* JIGSUP([272],0));
 return L_OAPPLI[17];
 case 50000:
 if((ARG[ARG_]!=2)){pc=10;continue L;}
-if(((C_OBJCTS[C_OINDEX[8]+2640]!=C_OINDEX[79])||C_FINDEX[2])){pc=50500;continue L;}
-C_FINDEX[2]=1;
+if(((C_OBJCTS[C_OINDEX[8]+3000]!=C_OINDEX[79])||C_FINDEX[2])){pc=50500;continue L;}
+C_FINDEX[2]=(1)?1:0;
 C_CEVENT[C_CINDEX[12]]=100;
 NEWSTA(C_OINDEX,79,[290],0,C_RINDEX,49,[0],0,[0],0);
 pc=50900;continue L;
 case 50500:
-if(((C_OBJCTS[C_OINDEX[8]+2640]==C_OINDEX[79])||(!C_FINDEX[2]))){pc=10;continue L;}
-C_FINDEX[2]=0;
+if(((C_OBJCTS[C_OINDEX[8]+3000]==C_OINDEX[79])||(!C_FINDEX[2]))){pc=10;continue L;}
+C_FINDEX[2]=(0)?1:0;
 NEWSTA(C_OINDEX,79,[291],0,C_RINDEX,50,[0],0,[0],0);
 case 50900:
 if((L_OAPPLI[21]!=C_OINDEX[79])){return L_OAPPLI[17];}
-L_OAPPLI[15]=MOVETO(C_OBJCTS,C_OINDEX[79]+2200,C_PLAY,0);
-L_OAPPLI[15]=(yield* RMDESC([0],0));
+L_OAPPLI[15]=(MOVETO(C_OBJCTS,C_OINDEX[79]+2500,C_PLAY,0))?1:0;
+L_OAPPLI[15]=((yield* RMINFO([+0],0)))?1:0;
 return L_OAPPLI[17];
 case 51000:
 if((((C_PRSVEC[0]!=C_VINDEX[43])||(C_PRSVEC[2]!=C_OINDEX[80]))||(C_PLAY[1]!=C_RINDEX[51]))){pc=10;continue L;}
 NEWSTA(C_OINDEX,80,[273],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[84]+880]=ZAND(C_OBJCTS,C_OINDEX[84]+880,[ZNOT(C_OFLAGS,0)],0);
+C_OBJCTS[C_OINDEX[84]+1000]=(C_OBJCTS[C_OINDEX[84]+1000]&(~C_OFLAGS[0]));
 L_OAPPLI[23]=1;L_OAPPLI[24]=C_OBJCTS[0];
-case 100003:
-if(L_OAPPLI[23]>L_OAPPLI[24]){pc=100004;continue L;}
-if(((C_OBJCTS[L_OAPPLI[23]+2200]!=C_RINDEX[51])||(C_OBJCTS[L_OAPPLI[23]+1760]==10000))){pc=51100;continue L;}
-C_OBJCTS[L_OAPPLI[23]+1760]=(Math.imul(C_OBJCTS[L_OAPPLI[23]+1760],64))|0;
-C_OBJCTS[L_OAPPLI[23]+2200]=C_RINDEX[52];
+case 100001:
+if(L_OAPPLI[23]>L_OAPPLI[24]){pc=100002;continue L;}
+if(((C_OBJCTS[L_OAPPLI[23]+2500]!=C_RINDEX[51])||(C_OBJCTS[L_OAPPLI[23]+2000]==10000))){pc=51100;continue L;}
+C_OBJCTS[L_OAPPLI[23]+2000]=(Math.imul(C_OBJCTS[L_OAPPLI[23]+2000],64))|0;
+C_OBJCTS[L_OAPPLI[23]+2500]=C_RINDEX[52];
 case 51100:
-L_OAPPLI[23]+=1;pc=100003;continue L;
-case 100004:
-L_OAPPLI[17]=MOVETO(C_RINDEX,52,C_PLAY,0);
+L_OAPPLI[23]+=1;pc=100001;continue L;
+case 100002:
+L_OAPPLI[17]=(MOVETO(C_RINDEX,52,C_PLAY,0))?1:0;
 return L_OAPPLI[17];
 case 52000:
 if((C_PRSVEC[0]!=C_VINDEX[9])){pc=52200;continue L;}
@@ -11429,31 +7861,31 @@ return L_OAPPLI[17];
 case 52200:
 if((((C_PRSVEC[0]!=C_VINDEX[56])||(C_PRSVEC[2]!=C_OINDEX[82]))||(C_PRSVEC[1]!=C_OINDEX[77]))){pc=52300;continue L;}
 NEWSTA(C_OINDEX,77,[280],0,[0],0,[0],0,[0],0);
-C_OBJCTS[C_OINDEX[78]+880]=ZOR(C_OBJCTS,C_OINDEX[78]+880,C_OFLAGS,0);
+C_OBJCTS[C_OINDEX[78]+1000]=(C_OBJCTS[C_OINDEX[78]+1000]|C_OFLAGS[0]);
 return L_OAPPLI[17];
 case 52300:
 if((((C_PLAY[1]!=C_RINDEX[51])&&(C_PLAY[1]!=C_RINDEX[52]))&&(C_PLAY[1]!=C_RINDEX[53]))){pc=10;continue L;}
 if((((C_PRSVEC[0]!=C_VINDEX[43])&&(C_PRSVEC[0]!=C_VINDEX[56]))||(C_PRSVEC[2]!=C_OINDEX[81]))){pc=52400;continue L;}
 NEWSTA(C_OINDEX,81,[0],0,[0],0,[0],0,[0],0);
-C_ROOMS[C_PLAY[1]+801]=ZOR(C_ROOMS,C_PLAY[1]+801,C_RFLAG,7);
-C_ROOMS[C_PLAY[1]+601]=281;
+C_ROOMS[C_PLAY[1]+861]=(C_ROOMS[C_PLAY[1]+861]|C_RFLAG[7]);
+C_ROOMS[C_PLAY[1]+646]=281;
 (yield* JIGSUP([282],0));
 return L_OAPPLI[17];
 case 52400:
 if(((C_PRSVEC[0]!=C_VINDEX[43])||(C_PRSVEC[2]!=C_OINDEX[83]))){pc=10;continue L;}
 NEWSTA(C_OINDEX,83,[283],0,[0],0,[0],0,[0],0);
 if((C_PLAY[1]!=C_RINDEX[52])){pc=52500;continue L;}
-C_OBJCTS[C_OINDEX[84]+880]=ZOR(C_OBJCTS,C_OINDEX[84]+880,C_OFLAGS,0);
+C_OBJCTS[C_OINDEX[84]+1000]=(C_OBJCTS[C_OINDEX[84]+1000]|C_OFLAGS[0]);
 L_OAPPLI[23]=1;L_OAPPLI[25]=C_OBJCTS[0];
-case 100005:
-if(L_OAPPLI[23]>L_OAPPLI[25]){pc=100006;continue L;}
-if(((C_OBJCTS[L_OAPPLI[23]+2200]!=C_PLAY[1])||(C_OBJCTS[L_OAPPLI[23]+1760]==10000))){pc=52450;continue L;}
-C_OBJCTS[L_OAPPLI[23]+2200]=C_RINDEX[51];
-C_OBJCTS[L_OAPPLI[23]+1760]=DIV(C_OBJCTS[L_OAPPLI[23]+1760],64);
+case 100003:
+if(L_OAPPLI[23]>L_OAPPLI[25]){pc=100004;continue L;}
+if(((C_OBJCTS[L_OAPPLI[23]+2500]!=C_PLAY[1])||(C_OBJCTS[L_OAPPLI[23]+2000]==10000))){pc=52450;continue L;}
+C_OBJCTS[L_OAPPLI[23]+2500]=C_RINDEX[51];
+C_OBJCTS[L_OAPPLI[23]+2000]=DIV(C_OBJCTS[L_OAPPLI[23]+2000],64);
 case 52450:
-L_OAPPLI[23]+=1;pc=100005;continue L;
-case 100006:
-L_OAPPLI[17]=MOVETO(C_RINDEX,51,C_PLAY,0);
+L_OAPPLI[23]+=1;pc=100003;continue L;
+case 100004:
+L_OAPPLI[17]=(MOVETO(C_RINDEX,51,C_PLAY,0))?1:0;
 return L_OAPPLI[17];
 case 52500:
 (yield* JIGSUP([284],0));
@@ -11476,13 +7908,13 @@ if(((C_PRSVEC[0]!=C_VINDEX[47])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=10;continue L;
 return L_OAPPLI[17];
 case 56000:
 if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-if((C_FINDEX[59]!=0)){pc=56100;continue L;}
+if((C_FINDEX[63]!=0)){pc=56100;continue L;}
 L_OAPPLI[23]=731;
-if(((C_FINDEX[57]%180)==0)){L_OAPPLI[23]=732;}
+if(((C_FINDEX[61]%180)==0)){L_OAPPLI[23]=732;}
 RSPEAK(L_OAPPLI,23);
 return L_OAPPLI[17];
 case 56100:
-if((C_FINDEX[58]!=C_RINDEX[67])){pc=56200;continue L;}
+if((C_FINDEX[62]!=C_RINDEX[67])){pc=56200;continue L;}
 RSPEAK([733],0);
 (yield* JIGSUP([685],0));
 return L_OAPPLI[17];
@@ -11490,22 +7922,22 @@ case 56200:
 L_OAPPLI[23]=831;
 if(((C_PRSVEC[2]==C_OINDEX[96])||(C_PRSVEC[2]==C_OINDEX[95]))){L_OAPPLI[23]=830;}
 RSPEAK(L_OAPPLI,23);
-C_FINDEX[57]=((((C_FINDEX[57]+45)+Math.imul(270,(L_OAPPLI[23]-830)))%360))|0;
-RSPSUB([734],0,[(695+DIV(C_FINDEX[57],45))],0);
+C_FINDEX[61]=((((C_FINDEX[61]+45)+Math.imul(270,(L_OAPPLI[23]-830)))%360))|0;
+RSPSUB([734],0,[(695+DIV(C_FINDEX[61],45))],0);
 if(C_FINDEX[38]){RSPEAK([730],0);}
-C_FINDEX[38]=0;
+C_FINDEX[38]=(0)?1:0;
 return L_OAPPLI[17];
 case 57000:
 if((C_PRSVEC[0]!=C_VINDEX[20])){pc=10;continue L;}
-if(((C_FINDEX[57]%180)==0)){pc=57100;continue L;}
+if(((C_FINDEX[61]%180)==0)){pc=57100;continue L;}
 RSPEAK([735],0);
 return L_OAPPLI[17];
 case 57100:
 if((C_PRSVEC[2]!=C_OINDEX[97])){pc=57300;continue L;}
-if(((((C_FINDEX[58]==C_RINDEX[66])&&(C_FINDEX[57]==180))||((C_FINDEX[58]==C_RINDEX[68])&&(C_FINDEX[57]==0)))||(C_FINDEX[58]==C_RINDEX[67]))){pc=57200;continue L;}
+if(((((C_FINDEX[62]==C_RINDEX[66])&&(C_FINDEX[61]==180))||((C_FINDEX[62]==C_RINDEX[68])&&(C_FINDEX[61]==0)))||(C_FINDEX[62]==C_RINDEX[67]))){pc=57200;continue L;}
 RSPEAK([736],0);
-C_FINDEX[38]=1;
-C_CEVENT[C_CINDEX[21]+50]=1;
+C_FINDEX[38]=(1)?1:0;
+C_CEVENT[C_CINDEX[21]+50]=(1)?1:0;
 C_CEVENT[C_CINDEX[21]]=5;
 return L_OAPPLI[17];
 case 57200:
@@ -11513,20 +7945,20 @@ RSPEAK([737],0);
 (yield* JIGSUP([685],0));
 return L_OAPPLI[17];
 case 57300:
-L_OAPPLI[26]=(C_FINDEX[58]-1);
-if((C_FINDEX[57]==0)){L_OAPPLI[26]=(C_FINDEX[58]+1);}
+L_OAPPLI[26]=(C_FINDEX[62]-1);
+if((C_FINDEX[61]==0)){L_OAPPLI[26]=(C_FINDEX[62]+1);}
 if(((L_OAPPLI[26]>=C_RINDEX[64])&&(L_OAPPLI[26]<=C_RINDEX[68]))){pc=57400;continue L;}
 RSPEAK([738],0);
 return L_OAPPLI[17];
 case 57400:
 L_OAPPLI[23]=699;
-if((C_FINDEX[57]==0)){L_OAPPLI[23]=695;}
+if((C_FINDEX[61]==0)){L_OAPPLI[23]=695;}
 L_OAPPLI[27]=739;
-if((C_FINDEX[59]!=0)){L_OAPPLI[27]=740;}
+if((C_FINDEX[63]!=0)){L_OAPPLI[27]=740;}
 RSPSUB(L_OAPPLI,27,L_OAPPLI,23);
-C_FINDEX[58]=L_OAPPLI[26];
-if((C_FINDEX[58]!=C_RINDEX[67])){return L_OAPPLI[17];}
-if((C_FINDEX[59]!=0)){pc=57500;continue L;}
+C_FINDEX[62]=L_OAPPLI[26];
+if((C_FINDEX[62]!=C_RINDEX[67])){return L_OAPPLI[17];}
+if((C_FINDEX[63]!=0)){pc=57500;continue L;}
 if((C_FINDEX[37]||C_FINDEX[38])){pc=57600;continue L;}
 if((C_FINDEX[39]&&C_FINDEX[40])){return L_OAPPLI[17];}
 RSPEAK([742],0);
@@ -11560,12 +7992,12 @@ case 60000:
 if((C_PRSVEC[0]!=C_VINDEX[40])){pc=10;continue L;}
 RSPEAK([419],0);
 L_OAPPLI[23]=1;L_OAPPLI[28]=3;
-case 100007:
-if(L_OAPPLI[23]>L_OAPPLI[28]){pc=100008;continue L;}
+case 100005:
+if(L_OAPPLI[23]>L_OAPPLI[28]){pc=100006;continue L;}
 if((yield* CLOCKD(L_OAPPLI,29))){return L_OAPPLI[17];}
 case 60100:
-L_OAPPLI[23]+=1;pc=100007;continue L;
-case 100008:
+L_OAPPLI[23]+=1;pc=100005;continue L;
+case 100006:
 return L_OAPPLI[17];
 case 61000:
 if((!C_FINDEX[32])){pc=45000;continue L;}
@@ -11573,40 +8005,1537 @@ if((C_PRSVEC[0]!=C_VINDEX[33])){pc=61100;continue L;}
 L_OAPPLI[23]=793;
 if(SF_OAPPLI_QOPEN(C_OINDEX[70])){L_OAPPLI[23]=794;}
 RSPEAK(L_OAPPLI,23);
-C_OBJCTS[C_OINDEX[70]+1100]=ZOR(C_OBJCTS,C_OINDEX[70]+1100,C_OFLAGS,28);
+C_OBJCTS[C_OINDEX[70]+1250]=(C_OBJCTS[C_OINDEX[70]+1250]|C_OFLAGS[28]);
 return L_OAPPLI[17];
 case 61100:
 if((C_PRSVEC[0]!=C_VINDEX[34])){pc=45000;continue L;}
 L_OAPPLI[23]=795;
 if(SF_OAPPLI_QOPEN(C_OINDEX[70])){L_OAPPLI[23]=796;}
 RSPEAK(L_OAPPLI,23);
-C_OBJCTS[C_OINDEX[70]+1100]=ZAND(C_OBJCTS,C_OINDEX[70]+1100,[ZNOT(C_OFLAGS,28)],0);
+C_OBJCTS[C_OINDEX[70]+1250]=(C_OBJCTS[C_OINDEX[70]+1250]&(~C_OFLAGS[28]));
 if((C_PLAY[1]==C_RINDEX[60])){C_CEVENT[C_CINDEX[19]]=3;}
-return L_OAPPLI[17];
-case 62000:
-if(((C_PUZZLE[(C_FINDEX[67]+1)+23]==(-2))||(C_PUZZLE[(C_FINDEX[67]-1)+23]==(-3)))){pc=62100;continue L;}
-RSPEAK([865],0);
-return L_OAPPLI[17];
-case 62100:
-if(((C_PRSVEC[0]==C_VINDEX[66])||(C_PRSVEC[0]==C_VINDEX[67]))){pc=62200;continue L;}
-RSPEAK([866],0);
-return L_OAPPLI[17];
-case 62200:
-if(((C_FINDEX[67]==10)&&(C_PUZZLE[(C_FINDEX[67]+1)+23]==(-2)))){pc=62300;continue L;}
-RSPEAK([867],0);
-return L_OAPPLI[17];
-case 62300:
-L_OAPPLI[15]=MOVETO(C_RINDEX,83,C_PLAY,0);
-L_OAPPLI[15]=(yield* RMDESC([3],0));
 return L_OAPPLI[17];
 return L_OAPPLI[17];
 }}
-/* rooms.f */
-function* RAPPL1(RI,RI_){
-function SF_RAPPL1_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-function SF_RAPPL1_QON(R){return (ZAND(C_OBJCTS,R+880,C_OFLAGS,15)!=0)}
+/* dmain.f */
+function* SVERBS(RI,RI_){
+function SF_SVERBS_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
 var pc=0;L:for(;;)switch(pc){case 0:
-L_RAPPL1[7]=1;
+L_SVERBS[151]=(1)?1:0;
+if(((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<=250))){L_SVERBS[152]=C_OBJCTS[C_PRSVEC[2]+250];}
+if(((C_PRSVEC[1]>0)&&(C_PRSVEC[1]<=250))){L_SVERBS[153]=C_OBJCTS[C_PRSVEC[1]+250];}
+if((RI[RI_]==0)){BUG([7],0,RI,RI_);}
+if((RI[RI_]<=L_SVERBS[154])){return L_SVERBS[151];}
+if((RI[RI_]<=L_SVERBS[155])){pc=100;continue L;}
+pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000,28000][(RI[RI_]-L_SVERBS[155])-1];if(pc!==undefined)continue L;
+BUG([7],0,RI,RI_);
+case 10:
+L_SVERBS[151]=(0)?1:0;
+return L_SVERBS[151];
+case 100:
+L_SVERBS[156]=L_SVERBS[(RI[RI_]-L_SVERBS[154])+6];
+L_SVERBS[157]=DIV(L_SVERBS[156],1000);
+if((L_SVERBS[157]!=0)){L_SVERBS[156]=((L_SVERBS[156]%1000)+RND(L_SVERBS,157));}
+RSPEAK(L_SVERBS,156);
+return L_SVERBS[151];
+case 1000:
+C_FINDEX[21]=(1)?1:0;
+C_FINDEX[22]=(0)?1:0;
+RSPEAK([326],0);
+return L_SVERBS[151];
+case 2000:
+C_FINDEX[21]=(0)?1:0;
+C_FINDEX[22]=(0)?1:0;
+RSPEAK([327],0);
+return L_SVERBS[151];
+case 3000:
+C_FINDEX[22]=(1)?1:0;
+RSPEAK([328],0);
+return L_SVERBS[151];
+case 4000:
+if((C_PLAY[0]!=C_AINDEX[2])){pc=4100;continue L;}
+RSPEAK([781],0);
+C_CEVENT[C_CINDEX[23]]=0;
+return L_SVERBS[151];
+case 4100:
+if((C_PLAY[0]==C_AINDEX[0])){RSPEAK([664],0);}
+return L_SVERBS[151];
+case 5000:
+var W=WSTART("' V',I1,'.',I2,A1");W.put(C_VERS[0]);W.put(C_VERS[1]);W.put(C_VERS[2]);W.end();
+C_PLAY[2]=(1)?1:0;
+return L_SVERBS[151];
+case 6000:
+L_SVERBS[156]=330;
+if(((C_ROOMS[C_PLAY[1]+861]&(C_RFLAG[3]+C_RFLAG[6]))==0)){L_SVERBS[156]=(331+RND([3],0));}
+RSPEAK(L_SVERBS,156);
+return L_SVERBS[151];
+case 7000:
+if((C_PLAY[1]==C_RINDEX[35])){pc=7100;continue L;}
+RSPEAK([334],0);
+return L_SVERBS[151];
+case 7100:
+(yield* JIGSUP([335],0));
+return L_SVERBS[151];
+case 8000:
+if(((C_PLAY[1]==C_RINDEX[30])&&QHERE(C_OINDEX,37,C_PLAY,1))){pc=8100;continue L;}
+RSPEAK([336],0);
+return L_SVERBS[151];
+case 8100:
+NEWSTA(C_OINDEX,37,[337],0,[0],0,[0],0,[0],0);
+C_FINDEX[11]=(1)?1:0;
+C_FINDEX[12]=(1)?1:0;
+C_OBJCTS[C_OINDEX[37]+1250]=(C_OBJCTS[C_OINDEX[37]+1250]&(~C_OFLAGS[23]));
+return L_SVERBS[151];
+case 9000:
+if((C_FINDEX[9]||(C_PLAY[1]!=C_RINDEX[20]))){pc=9100;continue L;}
+C_FINDEX[9]=(1)?1:0;
+RSPEAK([338],0);
+return L_SVERBS[151];
+case 9100:
+RSPEAK([339],0);
+return L_SVERBS[151];
+case 10000:
+if((C_PLAY[1]!=C_RINDEX[23])){pc=10050;continue L;}
+if(MOVETO(C_RINDEX,7,C_PLAY,0)){pc=10100;continue L;}
+case 10050:
+RSPEAK([340],0);
+return L_SVERBS[151];
+case 10100:
+L_SVERBS[6]=((yield* RMINFO([+1],0)))?1:0;
+return L_SVERBS[151];
+case 11000:
+if((C_PLAY[1]!=C_RINDEX[22])){pc=11050;continue L;}
+if(MOVETO(C_RINDEX,26,C_PLAY,0)){pc=10100;continue L;}
+case 11050:
+RSPEAK([341],0);
+return L_SVERBS[151];
+case 12000:
+if((C_PLAY[1]!=C_RINDEX[26])){pc=12050;continue L;}
+if(MOVETO(C_RINDEX,22,C_PLAY,0)){pc=10100;continue L;}
+case 12050:
+RSPEAK([341],0);
+return L_SVERBS[151];
+case 13000:
+L_SVERBS[156]=342;
+if((C_PRSVEC[2]==C_OINDEX[63])){L_SVERBS[156]=252;}
+RSPEAK(L_SVERBS,156);
+return L_SVERBS[151];
+case 14000:
+SCORE([+0],0);
+return L_SVERBS[151];
+case 15000:
+SCORE([+1],0);
+if((!(yield* YESNO([343],0,[0],0,[0],0)))){return L_SVERBS[151];}
+ICLOSE("DBCH");
+EXIT();
+case 16000:
+if((C_PLAY[0]!=C_AINDEX[2])){return L_SVERBS[151];}
+RSPEAK([782],0);
+C_CEVENT[C_CINDEX[23]]=(-1);
+return L_SVERBS[151];
+case 17000:
+if(((C_SCREEN[1]==0)||((C_PRSVEC[2]!=C_OINDEX[88])&&((C_PRSVEC[2]!=C_OINDEX[114])||(C_PLAY[1]!=C_RINDEX[59]))))){pc=17100;continue L;}
+C_SCREEN[2]=C_SCREEN[1];
+C_PRSVEC[2]=0;
+C_CEVENT[C_CINDEX[16]]=6;
+RSPEAK([668],0);
+L_SVERBS[6]=(MOVETO(C_SCREEN,1,C_PLAY,0))?1:0;
+L_SVERBS[6]=((yield* RMINFO([+1],0)))?1:0;
+return L_SVERBS[151];
+case 17100:
+if((C_PLAY[1]!=C_SCREEN[2])){pc=17300;continue L;}
+L_SVERBS[156]=1;L_SVERBS[158]=12;
+case 100001:
+if(L_SVERBS[156]>L_SVERBS[158]){pc=100002;continue L;}
+if(((C_SCREEN[L_SVERBS[156]+10]==C_PLAY[1])&&(C_SCREEN[(L_SVERBS[156]+1)+10]==C_PRSVEC[2]))){pc=17500;continue L;}
+case 17200:
+L_SVERBS[156]+=3;pc=100001;continue L;
+case 100002:
+case 17300:
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[2])!=0)){pc=17400;continue L;}
+L_SVERBS[156]=669;
+if((C_PRSVEC[2]==C_OINDEX[88])){L_SVERBS[156]=670;}
+RSPSUB(L_SVERBS,156,L_SVERBS,152);
+return L_SVERBS[151];
+case 17400:
+L_SVERBS[156]=671;
+if((C_OBJCTS[C_PRSVEC[2]+2500]!=0)){L_SVERBS[156]=(552+RND([5],0));}
+RSPEAK(L_SVERBS,156);
+return L_SVERBS[151];
+case 17500:
+C_PRSVEC[2]=C_SCREEN[(L_SVERBS[156]+2)+10];
+L_SVERBS[156]=1;L_SVERBS[159]=8;
+case 100003:
+if(L_SVERBS[156]>L_SVERBS[159]){pc=100004;continue L;}
+if((C_PRSVEC[2]==C_SCREEN[L_SVERBS[156]+2])){C_SCREEN[1]=C_SCREEN[(L_SVERBS[156]+1)+2];}
+case 17600:
+L_SVERBS[156]+=2;pc=100003;continue L;
+case 100004:
+C_CEVENT[C_CINDEX[16]]=0;
+RSPEAK([668],0);
+L_SVERBS[6]=(MOVETO(C_RINDEX,59,C_PLAY,0))?1:0;
+L_SVERBS[6]=((yield* RMINFO([+1],0)))?1:0;
+return L_SVERBS[151];
+case 18000:
+L_SVERBS[156]=359;
+if((C_PRSVEC[2]==C_OINDEX[29])){L_SVERBS[156]=360;}
+RSPEAK(L_SVERBS,156);
+return L_SVERBS[151];
+case 19000:
+if((C_PRSVEC[2]==C_OINDEX[109])){pc=19100;continue L;}
+RSPEAK([362],0);
+return L_SVERBS[151];
+case 19100:
+if((C_PRSVEC[1]!=0)){pc=19200;continue L;}
+RSPEAK([363],0);
+return L_SVERBS[151];
+case 19200:
+if(((C_PRSVEC[1]==C_OINDEX[34])&&(C_OBJCTS[C_OINDEX[34]+2750]==C_PLAY[0]))){pc=19300;continue L;}
+RSPSUB([364],0,L_SVERBS,153);
+return L_SVERBS[151];
+case 19300:
+(yield* JIGSUP([365],0));
+return L_SVERBS[151];
+case 20000:
+if((C_PRSVEC[2]==C_OINDEX[56])){return L_SVERBS[151];}
+L_SVERBS[156]=392;
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[13])==0)){L_SVERBS[156]=393;}
+RSPSUB(L_SVERBS,156,L_SVERBS,152);
+return L_SVERBS[151];
+case 21000:
+GTTIME(L_SVERBS,160);
+L_SVERBS[156]=DIV(L_SVERBS[160],60);
+L_SVERBS[157]=(L_SVERBS[160]%60);
+var W=WSTART("' You have been playing Dungeon for ',$");W.end();
+if((L_SVERBS[156]!=0)){var W=WSTART("'+',I3,' hour',$");W.put(L_SVERBS[156]);W.end();}
+if((L_SVERBS[156]>=2)){var W=WSTART("'+s and ',$");W.end();}
+if((L_SVERBS[156]==1)){var W=WSTART("'+ and ',$");W.end();}
+if((L_SVERBS[157]==1)){var W=WSTART("'+',I2,' minute.'");W.put(L_SVERBS[157]);W.end();}
+if((L_SVERBS[157]!=1)){var W=WSTART("'+',I2,' minutes.'");W.put(L_SVERBS[157]);W.end();}
+C_PLAY[2]=(1)?1:0;
+return L_SVERBS[151];
+case 22000:
+if((C_PRSVEC[2]==0)){pc=22200;continue L;}
+if(QHERE(C_PRSVEC,2,C_PLAY,1)){pc=22100;continue L;}
+RSPEAK([447],0);
+return L_SVERBS[151];
+case 22100:
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[24])==0)){pc=22300;continue L;}
+RSPSUB([448],0,L_SVERBS,152);
+return L_SVERBS[151];
+case 22200:
+if((!FINDXT(C_XSRCH,2,C_PLAY,1))){pc=22300;continue L;}
+if(((C_CURXT[0]==C_XPARS[10])||((C_CURXT[0]==C_XPARS[11])&&(!C_FINDEX[C_CURXT[4]-1])))){pc=22400;continue L;}
+case 22300:
+RSPEAK([(314+RND([5],0))],0);
+return L_SVERBS[151];
+case 22400:
+(yield* JIGSUP([(449+RND([4],0))],0));
+return L_SVERBS[151];
+case 23000:
+if(((C_PRSVEC[2]==C_OINDEX[42])&&(C_PLAY[1]==C_RINDEX[5]))){pc=23200;continue L;}
+case 23100:
+RSPEAK([464],0);
+return L_SVERBS[151];
+case 23200:
+C_FINDEX[24]=(0)?1:0;
+RSPEAK([214],0);
+C_EXITS[(C_ROOMS[C_PLAY[1]+216]+1)]=214;
+return L_SVERBS[151];
+case 24000:
+if(((C_PRSVEC[2]!=C_OINDEX[42])||(C_PLAY[1]!=C_RINDEX[5]))){pc=23100;continue L;}
+if((C_PRSVEC[1]==C_OINDEX[19])){pc=24200;continue L;}
+RSPSUB([465],0,L_SVERBS,153);
+return L_SVERBS[151];
+case 24200:
+C_FINDEX[24]=(1)?1:0;
+RSPEAK([217],0);
+C_EXITS[(C_ROOMS[C_PLAY[1]+216]+1)]=217;
+return L_SVERBS[151];
+case 25000:
+L_SVERBS[156]=FIGHTS(C_PLAY,0,[+0],0);
+L_SVERBS[157]=C_ADVS[C_PLAY[0]+20];
+L_SVERBS[160]=Math.min((L_SVERBS[156]+L_SVERBS[157]),4);
+if((!C_CEVENT[C_CINDEX[0]+50])){L_SVERBS[157]=0;}
+L_SVERBS[161]=Math.min(4,Math.abs(L_SVERBS[157]));
+RSPEAK([(473+L_SVERBS[161])],0);
+L_SVERBS[156]=((Math.imul(30,((-L_SVERBS[157])-1))+C_CEVENT[C_CINDEX[0]]))|0;
+if((L_SVERBS[157]!=0)){var W=WSTART("' You will be cured after ',I3,' moves.'");W.put(L_SVERBS[156]);W.end();}
+RSPEAK([(478+L_SVERBS[160])],0);
+if((C_STATE[1]!=0)){RSPEAK([(482+C_STATE[1])],0);}
+return L_SVERBS[151];
+case 26000:
+L_SVERBS[156]=1;L_SVERBS[162]=6;
+case 100005:
+if(L_SVERBS[156]>L_SVERBS[162]){pc=100006;continue L;}
+L_SVERBS[L_SVERBS[156]+104]=" ";
+L_SVERBS[L_SVERBS[156]+110]=" ";
+case 26100:
+L_SVERBS[156]+=1;pc=100005;continue L;
+case 100006:
+L_SVERBS[163]=1;
+L_SVERBS[164]=1;
+if(((C_PRSVEC[4]<=1)||(C_PRSVEC[4]>C_INPUT[0]))){pc=26300;continue L;}
+L_SVERBS[156]=C_PRSVEC[4];L_SVERBS[165]=C_INPUT[0];
+case 100007:
+if(L_SVERBS[156]>L_SVERBS[165]){pc=100008;continue L;}
+if((C_INPUTC[L_SVERBS[156]-1]==",")){pc=26300;continue L;}
+if((C_INPUTC[L_SVERBS[156]-1]!=" ")){pc=26150;continue L;}
+if((L_SVERBS[164]!=1)){L_SVERBS[163]=(L_SVERBS[163]+1);}
+L_SVERBS[164]=1;
+pc=26200;continue L;
+case 26150:
+if((L_SVERBS[163]==1)){L_SVERBS[L_SVERBS[164]+104]=C_INPUTC[L_SVERBS[156]-1];}
+if((L_SVERBS[163]==2)){L_SVERBS[L_SVERBS[164]+110]=C_INPUTC[L_SVERBS[156]-1];}
+L_SVERBS[164]=Math.min((L_SVERBS[164]+1),6);
+case 26200:
+L_SVERBS[156]+=1;pc=100007;continue L;
+case 100008:
+case 26300:
+C_PRSVEC[4]=1;
+if((L_SVERBS[1+104]!=" ")){pc=26400;continue L;}
+RSPEAK([856],0);
+return L_SVERBS[151];
+case 26400:
+ENCRYP(L_SVERBS,105,L_SVERBS,117);
+if((L_SVERBS[1+110]!=" ")){pc=26600;continue L;}
+if(C_FINDEX[43]){pc=26550;continue L;}
+if(((C_ROOMS[C_RINDEX[62]+861]&C_RFLAG[0])!=0)){pc=26575;continue L;}
+C_FINDEX[43]=(1)?1:0;
+C_PLAY[2]=(1)?1:0;
+var W=WSTART("' A hollow voice replies:  \"',6A1,1X,6A1,'\".'");for(var ii=0;ii<6;ii++){W.put(L_SVERBS[105+ii]);}for(var ii=0;ii<6;ii++){W.put(L_SVERBS[117+ii]);}W.end();
+return L_SVERBS[151];
+case 26550:
+RSPEAK([857],0);
+return L_SVERBS[151];
+case 26575:
+RSPEAK([858],0);
+return L_SVERBS[151];
+case 26600:
+if(((C_ROOMS[C_RINDEX[61]+861]&C_RFLAG[0])!=0)){pc=26800;continue L;}
+L_SVERBS[156]=1;L_SVERBS[166]=6;
+case 100009:
+if(L_SVERBS[156]>L_SVERBS[166]){pc=100010;continue L;}
+if((L_SVERBS[L_SVERBS[156]+110]!=L_SVERBS[L_SVERBS[156]+116])){pc=26575;continue L;}
+case 26700:
+L_SVERBS[156]+=1;pc=100009;continue L;
+case 100010:
+C_FINDEX[43]=(1)?1:0;
+RSPEAK([859],0);
+C_CEVENT[C_CINDEX[19]]=1;
+return L_SVERBS[151];
+case 26800:
+RSPEAK([855],0);
+return L_SVERBS[151];
+case 27000:
+if(((((C_PRSVEC[4]>1)&&(C_PRSVEC[4]<=C_INPUT[0]))&&(C_PLAY[1]==C_RINDEX[69]))&&C_FINDEX[41])){pc=27100;continue L;}
+RSPEAK([799],0);
+C_PRSVEC[4]=1;
+return L_SVERBS[151];
+case 27100:
+L_SVERBS[160]=1;
+L_SVERBS[157]=1;L_SVERBS[167]=28;
+case 100011:
+if(L_SVERBS[157]>L_SVERBS[167]){pc=100012;continue L;}
+L_SVERBS[168]=(L_SVERBS[160]+L_SVERBS[(L_SVERBS[157]+1)+122]);
+if((C_FINDEX[64]!=L_SVERBS[L_SVERBS[157]+122])){pc=27300;continue L;}
+L_SVERBS[156]=(C_PRSVEC[4]-1);
+L_SVERBS[161]=L_SVERBS[160];L_SVERBS[169]=(L_SVERBS[168]-1);
+case 100013:
+if(L_SVERBS[161]>L_SVERBS[169]){pc=100014;continue L;}
+case 27150:
+L_SVERBS[156]=(L_SVERBS[156]+1);
+if((L_SVERBS[156]>C_INPUT[0])){pc=27300;continue L;}
+if((C_INPUTC[L_SVERBS[156]-1]==" ")){pc=27150;continue L;}
+if((C_INPUTC[L_SVERBS[156]-1]!=L_SVERBS[L_SVERBS[161]+26])){pc=27300;continue L;}
+case 27200:
+L_SVERBS[161]+=1;pc=100013;continue L;
+case 100014:
+pc=27500;continue L;
+case 27300:
+L_SVERBS[160]=L_SVERBS[168];
+L_SVERBS[157]+=2;pc=100011;continue L;
+case 100012:
+C_PRSVEC[4]=1;
+C_FINDEX[65]=(C_FINDEX[65]+1);
+if((C_FINDEX[65]>=5)){pc=27400;continue L;}
+RSPEAK([(800+C_FINDEX[65])],0);
+return L_SVERBS[151];
+case 27400:
+RSPEAK([826],0);
+C_CEVENT[C_CINDEX[22]+50]=(0)?1:0;
+return L_SVERBS[151];
+case 27500:
+C_PRSVEC[4]=1;
+C_FINDEX[66]=(C_FINDEX[66]+1);
+RSPEAK([800],0);
+if((C_FINDEX[66]>=3)){pc=27600;continue L;}
+C_CEVENT[C_CINDEX[22]]=2;
+C_FINDEX[64]=((C_FINDEX[64]+3)%8);
+C_FINDEX[65]=0;
+RSPEAK([769],0);
+RSPEAK([(770+C_FINDEX[64])],0);
+return L_SVERBS[151];
+case 27600:
+RSPEAK([827],0);
+C_CEVENT[C_CINDEX[22]+50]=(0)?1:0;
+C_OBJCTS[C_OINDEX[100]+1250]=(C_OBJCTS[C_OINDEX[100]+1250]|C_OFLAGS[28]);
+return L_SVERBS[151];
+case 28000:
+RSPEAK([(C_ROOMS[1]-C_PLAY[1])],0);
+return L_SVERBS[151];
+return L_SVERBS[151];
+}}
+/* dmain.f */
+function* TAKE(FLG,FLG_){
+function SF_TAKE_QOPEN(O){return ((C_OBJCTS[O+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_TAKE[4]=(0)?1:0;
+L_TAKE[5]=C_OBJCTS[C_PRSVEC[2]+750];
+if((C_PRSVEC[2]<=C_STAR[1])){pc=100;continue L;}
+L_TAKE[4]=((yield* OBJACT(L_TAKE,6)))?1:0;
+return L_TAKE[4];
+case 100:
+L_TAKE[6]=C_OBJCTS[C_PRSVEC[2]+3000];
+if((C_PRSVEC[2]!=C_ADVS[C_PLAY[0]+8])){pc=400;continue L;}
+RSPEAK([672],0);
+return L_TAKE[4];
+case 400:
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[2])!=0)){pc=500;continue L;}
+if((!(yield* OAPPLI(L_TAKE,5,[0],0)))){RSPEAK([(552+RND([5],0))],0);}
+return L_TAKE[4];
+case 500:
+if(((L_TAKE[6]!=0)||QHERE(C_PRSVEC,2,C_PLAY,1))){pc=600;continue L;}
+if((C_OBJCTS[C_PRSVEC[2]+2750]==C_PLAY[0])){RSPEAK([557],0);}
+return L_TAKE[4];
+case 600:
+C_STATE[4]=C_STATE[4];
+if((((L_TAKE[6]!=0)&&(C_OBJCTS[L_TAKE[6]+2750]==C_PLAY[0]))||((WEIGHT([0],0,C_PRSVEC,2,C_PLAY,0)+C_OBJCTS[C_PRSVEC[2]+2000])<=C_STATE[4]))){pc=700;continue L;}
+RSPEAK([558],0);
+return L_TAKE[4];
+case 700:
+L_TAKE[4]=(1)?1:0;
+if((yield* OAPPLI(L_TAKE,5,[0],0))){return L_TAKE[4];}
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_PLAY,0);
+C_OBJCTS[C_PRSVEC[2]+1250]=(C_OBJCTS[C_PRSVEC[2]+1250]|C_OFLAGS[29]);
+SCRUPD(C_OBJCTS,C_PRSVEC[2]+1500);
+C_OBJCTS[C_PRSVEC[2]+1500]=0;
+if(FLG[FLG_]){RSPEAK([559],0);}
+return L_TAKE[4];
+return L_TAKE[4];
+}}
+/* dmain.f */
+function* DROP(Z,Z_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_DROP[3]=(1)?1:0;
+L_DROP[4]=C_OBJCTS[C_PRSVEC[2]+3000];
+if((L_DROP[4]==0)){pc=200;continue L;}
+if((C_OBJCTS[L_DROP[4]+2750]!=C_PLAY[0])){pc=1000;continue L;}
+if(((C_OBJCTS[L_DROP[4]+1250]&C_OFLAGS[28])!=0)){pc=300;continue L;}
+RSPSUB([525],0,C_OBJCTS,L_DROP[4]+250);
+return L_DROP[3];
+case 200:
+if((C_OBJCTS[C_PRSVEC[2]+2750]!=C_PLAY[0])){pc=1000;continue L;}
+case 300:
+if((C_ADVS[C_PLAY[0]+8]==0)){pc=400;continue L;}
+C_PRSVEC[1]=C_ADVS[C_PLAY[0]+8];
+L_DROP[0]=((yield* PUT([+1],0)))?1:0;
+return L_DROP[3];
+case 400:
+NEWSTA(C_PRSVEC,2,[0],0,C_PLAY,1,[0],0,[0],0);
+if((C_PLAY[1]==C_RINDEX[54])){NEWSTA(C_PRSVEC,2,[0],0,C_RINDEX,8,[0],0,[0],0);}
+case 500:
+if((yield* OBJACT(L_DROP,4))){return L_DROP[3];}
+L_DROP[5]=0;
+if((C_PRSVEC[0]==C_VINDEX[53])){L_DROP[5]=528;}
+if((C_PRSVEC[0]==C_VINDEX[56])){L_DROP[5]=529;}
+if(((L_DROP[5]!=0)&&(C_PLAY[1]==C_RINDEX[54]))){L_DROP[5]=659;}
+RSPSUB(L_DROP,5,C_OBJCTS,C_PRSVEC[2]+250);
+return L_DROP[3];
+case 1000:
+RSPEAK([527],0);
+return L_DROP[3];
+return L_DROP[3];
+}}
+/* dmain.f */
+function* PUT(FLG,FLG_){
+function SF_PUT_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_PUT[4]=(0)?1:0;
+if(((C_PRSVEC[2]<=C_STAR[1])&&(C_PRSVEC[1]<=C_STAR[1]))){pc=200;continue L;}
+if((!(yield* OBJACT(L_PUT,5)))){RSPEAK([560],0);}
+L_PUT[4]=(1)?1:0;
+return L_PUT[4];
+case 200:
+if(((SF_PUT_QOPEN(C_PRSVEC[1])||((C_OBJCTS[C_PRSVEC[1]+1000]&(C_OFLAGS[3]+C_OFLAGS[8]))!=0))||((C_OBJCTS[C_PRSVEC[1]+1250]&C_OFLAGS[30])!=0))){pc=300;continue L;}
+RSPEAK([561],0);
+return L_PUT[4];
+case 300:
+if(SF_PUT_QOPEN(C_PRSVEC[1])){pc=400;continue L;}
+RSPEAK([562],0);
+return L_PUT[4];
+case 400:
+if((C_PRSVEC[2]!=C_PRSVEC[1])){pc=500;continue L;}
+RSPEAK([563],0);
+return L_PUT[4];
+case 500:
+if((C_OBJCTS[C_PRSVEC[2]+3000]!=C_PRSVEC[1])){pc=600;continue L;}
+RSPSB2([564],0,C_OBJCTS,C_PRSVEC[2]+250,C_OBJCTS,C_PRSVEC[1]+250);
+L_PUT[4]=(1)?1:0;
+return L_PUT[4];
+case 600:
+if((((WEIGHT([0],0,C_PRSVEC,2,[0],0)+WEIGHT([0],0,C_PRSVEC,1,[0],0))+C_OBJCTS[C_PRSVEC[2]+2000])<=C_OBJCTS[C_PRSVEC[1]+2250])){pc=700;continue L;}
+RSPEAK([565],0);
+return L_PUT[4];
+case 700:
+L_PUT[6]=C_PRSVEC[2];
+case 725:
+if(QHERE(L_PUT,6,C_PLAY,1)){pc=750;continue L;}
+L_PUT[6]=C_OBJCTS[L_PUT[6]+3000];
+if((L_PUT[6]!=0)){pc=725;continue L;}
+pc=800;continue L;
+case 750:
+L_PUT[7]=C_PRSVEC[2];
+L_PUT[8]=C_PRSVEC[1];
+C_PRSVEC[0]=C_VINDEX[40];
+C_PRSVEC[1]=0;
+if((!(yield* TAKE([+0],0)))){return L_PUT[4];}
+C_PRSVEC[0]=C_VINDEX[52];
+C_PRSVEC[2]=L_PUT[7];
+C_PRSVEC[1]=L_PUT[8];
+pc=1000;continue L;
+case 800:
+if((C_OBJCTS[C_PRSVEC[2]+3000]==0)){pc=1000;continue L;}
+if(SF_PUT_QOPEN(C_OBJCTS[C_PRSVEC[2]+3000])){pc=900;continue L;}
+RSPSUB([566],0,C_OBJCTS,C_PRSVEC[2]+250);
+return L_PUT[4];
+case 900:
+SCRUPD(C_OBJCTS,C_PRSVEC[2]+1500);
+C_OBJCTS[C_PRSVEC[2]+1500]=0;
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_PLAY,0);
+case 1000:
+if((yield* OBJACT(L_PUT,5))){return L_PUT[4];}
+NEWSTA(C_PRSVEC,2,[2],0,[0],0,C_PRSVEC,1,[0],0);
+L_PUT[4]=(1)?1:0;
+return L_PUT[4];
+return L_PUT[4];
+}}
+/* dmain.f */
+function* VALUAC(V,V_){
+function SF_VALUAC_NOTVAL(R){return ((L_VALUAC[9]==V[V_])&&(C_OBJCTS[R+1750]<=0))}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_VALUAC[1]=(1)?1:0;
+L_VALUAC[8]=579;
+if((!LIT(C_PLAY,1))){pc=4000;continue L;}
+L_VALUAC[8]=677;
+L_VALUAC[9]=C_PRSVEC[2];
+L_VALUAC[10]=C_PLAY[1];
+case 100:
+if((C_PRSVEC[0]!=C_VINDEX[40])){pc=1000;continue L;}
+C_PRSVEC[2]=1;L_VALUAC[11]=C_OBJCTS[0];
+case 100001:
+if(C_PRSVEC[2]>L_VALUAC[11]){pc=100002;continue L;}
+if(((((!QHERE(C_PRSVEC,2,C_PLAY,1))||((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[0])==0))||((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[21])!=0))||SF_VALUAC_NOTVAL(C_PRSVEC[2]))){pc=500;continue L;}
+if((((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[2])==0)&&((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[26])==0))){pc=500;continue L;}
+L_VALUAC[1]=(0)?1:0;
+RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+250);
+L_VALUAC[2]=((yield* TAKE([+1],0)))?1:0;
+if((L_VALUAC[10]!=C_PLAY[1])){return;}
+case 500:
+C_PRSVEC[2]+=1;pc=100001;continue L;
+case 100002:
+pc=3000;continue L;
+case 1000:
+if((C_PRSVEC[0]!=C_VINDEX[53])){pc=2000;continue L;}
+C_PRSVEC[2]=1;L_VALUAC[12]=C_OBJCTS[0];
+case 100003:
+if(C_PRSVEC[2]>L_VALUAC[12]){pc=100004;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+2750]!=C_PLAY[0])||SF_VALUAC_NOTVAL(C_PRSVEC[2]))){pc=1500;continue L;}
+L_VALUAC[1]=(0)?1:0;
+RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+250);
+L_VALUAC[2]=((yield* DROP([+1],0)))?1:0;
+if((L_VALUAC[10]!=C_PLAY[1])){return;}
+case 1500:
+C_PRSVEC[2]+=1;pc=100003;continue L;
+case 100004:
+pc=3000;continue L;
+case 2000:
+if((C_PRSVEC[0]!=C_VINDEX[52])){pc=3000;continue L;}
+C_PRSVEC[2]=1;L_VALUAC[13]=C_OBJCTS[0];
+case 100005:
+if(C_PRSVEC[2]>L_VALUAC[13]){pc=100006;continue L;}
+if(((((C_OBJCTS[C_PRSVEC[2]+2750]!=C_PLAY[0])||(C_PRSVEC[2]==C_PRSVEC[1]))||SF_VALUAC_NOTVAL(C_PRSVEC[2]))||((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[0])==0))){pc=2500;continue L;}
+L_VALUAC[1]=(0)?1:0;
+RSPSUB([580],0,C_OBJCTS,C_PRSVEC[2]+250);
+L_VALUAC[2]=((yield* PUT([+1],0)))?1:0;
+if((L_VALUAC[10]!=C_PLAY[1])){return;}
+case 2500:
+C_PRSVEC[2]+=1;pc=100005;continue L;
+case 100006:
+case 3000:
+L_VALUAC[8]=581;
+if((L_VALUAC[9]==V[V_])){L_VALUAC[8]=582;}
+case 4000:
+if(L_VALUAC[1]){RSPEAK(L_VALUAC,8);}
+return;
+return;
+}}
+/* dmain.f */
+function SAVEGM(){
+var pc=0;L:for(;;)switch(pc){case 0:
+C_PRSVEC[3]=(0)?1:0;
+if(!IOPEN("DSAVE.DAT","UNKNOWN")){pc=100;continue L;}
+GTTIME(L_SAVEGM,0);
+SAVEPUT(C_VERS[0]);SAVEPUT(C_VERS[1]);SAVEPUT(C_VERS[2]);
+SAVEPUT(C_PLAY[0]);SAVEPUT(C_PLAY[1]);SAVEPUT(C_HACK[0]);SAVEPUT(C_PLAY[2]);SAVEPUT(C_HACK[1]);SAVEPUT(C_HACK[2]);SAVEPUT(C_HACK[3]);SAVEPUT(C_HACK[4]);
+SAVEPUT(L_SAVEGM[0]);SAVEPUT(C_STATE[0]);SAVEPUT(C_STATE[1]);SAVEPUT(C_STATE[2]);SAVEPUT(C_STATE[9]);SAVEPUT(C_STATE[4]);SAVEPUT(C_STATE[5]);SAVEPUT(C_STATE[6]);SAVEPUT(C_STATE[7]);SAVEPUT(C_STATE[8]);SAVEPUT(C_SCREEN[0]);SAVEPUT(C_SCREEN[1]);SAVEPUT(C_SCREEN[2]);
+for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[251+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1001+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1251+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1501+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1751+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[2001+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[2251+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[2501+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[2751+ii]);}for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[3001+ii]);}
+for(var ii=0;ii<215;ii++){SAVEPUT(C_ROOMS[647+ii]);}for(var ii=0;ii<215;ii++){SAVEPUT(C_ROOMS[862+ii]);}
+for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[1+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[5+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[9+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[21+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[25+ii]);}
+for(var ii=0;ii<50;ii++){SAVEPUT(C_FINDEX[0+ii]);}for(var ii=0;ii<27;ii++){SAVEPUT(C_FINDEX[50+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_VILL[5+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[51+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[1+ii]);}
+ICLOSE("11");
+RSPEAK([597],0);
+return;
+case 100:
+RSPEAK([598],0);
+return;
+return;
+}}
+/* dmain.f */
+function RSTRGM(){
+var pc=0;L:for(;;)switch(pc){case 0:
+C_PRSVEC[3]=(0)?1:0;
+if(!IOPEN("DSAVE.DAT","OLD")){pc=100;continue L;}
+L_RSTRGM[0]=SAVEGET();L_RSTRGM[1]=SAVEGET();L_RSTRGM[2]=SAVEGET();
+if(((L_RSTRGM[0]!=C_VERS[0])||(L_RSTRGM[1]!=C_VERS[1]))){pc=200;continue L;}
+C_PLAY[0]=SAVEGET();C_PLAY[1]=SAVEGET();C_HACK[0]=SAVEGET();C_PLAY[2]=SAVEGET();C_HACK[1]=SAVEGET();C_HACK[2]=SAVEGET();C_HACK[3]=SAVEGET();C_HACK[4]=SAVEGET();
+C_TIME[0]=SAVEGET();C_STATE[0]=SAVEGET();C_STATE[1]=SAVEGET();C_STATE[2]=SAVEGET();C_STATE[9]=SAVEGET();C_STATE[4]=SAVEGET();C_STATE[5]=SAVEGET();C_STATE[6]=SAVEGET();C_STATE[7]=SAVEGET();C_STATE[8]=SAVEGET();C_SCREEN[0]=SAVEGET();C_SCREEN[1]=SAVEGET();C_SCREEN[2]=SAVEGET();
+for(var ii=0;ii<250;ii++){C_OBJCTS[1+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[251+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[1001+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[1251+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[1501+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[1751+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[2001+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[2251+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[2501+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[2751+ii]=SAVEGET();}for(var ii=0;ii<250;ii++){C_OBJCTS[3001+ii]=SAVEGET();}
+for(var ii=0;ii<215;ii++){C_ROOMS[647+ii]=SAVEGET();}for(var ii=0;ii<215;ii++){C_ROOMS[862+ii]=SAVEGET();}
+for(var ii=0;ii<4;ii++){C_ADVS[1+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[5+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[9+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[21+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_ADVS[25+ii]=SAVEGET();}
+for(var ii=0;ii<50;ii++){C_FINDEX[0+ii]=SAVEGET();}for(var ii=0;ii<27;ii++){C_FINDEX[50+ii]=SAVEGET();}for(var ii=0;ii<4;ii++){C_VILL[5+ii]=SAVEGET();}for(var ii=0;ii<25;ii++){C_CEVENT[51+ii]=SAVEGET();}for(var ii=0;ii<25;ii++){C_CEVENT[1+ii]=SAVEGET();}
+ICLOSE("11");
+RSPEAK([599],0);
+return;
+case 100:
+RSPEAK([598],0);
+return;
+case 200:
+RSPEAK([600],0);
+ICLOSE("11");
+return;
+return;
+}}
+/* dmain.f */
+function* WALK(X,X_){
+function SF_WALK_QOPEN(O){return ((C_OBJCTS[O+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_WALK[6]=(1)?1:0;
+if((((C_PLAY[0]!=C_AINDEX[0])||LIT(C_PLAY,1))||PROB([25],0,[25],0))){pc=500;continue L;}
+if((!FINDXT(C_PRSVEC,2,C_PLAY,1))){pc=450;continue L;}
+pc=[400,200,100,300][C_CURXT[0]-1];if(pc!==undefined)continue L;
+BUG([9],0,C_CURXT,0);
+case 100:
+if((CXAPPL(C_CURXT,3)!=0)){pc=400;continue L;}
+if(C_FINDEX[C_CURXT[4]-1]){pc=400;continue L;}
+case 200:
+(yield* JIGSUP([523],0));
+return L_WALK[6];
+case 300:
+if((CXAPPL(C_CURXT,3)!=0)){pc=400;continue L;}
+if(SF_WALK_QOPEN(C_CURXT[4])){pc=400;continue L;}
+(yield* JIGSUP([523],0));
+return L_WALK[6];
+case 400:
+if(LIT(C_CURXT,1)){pc=900;continue L;}
+case 450:
+(yield* JIGSUP([522],0));
+return L_WALK[6];
+case 500:
+if(FINDXT(C_PRSVEC,2,C_PLAY,1)){pc=550;continue L;}
+case 525:
+C_CURXT[2]=524;
+if((C_PRSVEC[2]==C_XSRCH[3])){C_CURXT[2]=679;}
+if((C_PRSVEC[2]==C_XSRCH[2])){C_CURXT[2]=680;}
+if(((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[10])==0)){C_CURXT[2]=678;}
+RSPEAK(C_CURXT,2);
+return L_WALK[6];
+case 550:
+pc=[900,600,700,800][C_CURXT[0]-1];if(pc!==undefined)continue L;
+BUG([9],0,C_CURXT,0);
+case 600:
+RSPEAK(C_CURXT,2);
+return L_WALK[6];
+case 700:
+if((CXAPPL(C_CURXT,3)!=0)){pc=900;continue L;}
+if(C_FINDEX[C_CURXT[4]-1]){pc=900;continue L;}
+if((C_CURXT[2]==0)){pc=525;continue L;}
+RSPEAK(C_CURXT,2);
+return L_WALK[6];
+case 800:
+if((CXAPPL(C_CURXT,3)!=0)){pc=900;continue L;}
+if(SF_WALK_QOPEN(C_CURXT[4])){pc=900;continue L;}
+if((C_CURXT[2]==0)){C_CURXT[2]=525;}
+RSPSUB(C_CURXT,2,C_OBJCTS,C_CURXT[4]+250);
+return L_WALK[6];
+case 900:
+L_WALK[6]=(MOVETO(C_CURXT,1,C_PLAY,0))?1:0;
+if(L_WALK[6]){L_WALK[6]=((yield* RMINFO([+0],0)))?1:0;}
+return L_WALK[6];
+return L_WALK[6];
+}}
+/* dmain.f */
+function CXAPPL(RI,RI_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_CXAPPL[0]=0;
+if((RI[RI_]==0)){return L_CXAPPL[0];}
+pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000][RI[RI_]-1];if(pc!==undefined)continue L;
+BUG([5],0,RI,RI_);
+case 1000:
+C_FINDEX[18]=((C_OBJCTS[C_OINDEX[22]+2750]!=C_PLAY[0]))?1:0;
+return L_CXAPPL[0];
+case 2000:
+if(C_FINDEX[3]){return L_CXAPPL[0];}
+case 2500:
+RSPEAK([121],0);
+case 5000:
+L_CXAPPL[1]=(Math.imul(C_XPARS[C_XPARS[11]+4],RND([8],0)))|0;
+C_CURXT[1]=(C_EXITS[(C_ROOMS[C_PLAY[1]+216]+L_CXAPPL[1])]&C_XPARS[0]);
+L_CXAPPL[0]=C_CURXT[1];
+return L_CXAPPL[0];
+case 3000:
+C_FINDEX[13]=(0)?1:0;
+L_CXAPPL[2]=0;
+L_CXAPPL[1]=1;L_CXAPPL[3]=C_OBJCTS[0];
+case 100001:
+if(L_CXAPPL[1]>L_CXAPPL[3]){pc=100002;continue L;}
+if((C_OBJCTS[L_CXAPPL[1]+2750]==C_PLAY[0])){L_CXAPPL[2]=(L_CXAPPL[2]+1);}
+case 3100:
+L_CXAPPL[1]+=1;pc=100001;continue L;
+case 100002:
+if((L_CXAPPL[2]>2)){return L_CXAPPL[0];}
+C_CURXT[2]=446;
+if((C_OBJCTS[C_OINDEX[12]+2750]!=C_PLAY[0])){return L_CXAPPL[0];}
+C_FINDEX[13]=(1)?1:0;
+if(((C_OBJCTS[C_OINDEX[43]+1250]&C_OFLAGS[28])==0)){C_OBJCTS[C_OINDEX[43]+1250]=(C_OBJCTS[C_OINDEX[43]+1250]&(~C_OFLAGS[29]));}
+return L_CXAPPL[0];
+case 4000:
+if(C_FINDEX[3]){pc=2500;continue L;}
+C_FINDEX[31]=(0)?1:0;
+return L_CXAPPL[0];
+case 6000:
+if(C_FINDEX[3]){pc=2500;continue L;}
+C_FINDEX[31]=(1)?1:0;
+return L_CXAPPL[0];
+case 7000:
+C_FINDEX[31]=(((C_OBJCTS[C_OINDEX[86]+2500]!=0)&&(C_OBJCTS[C_OINDEX[87]+2500]!=0)))?1:0;
+return L_CXAPPL[0];
+case 8000:
+C_FINDEX[31]=(0)?1:0;
+if((C_FINDEX[62]!=C_CURXT[1])){pc=8100;continue L;}
+if(((C_PRSVEC[2]==C_XSRCH[4])||(C_PRSVEC[2]==C_XSRCH[5]))){pc=8200;continue L;}
+if(((C_FINDEX[61]%180)!=0)){pc=8300;continue L;}
+C_CURXT[1]=((Math.imul((C_CURXT[1]-C_RINDEX[64]),2)+C_RINDEX[70]))|0;
+if((C_PRSVEC[2]>C_XSRCH[5])){C_CURXT[1]=(C_CURXT[1]+1);}
+case 8100:
+L_CXAPPL[0]=C_CURXT[1];
+return L_CXAPPL[0];
+case 8200:
+C_CURXT[2]=814;
+if(((C_FINDEX[61]%180)==0)){return L_CXAPPL[0];}
+case 8300:
+L_CXAPPL[4]=C_FINDEX[61];
+if((C_PRSVEC[2]==C_XSRCH[5])){L_CXAPPL[4]=180;}
+C_CURXT[2]=815;
+if((((L_CXAPPL[4]>180)&&(!C_FINDEX[39]))||((L_CXAPPL[4]<180)&&(!C_FINDEX[40])))){C_CURXT[2]=816;}
+return L_CXAPPL[0];
+case 9000:
+if((MRHERE(C_PLAY,1)!=1)){pc=9100;continue L;}
+if(C_FINDEX[39]){C_CURXT[2]=805;}
+C_FINDEX[31]=(C_FINDEX[37])?1:0;
+return L_CXAPPL[0];
+case 9100:
+C_FINDEX[31]=(0)?1:0;
+C_CURXT[2]=817;
+return L_CXAPPL[0];
+case 10000:
+C_FINDEX[31]=(0)?1:0;
+L_CXAPPL[4]=(Math.imul(DIV((C_PRSVEC[2]-C_XSRCH[4]),C_XSRCH[4]),45))|0;
+if(((!C_FINDEX[37])||((((C_FINDEX[61]+270)%360)!=L_CXAPPL[4])&&(C_PRSVEC[2]!=C_XSRCH[7])))){pc=10200;continue L;}
+C_CURXT[1]=((((Math.imul((C_FINDEX[62]-C_RINDEX[64]),2)+C_RINDEX[70])+1)-DIV(C_FINDEX[61],180)))|0;
+if(((C_FINDEX[61]%180)==0)){pc=10100;continue L;}
+C_CURXT[1]=(C_FINDEX[62]+1);
+if((C_FINDEX[61]>180)){C_CURXT[1]=(C_FINDEX[62]-1);}
+case 10100:
+L_CXAPPL[0]=C_CURXT[1];
+return L_CXAPPL[0];
+case 10200:
+if(((!C_FINDEX[38])||((((C_FINDEX[61]+180)%360)!=L_CXAPPL[4])&&(C_PRSVEC[2]!=C_XSRCH[7])))){return L_CXAPPL[0];}
+C_CURXT[1]=(C_FINDEX[62]+1);
+if((C_FINDEX[61]==0)){C_CURXT[1]=(C_FINDEX[62]-1);}
+RSPEAK([818],0);
+C_FINDEX[38]=(0)?1:0;
+L_CXAPPL[0]=C_CURXT[1];
+return L_CXAPPL[0];
+case 11000:
+if((C_FINDEX[67]!=4)){C_CURXT[2]=678;}
+return L_CXAPPL[0];
+return L_CXAPPL[0];
+}}
+/* dmain.f */
+function AAPPLI(RI,RI_){
+var pc=0;L:for(;;)switch(pc){case 0:
+if((RI[RI_]==0)){pc=10;continue L;}
+L_AAPPLI[2]=(1)?1:0;
+pc=[1000,2000][RI[RI_]-1];if(pc!==undefined)continue L;
+BUG([11],0,RI,RI_);
+case 10:
+L_AAPPLI[2]=(0)?1:0;
+return L_AAPPLI[2];
+case 1000:
+if(((C_PRSVEC[0]!=C_VINDEX[17])||(C_PRSVEC[2]!=C_OINDEX[73]))){pc=1200;continue L;}
+C_CEVENT[C_CINDEX[13]+50]=(0)?1:0;
+C_PLAY[0]=C_AINDEX[0];
+L_AAPPLI[0]=(MOVETO(C_RINDEX,47,C_PLAY,0))?1:0;
+NEWSTA(C_OINDEX,72,[567],0,C_RINDEX,47,[0],0,[0],0);
+NEWSTA(C_OINDEX,84,[0],0,C_RINDEX,47,[0],0,[0],0);
+C_ADVS[C_AINDEX[1]]=C_RINDEX[47];
+C_FINDEX[1]=(1)?1:0;
+C_OBJCTS[C_OINDEX[84]+1000]=(C_OBJCTS[C_OINDEX[84]+1000]&(~C_OFLAGS[6]));
+C_OBJCTS[C_OINDEX[74]+1000]=(C_OBJCTS[C_OINDEX[74]+1000]|C_OFLAGS[2]);
+return L_AAPPLI[2];
+case 1200:
+if(((C_PRSVEC[0]!=C_VINDEX[44])&&(C_PRSVEC[0]!=C_VINDEX[43]))){pc=1300;continue L;}
+RSPEAK([568],0);
+return L_AAPPLI[2];
+case 1300:
+if((C_PRSVEC[0]!=C_VINDEX[9])){pc=1400;continue L;}
+RSPEAK([569],0);
+return L_AAPPLI[2];
+case 1400:
+if(((((((((C_PRSVEC[0]==C_VINDEX[50])||(C_PRSVEC[0]==C_VINDEX[40]))||(C_PRSVEC[0]==C_VINDEX[53]))||(C_PRSVEC[0]==C_VINDEX[52]))||(C_PRSVEC[0]==C_VINDEX[20]))||(C_PRSVEC[0]==C_VINDEX[56]))||(C_PRSVEC[0]==C_VINDEX[24]))||(C_PRSVEC[0]==C_VINDEX[58]))){pc=10;continue L;}
+RSPEAK([570],0);
+return L_AAPPLI[2];
+case 2000:
+if(((C_OBJCTS[C_OINDEX[100]+1250]&C_OFLAGS[28])!=0)){pc=2100;continue L;}
+RSPEAK([783],0);
+return L_AAPPLI[2];
+case 2100:
+if((C_PRSVEC[0]!=C_VINDEX[50])){pc=2200;continue L;}
+L_AAPPLI[3]=784;
+if((((C_PLAY[1]==C_RINDEX[77])&&((C_PRSVEC[2]==C_XSRCH[4])||(C_PRSVEC[2]==C_XSRCH[6])))||((C_PLAY[1]==C_RINDEX[78])&&((C_PRSVEC[2]==C_XSRCH[5])||(C_PRSVEC[2]==C_XSRCH[6]))))){L_AAPPLI[3]=785;}
+RSPEAK(L_AAPPLI,3);
+return L_AAPPLI[2];
+case 2200:
+if((((((((((((((C_PRSVEC[0]==C_VINDEX[40])||(C_PRSVEC[0]==C_VINDEX[53]))||(C_PRSVEC[0]==C_VINDEX[52]))||(C_PRSVEC[0]==C_VINDEX[56]))||(C_PRSVEC[0]==C_VINDEX[20]))||(C_PRSVEC[0]==C_VINDEX[24]))||(C_PRSVEC[0]==C_VINDEX[37]))||(C_PRSVEC[0]==C_VINDEX[69]))||(C_PRSVEC[0]==C_VINDEX[60]))||(C_PRSVEC[0]==C_VINDEX[59]))||(C_PRSVEC[0]==C_VINDEX[33]))||(C_PRSVEC[0]==C_VINDEX[34]))||(C_PRSVEC[0]==C_VINDEX[47]))){pc=10;continue L;}
+RSPEAK([786],0);
+return L_AAPPLI[2];
+return L_AAPPLI[2];
+}}
+/* dmain.f */
+function THIEFD(){
+function SF_THIEFD_QSTILL(R){return (QHERE(C_OINDEX,40,[R],0)||(C_OBJCTS[C_OINDEX[40]+2750]==(-C_OINDEX[39])))}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_THIEFD[1]=(0)?1:0;
+case 1025:
+L_THIEFD[7]=C_OBJCTS[C_OINDEX[39]+2500];
+if((L_THIEFD[7]!=0)){C_HACK[0]=L_THIEFD[7];}
+if((C_HACK[0]==C_PLAY[1])){pc=1100;continue L;}
+if((C_HACK[0]!=C_RINDEX[26])){pc=1400;continue L;}
+if((L_THIEFD[7]==0)){pc=1050;continue L;}
+NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
+L_THIEFD[7]=0;
+if(SF_THIEFD_QSTILL(C_RINDEX[26])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
+case 1050:
+L_THIEFD[8]=ROBADV([(-C_OINDEX[39])],0,C_HACK,0,[0],0,[0],0);
+if(QHERE(C_OINDEX,90,C_HACK,0)){C_OBJCTS[C_OINDEX[90]+1250]=(C_OBJCTS[C_OINDEX[90]+1250]|C_OFLAGS[28]);}
+pc=1700;continue L;
+case 1100:
+if((C_HACK[0]==C_RINDEX[26])){pc=1700;continue L;}
+if(((C_ROOMS[C_HACK[0]+861]&C_RFLAG[1])!=0)){pc=1400;continue L;}
+if(C_HACK[1]){pc=1300;continue L;}
+if(((L_THIEFD[7]!=0)||PROB([70],0,[70],0))){pc=1150;continue L;}
+if((C_OBJCTS[C_OINDEX[40]+3000]!=C_OINDEX[39])){pc=1700;continue L;}
+NEWSTA(C_OINDEX,39,[583],0,C_HACK,0,[0],0,[0],0);
+C_HACK[1]=(1)?1:0;
+return;
+case 1150:
+if(((L_THIEFD[7]==0)||((C_OBJCTS[C_OINDEX[39]+1250]&C_OFLAGS[23])==0))){pc=1200;continue L;}
+if(WINNIN(C_OINDEX,39,C_PLAY,0)){pc=1175;continue L;}
+NEWSTA(C_OINDEX,39,[584],0,[0],0,[0],0,[0],0);
+C_OBJCTS[C_OINDEX[39]+1250]=(C_OBJCTS[C_OINDEX[39]+1250]&(~C_OFLAGS[23]));
+if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
+return;
+case 1175:
+if(PROB([90],0,[90],0)){pc=1700;continue L;}
+case 1200:
+if(((L_THIEFD[7]==0)||PROB([70],0,[70],0))){pc=1250;continue L;}
+NEWSTA(C_OINDEX,39,[585],0,[0],0,[0],0,[0],0);
+if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
+return;
+case 1300:
+if((L_THIEFD[7]==0)){pc=1700;continue L;}
+case 1250:
+if(PROB([70],0,[70],0)){return;}
+C_HACK[1]=(1)?1:0;
+L_THIEFD[9]=(ROBRM(C_HACK,0,[100],0,[0],0,[0],0,[(-C_OINDEX[39])],0)+ROBADV(C_PLAY,0,[0],0,[0],0,[(-C_OINDEX[39])],0));
+L_THIEFD[8]=586;
+if((L_THIEFD[7]!=0)){L_THIEFD[8]=588;}
+if((L_THIEFD[9]!=0)){L_THIEFD[8]=(L_THIEFD[8]+1);}
+NEWSTA(C_OINDEX,39,L_THIEFD,8,[0],0,[0],0,[0],0);
+if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
+if(((L_THIEFD[9]!=0)&&(!LIT(C_HACK,0)))){RSPEAK([406],0);}
+L_THIEFD[7]=0;
+pc=1700;continue L;
+case 1400:
+NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
+L_THIEFD[7]=0;
+if(SF_THIEFD_QSTILL(C_HACK[0])){NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);}
+if(((C_ROOMS[C_HACK[0]+861]&C_RFLAG[0])==0)){pc=1700;continue L;}
+L_THIEFD[8]=ROBRM(C_HACK,0,[75],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
+if(((((C_HACK[0]<C_RINDEX[4])||(C_HACK[0]>C_RINDEX[6]))||(C_PLAY[1]<C_RINDEX[4]))||(C_PLAY[1]>C_RINDEX[6]))){pc=1500;continue L;}
+L_THIEFD[8]=1;L_THIEFD[10]=C_OBJCTS[0];
+case 100001:
+if(L_THIEFD[8]>L_THIEFD[10]){pc=100002;continue L;}
+if((((!QHERE(L_THIEFD,8,C_HACK,0))||PROB([60],0,[60],0))||((C_OBJCTS[L_THIEFD[8]+1000]&(C_OFLAGS[0]+C_OFLAGS[2]))!=(C_OFLAGS[0]+C_OFLAGS[2])))){pc=1450;continue L;}
+RSPSUB([590],0,C_OBJCTS,L_THIEFD[8]+250);
+if(PROB([40],0,[20],0)){pc=1700;continue L;}
+NEWSTA(L_THIEFD,8,[0],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
+C_OBJCTS[L_THIEFD[8]+1250]=(C_OBJCTS[L_THIEFD[8]+1250]|C_OFLAGS[29]);
+pc=1700;continue L;
+case 1450:
+L_THIEFD[8]+=1;pc=100001;continue L;
+case 100002:
+pc=1700;continue L;
+case 1500:
+L_THIEFD[8]=1;L_THIEFD[11]=C_OBJCTS[0];
+case 100003:
+if(L_THIEFD[8]>L_THIEFD[11]){pc=100004;continue L;}
+if(((((!QHERE(L_THIEFD,8,C_HACK,0))||(C_OBJCTS[L_THIEFD[8]+1750]!=0))||PROB([80],0,[60],0))||((C_OBJCTS[L_THIEFD[8]+1000]&(C_OFLAGS[0]+C_OFLAGS[2]))!=(C_OFLAGS[0]+C_OFLAGS[2])))){pc=1550;continue L;}
+NEWSTA(L_THIEFD,8,[0],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
+C_OBJCTS[L_THIEFD[8]+1250]=(C_OBJCTS[L_THIEFD[8]+1250]|C_OFLAGS[29]);
+pc=1700;continue L;
+case 1550:
+L_THIEFD[8]+=1;pc=100003;continue L;
+case 100004:
+case 1700:
+if((C_OBJCTS[C_OINDEX[9]+2750]==(-C_OINDEX[39]))){C_FINDEX[6]=(0)?1:0;}
+if(L_THIEFD[1]){pc=1800;continue L;}
+L_THIEFD[1]=((!L_THIEFD[1]))?1:0;
+case 1750:
+C_HACK[0]=(C_HACK[0]-1);
+if((C_HACK[0]<=0)){C_HACK[0]=C_ROOMS[0];}
+if(((C_ROOMS[C_HACK[0]+861]&((C_RFLAG[2]+C_RFLAG[5])+C_RFLAG[11]))!=C_RFLAG[2])){pc=1750;continue L;}
+C_HACK[1]=(0)?1:0;
+pc=1025;continue L;
+case 1800:
+if((C_HACK[0]==C_RINDEX[26])){return;}
+L_THIEFD[12]=591;
+if((C_HACK[0]!=C_PLAY[1])){L_THIEFD[12]=0;}
+L_THIEFD[8]=1;L_THIEFD[13]=C_OBJCTS[0];
+case 100005:
+if(L_THIEFD[8]>L_THIEFD[13]){pc=100006;continue L;}
+if((((C_OBJCTS[L_THIEFD[8]+2750]!=(-C_OINDEX[39]))||PROB([70],0,[70],0))||(C_OBJCTS[L_THIEFD[8]+1750]>0))){pc=1850;continue L;}
+NEWSTA(L_THIEFD,8,L_THIEFD,12,C_HACK,0,[0],0,[0],0);
+L_THIEFD[12]=0;
+case 1850:
+L_THIEFD[8]+=1;pc=100005;continue L;
+case 100006:
+return;
+return;
+}}
+/* dmain.f */
+function* FIGHTD(){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_FIGHTD[2]=1;L_FIGHTD[3]=C_VILL[0];
+case 100001:
+if(L_FIGHTD[2]>L_FIGHTD[3]){pc=100002;continue L;}
+C_VILL[L_FIGHTD[2]+8]=0;
+L_FIGHTD[4]=C_VILL[L_FIGHTD[2]];
+L_FIGHTD[5]=C_OBJCTS[L_FIGHTD[4]+750];
+if((C_PLAY[1]!=C_OBJCTS[L_FIGHTD[4]+2500])){pc=2200;continue L;}
+if(((L_FIGHTD[4]==C_OINDEX[39])&&C_FINDEX[34])){pc=2400;continue L;}
+if((C_OBJCTS[L_FIGHTD[4]+2250]>=0)){pc=2050;continue L;}
+if(((C_VILL[L_FIGHTD[2]+4]==0)||(!PROB(C_VILL,L_FIGHTD[2]+4,C_VILL,L_FIGHTD[2]+4)))){pc=2025;continue L;}
+C_OBJCTS[L_FIGHTD[4]+2250]=Math.abs(C_OBJCTS[L_FIGHTD[4]+2250]);
+C_VILL[L_FIGHTD[2]+4]=0;
+if((L_FIGHTD[5]==0)){pc=2400;continue L;}
+C_PRSVEC[0]=C_VINDEX[3];
+L_FIGHTD[6]=((yield* OAPPLI(L_FIGHTD,5,[0],0)))?1:0;
+pc=2400;continue L;
+case 2025:
+C_VILL[L_FIGHTD[2]+4]=(C_VILL[L_FIGHTD[2]+4]+10);
+pc=2400;continue L;
+case 2050:
+if(((C_OBJCTS[L_FIGHTD[4]+1250]&C_OFLAGS[23])==0)){pc=2100;continue L;}
+C_VILL[L_FIGHTD[2]+8]=L_FIGHTD[4];
+pc=2400;continue L;
+case 2100:
+if((L_FIGHTD[5]==0)){pc=2400;continue L;}
+C_PRSVEC[0]=C_VINDEX[2];
+if((!(yield* OAPPLI(L_FIGHTD,5,[0],0)))){pc=2400;continue L;}
+C_OBJCTS[L_FIGHTD[4]+1250]=(C_OBJCTS[L_FIGHTD[4]+1250]|C_OFLAGS[23]);
+C_VILL[L_FIGHTD[2]+8]=L_FIGHTD[4];
+pc=2400;continue L;
+case 2200:
+if((((C_OBJCTS[L_FIGHTD[4]+1250]&C_OFLAGS[23])==0)||(L_FIGHTD[5]==0))){pc=2300;continue L;}
+C_PRSVEC[0]=C_VINDEX[6];
+L_FIGHTD[6]=((yield* OAPPLI(L_FIGHTD,5,[0],0)))?1:0;
+case 2300:
+if((L_FIGHTD[4]==C_OINDEX[39])){C_FINDEX[34]=(0)?1:0;}
+C_ADVS[C_AINDEX[0]+24]=(C_ADVS[C_AINDEX[0]+24]&(~C_AFLAGS[0]));
+C_OBJCTS[L_FIGHTD[4]+1250]=(C_OBJCTS[L_FIGHTD[4]+1250]&(~(C_OFLAGS[25]+C_OFLAGS[23])));
+if(((C_OBJCTS[L_FIGHTD[4]+2250]>=0)||(L_FIGHTD[5]==0))){pc=2400;continue L;}
+C_PRSVEC[0]=C_VINDEX[3];
+L_FIGHTD[6]=((yield* OAPPLI(L_FIGHTD,5,[0],0)))?1:0;
+C_OBJCTS[L_FIGHTD[4]+2250]=Math.abs(C_OBJCTS[L_FIGHTD[4]+2250]);
+case 2400:
+L_FIGHTD[2]+=1;pc=100001;continue L;
+case 100002:
+L_FIGHTD[7]=0;
+case 2600:
+L_FIGHTD[2]=1;L_FIGHTD[8]=C_VILL[0];
+case 100003:
+if(L_FIGHTD[2]>L_FIGHTD[8]){pc=100004;continue L;}
+L_FIGHTD[9]=C_VILL[L_FIGHTD[2]+8];
+if((L_FIGHTD[9]==0)){pc=2700;continue L;}
+L_FIGHTD[5]=C_OBJCTS[L_FIGHTD[9]+750];
+if((L_FIGHTD[5]==0)){pc=2650;continue L;}
+C_PRSVEC[0]=C_VINDEX[6];
+if((yield* OAPPLI(L_FIGHTD,5,[0],0))){pc=2700;continue L;}
+case 2650:
+L_FIGHTD[10]=(yield* BLOW(C_AINDEX,0,L_FIGHTD,9,C_VILL,L_FIGHTD[2]+16,[+0],0,L_FIGHTD,7));
+if((L_FIGHTD[10]<0)){return;}
+if((L_FIGHTD[10]==L_FIGHTD[11])){L_FIGHTD[7]=(2+RND([3],0));}
+case 2700:
+L_FIGHTD[2]+=1;pc=100003;continue L;
+case 100004:
+L_FIGHTD[7]=(L_FIGHTD[7]-1);
+if((L_FIGHTD[7]>0)){pc=2600;continue L;}
+return;
+return;
+}}
+/* dmain.f */
+function* BLOW(H,H_,V,V_,RMK,RMK_,HFLG,HFLG_,OUT,OUT_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_BLOW[126]=C_OBJCTS[V[V_]+750];
+L_BLOW[127]=C_OBJCTS[V[V_]+250];
+L_BLOW[125]=L_BLOW[128];
+if((!HFLG[HFLG_])){pc=1000;continue L;}
+L_BLOW[129]=10;
+C_OBJCTS[V[V_]+1250]=(C_OBJCTS[V[V_]+1250]|C_OFLAGS[23]);
+if(((C_ADVS[H[H_]+24]&C_AFLAGS[0])==0)){pc=100;continue L;}
+RSPEAK([591],0);
+C_ADVS[H[H_]+24]=(C_ADVS[H[H_]+24]&(~C_AFLAGS[0]));
+return L_BLOW[125];
+case 100:
+L_BLOW[130]=FIGHTS(H,H_,[+1],0);
+L_BLOW[131]=L_BLOW[130];
+L_BLOW[132]=VILSTR(V,V_);
+L_BLOW[133]=L_BLOW[132];
+L_BLOW[134]=0;
+L_BLOW[135]=1;L_BLOW[136]=C_OBJCTS[0];
+case 100001:
+if(L_BLOW[135]>L_BLOW[136]){pc=100002;continue L;}
+if(((C_OBJCTS[L_BLOW[135]+3000]==V[V_])&&((C_OBJCTS[L_BLOW[135]+1250]&C_OFLAGS[22])!=0))){L_BLOW[134]=L_BLOW[135];}
+case 200:
+L_BLOW[135]+=1;pc=100001;continue L;
+case 100002:
+if((V[V_]==C_ADVS[C_AINDEX[0]+12])){pc=300;continue L;}
+if((L_BLOW[132]!=0)){pc=2000;continue L;}
+RSPSUB([592],0,L_BLOW,127);
+return L_BLOW[125];
+case 300:
+(yield* JIGSUP([593],0));
+return L_BLOW[125];
+case 1000:
+L_BLOW[129]=50;
+C_ADVS[H[H_]+24]=(C_ADVS[H[H_]+24]&(~C_AFLAGS[0]));
+if(((C_OBJCTS[V[V_]+1250]&C_OFLAGS[25])==0)){pc=1200;continue L;}
+C_OBJCTS[V[V_]+1250]=(C_OBJCTS[V[V_]+1250]&(~C_OFLAGS[25]));
+RSPSUB([594],0,L_BLOW,127);
+return L_BLOW[125];
+case 1200:
+L_BLOW[130]=VILSTR(V,V_);
+L_BLOW[131]=L_BLOW[130];
+L_BLOW[132]=FIGHTS(H,H_,[+1],0);
+if((L_BLOW[132]<=0)){return L_BLOW[125];}
+L_BLOW[133]=FIGHTS(H,H_,[+0],0);
+L_BLOW[134]=Math.abs(FWIM([0],0,C_OFLAGS,22,[0],0,[0],0,H,H_,[+1],0));
+case 2000:
+if((L_BLOW[132]>0)){pc=2100;continue L;}
+L_BLOW[137]=L_BLOW[138];
+if(HFLG[HFLG_]){RSPSUB([595],0,L_BLOW,127);}
+pc=3000;continue L;
+case 2100:
+if((L_BLOW[132]-2)<0){pc=2200;continue L;}if((L_BLOW[132]-2)==0){pc=2300;continue L;}pc=2400;continue L;
+case 2200:
+L_BLOW[130]=Math.min(L_BLOW[130],3);
+L_BLOW[139]=L_BLOW[L_BLOW[130]+1];
+pc=2500;continue L;
+case 2300:
+L_BLOW[130]=Math.min(L_BLOW[130],4);
+L_BLOW[139]=L_BLOW[L_BLOW[130]+4];
+pc=2500;continue L;
+case 2400:
+L_BLOW[130]=(L_BLOW[130]-L_BLOW[132]);
+L_BLOW[130]=(Math.min(2,Math.max((-2),L_BLOW[130]))+3);
+L_BLOW[139]=L_BLOW[L_BLOW[130]+8];
+case 2500:
+L_BLOW[137]=L_BLOW[(L_BLOW[139]+RND([10],0))+13];
+if((OUT[OUT_]==0)){pc=2600;continue L;}
+if((L_BLOW[137]==L_BLOW[140])){pc=2550;continue L;}
+L_BLOW[137]=L_BLOW[141];
+pc=2600;continue L;
+case 2550:
+L_BLOW[137]=L_BLOW[142];
+case 2600:
+if((((L_BLOW[137]==L_BLOW[140])&&(L_BLOW[134]!=0))&&PROB([25],0,L_BLOW,129))){L_BLOW[137]=L_BLOW[143];}
+L_BLOW[144]=(L_BLOW[((Math.imul((RMK[RMK_]-1),9)+L_BLOW[137])+1)+79])|0;
+if((L_BLOW[144]==0)){pc=3000;continue L;}
+L_BLOW[135]=((((L_BLOW[144]%1000)+RND([DIV(L_BLOW[144],1000)],0))+C_STAR[0])+1);
+L_BLOW[145]=L_BLOW[127];
+if(((!HFLG[HFLG_])&&(L_BLOW[134]!=0))){L_BLOW[145]=C_OBJCTS[L_BLOW[134]+250];}
+RSPSUB(L_BLOW,135,L_BLOW,145);
+case 3000:
+pc=[4000,3100,3200,3300,3400,3500,3600,4000,3200][(L_BLOW[137]+1)-1];if(pc!==undefined)continue L;
+case 3100:
+if(HFLG[HFLG_]){L_BLOW[132]=(-L_BLOW[132]);}
+pc=4000;continue L;
+case 3200:
+L_BLOW[132]=0;
+pc=4000;continue L;
+case 3300:
+L_BLOW[132]=Math.max(0,(L_BLOW[132]-1));
+pc=4000;continue L;
+case 3400:
+L_BLOW[132]=Math.max(0,(L_BLOW[132]-2));
+pc=4000;continue L;
+case 3500:
+if(HFLG[HFLG_]){pc=3550;continue L;}
+C_ADVS[H[H_]+24]=(C_ADVS[H[H_]+24]|C_AFLAGS[0]);
+pc=4000;continue L;
+case 3550:
+C_OBJCTS[V[V_]+1250]=(C_OBJCTS[V[V_]+1250]|C_OFLAGS[25]);
+pc=4000;continue L;
+case 3600:
+NEWSTA(L_BLOW,134,[0],0,C_PLAY,1,[0],0,[0],0);
+L_BLOW[134]=0;
+if(HFLG[HFLG_]){pc=4000;continue L;}
+L_BLOW[134]=Math.abs(FWIM([0],0,C_OFLAGS,22,[0],0,[0],0,H,H_,[+1],0));
+if((L_BLOW[134]!=0)){RSPSUB([605],0,C_OBJCTS,L_BLOW[134]+250);}
+case 4000:
+L_BLOW[125]=L_BLOW[137];
+if((!HFLG[HFLG_])){pc=4500;continue L;}
+C_OBJCTS[V[V_]+2250]=L_BLOW[132];
+if((L_BLOW[132]!=0)){pc=4100;continue L;}
+C_OBJCTS[V[V_]+1250]=(C_OBJCTS[V[V_]+1250]&(~C_OFLAGS[23]));
+RSPSUB([572],0,L_BLOW,127);
+NEWSTA(V,V_,[0],0,[0],0,[0],0,[0],0);
+if((L_BLOW[126]==0)){return L_BLOW[125];}
+C_PRSVEC[0]=C_VINDEX[1];
+L_BLOW[146]=((yield* OAPPLI(L_BLOW,126,[0],0)))?1:0;
+return L_BLOW[125];
+case 4100:
+if(((L_BLOW[137]!=L_BLOW[147])||(L_BLOW[126]==0))){return L_BLOW[125];}
+C_PRSVEC[0]=C_VINDEX[4];
+L_BLOW[146]=((yield* OAPPLI(L_BLOW,126,[0],0)))?1:0;
+return L_BLOW[125];
+case 4500:
+C_ADVS[H[H_]+20]=(-10000);
+if((L_BLOW[132]!=0)){C_ADVS[H[H_]+20]=(L_BLOW[132]-L_BLOW[133]);}
+if((L_BLOW[132]>=L_BLOW[133])){pc=4600;continue L;}
+C_CEVENT[C_CINDEX[0]]=30;
+C_CEVENT[C_CINDEX[0]+50]=(1)?1:0;
+case 4600:
+if((FIGHTS(H,H_,[+1],0)>0)){return L_BLOW[125];}
+C_ADVS[H[H_]+20]=(1-FIGHTS(H,H_,[+0],0));
+(yield* JIGSUP([596],0));
+L_BLOW[125]=(-1);
+return L_BLOW[125];
+return L_BLOW[125];
+}}
+/* dmain.f */
+function SWORDD(){
+var pc=0;L:for(;;)switch(pc){case 0:
+if((C_OBJCTS[C_OINDEX[11]+2750]!=C_AINDEX[0])){pc=500;continue L;}
+L_SWORDD[2]=2;
+if(INFEST(C_PLAY,1)){pc=300;continue L;}
+L_SWORDD[2]=1;
+L_SWORDD[3]=C_XSRCH[0];L_SWORDD[4]=C_XSRCH[1];
+case 100001:
+if(L_SWORDD[3]>L_SWORDD[4]){pc=100002;continue L;}
+if((!FINDXT(L_SWORDD,3,C_PLAY,1))){pc=200;continue L;}
+pc=[50,200,50,50][C_CURXT[0]-1];if(pc!==undefined)continue L;
+case 50:
+if(INFEST(C_CURXT,1)){pc=300;continue L;}
+case 200:
+L_SWORDD[3]+=C_XSRCH[0];pc=100001;continue L;
+case 100002:
+L_SWORDD[2]=0;
+case 300:
+if((L_SWORDD[2]==C_HACK[4])){return;}
+RSPEAK([(L_SWORDD[2]+495)],0);
+C_HACK[4]=L_SWORDD[2];
+return;
+case 500:
+C_HACK[3]=(0)?1:0;
+return;
+return;
+}}
+/* dmain.f */
+function INFEST(R,R_){
+if((!C_FINDEX[32])){L_INFEST[0]=((((C_OBJCTS[C_OINDEX[37]+2500]==R[R_])||(C_OBJCTS[C_OINDEX[16]+2500]==R[R_]))||((C_OBJCTS[C_OINDEX[39]+2500]==R[R_])&&C_HACK[2])))?1:0;}
+if(C_FINDEX[32]){L_INFEST[0]=(((((R[R_]==C_RINDEX[67])||(R[R_]==C_RINDEX[73]))||(R[R_]==C_RINDEX[74]))||((R[R_]==C_RINDEX[76])&&(C_FINDEX[62]==C_RINDEX[67]))))?1:0;}
+return L_INFEST[0];
+return L_INFEST[0];
+}
+/* dmain.f */
+function* CEVAPP(RI,RI_){
+function SF_CEVAPP_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+function SF_CEVAPP_QLEDGE(R){return ((((R==C_RINDEX[43])||(R==C_RINDEX[44]))||(R==C_RINDEX[45]))||(R==C_RINDEX[38]))}
+function SF_CEVAPP_QVAIR(R){return ((((R==C_RINDEX[39])||(R==C_RINDEX[40]))||(R==C_RINDEX[41]))||(R==C_RINDEX[42]))}
+var pc=0;L:for(;;)switch(pc){case 0:
+if((RI[RI_]==0)){return;}
+pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000][RI[RI_]-1];if(pc!==undefined)continue L;
+BUG([3],0,RI,RI_);
+case 1000:
+C_ADVS[C_AINDEX[0]+20]=Math.min(0,(C_ADVS[C_AINDEX[0]+20]+1));
+if((C_ADVS[C_AINDEX[0]+20]>=0)){return;}
+C_CEVENT[C_CINDEX[0]]=30;
+return;
+case 2000:
+if((C_PLAY[1]==C_RINDEX[24])){RSPEAK([(71+DIV(C_FINDEX[52],2))],0);}
+C_FINDEX[52]=(C_FINDEX[52]+1);
+if((C_FINDEX[52]<=16)){return;}
+C_CEVENT[C_CINDEX[1]]=0;
+C_ROOMS[C_RINDEX[24]+861]=(C_ROOMS[C_RINDEX[24]+861]|C_RFLAG[7]);
+C_ROOMS[C_RINDEX[24]+646]=80;
+if((C_PLAY[1]==C_RINDEX[24])){(yield* JIGSUP([81],0));}
+return;
+case 3000:
+LITINT(C_OINDEX,12,C_FINDEX,60,C_CINDEX,2,L_CEVAPP,10,[12],0);
+return;
+case 4000:
+RSPEAK([153],0);
+C_OBJCTS[C_OINDEX[32]+1000]=(C_OBJCTS[C_OINDEX[32]+1000]&(~C_OFLAGS[15]));
+return;
+case 5000:
+LITINT(C_OINDEX,31,C_FINDEX,58,C_CINDEX,4,L_CEVAPP,0,[10],0);
+return;
+case 6000:
+C_CEVENT[C_CINDEX[5]]=3;
+L_CEVAPP[27]=((C_ADVS[C_PLAY[0]+8]==C_OINDEX[57]))?1:0;
+if((C_STATE[6]==C_RINDEX[38])){pc=6800;continue L;}
+if(SF_CEVAPP_QLEDGE(C_STATE[6])){pc=6700;continue L;}
+if((SF_CEVAPP_QOPEN(C_OINDEX[58])&&(C_FINDEX[51]!=0))){pc=6500;continue L;}
+if((C_STATE[6]!=C_RINDEX[39])){pc=6300;continue L;}
+C_STATE[6]=C_RINDEX[38];
+NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6200;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([530],0);}
+return;
+case 6200:
+L_CEVAPP[27]=(MOVETO(C_STATE,6,C_PLAY,0))?1:0;
+if((C_FINDEX[51]==0)){pc=6250;continue L;}
+RSPEAK([531],0);
+L_CEVAPP[27]=((yield* RMINFO([+0],0)))?1:0;
+return;
+case 6250:
+NEWSTA(C_OINDEX,57,[532],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
+C_ADVS[C_PLAY[0]+8]=0;
+C_CEVENT[C_CINDEX[5]+50]=(0)?1:0;
+C_CEVENT[C_CINDEX[6]+50]=(0)?1:0;
+C_FINDEX[51]=0;
+C_FINDEX[50]=0;
+return;
+case 6300:
+C_STATE[6]=(C_STATE[6]-1);
+NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6400;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([533],0);}
+return;
+case 6400:
+L_CEVAPP[27]=(MOVETO(C_STATE,6,C_PLAY,0))?1:0;
+RSPEAK([534],0);
+L_CEVAPP[27]=((yield* RMINFO([+0],0)))?1:0;
+return;
+case 6500:
+if((C_STATE[6]!=C_RINDEX[42])){pc=6600;continue L;}
+C_CEVENT[C_CINDEX[6]]=(0)?1:0;
+C_CEVENT[C_CINDEX[5]]=(0)?1:0;
+C_FINDEX[51]=0;
+C_FINDEX[50]=0;
+C_STATE[6]=C_RINDEX[38];
+NEWSTA(C_OINDEX,57,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6550;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([535],0);}
+return;
+case 6550:
+(yield* JIGSUP([536],0));
+return;
+case 6600:
+C_STATE[6]=(C_STATE[6]+1);
+NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6650;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([537],0);}
+return;
+case 6650:
+L_CEVAPP[27]=(MOVETO(C_STATE,6,C_PLAY,0))?1:0;
+RSPEAK([538],0);
+L_CEVAPP[27]=((yield* RMINFO([+0],0)))?1:0;
+return;
+case 6700:
+C_STATE[6]=(C_STATE[6]+(C_RINDEX[40]-C_RINDEX[43]));
+NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6750;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([539],0);}
+C_CEVENT[C_CINDEX[10]]=10;
+return;
+case 6750:
+L_CEVAPP[27]=(MOVETO(C_STATE,6,C_PLAY,0))?1:0;
+RSPEAK([540],0);
+L_CEVAPP[27]=((yield* RMINFO([+0],0)))?1:0;
+return;
+case 6800:
+if(((C_FINDEX[51]==0)||(!SF_CEVAPP_QOPEN(C_OINDEX[58])))){return;}
+C_STATE[6]=C_RINDEX[39];
+NEWSTA(C_OINDEX,57,[0],0,C_STATE,6,[0],0,[0],0);
+if(L_CEVAPP[27]){pc=6850;continue L;}
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){RSPEAK([541],0);}
+return;
+case 6850:
+L_CEVAPP[27]=(MOVETO(C_STATE,6,C_PLAY,0))?1:0;
+RSPEAK([542],0);
+L_CEVAPP[27]=((yield* RMINFO([+0],0)))?1:0;
+return;
+case 7000:
+L_CEVAPP[32]=1;L_CEVAPP[33]=C_OBJCTS[0];
+case 100001:
+if(L_CEVAPP[32]>L_CEVAPP[33]){pc=100002;continue L;}
+if(((C_OINDEX[58]==C_OBJCTS[L_CEVAPP[32]+3000])&&((C_OBJCTS[L_CEVAPP[32]+1000]&C_OFLAGS[12])!=0))){pc=7200;continue L;}
+case 7100:
+L_CEVAPP[32]+=1;pc=100001;continue L;
+case 100002:
+BUG([4],0,[0],0);
+case 7200:
+NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);
+C_FINDEX[51]=0;
+if((C_PLAY[1]==C_STATE[6])){RSPSUB([292],0,C_OBJCTS,L_CEVAPP[32]+250);}
+return;
+case 8000:
+if((C_OBJCTS[C_OINDEX[66]+3000]!=C_OINDEX[65])){pc=8500;continue L;}
+L_CEVAPP[34]=C_OBJCTS[C_OINDEX[65]+2500];
+L_CEVAPP[35]=C_OBJCTS[C_OINDEX[65]+3000];
+if(((L_CEVAPP[34]==0)&&(L_CEVAPP[35]!=0))){L_CEVAPP[34]=C_OBJCTS[L_CEVAPP[35]+2500];}
+NEWSTA(C_OINDEX,66,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,65,[0],0,[0],0,[0],0,[0],0);
+if(((L_CEVAPP[34]!=0)&&(L_CEVAPP[34]!=C_PLAY[1]))){pc=8100;continue L;}
+C_ROOMS[C_PLAY[1]+861]=(C_ROOMS[C_PLAY[1]+861]|C_RFLAG[7]);
+C_ROOMS[C_PLAY[1]+646]=114;
+(yield* JIGSUP([150],0));
+return;
+case 8100:
+RSPEAK([151],0);
+C_STATE[7]=L_CEVAPP[34];
+C_CEVENT[C_CINDEX[9]]=5;
+if((L_CEVAPP[34]!=C_RINDEX[46])){pc=8200;continue L;}
+if((L_CEVAPP[35]!=C_OINDEX[64])){return;}
+NEWSTA(C_OINDEX,64,[0],0,[0],0,[0],0,[0],0);
+C_OBJCTS[C_OINDEX[63]+1250]=(C_OBJCTS[C_OINDEX[63]+1250]|C_OFLAGS[28]);
+C_FINDEX[14]=(1)?1:0;
+return;
+case 8200:
+L_CEVAPP[32]=1;L_CEVAPP[36]=C_OBJCTS[0];
+case 100003:
+if(L_CEVAPP[32]>L_CEVAPP[36]){pc=100004;continue L;}
+if((QHERE(L_CEVAPP,32,L_CEVAPP,34)&&((C_OBJCTS[L_CEVAPP[32]+1000]&C_OFLAGS[2])!=0))){NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);}
+case 8250:
+L_CEVAPP[32]+=1;pc=100003;continue L;
+case 100004:
+if((L_CEVAPP[34]!=C_RINDEX[1])){return;}
+L_CEVAPP[32]=1;L_CEVAPP[37]=C_OBJCTS[0];
+case 100005:
+if(L_CEVAPP[32]>L_CEVAPP[37]){pc=100006;continue L;}
+if((C_OBJCTS[L_CEVAPP[32]+3000]==C_OINDEX[6])){NEWSTA(L_CEVAPP,32,[0],0,[0],0,[0],0,[0],0);}
+case 8300:
+L_CEVAPP[32]+=1;pc=100005;continue L;
+case 100006:
+return;
+case 8500:
+if((QHERE(C_OINDEX,66,C_PLAY,1)||(C_OBJCTS[C_OINDEX[66]+2750]==C_PLAY[0]))){RSPEAK([152],0);}
+NEWSTA(C_OINDEX,66,[0],0,[0],0,[0],0,[0],0);
+return;
+case 9000:
+C_ROOMS[C_RINDEX[45]+861]=(C_ROOMS[C_RINDEX[45]+861]|C_RFLAG[7]);
+C_ROOMS[C_RINDEX[45]+646]=109;
+if((C_PLAY[1]==C_RINDEX[45])){pc=9100;continue L;}
+RSPEAK([110],0);
+return;
+case 9100:
+if((C_ADVS[C_PLAY[0]+8]!=0)){pc=9200;continue L;}
+(yield* JIGSUP([111],0));
+return;
+case 9200:
+if((C_FINDEX[50]!=0)){pc=9300;continue L;}
+RSPEAK([112],0);
+return;
+case 9300:
+C_STATE[6]=C_RINDEX[38];
+NEWSTA(C_OINDEX,57,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,69,[0],0,C_STATE,6,[0],0,[0],0);
+C_FINDEX[50]=0;
+C_FINDEX[51]=0;
+C_CEVENT[C_CINDEX[5]+50]=(0)?1:0;
+C_CEVENT[C_CINDEX[6]+50]=(0)?1:0;
+(yield* JIGSUP([113],0));
+return;
+case 10000:
+C_ROOMS[C_STATE[7]+861]=(C_ROOMS[C_STATE[7]+861]|C_RFLAG[7]);
+C_ROOMS[C_STATE[7]+646]=114;
+if((C_PLAY[1]==C_STATE[7])){pc=10100;continue L;}
+RSPEAK([115],0);
+if((C_STATE[7]==C_RINDEX[46])){C_CEVENT[C_CINDEX[8]]=8;}
+return;
+case 10100:
+L_CEVAPP[32]=116;
+if(((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[9])!=0)){L_CEVAPP[32]=117;}
+(yield* JIGSUP(L_CEVAPP,32));
+return;
+case 11000:
+if(SF_CEVAPP_QLEDGE(C_PLAY[1])){pc=11100;continue L;}
+C_CEVENT[C_CINDEX[10]]=1;
+return;
+case 11100:
+NEWSTA(C_OINDEX,67,[118],0,C_PLAY,1,[0],0,[0],0);
+return;
+case 12000:
+NEWSTA(C_OINDEX,67,[149],0,[0],0,[0],0,[0],0);
+return;
+case 13000:
+if((C_OBJCTS[C_OINDEX[8]+3000]==C_OINDEX[79])){NEWSTA(C_OINDEX,8,[0],0,[0],0,[0],0,[0],0);}
+return;
+case 14000:
+C_ROOMS[C_RINDEX[47]+861]=(C_ROOMS[C_RINDEX[47]+861]|C_RFLAG[7]);
+C_ROOMS[C_RINDEX[47]+646]=147;
+(yield* JIGSUP([148],0));
+return;
+case 15000:
+C_FINDEX[32]=(1)?1:0;
+RSPEAK([119],0);
+return;
+case 16000:
+C_CEVENT[C_CINDEX[15]+50]=(((C_PLAY[1]==C_RINDEX[54])||((C_PLAY[1]>=C_RINDEX[7])&&(C_PLAY[1]<C_RINDEX[9]))))?1:0;
+if((C_CEVENT[C_CINDEX[15]+50]&&PROB([10],0,[10],0))){RSPEAK([635],0);}
+return;
+case 17000:
+if((C_PLAY[1]==C_RINDEX[57])){C_CEVENT[C_CINDEX[17]+50]=(1)?1:0;}
+if((C_PLAY[1]==C_RINDEX[58])){(yield* JIGSUP([636],0));}
+return;
+case 18000:
+C_CEVENT[C_CINDEX[18]+50]=(1)?1:0;
+NEWSTA(C_OINDEX,89,[0],0,C_RINDEX,57,[0],0,[0],0);
+if((C_PLAY[1]==C_RINDEX[57])){RSPEAK([637],0);}
+return;
+case 19000:
+NEWSTA(C_OINDEX,89,[0],0,[0],0,[0],0,[0],0);
+if((C_PLAY[1]==C_RINDEX[57])){RSPEAK([638],0);}
+return;
+case 20000:
+if(C_FINDEX[43]){pc=20200;continue L;}
+if((C_PLAY[1]!=C_RINDEX[60])){return;}
+if((!LIT(C_PLAY,1))){pc=20100;continue L;}
+C_CEVENT[C_CINDEX[19]]=3;
+return;
+case 20100:
+RSPEAK([727],0);
+case 20200:
+L_CEVAPP[32]=1;L_CEVAPP[38]=C_OBJCTS[0];
+case 100007:
+if(L_CEVAPP[32]>L_CEVAPP[38]){pc=100008;continue L;}
+NEWSTA(L_CEVAPP,32,[0],0,C_OBJCTS,L_CEVAPP[32]+2500,C_OBJCTS,L_CEVAPP[32]+3000,[0],0);
+case 20300:
+L_CEVAPP[32]+=1;pc=100007;continue L;
+case 100008:
+NEWSTA(C_OINDEX,12,[0],0,[0],0,[0],0,C_AINDEX,0);
+NEWSTA(C_OINDEX,11,[0],0,[0],0,[0],0,C_AINDEX,0);
+C_OBJCTS[C_OINDEX[12]+1000]=((C_OBJCTS[C_OINDEX[12]+1000]|C_OFLAGS[9])&(~C_OFLAGS[15]));
+C_OBJCTS[C_OINDEX[12]+1250]=(C_OBJCTS[C_OINDEX[12]+1250]|C_OFLAGS[29]);
+C_CEVENT[C_CINDEX[2]+50]=(0)?1:0;
+C_CEVENT[C_CINDEX[2]]=350;
+C_FINDEX[60]=0;
+C_OBJCTS[C_OINDEX[11]+1250]=(C_OBJCTS[C_OINDEX[11]+1250]|C_OFLAGS[29]);
+C_HACK[3]=(1)?1:0;
+C_HACK[4]=0;
+C_HACK[2]=(0)?1:0;
+C_FINDEX[32]=(1)?1:0;
+C_CEVENT[C_CINDEX[3]+50]=(0)?1:0;
+C_CEVENT[C_CINDEX[4]+50]=(0)?1:0;
+SCRUPD(C_ROOMS,C_RINDEX[60]+646);
+C_ROOMS[C_RINDEX[60]+646]=0;
+L_CEVAPP[27]=(MOVETO(C_RINDEX,61,C_PLAY,0))?1:0;
+L_CEVAPP[27]=((yield* RMINFO([+1],0)))?1:0;
+return;
+case 21000:
+C_FINDEX[36]=(0)?1:0;
+C_FINDEX[37]=(0)?1:0;
+if((C_PLAY[1]==C_RINDEX[62])){RSPEAK([728],0);}
+if(((C_PLAY[1]==C_RINDEX[76])||(MRHERE(C_PLAY,1)==1))){RSPEAK([729],0);}
+return;
+case 22000:
+if(C_FINDEX[38]){RSPEAK([730],0);}
+C_FINDEX[38]=(0)?1:0;
+return;
+case 23000:
+if((C_ADVS[C_AINDEX[0]]!=C_RINDEX[69])){return;}
+RSPEAK([769],0);
+RSPEAK([(770+C_FINDEX[64])],0);
+C_CEVENT[C_CINDEX[22]]=2;
+return;
+case 24000:
+if((C_ADVS[C_AINDEX[2]]==C_PLAY[1])){return;}
+if(((C_PLAY[1]!=C_RINDEX[80])&&(C_PLAY[1]!=C_RINDEX[81]))){pc=24100;continue L;}
+if(C_FINDEX[42]){RSPEAK([811],0);}
+C_FINDEX[42]=(0)?1:0;
+return;
+case 24100:
+C_FINDEX[42]=(1)?1:0;
+L_CEVAPP[32]=812;
+L_CEVAPP[39]=C_XSRCH[0];L_CEVAPP[40]=C_XSRCH[1];
+case 100009:
+if(L_CEVAPP[39]>L_CEVAPP[40]){pc=100010;continue L;}
+if((FINDXT(L_CEVAPP,39,C_ADVS,C_AINDEX[2])&&(C_CURXT[1]==C_PLAY[1]))){L_CEVAPP[32]=813;}
+case 24200:
+L_CEVAPP[39]+=C_XSRCH[0];pc=100009;continue L;
+case 100010:
+RSPEAK(L_CEVAPP,32);
+NEWSTA(C_OINDEX,116,[0],0,C_PLAY,1,[0],0,[0],0);
+C_ADVS[C_AINDEX[2]]=C_PLAY[1];
+return;
+return;
+}}
+/* dmain.f */
+function LITINT(OBJ,OBJ_,CTR,CTR_,CEV,CEV_,TICKS,TICKS_,TICKLN,TICKLN_){
+var pc=0;L:for(;;)switch(pc){case 0:
+CTR[CTR_]=(CTR[CTR_]+1);
+C_CEVENT[CEV[CEV_]]=TICKS[TICKS_+CTR[CTR_]-1];
+if((C_CEVENT[CEV[CEV_]]!=0)){pc=100;continue L;}
+C_OBJCTS[OBJ[OBJ_]+1000]=(C_OBJCTS[OBJ[OBJ_]+1000]&(~((C_OFLAGS[9]+C_OFLAGS[12])+C_OFLAGS[15])));
+if(((C_OBJCTS[OBJ[OBJ_]+2500]==C_PLAY[1])||(C_OBJCTS[OBJ[OBJ_]+2750]==C_PLAY[0]))){RSPSUB([293],0,C_OBJCTS,OBJ[OBJ_]+250);}
+return;
+case 100:
+if(((C_OBJCTS[OBJ[OBJ_]+2500]==C_PLAY[1])||(C_OBJCTS[OBJ[OBJ_]+2750]==C_PLAY[0]))){RSPEAK(TICKS,TICKS_+(CTR[CTR_]+DIV(TICKLN[TICKLN_],2))-1);}
+return;
+return;
+}}
+/* dmain.f */
+function* RAPPL1(RI,RI_){
+function SF_RAPPL1_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+function SF_RAPPL1_QON(R){return ((C_OBJCTS[R+1000]&C_OFLAGS[15])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_RAPPL1[7]=(1)?1:0;
 if((RI[RI_]==0)){return L_RAPPL1[7];}
 pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,37000][RI[RI_]-1];if(pc!==undefined)continue L;
 BUG([1],0,RI,RI_);
@@ -11627,7 +9556,7 @@ if((C_PRSVEC[0]!=C_VINDEX[27])){pc=3500;continue L;}
 L_RAPPL1[8]=15;
 if(C_FINDEX[12]){L_RAPPL1[8]=16;}
 RSPEAK(L_RAPPL1,8);
-L_RAPPL1[8]=(17+C_FINDEX[53]);
+L_RAPPL1[8]=(17+C_FINDEX[57]);
 if(SF_RAPPL1_QOPEN(C_OINDEX[43])){L_RAPPL1[8]=(L_RAPPL1[8]+2);}
 RSPEAK(L_RAPPL1,8);
 return L_RAPPL1[7];
@@ -11639,10 +9568,10 @@ case 100001:
 if(L_RAPPL1[8]>L_RAPPL1[9]){pc=100002;continue L;}
 L_RAPPL1[10]=L_RAPPL1[8];
 case 3550:
-L_RAPPL1[10]=C_OBJCTS[L_RAPPL1[10]+2640];
+L_RAPPL1[10]=C_OBJCTS[L_RAPPL1[10]+3000];
 if((L_RAPPL1[10]==0)){pc=3600;continue L;}
 if((L_RAPPL1[10]!=C_OINDEX[6])){pc=3550;continue L;}
-C_ADVS[C_PLAY[0]+4]=(C_ADVS[C_PLAY[0]+4]+C_OBJCTS[L_RAPPL1[8]+1540]);
+C_ADVS[C_PLAY[0]+4]=(C_ADVS[C_PLAY[0]+4]+C_OBJCTS[L_RAPPL1[8]+1750]);
 case 3600:
 L_RAPPL1[8]+=1;pc=100001;continue L;
 case 100002:
@@ -11654,8 +9583,8 @@ RSPEAK([21],0);
 return L_RAPPL1[7];
 case 4500:
 if((C_PRSVEC[0]!=C_VINDEX[5])){return L_RAPPL1[7];}
-if((ZAND(C_OBJCTS,C_OINDEX[43]+1100,[(C_OFLAGS[28]+C_OFLAGS[29])],0)!=C_OFLAGS[28])){return L_RAPPL1[7];}
-C_OBJCTS[C_OINDEX[43]+1100]=ZAND([ZOR(C_OBJCTS,C_OINDEX[43]+1100,C_OFLAGS,29)],0,[ZNOT(C_OFLAGS,28)],0);
+if(((C_OBJCTS[C_OINDEX[43]+1250]&(C_OFLAGS[28]+C_OFLAGS[29]))!=C_OFLAGS[28])){return L_RAPPL1[7];}
+C_OBJCTS[C_OINDEX[43]+1250]=((C_OBJCTS[C_OINDEX[43]+1250]|C_OFLAGS[29])&(~C_OFLAGS[28]));
 RSPEAK([22],0);
 return L_RAPPL1[7];
 case 5000:
@@ -11669,15 +9598,15 @@ return L_RAPPL1[7];
 case 6000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){pc=6500;continue L;}
 RSPEAK([27],0);
-if((C_FINDEX[49]==0)){return L_RAPPL1[7];}
+if((C_FINDEX[53]==0)){return L_RAPPL1[7];}
 L_RAPPL1[8]=28;
 if(SF_RAPPL1_QOPEN(C_OINDEX[42])){L_RAPPL1[8]=29;}
 RSPEAK(L_RAPPL1,8);
 return L_RAPPL1[7];
 case 6500:
-if(((C_FINDEX[49]!=0)||(QHERE(C_OINDEX,15,C_RINDEX,9)&&((C_PRSVEC[0]!=C_VINDEX[30])||(C_PRSVEC[2]!=C_OINDEX[15]))))){return L_RAPPL1[7];}
+if(((C_FINDEX[53]!=0)||(QHERE(C_OINDEX,15,C_RINDEX,9)&&((C_PRSVEC[0]!=C_VINDEX[30])||(C_PRSVEC[2]!=C_OINDEX[15]))))){return L_RAPPL1[7];}
 RSPEAK([30],0);
-C_FINDEX[49]=1;
+C_FINDEX[53]=1;
 return L_RAPPL1[7];
 case 7000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL1[7];}
@@ -11708,7 +9637,7 @@ if(C_FINDEX[7]){L_RAPPL1[8]=41;}
 RSPEAK(L_RAPPL1,8);
 return L_RAPPL1[7];
 case 11000:
-if((C_PRSVEC[0]==C_VINDEX[5])){C_CEVENT[C_CINDEX[15]+50]=1;}
+if((C_PRSVEC[0]==C_VINDEX[5])){C_CEVENT[C_CINDEX[15]+50]=(1)?1:0;}
 return L_RAPPL1[7];
 case 12000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL1[7];}
@@ -11717,18 +9646,18 @@ if(C_FINDEX[17]){RSPEAK([43],0);}
 return L_RAPPL1[7];
 case 13000:
 if((C_PRSVEC[0]!=C_VINDEX[5])){return L_RAPPL1[7];}
-if(((PROB([50],0,[50],0)||(C_OBJCTS[C_OINDEX[31]+2420]!=C_PLAY[0]))||(!SF_RAPPL1_QON(C_OINDEX[31])))){return L_RAPPL1[7];}
-C_OBJCTS[C_OINDEX[31]+880]=ZAND(C_OBJCTS,C_OINDEX[31]+880,[ZNOT(C_OFLAGS,15)],0);
+if(((PROB([50],0,[50],0)||(C_OBJCTS[C_OINDEX[31]+2750]!=C_PLAY[0]))||(!SF_RAPPL1_QON(C_OINDEX[31])))){return L_RAPPL1[7];}
+C_OBJCTS[C_OINDEX[31]+1000]=(C_OBJCTS[C_OINDEX[31]+1000]&(~C_OFLAGS[15]));
 RSPEAK([47],0);
-C_CEVENT[C_CINDEX[4]+50]=0;
+C_CEVENT[C_CINDEX[4]+50]=(0)?1:0;
 return L_RAPPL1[7];
 case 14000:
-L_RAPPL1[10]=C_OBJCTS[C_OINDEX[31]+220];
-if(((C_OBJCTS[C_OINDEX[31]+2420]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[31]))){pc=14100;continue L;}
-L_RAPPL1[10]=C_OBJCTS[C_OINDEX[23]+220];
-if(((C_OBJCTS[C_OINDEX[23]+2420]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[23]))){pc=14100;continue L;}
-L_RAPPL1[10]=C_OBJCTS[C_OINDEX[32]+220];
-if(((C_OBJCTS[C_OINDEX[32]+2420]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[32]))){pc=14100;continue L;}
+L_RAPPL1[10]=C_OBJCTS[C_OINDEX[31]+250];
+if(((C_OBJCTS[C_OINDEX[31]+2750]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[31]))){pc=14100;continue L;}
+L_RAPPL1[10]=C_OBJCTS[C_OINDEX[23]+250];
+if(((C_OBJCTS[C_OINDEX[23]+2750]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[23]))){pc=14100;continue L;}
+L_RAPPL1[10]=C_OBJCTS[C_OINDEX[32]+250];
+if(((C_OBJCTS[C_OINDEX[32]+2750]==C_PLAY[0])&&SF_RAPPL1_QON(C_OINDEX[32]))){pc=14100;continue L;}
 return L_RAPPL1[7];
 case 14100:
 if((C_PRSVEC[0]!=C_VINDEX[31])){pc=14200;continue L;}
@@ -11741,11 +9670,11 @@ RSPSUB([295],0,L_RAPPL1,10);
 (yield* JIGSUP([44],0));
 return L_RAPPL1[7];
 case 15000:
-C_FINDEX[28]=1;
+C_FINDEX[28]=(1)?1:0;
 L_RAPPL1[8]=1;L_RAPPL1[11]=C_OBJCTS[0];
 case 100003:
 if(L_RAPPL1[8]>L_RAPPL1[11]){pc=100004;continue L;}
-if((C_OBJCTS[L_RAPPL1[8]+2420]==C_PLAY[0])){C_FINDEX[28]=0;}
+if((C_OBJCTS[L_RAPPL1[8]+2750]==C_PLAY[0])){C_FINDEX[28]=(0)?1:0;}
 case 15100:
 L_RAPPL1[8]+=1;pc=100003;continue L;
 case 100004:
@@ -11762,13 +9691,13 @@ return L_RAPPL1[7];
 case 17000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){pc=17500;continue L;}
 RSPEAK([48],0);
-if((C_OBJCTS[C_OINDEX[0]+2420]==C_PLAY[0])){RSPEAK([49],0);}
+if((C_OBJCTS[C_OINDEX[0]+2750]==C_PLAY[0])){RSPEAK([49],0);}
 return L_RAPPL1[7];
 case 17500:
-if(((C_PRSVEC[0]!=C_VINDEX[5])||(C_OBJCTS[C_OINDEX[0]+2420]==C_PLAY[0]))){return L_RAPPL1[7];}
+if(((C_PRSVEC[0]!=C_VINDEX[5])||(C_OBJCTS[C_OINDEX[0]+2750]==C_PLAY[0]))){return L_RAPPL1[7];}
 RSPEAK([50],0);
-L_RAPPL1[4]=MOVETO(C_BATS,(ZRND([9],0)+1)-1,C_PLAY,0);
-L_RAPPL1[7]=0;
+L_RAPPL1[4]=(MOVETO(C_BATS,(RND([9],0)+1)-1,C_PLAY,0))?1:0;
+L_RAPPL1[7]=(0)?1:0;
 return L_RAPPL1[7];
 case 18000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){pc=18500;continue L;}
@@ -11798,7 +9727,7 @@ if((!C_FINDEX[10])){RSPEAK([60],0);}
 return L_RAPPL1[7];
 case 21500:
 if((C_PRSVEC[0]!=C_VINDEX[13])){return L_RAPPL1[7];}
-if(((((C_OBJCTS[C_OINDEX[29]+2420]==C_PLAY[0])&&(C_OBJCTS[C_OINDEX[30]+2420]==C_PLAY[0]))&&(C_OBJCTS[C_OINDEX[31]+2420]==C_PLAY[0]))&&SF_RAPPL1_QON(C_OINDEX[31]))){pc=21600;continue L;}
+if(((((C_OBJCTS[C_OINDEX[29]+2750]==C_PLAY[0])&&(C_OBJCTS[C_OINDEX[30]+2750]==C_PLAY[0]))&&(C_OBJCTS[C_OINDEX[31]+2750]==C_PLAY[0]))&&SF_RAPPL1_QON(C_OINDEX[31]))){pc=21600;continue L;}
 RSPEAK([62],0);
 return L_RAPPL1[7];
 case 21600:
@@ -11807,7 +9736,7 @@ if(QHERE(C_OINDEX,27,C_PLAY,1)){pc=21700;continue L;}
 return L_RAPPL1[7];
 case 21700:
 NEWSTA(C_OINDEX,27,[63],0,[0],0,[0],0,[0],0);
-C_FINDEX[10]=1;
+C_FINDEX[10]=(1)?1:0;
 return L_RAPPL1[7];
 case 22000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL1[7];}
@@ -11833,7 +9762,7 @@ if(L_RAPPL1[10]>L_RAPPL1[12]){pc=100006;continue L;}
 if(((!QHERE(L_RAPPL1,10,C_RINDEX,8))||(L_RAPPL1[10]==C_OINDEX[85]))){pc=24200;continue L;}
 RSPEAK(L_RAPPL1,8);
 L_RAPPL1[8]=0;
-RSPSUB([502],0,C_OBJCTS,L_RAPPL1[10]+220);
+RSPSUB([502],0,C_OBJCTS,L_RAPPL1[10]+250);
 case 24200:
 L_RAPPL1[10]+=1;pc=100005;continue L;
 case 100006:
@@ -11842,12 +9771,12 @@ case 25000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL1[7];}
 RSPEAK([606],0);
 L_RAPPL1[8]=607;
-if((C_FINDEX[50]>0)){L_RAPPL1[8]=608;}
-if((C_FINDEX[50]<0)){L_RAPPL1[8]=609;}
+if((C_FINDEX[54]>0)){L_RAPPL1[8]=608;}
+if((C_FINDEX[54]<0)){L_RAPPL1[8]=609;}
 if(C_FINDEX[11]){L_RAPPL1[8]=610;}
 if(C_FINDEX[12]){L_RAPPL1[8]=611;}
 RSPEAK(L_RAPPL1,8);
-if(((!C_FINDEX[11])&&(C_FINDEX[50]!=0))){RSPEAK([(193+Math.abs(C_FINDEX[50]))],0);}
+if(((!C_FINDEX[11])&&(C_FINDEX[54]!=0))){RSPEAK([(193+Math.abs(C_FINDEX[54]))],0);}
 return L_RAPPL1[7];
 case 26000:
 if((C_PRSVEC[0]!=C_VINDEX[5])){return L_RAPPL1[7];}
@@ -11861,57 +9790,57 @@ case 100008:
 return L_RAPPL1[7];
 case 27000:
 if(((C_PRSVEC[0]!=C_VINDEX[5])||(!C_HACK[2]))){return L_RAPPL1[7];}
-if((C_OBJCTS[C_OINDEX[39]+2200]!=C_PLAY[1])){NEWSTA(C_OINDEX,39,[82],0,C_PLAY,1,[0],0,[0],0);}
+if((C_OBJCTS[C_OINDEX[39]+2500]!=C_PLAY[1])){NEWSTA(C_OINDEX,39,[82],0,C_PLAY,1,[0],0,[0],0);}
 C_HACK[0]=C_PLAY[1];
-C_OBJCTS[C_OINDEX[39]+1100]=ZOR(C_OBJCTS,C_OINDEX[39]+1100,C_OFLAGS,23);
-if((C_OBJCTS[C_OINDEX[38]+2200]==C_PLAY[1])){C_OBJCTS[C_OINDEX[38]+880]=ZAND(C_OBJCTS,C_OINDEX[38]+880,[ZNOT(C_OFLAGS,2)],0);}
+C_OBJCTS[C_OINDEX[39]+1250]=(C_OBJCTS[C_OINDEX[39]+1250]|C_OFLAGS[23]);
+if((C_OBJCTS[C_OINDEX[38]+2500]==C_PLAY[1])){C_OBJCTS[C_OINDEX[38]+1000]=(C_OBJCTS[C_OINDEX[38]+1000]&(~C_OFLAGS[2]));}
 L_RAPPL1[10]=0;
 L_RAPPL1[8]=1;L_RAPPL1[14]=C_OBJCTS[0];
 case 100009:
 if(L_RAPPL1[8]>L_RAPPL1[14]){pc=100010;continue L;}
 if((((L_RAPPL1[8]==C_OINDEX[38])||(L_RAPPL1[8]==C_OINDEX[39]))||(!QHERE(L_RAPPL1,8,C_PLAY,1)))){pc=27200;continue L;}
 L_RAPPL1[10]=83;
-C_OBJCTS[L_RAPPL1[8]+880]=ZAND(C_OBJCTS,L_RAPPL1[8]+880,[ZNOT(C_OFLAGS,0)],0);
+C_OBJCTS[L_RAPPL1[8]+1000]=(C_OBJCTS[L_RAPPL1[8]+1000]&(~C_OFLAGS[0]));
 case 27200:
 L_RAPPL1[8]+=1;pc=100009;continue L;
 case 100010:
 RSPEAK(L_RAPPL1,10);
 return L_RAPPL1[7];
 case 28000:
-C_FINDEX[29]=((C_OBJCTS[C_OINDEX[53]+2420]!=C_PLAY[0]))?1:0;
+C_FINDEX[29]=((C_OBJCTS[C_OINDEX[53]+2750]!=C_PLAY[0]))?1:0;
 return L_RAPPL1[7];
 case 29000:
-if(((!C_FINDEX[23])||(C_OBJCTS[C_OINDEX[55]+2420]!=C_PLAY[0]))){return L_RAPPL1[7];}
+if(((!C_FINDEX[23])||(C_OBJCTS[C_OINDEX[55]+2750]!=C_PLAY[0]))){return L_RAPPL1[7];}
 RSPEAK([84],0);
-C_FINDEX[23]=0;
+C_FINDEX[23]=(0)?1:0;
 return L_RAPPL1[7];
 case 30000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){(yield* JIGSUP([85],0));}
 return L_RAPPL1[7];
 case 31000:
 if(((C_PRSVEC[0]!=C_VINDEX[57])||(C_PRSVEC[2]!=C_OINDEX[56]))){return L_RAPPL1[7];}
-C_FINDEX[51]=(C_FINDEX[51]+1);
-pc=[31100,31100,31100,31400,31500][C_FINDEX[51]-1];if(pc!==undefined)continue L;
-BUG([2],0,C_FINDEX,51);
+C_FINDEX[55]=(C_FINDEX[55]+1);
+pc=[31100,31100,31100,31400,31500][C_FINDEX[55]-1];if(pc!==undefined)continue L;
+BUG([2],0,C_FINDEX,55);
 case 31100:
-RSPEAK([(85+C_FINDEX[51])],0);
+RSPEAK([(85+C_FINDEX[55])],0);
 return L_RAPPL1[7];
 case 31400:
 L_RAPPL1[8]=89;
-if((ZAND(C_OBJCTS,C_OINDEX[49]+880,C_OFLAGS,0)!=0)){L_RAPPL1[8]=88;}
+if(((C_OBJCTS[C_OINDEX[49]+1000]&C_OFLAGS[0])!=0)){L_RAPPL1[8]=88;}
 RSPEAK(L_RAPPL1,8);
-C_OBJCTS[C_OINDEX[49]+880]=ZOR(C_OBJCTS,C_OINDEX[49]+880,C_OFLAGS,0);
+C_OBJCTS[C_OINDEX[49]+1000]=(C_OBJCTS[C_OINDEX[49]+1000]|C_OFLAGS[0]);
 return L_RAPPL1[7];
 case 31500:
-C_FINDEX[51]=0;
+C_FINDEX[55]=0;
 (yield* JIGSUP([90],0));
 return L_RAPPL1[7];
 case 32000:
 if(((C_PRSVEC[0]!=C_VINDEX[57])||(C_PRSVEC[2]!=C_OINDEX[56]))){return L_RAPPL1[7];}
 L_RAPPL1[8]=91;
 if((!QHERE(C_OINDEX,59,C_PLAY,1))){pc=32100;continue L;}
-C_FINDEX[52]=Math.min(4,(C_FINDEX[52]+1));
-L_RAPPL1[8]=(91+C_FINDEX[52]);
+C_FINDEX[56]=Math.min(4,(C_FINDEX[56]+1));
+L_RAPPL1[8]=(91+C_FINDEX[56]);
 case 32100:
 RSPEAK(L_RAPPL1,8);
 return L_RAPPL1[7];
@@ -11926,7 +9855,7 @@ case 34000:
 if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL1[7];}
 RSPEAK([100],0);
 L_RAPPL1[8]=102;
-if((ZAND(C_ROOMS,C_RINDEX[46]+801,C_RFLAG,7)!=0)){L_RAPPL1[8]=101;}
+if(((C_ROOMS[C_RINDEX[46]+861]&C_RFLAG[7])!=0)){L_RAPPL1[8]=101;}
 RSPEAK(L_RAPPL1,8);
 return L_RAPPL1[7];
 case 35000:
@@ -11951,601 +9880,239 @@ if((C_PLAY[0]!=C_AINDEX[0])){L_RAPPL1[8]=99;}
 (yield* JIGSUP(L_RAPPL1,8));
 return L_RAPPL1[7];
 case 37000:
-if(C_FINDEX[1]){L_RAPPL1[4]=MOVETO(C_RINDEX,47,C_PLAY,0);}
+if(C_FINDEX[1]){L_RAPPL1[4]=(MOVETO(C_RINDEX,47,C_PLAY,0))?1:0;}
 return L_RAPPL1[7];
 return L_RAPPL1[7];
 }}
-/* rooms.f */
-function* RAPPL2(RI,RI_){
-function SF_RAPPL2_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
+/* init.f */
+function INIT(X,X_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_RAPPL2[3]=1;
-pc=[38000,39000,40000,41000,42000,43000,44000,45000,46000,47000,48000,49000,50000,51000,52000,53000,54000,55000,56000,57000,58000,59000,60000][((RI[RI_]-L_RAPPL2[4])+1)-1];if(pc!==undefined)continue L;
-BUG([70],0,RI,RI_);
-return L_RAPPL2[3];
-case 38000:
-if((C_PRSVEC[0]==C_VINDEX[27])){LOOKTO(C_RINDEX,69,C_RINDEX,67,[0],0,[682],0,[681],0);}
-return L_RAPPL2[3];
-case 39000:
-if((C_PRSVEC[0]==C_VINDEX[5])){(yield* JIGSUP([685],0));}
-return L_RAPPL2[3];
-case 40000:
-if((C_PRSVEC[0]==C_VINDEX[27])){LOOKTO(C_RINDEX,67,C_RINDEX,65,[683],0,[0],0,[681],0);}
-return L_RAPPL2[3];
-case 41000:
-if((C_PRSVEC[0]==C_VINDEX[27])){LOOKTO(C_RINDEX,66,C_RINDEX,64,[0],0,[0],0,[681],0);}
-return L_RAPPL2[3];
-case 42000:
-if((C_PRSVEC[0]==C_VINDEX[27])){LOOKTO(C_RINDEX,65,[0],0,[0],0,[684],0,[681],0);}
-return L_RAPPL2[3];
-case 43000:
-if((C_PRSVEC[0]==C_VINDEX[27])){EWTELL(C_PLAY,1,[683],0);}
-return L_RAPPL2[3];
-case 44000:
-if((C_PRSVEC[0]==C_VINDEX[27])){EWTELL(C_PLAY,1,[686],0);}
-return L_RAPPL2[3];
-case 45000:
-if((C_PRSVEC[0]==C_VINDEX[27])){EWTELL(C_PLAY,1,[687],0);}
-return L_RAPPL2[3];
-case 46000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-RSPEAK([688],0);
-L_RAPPL2[5]=689;
-if(((C_FINDEX[57]==270)&&(C_FINDEX[58]==C_RINDEX[65]))){L_RAPPL2[5]=(690+Math.min(C_FINDEX[59],1));}
-if(((C_FINDEX[57]%180)==0)){L_RAPPL2[5]=(692+Math.min(C_FINDEX[59],1));}
-RSPEAK(L_RAPPL2,5);
-RSPSUB([694],0,[(695+DIV(C_FINDEX[57],45))],0);
-return L_RAPPL2[3];
-case 47000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=704;
-L_RAPPL2[6]=1;L_RAPPL2[7]=C_OBJCTS[0];
-case 100001:
-if(L_RAPPL2[6]>L_RAPPL2[7]){pc=100002;continue L;}
-if((QHERE(L_RAPPL2,6,C_PLAY,1)&&(L_RAPPL2[6]!=C_OINDEX[98]))){pc=47200;continue L;}
-case 47100:
-L_RAPPL2[6]+=1;pc=100001;continue L;
-case 100002:
-L_RAPPL2[5]=703;
-case 47200:
-RSPSUB(L_RAPPL2,5,C_OBJCTS,L_RAPPL2[6]+220);
-LOOKTO(C_RINDEX,64,[0],0,[0],0,[0],0,[0],0);
-return L_RAPPL2[3];
-case 48000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[70])){L_RAPPL2[5]=12;}
-RSPSUB([705],0,L_RAPPL2,5);
-return L_RAPPL2[3];
-case 49000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-RSPEAK([706],0);
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[99])){L_RAPPL2[5]=12;}
-if((C_FINDEX[63]==4)){RSPSUB([707],0,L_RAPPL2,5);}
-return L_RAPPL2[3];
-case 50000:
-if((C_PRSVEC[0]!=C_VINDEX[5])){pc=50100;continue L;}
-C_CEVENT[C_CINDEX[23]+50]=1;
-C_CEVENT[C_CINDEX[23]]=(-1);
-return L_RAPPL2[3];
-case 50100:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[100])){L_RAPPL2[5]=12;}
-RSPSUB([708],0,L_RAPPL2,5);
-return L_RAPPL2[3];
-case 51000:
-if((C_PRSVEC[0]==C_VINDEX[5])){C_CEVENT[C_CINDEX[23]]=0;}
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-LOOKTO([0],0,C_RINDEX,68,[709],0,[0],0,[0],0);
-L_RAPPL2[5]=46;
-if(C_FINDEX[41]){L_RAPPL2[5]=12;}
-L_RAPPL2[6]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[100])){L_RAPPL2[6]=12;}
-RSPSB2([710],0,L_RAPPL2,5,L_RAPPL2,6);
-return L_RAPPL2[3];
-case 52000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[101])){L_RAPPL2[5]=12;}
-RSPSUB([711],0,L_RAPPL2,5);
-return L_RAPPL2[3];
-case 53000:
-if((C_PRSVEC[0]==C_VINDEX[27])){RSPSUB([712],0,[(712+C_FINDEX[64])],0);}
-return L_RAPPL2[3];
-case 54000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=721;
-if(SF_RAPPL2_QOPEN(C_OINDEX[101])){L_RAPPL2[5]=722;}
-RSPEAK(L_RAPPL2,5);
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[99])){L_RAPPL2[5]=12;}
-if((C_FINDEX[63]==4)){RSPSUB([723],0,L_RAPPL2,5);}
-return L_RAPPL2[3];
-case 55000:
-if((C_PRSVEC[0]==C_VINDEX[27])){RSPEAK([724],0);}
-return L_RAPPL2[3];
-case 56000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[99])){L_RAPPL2[5]=12;}
-RSPSUB([725],0,L_RAPPL2,5);
-return L_RAPPL2[3];
-case 57000:
-if((C_PRSVEC[0]!=C_VINDEX[5])){return L_RAPPL2[3];}
-RSPEAK([726],0);
-SCORE([0],0);
-ICLOSE("DBCH");
+if(PROTCT(X,X_)){pc=10000;continue L;}
+var W=WSTART("' There appears before you a threatening figure clad        all over'/' in heavy black armor.  His legs seem like the         massive trunk'/' of the oak tree.  His broad shoulders and        helmeted head loom'/' high over your own puny frame, and          you realize that his powerful'/' arms could easily crush the      very life from your body.  There'/' hangs from his belt a         veritable arsenal of deadly weapons:'/' sword, mace, ball         and chain, dagger, lance, and trident.'/' He speaks with a        commanding voice:'//20X,'\"You shall not pass.\"'//' As             he grabs you by the neck all grows dim about you.'");W.end();
 EXIT();
-case 58000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=46;
-if(SF_RAPPL2_QOPEN(C_OINDEX[70])){L_RAPPL2[5]=12;}
-RSPSUB([792],0,L_RAPPL2,5);
-return L_RAPPL2[3];
-case 59000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-L_RAPPL2[5]=861;
-if(C_FINDEX[44]){L_RAPPL2[5]=862;}
-RSPEAK(L_RAPPL2,5);
-return L_RAPPL2[3];
-case 60000:
-if((C_PRSVEC[0]!=C_VINDEX[27])){return L_RAPPL2[3];}
-if(C_FINDEX[45]){pc=60100;continue L;}
-RSPEAK([868],0);
-if((ZAND(C_OBJCTS,C_OINDEX[104]+1100,C_OFLAGS,29)!=0)){RSPEAK([869],0);}
-return L_RAPPL2[3];
-case 60100:
-CPINFO([880],0,C_FINDEX,67);
-return L_RAPPL2[3];
-return L_RAPPL2[3];
-}}
-/* rooms.f */
-function LOOKTO(NRM,NRM_,SRM,SRM_,NT,NT_,ST,ST_,HT,HT_){
-var pc=0;L:for(;;)switch(pc){case 0:
-RSPEAK(HT,HT_);
-RSPEAK(NT,NT_);
-RSPEAK(ST,ST_);
-L_LOOKTO[0]=0;
-if((Math.abs((C_FINDEX[58]-C_PLAY[1]))!=1)){pc=200;continue L;}
-if((C_FINDEX[58]==NRM[NRM_])){L_LOOKTO[0]=695;}
-if((C_FINDEX[58]==SRM[SRM_])){L_LOOKTO[0]=699;}
-if(((C_FINDEX[57]%180)!=0)){pc=100;continue L;}
-RSPSUB([847],0,L_LOOKTO,0);
-RSPSB2([848],0,L_LOOKTO,0,L_LOOKTO,0);
-pc=200;continue L;
-case 100:
-L_LOOKTO[1]=MRHERE(C_PLAY,1);
-L_LOOKTO[2]=0;
-if((((L_LOOKTO[1]==1)&&(!C_FINDEX[39]))||((L_LOOKTO[1]==2)&&(!C_FINDEX[40])))){L_LOOKTO[2]=1;}
-RSPSUB([(849+L_LOOKTO[2])],0,L_LOOKTO,0);
-if(((L_LOOKTO[1]==1)&&C_FINDEX[37])){RSPEAK([(823+L_LOOKTO[2])],0);}
-if((L_LOOKTO[2]!=0)){RSPEAK([851],0);}
-case 200:
-L_LOOKTO[3]=0;
-if(((NT[NT_]==0)&&((L_LOOKTO[0]==0)||(L_LOOKTO[0]==699)))){L_LOOKTO[3]=852;}
-if(((ST[ST_]==0)&&((L_LOOKTO[0]==0)||(L_LOOKTO[0]==695)))){L_LOOKTO[3]=853;}
-if((((NT[NT_]+ST[ST_])+L_LOOKTO[0])==0)){L_LOOKTO[3]=854;}
-if((HT[HT_]!=0)){RSPEAK(L_LOOKTO,3);}
-return;
-return;
-}}
-/* rooms.f */
-function EWTELL(RM,RM_,ST,ST_){
-L_EWTELL[0]=(((C_FINDEX[57]+Math.imul(((RM[RM_]-C_RINDEX[70])%2),180))==180))?1:0;
-L_EWTELL[1]=(819+((RM[RM_]-C_RINDEX[70])%2));
-if(((L_EWTELL[0]&&(!C_FINDEX[39]))||((!L_EWTELL[0])&&(!C_FINDEX[40])))){L_EWTELL[1]=(L_EWTELL[1]+2);}
-RSPEAK(L_EWTELL,1);
-if((L_EWTELL[0]&&C_FINDEX[37])){RSPEAK([(823+DIV((L_EWTELL[1]-819),2))],0);}
-RSPEAK([825],0);
-RSPEAK(ST,ST_);
-return;
-return;
-}
-/* sverbs.f */
-function* SVERBS(RI,RI_){
-function SF_SVERBS_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-var pc=0;L:for(;;)switch(pc){case 0:
-L_SVERBS[78+31]=String.fromCharCode(0);
-L_SVERBS[157]=1;
-if((C_PRSVEC[2]!=0)){L_SVERBS[158]=C_OBJCTS[C_PRSVEC[2]+220];}
-if((C_PRSVEC[1]!=0)){L_SVERBS[159]=C_OBJCTS[C_PRSVEC[1]+220];}
-if((RI[RI_]==0)){BUG([7],0,RI,RI_);}
-if((RI[RI_]<=L_SVERBS[160])){return L_SVERBS[157];}
-if((RI[RI_]<=L_SVERBS[161])){pc=100;continue L;}
-pc=[65000,66000,67000,68000,69000,1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000][(RI[RI_]-L_SVERBS[161])-1];if(pc!==undefined)continue L;
-BUG([7],0,RI,RI_);
-case 10:
-L_SVERBS[157]=0;
-return L_SVERBS[157];
-case 100:
-L_SVERBS[162]=L_SVERBS[(RI[RI_]-L_SVERBS[160])+6];
-L_SVERBS[163]=DIV(L_SVERBS[162],1000);
-if((L_SVERBS[163]!=0)){L_SVERBS[162]=((L_SVERBS[162]%1000)+ZRND(L_SVERBS,163));}
-RSPEAK(L_SVERBS,162);
-return L_SVERBS[157];
-case 65000:
-L_SVERBS[157]=(yield* RMDESC([2],0));
-return L_SVERBS[157];
-case 66000:
-L_SVERBS[157]=(yield* RMDESC([1],0));
-if((!C_PLAY[2])){RSPEAK([138],0);}
-return L_SVERBS[157];
-case 67000:
-RSPEAK([(C_ROOMS[1]-C_PLAY[1])],0);
-return L_SVERBS[157];
-case 68000:
-return L_SVERBS[157];
-case 69000:
-return L_SVERBS[157];
-case 1000:
-C_FINDEX[21]=1;
-C_FINDEX[22]=0;
-RSPEAK([326],0);
-return L_SVERBS[157];
-case 2000:
-C_FINDEX[21]=0;
-C_FINDEX[22]=0;
-RSPEAK([327],0);
-return L_SVERBS[157];
-case 3000:
-C_FINDEX[22]=1;
-RSPEAK([328],0);
-return L_SVERBS[157];
-case 4000:
-if((C_PLAY[0]!=C_AINDEX[2])){pc=4100;continue L;}
-RSPEAK([781],0);
-C_CEVENT[C_CINDEX[23]]=0;
-return L_SVERBS[157];
-case 4100:
-if((C_PLAY[0]==C_AINDEX[0])){RSPEAK([664],0);}
-return L_SVERBS[157];
-case 5000:
-var W=WSTART("' V',I1,'.',I2,'A'");W.put(C_VERS[0]);W.put(C_VERS[1]);W.end();
-C_PLAY[2]=1;
-return L_SVERBS[157];
-case 6000:
-L_SVERBS[162]=330;
-if((ZAND(C_ROOMS,C_PLAY[1]+801,[(C_RFLAG[3]+C_RFLAG[6])],0)==0)){L_SVERBS[162]=(331+ZRND([3],0));}
-RSPEAK(L_SVERBS,162);
-return L_SVERBS[157];
-case 7000:
-if((C_PLAY[1]==C_RINDEX[35])){pc=7100;continue L;}
-RSPEAK([334],0);
-return L_SVERBS[157];
-case 7100:
-(yield* JIGSUP([335],0));
-return L_SVERBS[157];
-case 8000:
-if(((C_PLAY[1]==C_RINDEX[30])&&QHERE(C_OINDEX,37,C_PLAY,1))){pc=8100;continue L;}
-RSPEAK([336],0);
-return L_SVERBS[157];
-case 8100:
-NEWSTA(C_OINDEX,37,[337],0,[0],0,[0],0,[0],0);
-C_FINDEX[11]=1;
-C_FINDEX[12]=1;
-C_OBJCTS[C_OINDEX[37]+1100]=ZAND(C_OBJCTS,C_OINDEX[37]+1100,[ZNOT(C_OFLAGS,23)],0);
-return L_SVERBS[157];
-case 9000:
-if((C_FINDEX[9]||(C_PLAY[1]!=C_RINDEX[20]))){pc=9100;continue L;}
-C_FINDEX[9]=1;
-RSPEAK([338],0);
-return L_SVERBS[157];
-case 9100:
-RSPEAK([339],0);
-return L_SVERBS[157];
 case 10000:
-if((C_PLAY[1]!=C_RINDEX[23])){pc=10050;continue L;}
-if(MOVETO(C_RINDEX,7,C_PLAY,0)){pc=10100;continue L;}
-case 10050:
-RSPEAK([340],0);
-return L_SVERBS[157];
-case 10100:
-L_SVERBS[6]=(yield* RMDESC([3],0));
-return L_SVERBS[157];
-case 11000:
-if((C_PLAY[1]!=C_RINDEX[22])){pc=11050;continue L;}
-if(MOVETO(C_RINDEX,26,C_PLAY,0)){pc=10100;continue L;}
-case 11050:
-RSPEAK([341],0);
-return L_SVERBS[157];
-case 12000:
-if((C_PLAY[1]!=C_RINDEX[26])){pc=12050;continue L;}
-if(MOVETO(C_RINDEX,22,C_PLAY,0)){pc=10100;continue L;}
-case 12050:
-RSPEAK([341],0);
-return L_SVERBS[157];
-case 13000:
-L_SVERBS[162]=342;
-if((C_PRSVEC[2]==C_OINDEX[63])){L_SVERBS[162]=252;}
-RSPEAK(L_SVERBS,162);
-return L_SVERBS[157];
-case 14000:
-SCORE([0],0);
-return L_SVERBS[157];
-case 15000:
-SCORE([1],0);
-if((!(yield* YESNO([343],0,[0],0,[0],0)))){return L_SVERBS[157];}
-ICLOSE("DBCH");
-EXIT();
-case 16000:
-if((C_PLAY[0]!=C_AINDEX[2])){return L_SVERBS[157];}
-RSPEAK([782],0);
-C_CEVENT[C_CINDEX[23]]=(-1);
-return L_SVERBS[157];
-case 17000:
-if(((C_SCREEN[1]==0)||((C_PRSVEC[2]!=C_OINDEX[88])&&((C_PRSVEC[2]!=C_OINDEX[118])||(C_PLAY[1]!=C_RINDEX[59]))))){pc=17100;continue L;}
-C_SCREEN[2]=C_SCREEN[1];
+L_INIT[125]=(0)?1:0;
+L_INIT[126]=1050;
+L_INIT[127]=250;
+L_INIT[128]=215;
+L_INIT[129]=4;
+L_INIT[130]=4;
+L_INIT[131]=25;
+L_INIT[132]=50;
+L_INIT[133]=27;
+L_INIT[134]=870;
+L_INIT[135]=15;
+L_INIT[136]=15;
+C_RMSG[0]=0;
+C_OBJCTS[0]=0;
+C_ROOMS[0]=0;
+C_VILL[0]=0;
+C_ADVS[0]=0;
+C_CEVENT[0]=0;
+C_EXITS[0]=1;
+C_OROOM2[0]=0;
+C_STATE[5]=10;
+C_STATE[3]=C_STATE[5];
+C_STATE[9]=0;
+C_STATE[10]=0;
+C_STATE[4]=100;
+C_STATE[2]=0;
+C_STATE[1]=0;
+C_STATE[0]=0;
+C_TIME[0]=0;
+C_STATE[7]=0;
+C_STATE[8]=0;
+C_PRSVEC[0]=0;
+C_PRSVEC[1]=0;
 C_PRSVEC[2]=0;
-C_CEVENT[C_CINDEX[16]]=6;
-RSPEAK([668],0);
-L_SVERBS[6]=MOVETO(C_SCREEN,1,C_PLAY,0);
-L_SVERBS[6]=(yield* RMDESC([3],0));
-return L_SVERBS[157];
-case 17100:
-if((C_PLAY[1]!=C_SCREEN[2])){pc=17300;continue L;}
-L_SVERBS[162]=1;L_SVERBS[164]=12;
+C_PRSVEC[4]=1;
+C_ORPHS[0]=0;
+C_ORPHS[1]=0;
+C_ORPHS[2]=0;
+C_ORPHS[3]=0;
+C_ORPHS[4]=0;
+C_HACK[1]=(0)?1:0;
+C_HACK[2]=(1)?1:0;
+C_HACK[3]=(0)?1:0;
+C_HACK[4]=0;
+L_INIT[137]=1;
+C_STAR[0]=0;
+C_CHAN[0]=5;
+C_CHAN[1]=6;
+C_CHAN[2]=20;
+L_INIT[138]=1;L_INIT[139]=L_INIT[131];
 case 100001:
-if(L_SVERBS[162]>L_SVERBS[164]){pc=100002;continue L;}
-if(((C_SCREEN[L_SVERBS[162]+10]==C_PLAY[1])&&(C_SCREEN[(L_SVERBS[162]+1)+10]==C_PRSVEC[2]))){pc=17500;continue L;}
-case 17200:
-L_SVERBS[162]+=3;pc=100001;continue L;
+if(L_INIT[138]>L_INIT[139]){pc=100002;continue L;}
+C_CEVENT[L_INIT[138]+50]=(0)?1:0;
+C_CEVENT[L_INIT[138]]=0;
+C_CEVENT[L_INIT[138]+25]=0;
+case 5:
+L_INIT[138]+=1;pc=100001;continue L;
 case 100002:
-case 17300:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,2)!=0)){pc=17400;continue L;}
-L_SVERBS[162]=669;
-if((C_PRSVEC[2]==C_OINDEX[88])){L_SVERBS[162]=670;}
-RSPSUB(L_SVERBS,162,L_SVERBS,158);
-return L_SVERBS[157];
-case 17400:
-L_SVERBS[162]=671;
-if((C_OBJCTS[C_PRSVEC[2]+2200]!=0)){L_SVERBS[162]=(552+ZRND([5],0));}
-RSPEAK(L_SVERBS,162);
-return L_SVERBS[157];
-case 17500:
-C_PRSVEC[2]=C_SCREEN[(L_SVERBS[162]+2)+10];
-L_SVERBS[162]=1;L_SVERBS[165]=8;
+L_INIT[138]=1;L_INIT[140]=L_INIT[132];
 case 100003:
-if(L_SVERBS[162]>L_SVERBS[165]){pc=100004;continue L;}
-if((C_PRSVEC[2]==C_SCREEN[L_SVERBS[162]+2])){C_SCREEN[1]=C_SCREEN[(L_SVERBS[162]+1)+2];}
-case 17600:
-L_SVERBS[162]+=2;pc=100003;continue L;
+if(L_INIT[138]>L_INIT[140]){pc=100004;continue L;}
+C_FINDEX[L_INIT[138]-1]=(0)?1:0;
+case 10:
+L_INIT[138]+=1;pc=100003;continue L;
 case 100004:
-C_CEVENT[C_CINDEX[16]]=0;
-RSPEAK([668],0);
-L_SVERBS[6]=MOVETO(C_RINDEX,59,C_PLAY,0);
-L_SVERBS[6]=(yield* RMDESC([3],0));
-return L_SVERBS[157];
-case 18000:
-L_SVERBS[162]=359;
-if((C_PRSVEC[2]==C_OINDEX[29])){L_SVERBS[162]=360;}
-RSPEAK(L_SVERBS,162);
-return L_SVERBS[157];
-case 19000:
-if((C_PRSVEC[2]==C_OINDEX[113])){pc=19100;continue L;}
-RSPEAK([362],0);
-return L_SVERBS[157];
-case 19100:
-if((C_PRSVEC[1]!=0)){pc=19200;continue L;}
-RSPEAK([363],0);
-return L_SVERBS[157];
-case 19200:
-if(((C_PRSVEC[1]==C_OINDEX[34])&&(C_OBJCTS[C_OINDEX[34]+2420]==C_PLAY[0]))){pc=19300;continue L;}
-RSPSUB([364],0,L_SVERBS,159);
-return L_SVERBS[157];
-case 19300:
-(yield* JIGSUP([365],0));
-return L_SVERBS[157];
-case 20000:
-if((C_PRSVEC[2]==C_OINDEX[56])){return L_SVERBS[157];}
-L_SVERBS[162]=392;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,13)==0)){L_SVERBS[162]=393;}
-RSPSUB(L_SVERBS,162,L_SVERBS,158);
-return L_SVERBS[157];
-case 21000:
-GTTIME(L_SVERBS,166);
-L_SVERBS[156]="s.";
-if((L_SVERBS[166]==1)){L_SVERBS[156]=". ";}
-var W=WSTART("' You have been playing Dungeon for',I5,' minute',A2");W.put(L_SVERBS[166]);W.put(L_SVERBS[156]);W.end();
-C_PLAY[2]=1;
-return L_SVERBS[157];
-case 22000:
-if((C_PRSVEC[2]==0)){pc=22200;continue L;}
-if(QHERE(C_PRSVEC,2,C_PLAY,1)){pc=22100;continue L;}
-RSPEAK([447],0);
-return L_SVERBS[157];
-case 22100:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)==0)){pc=22300;continue L;}
-RSPSUB([448],0,L_SVERBS,158);
-return L_SVERBS[157];
-case 22200:
-if((!FINDXT(C_XSRCH,2,C_PLAY,1))){pc=22300;continue L;}
-if(((C_CURXT[0]==C_XPARS[10])||((C_CURXT[0]==C_XPARS[11])&&(!C_FINDEX[C_CURXT[4]-1])))){pc=22400;continue L;}
-case 22300:
-RSPEAK([(314+ZRND([5],0))],0);
-return L_SVERBS[157];
-case 22400:
-(yield* JIGSUP([(449+ZRND([4],0))],0));
-return L_SVERBS[157];
-case 23000:
-if(((C_PRSVEC[2]==C_OINDEX[42])&&(C_PLAY[1]==C_RINDEX[5]))){pc=23200;continue L;}
-case 23100:
-RSPEAK([464],0);
-return L_SVERBS[157];
-case 23200:
-C_FINDEX[24]=0;
-RSPEAK([214],0);
-C_EXITS[(C_ROOMS[C_PLAY[1]+201]+1)]=214;
-return L_SVERBS[157];
-case 24000:
-if(((C_PRSVEC[2]!=C_OINDEX[42])||(C_PLAY[1]!=C_RINDEX[5]))){pc=23100;continue L;}
-if((C_PRSVEC[1]==C_OINDEX[19])){pc=24200;continue L;}
-RSPSUB([465],0,L_SVERBS,159);
-return L_SVERBS[157];
-case 24200:
-C_FINDEX[24]=1;
-RSPEAK([217],0);
-C_EXITS[(C_ROOMS[C_PLAY[1]+201]+1)]=217;
-return L_SVERBS[157];
-case 25000:
-L_SVERBS[162]=FIGHTS(C_PLAY,0,[0],0);
-L_SVERBS[163]=C_ADVS[C_PLAY[0]+20];
-L_SVERBS[166]=Math.min((L_SVERBS[162]+L_SVERBS[163]),4);
-if((!C_CEVENT[C_CINDEX[0]+50])){L_SVERBS[163]=0;}
-L_SVERBS[167]=Math.min(4,Math.abs(L_SVERBS[163]));
-RSPEAK([(473+L_SVERBS[167])],0);
-L_SVERBS[162]=((Math.imul(30,((-L_SVERBS[163])-1))+C_CEVENT[C_CINDEX[0]]))|0;
-if((L_SVERBS[163]!=0)){var W=WSTART("' You will be cured after ',I3,' moves.'");W.put(L_SVERBS[162]);W.end();}
-RSPEAK([(478+L_SVERBS[166])],0);
-if((C_STATE[1]!=0)){RSPEAK([(482+C_STATE[1])],0);}
-return L_SVERBS[157];
-case 26000:
-L_SVERBS[162]=1;L_SVERBS[168]=6;
+C_FINDEX[23]=(1)?1:0;
+C_FINDEX[18]=(1)?1:0;
+C_FINDEX[27]=(1)?1:0;
+C_FINDEX[39]=(1)?1:0;
+C_FINDEX[40]=(1)?1:0;
+C_FINDEX[42]=(1)?1:0;
+L_INIT[138]=1;L_INIT[141]=L_INIT[133];
 case 100005:
-if(L_SVERBS[162]>L_SVERBS[168]){pc=100006;continue L;}
-L_SVERBS[L_SVERBS[162]+109]=" ";
-L_SVERBS[L_SVERBS[162]+115]=" ";
-case 26100:
-L_SVERBS[162]+=1;pc=100005;continue L;
+if(L_INIT[138]>L_INIT[141]){pc=100006;continue L;}
+C_FINDEX[L_INIT[138]+49]=0;
+case 12:
+L_INIT[138]+=1;pc=100005;continue L;
 case 100006:
-L_SVERBS[169]=1;
-L_SVERBS[170]=1;
-if((C_PRSVEC[4]<=1)){pc=26300;continue L;}
-L_SVERBS[162]=C_PRSVEC[4];L_SVERBS[171]=C_INPUTL[0];
+C_FINDEX[59]=4;
+C_FINDEX[67]=1;
+C_FINDEX[68]=1;
+C_FINDEX[61]=270;
+C_FINDEX[62]=C_RINDEX[65];
+L_INIT[138]=1;L_INIT[142]=L_INIT[135];
 case 100007:
-if(L_SVERBS[162]>L_SVERBS[171]){pc=100008;continue L;}
-if((C_INPUT[L_SVERBS[162]-1]==",")){pc=26300;continue L;}
-if((C_INPUT[L_SVERBS[162]-1]!=" ")){pc=26150;continue L;}
-if((L_SVERBS[170]!=1)){L_SVERBS[169]=(L_SVERBS[169]+1);}
-L_SVERBS[170]=1;
-pc=26200;continue L;
-case 26150:
-if((L_SVERBS[169]==1)){L_SVERBS[L_SVERBS[170]+109]=C_INPUT[L_SVERBS[162]-1];}
-if((L_SVERBS[169]==2)){L_SVERBS[L_SVERBS[170]+115]=C_INPUT[L_SVERBS[162]-1];}
-L_SVERBS[170]=Math.min((L_SVERBS[170]+1),6);
-case 26200:
-L_SVERBS[162]+=1;pc=100007;continue L;
+if(L_INIT[138]>L_INIT[142]){pc=100008;continue L;}
+C_OROOM2[L_INIT[138]+15]=0;
+C_OROOM2[L_INIT[138]]=0;
+case 15:
+L_INIT[138]+=1;pc=100007;continue L;
 case 100008:
-case 26300:
-C_PRSVEC[4]=1;
-if((L_SVERBS[1+109]!=" ")){pc=26400;continue L;}
-RSPEAK([856],0);
-return L_SVERBS[157];
-case 26400:
-ENCRYP(L_SVERBS,110,L_SVERBS,122);
-if((L_SVERBS[1+115]!=" ")){pc=26600;continue L;}
-if(C_FINDEX[43]){pc=26550;continue L;}
-if((ZAND(C_ROOMS,C_RINDEX[61]+801,C_RFLAG,0)==0)){pc=26575;continue L;}
-C_FINDEX[43]=1;
-C_PLAY[2]=1;
-var W=WSTART("' A hollow voice replies:  \"',6A1,1X,6A1,'\".'");for(var ii=0;ii<6;ii++){W.put(L_SVERBS[110+ii]);}for(var ii=0;ii<6;ii++){W.put(L_SVERBS[122+ii]);}W.end();
-return L_SVERBS[157];
-case 26550:
-RSPEAK([857],0);
-return L_SVERBS[157];
-case 26575:
-RSPEAK([858],0);
-return L_SVERBS[157];
-case 26600:
-if((ZAND(C_ROOMS,C_RINDEX[61]+801,C_RFLAG,0)!=0)){pc=26800;continue L;}
-L_SVERBS[162]=1;L_SVERBS[172]=6;
+L_INIT[138]=1;L_INIT[143]=L_INIT[134];
 case 100009:
-if(L_SVERBS[162]>L_SVERBS[172]){pc=100010;continue L;}
-if((L_SVERBS[L_SVERBS[162]+115]!=L_SVERBS[L_SVERBS[162]+121])){pc=26575;continue L;}
-case 26700:
-L_SVERBS[162]+=1;pc=100009;continue L;
+if(L_INIT[138]>L_INIT[143]){pc=100010;continue L;}
+C_EXITS[L_INIT[138]]=0;
+case 20:
+L_INIT[138]+=1;pc=100009;continue L;
 case 100010:
-C_FINDEX[43]=1;
-RSPEAK([859],0);
-C_CEVENT[C_CINDEX[19]]=1;
-return L_SVERBS[157];
-case 26800:
-RSPEAK([855],0);
-return L_SVERBS[157];
-case 27000:
-if((((C_PRSVEC[4]>1)&&(C_PLAY[1]==C_RINDEX[69]))&&C_FINDEX[41])){pc=27100;continue L;}
-RSPEAK([799],0);
-C_PRSVEC[4]=1;
-return L_SVERBS[157];
-case 27100:
-L_SVERBS[166]=1;
-L_SVERBS[163]=1;L_SVERBS[173]=28;
+L_INIT[138]=1;L_INIT[144]=L_INIT[129];
 case 100011:
-if(L_SVERBS[163]>L_SVERBS[173]){pc=100012;continue L;}
-L_SVERBS[174]=(L_SVERBS[166]+L_SVERBS[(L_SVERBS[163]+1)+127]);
-if((C_FINDEX[60]!=L_SVERBS[L_SVERBS[163]+127])){pc=27300;continue L;}
-L_SVERBS[162]=(C_PRSVEC[4]-1);
-L_SVERBS[167]=L_SVERBS[166];L_SVERBS[175]=(L_SVERBS[174]-1);
-case 100013:
-if(L_SVERBS[167]>L_SVERBS[175]){pc=100014;continue L;}
-case 27150:
-L_SVERBS[162]=(L_SVERBS[162]+1);
-if((L_SVERBS[162]>C_INPUTL[0])){pc=27300;continue L;}
-if((C_INPUT[L_SVERBS[162]-1]==" ")){pc=27150;continue L;}
-if((C_INPUT[L_SVERBS[162]-1]!=L_SVERBS[L_SVERBS[167]+31])){pc=27300;continue L;}
-case 27200:
-L_SVERBS[167]+=1;pc=100013;continue L;
-case 100014:
-pc=27500;continue L;
-case 27300:
-L_SVERBS[166]=L_SVERBS[174];
-L_SVERBS[163]+=2;pc=100011;continue L;
+if(L_INIT[138]>L_INIT[144]){pc=100012;continue L;}
+C_VILL[L_INIT[138]+8]=0;
+C_VILL[L_INIT[138]+4]=0;
+C_VILL[L_INIT[138]]=0;
+C_VILL[L_INIT[138]+12]=0;
+C_VILL[L_INIT[138]+16]=0;
+case 30:
+L_INIT[138]+=1;pc=100011;continue L;
 case 100012:
-C_PRSVEC[4]=1;
-C_FINDEX[61]=(C_FINDEX[61]+1);
-if((C_FINDEX[61]>=5)){pc=27400;continue L;}
-RSPEAK([(800+C_FINDEX[61])],0);
-return L_SVERBS[157];
-case 27400:
-RSPEAK([826],0);
-C_CEVENT[C_CINDEX[22]+50]=0;
-return L_SVERBS[157];
-case 27500:
-C_PRSVEC[4]=1;
-C_FINDEX[62]=(C_FINDEX[62]+1);
-RSPEAK([800],0);
-if((C_FINDEX[62]>=3)){pc=27600;continue L;}
-C_CEVENT[C_CINDEX[22]]=2;
-C_FINDEX[60]=((C_FINDEX[60]+3)%8);
-C_FINDEX[61]=0;
-RSPEAK([769],0);
-RSPEAK([(770+C_FINDEX[60])],0);
-return L_SVERBS[157];
-case 27600:
-RSPEAK([827],0);
-C_CEVENT[C_CINDEX[22]+50]=0;
-C_OBJCTS[C_OINDEX[100]+1100]=ZOR(C_OBJCTS,C_OINDEX[100]+1100,C_OFLAGS,28);
-return L_SVERBS[157];
-return L_SVERBS[157];
+L_INIT[138]=1;L_INIT[145]=L_INIT[127];
+case 100013:
+if(L_INIT[138]>L_INIT[145]){pc=100014;continue L;}
+C_OBJCTS[L_INIT[138]]=0;
+C_OBJCTS[L_INIT[138]+250]=0;
+C_OBJCTS[L_INIT[138]+500]=0;
+C_OBJCTS[L_INIT[138]+3250]=0;
+C_OBJCTS[L_INIT[138]+750]=0;
+C_OBJCTS[L_INIT[138]+1000]=0;
+C_OBJCTS[L_INIT[138]+1250]=0;
+C_OBJCTS[L_INIT[138]+1500]=0;
+C_OBJCTS[L_INIT[138]+1750]=0;
+C_OBJCTS[L_INIT[138]+2000]=0;
+C_OBJCTS[L_INIT[138]+2250]=0;
+C_OBJCTS[L_INIT[138]+3000]=0;
+C_OBJCTS[L_INIT[138]+2750]=0;
+C_OBJCTS[L_INIT[138]+2500]=0;
+case 40:
+L_INIT[138]+=1;pc=100013;continue L;
+case 100014:
+C_ROOMS[1]=0;
+L_INIT[138]=1;L_INIT[146]=L_INIT[128];
+case 100015:
+if(L_INIT[138]>L_INIT[146]){pc=100016;continue L;}
+C_ROOMS[L_INIT[138]+1]=0;
+C_ROOMS[L_INIT[138]+431]=0;
+C_ROOMS[L_INIT[138]+861]=0;
+C_ROOMS[L_INIT[138]+646]=0;
+C_ROOMS[L_INIT[138]+216]=0;
+case 50:
+L_INIT[138]+=1;pc=100015;continue L;
+case 100016:
+L_INIT[138]=1;L_INIT[147]=L_INIT[126];
+case 100017:
+if(L_INIT[138]>L_INIT[147]){pc=100018;continue L;}
+C_RMSG[L_INIT[138]]=0;
+case 60:
+L_INIT[138]+=1;pc=100017;continue L;
+case 100018:
+L_INIT[138]=1;L_INIT[148]=L_INIT[130];
+case 100019:
+if(L_INIT[138]>L_INIT[148]){pc=100020;continue L;}
+C_ADVS[L_INIT[138]]=0;
+C_ADVS[L_INIT[138]+4]=0;
+C_ADVS[L_INIT[138]+8]=0;
+C_ADVS[L_INIT[138]+12]=0;
+C_ADVS[L_INIT[138]+16]=0;
+C_ADVS[L_INIT[138]+20]=0;
+C_ADVS[L_INIT[138]+24]=0;
+case 70:
+L_INIT[138]+=1;pc=100019;continue L;
+case 100020:
+C_DEBUG[0]=0;
+C_DEBUG[1]=0;
+C_DEBUG[2]=0;
+C_SCREEN[0]=0;
+C_SCREEN[1]=0;
+C_SCREEN[2]=0;
+if(!IOPEN("DINDX.DAT","OLD")){pc=1900;continue L;}
+var R=RINDX(null);L_INIT[138]=R();L_INIT[149]=R();L_INIT[150]=R();
+if(((L_INIT[138]!=C_VERS[0])||(L_INIT[149]!=C_VERS[1]))){pc=1900;continue L;}
+if(!IOPEN("DTEXT.DAT","OLD")){pc=1950;continue L;}
+var R=RINDX(null);C_STATE[3]=R();C_STAR[1]=R();C_STATE[10]=R();
+var R=RINDX(null);C_ROOMS[0]=R();C_ROOMS[1]=R();for(var ii=0;ii<215;ii++){C_ROOMS[2+ii]=R();}for(var ii=0;ii<215;ii++){C_ROOMS[217+ii]=R();}for(var ii=0;ii<215;ii++){C_ROOMS[432+ii]=R();}for(var ii=0;ii<215;ii++){C_ROOMS[647+ii]=R();}for(var ii=0;ii<215;ii++){C_ROOMS[862+ii]=R();}
+var R=RINDX(null);C_EXITS[0]=R();for(var ii=0;ii<870;ii++){C_EXITS[1+ii]=R();}
+var R=RINDX(null);C_OBJCTS[0]=R();for(var ii=0;ii<250;ii++){C_OBJCTS[1+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[251+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[501+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[751+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[1001+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[1251+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[1501+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[1751+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[2001+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[2251+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[2501+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[2751+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[3001+ii]=R();}for(var ii=0;ii<250;ii++){C_OBJCTS[3251+ii]=R();}
+var R=RINDX(null);C_OROOM2[0]=R();for(var ii=0;ii<15;ii++){C_OROOM2[1+ii]=R();}for(var ii=0;ii<15;ii++){C_OROOM2[16+ii]=R();}
+var R=RINDX(null);C_CEVENT[0]=R();for(var ii=0;ii<25;ii++){C_CEVENT[1+ii]=R();}for(var ii=0;ii<25;ii++){C_CEVENT[26+ii]=R();}for(var ii=0;ii<25;ii++){C_CEVENT[51+ii]=R();}
+var R=RINDX(null);C_VILL[0]=R();for(var ii=0;ii<4;ii++){C_VILL[1+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[5+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[9+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[13+ii]=R();}for(var ii=0;ii<4;ii++){C_VILL[17+ii]=R();}
+var R=RINDX(null);C_ADVS[0]=R();for(var ii=0;ii<4;ii++){C_ADVS[1+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[5+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[9+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[13+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[17+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[21+ii]=R();}for(var ii=0;ii<4;ii++){C_ADVS[25+ii]=R();}
+var R=RINDX(null);C_STAR[0]=R();C_RMSG[0]=R();for(var ii=0;ii<1050;ii++){C_RMSG[1+ii]=R();}
+ICLOSE("1");
+ZTIME(C_TIME,1,C_TIME,2,C_TIME,3);
+ZDATE(L_INIT,138,L_INIT,149,L_INIT,150);
+SETRAN([Math.imul(Math.imul(L_INIT[138],L_INIT[149]),L_INIT[150])],0);
+C_PLAY[0]=C_AINDEX[0];
+C_HACK[0]=C_OBJCTS[C_OINDEX[39]+2500];
+C_STATE[6]=C_OBJCTS[C_OINDEX[57]+2500];
+C_PLAY[1]=C_ADVS[C_PLAY[0]];
+C_LAST[0]=C_ADVS[C_AINDEX[0]+12];
+L_INIT[125]=(1)?1:0;
+return L_INIT[125];
+case 1900:
+var W=WSTART("' I can''t open \"DTEXT.TXT\".'");W.end();
+var W=WSTART("' Suddenly a sinister, wraithlike figure appears before',  \t'you'/' seeming to float in the air.  In a low, sorrowful voice',\t'he says,'/' \"Alas, the very nature of the world has changed,',  \t'and the dungeon'/' cannot be found.  All must now pass away.\"', \t' Raising his oaken staff'/' in farewell, he fades into the',    \t'spreading darkness.  In his place'/' appears a tastefully',     \t'lettered sign reading:'//23X,'INITIALIZATION FAILURE'//         \t' The darkness becomes all encompassing, and your vision fails.'");W.end();
+return L_INIT[125];
+case 1950:
+var W=WSTART("' I can''t open \"DTEXT.DAT\".'");W.end();
+var W=WSTART("' Suddenly a sinister, wraithlike figure appears before',  \t'you'/' seeming to float in the air.  In a low, sorrowful voice',\t'he says,'/' \"Alas, the very nature of the world has changed,',  \t'and the dungeon'/' cannot be found.  All must now pass away.\"', \t' Raising his oaken staff'/' in farewell, he fades into the',    \t'spreading darkness.  In his place'/' appears a tastefully',     \t'lettered sign reading:'//23X,'INITIALIZATION FAILURE'//         \t' The darkness becomes all encompassing, and your vision fails.'");W.end();
+return L_INIT[125];
+return L_INIT[125];
 }}
-/* verbs.f */
+/* vappli.f */
 function* VAPPLI(RI,RI_){
-function SF_VAPPLI_QOPEN(R){return (ZAND(C_OBJCTS,R+1100,C_OFLAGS,28)!=0)}
-function SF_VAPPLI_EDIBLE(R){return (ZAND(C_OBJCTS,R+880,C_OFLAGS,5)!=0)}
-function SF_VAPPLI_DRKBLE(R){return (ZAND(C_OBJCTS,R+880,C_OFLAGS,7)!=0)}
+function SF_VAPPLI_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+function SF_VAPPLI_EDIBLE(R){return ((C_OBJCTS[R+1000]&C_OFLAGS[5])!=0)}
+function SF_VAPPLI_DRKBLE(R){return ((C_OBJCTS[R+1000]&C_OFLAGS[7])!=0)}
 var pc=0;L:for(;;)switch(pc){case 0:
-L_VAPPLI[17]=1;
-L_VAPPLI[18]=C_PRSVEC[2];
-L_VAPPLI[19]=C_PRSVEC[1];
-if((L_VAPPLI[18]<1)){L_VAPPLI[18]=1;}
-if((L_VAPPLI[18]>220)){L_VAPPLI[18]=220;}
-if((L_VAPPLI[19]<1)){L_VAPPLI[19]=1;}
-if((L_VAPPLI[19]>220)){L_VAPPLI[19]=220;}
-if((C_PRSVEC[2]!=0)){L_VAPPLI[20]=C_OBJCTS[L_VAPPLI[18]+220];}
-if((C_PRSVEC[1]!=0)){L_VAPPLI[21]=C_OBJCTS[L_VAPPLI[19]+220];}
-L_VAPPLI[22]=C_ADVS[C_PLAY[0]+8];
-L_VAPPLI[23]=(372+ZRND([6],0));
+L_VAPPLI[17]=(1)?1:0;
+if(((C_PRSVEC[2]!=0)&&(C_PRSVEC[0]!=142))){L_VAPPLI[18]=C_OBJCTS[C_PRSVEC[2]+250];}
+if(((C_PRSVEC[1]>0)&&(C_PRSVEC[1]<=250))){L_VAPPLI[19]=C_OBJCTS[C_PRSVEC[1]+250];}
+L_VAPPLI[20]=C_ADVS[C_PLAY[0]+8];
+L_VAPPLI[21]=(372+RND([6],0));
 if((RI[RI_]==0)){pc=10;continue L;}
-if((RI[RI_]<=L_VAPPLI[24])){return L_VAPPLI[17];}
-if((RI[RI_]<=L_VAPPLI[25])){pc=100;continue L;}
-pc=[18000,20000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,38000,39000,40000,41000,42000,43000,44000,45000,46000,47000,48000,49000,50000,51000,52000,53000,55000,56000,58000,59000,60000,63000,64000,65000,66000,68000,69000,70000,71000,72000,73000,74000,77000,78000,80000,81000,82000,83000,84000,85000,86000,87000,88000][(RI[RI_]-L_VAPPLI[25])-1];if(pc!==undefined)continue L;
+if((RI[RI_]<=L_VAPPLI[22])){return L_VAPPLI[17];}
+if((RI[RI_]<=L_VAPPLI[23])){pc=100;continue L;}
+pc=[18000,20000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,38000,39000,40000,41000,42000,43000,44000,45000,46000,47000,48000,49000,50000,51000,52000,53000,55000,56000,58000,59000,60000,63000,64000,65000,66000,68000,69000,70000,71000,72000,73000,74000,77000,78000,80000,81000,82000,83000,84000,85000,86000,87000,88000][(RI[RI_]-L_VAPPLI[23])-1];if(pc!==undefined)continue L;
 BUG([7],0,RI,RI_);
 case 10:
-L_VAPPLI[17]=0;
+L_VAPPLI[17]=(0)?1:0;
 return L_VAPPLI[17];
 case 100:
-L_VAPPLI[17]=(yield* SVERBS(RI,RI_));
+L_VAPPLI[17]=((yield* SVERBS(RI,RI_)))?1:0;
 return L_VAPPLI[17];
 case 18000:
 if(LIT(C_PLAY,1)){pc=18100;continue L;}
@@ -12553,271 +10120,266 @@ RSPEAK([356],0);
 return L_VAPPLI[17];
 case 18100:
 if((C_PRSVEC[1]==0)){pc=18200;continue L;}
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+880,C_OFLAGS,4)!=0)){pc=18200;continue L;}
-RSPSUB([357],0,L_VAPPLI,21);
+if(((C_OBJCTS[C_PRSVEC[1]+1000]&C_OFLAGS[4])!=0)){pc=18200;continue L;}
+RSPSUB([357],0,L_VAPPLI,19);
 return L_VAPPLI[17];
 case 18200:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,1)!=0)){pc=18300;continue L;}
-RSPSUB([358],0,L_VAPPLI,20);
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[1])!=0)){pc=18300;continue L;}
+RSPSUB([358],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 18300:
-if((!(yield* OBJACT()))){RSPEAK(C_OBJCTS,C_PRSVEC[2]+2860);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK(C_OBJCTS,C_PRSVEC[2]+3250);}
 return L_VAPPLI[17];
 case 20000:
-if((!(yield* OBJACT()))){RSPSUB([361],0,L_VAPPLI,20);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSUB([361],0,L_VAPPLI,18);}
 return L_VAPPLI[17];
 case 22000:
-if((!(yield* OBJACT()))){RSPEAK([368],0);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK([368],0);}
 return L_VAPPLI[17];
 case 23000:
-if((!(yield* OBJACT()))){RSPEAK([369],0);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK([369],0);}
 return L_VAPPLI[17];
 case 24000:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,17)==0)){pc=24100;continue L;}
-L_VAPPLI[17]=(yield* OBJACT());
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[17])==0)){pc=24100;continue L;}
+L_VAPPLI[17]=((yield* OBJACT(L_VAPPLI,24)))?1:0;
 return L_VAPPLI[17];
 case 24100:
-RSPSUB([370],0,L_VAPPLI,20);
+RSPSUB([370],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 25000:
-L_VAPPLI[16]=(yield* OBJACT());
+L_VAPPLI[16]=((yield* OBJACT(L_VAPPLI,24)))?1:0;
 return L_VAPPLI[17];
 case 26000:
-if((!(yield* OBJACT()))){RSPEAK([371],0);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK([371],0);}
 return L_VAPPLI[17];
 case 27000:
-if((!(yield* OBJACT()))){RSPSB2([378],0,L_VAPPLI,20,L_VAPPLI,23);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([378],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 28000:
-if((!(yield* OBJACT()))){RSPSB2([379],0,L_VAPPLI,20,L_VAPPLI,23);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([379],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 29000:
 case 30000:
-if((!(yield* OBJACT()))){RSPSB2([380],0,L_VAPPLI,20,L_VAPPLI,23);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([380],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 31000:
-if((!(yield* OBJACT()))){RSPSB2([381],0,L_VAPPLI,20,L_VAPPLI,23);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([381],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 32000:
-if((!(yield* OBJACT()))){RSPSB2([382],0,L_VAPPLI,20,L_VAPPLI,23);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([382],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 33000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=383;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,19)==0)){L_VAPPLI[26]=384;}
-RSPEAK(L_VAPPLI,26);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=383;
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[19])==0)){L_VAPPLI[25]=384;}
+RSPEAK(L_VAPPLI,25);
 return L_VAPPLI[17];
 case 34000:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,19)!=0)){pc=34100;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[19])!=0)){pc=34100;continue L;}
 RSPEAK([385],0);
 return L_VAPPLI[17];
 case 34100:
-if((!(yield* OBJACT()))){RSPSUB([386],0,L_VAPPLI,20);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSUB([386],0,L_VAPPLI,18);}
 return L_VAPPLI[17];
 case 35000:
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+1100,C_OFLAGS,19)!=0)){pc=35100;continue L;}
-RSPSUB([387],0,L_VAPPLI,20);
+if(((C_OBJCTS[C_PRSVEC[1]+1250]&C_OFLAGS[19])!=0)){pc=35100;continue L;}
+RSPSUB([387],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 35100:
-L_VAPPLI[26]=388;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)==0)){L_VAPPLI[26]=389;}
-RSPSUB(L_VAPPLI,26,L_VAPPLI,20);
+L_VAPPLI[25]=388;
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[24])==0)){L_VAPPLI[25]=389;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 36000:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,14)!=0)){pc=36100;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[14])!=0)){pc=36100;continue L;}
 RSPEAK([390],0);
 return L_VAPPLI[17];
 case 36100:
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+880,C_OFLAGS,13)!=0)){pc=36200;continue L;}
-RSPSUB([391],0,L_VAPPLI,21);
+if(((C_OBJCTS[C_PRSVEC[1]+1000]&C_OFLAGS[13])!=0)){pc=36200;continue L;}
+RSPSUB([391],0,L_VAPPLI,19);
 return L_VAPPLI[17];
 case 36200:
-L_VAPPLI[17]=(yield* OBJACT());
+L_VAPPLI[17]=((yield* OBJACT(L_VAPPLI,24)))?1:0;
 return L_VAPPLI[17];
 case 38000:
 C_PRSVEC[0]=C_VINDEX[10];
-C_PRSVEC[1]=C_OINDEX[110];
+C_PRSVEC[1]=C_OINDEX[106];
 pc=22000;continue L;
 case 39000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=394;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,3)==0)){L_VAPPLI[26]=395;}
-RSPSUB(L_VAPPLI,26,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=394;
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[3])==0)){L_VAPPLI[25]=395;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 40000:
 if((C_PRSVEC[2]!=0)){pc=41500;continue L;}
-L_VAPPLI[17]=(yield* RMDESC([3],0));
+L_VAPPLI[17]=((yield* RMINFO([+1],0)))?1:0;
 return L_VAPPLI[17];
 case 41000:
 if((C_PRSVEC[2]!=0)){pc=41500;continue L;}
-L_VAPPLI[17]=(yield* RMDESC([0],0));
+L_VAPPLI[17]=((yield* RMINFO([+0],0)))?1:0;
 return L_VAPPLI[17];
 case 41500:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=C_OBJCTS[C_PRSVEC[2]+2860];
-if((L_VAPPLI[26]!=0)){RSPEAK(L_VAPPLI,26);}
-if((L_VAPPLI[26]==0)){RSPSUB([429],0,L_VAPPLI,20);}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=C_OBJCTS[C_PRSVEC[2]+3250];
+if((L_VAPPLI[25]==0)){L_VAPPLI[25]=429;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 C_PRSVEC[0]=C_VINDEX[7];
 return L_VAPPLI[17];
 case 42000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)==0)){pc=42100;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[24])==0)){pc=42100;continue L;}
 RSPEAK([371],0);
 return L_VAPPLI[17];
 case 42100:
-if((QEMPTY(C_PRSVEC,2)||(ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,2)==0))){pc=10;continue L;}
+if(QEMPTY(C_PRSVEC,2)){pc=10;continue L;}
 if(SF_VAPPLI_QOPEN(C_PRSVEC[2])){pc=42300;continue L;}
-RSPSUB([396],0,L_VAPPLI,20);
+RSPSUB([396],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 42300:
-RSPSUB([397],0,L_VAPPLI,20);
-L_VAPPLI[26]=1;L_VAPPLI[27]=C_OBJCTS[0];
+L_VAPPLI[25]=1;L_VAPPLI[26]=C_OBJCTS[0];
 case 100001:
-if(L_VAPPLI[26]>L_VAPPLI[27]){pc=100002;continue L;}
-if((C_OBJCTS[L_VAPPLI[26]+2640]!=C_PRSVEC[2])){pc=42500;continue L;}
-C_OBJCTS[L_VAPPLI[26]+1100]=ZOR(C_OBJCTS,L_VAPPLI[26]+1100,C_OFLAGS,29);
-if((L_VAPPLI[22]==0)){pc=42400;continue L;}
-NEWSTA(L_VAPPLI,26,[0],0,[0],0,L_VAPPLI,22,[0],0);
-pc=42500;continue L;
-case 42400:
-NEWSTA(L_VAPPLI,26,[0],0,C_PLAY,1,[0],0,[0],0);
-if((L_VAPPLI[26]==C_OINDEX[8])){NEWSTA(L_VAPPLI,26,[133],0,[0],0,[0],0,[0],0);}
+if(L_VAPPLI[25]>L_VAPPLI[26]){pc=100002;continue L;}
+if((C_OBJCTS[L_VAPPLI[25]+3000]!=C_PRSVEC[2])){pc=42500;continue L;}
+NEWSTA(L_VAPPLI,25,[0],0,C_PLAY,1,[0],0,[0],0);
+if((L_VAPPLI[20]!=0)){NEWSTA(L_VAPPLI,25,[0],0,[0],0,L_VAPPLI,20,[0],0);}
 case 42500:
-L_VAPPLI[26]+=1;pc=100001;continue L;
+L_VAPPLI[25]+=1;pc=100001;continue L;
 case 100002:
+RSPSUB([397],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 43000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=398;
-if(QHERE(C_PRSVEC,2,C_PLAY,1)){L_VAPPLI[26]=399;}
-RSPSUB(L_VAPPLI,26,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=398;
+if(QHERE(C_PRSVEC,2,C_PLAY,1)){L_VAPPLI[25]=399;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 44000:
-L_VAPPLI[16]=LIT(C_PLAY,1);
-if((yield* OBJACT())){pc=44300;continue L;}
-if(((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,9)!=0)&&(C_OBJCTS[C_PRSVEC[2]+2420]==C_PLAY[0]))){pc=44100;continue L;}
+L_VAPPLI[16]=(LIT(C_PLAY,1))?1:0;
+if((yield* OBJACT(L_VAPPLI,24))){pc=44300;continue L;}
+if((((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[9])!=0)&&(C_OBJCTS[C_PRSVEC[2]+2750]==C_PLAY[0]))){pc=44100;continue L;}
 RSPEAK([400],0);
 return L_VAPPLI[17];
 case 44100:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,15)==0)){pc=44200;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[15])==0)){pc=44200;continue L;}
 RSPEAK([401],0);
 return L_VAPPLI[17];
 case 44200:
-C_OBJCTS[C_PRSVEC[2]+880]=ZOR(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,15);
-RSPSUB([404],0,L_VAPPLI,20);
+C_OBJCTS[C_PRSVEC[2]+1000]=(C_OBJCTS[C_PRSVEC[2]+1000]|C_OFLAGS[15]);
+RSPSUB([404],0,L_VAPPLI,18);
 case 44300:
-if(((!L_VAPPLI[16])&&LIT(C_PLAY,1))){L_VAPPLI[16]=(yield* RMDESC([0],0));}
+if(((!L_VAPPLI[16])&&LIT(C_PLAY,1))){L_VAPPLI[16]=((yield* RMINFO([+0],0)))?1:0;}
 return L_VAPPLI[17];
 case 45000:
-if((yield* OBJACT())){pc=45300;continue L;}
-if(((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,9)!=0)&&(C_OBJCTS[C_PRSVEC[2]+2420]==C_PLAY[0]))){pc=45100;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){pc=45300;continue L;}
+if((((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[9])!=0)&&(C_OBJCTS[C_PRSVEC[2]+2750]==C_PLAY[0]))){pc=45100;continue L;}
 RSPEAK([402],0);
 return L_VAPPLI[17];
 case 45100:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,15)!=0)){pc=45200;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[15])!=0)){pc=45200;continue L;}
 RSPEAK([403],0);
 return L_VAPPLI[17];
 case 45200:
-C_OBJCTS[C_PRSVEC[2]+880]=ZAND(C_OBJCTS,C_PRSVEC[2]+880,[ZNOT(C_OFLAGS,15)],0);
-RSPSUB([405],0,L_VAPPLI,20);
+C_OBJCTS[C_PRSVEC[2]+1000]=(C_OBJCTS[C_PRSVEC[2]+1000]&(~C_OFLAGS[15]));
+RSPSUB([405],0,L_VAPPLI,18);
 case 45300:
 if((!LIT(C_PLAY,1))){RSPEAK([406],0);}
 return L_VAPPLI[17];
 case 46000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,8)!=0)){pc=46100;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[8])!=0)){pc=46100;continue L;}
 case 46050:
-RSPSUB([407],0,L_VAPPLI,20);
+RSPSUB([407],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 46100:
-if((C_OBJCTS[C_PRSVEC[2]+1980]!=0)){pc=46200;continue L;}
-RSPSUB([408],0,L_VAPPLI,20);
+if((C_OBJCTS[C_PRSVEC[2]+2250]!=0)){pc=46200;continue L;}
+RSPSUB([408],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 46200:
 if((!SF_VAPPLI_QOPEN(C_PRSVEC[2]))){pc=46225;continue L;}
 RSPEAK([412],0);
 return L_VAPPLI[17];
 case 46225:
-C_OBJCTS[C_PRSVEC[2]+1100]=ZOR(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,28);
-if(((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,4)!=0)||QEMPTY(C_PRSVEC,2))){pc=46300;continue L;}
+C_OBJCTS[C_PRSVEC[2]+1250]=(C_OBJCTS[C_PRSVEC[2]+1250]|C_OFLAGS[28]);
+if((((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[4])!=0)||QEMPTY(C_PRSVEC,2))){pc=46300;continue L;}
 PRINCO(C_PRSVEC,2,[410],0);
 return L_VAPPLI[17];
 case 46300:
 RSPEAK([409],0);
 return L_VAPPLI[17];
 case 47000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,8)==0)){pc=46050;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+1980]!=0)){pc=47100;continue L;}
-RSPSUB([411],0,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[8])==0)){pc=46050;continue L;}
+if((C_OBJCTS[C_PRSVEC[2]+2250]!=0)){pc=47100;continue L;}
+RSPSUB([411],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 47100:
 if(SF_VAPPLI_QOPEN(C_PRSVEC[2])){pc=47200;continue L;}
 RSPEAK([413],0);
 return L_VAPPLI[17];
 case 47200:
-C_OBJCTS[C_PRSVEC[2]+1100]=ZAND(C_OBJCTS,C_PRSVEC[2]+1100,[ZNOT(C_OFLAGS,28)],0);
+C_OBJCTS[C_PRSVEC[2]+1250]=(C_OBJCTS[C_PRSVEC[2]+1250]&(~C_OFLAGS[28]));
 RSPEAK([414],0);
 return L_VAPPLI[17];
 case 48000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=415;
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=415;
 if(QHERE(C_PRSVEC,2,C_PLAY,1)){pc=48300;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2420]==C_PLAY[0])){pc=48200;continue L;}
-L_VAPPLI[28]=C_OBJCTS[C_PRSVEC[2]+2640];
-if((L_VAPPLI[28]==0)){pc=10;continue L;}
-if(((ZAND(C_OBJCTS,L_VAPPLI[28]+880,C_OFLAGS,4)==0)&&((!SF_VAPPLI_QOPEN(L_VAPPLI[28]))||(ZAND(C_OBJCTS,L_VAPPLI[28]+880,[(C_OFLAGS[3]+C_OFLAGS[8])],0)==0)))){pc=10;continue L;}
-L_VAPPLI[26]=417;
-if(QHERE(L_VAPPLI,28,C_PLAY,1)){pc=48100;continue L;}
-if((C_OBJCTS[L_VAPPLI[28]+2420]!=C_PLAY[0])){pc=10;continue L;}
-L_VAPPLI[26]=418;
+if((C_OBJCTS[C_PRSVEC[2]+2750]==C_PLAY[0])){pc=48200;continue L;}
+L_VAPPLI[27]=C_OBJCTS[C_PRSVEC[2]+3000];
+if((L_VAPPLI[27]==0)){pc=10;continue L;}
+if((((C_OBJCTS[L_VAPPLI[27]+1000]&C_OFLAGS[4])==0)&&((!SF_VAPPLI_QOPEN(L_VAPPLI[27]))||((C_OBJCTS[L_VAPPLI[27]+1000]&(C_OFLAGS[3]+C_OFLAGS[8]))==0)))){pc=10;continue L;}
+L_VAPPLI[25]=417;
+if(QHERE(L_VAPPLI,27,C_PLAY,1)){pc=48100;continue L;}
+if((C_OBJCTS[L_VAPPLI[27]+2750]!=C_PLAY[0])){pc=10;continue L;}
+L_VAPPLI[25]=418;
 case 48100:
-RSPSUB(L_VAPPLI,26,C_OBJCTS,L_VAPPLI[28]+220);
+RSPSUB(L_VAPPLI,25,C_OBJCTS,L_VAPPLI[27]+250);
 return L_VAPPLI[17];
 case 48200:
-L_VAPPLI[26]=416;
+L_VAPPLI[25]=416;
 case 48300:
-RSPSUB(L_VAPPLI,26,L_VAPPLI,20);
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 49000:
 RSPEAK([419],0);
-L_VAPPLI[26]=1;L_VAPPLI[29]=3;
+L_VAPPLI[25]=1;L_VAPPLI[28]=3;
 case 100003:
-if(L_VAPPLI[26]>L_VAPPLI[29]){pc=100004;continue L;}
-if((yield* CLOCKD(L_VAPPLI,30))){return L_VAPPLI[17];}
+if(L_VAPPLI[25]>L_VAPPLI[28]){pc=100004;continue L;}
+if((yield* CLOCKD(L_VAPPLI,24))){return L_VAPPLI[17];}
 case 49100:
-L_VAPPLI[26]+=1;pc=100003;continue L;
+L_VAPPLI[25]+=1;pc=100003;continue L;
 case 100004:
 return L_VAPPLI[17];
 case 50000:
 case 88000:
-if((!(yield* OBJACT()))){RSPEAK([663],0);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK([663],0);}
 return L_VAPPLI[17];
 case 51000:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,30)!=0)){pc=51100;continue L;}
-RSPSUB([421],0,L_VAPPLI,20);
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[30])!=0)){pc=51100;continue L;}
+RSPSUB([421],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 51100:
 if(QHERE(C_PRSVEC,2,C_PLAY,1)){pc=51200;continue L;}
-RSPSUB([420],0,L_VAPPLI,20);
+RSPSUB([420],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 51200:
-if((L_VAPPLI[22]==0)){pc=51300;continue L;}
-RSPSUB([422],0,L_VAPPLI,20);
+if((L_VAPPLI[20]==0)){pc=51300;continue L;}
+RSPSUB([422],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 51300:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-RSPSUB([423],0,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+RSPSUB([423],0,L_VAPPLI,18);
 C_ADVS[C_PLAY[0]+8]=C_PRSVEC[2];
-if((C_PLAY[0]!=C_AINDEX[0])){C_OBJCTS[C_ADVS[C_PLAY[0]+12]+2640]=C_PRSVEC[2];}
+if((C_PLAY[0]!=C_AINDEX[0])){C_OBJCTS[C_ADVS[C_PLAY[0]+12]+3000]=C_PRSVEC[2];}
 return L_VAPPLI[17];
 case 52000:
-if((L_VAPPLI[22]==C_PRSVEC[2])){pc=52100;continue L;}
+if((L_VAPPLI[20]==C_PRSVEC[2])){pc=52100;continue L;}
 RSPEAK([424],0);
 return L_VAPPLI[17];
 case 52100:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_ROOMS,C_PLAY[1]+801,C_RFLAG,2)!=0)){pc=52200;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[2])!=0)){pc=52200;continue L;}
 RSPEAK([425],0);
 return L_VAPPLI[17];
 case 52200:
@@ -12826,31 +10388,33 @@ RSPEAK([426],0);
 if((C_PLAY[0]!=C_AINDEX[0])){NEWSTA(C_ADVS,C_PLAY[0]+12,[0],0,C_PLAY,1,[0],0,[0],0);}
 return L_VAPPLI[17];
 case 53000:
-L_VAPPLI[17]=(yield* TAKE([1],0));
+L_VAPPLI[17]=((yield* TAKE([+1],0)))?1:0;
 return L_VAPPLI[17];
 case 55000:
 INVENT(C_PLAY,0);
 return L_VAPPLI[17];
 case 56000:
 if((C_PRSVEC[1]!=0)){pc=56050;continue L;}
-if((ZAND(C_ROOMS,C_PLAY[1]+801,[(C_RFLAG[3]+C_RFLAG[6])],0)!=0)){pc=56025;continue L;}
+if(((C_ROOMS[C_PLAY[1]+861]&(C_RFLAG[3]+C_RFLAG[6]))!=0)){pc=56025;continue L;}
 RSPEAK([516],0);
-C_PRSVEC[3]=0;
+C_PRSVEC[3]=(0)?1:0;
 return L_VAPPLI[17];
 case 56025:
-C_PRSVEC[1]=C_OINDEX[119];
+C_PRSVEC[1]=C_OINDEX[115];
 case 56050:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if(((C_PRSVEC[1]!=C_OINDEX[119])&&(C_PRSVEC[1]!=C_OINDEX[8]))){RSPSB2([444],0,L_VAPPLI,21,L_VAPPLI,20);}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+RSPSB2([444],0,L_VAPPLI,19,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 58000:
 case 59000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((C_PRSVEC[2]==C_OINDEX[119])){pc=59500;continue L;}
-if((!SF_VAPPLI_EDIBLE(C_PRSVEC[2]))){pc=59400;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2420]==C_PLAY[0])){pc=59200;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if((SF_VAPPLI_EDIBLE(C_PRSVEC[2])&&(C_OBJCTS[C_PRSVEC[2]+2750]==C_PLAY[0]))){pc=59200;continue L;}
+if((C_PRSVEC[2]==C_OINDEX[115])){pc=59500;continue L;}
+if((SF_VAPPLI_DRKBLE(C_PRSVEC[2])&&(C_OBJCTS[C_PRSVEC[2]+3000]!=0))){pc=59400;continue L;}
 case 59100:
-RSPSUB([454],0,L_VAPPLI,20);
+L_VAPPLI[25]=453;
+if((SF_VAPPLI_EDIBLE(C_PRSVEC[2])||SF_VAPPLI_DRKBLE(C_PRSVEC[2]))){L_VAPPLI[25]=454;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 59200:
 if((C_PRSVEC[0]==C_VINDEX[44])){pc=59300;continue L;}
@@ -12860,112 +10424,107 @@ case 59300:
 RSPEAK([456],0);
 return L_VAPPLI[17];
 case 59400:
-if((!SF_VAPPLI_DRKBLE(C_PRSVEC[2]))){pc=59600;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2640]==0)){pc=59100;continue L;}
-if((C_OBJCTS[C_OBJCTS[C_PRSVEC[2]+2640]+2420]!=C_PLAY[0])){pc=59100;continue L;}
-if(SF_VAPPLI_QOPEN(C_OBJCTS[C_PRSVEC[2]+2640])){pc=59500;continue L;}
+if((C_OBJCTS[C_OBJCTS[C_PRSVEC[2]+3000]+2750]!=C_PLAY[0])){pc=59100;continue L;}
+if(SF_VAPPLI_QOPEN(C_OBJCTS[C_PRSVEC[2]+3000])){pc=59500;continue L;}
 RSPEAK([457],0);
 return L_VAPPLI[17];
 case 59500:
 NEWSTA(C_PRSVEC,2,[458],0,[0],0,[0],0,[0],0);
 return L_VAPPLI[17];
-case 59600:
-RSPSUB([453],0,L_VAPPLI,20);
-return L_VAPPLI[17];
 case 60000:
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+880,[((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15])],0)!=((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]))){pc=60400;continue L;}
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((C_OBJCTS[C_PRSVEC[2]+2640]!=C_OINDEX[58])){pc=60050;continue L;}
-if((yield* OAPPLI(C_OBJCTS,C_OINDEX[57]+660,[0],0))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[1]+1000]&((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]))!=((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]))){pc=60400;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if((L_VAPPLI[20]!=C_OINDEX[57])){pc=60050;continue L;}
+if((yield* OAPPLI(C_OBJCTS,C_OINDEX[57]+750,[0],0))){return L_VAPPLI[17];}
 case 60050:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,11)==0)){pc=60300;continue L;}
-if((C_OBJCTS[C_PRSVEC[2]+2420]!=C_PLAY[0])){pc=60100;continue L;}
-RSPSUB([459],0,L_VAPPLI,20);
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[11])==0)){pc=60300;continue L;}
+if((C_OBJCTS[C_PRSVEC[2]+2750]!=C_PLAY[0])){pc=60100;continue L;}
+RSPSUB([459],0,L_VAPPLI,18);
 (yield* JIGSUP([460],0));
 return L_VAPPLI[17];
 case 60100:
-L_VAPPLI[28]=C_OBJCTS[C_PRSVEC[2]+2640];
-if((QHERE(C_PRSVEC,2,C_PLAY,1)||((L_VAPPLI[22]!=0)&&(L_VAPPLI[28]==L_VAPPLI[22])))){pc=60200;continue L;}
-if((L_VAPPLI[28]==0)){pc=60150;continue L;}
-if((!SF_VAPPLI_QOPEN(L_VAPPLI[28]))){pc=60150;continue L;}
-if((QHERE(L_VAPPLI,28,C_PLAY,1)||((L_VAPPLI[22]!=0)&&(C_OBJCTS[L_VAPPLI[28]+2640]==L_VAPPLI[22])))){pc=60200;continue L;}
+L_VAPPLI[27]=C_OBJCTS[C_PRSVEC[2]+3000];
+if((QHERE(C_PRSVEC,2,C_PLAY,1)||((L_VAPPLI[20]!=0)&&(L_VAPPLI[27]==L_VAPPLI[20])))){pc=60200;continue L;}
+if((L_VAPPLI[27]==0)){pc=60150;continue L;}
+if((!SF_VAPPLI_QOPEN(L_VAPPLI[27]))){pc=60150;continue L;}
+if((QHERE(L_VAPPLI,27,C_PLAY,1)||((L_VAPPLI[20]!=0)&&(C_OBJCTS[L_VAPPLI[27]+3000]==L_VAPPLI[20])))){pc=60200;continue L;}
 case 60150:
 RSPEAK([461],0);
 return L_VAPPLI[17];
 case 60200:
-RSPSUB([462],0,L_VAPPLI,20);
+RSPSUB([462],0,L_VAPPLI,18);
 NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
 return L_VAPPLI[17];
 case 60300:
-RSPSUB([463],0,L_VAPPLI,20);
+RSPSUB([463],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 60400:
-RSPSUB([301],0,L_VAPPLI,21);
+RSPSUB([301],0,L_VAPPLI,19);
 return L_VAPPLI[17];
 case 63000:
-L_VAPPLI[26]=466;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)!=0)){pc=66100;continue L;}
-if((!(yield* OBJACT()))){RSPSB2([466],0,L_VAPPLI,20,L_VAPPLI,23);}
+L_VAPPLI[25]=466;
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[24])!=0)){pc=66100;continue L;}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSB2([466],0,L_VAPPLI,18,L_VAPPLI,21);}
 return L_VAPPLI[17];
 case 64000:
-L_VAPPLI[26]=467;
+L_VAPPLI[25]=467;
 pc=66100;continue L;
 case 65000:
-L_VAPPLI[28]=C_PRSVEC[2];
+L_VAPPLI[27]=C_PRSVEC[2];
 C_PRSVEC[2]=C_PRSVEC[1];
-C_PRSVEC[1]=L_VAPPLI[28];
-L_VAPPLI[28]=L_VAPPLI[20];
-L_VAPPLI[20]=L_VAPPLI[21];
-L_VAPPLI[21]=L_VAPPLI[28];
+C_PRSVEC[1]=L_VAPPLI[27];
+L_VAPPLI[27]=L_VAPPLI[18];
+L_VAPPLI[18]=L_VAPPLI[19];
+L_VAPPLI[19]=L_VAPPLI[27];
 C_PRSVEC[0]=C_VINDEX[48];
 case 66000:
-L_VAPPLI[26]=468;
+L_VAPPLI[25]=468;
 case 66100:
 if((C_PRSVEC[2]!=0)){pc=66200;continue L;}
 RSPEAK([469],0);
 return L_VAPPLI[17];
 case 66200:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,24)!=0)){pc=66300;continue L;}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,10)==0)){RSPSUB([470],0,L_VAPPLI,20);}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[24])!=0)){pc=66300;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[10])==0)){RSPSUB([470],0,L_VAPPLI,18);}
 return L_VAPPLI[17];
 case 66300:
-L_VAPPLI[28]=471;
+L_VAPPLI[27]=471;
 if((C_PRSVEC[1]==0)){pc=66500;continue L;}
-if((ZAND(C_OBJCTS,C_PRSVEC[1]+1100,C_OFLAGS,22)==0)){pc=66400;continue L;}
-L_VAPPLI[31]=1;
-if((C_PRSVEC[1]!=C_OINDEX[11])){L_VAPPLI[31]=2;}
-L_VAPPLI[26]=(yield* BLOW(C_AINDEX,0,C_PRSVEC,2,L_VAPPLI,31,[1],0,[0],0));
+if(((C_OBJCTS[C_PRSVEC[1]+1250]&C_OFLAGS[22])==0)){pc=66400;continue L;}
+L_VAPPLI[29]=1;
+if((C_PRSVEC[1]!=C_OINDEX[11])){L_VAPPLI[29]=2;}
+L_VAPPLI[25]=(yield* BLOW(C_AINDEX,0,C_PRSVEC,2,L_VAPPLI,29,[+1],0,[0],0));
 return L_VAPPLI[17];
 case 66400:
-L_VAPPLI[28]=472;
+L_VAPPLI[27]=472;
 case 66500:
-RSPSB2(L_VAPPLI,26,L_VAPPLI,20,L_VAPPLI,28);
+RSPSB2(L_VAPPLI,25,L_VAPPLI,18,L_VAPPLI,27);
 return L_VAPPLI[17];
 case 68000:
-L_VAPPLI[17]=(yield* WALK());
+L_VAPPLI[17]=((yield* WALK(L_VAPPLI,24)))?1:0;
 return L_VAPPLI[17];
 case 69000:
 RSPEAK([603],0);
 return L_VAPPLI[17];
 case 70000:
-L_VAPPLI[17]=(yield* PUT());
+L_VAPPLI[17]=((yield* PUT([+1],0)))?1:0;
 return L_VAPPLI[17];
 case 71000:
 case 72000:
 case 73000:
 case 74000:
-L_VAPPLI[17]=(yield* DROP());
+L_VAPPLI[17]=((yield* DROP([+0],0)))?1:0;
 return L_VAPPLI[17];
 case 77000:
-if((ZAND(C_ROOMS,C_RINDEX[61]+801,C_RFLAG,0)==0)){pc=77100;continue L;}
+if(((C_ROOMS[C_RINDEX[61]+861]&C_RFLAG[0])==0)){pc=77100;continue L;}
 RSPEAK([828],0);
 return L_VAPPLI[17];
 case 77100:
 SAVEGM();
 return L_VAPPLI[17];
 case 78000:
-if((ZAND(C_ROOMS,C_RINDEX[61]+801,C_RFLAG,0)==0)){pc=78100;continue L;}
+if(((C_ROOMS[C_RINDEX[61]+861]&C_RFLAG[0])==0)){pc=78100;continue L;}
 RSPEAK([829],0);
 return L_VAPPLI[17];
 case 78100:
@@ -12973,53 +10532,54 @@ RSTRGM();
 return L_VAPPLI[17];
 case 80000:
 if((C_PRSVEC[2]!=0)){pc=80100;continue L;}
-RSPEAK([(346+ZRND([4],0))],0);
+RSPEAK([(346+RND([4],0))],0);
 return L_VAPPLI[17];
 case 80100:
-if((C_PRSVEC[2]!=C_OINDEX[112])){pc=80200;continue L;}
+if((C_PRSVEC[2]!=C_OINDEX[108])){pc=80200;continue L;}
 RSPEAK([350],0);
 return L_VAPPLI[17];
 case 80200:
-if((C_PRSVEC[2]!=C_OINDEX[111])){pc=80300;continue L;}
+if((C_PRSVEC[2]!=C_OINDEX[107])){pc=80300;continue L;}
 C_STATE[8]=(C_STATE[8]+1);
-L_VAPPLI[26]=351;
-if(((C_STATE[8]%10)==0)){L_VAPPLI[26]=352;}
-if(((C_STATE[8]%20)==0)){L_VAPPLI[26]=353;}
-RSPEAK(L_VAPPLI,26);
+L_VAPPLI[25]=351;
+if(((C_STATE[8]%10)==0)){L_VAPPLI[25]=352;}
+if(((C_STATE[8]%20)==0)){L_VAPPLI[25]=353;}
+RSPEAK(L_VAPPLI,25);
 return L_VAPPLI[17];
 case 80300:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=354;
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,[(C_OFLAGS[24]+C_OFLAGS[21])],0)==0)){L_VAPPLI[26]=355;}
-RSPSUB(L_VAPPLI,26,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=354;
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&(C_OFLAGS[24]+C_OFLAGS[21]))==0)){L_VAPPLI[25]=355;}
+RSPSUB(L_VAPPLI,25,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 81000:
-if((yield* OBJACT())){return L_VAPPLI[17];}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,3)==0)){pc=81300;continue L;}
-if((!SF_VAPPLI_QOPEN(C_PRSVEC[2]))){pc=81200;continue L;}
-RSPSUB([628],0,L_VAPPLI,20);
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+if(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[30])!=0)){pc=81400;continue L;}
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[3])==0)){pc=81200;continue L;}
+if((!SF_VAPPLI_QOPEN(C_PRSVEC[2]))){pc=81300;continue L;}
+RSPSUB([628],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 81200:
-RSPSUB([525],0,L_VAPPLI,20);
-return L_VAPPLI[17];
+if(((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[8])==0)){pc=81600;continue L;}
+if((SF_VAPPLI_QOPEN(C_PRSVEC[2])||((C_OBJCTS[C_PRSVEC[2]+1000]&C_OFLAGS[4])!=0))){pc=81400;continue L;}
 case 81300:
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,30)!=0)){pc=81400;continue L;}
-if((SF_VAPPLI_QOPEN(C_PRSVEC[2])||(ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,4)!=0))){pc=81400;continue L;}
-if((ZAND(C_OBJCTS,C_PRSVEC[2]+880,C_OFLAGS,8)!=0)){pc=81200;continue L;}
-RSPSUB([630],0,L_VAPPLI,20);
+RSPSUB([525],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 81400:
 if(QEMPTY(C_PRSVEC,2)){pc=81500;continue L;}
 PRINCO(C_PRSVEC,2,[573],0);
 return L_VAPPLI[17];
 case 81500:
-RSPSUB([629],0,L_VAPPLI,20);
+RSPSUB([629],0,L_VAPPLI,18);
+return L_VAPPLI[17];
+case 81600:
+RSPSUB([630],0,L_VAPPLI,18);
 return L_VAPPLI[17];
 case 82000:
-if((!(yield* OBJACT()))){RSPEAK([631],0);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPEAK([631],0);}
 return L_VAPPLI[17];
 case 83000:
-if(((C_OBJCTS[C_OINDEX[52]+2200]==C_PLAY[1])||(C_OBJCTS[C_OINDEX[52]+2420]==C_PLAY[0]))){pc=83100;continue L;}
+if(((C_OBJCTS[C_OINDEX[52]+2500]==C_PLAY[1])||(C_OBJCTS[C_OINDEX[52]+2750]==C_PLAY[0]))){pc=83100;continue L;}
 RSPEAK([632],0);
 return L_VAPPLI[17];
 case 83100:
@@ -13027,325 +10587,3472 @@ C_PRSVEC[1]=C_OINDEX[52];
 C_PRSVEC[0]=C_VINDEX[10];
 pc=22000;continue L;
 case 84000:
-if((!(yield* OBJACT()))){RSPSUB([634],0,L_VAPPLI,20);}
+if((!(yield* OBJACT(L_VAPPLI,24)))){RSPSUB([634],0,L_VAPPLI,18);}
 return L_VAPPLI[17];
 case 85000:
 case 86000:
 case 87000:
-L_VAPPLI[26]=C_XSRCH[3];
-if((C_PRSVEC[0]==C_VINDEX[68])){L_VAPPLI[26]=C_XSRCH[2];}
-L_VAPPLI[16]=((ZAND(C_OBJCTS,C_PRSVEC[2]+1100,C_OFLAGS,20)!=0))?1:0;
-if((L_VAPPLI[16]&&FINDXT(L_VAPPLI,26,C_PLAY,1))){pc=87500;continue L;}
-if((yield* OBJACT())){return L_VAPPLI[17];}
-L_VAPPLI[26]=657;
-if(L_VAPPLI[16]){L_VAPPLI[26]=524;}
-if(((!L_VAPPLI[16])&&((C_PRSVEC[2]==C_OINDEX[109])||((C_PRSVEC[2]>=C_OINDEX[118])&&(C_PRSVEC[2]<=(C_OINDEX[118]+3)))))){L_VAPPLI[26]=656;}
-RSPEAK(L_VAPPLI,26);
+L_VAPPLI[25]=C_XSRCH[3];
+if((C_PRSVEC[0]==C_VINDEX[68])){L_VAPPLI[25]=C_XSRCH[2];}
+L_VAPPLI[16]=(((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[20])!=0))?1:0;
+if((L_VAPPLI[16]&&FINDXT(L_VAPPLI,25,C_PLAY,1))){pc=87500;continue L;}
+if((yield* OBJACT(L_VAPPLI,24))){return L_VAPPLI[17];}
+L_VAPPLI[25]=657;
+if(L_VAPPLI[16]){L_VAPPLI[25]=524;}
+if(((!L_VAPPLI[16])&&((C_PRSVEC[2]==C_OINDEX[105])||((C_PRSVEC[2]>=C_OINDEX[114])&&(C_PRSVEC[2]<=(C_OINDEX[114]+3)))))){L_VAPPLI[25]=656;}
+RSPEAK(L_VAPPLI,25);
 return L_VAPPLI[17];
 case 87500:
 C_PRSVEC[0]=C_VINDEX[50];
-C_PRSVEC[2]=L_VAPPLI[26];
-L_VAPPLI[17]=(yield* WALK());
+C_PRSVEC[2]=L_VAPPLI[25];
+L_VAPPLI[17]=((yield* WALK(L_VAPPLI,24)))?1:0;
 return L_VAPPLI[17];
 return L_VAPPLI[17];
 }}
-/* verbs.f */
-function* CLOCKD(X,X_){
+/* gdt.f */
+function* GDT(){
+function SF_GDT_VALID1(A1,L1){return ((A1>0)&&(A1<=L1))}
+function SF_GDT_VALID2(A1,A2,L1){return ((SF_GDT_VALID1(A1,L1)&&SF_GDT_VALID1(A2,L1))&&(A1<=A2))}
+function SF_GDT_VALID3(A1,L1,A2,L2){return (SF_GDT_VALID1(A1,L1)&&SF_GDT_VALID1(A2,L2))}
 var pc=0;L:for(;;)switch(pc){case 0:
-L_CLOCKD[1]=X[X_];
-L_CLOCKD[0]=0;
-L_CLOCKD[1]=1;L_CLOCKD[2]=C_CEVENT[0];
+L_GDT[94]=50;
+L_GDT[95]=27;
+if((C_DEBUG[2]!=0)){pc=2050;continue L;}
+L_GDT[96]=1;L_GDT[97]=6;
 case 100001:
-if(L_CLOCKD[1]>L_CLOCKD[2]){pc=100002;continue L;}
-if(((!C_CEVENT[L_CLOCKD[1]+50])||(C_CEVENT[L_CLOCKD[1]]==0))){pc=100;continue L;}
-if((C_CEVENT[L_CLOCKD[1]]<0)){pc=50;continue L;}
-C_CEVENT[L_CLOCKD[1]]=(C_CEVENT[L_CLOCKD[1]]-1);
-if((C_CEVENT[L_CLOCKD[1]]!=0)){pc=100;continue L;}
-case 50:
-L_CLOCKD[0]=1;
-(yield* CEVAPP(C_CEVENT,L_CLOCKD[1]+25));
-case 100:
-L_CLOCKD[1]+=1;pc=100001;continue L;
+if(L_GDT[96]>L_GDT[97]){pc=100002;continue L;}
+L_GDT[L_GDT[96]+41]=String.fromCharCode((RND([26],0)+65));
+case 1000:
+L_GDT[96]+=1;pc=100001;continue L;
 case 100002:
-return L_CLOCKD[0];
-return L_CLOCKD[0];
+var W=WSTART("' A booming voice calls out, \"To prove your',              \t' worthiness,'/' answer the following challenge.\"'/              \t' Challenge: ',6A1/' Response:  ',$");for(var ii=0;ii<6;ii++){W.put(L_GDT[42+ii]);}W.end();
+ENCRYP(L_GDT,42,L_GDT,36);
+var R=RSTART("6A1",yield READ);for(var ii=0;ii<6;ii++){L_GDT[42+ii]=R();}
+if((L_GDT[1+41]==" ")){pc=31000;continue L;}
+L_GDT[96]=1;L_GDT[98]=6;
+case 100003:
+if(L_GDT[96]>L_GDT[98]){pc=100004;continue L;}
+if((L_GDT[L_GDT[96]+41]!=L_GDT[L_GDT[96]+35])){pc=1500;continue L;}
+case 1200:
+L_GDT[96]+=1;pc=100003;continue L;
+case 100004:
+var W=WSTART("' At your service!'");W.end();
+C_DEBUG[2]=1;
+pc=2000;continue L;
+case 1500:
+(yield* JIGSUP([182],0));
+return;
+case 2000:
+case 2050:
+var W=WSTART("' GDT>',$");W.end();
+var R=RSTART("A2",yield READ);L_GDT[93]=R();
+if((L_GDT[93]=="  ")){pc=2050;continue L;}
+L_GDT[96]=1;L_GDT[100]=L_GDT[99];
+case 100005:
+if(L_GDT[96]>L_GDT[100]){pc=100006;continue L;}
+if((L_GDT[93]==L_GDT[L_GDT[96]+50])){pc=2300;continue L;}
+case 2100:
+L_GDT[96]+=1;pc=100005;continue L;
+case 100006:
+case 2200:
+var W=WSTART("' ?'");W.end();
+pc=2000;continue L;
+case 2300:
+pc=[2400,2500,2600,2700][(L_GDT[L_GDT[96]-1]+1)-1];if(pc!==undefined)continue L;
+pc=2200;continue L;
+case 2700:
+var W=WSTART("' Idx,Ary:  ',$");W.end();
+var R=RSTART("2I12",yield READ);L_GDT[101]=R();L_GDT[102]=R();
+pc=2400;continue L;
+case 2600:
+var W=WSTART("' Limits:   ',$");W.end();
+var R=RSTART("2I12",yield READ);L_GDT[101]=R();L_GDT[102]=R();
+if((L_GDT[102]==0)){L_GDT[102]=L_GDT[101];}
+pc=2400;continue L;
+case 2500:
+var W=WSTART("' Entry:    ',$");W.end();
+var R=RSTART("I12",yield READ);L_GDT[101]=R();
+case 2400:
+pc=[10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,37000,38000,39000,40000,41000,42000,43000,44000,45000][L_GDT[96]-1];if(pc!==undefined)continue L;
+pc=2200;continue L;
+case 10000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_ROOMS[0]))){pc=2200;continue L;}
+var W=WSTART("' RM# DESC2  DESC1  EXITS ACTION  VALUE  FLAGS'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[103]=L_GDT[102];
+case 100007:
+if(L_GDT[96]>L_GDT[103]){pc=100008;continue L;}
+L_GDT[104]=(C_ROOMS[1]-L_GDT[96]);
+var W=WSTART("1X,I3,1X,I5,4(1X,I6),1X,O6");W.put(L_GDT[96]);W.put(L_GDT[104]);for(L_GDT[105]=1;L_GDT[105]<=5;L_GDT[105]++){W.put(C_ROOMS[L_GDT[96]+L_GDT[105]*215-214]);}W.end();
+case 10100:
+L_GDT[96]+=1;pc=100007;continue L;
+case 100008:
+pc=2000;continue L;
+case 11000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_OBJCTS[0]))){pc=2200;continue L;}
+var W=WSTART("' OB# DESC1 DESC2 DESCO ACT FLAGS1 FLAGS2 FVL TVL',        \t'SIZE CAPAC ROOM ADV CON  READ'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[106]=L_GDT[102];
+case 100009:
+if(L_GDT[96]>L_GDT[106]){pc=100010;continue L;}
+var W=WSTART("1X,I3,3I6,I4,2O7,2I4,2I6,1X,3I4,I6");W.put(L_GDT[96]);for(L_GDT[105]=1;L_GDT[105]<=14;L_GDT[105]++){W.put(C_OBJCTS[L_GDT[96]+L_GDT[105]*250-250]);}W.end();
+case 11100:
+L_GDT[96]+=1;pc=100009;continue L;
+case 100010:
+pc=2000;continue L;
+case 12000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_ADVS[0]))){pc=2200;continue L;}
+var W=WSTART("' AD#   ROOM  SCORE  VEHIC OBJECT ACTION  STREN  FLAGS'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[107]=L_GDT[102];
+case 100011:
+if(L_GDT[96]>L_GDT[107]){pc=100012;continue L;}
+var W=WSTART("1X,I3,6(1X,I6),1X,O6");W.put(L_GDT[96]);for(L_GDT[105]=1;L_GDT[105]<=7;L_GDT[105]++){W.put(C_ADVS[L_GDT[96]+L_GDT[105]*4-4]);}W.end();
+case 12100:
+L_GDT[96]+=1;pc=100011;continue L;
+case 100012:
+pc=2000;continue L;
+case 13000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_CEVENT[0]))){pc=2200;continue L;}
+var W=WSTART("' CL#   TICK ACTION  FLAG'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[108]=L_GDT[102];
+case 100013:
+if(L_GDT[96]>L_GDT[108]){pc=100014;continue L;}
+var W=WSTART("1X,I3,1X,I6,1X,I6,5X,L1");W.put(L_GDT[96]);for(L_GDT[105]=1;L_GDT[105]<=2;L_GDT[105]++){W.put(C_CEVENT[L_GDT[96]+L_GDT[105]*25-25]);}W.put(C_CEVENT[L_GDT[96]+50]);W.end();
+case 13100:
+L_GDT[96]+=1;pc=100013;continue L;
+case 100014:
+pc=2000;continue L;
+case 14000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_EXITS[0]))){pc=2200;continue L;}
+var W=WSTART("'   RANGE   CONTENTS'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[109]=L_GDT[102];
+case 100015:
+if(L_GDT[96]>L_GDT[109]){pc=100016;continue L;}
+L_GDT[105]=Math.min((L_GDT[96]+9),L_GDT[102]);
+var W=WSTART("1X,I3,'-',I3,3X,10O7");W.put(L_GDT[96]);W.put(L_GDT[105]);for(L_GDT[110]=L_GDT[96];L_GDT[110]<=L_GDT[105];L_GDT[110]++){W.put(C_EXITS[L_GDT[110]]);}W.end();
+case 14100:
+L_GDT[96]+=10;pc=100015;continue L;
+case 100016:
+pc=2000;continue L;
+case 15000:
+var W=WSTART("' THFPOS=',I6,', THFFLG=',L2,',THFACT=',L2/                \t' SWDACT=',L2,', SWDSTA=',I2");W.put(C_HACK[0]);W.put(C_HACK[1]);W.put(C_HACK[2]);W.put(C_HACK[3]);W.put(C_HACK[4]);W.end();
+pc=2000;continue L;
+case 16000:
+var W=WSTART("' R=',I6,', X=',I6,', O=',I6,', C=',I6/                    \t' V=',I6,', A=',I6,', M=',I6,', R2=',I5/                         \t' MBASE=',I6,', STRBIT=',I6");W.put(C_ROOMS[0]);W.put(C_EXITS[0]);W.put(C_OBJCTS[0]);W.put(C_CEVENT[0]);W.put(C_VILL[0]);W.put(C_ADVS[0]);W.put(C_RMSG[0]);W.put(C_OROOM2[0]);W.put(C_STAR[0]);W.put(C_STAR[1]);W.end();
+pc=2000;continue L;
+case 17000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_VILL[0]))){pc=2200;continue L;}
+var W=WSTART("' VL# OBJECT   PROB   OPPS   BEST  MELEE'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[111]=L_GDT[102];
+case 100017:
+if(L_GDT[96]>L_GDT[111]){pc=100018;continue L;}
+var W=WSTART("1X,I3,5(1X,I6)");W.put(L_GDT[96]);for(L_GDT[105]=1;L_GDT[105]<=5;L_GDT[105]++){W.put(C_VILL[L_GDT[96]+L_GDT[105]*4-4]);}W.end();
+case 17100:
+L_GDT[96]+=1;pc=100017;continue L;
+case 100018:
+pc=2000;continue L;
+case 18000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],L_GDT[94]))){pc=2200;continue L;}
+L_GDT[96]=L_GDT[101];L_GDT[112]=L_GDT[102];
+case 100019:
+if(L_GDT[96]>L_GDT[112]){pc=100020;continue L;}
+var W=WSTART("' Flag #',I2,' = ',L1");W.put(L_GDT[96]);W.put(C_FINDEX[L_GDT[96]-1]);W.end();
+case 18100:
+L_GDT[96]+=1;pc=100019;continue L;
+case 100020:
+pc=2000;continue L;
+case 19000:
+var W=WSTART("' Parse vector=',3(1X,I6),1X,L6,1X,I6");W.put(C_PRSVEC[0]);W.put(C_PRSVEC[2]);W.put(C_PRSVEC[1]);W.put(C_PRSVEC[3]);W.put(C_PRSVEC[4]);W.end();
+var W=WSTART("' Play vector= ',2(1X,I6),1X,L6");W.put(C_PLAY[0]);W.put(C_PLAY[1]);W.put(C_PLAY[2]);W.end();
+var W=WSTART("' State vector=',9(1X,I6)/14X,2(1X,I6)");W.put(C_STATE[0]);W.put(C_STATE[1]);W.put(C_STATE[2]);W.put(C_STATE[3]);W.put(C_STATE[4]);W.put(C_STATE[5]);W.put(C_STATE[6]);W.put(C_STATE[7]);W.put(C_STATE[8]);W.put(C_STATE[9]);W.put(C_STATE[10]);W.end();
+var W=WSTART("' Scol vector= ',1X,O6,2(1X,I6)");W.put(C_SCREEN[0]);W.put(C_SCREEN[1]);W.put(C_SCREEN[2]);W.end();
+pc=2000;continue L;
+case 20000:
+if((!SF_GDT_VALID1(L_GDT[101],L_GDT[94]))){pc=2200;continue L;}
+var W=WSTART("' Old=',L2,6X,'New= ',$");W.put(C_FINDEX[L_GDT[101]-1]);W.end();
+var R=RSTART("L1",yield READ);C_FINDEX[L_GDT[101]-1]=R();
+pc=2050;continue L;
+case 21000:
+var W=WSTART("' Valid commands are:'/' AA- Alter ADVS'/                  \t' AC- Alter CEVENT'/' AF- Alter FINDEX'/' AH- Alter HERE'/       \t' AN- Alter switches'/' AO- Alter OBJCTS'/' AR- Alter ROOMS'/    \t' AV- Alter VILLS'/' AX- Alter EXITS'/' DA- Display ADVS'/       \t' DC- Display CEVENT'/' DF- Display FINDEX'/' DH- Display HACKS'/\t' DL- Display lengths'/' DM- Display RTEXT'/                     \t' DN- Display switches'/                                         \t' DO- Display OBJCTS'/' DP- Display parser'/                     \t' DR- Display ROOMS'/' DS- Display state'/                       \t' DT- Display text'/' DV- Display VILLS'/' DX- Display EXITS'/   \t' DB- Display ROOM2'/' EX- Exit'/' HE- Type this message'/       \t' NC- No cyclops'/' ND- No deaths'/' NR- No robber'/             \t' NT- No troll'/' PD- Program detail'/                           \t' RC- Restore cyclops'/' RD- Restore deaths'/                    \t' RR- Restore robber'/' RT- Restore troll'/' TK- Take.'");W.end();
+pc=2000;continue L;
+case 22000:
+C_HACK[1]=(0)?1:0;
+C_HACK[2]=(0)?1:0;
+NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
+var W=WSTART("' No robber.'");W.end();
+pc=2000;continue L;
+case 23000:
+C_FINDEX[0]=(1)?1:0;
+NEWSTA(C_OINDEX,16,[0],0,[0],0,[0],0,[0],0);
+var W=WSTART("' No troll.'");W.end();
+pc=2000;continue L;
+case 24000:
+C_FINDEX[11]=(1)?1:0;
+NEWSTA(C_OINDEX,37,[0],0,[0],0,[0],0,[0],0);
+var W=WSTART("' No cyclops.'");W.end();
+pc=2000;continue L;
+case 25000:
+C_DEBUG[0]=1;
+var W=WSTART("' No deaths.'");W.end();
+pc=2000;continue L;
+case 26000:
+C_HACK[2]=(1)?1:0;
+var W=WSTART("' Restored robber.'");W.end();
+pc=2000;continue L;
+case 27000:
+C_FINDEX[0]=(0)?1:0;
+NEWSTA(C_OINDEX,16,[0],0,C_RINDEX,3,[0],0,[0],0);
+var W=WSTART("' Restored troll.'");W.end();
+pc=2000;continue L;
+case 28000:
+C_FINDEX[11]=(0)?1:0;
+C_FINDEX[12]=(0)?1:0;
+NEWSTA(C_OINDEX,37,[0],0,C_RINDEX,30,[0],0,[0],0);
+var W=WSTART("' Restored cyclops.'");W.end();
+pc=2000;continue L;
+case 29000:
+C_DEBUG[0]=0;
+var W=WSTART("' Restored deaths.'");W.end();
+pc=2000;continue L;
+case 30000:
+if((!SF_GDT_VALID1(L_GDT[101],C_OBJCTS[0]))){pc=2200;continue L;}
+NEWSTA(L_GDT,101,[0],0,[0],0,[0],0,C_PLAY,0);
+var W=WSTART("' Taken.'");W.end();
+pc=2000;continue L;
+case 31000:
+C_PRSVEC[4]=1;
+return;
+case 32000:
+if((!SF_GDT_VALID3(L_GDT[101],C_ROOMS[0],L_GDT[102],5))){pc=2200;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_ROOMS[L_GDT[101]+L_GDT[102]*215-214]);W.end();
+var R=RSTART("I6",yield READ);C_ROOMS[L_GDT[101]+L_GDT[102]*215-214]=R();
+pc=2050;continue L;
+case 33000:
+if((!SF_GDT_VALID3(L_GDT[101],C_OBJCTS[0],L_GDT[102],14))){pc=2200;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_OBJCTS[L_GDT[101]+L_GDT[102]*250-250]);W.end();
+var R=RSTART("I6",yield READ);C_OBJCTS[L_GDT[101]+L_GDT[102]*250-250]=R();
+pc=2050;continue L;
+case 34000:
+if((!SF_GDT_VALID3(L_GDT[101],C_ADVS[0],L_GDT[102],7))){pc=2200;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_ADVS[L_GDT[101]+L_GDT[102]*4-4]);W.end();
+var R=RSTART("I6",yield READ);C_ADVS[L_GDT[101]+L_GDT[102]*4-4]=R();
+pc=2050;continue L;
+case 35000:
+if((!SF_GDT_VALID3(L_GDT[101],C_CEVENT[0],L_GDT[102],3))){pc=2200;continue L;}
+if((L_GDT[102]==3)){pc=35500;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_CEVENT[L_GDT[101]+L_GDT[102]*25-25]);W.end();
+var R=RSTART("I6",yield READ);C_CEVENT[L_GDT[101]+L_GDT[102]*25-25]=R();
+pc=2050;continue L;
+case 35500:
+var W=WSTART("' Old=',L2,6X,'New= ',$");W.put(C_CEVENT[L_GDT[101]+50]);W.end();
+var R=RSTART("L1",yield READ);C_CEVENT[L_GDT[101]+50]=R();
+pc=2050;continue L;
+case 36000:
+if((!SF_GDT_VALID1(L_GDT[101],C_EXITS[0]))){pc=2200;continue L;}
+var W=WSTART("' Old= ',O6,6X,'New= ',$");W.put(C_EXITS[L_GDT[101]]);W.end();
+var R=RSTART("O6",yield READ);C_EXITS[L_GDT[101]]=R();
+pc=2050;continue L;
+case 37000:
+if((!SF_GDT_VALID3(L_GDT[101],C_VILL[0],L_GDT[102],5))){pc=2200;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_VILL[L_GDT[101]+L_GDT[102]*4-4]);W.end();
+var R=RSTART("I6",yield READ);C_VILL[L_GDT[101]+L_GDT[102]*4-4]=R();
+pc=2050;continue L;
+case 38000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_OROOM2[0]))){pc=2200;continue L;}
+L_GDT[96]=L_GDT[101];L_GDT[113]=L_GDT[102];
+case 100021:
+if(L_GDT[96]>L_GDT[113]){pc=100022;continue L;}
+var W=WSTART("' #',I2,'   Room=',I6,'   Obj=',I6");W.put(L_GDT[96]);W.put(C_OROOM2[L_GDT[96]+15]);W.put(C_OROOM2[L_GDT[96]]);W.end();
+case 38100:
+L_GDT[96]+=1;pc=100021;continue L;
+case 100022:
+pc=2000;continue L;
+case 39000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],L_GDT[95]))){pc=2200;continue L;}
+L_GDT[96]=L_GDT[101];L_GDT[114]=L_GDT[102];
+case 100023:
+if(L_GDT[96]>L_GDT[114]){pc=100024;continue L;}
+var W=WSTART("' Switch #',I2,' = ',I6");W.put(L_GDT[96]);W.put(C_FINDEX[L_GDT[96]+49]);W.end();
+case 39100:
+L_GDT[96]+=1;pc=100023;continue L;
+case 100024:
+pc=2000;continue L;
+case 40000:
+if((!SF_GDT_VALID1(L_GDT[101],L_GDT[95]))){pc=2200;continue L;}
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_FINDEX[L_GDT[101]+49]);W.end();
+var R=RSTART("I6",yield READ);C_FINDEX[L_GDT[101]+49]=R();
+pc=2050;continue L;
+case 41000:
+if((!SF_GDT_VALID2(L_GDT[101],L_GDT[102],C_RMSG[0]))){pc=2200;continue L;}
+var W=WSTART("'   RANGE   CONTENTS'");W.end();
+L_GDT[96]=L_GDT[101];L_GDT[115]=L_GDT[102];
+case 100025:
+if(L_GDT[96]>L_GDT[115]){pc=100026;continue L;}
+L_GDT[105]=Math.min((L_GDT[96]+9),L_GDT[102]);
+var W=WSTART("1X,I3,'-',I3,3X,10(1X,I6)");W.put(L_GDT[96]);W.put(L_GDT[105]);for(L_GDT[110]=L_GDT[96];L_GDT[110]<=L_GDT[105];L_GDT[110]++){W.put(C_RMSG[L_GDT[110]]);}W.end();
+case 41100:
+L_GDT[96]+=10;pc=100025;continue L;
+case 100026:
+pc=2000;continue L;
+case 42000:
+RSPEAK(L_GDT,101);
+pc=2000;continue L;
+case 43000:
+var W=WSTART("' Old= ',I6,6X,'New= ',$");W.put(C_PLAY[1]);W.end();
+var R=RSTART("I6",yield READ);C_PLAY[1]=R();
+C_ADVS[1+1*4-4]=C_PLAY[1];
+pc=2050;continue L;
+case 44000:
+var W=WSTART("' ORPHS= ',I7,O7,4I7/                                      \t' PV=    ',O7,4I7/' SYN=   ',6O7/15X,5O7");for(var ii=0;ii<5;ii++){W.put(C_ORPHS[0+ii]);}W.put(C_LAST[0]);for(var ii=0;ii<5;ii++){W.put(C_PV[0+ii]);}for(var ii=0;ii<11;ii++){W.put(C_SYNTAX[0+ii]);}W.end();
+pc=2000;continue L;
+case 45000:
+var W=WSTART("' Old= ',O6,6X,'New= ',$");W.put(C_DEBUG[1]);W.end();
+var R=RSTART("O6",yield READ);C_DEBUG[1]=R();
+pc=2000;continue L;
+return;
 }}
-/* villns.f */
+/* tail.f */
+function SOBJS(RI,RI_,ARG,ARG_){
+function SF_SOBJS_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+if(!((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<=250))){pc=100001;continue L;}
+L_SOBJS[7]=C_OBJCTS[C_PRSVEC[2]+250];
+case 100001:
+case 100002:
+if(!((C_PRSVEC[1]>0)&&(C_PRSVEC[1]<=250))){pc=100003;continue L;}
+L_SOBJS[8]=C_OBJCTS[C_PRSVEC[1]+250];
+case 100003:
+case 100004:
+L_SOBJS[9]=C_ADVS[C_PLAY[0]+8];
+L_SOBJS[6]=(1)?1:0;
+pc=[1000,3000,4000,6000,7000,8000,9000,13000,14000,16000,17000,21000,23000,24000,27000,28000,29000,30000,31000,33000,34000,36000,37000,38000,41000,42000,43000,44000,46000,53000,56000][RI[RI_]-1];if(pc!==undefined)continue L;
+BUG([6],0,RI,RI_);
+case 10:
+L_SOBJS[6]=(0)?1:0;
+return L_SOBJS[6];
+case 1000:
+if(!(C_OBJCTS[C_OINDEX[2]+3000]==0)){pc=100005;continue L;}
+pc=10;continue L;
+case 100005:
+case 100006:
+NEWSTA(C_OINDEX,2,[122],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 3000:
+if(!(C_PRSVEC[0]!=C_VINDEX[40])){pc=100007;continue L;}
+pc=10;continue L;
+case 100007:
+case 100008:
+RSPEAK([128],0);
+return L_SOBJS[6];
+case 4000:
+if(!(C_PRSVEC[0]!=C_VINDEX[56])){pc=100009;continue L;}
+pc=4100;continue L;
+case 100009:
+case 100010:
+NEWSTA(C_PRSVEC,2,[129],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 4100:
+if(!(C_PRSVEC[0]!=C_VINDEX[46])){pc=100011;continue L;}
+pc=10;continue L;
+case 100011:
+case 100012:
+NEWSTA(C_PRSVEC,2,[131],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 6000:
+if(!(C_PLAY[1]==C_RINDEX[17])){pc=100013;continue L;}
+pc=6100;continue L;
+case 100013:
+case 100014:
+C_FINDEX[6]=(0)?1:0;
+if(!(C_PRSVEC[0]!=C_VINDEX[21])){pc=100015;continue L;}
+pc=6050;continue L;
+case 100015:
+case 100016:
+RSPEAK([134],0);
+return L_SOBJS[6];
+case 6050:
+if(!(C_PRSVEC[0]!=C_VINDEX[22])){pc=100017;continue L;}
+pc=10;continue L;
+case 100017:
+case 100018:
+RSPEAK([135],0);
+return L_SOBJS[6];
+case 6100:
+if(!((C_PRSVEC[0]!=C_VINDEX[22])||(C_PRSVEC[1]!=C_OINDEX[47]))){pc=100019;continue L;}
+pc=6200;continue L;
+case 100019:
+case 100020:
+if(!C_FINDEX[6]){pc=100021;continue L;}
+pc=6150;continue L;
+case 100021:
+case 100022:
+C_FINDEX[6]=(1)?1:0;
+C_OBJCTS[C_OINDEX[9]+1000]=(C_OBJCTS[C_OINDEX[9]+1000]|C_OFLAGS[6]);
+C_OBJCTS[C_OINDEX[9]+1250]=(C_OBJCTS[C_OINDEX[9]+1250]|C_OFLAGS[20]);
+NEWSTA(C_OINDEX,9,[137],0,C_RINDEX,17,[0],0,[0],0);
+return L_SOBJS[6];
+case 6150:
+RSPEAK([136],0);
+return L_SOBJS[6];
+case 6200:
+if(!(C_PRSVEC[0]!=C_VINDEX[21])){pc=100023;continue L;}
+pc=6300;continue L;
+case 100023:
+case 100024:
+if(!C_FINDEX[6]){pc=100025;continue L;}
+pc=6250;continue L;
+case 100025:
+case 100026:
+RSPEAK([138],0);
+return L_SOBJS[6];
+case 6250:
+C_FINDEX[6]=(0)?1:0;
+C_OBJCTS[C_OINDEX[9]+1000]=(C_OBJCTS[C_OINDEX[9]+1000]&(~C_OFLAGS[6]));
+C_OBJCTS[C_OINDEX[9]+1250]=(C_OBJCTS[C_OINDEX[9]+1250]&(~C_OFLAGS[20]));
+RSPEAK([139],0);
+return L_SOBJS[6];
+case 6300:
+if(!(C_FINDEX[6]||(C_PRSVEC[0]!=C_VINDEX[53]))){pc=100027;continue L;}
+pc=6400;continue L;
+case 100027:
+case 100028:
+NEWSTA(C_OINDEX,9,[140],0,C_RINDEX,18,[0],0,[0],0);
+return L_SOBJS[6];
+case 6400:
+if(!((C_PRSVEC[0]!=C_VINDEX[40])||(!C_FINDEX[6]))){pc=100029;continue L;}
+pc=10;continue L;
+case 100029:
+case 100030:
+RSPEAK([141],0);
+return L_SOBJS[6];
+case 7000:
+if(!((C_PRSVEC[0]==C_VINDEX[40])&&(C_PLAY[0]==C_AINDEX[0]))){pc=100031;continue L;}
+C_HACK[3]=(1)?1:0;
+case 100031:
+case 100032:
+pc=10;continue L;
+case 8000:
+if(!(C_PRSVEC[0]!=C_VINDEX[56])){pc=100033;continue L;}
+pc=8100;continue L;
+case 100033:
+case 100034:
+NEWSTA(C_OINDEX,12,[142],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,13,[0],0,C_PLAY,1,[0],0,[0],0);
+return L_SOBJS[6];
+case 8100:
+if(!(C_PRSVEC[0]==C_VINDEX[31])){pc=100035;continue L;}
+C_CEVENT[C_CINDEX[2]+50]=(1)?1:0;
+case 100035:
+case 100036:
+if(!(C_PRSVEC[0]==C_VINDEX[32])){pc=100037;continue L;}
+C_CEVENT[C_CINDEX[2]+50]=(0)?1:0;
+case 100037:
+case 100038:
+pc=10;continue L;
+case 9000:
+if(!(C_PRSVEC[0]!=C_VINDEX[17])){pc=100039;continue L;}
+pc=9100;continue L;
+case 100039:
+case 100040:
+RSPEAK([143],0);
+return L_SOBJS[6];
+case 9100:
+if(!(C_PRSVEC[0]!=C_VINDEX[40])){pc=100041;continue L;}
+pc=9200;continue L;
+case 100041:
+case 100042:
+RSPEAK([144],0);
+return L_SOBJS[6];
+case 9200:
+if(!(C_PRSVEC[0]!=C_VINDEX[30])){pc=100043;continue L;}
+pc=9300;continue L;
+case 100043:
+case 100044:
+RSPEAK([(145+C_FINDEX[57])],0);
+C_FINDEX[57]=1;
+C_OBJCTS[C_OINDEX[43]+1000]=(C_OBJCTS[C_OINDEX[43]+1000]|C_OFLAGS[0]);
+return L_SOBJS[6];
+case 9300:
+if(!(((C_PRSVEC[0]!=C_VINDEX[63])||(C_FINDEX[57]!=0))||SF_SOBJS_QOPEN(C_OINDEX[43]))){pc=100045;continue L;}
+pc=10;continue L;
+case 100045:
+case 100046:
+RSPEAK([345],0);
+return L_SOBJS[6];
+case 13000:
+L_SOBJS[10]=(ROBRM(C_PLAY,1,[100],0,C_RINDEX,21,[0],0,[0],0)+ROBADV(C_PLAY,0,C_RINDEX,21,[0],0,[0],0));
+if(!(L_SOBJS[10]!=0)){pc=100047;continue L;}
+RSPEAK([162],0);
+case 100047:
+case 100048:
+return L_SOBJS[6];
+case 14000:
+if(!(C_FINDEX[17]||(C_PRSVEC[0]!=C_VINDEX[19]))){pc=100049;continue L;}
+pc=14500;continue L;
+case 100049:
+case 100050:
+L_SOBJS[11]=(C_PLAY[1]^1);
+L_SOBJS[10]=1;L_SOBJS[12]=C_OBJCTS[0];
+case 100051:
+if(L_SOBJS[10]>L_SOBJS[12]){pc=100052;continue L;}
+if(!(C_OBJCTS[L_SOBJS[10]+2500]==C_PLAY[1])){pc=100053;continue L;}
+C_OBJCTS[L_SOBJS[10]+2500]=(-1);
+case 100053:
+case 100054:
+if(!(C_OBJCTS[L_SOBJS[10]+2500]==L_SOBJS[11])){pc=100055;continue L;}
+C_OBJCTS[L_SOBJS[10]+2500]=C_PLAY[1];
+case 100055:
+case 100056:
+if(!(C_OBJCTS[L_SOBJS[10]+2500]==(-1))){pc=100057;continue L;}
+C_OBJCTS[L_SOBJS[10]+2500]=L_SOBJS[11];
+case 100057:
+case 100058:
+case 99050:
+L_SOBJS[10]+=1;pc=100051;continue L;
+case 100052:
+case 99051:
+L_SOBJS[5]=(MOVETO(L_SOBJS,11,C_PLAY,0))?1:0;
+RSPEAK([163],0);
+return L_SOBJS[6];
+case 14500:
+if(!(((C_PRSVEC[0]!=C_VINDEX[27])&&(C_PRSVEC[0]!=C_VINDEX[62]))&&(C_PRSVEC[0]!=C_VINDEX[28]))){pc=100059;continue L;}
+pc=14600;continue L;
+case 100059:
+case 100060:
+L_SOBJS[10]=164;
+if(!C_FINDEX[17]){pc=100061;continue L;}
+L_SOBJS[10]=165;
+case 100061:
+case 100062:
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 14600:
+if(!(C_PRSVEC[0]!=C_VINDEX[40])){pc=100063;continue L;}
+pc=14700;continue L;
+case 100063:
+case 100064:
+RSPEAK([166],0);
+return L_SOBJS[6];
+case 14700:
+if(!((C_PRSVEC[0]!=C_VINDEX[46])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=100065;continue L;}
+pc=10;continue L;
+case 100065:
+case 100066:
+L_SOBJS[10]=167;
+if(!C_FINDEX[17]){pc=100067;continue L;}
+L_SOBJS[10]=168;
+case 100067:
+case 100068:
+C_FINDEX[17]=(1)?1:0;
+C_FINDEX[33]=(1)?1:0;
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 16000:
+if(!(C_PRSVEC[0]!=C_VINDEX[17])){pc=100069;continue L;}
+pc=16100;continue L;
+case 100069:
+case 100070:
+if(!C_FINDEX[27]){pc=100071;continue L;}
+pc=16400;continue L;
+case 100071:
+case 100072:
+NEWSTA(C_OINDEX,24,[175],0,C_RINDEX,14,[0],0,[0],0);
+NEWSTA(C_OINDEX,25,[0],0,C_RINDEX,15,[0],0,[0],0);
+C_FINDEX[27]=(1)?1:0;
+return L_SOBJS[6];
+case 16100:
+if(!(C_PRSVEC[0]!=C_VINDEX[18])){pc=100073;continue L;}
+pc=16200;continue L;
+case 100073:
+case 100074:
+if(!(!C_FINDEX[27])){pc=100075;continue L;}
+pc=16400;continue L;
+case 100075:
+case 100076:
+NEWSTA(C_OINDEX,24,[176],0,C_RINDEX,15,[0],0,[0],0);
+NEWSTA(C_OINDEX,25,[0],0,C_RINDEX,14,[0],0,[0],0);
+C_FINDEX[27]=(0)?1:0;
+if(!(!LIT(C_PLAY,1))){pc=100077;continue L;}
+RSPEAK([406],0);
+case 100077:
+case 100078:
+return L_SOBJS[6];
+case 16200:
+if(!((C_PRSVEC[2]!=C_OINDEX[25])&&(C_PRSVEC[1]!=C_OINDEX[25]))){pc=100079;continue L;}
+pc=16300;continue L;
+case 100079:
+case 100080:
+RSPEAK([130],0);
+return L_SOBJS[6];
+case 16300:
+if(!(C_PRSVEC[0]!=C_VINDEX[40])){pc=100081;continue L;}
+pc=10;continue L;
+case 100081:
+case 100082:
+RSPEAK([177],0);
+return L_SOBJS[6];
+case 16400:
+RSPEAK([(125+RND([3],0))],0);
+return L_SOBJS[6];
+case 17000:
+L_SOBJS[10]=178;
+if(!(C_PRSVEC[2]!=C_OINDEX[27])){pc=100083;continue L;}
+L_SOBJS[10]=179;
+case 100083:
+case 100084:
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 21000:
+if(!((C_PRSVEC[0]!=C_VINDEX[52])||(C_PRSVEC[1]!=C_OINDEX[33]))){pc=100085;continue L;}
+pc=10;continue L;
+case 100085:
+case 100086:
+RSPEAK([186],0);
+return L_SOBJS[6];
+case 23000:
+if(!((((((C_PRSVEC[0]!=C_VINDEX[40])||(C_OBJCTS[C_PRSVEC[2]+3000]!=0))||(C_OBJCTS[C_PRSVEC[2]+2500]!=C_RINDEX[26]))||(C_OBJCTS[C_OINDEX[39]+2500]!=C_RINDEX[26]))||((C_OBJCTS[C_OINDEX[39]+1250]&C_OFLAGS[23])==0))||(!C_HACK[2]))){pc=100087;continue L;}
+pc=10;continue L;
+case 100087:
+case 100088:
+RSPEAK([204],0);
+return L_SOBJS[6];
+case 24000:
+if(!(C_PRSVEC[0]!=C_VINDEX[46])){pc=100089;continue L;}
+pc=10;continue L;
+case 100089:
+case 100090:
+RSPEAK([205],0);
+C_OBJCTS[C_PRSVEC[2]+1500]=0;
+C_OBJCTS[C_PRSVEC[2]+1750]=0;
+C_OBJCTS[C_PRSVEC[2]]=207;
+C_OBJCTS[C_PRSVEC[2]+250]=206;
+return L_SOBJS[6];
+case 27000:
+if(!(C_PRSVEC[0]!=C_VINDEX[24])){pc=100091;continue L;}
+pc=10;continue L;
+case 100091:
+case 100092:
+if(!(C_PRSVEC[1]!=C_OINDEX[35])){pc=100093;continue L;}
+pc=27500;continue L;
+case 100093:
+case 100094:
+if(!C_FINDEX[25]){pc=100095;continue L;}
+pc=27100;continue L;
+case 100095:
+case 100096:
+RSPEAK([210],0);
+return L_SOBJS[6];
+case 27100:
+if(!C_FINDEX[5]){pc=100097;continue L;}
+pc=27200;continue L;
+case 100097:
+case 100098:
+C_FINDEX[5]=(1)?1:0;
+RSPEAK([211],0);
+C_OBJCTS[C_OINDEX[22]+1250]=(C_OBJCTS[C_OINDEX[22]+1250]&(~C_OFLAGS[18]));
+C_OBJCTS[C_OINDEX[28]+1000]=(C_OBJCTS[C_OINDEX[28]+1000]|C_OFLAGS[0]);
+C_ROOMS[C_RINDEX[10]+861]=((C_ROOMS[C_RINDEX[10]+861]|C_RFLAG[2])&(~(C_RFLAG[3]+C_RFLAG[0])));
+return L_SOBJS[6];
+case 27200:
+C_FINDEX[5]=(0)?1:0;
+RSPEAK([212],0);
+if(!QHERE(C_OINDEX,28,C_RINDEX,10)){pc=100099;continue L;}
+C_OBJCTS[C_OINDEX[28]+1000]=(C_OBJCTS[C_OINDEX[28]+1000]&(~C_OFLAGS[0]));
+case 100099:
+case 100100:
+C_ROOMS[C_RINDEX[10]+861]=((C_ROOMS[C_RINDEX[10]+861]|C_RFLAG[3])&(~C_RFLAG[2]));
+return L_SOBJS[6];
+case 27500:
+RSPSUB([299],0,L_SOBJS,8);
+return L_SOBJS[6];
+case 28000:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=100101;continue L;}
+pc=10;continue L;
+case 100101:
+case 100102:
+if(!C_FINDEX[24]){pc=100103;continue L;}
+pc=28200;continue L;
+case 100103:
+case 100104:
+RSPEAK([214],0);
+return L_SOBJS[6];
+case 28200:
+L_SOBJS[10]=215;
+if(!(C_PLAY[1]!=C_RINDEX[9])){pc=100105;continue L;}
+L_SOBJS[10]=216;
+case 100105:
+case 100106:
+L_SOBJS[6]=(OPNCLS(C_OINDEX,42,L_SOBJS,10,[217],0))?1:0;
+return L_SOBJS[6];
+case 29000:
+if(!(C_PLAY[1]!=C_RINDEX[1])){pc=100107;continue L;}
+pc=29100;continue L;
+case 100107:
+case 100108:
+L_SOBJS[6]=(OPNCLS(C_OINDEX,43,[218],0,[219],0))?1:0;
+return L_SOBJS[6];
+case 29100:
+if(!(C_PLAY[1]!=C_RINDEX[2])){pc=100109;continue L;}
+pc=10;continue L;
+case 100109:
+case 100110:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])||SF_SOBJS_QOPEN(C_OINDEX[43]))){pc=100111;continue L;}
+pc=29200;continue L;
+case 100111:
+case 100112:
+RSPEAK([220],0);
+return L_SOBJS[6];
+case 29200:
+L_SOBJS[6]=(OPNCLS(C_OINDEX,43,[0],0,[22],0))?1:0;
+return L_SOBJS[6];
+case 30000:
+L_SOBJS[10]=0;
+if(!(C_PRSVEC[0]==C_VINDEX[33])){pc=100113;continue L;}
+L_SOBJS[10]=221;
+case 100113:
+case 100114:
+if(!(C_PRSVEC[0]==C_VINDEX[45])){pc=100115;continue L;}
+L_SOBJS[10]=222;
+case 100115:
+case 100116:
+if(!(C_PRSVEC[0]==C_VINDEX[46])){pc=100117;continue L;}
+L_SOBJS[10]=(223+RND([3],0));
+case 100117:
+case 100118:
+if(!(L_SOBJS[10]==0)){pc=100119;continue L;}
+pc=10;continue L;
+case 100119:
+case 100120:
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 31000:
+if(!(C_PRSVEC[0]!=C_VINDEX[24])){pc=100121;continue L;}
+pc=10;continue L;
+case 100121:
+case 100122:
+if(!(C_PRSVEC[1]!=C_OINDEX[36])){pc=100123;continue L;}
+pc=31500;continue L;
+case 100123:
+case 100124:
+if(!SF_SOBJS_QOPEN(C_OINDEX[4])){pc=100125;continue L;}
+pc=31600;continue L;
+case 100125:
+case 100126:
+RSPEAK([226],0);
+if(!(C_OBJCTS[C_OINDEX[3]+3000]!=C_OINDEX[4])){pc=100127;continue L;}
+pc=31400;continue L;
+case 100127:
+case 100128:
+NEWSTA(C_OINDEX,3,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,5,[0],0,[0],0,C_OINDEX,4,[0],0);
+return L_SOBJS[6];
+case 31400:
+L_SOBJS[10]=1;L_SOBJS[13]=C_OBJCTS[0];
+case 100129:
+if(L_SOBJS[10]>L_SOBJS[13]){pc=100130;continue L;}
+if(!(C_OBJCTS[L_SOBJS[10]+3000]!=C_OINDEX[4])){pc=100131;continue L;}
+pc=99128;continue L;
+case 100131:
+case 100132:
+NEWSTA(L_SOBJS,10,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,2,[0],0,[0],0,C_OINDEX,4,[0],0);
+case 99128:
+L_SOBJS[10]+=1;pc=100129;continue L;
+case 100130:
+case 99129:
+return L_SOBJS[6];
+case 31500:
+RSPSUB([300],0,L_SOBJS,8);
+return L_SOBJS[6];
+case 31600:
+RSPEAK([227],0);
+return L_SOBJS[6];
+case 33000:
+if(!(((C_PRSVEC[2]!=C_OINDEX[45])||(C_PRSVEC[0]!=C_VINDEX[14]))||(C_FINDEX[52]<=0))){pc=100133;continue L;}
+pc=10;continue L;
+case 100133:
+case 100134:
+if(!(C_PRSVEC[1]!=C_OINDEX[34])){pc=100135;continue L;}
+pc=33100;continue L;
+case 100135:
+case 100136:
+C_FINDEX[52]=(-1);
+C_CEVENT[C_CINDEX[1]]=0;
+RSPEAK([577],0);
+return L_SOBJS[6];
+case 33100:
+RSPSUB([301],0,L_SOBJS,8);
+return L_SOBJS[6];
+case 34000:
+if(!(C_PRSVEC[0]!=C_VINDEX[20])){pc=100137;continue L;}
+pc=10;continue L;
+case 100137:
+case 100138:
+pc=[34100,34200,34300,34400][((C_PRSVEC[2]-C_OINDEX[46])+1)-1];if(pc!==undefined)continue L;
+pc=10;continue L;
+case 34100:
+C_ROOMS[C_PLAY[1]+861]=(C_ROOMS[C_PLAY[1]+861]^C_RFLAG[1]);
+L_SOBJS[10]=230;
+if(!((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[1])!=0)){pc=100139;continue L;}
+L_SOBJS[10]=231;
+case 100139:
+case 100140:
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 34200:
+C_FINDEX[25]=(1)?1:0;
+RSPEAK([232],0);
+return L_SOBJS[6];
+case 34300:
+C_FINDEX[25]=(0)?1:0;
+RSPEAK([232],0);
+return L_SOBJS[6];
+case 34400:
+if(!(C_FINDEX[52]!=0)){pc=100141;continue L;}
+pc=34500;continue L;
+case 100141:
+case 100142:
+RSPEAK([233],0);
+C_FINDEX[52]=1;
+C_CEVENT[C_CINDEX[1]]=(-1);
+return L_SOBJS[6];
+case 34500:
+RSPEAK([234],0);
+return L_SOBJS[6];
+case 36000:
+if(!(C_PRSVEC[0]!=C_VINDEX[10])){pc=100143;continue L;}
+pc=10;continue L;
+case 100143:
+case 100144:
+if(!(C_OBJCTS[C_OINDEX[50]+2500]!=0)){pc=100145;continue L;}
+pc=36100;continue L;
+case 100145:
+case 100146:
+RSPEAK([235],0);
+return L_SOBJS[6];
+case 36100:
+if(!(C_PRSVEC[1]!=C_OINDEX[52])){pc=100147;continue L;}
+pc=36200;continue L;
+case 100147:
+case 100148:
+NEWSTA(C_OINDEX,50,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,53,[236],0,C_PLAY,1,[0],0,[0],0);
+C_FINDEX[29]=(0)?1:0;
+return L_SOBJS[6];
+case 36200:
+L_SOBJS[10]=237;
+if(!(C_PRSVEC[1]!=C_OINDEX[106])){pc=100149;continue L;}
+L_SOBJS[10]=303;
+case 100149:
+case 100150:
+RSPSUB(L_SOBJS,10,L_SOBJS,8);
+return L_SOBJS[6];
+case 37000:
+if(!(C_PRSVEC[0]!=C_VINDEX[10])){pc=100151;continue L;}
+pc=37100;continue L;
+case 100151:
+case 100152:
+RSPEAK([238],0);
+return L_SOBJS[6];
+case 37100:
+if(!(C_PRSVEC[0]!=C_VINDEX[14])){pc=100153;continue L;}
+pc=10;continue L;
+case 100153:
+case 100154:
+if(!(C_PRSVEC[1]!=C_OINDEX[34])){pc=100155;continue L;}
+pc=33100;continue L;
+case 100155:
+case 100156:
+NEWSTA(C_OINDEX,50,[239],0,C_OBJCTS,C_OINDEX[51]+2500,C_OBJCTS,C_OINDEX[51]+3000,C_OBJCTS,C_OINDEX[51]+2750);
+NEWSTA(C_OINDEX,51,[0],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 38000:
+if(!(ARG[ARG_]!=0)){pc=100157;continue L;}
+pc=10;continue L;
+case 100157:
+case 100158:
+if(!((C_PRSVEC[0]!=C_VINDEX[38])||(C_OBJCTS[C_OINDEX[54]+2750]!=C_PLAY[0]))){pc=100159;continue L;}
+pc=38100;continue L;
+case 100159:
+case 100160:
+NEWSTA(C_OINDEX,53,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,51,[240],0,C_PLAY,1,[0],0,[0],0);
+C_FINDEX[29]=(1)?1:0;
+return L_SOBJS[6];
+case 38100:
+if(!(C_PRSVEC[0]!=C_VINDEX[10])){pc=100161;continue L;}
+pc=38200;continue L;
+case 100161:
+case 100162:
+RSPEAK([367],0);
+return L_SOBJS[6];
+case 38200:
+if(!(C_PRSVEC[0]!=C_VINDEX[11])){pc=100163;continue L;}
+pc=10;continue L;
+case 100163:
+case 100164:
+if(!(L_SOBJS[9]==C_OINDEX[53])){pc=100165;continue L;}
+pc=38300;continue L;
+case 100165:
+case 100166:
+if(!(C_OBJCTS[C_OINDEX[53]+2500]==0)){pc=100167;continue L;}
+pc=38400;continue L;
+case 100167:
+case 100168:
+NEWSTA(C_OINDEX,50,[241],0,C_PLAY,1,[0],0,[0],0);
+NEWSTA(C_OINDEX,53,[0],0,[0],0,[0],0,[0],0);
+C_FINDEX[29]=(1)?1:0;
+return L_SOBJS[6];
+case 38300:
+RSPEAK([242],0);
+return L_SOBJS[6];
+case 38400:
+RSPEAK([243],0);
+return L_SOBJS[6];
+case 41000:
+if(!(((C_PRSVEC[0]!=C_VINDEX[22])||(C_PRSVEC[2]!=C_OINDEX[60]))||((C_PRSVEC[1]!=C_OINDEX[61])&&(C_PRSVEC[1]!=C_OINDEX[62])))){pc=100169;continue L;}
+pc=41500;continue L;
+case 100169:
+case 100170:
+C_FINDEX[50]=C_PRSVEC[1];
+C_CEVENT[C_CINDEX[5]+50]=(0)?1:0;
+RSPEAK([248],0);
+return L_SOBJS[6];
+case 41500:
+if(!((C_PRSVEC[0]!=C_VINDEX[21])||(C_PRSVEC[2]!=C_OINDEX[60]))){pc=100171;continue L;}
+pc=10;continue L;
+case 100171:
+case 100172:
+if(!(C_FINDEX[50]!=0)){pc=100173;continue L;}
+pc=41600;continue L;
+case 100173:
+case 100174:
+RSPEAK([249],0);
+return L_SOBJS[6];
+case 41600:
+RSPEAK([250],0);
+C_FINDEX[50]=0;
+C_CEVENT[C_CINDEX[5]]=3;
+C_CEVENT[C_CINDEX[5]+50]=(1)?1:0;
+return L_SOBJS[6];
+case 42000:
+L_SOBJS[10]=0;
+if(!(C_PRSVEC[0]==C_VINDEX[40])){pc=100175;continue L;}
+L_SOBJS[10]=251;
+case 100175:
+case 100176:
+if(!((C_PRSVEC[0]==C_VINDEX[33])&&C_FINDEX[14])){pc=100177;continue L;}
+L_SOBJS[10]=253;
+case 100177:
+case 100178:
+if(!((C_PRSVEC[0]==C_VINDEX[33])&&(!C_FINDEX[14]))){pc=100179;continue L;}
+L_SOBJS[10]=254;
+case 100179:
+case 100180:
+if(!((C_PRSVEC[0]==C_VINDEX[34])&&C_FINDEX[14])){pc=100181;continue L;}
+L_SOBJS[10]=253;
+case 100181:
+case 100182:
+if(!((C_PRSVEC[0]==C_VINDEX[34])&&(!C_FINDEX[14]))){pc=100183;continue L;}
+L_SOBJS[10]=255;
+case 100183:
+case 100184:
+if(!(L_SOBJS[10]==0)){pc=100185;continue L;}
+pc=10;continue L;
+case 100185:
+case 100186:
+RSPEAK(L_SOBJS,10);
+return L_SOBJS[6];
+case 43000:
+if(!(C_PRSVEC[0]!=C_VINDEX[45])){pc=100187;continue L;}
+pc=10;continue L;
+case 100187:
+case 100188:
+RSPEAK([256],0);
+C_CEVENT[C_CINDEX[7]]=2;
+return L_SOBJS[6];
+case 44000:
+if(!((C_PRSVEC[0]!=C_VINDEX[54])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=100189;continue L;}
+pc=44500;continue L;
+case 100189:
+case 100190:
+if(!(C_OBJCTS[C_PRSVEC[2]+1750]==0)){pc=100191;continue L;}
+pc=44100;continue L;
+case 100191:
+case 100192:
+RSPSUB([257],0,L_SOBJS,7);
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
+NEWSTA(C_OINDEX,67,[0],0,[0],0,[0],0,[0],0);
+C_FINDEX[16]=(1)?1:0;
+return L_SOBJS[6];
+case 44100:
+RSPSUB([258],0,L_SOBJS,7);
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 44500:
+RSPEAK([259],0);
+if(!(!C_FINDEX[15])){pc=100193;continue L;}
+C_CEVENT[C_CINDEX[11]]=5;
+case 100193:
+case 100194:
+C_FINDEX[15]=(1)?1:0;
+return L_SOBJS[6];
+case 46000:
+if(!((C_PRSVEC[0]!=C_VINDEX[56])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=100195;continue L;}
+pc=10;continue L;
+case 100195:
+case 100196:
+NEWSTA(C_PRSVEC,2,[262],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 53000:
+if(!(C_PRSVEC[0]!=C_VINDEX[54])){pc=100197;continue L;}
+pc=53200;continue L;
+case 100197:
+case 100198:
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,C_AINDEX,1);
+RSPSUB([302],0,L_SOBJS,7);
+return L_SOBJS[6];
+case 53200:
+if(!((C_PRSVEC[0]!=C_VINDEX[46])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=100199;continue L;}
+pc=10;continue L;
+case 100199:
+case 100200:
+NEWSTA(C_OINDEX,84,[285],0,[0],0,[0],0,[0],0);
+return L_SOBJS[6];
+case 56000:
+if(!(C_PRSVEC[0]!=C_VINDEX[28])){pc=100201;continue L;}
+pc=56100;continue L;
+case 100201:
+case 100202:
+RSPEAK([288],0);
+return L_SOBJS[6];
+case 56100:
+if(!(C_PRSVEC[0]!=C_VINDEX[35])){pc=100203;continue L;}
+pc=10;continue L;
+case 100203:
+case 100204:
+RSPEAK([289],0);
+return L_SOBJS[6];
+return L_SOBJS[6];
+}}
+/* tail.f */
+function BALLOP(ARG,ARG_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_BALLOP[2]=(1)?1:0;
+if(!(ARG[ARG_]!=2)){pc=100001;continue L;}
+pc=200;continue L;
+case 100001:
+case 100002:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100003;continue L;}
+pc=10;continue L;
+case 100003:
+case 100004:
+if(!(C_FINDEX[51]!=0)){pc=100005;continue L;}
+pc=50;continue L;
+case 100005:
+case 100006:
+RSPEAK([543],0);
+pc=100;continue L;
+case 50:
+RSPSUB([544],0,C_OBJCTS,C_FINDEX[51]+250);
+case 100:
+if(!(C_FINDEX[50]!=0)){pc=100007;continue L;}
+RSPEAK([545],0);
+case 100007:
+case 100008:
+return L_BALLOP[2];
+case 200:
+if(!(ARG[ARG_]!=1)){pc=100009;continue L;}
+pc=500;continue L;
+case 100009:
+case 100010:
+if(!(C_PRSVEC[0]!=C_VINDEX[50])){pc=100011;continue L;}
+pc=300;continue L;
+case 100011:
+case 100012:
+if(!FINDXT(C_PRSVEC,2,C_PLAY,1)){pc=100013;continue L;}
+pc=250;continue L;
+case 100013:
+case 100014:
+RSPEAK([546],0);
+return L_BALLOP[2];
+case 250:
+if(!(C_FINDEX[50]==0)){pc=100015;continue L;}
+pc=275;continue L;
+case 100015:
+case 100016:
+RSPEAK([547],0);
+return L_BALLOP[2];
+case 275:
+if(!(C_CURXT[0]!=C_XPARS[9])){pc=100017;continue L;}
+pc=10;continue L;
+case 100017:
+case 100018:
+if(!((C_ROOMS[C_CURXT[1]+861]&C_RFLAG[7])==0)){pc=100019;continue L;}
+C_STATE[6]=C_CURXT[1];
+case 100019:
+case 100020:
+case 10:
+L_BALLOP[2]=(0)?1:0;
+return L_BALLOP[2];
+case 300:
+if(!((C_PRSVEC[0]!=C_VINDEX[40])||(C_PRSVEC[2]!=C_FINDEX[51]))){pc=100021;continue L;}
+pc=350;continue L;
+case 100021:
+case 100022:
+RSPSUB([548],0,C_OBJCTS,C_FINDEX[51]+250);
+return L_BALLOP[2];
+case 350:
+if(!(((C_PRSVEC[0]!=C_VINDEX[52])||(C_PRSVEC[1]!=C_OINDEX[58]))||QEMPTY(C_OINDEX,58))){pc=100023;continue L;}
+pc=10;continue L;
+case 100023:
+case 100024:
+RSPEAK([549],0);
+return L_BALLOP[2];
+case 500:
+if(!((C_PRSVEC[0]!=C_VINDEX[39])||((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[2])==0))){pc=100025;continue L;}
+pc=600;continue L;
+case 100025:
+case 100026:
+if(!(C_FINDEX[51]!=0)){pc=100027;continue L;}
+C_CEVENT[C_CINDEX[5]]=3;
+case 100027:
+case 100028:
+pc=10;continue L;
+case 600:
+if(!((C_PRSVEC[0]!=C_VINDEX[45])||(C_OBJCTS[C_PRSVEC[2]+3000]!=C_OINDEX[58]))){pc=100029;continue L;}
+pc=700;continue L;
+case 100029:
+case 100030:
+RSPSUB([550],0,C_OBJCTS,C_PRSVEC[2]+250);
+C_CEVENT[C_CINDEX[6]]=(Math.imul(C_OBJCTS[C_PRSVEC[2]+2000],20))|0;
+C_OBJCTS[C_PRSVEC[2]+1000]=((C_OBJCTS[C_PRSVEC[2]+1000]|((C_OFLAGS[15]+C_OFLAGS[12])+C_OFLAGS[9]))&(~(C_OFLAGS[2]+C_OFLAGS[1])));
+if(!(C_FINDEX[51]!=0)){pc=100031;continue L;}
+return L_BALLOP[2];
+case 100031:
+case 100032:
+NEWSTA(C_OINDEX,68,[0],0,[0],0,C_OINDEX,57,[0],0);
+C_FINDEX[51]=C_PRSVEC[2];
+C_CEVENT[C_CINDEX[5]]=3;
+RSPEAK([551],0);
+return L_BALLOP[2];
+case 700:
+if(!(((C_PRSVEC[0]==C_VINDEX[39])&&(C_FINDEX[51]!=0))&&((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[2])!=0))){pc=100033;continue L;}
+C_CEVENT[C_CINDEX[5]]=3;
+case 100033:
+case 100034:
+pc=10;continue L;
+return L_BALLOP[2];
+}}
+/* tail.f */
+function LIGHTP(OBJ,OBJ_){
+function SF_LIGHTP_QON(R){return ((C_OBJCTS[R+1000]&C_OFLAGS[15])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_LIGHTP[1]=(1)?1:0;
+L_LIGHTP[2]=((C_OFLAGS[12]+C_OFLAGS[9])+C_OFLAGS[15]);
+if(!(OBJ[OBJ_]!=C_OINDEX[31])){pc=100001;continue L;}
+pc=20000;continue L;
+case 100001:
+case 100002:
+if(!(C_FINDEX[58]!=0)){pc=100003;continue L;}
+pc=19100;continue L;
+case 100003:
+case 100004:
+C_FINDEX[58]=1;
+C_CEVENT[C_CINDEX[4]]=50;
+case 19100:
+if(!(C_PRSVEC[1]==C_OINDEX[31])){pc=100005;continue L;}
+pc=10;continue L;
+case 100005:
+case 100006:
+if(!(C_PRSVEC[0]!=C_VINDEX[32])){pc=100007;continue L;}
+pc=19200;continue L;
+case 100007:
+case 100008:
+L_LIGHTP[3]=513;
+if(!SF_LIGHTP_QON(C_OINDEX[31])){pc=100009;continue L;}
+L_LIGHTP[3]=514;
+case 100009:
+case 100010:
+C_CEVENT[C_CINDEX[4]+50]=(0)?1:0;
+C_OBJCTS[C_OINDEX[31]+1000]=(C_OBJCTS[C_OINDEX[31]+1000]&(~C_OFLAGS[15]));
+RSPEAK(L_LIGHTP,3);
+return L_LIGHTP[1];
+case 19200:
+if(!((C_PRSVEC[0]!=C_VINDEX[45])&&(C_PRSVEC[0]!=C_VINDEX[31]))){pc=100011;continue L;}
+pc=10;continue L;
+case 100011:
+case 100012:
+if(!((C_OBJCTS[C_OINDEX[31]+1000]&C_OFLAGS[9])!=0)){pc=100013;continue L;}
+pc=19300;continue L;
+case 100013:
+case 100014:
+RSPEAK([515],0);
+return L_LIGHTP[1];
+case 19300:
+if(!(C_PRSVEC[1]!=0)){pc=100015;continue L;}
+pc=19400;continue L;
+case 100015:
+case 100016:
+RSPEAK([516],0);
+C_PRSVEC[3]=(0)?1:0;
+return L_LIGHTP[1];
+case 19400:
+if(!((C_PRSVEC[1]!=C_OINDEX[32])||(!SF_LIGHTP_QON(C_OINDEX[32])))){pc=100017;continue L;}
+pc=19500;continue L;
+case 100017:
+case 100018:
+L_LIGHTP[3]=517;
+if(!SF_LIGHTP_QON(C_OINDEX[31])){pc=100019;continue L;}
+L_LIGHTP[3]=518;
+case 100019:
+case 100020:
+C_OBJCTS[C_OINDEX[31]+1000]=(C_OBJCTS[C_OINDEX[31]+1000]|C_OFLAGS[15]);
+C_CEVENT[C_CINDEX[4]+50]=(1)?1:0;
+RSPEAK(L_LIGHTP,3);
+return L_LIGHTP[1];
+case 19500:
+if(!((C_PRSVEC[1]!=C_OINDEX[23])||(!SF_LIGHTP_QON(C_OINDEX[23])))){pc=100021;continue L;}
+pc=19600;continue L;
+case 100021:
+case 100022:
+if(!SF_LIGHTP_QON(C_OINDEX[31])){pc=100023;continue L;}
+pc=19700;continue L;
+case 100023:
+case 100024:
+NEWSTA(C_OINDEX,31,[521],0,[0],0,[0],0,[0],0);
+return L_LIGHTP[1];
+case 19600:
+RSPEAK([519],0);
+return L_LIGHTP[1];
+case 19700:
+RSPEAK([520],0);
+return L_LIGHTP[1];
+case 20000:
+if(!(OBJ[OBJ_]!=C_OINDEX[32])){pc=100025;continue L;}
+BUG([6],0,OBJ,OBJ_);
+case 100025:
+case 100026:
+if(!((C_PRSVEC[0]!=C_VINDEX[31])||(C_PRSVEC[2]!=C_OINDEX[32]))){pc=100027;continue L;}
+pc=20500;continue L;
+case 100027:
+case 100028:
+if(!(C_FINDEX[59]!=0)){pc=100029;continue L;}
+pc=20100;continue L;
+case 100029:
+case 100030:
+RSPEAK([183],0);
+return L_LIGHTP[1];
+case 20100:
+C_FINDEX[59]=(C_FINDEX[59]-1);
+C_OBJCTS[C_OINDEX[32]+1000]=(C_OBJCTS[C_OINDEX[32]+1000]|L_LIGHTP[2]);
+C_CEVENT[C_CINDEX[3]]=2;
+RSPEAK([184],0);
+return L_LIGHTP[1];
+case 20500:
+if(!((C_PRSVEC[0]!=C_VINDEX[32])||((C_OBJCTS[C_OINDEX[32]+1000]&C_OFLAGS[15])==0))){pc=100031;continue L;}
+pc=10;continue L;
+case 100031:
+case 100032:
+C_OBJCTS[C_OINDEX[32]+1000]=(C_OBJCTS[C_OINDEX[32]+1000]&(~L_LIGHTP[2]));
+C_CEVENT[C_CINDEX[3]]=0;
+RSPEAK([185],0);
+return L_LIGHTP[1];
+case 10:
+L_LIGHTP[1]=(0)?1:0;
+return L_LIGHTP[1];
+return L_LIGHTP[1];
+}}
+/* tail.f */
 function TROLLP(ARG,ARG_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_TROLLP[3]=ARG[ARG_];
-L_TROLLP[2]=1;
-if((C_PRSVEC[0]!=C_VINDEX[6])){pc=1100;continue L;}
-if((C_OBJCTS[C_OINDEX[17]+2640]==C_OINDEX[16])){pc=10;continue L;}
+L_TROLLP[2]=(1)?1:0;
+if(!(C_PRSVEC[0]!=C_VINDEX[6])){pc=100001;continue L;}
+pc=1100;continue L;
+case 100001:
+case 100002:
+if(!(C_OBJCTS[C_OINDEX[17]+3000]==C_OINDEX[16])){pc=100003;continue L;}
+pc=10;continue L;
+case 100003:
+case 100004:
 L_TROLLP[3]=433;
-if((!QHERE(C_OINDEX,17,C_PLAY,1))){pc=1050;continue L;}
+if(!(!QHERE(C_OINDEX,17,C_PLAY,1))){pc=100005;continue L;}
+pc=1050;continue L;
+case 100005:
+case 100006:
 L_TROLLP[3]=434;
 NEWSTA(C_OINDEX,17,[0],0,[0],0,C_OINDEX,16,[0],0);
 case 1050:
-if(QHERE(C_OINDEX,16,C_PLAY,1)){RSPEAK(L_TROLLP,3);}
+if(!QHERE(C_OINDEX,16,C_PLAY,1)){pc=100007;continue L;}
+RSPEAK(L_TROLLP,3);
+case 100007:
+case 100008:
 return L_TROLLP[2];
 case 1100:
-if((C_PRSVEC[0]!=C_VINDEX[1])){pc=1200;continue L;}
-C_FINDEX[0]=1;
+if(!(C_PRSVEC[0]!=C_VINDEX[1])){pc=100009;continue L;}
+pc=1200;continue L;
+case 100009:
+case 100010:
+C_FINDEX[0]=(1)?1:0;
 return L_TROLLP[2];
 case 1200:
-if((C_PRSVEC[0]!=C_VINDEX[4])){pc=1300;continue L;}
-C_FINDEX[0]=1;
-C_OBJCTS[C_OINDEX[17]+880]=ZAND(C_OBJCTS,C_OINDEX[17]+880,[ZNOT(C_OFLAGS,0)],0);
+if(!(C_PRSVEC[0]!=C_VINDEX[4])){pc=100011;continue L;}
+pc=1300;continue L;
+case 100011:
+case 100012:
+C_FINDEX[0]=(1)?1:0;
+C_OBJCTS[C_OINDEX[17]+1000]=(C_OBJCTS[C_OINDEX[17]+1000]&(~C_OFLAGS[0]));
 C_OBJCTS[C_OINDEX[16]]=435;
 return L_TROLLP[2];
 case 1300:
-if((C_PRSVEC[0]!=C_VINDEX[3])){pc=1400;continue L;}
-C_FINDEX[0]=0;
-C_OBJCTS[C_OINDEX[17]+880]=ZOR(C_OBJCTS,C_OINDEX[17]+880,C_OFLAGS,0);
+if(!(C_PRSVEC[0]!=C_VINDEX[3])){pc=100013;continue L;}
+pc=1400;continue L;
+case 100013:
+case 100014:
+C_FINDEX[0]=(0)?1:0;
+C_OBJCTS[C_OINDEX[17]+1000]=(C_OBJCTS[C_OINDEX[17]+1000]|C_OFLAGS[0]);
 C_OBJCTS[C_OINDEX[16]]=436;
-if(QHERE(C_OINDEX,16,C_PLAY,1)){RSPEAK([437],0);}
+if(!QHERE(C_OINDEX,16,C_PLAY,1)){pc=100015;continue L;}
+RSPEAK([437],0);
+case 100015:
+case 100016:
 return L_TROLLP[2];
 case 1400:
-if((C_PRSVEC[0]!=C_VINDEX[2])){pc=1500;continue L;}
-L_TROLLP[2]=PROB([33],0,[66],0);
+if(!(C_PRSVEC[0]!=C_VINDEX[2])){pc=100017;continue L;}
+pc=1500;continue L;
+case 100017:
+case 100018:
+L_TROLLP[2]=(PROB([33],0,[66],0))?1:0;
 return L_TROLLP[2];
 case 1500:
-if((((((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[40]))&&(C_PRSVEC[0]!=C_VINDEX[46]))&&(C_PRSVEC[0]!=C_VINDEX[56]))&&(C_PRSVEC[0]!=C_VINDEX[54]))){pc=2000;continue L;}
-if((C_OBJCTS[C_OINDEX[16]+1980]>=0)){pc=1550;continue L;}
-C_OBJCTS[C_OINDEX[16]+1980]=(-C_OBJCTS[C_OINDEX[16]+1980]);
-C_OBJCTS[C_OINDEX[17]+880]=ZOR(C_OBJCTS,C_OINDEX[17]+880,C_OFLAGS,0);
-C_FINDEX[0]=0;
+if(!(((((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[40]))&&(C_PRSVEC[0]!=C_VINDEX[46]))&&(C_PRSVEC[0]!=C_VINDEX[56]))&&(C_PRSVEC[0]!=C_VINDEX[54]))){pc=100019;continue L;}
+pc=2000;continue L;
+case 100019:
+case 100020:
+if(!(C_OBJCTS[C_OINDEX[16]+2250]>=0)){pc=100021;continue L;}
+pc=1550;continue L;
+case 100021:
+case 100022:
+C_OBJCTS[C_OINDEX[16]+2250]=(-C_OBJCTS[C_OINDEX[16]+2250]);
+C_OBJCTS[C_OINDEX[17]+1000]=(C_OBJCTS[C_OINDEX[17]+1000]|C_OFLAGS[0]);
+C_FINDEX[0]=(0)?1:0;
 C_OBJCTS[C_OINDEX[16]]=436;
 RSPEAK([437],0);
 case 1550:
-if(((C_PRSVEC[0]!=C_VINDEX[40])&&(C_PRSVEC[0]!=C_VINDEX[30]))){pc=1600;continue L;}
+if(!((C_PRSVEC[0]!=C_VINDEX[40])&&(C_PRSVEC[0]!=C_VINDEX[30]))){pc=100023;continue L;}
+pc=1600;continue L;
+case 100023:
+case 100024:
 RSPEAK([438],0);
 return L_TROLLP[2];
 case 1600:
-if((C_PRSVEC[0]!=C_VINDEX[46])){pc=1700;continue L;}
+if(!(C_PRSVEC[0]!=C_VINDEX[46])){pc=100025;continue L;}
+pc=1700;continue L;
+case 100025:
+case 100026:
 RSPEAK([439],0);
 return L_TROLLP[2];
 case 1700:
-if((C_PRSVEC[2]==0)){pc=10;continue L;}
+if(!(C_PRSVEC[2]==0)){pc=100027;continue L;}
+pc=10;continue L;
+case 100027:
+case 100028:
 L_TROLLP[3]=440;
-if((C_PRSVEC[0]==C_VINDEX[54])){L_TROLLP[3]=441;}
-RSPSUB(L_TROLLP,3,C_OBJCTS,C_PRSVEC[2]+220);
-if((C_PRSVEC[2]==C_OINDEX[10])){pc=1900;continue L;}
+if(!(C_PRSVEC[0]==C_VINDEX[54])){pc=100029;continue L;}
+L_TROLLP[3]=441;
+case 100029:
+case 100030:
+RSPSUB(L_TROLLP,3,C_OBJCTS,C_PRSVEC[2]+250);
+if(!(C_PRSVEC[2]==C_OINDEX[10])){pc=100031;continue L;}
+pc=1900;continue L;
+case 100031:
+case 100032:
 NEWSTA(C_PRSVEC,2,[442],0,[0],0,[0],0,[0],0);
 return L_TROLLP[2];
 case 1900:
 RSPEAK([443],0);
-C_OBJCTS[C_OINDEX[16]+1100]=ZOR(C_OBJCTS,C_OINDEX[16]+1100,C_OFLAGS,23);
+C_OBJCTS[C_OINDEX[16]+1250]=(C_OBJCTS[C_OINDEX[16]+1250]|C_OFLAGS[23]);
 return L_TROLLP[2];
 case 2000:
-if(((!C_FINDEX[0])||(C_PRSVEC[0]!=C_VINDEX[61]))){pc=10;continue L;}
+if(!((!C_FINDEX[0])||(C_PRSVEC[0]!=C_VINDEX[61]))){pc=100033;continue L;}
+pc=10;continue L;
+case 100033:
+case 100034:
 RSPEAK([366],0);
 return L_TROLLP[2];
 case 10:
-L_TROLLP[2]=0;
+L_TROLLP[2]=(0)?1:0;
 return L_TROLLP[2];
 return L_TROLLP[2];
 }}
-/* villns.f */
+/* tail.f */
 function* CYCLOP(ARG,ARG_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_CYCLOP[1]=ARG[ARG_];
-L_CYCLOP[0]=1;
-if((!C_FINDEX[11])){pc=100;continue L;}
-if(((((((C_PRSVEC[0]!=C_VINDEX[12])&&(C_PRSVEC[0]!=C_VINDEX[46]))&&(C_PRSVEC[0]!=C_VINDEX[61]))&&(C_PRSVEC[0]!=C_VINDEX[45]))&&(C_PRSVEC[0]!=C_VINDEX[47]))&&(C_PRSVEC[0]!=C_VINDEX[48]))){pc=10;continue L;}
-C_FINDEX[11]=0;
+L_CYCLOP[0]=(1)?1:0;
+if(!(!C_FINDEX[11])){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+if(!((((((C_PRSVEC[0]!=C_VINDEX[12])&&(C_PRSVEC[0]!=C_VINDEX[46]))&&(C_PRSVEC[0]!=C_VINDEX[61]))&&(C_PRSVEC[0]!=C_VINDEX[45]))&&(C_PRSVEC[0]!=C_VINDEX[47]))&&(C_PRSVEC[0]!=C_VINDEX[48]))){pc=100003;continue L;}
+pc=10;continue L;
+case 100003:
+case 100004:
+C_FINDEX[11]=(0)?1:0;
 RSPEAK([187],0);
-C_FINDEX[50]=Math.abs(C_FINDEX[50]);
-C_OBJCTS[C_OINDEX[37]+1100]=ZAND([ZOR(C_OBJCTS,C_OINDEX[37]+1100,C_OFLAGS,23)],0,[ZNOT(C_OFLAGS,17)],0);
+C_FINDEX[54]=Math.abs(C_FINDEX[54]);
+C_OBJCTS[C_OINDEX[37]+1250]=((C_OBJCTS[C_OINDEX[37]+1250]|C_OFLAGS[23])&(~C_OFLAGS[17]));
 return L_CYCLOP[0];
 case 100:
-if(((C_PRSVEC[0]==C_VINDEX[6])||(C_PRSVEC[0]==C_VINDEX[2]))){pc=10;continue L;}
-if((Math.abs(C_FINDEX[50])<=5)){pc=200;continue L;}
-C_FINDEX[50]=0;
+if(!((C_PRSVEC[0]==C_VINDEX[6])||(C_PRSVEC[0]==C_VINDEX[2]))){pc=100005;continue L;}
+pc=10;continue L;
+case 100005:
+case 100006:
+if(!(Math.abs(C_FINDEX[54])<=5)){pc=100007;continue L;}
+pc=200;continue L;
+case 100007:
+case 100008:
+C_FINDEX[54]=0;
 (yield* JIGSUP([188],0));
 return L_CYCLOP[0];
 case 200:
-if((C_PRSVEC[0]!=C_VINDEX[54])){pc=500;continue L;}
-if(((C_PRSVEC[2]!=C_OINDEX[1])||(C_FINDEX[50]<0))){pc=300;continue L;}
+if(!(C_PRSVEC[0]!=C_VINDEX[54])){pc=100009;continue L;}
+pc=500;continue L;
+case 100009:
+case 100010:
+if(!((C_PRSVEC[2]!=C_OINDEX[1])||(C_FINDEX[54]<0))){pc=100011;continue L;}
+pc=300;continue L;
+case 100011:
+case 100012:
 NEWSTA(C_OINDEX,1,[189],0,[0],0,[0],0,[0],0);
-C_FINDEX[50]=Math.min((-1),(-C_FINDEX[50]));
+C_FINDEX[54]=Math.min((-1),(-C_FINDEX[54]));
 return L_CYCLOP[0];
 case 300:
-if((C_PRSVEC[2]!=C_OINDEX[8])){pc=400;continue L;}
-if((C_FINDEX[50]>=0)){pc=350;continue L;}
+if(!(C_PRSVEC[2]!=C_OINDEX[8])){pc=100013;continue L;}
+pc=400;continue L;
+case 100013:
+case 100014:
+if(!(C_FINDEX[54]>=0)){pc=100015;continue L;}
+pc=350;continue L;
+case 100015:
+case 100016:
 NEWSTA(C_PRSVEC,2,[190],0,[0],0,[0],0,[0],0);
-C_FINDEX[11]=1;
-C_OBJCTS[C_OINDEX[37]+1100]=ZAND([ZOR(C_OBJCTS,C_OINDEX[37]+1100,C_OFLAGS,17)],0,[ZNOT(C_OFLAGS,23)],0);
+C_FINDEX[11]=(1)?1:0;
+C_OBJCTS[C_OINDEX[37]+1250]=((C_OBJCTS[C_OINDEX[37]+1250]|C_OFLAGS[17])&(~C_OFLAGS[23]));
 return L_CYCLOP[0];
 case 350:
 RSPEAK([191],0);
 case 10:
-L_CYCLOP[0]=0;
+L_CYCLOP[0]=(0)?1:0;
 return L_CYCLOP[0];
 case 400:
 L_CYCLOP[1]=192;
-if((C_PRSVEC[2]==C_OINDEX[0])){L_CYCLOP[1]=193;}
+if(!(C_PRSVEC[2]==C_OINDEX[0])){pc=100017;continue L;}
+L_CYCLOP[1]=193;
+case 100017:
+case 100018:
 case 450:
 RSPEAK(L_CYCLOP,1);
-if((C_FINDEX[50]<0)){C_FINDEX[50]=(C_FINDEX[50]-1);}
-if((C_FINDEX[50]>=0)){C_FINDEX[50]=(C_FINDEX[50]+1);}
-if((!C_FINDEX[11])){RSPEAK([(193+Math.abs(C_FINDEX[50]))],0);}
+if(!(C_FINDEX[54]<0)){pc=100019;continue L;}
+C_FINDEX[54]=(C_FINDEX[54]-1);
+case 100019:
+case 100020:
+if(!(C_FINDEX[54]>=0)){pc=100021;continue L;}
+C_FINDEX[54]=(C_FINDEX[54]+1);
+case 100021:
+case 100022:
+if(!(!C_FINDEX[11])){pc=100023;continue L;}
+RSPEAK([(193+Math.abs(C_FINDEX[54]))],0);
+case 100023:
+case 100024:
 return L_CYCLOP[0];
 case 500:
 L_CYCLOP[1]=0;
-if((C_PRSVEC[0]==C_VINDEX[61])){pc=450;continue L;}
-if(((C_PRSVEC[0]==C_VINDEX[56])||(C_PRSVEC[0]==C_VINDEX[46]))){L_CYCLOP[1]=(200+ZRND([2],0));}
-if((C_PRSVEC[0]==C_VINDEX[40])){L_CYCLOP[1]=202;}
-if((C_PRSVEC[0]==C_VINDEX[22])){L_CYCLOP[1]=203;}
-if(L_CYCLOP[1]<0){pc=10;continue L;}if(L_CYCLOP[1]==0){pc=10;continue L;}pc=450;continue L;
+if(!(C_PRSVEC[0]==C_VINDEX[61])){pc=100025;continue L;}
+pc=450;continue L;
+case 100025:
+case 100026:
+if(!((C_PRSVEC[0]==C_VINDEX[56])||(C_PRSVEC[0]==C_VINDEX[46]))){pc=100027;continue L;}
+L_CYCLOP[1]=(200+RND([2],0));
+case 100027:
+case 100028:
+if(!(C_PRSVEC[0]==C_VINDEX[40])){pc=100029;continue L;}
+L_CYCLOP[1]=202;
+case 100029:
+case 100030:
+if(!(C_PRSVEC[0]==C_VINDEX[22])){pc=100031;continue L;}
+L_CYCLOP[1]=203;
+case 100031:
+case 100032:
+if(!(L_CYCLOP[1]<=0)){pc=100033;continue L;}
+pc=10;continue L;
+case 100033:
+case 100034:
+pc=450;continue L;
 return L_CYCLOP[0];
 }}
-/* villns.f */
+/* tail.f */
 function THIEFP(ARG,ARG_){
 var pc=0;L:for(;;)switch(pc){case 0:
-L_THIEFP[3]=ARG[ARG_];
-L_THIEFP[2]=1;
-if((C_PRSVEC[0]!=C_VINDEX[6])){pc=100;continue L;}
-if((C_OBJCTS[C_OINDEX[40]+2640]==C_OINDEX[39])){pc=10;continue L;}
-if(QHERE(C_OINDEX,40,C_HACK,0)){pc=50;continue L;}
+L_THIEFP[2]=(1)?1:0;
+if(!(C_PRSVEC[0]!=C_VINDEX[6])){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+if(!(C_OBJCTS[C_OINDEX[40]+3000]==C_OINDEX[39])){pc=100003;continue L;}
+pc=10;continue L;
+case 100003:
+case 100004:
+if(!QHERE(C_OINDEX,40,C_HACK,0)){pc=100005;continue L;}
+pc=50;continue L;
+case 100005:
+case 100006:
 NEWSTA(C_OINDEX,39,[0],0,[0],0,[0],0,[0],0);
-if(QHERE(C_OINDEX,39,C_PLAY,1)){RSPEAK([498],0);}
+if(!QHERE(C_OINDEX,39,C_PLAY,1)){pc=100007;continue L;}
+RSPEAK([498],0);
+case 100007:
+case 100008:
 return L_THIEFP[2];
 case 50:
 NEWSTA(C_OINDEX,40,[0],0,[0],0,C_OINDEX,39,[0],0);
-if(QHERE(C_OINDEX,39,C_PLAY,1)){RSPEAK([499],0);}
+if(!QHERE(C_OINDEX,39,C_PLAY,1)){pc=100009;continue L;}
+RSPEAK([499],0);
+case 100009:
+case 100010:
 return L_THIEFP[2];
 case 100:
-if((C_PRSVEC[0]!=C_VINDEX[1])){pc=200;continue L;}
-C_HACK[2]=0;
-C_OBJCTS[C_OINDEX[38]+880]=ZOR(C_OBJCTS,C_OINDEX[38]+880,C_OFLAGS,2);
-L_THIEFP[4]=0;
-L_THIEFP[3]=1;L_THIEFP[5]=C_OBJCTS[0];
-case 100001:
-if(L_THIEFP[3]>L_THIEFP[5]){pc=100002;continue L;}
-case 125:
-if((C_OBJCTS[L_THIEFP[3]+2420]==(-C_OINDEX[39]))){L_THIEFP[4]=500;}
-L_THIEFP[3]+=1;pc=100001;continue L;
-case 100002:
-RSPEAK(L_THIEFP,4);
-L_THIEFP[4]=501;
-L_THIEFP[3]=1;L_THIEFP[6]=C_OBJCTS[0];
-case 100003:
-if(L_THIEFP[3]>L_THIEFP[6]){pc=100004;continue L;}
-if(((((L_THIEFP[3]==C_OINDEX[38])||(L_THIEFP[3]==C_OINDEX[39]))||(C_PLAY[1]!=C_RINDEX[26]))||(!QHERE(L_THIEFP,3,C_PLAY,1)))){pc=135;continue L;}
-C_OBJCTS[L_THIEFP[3]+880]=ZOR(C_OBJCTS,L_THIEFP[3]+880,C_OFLAGS,0);
-RSPSUB(L_THIEFP,4,C_OBJCTS,L_THIEFP[3]+220);
-L_THIEFP[4]=502;
-pc=150;continue L;
+if(!(C_PRSVEC[0]!=C_VINDEX[1])){pc=100011;continue L;}
+pc=200;continue L;
+case 100011:
+case 100012:
+C_HACK[2]=(0)?1:0;
+C_OBJCTS[C_OINDEX[38]+1000]=(C_OBJCTS[C_OINDEX[38]+1000]|C_OFLAGS[2]);
+L_THIEFP[3]=0;
+L_THIEFP[4]=1;L_THIEFP[5]=C_OBJCTS[0];
+case 100013:
+if(L_THIEFP[4]>L_THIEFP[5]){pc=100014;continue L;}
+if(!(C_OBJCTS[L_THIEFP[4]+2750]==(-C_OINDEX[39]))){pc=100015;continue L;}
+L_THIEFP[3]=500;
+case 100015:
+case 100016:
+case 99350:
+L_THIEFP[4]+=1;pc=100013;continue L;
+case 100014:
+case 99351:
+RSPEAK(L_THIEFP,3);
+L_THIEFP[3]=501;
+L_THIEFP[4]=1;L_THIEFP[6]=C_OBJCTS[0];
+case 100017:
+if(L_THIEFP[4]>L_THIEFP[6]){pc=100018;continue L;}
+if(!((((L_THIEFP[4]==C_OINDEX[38])||(L_THIEFP[4]==C_OINDEX[39]))||(C_PLAY[1]!=C_RINDEX[26]))||(!QHERE(L_THIEFP,4,C_PLAY,1)))){pc=100019;continue L;}
+pc=135;continue L;
+case 100019:
+case 100020:
+C_OBJCTS[L_THIEFP[4]+1000]=(C_OBJCTS[L_THIEFP[4]+1000]|C_OFLAGS[0]);
+RSPSUB(L_THIEFP,3,C_OBJCTS,L_THIEFP[4]+250);
+L_THIEFP[3]=502;
+pc=99354;continue L;
 case 135:
-if((C_OBJCTS[L_THIEFP[3]+2420]==(-C_OINDEX[39]))){NEWSTA(L_THIEFP,3,[0],0,C_PLAY,1,[0],0,[0],0);}
-case 150:
-L_THIEFP[3]+=1;pc=100003;continue L;
-case 100004:
+if(!(C_OBJCTS[L_THIEFP[4]+2750]==(-C_OINDEX[39]))){pc=100021;continue L;}
+NEWSTA(L_THIEFP,4,[0],0,C_PLAY,1,[0],0,[0],0);
+case 100021:
+case 100022:
+case 99354:
+L_THIEFP[4]+=1;pc=100017;continue L;
+case 100018:
+case 99355:
 return L_THIEFP[2];
 case 200:
-if((C_PRSVEC[0]!=C_VINDEX[2])){pc=250;continue L;}
-L_THIEFP[2]=PROB([20],0,[75],0);
+if(!(C_PRSVEC[0]!=C_VINDEX[2])){pc=100023;continue L;}
+pc=250;continue L;
+case 100023:
+case 100024:
+L_THIEFP[2]=(PROB([20],0,[75],0))?1:0;
 return L_THIEFP[2];
 case 250:
-if(((C_PRSVEC[0]!=C_VINDEX[61])||(C_OBJCTS[C_OINDEX[39]]!=504))){pc=300;continue L;}
+if(!((C_PRSVEC[0]!=C_VINDEX[61])||(C_OBJCTS[C_OINDEX[39]]!=504))){pc=100025;continue L;}
+pc=300;continue L;
+case 100025:
+case 100026:
 RSPEAK([626],0);
 return L_THIEFP[2];
 case 300:
-if((C_PRSVEC[0]!=C_VINDEX[4])){pc=400;continue L;}
-C_HACK[2]=0;
+if(!(C_PRSVEC[0]!=C_VINDEX[4])){pc=100027;continue L;}
+pc=400;continue L;
+case 100027:
+case 100028:
+C_HACK[2]=(0)?1:0;
 C_OBJCTS[C_OINDEX[39]]=504;
-C_OBJCTS[C_OINDEX[40]+880]=ZAND(C_OBJCTS,C_OINDEX[40]+880,[ZNOT(C_OFLAGS,0)],0);
-C_OBJCTS[C_OINDEX[38]+880]=ZOR(C_OBJCTS,C_OINDEX[38]+880,C_OFLAGS,2);
+C_OBJCTS[C_OINDEX[40]+1000]=(C_OBJCTS[C_OINDEX[40]+1000]&(~C_OFLAGS[0]));
+C_OBJCTS[C_OINDEX[38]+1000]=(C_OBJCTS[C_OINDEX[38]+1000]|C_OFLAGS[2]);
 return L_THIEFP[2];
 case 400:
-if((C_PRSVEC[0]!=C_VINDEX[3])){pc=500;continue L;}
-if(QHERE(C_OINDEX,39,C_PLAY,1)){RSPEAK([505],0);}
-C_HACK[2]=1;
+if(!(C_PRSVEC[0]!=C_VINDEX[3])){pc=100029;continue L;}
+pc=500;continue L;
+case 100029:
+case 100030:
+if(!QHERE(C_OINDEX,39,C_PLAY,1)){pc=100031;continue L;}
+RSPEAK([505],0);
+case 100031:
+case 100032:
+C_HACK[2]=(1)?1:0;
 C_OBJCTS[C_OINDEX[39]]=503;
-C_OBJCTS[C_OINDEX[40]+880]=ZOR(C_OBJCTS,C_OINDEX[40]+880,C_OFLAGS,0);
-if(((C_PLAY[1]==C_RINDEX[26])&&QHERE(C_OINDEX,38,C_PLAY,1))){C_OBJCTS[C_OINDEX[38]+880]=ZAND(C_OBJCTS,C_OINDEX[38]+880,[ZNOT(C_OFLAGS,2)],0);}
+C_OBJCTS[C_OINDEX[40]+1000]=(C_OBJCTS[C_OINDEX[40]+1000]|C_OFLAGS[0]);
+if(!((C_PLAY[1]==C_RINDEX[26])&&QHERE(C_OINDEX,38,C_PLAY,1))){pc=100033;continue L;}
+C_OBJCTS[C_OINDEX[38]+1000]=(C_OBJCTS[C_OINDEX[38]+1000]&(~C_OFLAGS[2]));
+case 100033:
+case 100034:
 return L_THIEFP[2];
 case 500:
-if((C_PRSVEC[0]!=C_VINDEX[40])){pc=600;continue L;}
+if(!(C_PRSVEC[0]!=C_VINDEX[40])){pc=100035;continue L;}
+pc=600;continue L;
+case 100035:
+case 100036:
 RSPEAK([506],0);
 return L_THIEFP[2];
 case 600:
-if((((C_PRSVEC[0]!=C_VINDEX[56])||(C_PRSVEC[2]!=C_OINDEX[10]))||(ZAND(C_OBJCTS,C_OINDEX[39]+1100,C_OFLAGS,23)!=0))){pc=700;continue L;}
-if(PROB([10],0,[90],0)){pc=650;continue L;}
+if(!(((C_PRSVEC[0]!=C_VINDEX[56])||(C_PRSVEC[2]!=C_OINDEX[10]))||((C_OBJCTS[C_OINDEX[39]+1250]&C_OFLAGS[23])!=0))){pc=100037;continue L;}
+pc=700;continue L;
+case 100037:
+case 100038:
+if(!PROB([10],0)){pc=100039;continue L;}
+pc=650;continue L;
+case 100039:
+case 100040:
 RSPEAK([507],0);
-C_OBJCTS[C_OINDEX[39]+1100]=ZOR(C_OBJCTS,C_OINDEX[39]+1100,C_OFLAGS,23);
+C_OBJCTS[C_OINDEX[39]+1250]=(C_OBJCTS[C_OINDEX[39]+1250]|C_OFLAGS[23]);
 return L_THIEFP[2];
 case 650:
-L_THIEFP[4]=508;
-L_THIEFP[3]=1;L_THIEFP[7]=C_OBJCTS[0];
-case 100005:
-if(L_THIEFP[3]>L_THIEFP[7]){pc=100006;continue L;}
-if((C_OBJCTS[L_THIEFP[3]+2420]!=(-C_OINDEX[39]))){pc=675;continue L;}
-L_THIEFP[4]=509;
-NEWSTA(L_THIEFP,3,[0],0,C_PLAY,1,[0],0,[0],0);
-case 675:
-L_THIEFP[3]+=1;pc=100005;continue L;
-case 100006:
-NEWSTA(C_OINDEX,39,L_THIEFP,4,[0],0,[0],0,[0],0);
+L_THIEFP[3]=508;
+L_THIEFP[4]=1;L_THIEFP[7]=C_OBJCTS[0];
+case 100041:
+if(L_THIEFP[4]>L_THIEFP[7]){pc=100042;continue L;}
+if(!(C_OBJCTS[L_THIEFP[4]+2750]!=(-C_OINDEX[39]))){pc=100043;continue L;}
+pc=99378;continue L;
+case 100043:
+case 100044:
+L_THIEFP[3]=509;
+NEWSTA(L_THIEFP,4,[0],0,C_PLAY,1,[0],0,[0],0);
+case 99378:
+L_THIEFP[4]+=1;pc=100041;continue L;
+case 100042:
+case 99379:
+NEWSTA(C_OINDEX,39,L_THIEFP,3,[0],0,[0],0,[0],0);
 return L_THIEFP[2];
 case 700:
-if(((((C_PRSVEC[0]!=C_VINDEX[56])&&(C_PRSVEC[0]!=C_VINDEX[54]))||(C_PRSVEC[2]==0))||(C_PRSVEC[2]==C_OINDEX[39]))){pc=10;continue L;}
-if((C_OBJCTS[C_OINDEX[39]+1980]>=0)){pc=750;continue L;}
-C_OBJCTS[C_OINDEX[39]+1980]=(-C_OBJCTS[C_OINDEX[39]+1980]);
-C_HACK[2]=1;
-C_OBJCTS[C_OINDEX[40]+880]=ZOR(C_OBJCTS,C_OINDEX[40]+880,C_OFLAGS,0);
+if(!((((C_PRSVEC[0]!=C_VINDEX[56])&&(C_PRSVEC[0]!=C_VINDEX[54]))||(C_PRSVEC[2]==0))||(C_PRSVEC[2]==C_OINDEX[39]))){pc=100045;continue L;}
+pc=10;continue L;
+case 100045:
+case 100046:
+if(!(C_OBJCTS[C_OINDEX[39]+2250]>=0)){pc=100047;continue L;}
+pc=750;continue L;
+case 100047:
+case 100048:
+C_OBJCTS[C_OINDEX[39]+2250]=(-C_OBJCTS[C_OINDEX[39]+2250]);
+C_HACK[2]=(1)?1:0;
+C_OBJCTS[C_OINDEX[40]+1000]=(C_OBJCTS[C_OINDEX[40]+1000]|C_OFLAGS[0]);
 C_OBJCTS[C_OINDEX[39]]=503;
 RSPEAK([510],0);
 case 750:
-if((((C_PRSVEC[2]!=C_OINDEX[65])||(C_OBJCTS[C_OINDEX[66]+2640]!=C_OINDEX[65]))||(C_CEVENT[C_CINDEX[7]]==0))){pc=800;continue L;}
+if(!(((C_PRSVEC[2]!=C_OINDEX[65])||(C_OBJCTS[C_OINDEX[66]+3000]!=C_OINDEX[65]))||(C_CEVENT[C_CINDEX[7]]==0))){pc=100049;continue L;}
+pc=800;continue L;
+case 100049:
+case 100050:
 RSPEAK([511],0);
 return L_THIEFP[2];
 case 800:
 NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[(-C_OINDEX[39])],0);
-if((C_OBJCTS[C_PRSVEC[2]+1540]>0)){pc=900;continue L;}
-RSPSUB([512],0,C_OBJCTS,C_PRSVEC[2]+220);
+if(!(C_OBJCTS[C_PRSVEC[2]+1750]>0)){pc=100051;continue L;}
+pc=900;continue L;
+case 100051:
+case 100052:
+RSPSUB([512],0,C_OBJCTS,C_PRSVEC[2]+250);
 return L_THIEFP[2];
 case 900:
-RSPSUB([627],0,C_OBJCTS,C_PRSVEC[2]+220);
-C_FINDEX[34]=1;
+RSPSUB([627],0,C_OBJCTS,C_PRSVEC[2]+250);
+C_FINDEX[34]=(1)?1:0;
 return L_THIEFP[2];
 case 10:
-L_THIEFP[2]=0;
+L_THIEFP[2]=(0)?1:0;
 return L_THIEFP[2];
 return L_THIEFP[2];
 }}
+/* tail.f */
+function* RAPPL2(RI,RI_){
+function SF_RAPPL2_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_RAPPL2[3]=(1)?1:0;
+pc=[38000,39000,40000,41000,42000,43000,44000,45000,46000,47000,48000,49000,50000,51000,52000,53000,54000,55000,56000,57000,58000][((RI[RI_]-L_RAPPL2[4])+1)-1];if(pc!==undefined)continue L;
+BUG([70],0,RI,RI_);
+return L_RAPPL2[3];
+case 38000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100001;continue L;}
+LOOKTO(C_RINDEX,69,C_RINDEX,67,[0],0,[682],0,[681],0);
+case 100001:
+case 100002:
+return L_RAPPL2[3];
+case 39000:
+if(!(C_PRSVEC[0]==C_VINDEX[5])){pc=100003;continue L;}
+(yield* JIGSUP([685],0));
+case 100003:
+case 100004:
+return L_RAPPL2[3];
+case 40000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100005;continue L;}
+LOOKTO(C_RINDEX,67,C_RINDEX,65,[683],0,[0],0,[681],0);
+case 100005:
+case 100006:
+return L_RAPPL2[3];
+case 41000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100007;continue L;}
+LOOKTO(C_RINDEX,66,C_RINDEX,64,[0],0,[0],0,[681],0);
+case 100007:
+case 100008:
+return L_RAPPL2[3];
+case 42000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100009;continue L;}
+LOOKTO(C_RINDEX,65,[0],0,[0],0,[684],0,[681],0);
+case 100009:
+case 100010:
+return L_RAPPL2[3];
+case 43000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100011;continue L;}
+EWTELL(C_PLAY,1,[683],0);
+case 100011:
+case 100012:
+return L_RAPPL2[3];
+case 44000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100013;continue L;}
+EWTELL(C_PLAY,1,[686],0);
+case 100013:
+case 100014:
+return L_RAPPL2[3];
+case 45000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100015;continue L;}
+EWTELL(C_PLAY,1,[687],0);
+case 100015:
+case 100016:
+return L_RAPPL2[3];
+case 46000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100017;continue L;}
+return L_RAPPL2[3];
+case 100017:
+case 100018:
+RSPEAK([688],0);
+L_RAPPL2[5]=689;
+if(!((C_FINDEX[61]==270)&&(C_FINDEX[62]==C_RINDEX[65]))){pc=100019;continue L;}
+L_RAPPL2[5]=(690+Math.min(C_FINDEX[63],1));
+case 100019:
+case 100020:
+if(!((C_FINDEX[61]%180)==0)){pc=100021;continue L;}
+L_RAPPL2[5]=(692+Math.min(C_FINDEX[63],1));
+case 100021:
+case 100022:
+RSPEAK(L_RAPPL2,5);
+RSPSUB([694],0,[(695+DIV(C_FINDEX[61],45))],0);
+return L_RAPPL2[3];
+case 47000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100023;continue L;}
+return L_RAPPL2[3];
+case 100023:
+case 100024:
+L_RAPPL2[5]=704;
+L_RAPPL2[6]=1;L_RAPPL2[7]=C_OBJCTS[0];
+case 100025:
+if(L_RAPPL2[6]>L_RAPPL2[7]){pc=100026;continue L;}
+if(!(QHERE(L_RAPPL2,6,C_PLAY,1)&&(L_RAPPL2[6]!=C_OINDEX[98]))){pc=100027;continue L;}
+pc=47200;continue L;
+case 100027:
+case 100028:
+case 99414:
+L_RAPPL2[6]+=1;pc=100025;continue L;
+case 100026:
+case 99415:
+L_RAPPL2[5]=703;
+case 47200:
+RSPSUB(L_RAPPL2,5,C_OBJCTS,L_RAPPL2[6]+250);
+LOOKTO(C_RINDEX,64,[0],0,[0],0,[0],0,[0],0);
+return L_RAPPL2[3];
+case 48000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100029;continue L;}
+return L_RAPPL2[3];
+case 100029:
+case 100030:
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[70])){pc=100031;continue L;}
+L_RAPPL2[5]=12;
+case 100031:
+case 100032:
+RSPSUB([705],0,L_RAPPL2,5);
+return L_RAPPL2[3];
+case 49000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100033;continue L;}
+return L_RAPPL2[3];
+case 100033:
+case 100034:
+RSPEAK([706],0);
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[99])){pc=100035;continue L;}
+L_RAPPL2[5]=12;
+case 100035:
+case 100036:
+if(!(C_FINDEX[67]==4)){pc=100037;continue L;}
+RSPSUB([707],0,L_RAPPL2,5);
+case 100037:
+case 100038:
+return L_RAPPL2[3];
+case 50000:
+if(!(C_PRSVEC[0]!=C_VINDEX[5])){pc=100039;continue L;}
+pc=50100;continue L;
+case 100039:
+case 100040:
+C_CEVENT[C_CINDEX[23]+50]=(1)?1:0;
+C_CEVENT[C_CINDEX[23]]=(-1);
+return L_RAPPL2[3];
+case 50100:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100041;continue L;}
+return L_RAPPL2[3];
+case 100041:
+case 100042:
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[100])){pc=100043;continue L;}
+L_RAPPL2[5]=12;
+case 100043:
+case 100044:
+RSPSUB([708],0,L_RAPPL2,5);
+return L_RAPPL2[3];
+case 51000:
+if(!(C_PRSVEC[0]==C_VINDEX[5])){pc=100045;continue L;}
+C_CEVENT[C_CINDEX[23]]=0;
+case 100045:
+case 100046:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100047;continue L;}
+return L_RAPPL2[3];
+case 100047:
+case 100048:
+LOOKTO([0],0,C_RINDEX,68,[709],0,[0],0,[0],0);
+L_RAPPL2[5]=46;
+if(!C_FINDEX[41]){pc=100049;continue L;}
+L_RAPPL2[5]=12;
+case 100049:
+case 100050:
+L_RAPPL2[6]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[100])){pc=100051;continue L;}
+L_RAPPL2[6]=12;
+case 100051:
+case 100052:
+RSPSB2([710],0,L_RAPPL2,5,L_RAPPL2,6);
+return L_RAPPL2[3];
+case 52000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100053;continue L;}
+return L_RAPPL2[3];
+case 100053:
+case 100054:
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[101])){pc=100055;continue L;}
+L_RAPPL2[5]=12;
+case 100055:
+case 100056:
+RSPSUB([711],0,L_RAPPL2,5);
+return L_RAPPL2[3];
+case 53000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100057;continue L;}
+RSPSUB([712],0,[(712+C_FINDEX[68])],0);
+case 100057:
+case 100058:
+return L_RAPPL2[3];
+case 54000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100059;continue L;}
+return L_RAPPL2[3];
+case 100059:
+case 100060:
+L_RAPPL2[5]=721;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[101])){pc=100061;continue L;}
+L_RAPPL2[5]=722;
+case 100061:
+case 100062:
+RSPEAK(L_RAPPL2,5);
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[99])){pc=100063;continue L;}
+L_RAPPL2[5]=12;
+case 100063:
+case 100064:
+if(!(C_FINDEX[67]==4)){pc=100065;continue L;}
+RSPSUB([723],0,L_RAPPL2,5);
+case 100065:
+case 100066:
+return L_RAPPL2[3];
+case 55000:
+if(!(C_PRSVEC[0]==C_VINDEX[27])){pc=100067;continue L;}
+RSPEAK([724],0);
+case 100067:
+case 100068:
+return L_RAPPL2[3];
+case 56000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100069;continue L;}
+return L_RAPPL2[3];
+case 100069:
+case 100070:
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[99])){pc=100071;continue L;}
+L_RAPPL2[5]=12;
+case 100071:
+case 100072:
+RSPSUB([725],0,L_RAPPL2,5);
+return L_RAPPL2[3];
+case 57000:
+if(!(C_PRSVEC[0]!=C_VINDEX[5])){pc=100073;continue L;}
+return L_RAPPL2[3];
+case 100073:
+case 100074:
+RSPEAK([726],0);
+SCORE([+0],0);
+ICLOSE("DBCH");
+EXIT();
+case 58000:
+if(!(C_PRSVEC[0]!=C_VINDEX[27])){pc=100075;continue L;}
+return L_RAPPL2[3];
+case 100075:
+case 100076:
+L_RAPPL2[5]=46;
+if(!SF_RAPPL2_QOPEN(C_OINDEX[70])){pc=100077;continue L;}
+L_RAPPL2[5]=12;
+case 100077:
+case 100078:
+RSPSUB([792],0,L_RAPPL2,5);
+return L_RAPPL2[3];
+return L_RAPPL2[3];
+}}
+/* tail.f */
+function LOOKTO(NRM,NRM_,SRM,SRM_,NT,NT_,ST,ST_,HT,HT_){
+var pc=0;L:for(;;)switch(pc){case 0:
+RSPEAK(HT,HT_);
+RSPEAK(NT,NT_);
+RSPEAK(ST,ST_);
+L_LOOKTO[0]=0;
+if(!(Math.abs((C_FINDEX[62]-C_PLAY[1]))!=1)){pc=100001;continue L;}
+pc=200;continue L;
+case 100001:
+case 100002:
+if(!(C_FINDEX[62]==NRM[NRM_])){pc=100003;continue L;}
+L_LOOKTO[0]=695;
+case 100003:
+case 100004:
+if(!(C_FINDEX[62]==SRM[SRM_])){pc=100005;continue L;}
+L_LOOKTO[0]=699;
+case 100005:
+case 100006:
+if(!((C_FINDEX[61]%180)!=0)){pc=100007;continue L;}
+pc=100;continue L;
+case 100007:
+case 100008:
+RSPSUB([847],0,L_LOOKTO,0);
+RSPSB2([848],0,L_LOOKTO,0,L_LOOKTO,0);
+pc=200;continue L;
+case 100:
+L_LOOKTO[1]=MRHERE(C_PLAY,1);
+L_LOOKTO[2]=0;
+if(!(((L_LOOKTO[1]==1)&&(!C_FINDEX[39]))||((L_LOOKTO[1]==2)&&(!C_FINDEX[40])))){pc=100009;continue L;}
+L_LOOKTO[2]=1;
+case 100009:
+case 100010:
+RSPSUB([(849+L_LOOKTO[2])],0,L_LOOKTO,0);
+if(!((L_LOOKTO[1]==1)&&C_FINDEX[37])){pc=100011;continue L;}
+RSPEAK([(823+L_LOOKTO[2])],0);
+case 100011:
+case 100012:
+if(!(L_LOOKTO[2]!=0)){pc=100013;continue L;}
+RSPEAK([851],0);
+case 100013:
+case 100014:
+case 200:
+L_LOOKTO[3]=0;
+if(!((NT[NT_]==0)&&((L_LOOKTO[0]==0)||(L_LOOKTO[0]==699)))){pc=100015;continue L;}
+L_LOOKTO[3]=852;
+case 100015:
+case 100016:
+if(!((ST[ST_]==0)&&((L_LOOKTO[0]==0)||(L_LOOKTO[0]==695)))){pc=100017;continue L;}
+L_LOOKTO[3]=853;
+case 100017:
+case 100018:
+if(!(((NT[NT_]+ST[ST_])+L_LOOKTO[0])==0)){pc=100019;continue L;}
+L_LOOKTO[3]=854;
+case 100019:
+case 100020:
+if(!(HT[HT_]!=0)){pc=100021;continue L;}
+RSPEAK(L_LOOKTO,3);
+case 100021:
+case 100022:
+return;
+return;
+}}
+/* tail.f */
+function EWTELL(RM,RM_,ST,ST_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_EWTELL[0]=(((C_FINDEX[61]+Math.imul(((RM[RM_]-C_RINDEX[70])%2),180))==180))?1:0;
+L_EWTELL[1]=(819+((RM[RM_]-C_RINDEX[70])%2));
+if(!((L_EWTELL[0]&&(!C_FINDEX[39]))||((!L_EWTELL[0])&&(!C_FINDEX[40])))){pc=100001;continue L;}
+L_EWTELL[1]=(L_EWTELL[1]+2);
+case 100001:
+case 100002:
+RSPEAK(L_EWTELL,1);
+if(!(L_EWTELL[0]&&C_FINDEX[37])){pc=100003;continue L;}
+RSPEAK([(823+DIV((L_EWTELL[1]-819),2))],0);
+case 100003:
+case 100004:
+RSPEAK([825],0);
+RSPEAK(ST,ST_);
+return;
+return;
+}}
+/* tail.f */
+function NOBJS(RI,RI_,ARG,ARG_){
+function SF_NOBJS_QOPEN(R){return ((C_OBJCTS[R+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+if(!((C_PRSVEC[2]>0)&&(C_PRSVEC[2]<=250))){pc=100001;continue L;}
+L_NOBJS[7]=C_OBJCTS[C_PRSVEC[2]+250];
+case 100001:
+case 100002:
+if(!((C_PRSVEC[1]>0)&&(C_PRSVEC[1]<=250))){pc=100003;continue L;}
+L_NOBJS[8]=C_OBJCTS[C_PRSVEC[1]+250];
+case 100003:
+case 100004:
+L_NOBJS[9]=C_ADVS[C_PLAY[0]+8];
+L_NOBJS[6]=(1)?1:0;
+pc=[1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,12000,13000,14000,15000,16000,17000,18000,19000,20000][(RI[RI_]-31)-1];if(pc!==undefined)continue L;
+BUG([6],0,RI,RI_);
+case 10:
+L_NOBJS[6]=(0)?1:0;
+return L_NOBJS[6];
+case 1000:
+if(!(C_PRSVEC[0]!=C_VINDEX[43])){pc=100005;continue L;}
+pc=1100;continue L;
+case 100005:
+case 100006:
+RSPEAK([639],0);
+return L_NOBJS[6];
+case 1100:
+if(!(C_PRSVEC[0]==C_VINDEX[45])){pc=100007;continue L;}
+RSPEAK([640],0);
+case 100007:
+case 100008:
+pc=10;continue L;
+case 2000:
+L_NOBJS[10]=C_OINDEX[88];
+case 2100:
+if(!(C_PRSVEC[2]!=L_NOBJS[10])){pc=100009;continue L;}
+pc=2400;continue L;
+case 100009:
+case 100010:
+if(!((((C_PRSVEC[0]!=C_VINDEX[20])&&(C_PRSVEC[0]!=C_VINDEX[30]))&&(C_PRSVEC[0]!=C_VINDEX[40]))&&(C_PRSVEC[0]!=C_VINDEX[19]))){pc=100011;continue L;}
+pc=2200;continue L;
+case 100011:
+case 100012:
+RSPEAK([673],0);
+return L_NOBJS[6];
+case 2200:
+if(!(((C_PRSVEC[0]!=C_VINDEX[47])&&(C_PRSVEC[0]!=C_VINDEX[48]))&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=100013;continue L;}
+pc=2400;continue L;
+case 100013:
+case 100014:
+RSPSUB([674],0,L_NOBJS,8);
+return L_NOBJS[6];
+case 2400:
+if(!((C_PRSVEC[0]!=C_VINDEX[56])||(C_PRSVEC[1]!=L_NOBJS[10]))){pc=100015;continue L;}
+pc=10;continue L;
+case 100015:
+case 100016:
+if(!(C_PLAY[1]==C_RINDEX[59])){pc=100017;continue L;}
+pc=2600;continue L;
+case 100017:
+case 100018:
+NEWSTA(C_PRSVEC,2,[0],0,C_RINDEX,59,[0],0,[0],0);
+RSPSUB([675],0,L_NOBJS,7);
+C_CEVENT[C_CINDEX[16]]=0;
+C_SCREEN[1]=0;
+return L_NOBJS[6];
+case 2600:
+if(!(C_SCREEN[1]==0)){pc=100019;continue L;}
+pc=2900;continue L;
+case 100019:
+case 100020:
+NEWSTA(C_PRSVEC,2,[0],0,C_SCREEN,1,[0],0,[0],0);
+RSPSUB([676],0,L_NOBJS,7);
+C_CEVENT[C_CINDEX[16]]=0;
+C_SCREEN[1]=0;
+return L_NOBJS[6];
+case 2900:
+RSPEAK([213],0);
+return L_NOBJS[6];
+case 3000:
+if(!((C_PRSVEC[0]!=C_VINDEX[54])&&(C_PRSVEC[0]!=C_VINDEX[56]))){pc=100021;continue L;}
+pc=3200;continue L;
+case 100021:
+case 100022:
+if(!(C_OBJCTS[C_PRSVEC[2]+1750]!=0)){pc=100023;continue L;}
+pc=3100;continue L;
+case 100023:
+case 100024:
+NEWSTA(C_PRSVEC,2,[641],0,[0],0,[0],0,[0],0);
+return L_NOBJS[6];
+case 3100:
+NEWSTA(C_PRSVEC,2,[0],0,[0],0,[0],0,[0],0);
+RSPSUB([642],0,L_NOBJS,7);
+NEWSTA(C_OINDEX,89,[0],0,[0],0,[0],0,[0],0);
+C_CEVENT[C_CINDEX[18]]=0;
+L_NOBJS[2]=(MOVETO(C_RINDEX,55,C_PLAY,0))?1:0;
+return L_NOBJS[6];
+case 3200:
+if(!(((C_PRSVEC[0]!=C_VINDEX[48])&&(C_PRSVEC[0]!=C_VINDEX[47]))&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=100025;continue L;}
+pc=3300;continue L;
+case 100025:
+case 100026:
+NEWSTA(C_OINDEX,89,[643],0,[0],0,[0],0,[0],0);
+C_CEVENT[C_CINDEX[18]]=0;
+return L_NOBJS[6];
+case 3300:
+RSPEAK([644],0);
+return L_NOBJS[6];
+case 4000:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])||(C_PRSVEC[2]!=C_OINDEX[90]))){pc=100027;continue L;}
+pc=4500;continue L;
+case 100027:
+case 100028:
+if(!(!SF_NOBJS_QOPEN(C_OINDEX[90]))){pc=100029;continue L;}
+pc=4100;continue L;
+case 100029:
+case 100030:
+RSPEAK([649],0);
+return L_NOBJS[6];
+case 4100:
+if(!(C_PRSVEC[1]!=0)){pc=100031;continue L;}
+pc=4200;continue L;
+case 100031:
+case 100032:
+RSPEAK([650],0);
+return L_NOBJS[6];
+case 4200:
+if(!(C_PRSVEC[1]!=C_OINDEX[104])){pc=100033;continue L;}
+pc=4300;continue L;
+case 100033:
+case 100034:
+RSPEAK([651],0);
+return L_NOBJS[6];
+case 4300:
+L_NOBJS[11]=652;
+if(!(((C_OBJCTS[C_PRSVEC[1]+1000]&C_OFLAGS[13])!=0)||((C_OBJCTS[C_PRSVEC[1]+1250]&C_OFLAGS[22])!=0))){pc=100035;continue L;}
+pc=4600;continue L;
+case 100035:
+case 100036:
+L_NOBJS[11]=653;
+if(!((C_OBJCTS[C_PRSVEC[2]+1250]&C_OFLAGS[23])!=0)){pc=100037;continue L;}
+L_NOBJS[11]=654;
+case 100037:
+case 100038:
+C_OBJCTS[C_PRSVEC[2]+1250]=(C_OBJCTS[C_PRSVEC[2]+1250]|C_OFLAGS[23]);
+RSPSUB(L_NOBJS,11,L_NOBJS,8);
+return L_NOBJS[6];
+case 4500:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[46]))){pc=100039;continue L;}
+pc=4800;continue L;
+case 100039:
+case 100040:
+L_NOBJS[11]=655;
+case 4600:
+NEWSTA(C_OINDEX,91,L_NOBJS,11,C_OBJCTS,C_OINDEX[90]+2500,C_OBJCTS,C_OINDEX[90]+3000,C_OBJCTS,C_OINDEX[90]+2750);
+NEWSTA(C_OINDEX,90,[0],0,[0],0,[0],0,[0],0);
+C_OBJCTS[C_OINDEX[91]+1750]=2;
+if(!(C_OBJCTS[C_OINDEX[93]+3000]!=C_OINDEX[90])){pc=100041;continue L;}
+pc=4700;continue L;
+case 100041:
+case 100042:
+RSPEAK(C_OBJCTS,C_OINDEX[94]+500);
+C_OBJCTS[C_OINDEX[94]+1750]=1;
+return L_NOBJS[6];
+case 4700:
+NEWSTA(C_OINDEX,94,[0],0,[0],0,[0],0,[0],0);
+return L_NOBJS[6];
+case 4800:
+if(!((C_PRSVEC[0]!=C_VINDEX[53])||(C_PLAY[1]!=C_RINDEX[54]))){pc=100043;continue L;}
+pc=10;continue L;
+case 100043:
+case 100044:
+NEWSTA(C_OINDEX,91,[658],0,C_RINDEX,8,[0],0,[0],0);
+NEWSTA(C_OINDEX,90,[0],0,[0],0,[0],0,[0],0);
+C_OBJCTS[C_OINDEX[91]+1750]=2;
+if(!(C_OBJCTS[C_OINDEX[93]+3000]!=C_OINDEX[90])){pc=100045;continue L;}
+pc=4700;continue L;
+case 100045:
+case 100046:
+C_OBJCTS[C_OINDEX[94]+1750]=1;
+return L_NOBJS[6];
+case 5000:
+if(!(C_PRSVEC[0]!=C_VINDEX[65])){pc=100047;continue L;}
+pc=10;continue L;
+case 100047:
+case 100048:
+if(!(C_PRSVEC[2]==C_OINDEX[93])){pc=100049;continue L;}
+pc=5100;continue L;
+case 100049:
+case 100050:
+RSPEAK([645],0);
+return L_NOBJS[6];
+case 5100:
+if(!((!C_FINDEX[35])&&((C_PLAY[1]==C_RINDEX[54])||((C_PLAY[1]>=C_RINDEX[7])&&(C_PLAY[1]<C_RINDEX[9]))))){pc=100051;continue L;}
+pc=5200;continue L;
+case 100051:
+case 100052:
+RSPEAK([646],0);
+return L_NOBJS[6];
+case 5200:
+C_FINDEX[35]=(1)?1:0;
+L_NOBJS[11]=C_PLAY[1];
+if(!(L_NOBJS[11]==C_RINDEX[54])){pc=100053;continue L;}
+L_NOBJS[11]=C_RINDEX[8];
+case 100053:
+case 100054:
+NEWSTA(C_OINDEX,92,[647],0,L_NOBJS,11,[0],0,[0],0);
+return L_NOBJS[6];
+case 6000:
+if(!(((C_PRSVEC[0]!=C_VINDEX[66])&&(C_PRSVEC[0]!=C_VINDEX[67]))&&(C_PRSVEC[0]!=C_VINDEX[68]))){pc=100055;continue L;}
+pc=10;continue L;
+case 100055:
+case 100056:
+RSPEAK([648],0);
+return L_NOBJS[6];
+case 7000:
+if(!(((Math.abs((C_PLAY[1]-C_FINDEX[62]))!=1)||(MRHERE(C_PLAY,1)!=0))||(C_PRSVEC[0]!=C_VINDEX[20]))){pc=100057;continue L;}
+pc=7100;continue L;
+case 100057:
+case 100058:
+RSPEAK([860],0);
+return L_NOBJS[6];
+case 7100:
+if(!((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[10])==0)){pc=100059;continue L;}
+pc=10;continue L;
+case 100059:
+case 100060:
+RSPEAK([662],0);
+return L_NOBJS[6];
+case 8000:
+if(!(C_PRSVEC[0]!=C_VINDEX[35])){pc=100061;continue L;}
+pc=8100;continue L;
+case 100061:
+case 100062:
+RSPEAK([666],0);
+return L_NOBJS[6];
+case 8100:
+if(!(C_PRSVEC[0]!=C_VINDEX[28])){pc=100063;continue L;}
+pc=10;continue L;
+case 100063:
+case 100064:
+RSPEAK([667],0);
+return L_NOBJS[6];
+case 9000:
+if(!(C_PLAY[1]!=C_SCREEN[2])){pc=100065;continue L;}
+pc=9200;continue L;
+case 100065:
+case 100066:
+L_NOBJS[11]=1;L_NOBJS[12]=12;
+case 100067:
+if(L_NOBJS[11]>L_NOBJS[12]){pc=100068;continue L;}
+L_NOBJS[10]=C_SCREEN[(L_NOBJS[11]+1)+10];
+if(!(C_SCREEN[L_NOBJS[11]+10]==C_PLAY[1])){pc=100069;continue L;}
+pc=2100;continue L;
+case 100069:
+case 100070:
+case 99560:
+L_NOBJS[11]+=3;pc=100067;continue L;
+case 100068:
+case 99561:
+case 9200:
+if(!(C_PLAY[1]!=C_RINDEX[59])){pc=100071;continue L;}
+pc=10;continue L;
+case 100071:
+case 100072:
+L_NOBJS[10]=C_OINDEX[114];
+pc=2100;continue L;
+case 10000:
+if(!(C_PRSVEC[0]!=C_VINDEX[17])){pc=100073;continue L;}
+pc=10100;continue L;
+case 100073:
+case 100074:
+L_NOBJS[11]=749;
+if(!(C_FINDEX[63]==2)){pc=100075;continue L;}
+L_NOBJS[11]=750;
+case 100075:
+case 100076:
+RSPEAK(L_NOBJS,11);
+C_FINDEX[63]=2;
+return L_NOBJS[6];
+case 10100:
+if(!((C_PRSVEC[0]!=C_VINDEX[18])&&(C_PRSVEC[0]!=C_VINDEX[20]))){pc=100077;continue L;}
+pc=10;continue L;
+case 100077:
+case 100078:
+if(!(C_FINDEX[63]!=0)){pc=100079;continue L;}
+pc=10200;continue L;
+case 100079:
+case 100080:
+RSPEAK([751],0);
+return L_NOBJS[6];
+case 10200:
+if(!((C_FINDEX[61]%180)!=0)){pc=100081;continue L;}
+pc=10300;continue L;
+case 100081:
+case 100082:
+C_FINDEX[63]=0;
+RSPEAK([752],0);
+return L_NOBJS[6];
+case 10300:
+if(!((C_FINDEX[61]!=270)||(C_FINDEX[62]!=C_RINDEX[65]))){pc=100083;continue L;}
+pc=10400;continue L;
+case 100083:
+case 100084:
+C_FINDEX[63]=0;
+RSPEAK([753],0);
+return L_NOBJS[6];
+case 10400:
+RSPEAK([(753+C_FINDEX[63])],0);
+C_FINDEX[63]=1;
+return L_NOBJS[6];
+case 11000:
+if(!(C_PRSVEC[0]!=C_VINDEX[20])){pc=100085;continue L;}
+pc=10;continue L;
+case 100085:
+case 100086:
+if(!C_FINDEX[36]){pc=100087;continue L;}
+pc=11300;continue L;
+case 100087:
+case 100088:
+RSPEAK([756],0);
+L_NOBJS[11]=1;L_NOBJS[13]=C_OBJCTS[0];
+case 100089:
+if(L_NOBJS[11]>L_NOBJS[13]){pc=100090;continue L;}
+if(!(QHERE(L_NOBJS,11,C_RINDEX,63)&&(L_NOBJS[11]!=C_OINDEX[98]))){pc=100091;continue L;}
+pc=11200;continue L;
+case 100091:
+case 100092:
+case 99582:
+L_NOBJS[11]+=1;pc=100089;continue L;
+case 100090:
+case 99583:
+RSPEAK([757],0);
+return L_NOBJS[6];
+case 11200:
+C_CEVENT[C_CINDEX[20]+50]=(1)?1:0;
+C_CEVENT[C_CINDEX[20]]=7;
+C_FINDEX[36]=(1)?1:0;
+C_FINDEX[37]=(1)?1:0;
+return L_NOBJS[6];
+case 11300:
+RSPEAK([758],0);
+return L_NOBJS[6];
+case 12000:
+if(!((C_PRSVEC[0]!=C_VINDEX[40])||(C_PRSVEC[2]!=C_OINDEX[98]))){pc=100093;continue L;}
+pc=12100;continue L;
+case 100093:
+case 100094:
+RSPEAK([759],0);
+return L_NOBJS[6];
+case 12100:
+L_NOBJS[11]=C_PRSVEC[2];
+if(!((C_PRSVEC[0]==C_VINDEX[52])&&(C_PRSVEC[1]==C_OINDEX[98]))){pc=100095;continue L;}
+pc=12200;continue L;
+case 100095:
+case 100096:
+if(!(((C_PRSVEC[0]!=C_VINDEX[46])||(C_PRSVEC[2]!=C_OINDEX[98]))||(C_PRSVEC[1]==0))){pc=100097;continue L;}
+pc=10;continue L;
+case 100097:
+case 100098:
+L_NOBJS[11]=C_PRSVEC[1];
+case 12200:
+if(!(C_OBJCTS[L_NOBJS[11]+2750]!=C_PLAY[0])){pc=100099;continue L;}
+pc=12300;continue L;
+case 100099:
+case 100100:
+NEWSTA(L_NOBJS,11,[0],0,C_PLAY,1,[0],0,[0],0);
+RSPSUB([760],0,C_OBJCTS,L_NOBJS[11]+250);
+return L_NOBJS[6];
+case 12300:
+L_NOBJS[14]=761;
+if(!QHERE(L_NOBJS,14,C_PLAY,1)){pc=100101;continue L;}
+L_NOBJS[11]=762;
+case 100101:
+case 100102:
+RSPSUB(L_NOBJS,14,C_OBJCTS,L_NOBJS[11]+250);
+return L_NOBJS[6];
+case 13000:
+if(!((C_PLAY[1]==C_RINDEX[82])||((C_FINDEX[67]==4)&&((C_PLAY[1]==C_RINDEX[80])||(C_PLAY[1]==C_RINDEX[77]))))){pc=100103;continue L;}
+pc=13100;continue L;
+case 100103:
+case 100104:
+RSPEAK([763],0);
+return L_NOBJS[6];
+case 13100:
+if(!(!OPNCLS(C_OINDEX,99,[764],0,[765],0))){pc=100105;continue L;}
+pc=10;continue L;
+case 100105:
+case 100106:
+if(!((C_PLAY[1]==C_RINDEX[82])&&SF_NOBJS_QOPEN(C_OINDEX[99]))){pc=100107;continue L;}
+RSPEAK([766],0);
+case 100107:
+case 100108:
+return L_NOBJS[6];
+case 14000:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=100109;continue L;}
+pc=14100;continue L;
+case 100109:
+case 100110:
+RSPEAK([767],0);
+return L_NOBJS[6];
+case 14100:
+if(!(C_PRSVEC[0]!=C_VINDEX[26])){pc=100111;continue L;}
+pc=10;continue L;
+case 100111:
+case 100112:
+if(!C_FINDEX[41]){pc=100113;continue L;}
+pc=14200;continue L;
+case 100113:
+case 100114:
+C_FINDEX[41]=(1)?1:0;
+C_CEVENT[C_CINDEX[22]+50]=(1)?1:0;
+C_CEVENT[C_CINDEX[22]]=2;
+C_FINDEX[64]=RND([8],0);
+C_FINDEX[65]=0;
+C_FINDEX[66]=0;
+RSPEAK([768],0);
+RSPEAK([769],0);
+RSPEAK([(770+C_FINDEX[64])],0);
+return L_NOBJS[6];
+case 14200:
+RSPEAK([798],0);
+return L_NOBJS[6];
+case 15000:
+if(!(C_PRSVEC[0]!=C_VINDEX[33])){pc=100115;continue L;}
+pc=10;continue L;
+case 100115:
+case 100116:
+RSPEAK([778],0);
+return L_NOBJS[6];
+case 16000:
+L_NOBJS[6]=(OPNCLS(C_OINDEX,101,[779],0,[780],0))?1:0;
+return L_NOBJS[6];
+case 17000:
+if(!(C_PRSVEC[0]!=C_VINDEX[20])){pc=100117;continue L;}
+pc=10;continue L;
+case 100117:
+case 100118:
+RSPEAK([809],0);
+if(!SF_NOBJS_QOPEN(C_OINDEX[101])){pc=100119;continue L;}
+RSPEAK([810],0);
+case 100119:
+case 100120:
+L_NOBJS[11]=1;L_NOBJS[15]=C_OBJCTS[0];
+case 100121:
+if(L_NOBJS[11]>L_NOBJS[15]){pc=100122;continue L;}
+if(!((C_OBJCTS[L_NOBJS[11]+2500]==C_RINDEX[80])&&((C_OBJCTS[L_NOBJS[11]+1000]&C_OFLAGS[3])==0))){pc=100123;continue L;}
+NEWSTA(L_NOBJS,11,[0],0,[Math.imul(C_FINDEX[67],1000)],0,[0],0,[0],0);
+case 100123:
+case 100124:
+if(!(C_OBJCTS[L_NOBJS[11]+2500]==Math.imul(C_FINDEX[68],1000))){pc=100125;continue L;}
+NEWSTA(L_NOBJS,11,[0],0,C_RINDEX,80,[0],0,[0],0);
+case 100125:
+case 100126:
+case 99614:
+L_NOBJS[11]+=1;pc=100121;continue L;
+case 100122:
+case 99615:
+C_OBJCTS[C_OINDEX[99]+1250]=(C_OBJCTS[C_OINDEX[99]+1250]&(~C_OFLAGS[28]));
+C_OBJCTS[C_OINDEX[101]+1250]=(C_OBJCTS[C_OINDEX[101]+1250]&(~C_OFLAGS[28]));
+C_OBJCTS[C_OINDEX[99]+1000]=(C_OBJCTS[C_OINDEX[99]+1000]&(~C_OFLAGS[0]));
+if(!(C_FINDEX[68]==4)){pc=100127;continue L;}
+C_OBJCTS[C_OINDEX[99]+1000]=(C_OBJCTS[C_OINDEX[99]+1000]|C_OFLAGS[0]);
+case 100127:
+case 100128:
+if(!(C_ADVS[C_AINDEX[0]]!=C_RINDEX[80])){pc=100129;continue L;}
+pc=17300;continue L;
+case 100129:
+case 100130:
+C_FINDEX[69]=C_FINDEX[67];
+if(!(C_FINDEX[67]!=4)){pc=100131;continue L;}
+pc=17200;continue L;
+case 100131:
+case 100132:
+C_OBJCTS[C_OINDEX[99]+1000]=(C_OBJCTS[C_OINDEX[99]+1000]|C_OFLAGS[0]);
+L_NOBJS[2]=(MOVETO(C_RINDEX,82,C_AINDEX,0))?1:0;
+pc=17400;continue L;
+case 17200:
+L_NOBJS[2]=(MOVETO(C_RINDEX,81,C_AINDEX,0))?1:0;
+pc=17400;continue L;
+case 17300:
+if(!(C_FINDEX[69]!=C_FINDEX[68])){pc=100133;continue L;}
+pc=17400;continue L;
+case 100133:
+case 100134:
+C_FINDEX[69]=0;
+L_NOBJS[2]=(MOVETO(C_RINDEX,80,C_AINDEX,0))?1:0;
+case 17400:
+if(!(C_ADVS[C_AINDEX[2]]!=C_RINDEX[80])){pc=100135;continue L;}
+pc=17500;continue L;
+case 100135:
+case 100136:
+C_ADVS[C_AINDEX[2]]=C_RINDEX[81];
+C_FINDEX[70]=C_FINDEX[67];
+C_FINDEX[67]=C_FINDEX[68];
+return L_NOBJS[6];
+case 17500:
+if(!(C_FINDEX[70]==C_FINDEX[68])){pc=100137;continue L;}
+C_FINDEX[70]=0;
+case 100137:
+case 100138:
+C_FINDEX[67]=C_FINDEX[68];
+return L_NOBJS[6];
+case 18000:
+if(!(C_PRSVEC[0]!=C_VINDEX[37])){pc=100139;continue L;}
+pc=18100;continue L;
+case 100139:
+case 100140:
+C_FINDEX[68]=(RND([8],0)+1);
+RSPSUB([797],0,[(712+C_FINDEX[68])],0);
+return L_NOBJS[6];
+case 18100:
+if(!(((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[52]))&&(C_PRSVEC[0]!=C_VINDEX[69]))){pc=100141;continue L;}
+pc=10;continue L;
+case 100141:
+case 100142:
+if(!(C_PRSVEC[1]!=0)){pc=100143;continue L;}
+pc=18200;continue L;
+case 100143:
+case 100144:
+RSPEAK([806],0);
+return L_NOBJS[6];
+case 18200:
+if(!((C_PRSVEC[1]>=C_OINDEX[102])&&(C_PRSVEC[1]<=C_OINDEX[103]))){pc=100145;continue L;}
+pc=18300;continue L;
+case 100145:
+case 100146:
+RSPEAK([807],0);
+return L_NOBJS[6];
+case 18300:
+C_FINDEX[68]=((C_PRSVEC[1]-C_OINDEX[102])+1);
+RSPSUB([808],0,[(712+C_FINDEX[68])],0);
+return L_NOBJS[6];
+case 19000:
+L_NOBJS[6]=(MIRPAN([832],0,[+0],0))?1:0;
+return L_NOBJS[6];
+case 20000:
+if(!(C_PLAY[1]!=C_RINDEX[69])){pc=100147;continue L;}
+pc=20100;continue L;
+case 100147:
+case 100148:
+if(!((C_PRSVEC[0]!=C_VINDEX[33])&&(C_PRSVEC[0]!=C_VINDEX[34]))){pc=100149;continue L;}
+pc=10;continue L;
+case 100149:
+case 100150:
+RSPEAK([843],0);
+return L_NOBJS[6];
+case 20100:
+L_NOBJS[6]=(MIRPAN([838],0,[+1],0))?1:0;
+return L_NOBJS[6];
+return L_NOBJS[6];
+}}
+/* tail.f */
+function MIRPAN(ST,ST_,PNF,PNF_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_MIRPAN[0]=(1)?1:0;
+L_MIRPAN[1]=MRHERE(C_PLAY,1);
+if(!(L_MIRPAN[1]!=0)){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+RSPEAK(ST,ST_);
+return L_MIRPAN[0];
+case 100:
+L_MIRPAN[2]=0;
+if(!(((L_MIRPAN[1]==1)&&(!C_FINDEX[39]))||((L_MIRPAN[1]==2)&&(!C_FINDEX[40])))){pc=100003;continue L;}
+L_MIRPAN[2]=1;
+case 100003:
+case 100004:
+if(!((C_PRSVEC[0]!=C_VINDEX[30])&&(C_PRSVEC[0]!=C_VINDEX[33]))){pc=100005;continue L;}
+pc=200;continue L;
+case 100005:
+case 100006:
+RSPEAK([(ST[ST_]+1)],0);
+return L_MIRPAN[0];
+case 200:
+if(!(PNF[PNF_]||(((C_PRSVEC[0]!=C_VINDEX[62])&&(C_PRSVEC[0]!=C_VINDEX[28]))&&(C_PRSVEC[0]!=C_VINDEX[27])))){pc=100007;continue L;}
+pc=300;continue L;
+case 100007:
+case 100008:
+RSPEAK([(844+L_MIRPAN[2])],0);
+return L_MIRPAN[0];
+case 300:
+if(!(C_PRSVEC[0]!=C_VINDEX[46])){pc=100009;continue L;}
+pc=400;continue L;
+case 100009:
+case 100010:
+RSPEAK([((ST[ST_]+2)+L_MIRPAN[2])],0);
+if(!((L_MIRPAN[1]==1)&&(!PNF[PNF_]))){pc=100011;continue L;}
+C_FINDEX[39]=(0)?1:0;
+case 100011:
+case 100012:
+if(!((L_MIRPAN[1]==2)&&(!PNF[PNF_]))){pc=100013;continue L;}
+C_FINDEX[40]=(0)?1:0;
+case 100013:
+case 100014:
+return L_MIRPAN[0];
+case 400:
+if(!(PNF[PNF_]||(L_MIRPAN[2]==0))){pc=100015;continue L;}
+pc=500;continue L;
+case 100015:
+case 100016:
+RSPEAK([846],0);
+return L_MIRPAN[0];
+case 500:
+if(!(C_PRSVEC[0]!=C_VINDEX[20])){pc=100017;continue L;}
+pc=600;continue L;
+case 100017:
+case 100018:
+RSPEAK([((ST[ST_]+3)+L_MIRPAN[1])],0);
+return L_MIRPAN[0];
+case 600:
+L_MIRPAN[0]=(0)?1:0;
+return L_MIRPAN[0];
+return L_MIRPAN[0];
+}}
+/* tail.f */
+function PRINCR(FULL,FULL_,RM,RM_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_PRINCR[2]=329;
+L_PRINCR[3]=1;L_PRINCR[4]=C_OBJCTS[0];
+case 100001:
+if(L_PRINCR[3]>L_PRINCR[4]){pc=100002;continue L;}
+if(!(((!QHERE(L_PRINCR,3,RM,RM_))||((C_OBJCTS[L_PRINCR[3]+1000]&(C_OFLAGS[0]+C_OFLAGS[6]))!=C_OFLAGS[0]))||(L_PRINCR[3]==C_ADVS[C_PLAY[0]+8]))){pc=100003;continue L;}
+pc=99662;continue L;
+case 100003:
+case 100004:
+if(!((!FULL[FULL_])&&(C_FINDEX[22]||(C_FINDEX[21]&&((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[0])!=0))))){pc=100005;continue L;}
+pc=200;continue L;
+case 100005:
+case 100006:
+L_PRINCR[5]=C_OBJCTS[L_PRINCR[3]+500];
+if(!((L_PRINCR[5]==0)||((C_OBJCTS[L_PRINCR[3]+1250]&C_OFLAGS[29])!=0))){pc=100007;continue L;}
+L_PRINCR[5]=C_OBJCTS[L_PRINCR[3]];
+case 100007:
+case 100008:
+RSPEAK(L_PRINCR,5);
+pc=99662;continue L;
+case 200:
+RSPSUB(L_PRINCR,2,C_OBJCTS,L_PRINCR[3]+250);
+L_PRINCR[2]=502;
+case 99662:
+L_PRINCR[3]+=1;pc=100001;continue L;
+case 100002:
+case 99663:
+L_PRINCR[3]=1;L_PRINCR[6]=C_OBJCTS[0];
+case 100009:
+if(L_PRINCR[3]>L_PRINCR[6]){pc=100010;continue L;}
+if(!((!QHERE(L_PRINCR,3,RM,RM_))||((C_OBJCTS[L_PRINCR[3]+1000]&(C_OFLAGS[0]+C_OFLAGS[6]))!=C_OFLAGS[0]))){pc=100011;continue L;}
+pc=99670;continue L;
+case 100011:
+case 100012:
+if(!((C_OBJCTS[L_PRINCR[3]+1250]&C_OFLAGS[21])!=0)){pc=100013;continue L;}
+INVENT([OACTOR(L_PRINCR,3)],0);
+case 100013:
+case 100014:
+if(!((((C_OBJCTS[L_PRINCR[3]+1000]&C_OFLAGS[4])==0)&&((C_OBJCTS[L_PRINCR[3]+1250]&C_OFLAGS[28])==0))||QEMPTY(L_PRINCR,3))){pc=100015;continue L;}
+pc=99670;continue L;
+case 100015:
+case 100016:
+L_PRINCR[2]=573;
+if(!(L_PRINCR[3]!=C_OINDEX[6])){pc=100017;continue L;}
+pc=600;continue L;
+case 100017:
+case 100018:
+L_PRINCR[2]=574;
+if(!((C_FINDEX[21]||C_FINDEX[22])&&(!FULL[FULL_]))){pc=100019;continue L;}
+pc=99670;continue L;
+case 100019:
+case 100020:
+case 600:
+PRINCO(L_PRINCR,3,L_PRINCR,2);
+case 99670:
+L_PRINCR[3]+=1;pc=100009;continue L;
+case 100010:
+case 99671:
+return;
+return;
+}}
+/* tail.f */
+function INVENT(ADV,ADV_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_INVENT[1]=575;
+if(!(ADV[ADV_]!=C_AINDEX[0])){pc=100001;continue L;}
+L_INVENT[1]=576;
+case 100001:
+case 100002:
+L_INVENT[2]=1;L_INVENT[3]=C_OBJCTS[0];
+case 100003:
+if(L_INVENT[2]>L_INVENT[3]){pc=100004;continue L;}
+if(!((C_OBJCTS[L_INVENT[2]+2750]!=ADV[ADV_])||((C_OBJCTS[L_INVENT[2]+1000]&C_OFLAGS[0])==0))){pc=100005;continue L;}
+pc=99684;continue L;
+case 100005:
+case 100006:
+RSPSUB(L_INVENT,1,C_OBJCTS,C_ADVS[ADV[ADV_]+12]+250);
+L_INVENT[1]=0;
+RSPSUB([502],0,C_OBJCTS,L_INVENT[2]+250);
+case 99684:
+L_INVENT[2]+=1;pc=100003;continue L;
+case 100004:
+case 99685:
+if(!(L_INVENT[1]==0)){pc=100007;continue L;}
+pc=25;continue L;
+case 100007:
+case 100008:
+if(!(ADV[ADV_]==C_AINDEX[0])){pc=100009;continue L;}
+RSPEAK([578],0);
+case 100009:
+case 100010:
+return;
+case 25:
+L_INVENT[2]=1;L_INVENT[4]=C_OBJCTS[0];
+case 100011:
+if(L_INVENT[2]>L_INVENT[4]){pc=100012;continue L;}
+if(!(((C_OBJCTS[L_INVENT[2]+2750]!=ADV[ADV_])||((C_OBJCTS[L_INVENT[2]+1000]&C_OFLAGS[0])==0))||(((C_OBJCTS[L_INVENT[2]+1000]&C_OFLAGS[4])==0)&&((C_OBJCTS[L_INVENT[2]+1250]&C_OFLAGS[28])==0)))){pc=100013;continue L;}
+pc=99692;continue L;
+case 100013:
+case 100014:
+if(!(!QEMPTY(L_INVENT,2))){pc=100015;continue L;}
+PRINCO(L_INVENT,2,[573],0);
+case 100015:
+case 100016:
+case 99692:
+L_INVENT[2]+=1;pc=100011;continue L;
+case 100012:
+case 99693:
+return;
+return;
+}}
+/* tail.f */
+function PRINCO(OBJ,OBJ_,DESC,DESC_){
+var pc=0;L:for(;;)switch(pc){case 0:
+RSPSUB(DESC,DESC_,C_OBJCTS,OBJ[OBJ_]+250);
+L_PRINCO[0]=1;L_PRINCO[1]=C_OBJCTS[0];
+case 100001:
+if(L_PRINCO[0]>L_PRINCO[1]){pc=100002;continue L;}
+if(!(C_OBJCTS[L_PRINCO[0]+3000]==OBJ[OBJ_])){pc=100003;continue L;}
+RSPSUB([502],0,C_OBJCTS,L_PRINCO[0]+250);
+case 100003:
+case 100004:
+case 99698:
+L_PRINCO[0]+=1;pc=100001;continue L;
+case 100002:
+case 99699:
+return;
+return;
+}}
+/* tail.f */
+function MOVETO(NR,NR_,WHO,WHO_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_MOVETO[3]=(0)?1:0;
+L_MOVETO[1]=(((C_ROOMS[C_PLAY[1]+861]&C_RFLAG[2])!=0))?1:0;
+L_MOVETO[2]=(((C_ROOMS[NR[NR_]+861]&C_RFLAG[2])!=0))?1:0;
+L_MOVETO[4]=C_ADVS[WHO[WHO_]+8];
+if(!(L_MOVETO[4]!=0)){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+if(!L_MOVETO[2]){pc=100003;continue L;}
+pc=500;continue L;
+case 100003:
+case 100004:
+RSPEAK([427],0);
+return L_MOVETO[3];
+case 100:
+L_MOVETO[5]=0;
+if(!(L_MOVETO[4]==C_OINDEX[53])){pc=100005;continue L;}
+L_MOVETO[5]=C_RFLAG[3];
+case 100005:
+case 100006:
+if(!(L_MOVETO[4]==C_OINDEX[57])){pc=100007;continue L;}
+L_MOVETO[5]=C_RFLAG[4];
+case 100007:
+case 100008:
+if(!(L_MOVETO[4]==C_OINDEX[79])){pc=100009;continue L;}
+L_MOVETO[5]=C_RFLAG[8];
+case 100009:
+case 100010:
+L_MOVETO[0]=(((C_ROOMS[NR[NR_]+861]&L_MOVETO[5])==0))?1:0;
+if(!(((!L_MOVETO[2])&&L_MOVETO[0])||(((L_MOVETO[2]&&L_MOVETO[1])&&L_MOVETO[0])&&(L_MOVETO[5]!=C_RFLAG[2])))){pc=100011;continue L;}
+pc=800;continue L;
+case 100011:
+case 100012:
+case 500:
+L_MOVETO[3]=(1)?1:0;
+if(!((C_ROOMS[NR[NR_]+861]&C_RFLAG[7])==0)){pc=100013;continue L;}
+pc=600;continue L;
+case 100013:
+case 100014:
+RSPEAK(C_ROOMS,NR[NR_]+646);
+return L_MOVETO[3];
+case 600:
+if(!(WHO[WHO_]!=C_AINDEX[0])){pc=100015;continue L;}
+NEWSTA(C_ADVS,WHO[WHO_]+12,[0],0,NR,NR_,[0],0,[0],0);
+case 100015:
+case 100016:
+if(!(L_MOVETO[4]!=0)){pc=100017;continue L;}
+NEWSTA(L_MOVETO,4,[0],0,NR,NR_,[0],0,[0],0);
+case 100017:
+case 100018:
+C_PLAY[1]=NR[NR_];
+C_ADVS[WHO[WHO_]]=C_PLAY[1];
+SCRUPD(C_ROOMS,NR[NR_]+646);
+C_ROOMS[NR[NR_]+646]=0;
+return L_MOVETO[3];
+case 800:
+RSPSUB([428],0,C_OBJCTS,L_MOVETO[4]+250);
+return L_MOVETO[3];
+return L_MOVETO[3];
+}}
+/* tail.f */
+function SCORE(FLG,FLG_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_SCORE[15]=C_ADVS[C_PLAY[0]+4];
+if(!C_FINDEX[32]){pc=100001;continue L;}
+pc=60;continue L;
+case 100001:
+case 100002:
+if(!FLG[FLG_]){pc=100003;continue L;}
+var W=WSTART("' Your score would be',$");W.end();
+case 100003:
+case 100004:
+if(!(!FLG[FLG_])){pc=100005;continue L;}
+var W=WSTART("' Your score is',$");W.end();
+case 100005:
+case 100006:
+if(!(C_STATE[0]!=1)){pc=100007;continue L;}
+var W=WSTART("'+',I4,' [total of',I4,' points], in',I5,' moves.'");W.put(L_SCORE[15]);W.put(C_STATE[3]);W.put(C_STATE[0]);W.end();
+case 100007:
+case 100008:
+if(!(C_STATE[0]==1)){pc=100009;continue L;}
+var W=WSTART("'+',I4,' [total of',I4,' points], in',I5,' move.'");W.put(L_SCORE[15]);W.put(C_STATE[3]);W.put(C_STATE[0]);W.end();
+case 100009:
+case 100010:
+L_SCORE[16]=1;L_SCORE[17]=10;
+case 100011:
+if(L_SCORE[16]>L_SCORE[17]){pc=100012;continue L;}
+if(!(DIV(Math.imul(L_SCORE[15],20),C_STATE[3])>=L_SCORE[L_SCORE[16]-1])){pc=100013;continue L;}
+pc=50;continue L;
+case 100013:
+case 100014:
+case 99730:
+L_SCORE[16]+=1;pc=100011;continue L;
+case 100012:
+case 99731:
+case 50:
+RSPEAK([(484+L_SCORE[16])],0);
+return;
+case 60:
+if(!FLG[FLG_]){pc=100015;continue L;}
+var W=WSTART("' Your score in the endgame would be',$");W.end();
+case 100015:
+case 100016:
+if(!(!FLG[FLG_])){pc=100017;continue L;}
+var W=WSTART("' Your score in the endgame is',$");W.end();
+case 100017:
+case 100018:
+var W=WSTART("'+',I4,' [total of',I4,' points], in',I5,' moves.'");W.put(C_STATE[9]);W.put(C_STATE[10]);W.put(C_STATE[0]);W.end();
+L_SCORE[16]=1;L_SCORE[18]=5;
+case 100019:
+if(L_SCORE[16]>L_SCORE[18]){pc=100020;continue L;}
+if(!(DIV(Math.imul(C_STATE[9],20),C_STATE[10])>=L_SCORE[L_SCORE[16]+9])){pc=100021;continue L;}
+pc=80;continue L;
+case 100021:
+case 100022:
+case 99738:
+L_SCORE[16]+=1;pc=100019;continue L;
+case 100020:
+case 99739:
+case 80:
+RSPEAK([(786+L_SCORE[16])],0);
+return;
+return;
+}}
+/* tail.f */
+function SCRUPD(N,N_){
+var pc=0;L:for(;;)switch(pc){case 0:
+if(!C_FINDEX[32]){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+C_ADVS[C_PLAY[0]+4]=(C_ADVS[C_PLAY[0]+4]+N[N_]);
+C_STATE[2]=(C_STATE[2]+N[N_]);
+if(!(C_ADVS[C_PLAY[0]+4]<(C_STATE[3]-Math.imul(10,C_STATE[1])))){pc=100003;continue L;}
+return;
+case 100003:
+case 100004:
+if(!(!C_CEVENT[C_CINDEX[14]+50])){pc=100005;continue L;}
+C_CEVENT[C_CINDEX[14]]=15;
+case 100005:
+case 100006:
+C_CEVENT[C_CINDEX[14]+50]=(1)?1:0;
+return;
+case 100:
+C_STATE[9]=(C_STATE[9]+N[N_]);
+return;
+return;
+}}
+/* tail.f */
+function FINDXT(DIR,DIR_,RM,RM_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_FINDXT[0]=(1)?1:0;
+L_FINDXT[1]=C_ROOMS[RM[RM_]+216];
+if(!(L_FINDXT[1]==0)){pc=100001;continue L;}
+pc=1000;continue L;
+case 100001:
+case 100002:
+case 100:
+L_FINDXT[2]=C_EXITS[L_FINDXT[1]];
+C_CURXT[1]=(L_FINDXT[2]&C_XPARS[0]);
+C_CURXT[0]=((DIV((L_FINDXT[2]&(~C_XPARS[13])),C_XPARS[3])&C_XPARS[2])+1);
+pc=[110,120,130,130][C_CURXT[0]-1];if(pc!==undefined)continue L;
+BUG([10],0,C_CURXT,0);
+case 130:
+C_CURXT[4]=(C_EXITS[(L_FINDXT[1]+2)]&C_XPARS[0]);
+C_CURXT[3]=DIV(C_EXITS[(L_FINDXT[1]+2)],C_XPARS[4]);
+case 120:
+C_CURXT[2]=C_EXITS[(L_FINDXT[1]+1)];
+case 110:
+L_FINDXT[1]=(L_FINDXT[1]+C_XPARS[C_CURXT[0]+4]);
+if(!((L_FINDXT[2]&C_XPARS[1])==DIR[DIR_])){pc=100003;continue L;}
+return L_FINDXT[0];
+case 100003:
+case 100004:
+if(!((L_FINDXT[2]&C_XPARS[13])==0)){pc=100005;continue L;}
+pc=100;continue L;
+case 100005:
+case 100006:
+case 1000:
+L_FINDXT[0]=(0)?1:0;
+return L_FINDXT[0];
+return L_FINDXT[0];
+}}
+/* tail.f */
+function FWIM(F1,F1_,F2,F2_,RM,RM_,CON,CON_,ADV,ADV_,NOCARE,NOCARE_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_FWIM[0]=0;
+L_FWIM[1]=1;L_FWIM[2]=C_OBJCTS[0];
+case 100001:
+if(L_FWIM[1]>L_FWIM[2]){pc=100002;continue L;}
+if(!((((RM[RM_]==0)||(C_OBJCTS[L_FWIM[1]+2500]!=RM[RM_]))&&((ADV[ADV_]==0)||(C_OBJCTS[L_FWIM[1]+2750]!=ADV[ADV_])))&&((CON[CON_]==0)||(C_OBJCTS[L_FWIM[1]+3000]!=CON[CON_])))){pc=100003;continue L;}
+pc=99754;continue L;
+case 100003:
+case 100004:
+if(!((C_OBJCTS[L_FWIM[1]+1000]&C_OFLAGS[0])==0)){pc=100005;continue L;}
+pc=99754;continue L;
+case 100005:
+case 100006:
+if(!(((!NOCARE[NOCARE_])&&((C_OBJCTS[L_FWIM[1]+1000]&C_OFLAGS[2])==0))||(((C_OBJCTS[L_FWIM[1]+1000]&F1[F1_])==0)&&((C_OBJCTS[L_FWIM[1]+1250]&F2[F2_])==0)))){pc=100007;continue L;}
+pc=500;continue L;
+case 100007:
+case 100008:
+if(!(L_FWIM[0]==0)){pc=100009;continue L;}
+pc=400;continue L;
+case 100009:
+case 100010:
+L_FWIM[0]=(-L_FWIM[0]);
+return L_FWIM[0];
+case 400:
+L_FWIM[0]=L_FWIM[1];
+case 500:
+if(!((C_OBJCTS[L_FWIM[1]+1250]&C_OFLAGS[28])==0)){pc=100011;continue L;}
+pc=99754;continue L;
+case 100011:
+case 100012:
+L_FWIM[3]=1;L_FWIM[4]=C_OBJCTS[0];
+case 100013:
+if(L_FWIM[3]>L_FWIM[4]){pc=100014;continue L;}
+if(!(((C_OBJCTS[L_FWIM[3]+3000]!=L_FWIM[1])||((C_OBJCTS[L_FWIM[3]+1000]&C_OFLAGS[0])==0))||(((C_OBJCTS[L_FWIM[3]+1000]&F1[F1_])==0)&&((C_OBJCTS[L_FWIM[3]+1250]&F2[F2_])==0)))){pc=100015;continue L;}
+pc=99766;continue L;
+case 100015:
+case 100016:
+if(!(L_FWIM[0]==0)){pc=100017;continue L;}
+pc=600;continue L;
+case 100017:
+case 100018:
+L_FWIM[0]=(-L_FWIM[0]);
+return L_FWIM[0];
+case 600:
+L_FWIM[0]=L_FWIM[3];
+case 99766:
+L_FWIM[3]+=1;pc=100013;continue L;
+case 100014:
+case 99767:
+case 99754:
+L_FWIM[1]+=1;pc=100001;continue L;
+case 100002:
+case 99755:
+return L_FWIM[0];
+return L_FWIM[0];
+}}
+/* tail.f */
+function* YESNO(Q,Q_,Y,Y_,N,N_){
+var pc=0;L:for(;;)switch(pc){case 0:
+case 100:
+RSPEAK(Q,Q_);
+var R=RSTART("A1",yield READ);L_YESNO[0]=R();
+if(!((L_YESNO[0]=="Y")||(L_YESNO[0]=="y"))){pc=100001;continue L;}
+pc=200;continue L;
+case 100001:
+case 100002:
+if(!((L_YESNO[0]=="N")||(L_YESNO[0]=="n"))){pc=100003;continue L;}
+pc=300;continue L;
+case 100003:
+case 100004:
+RSPEAK([6],0);
+pc=100;continue L;
+case 200:
+L_YESNO[1]=(1)?1:0;
+RSPEAK(Y,Y_);
+return L_YESNO[1];
+case 300:
+L_YESNO[1]=(0)?1:0;
+RSPEAK(N,N_);
+return L_YESNO[1];
+return L_YESNO[1];
+}}
+/* tail.f */
+function ROBADV(ADV,ADV_,NR,NR_,NC,NC_,NA,NA_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_ROBADV[0]=0;
+L_ROBADV[1]=1;L_ROBADV[2]=C_OBJCTS[0];
+case 100001:
+if(L_ROBADV[1]>L_ROBADV[2]){pc=100002;continue L;}
+if(!(((C_OBJCTS[L_ROBADV[1]+2750]!=ADV[ADV_])||(C_OBJCTS[L_ROBADV[1]+1750]<=0))||((C_OBJCTS[L_ROBADV[1]+1250]&C_OFLAGS[18])!=0))){pc=100003;continue L;}
+pc=99776;continue L;
+case 100003:
+case 100004:
+NEWSTA(L_ROBADV,1,[0],0,NR,NR_,NC,NC_,NA,NA_);
+L_ROBADV[0]=(L_ROBADV[0]+1);
+case 99776:
+L_ROBADV[1]+=1;pc=100001;continue L;
+case 100002:
+case 99777:
+return L_ROBADV[0];
+return L_ROBADV[0];
+}}
+/* tail.f */
+function ROBRM(RM,RM_,PR,PR_,NR,NR_,NC,NC_,NA,NA_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_ROBRM[2]=0;
+L_ROBRM[3]=1;L_ROBRM[4]=C_OBJCTS[0];
+case 100001:
+if(L_ROBRM[3]>L_ROBRM[4]){pc=100002;continue L;}
+if(!(!QHERE(L_ROBRM,3,RM,RM_))){pc=100003;continue L;}
+pc=99780;continue L;
+case 100003:
+case 100004:
+if(!((((C_OBJCTS[L_ROBRM[3]+1750]<=0)||((C_OBJCTS[L_ROBRM[3]+1250]&C_OFLAGS[18])!=0))||((C_OBJCTS[L_ROBRM[3]+1000]&C_OFLAGS[0])==0))||(!PROB(PR,PR_,PR,PR_)))){pc=100005;continue L;}
+pc=50;continue L;
+case 100005:
+case 100006:
+NEWSTA(L_ROBRM,3,[0],0,NR,NR_,NC,NC_,NA,NA_);
+L_ROBRM[2]=(L_ROBRM[2]+1);
+C_OBJCTS[L_ROBRM[3]+1250]=(C_OBJCTS[L_ROBRM[3]+1250]|C_OFLAGS[29]);
+pc=99780;continue L;
+case 50:
+if(!((C_OBJCTS[L_ROBRM[3]+1250]&C_OFLAGS[21])!=0)){pc=100007;continue L;}
+L_ROBRM[2]=(L_ROBRM[2]+ROBADV([OACTOR(L_ROBRM,3)],0,NR,NR_,NC,NC_,NA,NA_));
+case 100007:
+case 100008:
+case 99780:
+L_ROBRM[3]+=1;pc=100001;continue L;
+case 100002:
+case 99781:
+return L_ROBRM[2];
+return L_ROBRM[2];
+}}
+/* tail.f */
+function WINNIN(VL,VL_,HR,HR_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_WINNIN[2]=C_OBJCTS[VL[VL_]+2250];
+L_WINNIN[3]=(L_WINNIN[2]-FIGHTS(HR,HR_,[+1],0));
+L_WINNIN[1]=(PROB([90],0,[100],0))?1:0;
+if(!(L_WINNIN[3]>3)){pc=100001;continue L;}
+return L_WINNIN[1];
+case 100001:
+case 100002:
+L_WINNIN[1]=(PROB([75],0,[85],0))?1:0;
+if(!(L_WINNIN[3]>0)){pc=100003;continue L;}
+return L_WINNIN[1];
+case 100003:
+case 100004:
+L_WINNIN[1]=(PROB([50],0,[30],0))?1:0;
+if(!(L_WINNIN[3]==0)){pc=100005;continue L;}
+return L_WINNIN[1];
+case 100005:
+case 100006:
+L_WINNIN[1]=(PROB([25],0,[25],0))?1:0;
+if(!(L_WINNIN[2]>1)){pc=100007;continue L;}
+return L_WINNIN[1];
+case 100007:
+case 100008:
+L_WINNIN[1]=(PROB([10],0,[0],0))?1:0;
+return L_WINNIN[1];
+return L_WINNIN[1];
+}}
+/* tail.f */
+function FIGHTS(H,H_,FLG,FLG_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_FIGHTS[0]=((L_FIGHTS[1]+DIV((Math.imul((L_FIGHTS[2]-L_FIGHTS[1]),C_ADVS[H[H_]+4])+DIV(C_STATE[3],2)),C_STATE[3])))|0;
+if(!FLG[FLG_]){pc=100001;continue L;}
+L_FIGHTS[0]=(L_FIGHTS[0]+C_ADVS[H[H_]+20]);
+case 100001:
+case 100002:
+return L_FIGHTS[0];
+return L_FIGHTS[0];
+}}
+/* tail.f */
+function VILSTR(V,V_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_VILSTR[0]=C_OBJCTS[V[V_]+2250];
+if(!(L_VILSTR[0]<=0)){pc=100001;continue L;}
+return L_VILSTR[0];
+case 100001:
+case 100002:
+if(!((V[V_]!=C_OINDEX[39])||(!C_FINDEX[34]))){pc=100003;continue L;}
+pc=100;continue L;
+case 100003:
+case 100004:
+C_FINDEX[34]=(0)?1:0;
+L_VILSTR[0]=Math.min(L_VILSTR[0],2);
+case 100:
+L_VILSTR[1]=1;L_VILSTR[2]=C_VILL[0];
+case 100005:
+if(L_VILSTR[1]>L_VILSTR[2]){pc=100006;continue L;}
+if(!((C_VILL[L_VILSTR[1]]==V[V_])&&(C_PRSVEC[1]==C_VILL[L_VILSTR[1]+12]))){pc=100007;continue L;}
+L_VILSTR[0]=Math.max(1,(L_VILSTR[0]-1));
+case 100007:
+case 100008:
+case 99802:
+L_VILSTR[1]+=1;pc=100005;continue L;
+case 100006:
+case 99803:
+return L_VILSTR[0];
+return L_VILSTR[0];
+}}
+/* tail.f */
+function GTTIME(T,T_){
+var pc=0;L:for(;;)switch(pc){case 0:
+ZTIME(L_GTTIME,0,L_GTTIME,1,L_GTTIME,2);
+T[T_]=(((Math.imul(L_GTTIME[0],60)+L_GTTIME[1])-(Math.imul(C_TIME[1],60)+C_TIME[2])))|0;
+if(!(T[T_]<0)){pc=100001;continue L;}
+T[T_]=(T[T_]+1440);
+case 100001:
+case 100002:
+T[T_]=(T[T_]+C_TIME[0]);
+return;
+return;
+}}
+/* tail.f */
+function OPNCLS(OBJ,OBJ_,SO,SO_,SC,SC_){
+function SF_OPNCLS_QOPEN(O){return ((C_OBJCTS[O+1250]&C_OFLAGS[28])!=0)}
+var pc=0;L:for(;;)switch(pc){case 0:
+L_OPNCLS[1]=(1)?1:0;
+if(!(C_PRSVEC[0]==C_VINDEX[34])){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+if(!(C_PRSVEC[0]==C_VINDEX[33])){pc=100003;continue L;}
+pc=50;continue L;
+case 100003:
+case 100004:
+L_OPNCLS[1]=(0)?1:0;
+return L_OPNCLS[1];
+case 50:
+if(!SF_OPNCLS_QOPEN(OBJ[OBJ_])){pc=100005;continue L;}
+pc=200;continue L;
+case 100005:
+case 100006:
+RSPEAK(SO,SO_);
+C_OBJCTS[OBJ[OBJ_]+1250]=(C_OBJCTS[OBJ[OBJ_]+1250]|C_OFLAGS[28]);
+return L_OPNCLS[1];
+case 100:
+if(!(!SF_OPNCLS_QOPEN(OBJ[OBJ_]))){pc=100007;continue L;}
+pc=200;continue L;
+case 100007:
+case 100008:
+RSPEAK(SC,SC_);
+C_OBJCTS[OBJ[OBJ_]+1250]=(C_OBJCTS[OBJ[OBJ_]+1250]&(~C_OFLAGS[28]));
+return L_OPNCLS[1];
+case 200:
+RSPEAK([(125+RND([3],0))],0);
+return L_OPNCLS[1];
+return L_OPNCLS[1];
+}}
+/* tail.f */
+function LIT(RM,RM_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_LIT[1]=(1)?1:0;
+if(!((C_ROOMS[RM[RM_]+861]&C_RFLAG[1])!=0)){pc=100001;continue L;}
+return L_LIT[1];
+case 100001:
+case 100002:
+L_LIT[2]=1;L_LIT[3]=C_OBJCTS[0];
+case 100003:
+if(L_LIT[2]>L_LIT[3]){pc=100004;continue L;}
+if(!QHERE(L_LIT,2,RM,RM_)){pc=100005;continue L;}
+pc=100;continue L;
+case 100005:
+case 100006:
+L_LIT[4]=C_OBJCTS[L_LIT[2]+2750];
+if(!(L_LIT[4]<=0)){pc=100007;continue L;}
+pc=99818;continue L;
+case 100007:
+case 100008:
+if(!(C_ADVS[L_LIT[4]]!=RM[RM_])){pc=100009;continue L;}
+pc=99818;continue L;
+case 100009:
+case 100010:
+case 100:
+if(!((C_OBJCTS[L_LIT[2]+1000]&C_OFLAGS[15])!=0)){pc=100011;continue L;}
+return L_LIT[1];
+case 100011:
+case 100012:
+if(!(((C_OBJCTS[L_LIT[2]+1000]&C_OFLAGS[0])==0)||(((C_OBJCTS[L_LIT[2]+1000]&C_OFLAGS[4])==0)&&((C_OBJCTS[L_LIT[2]+1250]&C_OFLAGS[28])==0)))){pc=100013;continue L;}
+pc=99818;continue L;
+case 100013:
+case 100014:
+L_LIT[5]=1;L_LIT[6]=C_OBJCTS[0];
+case 100015:
+if(L_LIT[5]>L_LIT[6]){pc=100016;continue L;}
+if(!((C_OBJCTS[L_LIT[5]+3000]==L_LIT[2])&&((C_OBJCTS[L_LIT[5]+1000]&C_OFLAGS[15])!=0))){pc=100017;continue L;}
+return L_LIT[1];
+case 100017:
+case 100018:
+case 99830:
+L_LIT[5]+=1;pc=100015;continue L;
+case 100016:
+case 99831:
+case 99818:
+L_LIT[2]+=1;pc=100003;continue L;
+case 100004:
+case 99819:
+L_LIT[1]=(0)?1:0;
+return L_LIT[1];
+return L_LIT[1];
+}}
+/* tail.f */
+function WEIGHT(RM,RM_,CN,CN_,AD,AD_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_WEIGHT[1]=0;
+L_WEIGHT[2]=1;L_WEIGHT[3]=C_OBJCTS[0];
+case 100001:
+if(L_WEIGHT[2]>L_WEIGHT[3]){pc=100002;continue L;}
+if(!(C_OBJCTS[L_WEIGHT[2]+2000]>=10000)){pc=100003;continue L;}
+pc=99834;continue L;
+case 100003:
+case 100004:
+if(!((QHERE(L_WEIGHT,2,RM,RM_)&&(RM[RM_]!=0))||((C_OBJCTS[L_WEIGHT[2]+2750]==AD[AD_])&&(AD[AD_]!=0)))){pc=100005;continue L;}
+pc=50;continue L;
+case 100005:
+case 100006:
+L_WEIGHT[4]=L_WEIGHT[2];
+case 25:
+L_WEIGHT[4]=C_OBJCTS[L_WEIGHT[4]+3000];
+if(!(L_WEIGHT[4]==0)){pc=100007;continue L;}
+pc=99834;continue L;
+case 100007:
+case 100008:
+if(!(L_WEIGHT[4]!=CN[CN_])){pc=100009;continue L;}
+pc=25;continue L;
+case 100009:
+case 100010:
+case 50:
+L_WEIGHT[1]=(L_WEIGHT[1]+C_OBJCTS[L_WEIGHT[2]+2000]);
+case 99834:
+L_WEIGHT[2]+=1;pc=100001;continue L;
+case 100002:
+case 99835:
+return L_WEIGHT[1];
+return L_WEIGHT[1];
+}}
+/* tail.f */
+function GHERE(OBJ,OBJ_,RM,RM_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_GHERE[0]=(1)?1:0;
+pc=[1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,2000,3000,4000,5000,5000,5000,6000,7000,8000,9000,9100,8000,10000][(OBJ[OBJ_]-C_STAR[1])-1];if(pc!==undefined)continue L;
+BUG([60],0,OBJ,OBJ_);
+case 1000:
+return L_GHERE[0];
+case 2000:
+L_GHERE[0]=((((RM[RM_]>=C_RINDEX[7])&&(RM[RM_]<C_RINDEX[9]))||(RM[RM_]==C_RINDEX[54])))?1:0;
+return L_GHERE[0];
+case 3000:
+L_GHERE[0]=((((RM[RM_]>=C_RINDEX[7])&&(RM[RM_]<C_RINDEX[9]))&&(RM[RM_]!=C_RINDEX[8])))?1:0;
+return L_GHERE[0];
+case 4000:
+L_GHERE[0]=(((RM[RM_]>=C_RINDEX[56])&&(RM[RM_]<=C_RINDEX[59])))?1:0;
+return L_GHERE[0];
+case 5000:
+L_GHERE[0]=(((RM[RM_]>=C_RINDEX[56])&&(RM[RM_]<C_RINDEX[59])))?1:0;
+return L_GHERE[0];
+case 6000:
+L_GHERE[0]=(((C_ROOMS[RM[RM_]+861]&(C_RFLAG[3]+C_RFLAG[6]))!=0))?1:0;
+return L_GHERE[0];
+case 7000:
+L_GHERE[0]=(((((RM[RM_]>=C_RINDEX[66])&&(RM[RM_]<=C_RINDEX[68]))||((RM[RM_]>=C_RINDEX[71])&&(RM[RM_]<=C_RINDEX[75])))||(RM[RM_]==C_RINDEX[76])))?1:0;
+return L_GHERE[0];
+case 8000:
+L_GHERE[0]=((((RM[RM_]>=C_RINDEX[64])&&(RM[RM_]<=C_RINDEX[68]))||(RM[RM_]==C_RINDEX[76])))?1:0;
+return L_GHERE[0];
+case 9100:
+if(!(RM[RM_]==C_RINDEX[69])){pc=100001;continue L;}
+return L_GHERE[0];
+case 100001:
+case 100002:
+case 9000:
+L_GHERE[0]=((((RM[RM_]>=C_RINDEX[64])&&(RM[RM_]<=C_RINDEX[66]))||((RM[RM_]>=C_RINDEX[70])&&(RM[RM_]<=C_RINDEX[72]))))?1:0;
+return L_GHERE[0];
+case 10000:
+L_GHERE[0]=(((((RM[RM_]==C_RINDEX[69])||(RM[RM_]==C_RINDEX[78]))||(RM[RM_]==C_RINDEX[79]))||(RM[RM_]==C_RINDEX[80])))?1:0;
+return L_GHERE[0];
+return L_GHERE[0];
+}}
+/* tail.f */
+function MRHERE(RM,RM_){
+var pc=0;L:for(;;)switch(pc){case 0:
+if(!((RM[RM_]<C_RINDEX[70])||(RM[RM_]>C_RINDEX[75]))){pc=100001;continue L;}
+pc=100;continue L;
+case 100001:
+case 100002:
+L_MRHERE[0]=1;
+if(!(((RM[RM_]-C_RINDEX[70])%2)==DIV(C_FINDEX[61],180))){pc=100003;continue L;}
+L_MRHERE[0]=2;
+case 100003:
+case 100004:
+return L_MRHERE[0];
+case 100:
+L_MRHERE[0]=0;
+if(!((Math.abs((C_FINDEX[62]-RM[RM_]))!=1)||((C_FINDEX[61]%180)==0))){pc=100005;continue L;}
+return L_MRHERE[0];
+case 100005:
+case 100006:
+L_MRHERE[0]=1;
+if(!(((RM[RM_]<C_FINDEX[62])&&(C_FINDEX[61]<180))||((RM[RM_]>C_FINDEX[62])&&(C_FINDEX[61]>180)))){pc=100007;continue L;}
+L_MRHERE[0]=2;
+case 100007:
+case 100008:
+return L_MRHERE[0];
+return L_MRHERE[0];
+}}
+/* tail.f */
+function ENCRYP(INW,INW_,OUTW,OUTW_){
+var pc=0;L:for(;;)switch(pc){case 0:
+L_ENCRYP[18]=0;
+L_ENCRYP[19]=0;
+L_ENCRYP[20]=1;
+L_ENCRYP[21]=1;L_ENCRYP[22]=6;
+case 100001:
+if(L_ENCRYP[21]>L_ENCRYP[22]){pc=100002;continue L;}
+L_ENCRYP[L_ENCRYP[21]+11]=(ICHAR(L_ENCRYP[L_ENCRYP[21]-1])-64);
+if(!(ICHAR(INW[INW_+L_ENCRYP[20]-1])<=64)){pc=100003;continue L;}
+L_ENCRYP[20]=1;
+case 100003:
+case 100004:
+L_ENCRYP[L_ENCRYP[21]+5]=(ICHAR(INW[INW_+L_ENCRYP[20]-1])-64);
+L_ENCRYP[19]=(L_ENCRYP[19]+L_ENCRYP[L_ENCRYP[21]+11]);
+L_ENCRYP[18]=(L_ENCRYP[18]+L_ENCRYP[L_ENCRYP[21]+5]);
+L_ENCRYP[20]=(L_ENCRYP[20]+1);
+case 99854:
+L_ENCRYP[21]+=1;pc=100001;continue L;
+case 100002:
+case 99855:
+L_ENCRYP[23]=(((L_ENCRYP[18]%8)+Math.imul(8,(L_ENCRYP[19]%8))))|0;
+L_ENCRYP[21]=1;L_ENCRYP[24]=6;
+case 100005:
+if(L_ENCRYP[21]>L_ENCRYP[24]){pc=100006;continue L;}
+L_ENCRYP[20]=(((L_ENCRYP[L_ENCRYP[21]+5]^L_ENCRYP[L_ENCRYP[21]+11])^L_ENCRYP[23])&31);
+L_ENCRYP[23]=((L_ENCRYP[23]+1)%32);
+if(!(L_ENCRYP[20]>26)){pc=100007;continue L;}
+L_ENCRYP[20]=(L_ENCRYP[20]%26);
+case 100007:
+case 100008:
+OUTW[OUTW_+L_ENCRYP[21]-1]=String.fromCharCode((Math.max(1,L_ENCRYP[20])+64));
+case 99858:
+L_ENCRYP[21]+=1;pc=100005;continue L;
+case 100006:
+case 99859:
+return;
+return;
+}}
+/* machdep.f */
+function EXIT(){
+throw STOP;
+return;
+}
+/* machdep.f */
+function ZTIME(H,H_,M,M_,S,S_){
+GETTIM(H,H_,M,M_,S,S_);
+return;
+return;
+}
+/* machdep.f */
+function ZDATE(I,I_,J,J_,K,K_){
+I[I_]=11;
+J[J_]=11;
+K[K_]=11;
+return;
+return;
+}
+/* machdep.f */
+function SETRAN(I,I_){
+C_RANSD[0]=I[I_];
+return;
+return;
+}
+/* machdep.f */
+function RND(X,X_){
+C_RANSD[0]=((Math.imul(C_RANSD[0],69069)+1))|0;
+L_RND[1]=DIV(16384,X[X_]);
+L_RND[2]=DIV(Math.abs(C_RANSD[0]),L_RND[1]);
+L_RND[0]=(L_RND[2]%X[X_]);
+return L_RND[0];
+return L_RND[0];
+}
+/* machdep.f */
+function G50(C,C_){
+L_G50[1]=ICHAR(C[C_]);
+L_G50[0]=0;
+if(((L_G50[1]>=65)&&(L_G50[1]<=90))){L_G50[0]=(L_G50[1]-64);}
+if(((L_G50[1]>=97)&&(L_G50[1]<=122))){L_G50[0]=(L_G50[1]-96);}
+if(((L_G50[1]>=48)&&(L_G50[1]<=57))){L_G50[0]=(L_G50[1]-18);}
+if((L_G50[1]==45)){L_G50[0]=27;}
+return L_G50[0];
+return L_G50[0];
+}
 function EXIT_(){throw STOP}
 /* ---------- zork.c: the first room is out on the terminal before the program behind it has been loaded ---------- */
 function* start(){
-  if(!DEC){
-    pr('You are in an open field west of a big white house with a boarded\n');
-    pr('front door.\n');
-    pr('There is a small mailbox here.\n'); /* zork.c prints the > too; here the game's own first prompt is that one */
-  }
+  pr('You are in an open field west of a big white house with a boarded\n');
+  pr('front door.\n');
+  pr('There is a small mailbox here.\n'); /* zork.c prints the > too; here the game's own first prompt is that one */
   yield* DUNGEO();
 }
 function flush(){if(o){P.say([o]);o=''}}
-var t0=Date.now(),turns=0;
-function done(){ /* the game over. On the DEC-20 its CALL EXIT goes to FOROTS, which types the CPU and elapsed times, as
-                    FORTRAN-20 V11's FOROTS did for ADVENTURE on a real TOPS-20, and the EXEC's @ follows; 4.3BSD's just stops */
-  flush();
-  if(!DEC)return;
-  function f(s){var cs=Math.round(s*100),h=Math.floor(cs/360000),m=Math.floor(cs/6000)%60,x=(cs%6000)/100;
-    return (h?h+':'+P.p2(m)+':':m?m+':':'')+(h||m?(x<10?'0':''):'')+x.toFixed(2)}
-  P.say(['','CPU time '+f(0.31+turns*0.04)+'   Elapsed time '+f((Date.now()-t0)/1000)]);
-}
 function step(v){
   for(;;){
     var r;
     try{r=G.next(v)}
     catch(e){
-      if(e===STOP){done();return}
+      if(e===STOP){flush();return}
       if(e instanceof RangeError||e instanceof TypeError){flush();P.typeLine('zork: core dumped','err');return}
       throw e;
     }
-    if(r.done){done();return}
+    if(r.done){flush();return}
     if(pipe){if(np>pipe.length+2){flush();return}v=np<pipe.length?pipe[np]:null;np++;continue} /* the end of a pipe is the end of the input, as it was */
     var p=o;o='';
     P.ask(p,function again(l){
-      if(l===P.INT){if(DEC){flush();return}P.ask('',again,true);return} /* signal(2,1) */
-      turns++;step(l);
+      if(l===P.INT){P.ask('',again,true);return} /* signal(2,1) */
+      step(l);
     },true);
     return;
   }
