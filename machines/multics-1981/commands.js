@@ -1863,9 +1863,9 @@ cmd(['send_mail','sdm'],function(a){sendMail(a,'send_mail')});
 /* ---------- help and list_help: the info segments in >doc>info ----------
    As MR12.8's help prints them (DPS8M): the info's lines a page at a time, as help paged them there for this terminal,
    with its "More help?" between the pages (infosegs.js, read in the first time; M.INFO in info.js). The answers:
-   yes, no (next, n), quit (q: a blank line first), rest (r), skip (s: on to the next page's question), brief (bf), ? and
-   help (the responses), nothing (the question again), and anything else help's "Unknown response". -all prints every
-   page, -brief the summary, -header the heading line alone. */
+   yes, no (next, n), quit (q: a blank line first), rest (r), skip (s: on to the next page's question), brief (bf), ?, help
+   (h RESPONSE_NAME: that response's own help), list_responses (lr), "." (the version), nothing (the question again),
+   and anything else help's "Unknown response". -all prints every page, -brief the summary, -header the heading line alone. */
 var HELP_RESPONSES=['List of responses for most infos:',' yes, y',' rest {-section | -unseen} {-top},','    r {-scn | -uns} {-t}',
   ' skip {-section | -seen | -rest},','    s {-scn | -seen | -rest}',' next, no, n',' quit, q','',' brief, bf',' control_arg {STRs} {-case_sensitive},',
   '    ca {STRs} {-cs}','',' titles {-top | -unseen},','  title {-t | -uns}',' section {STRs} {-case_sensitive} {-top},','    scn  {STRs} {-cs} {-t}',
@@ -1874,6 +1874,107 @@ var HELP_RESPONSES=['List of responses for most infos:',' yes, y',' rest {-secti
   '    find   {STRs} {-cs} {-t}',' info {INFO_NAME} {-list|-ls}',' all_paragraphs, all',' help {RESPONSE_NAME} {-brief | -control_arg STR},',
   '    h {RESPONSE_NAME} {-bf | -ca STR}',' list_responses, list_requests, lr',' ?',' .',' .. MULTICS_COMMAND_LINE']; /* MR12.8's, typed at "More help?" */
 var HELP_MORE=['','For more information about any response above, type:','   help RESPONSE_NAME','or:','   help RESPONSE_NAME -brief','For example:','   help scn'];
+/* help's own help at "More help?" (help version 2.00, its texts M.HELPRESP in infosegs.js): list_responses' summary, and
+   help RESPONSE_NAME, the response's text between a "help response" heading and a closing line of dashes */
+var HRESP=null;
+function helpResp(){
+  if(HRESP)return HRESP;
+  HRESP={lr:[],r:[]};var cur=null;
+  M.HELPRESP.replace(/^\n/,'').replace(/\n$/,'').split('\n').forEach(function(l){
+    var m=/^@r (\S+) (.*)$/.exec(l);
+    if(m){cur={date:m[1],names:m[2],body:[]};HRESP.r.push(cur);return}
+    if(l==='@lr'){cur={body:HRESP.lr};return}
+    cur.body.push(l);
+  });
+  return HRESP;
+}
+function helpBad(why){return [''].concat(helpFold('help (help): '+why),[''])} /* a control argument help does not take: two blank lines after */
+function helpH(W){ /* help {RESPONSE_NAME} {-brief | -control_arg STR}: the lines to print before the question again */
+  var R=helpResp(),name=null,bf=false,ca=null;
+  for(var k=0;k<W.length;k++){
+    var x=W[k];
+    if(x==='-brief'||x==='-bf')bf=true;
+    else if(x==='-control_arg'||x==='-ca'){
+      if(k+1>=W.length)return ['','help (help): Expected argument missing. Missing operand for: -control_arg'];
+      if(W[k+1].charAt(0)==='-')return helpBad('Specified control argument is not accepted. Unsupported control arg: '+W[k+1]);
+      ca=W[++k];
+    }
+    else if(x.charAt(0)==='-')return helpBad('Specified control argument is not accepted. Unsupported control arg: '+x);
+    else name=x; /* of two names, the last */
+  }
+  if(name===null)return [''].concat(HELP_RESPONSES,HELP_MORE);
+  var r=R.r.filter(function(r){return r.names.split(', ').indexOf(name)>=0})[0];
+  if(!r)return ['','help (help): No information found for TOPIC: '+name];
+  var body=[];
+  if(bf)body=helpBrief(r.body);
+  if(ca!==null){ /* as the control_arg response would, with the response's text as the info */
+    var m=helpCa(r.body,[ca],false);
+    if(body.length)body.push('');
+    body=body.concat(m.length?m:helpNoItem([ca]).concat([''],helpFold('help (help): The request line has been aborted.  Executing string: control_arg "'+ca+'"')));
+  }
+  if(!bf&&ca===null)body=r.body;
+  var hd='  /* --  help response:  '+r.date+'  '+r.names+'  ';
+  return [''].concat(helpFold(hd+'-'.repeat(20)),[''],body,[''],helpFold('     '+'-'.repeat(hd.length+15)+' */'));
+}
+function helpSecs(body){ /* a text in its sections: the lines up to each blank one */
+  var S=[[]];body.forEach(function(l){if(l==='')S.push([]);else S[S.length-1].push(l)});return S.filter(function(s){return s.length});
+}
+function helpItems(s){return /^(Arguments|Control arguments|List of .*?)( \(.*\))?:$/.test(s[0])?s.slice(1).filter(function(l){return !/^ /.test(l)}):null}
+function helpBrief(body){ /* -brief: the Syntax section, then each Arguments and Control arguments section's item names in a row,
+   three blanks apart; an item whose first name is longer than 16 has its other names on the line below, two further in */
+  var S=helpSecs(body),L=S[0].slice();
+  S.slice(1).forEach(function(s){
+    var it=helpItems(s);if(!it)return;
+    var r1=' ',r2=' ';
+    it.forEach(function(x,k){
+      var p=x.split(', '),a=x,b='';
+      if(p.length>1&&p[0].length>16){a=p[0]+',';b='  '+p.slice(1).join(', ')}
+      if(k){r1+='   ';r2+='   '}
+      var w=Math.max(a.length,b.length);r1+=a.padEnd(w);r2+=b.padEnd(w);
+    });
+    L=L.concat(['',s[0],r1.replace(/ +$/,'')],r2.trim()?[r2.replace(/ +$/,'')]:[]);
+  });
+  return L;
+}
+function helpCa(body,strs,cs){ /* the control_arg response: each item whose names contain one of the STRs, under its section's
+   title; the names in lower case unless -case_sensitive, the STRs as typed */
+  var L=[];
+  helpSecs(body).forEach(function(s){
+    if(!helpItems(s))return;
+    var M0=[];
+    for(var k=1;k<s.length;k++)if(!/^ /.test(s[k])&&strs.some(function(x){return (cs?s[k]:s[k].toLowerCase()).indexOf(x)>=0})){
+      M0.push(s[k]);for(var j=k+1;j<s.length&&/^ /.test(s[j]);j++)M0.push(s[j]);
+    }
+    if(M0.length)L=L.concat(L.length?['']:[],[s[0]],M0);
+  });
+  return L;
+}
+function helpNoItem(strs){return ['help (control_arg): No item name matches:','   control_arg:  '+strs.join(' ')]}
+function helpLr(W){ /* list_responses {STRs} {-all | -exact}: the summary, or the requests a name of which has a STR at the start
+   or end of one of its words; with -exact, those with a name that is a STR, each with the last request's description */
+  var L=helpResp().lr,E=[],S=[],ex=false;
+  W.forEach(function(x){if(x==='-exact')ex=true;else if(x!=='-all'&&x!=='-a')S.push(x)});
+  if(!S.length)return L.slice();
+  L.forEach(function(l){if(/^\S/.test(l)&&!/^(Summary|Use )/.test(l))E.push([l]);else if(/^ /.test(l)&&E.length)E[E.length-1].push(l)});
+  function names(e){return e.map(function(l){return l.slice(0,28).trim()}).join(' ').split(',').map(function(x){return x.trim()}).filter(Boolean)}
+  function desc(e){return e.map(function(l){return l.slice(28).trim()}).join(' ')}
+  var out=[];
+  E.forEach(function(e){
+    var N=names(e),hit=S.some(function(x){return N.some(function(n){
+      if(ex)return n===x;
+      return n.split(/[._\-$]/).some(function(w){return w.indexOf(x)===0||w.length>=x.length&&w.slice(-x.length)===x})})});
+    if(hit)out=out.concat(ex?[N.join(', '),'   '+desc(E[E.length-1])]:e);
+  });
+  return out;
+}
+function helpOwn(c,W){ /* ?, list_responses, help and "." at "More help?": the lines they print, or null for any other response */
+  if((c==='?'||c==='.')&&W.length)return ['','help ('+c+'): No arguments may be given.'];
+  if(c==='?')return [''].concat(HELP_RESPONSES);
+  if(c==='list_responses'||c==='list_requests'||c==='lr')return helpLr(W);
+  if(c==='help'||c==='h')return helpH(W);
+  if(c==='.')return ['','help version: 2.00'];
+  return null;
+}
 cmd(['help'],function(a){later('infosegs.js',function(){helpRun(a)})});
 function helpRun(a){
   var o={},T=[],i;
@@ -1885,6 +1986,7 @@ function helpRun(a){
     else if(x.charAt(0)==='-'){err('help: Specified control argument is not accepted. '+x);return}
     else T.push(x.replace(/\.info$/,''));
   }
+  T.sort(); /* the infos in order of their names, as MR12.8's help printed ready.info before runoff.info for help runoff ready */
   if(!T.length)T=['help_system.gi']; /* help alone: help_system.gi, as MR12.8's help under DPS8M asks for it; a 1981 system with only these infos does not have it */
   (function next(k){
     if(k>=T.length)return;
@@ -1925,8 +2027,7 @@ function helpRun(a){
         if(c==='rest'||c==='r'){say(rest(i+1));end();return}
         if(c==='skip'||c==='s'){if(!Q[i+1]){done();return}again(i+1,[]);return}
         if(c==='brief'||c==='bf'){again(i,[''].concat((I.brief||[]).slice(3)));return}
-        if(c==='?'||c==='list_responses'||c==='list_requests'||c==='lr'){again(i,[''].concat(HELP_RESPONSES));return}
-        if(c==='help'||c==='h'){again(i,[''].concat(HELP_RESPONSES,HELP_MORE));return}
+        var H=helpOwn(c,w.split(/\s+/).slice(1));if(H){again(i,H);return}
         if(!w){again(i,[]);return} /* an empty answer: the question again */
         again(i,['','help: Unknown response "'+w+'".  Type "?" for possible responses.']);
       },true);
@@ -1936,14 +2037,16 @@ function helpRun(a){
 /* an info told in paragraphs (@p in infosegs.js): help works out its pages. Each paragraph counts its lines, the blank one
    before it too; a page is the paragraphs that fit 24 lines (one at least), and its question names each section in it with
    the lines it shows there ("more" when the section began before: "Control requests (13 more)  &  Built-in symbols (6).").
-   The responses that move about in it, as MR12.8's help does them under DPS8M: yes, rest; skip (the question again; -section:
+   The responses that move about in it, as MR12.8's help does them under DPS8M: yes, rest; rest -section, -unseen, -top;
+   top (-section); header; unseen and every (in and out of asking only about unseen paragraphs); control_arg; all; find_info
+   and info (this info being one unnamed block); skip (the question again; -section:
    on to the next page of the same section; -seen: shows the rest of this section; -rest: the last section); titles (those after this section; -top all; -unseen those not all seen); section (STRs, a word of
    a title beginning with one of them, in a later section unless -top) shows that section's first page; search (STRs, in a
    word of the page asked about or a later one; -top from the first) shows the page asked about when it has one, else the
    paragraph before the one that has, and asks about that; with no STRs, the last ones again; .. COMMAND_LINE. At the end,
    with paragraphs not seen, help asks about those ("End of info.  7 paragraphs unseen.  ..."), and goes on asking only about
    them; skip then shows the next of them */
-function helpFold(s){var L=[];while(s.length>79){L.push(s.slice(0,79));s='\\c'+s.slice(79)}L.push(s);return L} /* a line longer than the terminal's 79: \c and the rest */
+function helpFold(s){var L=[];while(s.length>79){L.push(s.charAt(79)===' '?s.slice(0,79).replace(/ +$/,''):s.slice(0,79));s='\\c'+s.slice(79)}L.push(s);return L} /* a line longer than the terminal's 79: \c and the rest; blanks running over the fold are not printed before it */
 function paged(I,hd,done){
   var Pg=I.paras,N=Pg.length,seen=Pg.map(function(){return false});
   var HELPSTR={section:null,search:null}; /* the strings of this help's last section and search responses */
@@ -2004,7 +2107,48 @@ function paged(I,hd,done){
       if(c==='yes'||c==='y'){yes();return}
       if(c==='no'||c==='n'||c==='next'){done();return}
       if(c==='quit'||c==='q'){out('');return}
-      if(c==='rest'||c==='r'){show(cur,N-1);say(['']);done();return}
+      if(c==='rest'||c==='r'){
+        var o0=opts(c,W,{'-section':'scn','-scn':'scn','-unseen':'uns','-uns':'uns','-top':'top','-t':'top'});if(!o0)return;
+        if(o0.str.length){bad(c,'Invalid argument. Unsupported positional argument: '+o0.str[0]);return}
+        if(!o0.scn&&(o0.uns||um&&!o0.top)){ /* the paragraphs not yet seen, all of them */
+          say(['','Remaining unseen paragraphs ----']);for(var u0=o0.top?1:cur;u0<N;u0++)if(!seen[u0])show(u0,u0);say(['']);done();return}
+        var a0=o0.top?(o0.scn?secStart(cur):1):cur;
+        if(o0.scn){var e0=cur;while(e0+1<N&&Pg[e0+1].sec===Pg[cur].sec)e0++;show(a0,e0);say(['']);after(e0);return}
+        show(a0,N-1);say(['']);done();return;
+      }
+      if(c==='top'||c==='t'){ /* the info's heading paragraph and the question about what follows it; -section: the whole section */
+        var o1=opts(c,W,{'-section':'scn','-scn':'scn'});if(!o1)return;
+        if(o1.scn){var s1=secStart(cur),e1=s1;while(e1+1<N&&Pg[e1+1].sec===Pg[s1].sec)e1++;show(s1,e1);say(['']);after(e1);return}
+        say(['']);show(0,0);say(['']);ask(1);return;
+      }
+      if(c==='header'||c==='he'){ /* the path and length, the info's heading paragraph; a paragraph seen already is passed over */
+        say(['',hd.replace(/\(\d+ lines? follow; /,'(')].concat(Pg[0].lines.filter(function(l){return l!==''}),['']));
+        if(seen[cur]&&cur+1<N)cur++;
+        ask(cur);return;
+      }
+      if(c==='unseen_paragraphs_only'||c==='unseen'||c==='uns'){var u1=seen.indexOf(false);if(u1<0){again([]);return}um=true;eoi=false;say(['']);ask(u1);return}
+      if(c==='every_paragraph_visible'||c==='every_pgh'||c==='every'){um=false;again([]);return}
+      if(c==='control_arg'||c==='ca'){ /* the info's Arguments and Control arguments items whose names contain one of the STRs */
+        var S1=[],cs=false,B=[];
+        W.forEach(function(x){if(x==='-case_sensitive'||x==='-cs')cs=true;else if(x==='-non_case_sensitive'||x==='-ncs')cs=false;
+          else if(x.charAt(0)==='-')B.push(x);else S1.push(x)});
+        if(B.length){var L1=[];B.forEach(function(x){L1=L1.concat([''],helpFold('help (control_arg): Specified control argument is not accepted. Unsupported control arg: '+x))});again(L1.concat(['']));return}
+        if(!S1.length){
+          if(!HELPSTR.control_arg){again(['','help (control_arg): Expected argument missing. No search STRs were given, and','   the control_arg response has no saved arguments from a prior use.']);return}
+          S1=HELPSTR.control_arg;
+        }
+        HELPSTR.control_arg=S1;
+        var m1=helpCa([].concat.apply([],Pg.map(function(p){return p.lines})),S1,cs);
+        again([''].concat(m1.length?m1:helpNoItem(S1)));return;
+      }
+      if(c==='find_info'||c==='find'){again(['No matching header or paragraph found.']);return} /* this info is one block: no other to find */
+      if(c==='info'||c==='Info'){
+        if(!W.length){again(['','help (info): Expected argument missing. Please give an INFO_NAME or -list.']);return}
+        if(W[0]==='-list'||W[0]==='-ls'){again(['','Blocks in info segment:','            UNNAMED-BLOCK']);return} /* this info is one block, with no name */
+        again(['','help (info): No match for info block name: '+W[0]]);return;
+      }
+      if(c==='all_paragraphs'||c==='all'){
+        say(['',hd.replace(/ {3}\(.*/,'')].concat(Pg[0].lines.filter(function(l){return l!==''})));show(1,N-1);say(['']);done();return}
       if(c==='skip'||c==='s'){
         var o=opts('skip',W,{'-section':'scn','-scn':'scn','-seen':'seen','-rest':'rest'});if(!o)return;
         if(o.str.length){bad('skip','Invalid argument. Unsupported positional argument: '+o.str[0]);return}
@@ -2058,8 +2202,7 @@ function paged(I,hd,done){
       }
       if(c==='..'){if(W.length)M.line(W.join(' '));P.queue(function(){again([])});return} /* a command line for the command processor */
       if(c==='brief'||c==='bf'){again([''].concat((I.brief||[]).slice(3)));return}
-      if(c==='?'||c==='list_responses'||c==='list_requests'||c==='lr'){again([''].concat(HELP_RESPONSES));return}
-      if(c==='help'||c==='h'){again([''].concat(HELP_RESPONSES,HELP_MORE));return}
+      var H=helpOwn(c,W);if(H){again(H);return}
       if(!w){again([]);return}
       again(['','help: Unknown response "'+w+'".  Type "?" for possible responses.']);
     },true);

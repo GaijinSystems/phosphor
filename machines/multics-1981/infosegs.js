@@ -242,3 +242,388 @@ in MPM Commands and Active Functions, AG92.
 
 Syntax:  rdy
 `;});
+/* help's own texts, as MR12.8's help (help version 2.00) prints them at "More help?": "@lr" begins what list_responses
+   prints; "@r DATE NAMES" begins the text help RESPONSE prints for the response of those names, dated as help dates it */
+Phosphor.setup(function(P){P.multics.HELPRESP=String.raw`
+@lr
+Summary of help requests:
+
+Use ".. COMMAND_LINE" to escape a command line to Multics.
+
+yes, y                      Print the next paragraph(s) of information,
+                               then ask if user wants more help.
+rest, r                     Print the rest of the current info segment, or
+                               section.
+skip, s                     Skip the remaining paragraphs, seen paragraphs,
+                               or current section.
+next, no, n                 Skip to the next info segment.
+quit, q                     Exit from the help subsystem.
+brief, bf                   Display Syntax, and Arguments, Control
+                               arguments, and List of ...  item names.
+control_arg, ca             Describe Arguments, Control arguments and List
+                               of ...  items whose name contains STRs.
+titles, title               Display section titles in the current info
+                               segment.
+section, scn                Search for section with title containing STRs.
+search, srh, sh             Search for section with title containing STRs.
+top, t                      Reposition to top of current info block.
+header, he                  Display a heading for the current info segment.
+find_info, find             Search for next info block with paragraph
+                               matching STRs.
+info, Info                  Skip to info block named INFO_NAME.
+all_paragraphs, all         Display all paragraphs of the current info
+                               segment.
+unseen_paragraphs_only,     Display only unseen paragraphs, starting from
+   unseen, uns                 top of info.
+every_paragraph_visible,    Make all paragraphs visible.  Current location
+   every_pgh, every            does not change.
+help, h                     Display detailed information for each help
+                               response.
+list_responses,             List brief information for each subsystem
+   list_requests, lr           response.
+?                           Produce a list of the most commonly used
+                               requests.
+.                           Print help with version number to identify the
+                               subsystem.
+@r 2020-10-27 yes, y
+Syntax:  yes, y
+
+Function:  prints paragraphs mentioned in the prompt, displays section
+titles of subsequent paragraphs, and prompts:  More help?
+@r 2020-11-17 rest, r
+Syntax: rest {-control_arg}
+           r {-control_arg}
+
+Function:  prints the remaining paragraphs of the info block or
+section without further prompts.
+
+Control arguments (end of range):
+   Zero or one of the following may be given.  If neither is given,
+   print the remaining paragraphs of the current info block without
+   prompts. (default in every_paragraph_visible mode)
+-section, -scn
+   print the remaining paragraphs of the current section without
+   prompts.
+-unseen, -uns
+   prints the remaining unseen paragraphs in the information block.
+   (default in unseen_paragraphs_only mode)
+
+Control arguments (start of range):
+   If -top is not given, printing begins with next paragraph of the
+   current info block.
+-top, -t
+   print beginning at the top of the current section (if -section is
+   also given; otherwise, at the top of the current info block.
+@r 2020-10-27 skip, s
+Syntax: skip {-control_arg}
+           s {-control_arg}
+
+Function:  skips paragraphs mentioned in the prompt, and asks the user
+about display of subsequent paragraphs in the block.  (default in
+every_paragraph_visible mode)
+
+Control arguments:
+   Zero or one of the following may be given.
+-section, -scn
+   skips only the paragraphs in the first section of the prompt.
+   Prompts again about subsequent paragraphs.
+-seen
+   searches for and displays the next unseen paragraph.  (default in
+   unseen_paragraphs_only mode)
+-rest
+   if the block has unseen paragraphs, asks if the first group of
+   unseen paragraphs should be displayed.  Otherwise, moves on to the
+   next info seg selected by help INFO_NAMEs.
+
+Notes:
+For information about unseen_paragraphs_only mode, type:
+   help unseen
+@r 2020-10-27 next, no, n
+Syntax:  next, no, n
+
+Function:  exits from the current information segment when more help
+is not needed.  If the help command INFO_NAMEs selected other
+segments, help begins printing the next info segment.  Otherwise, help
+returns to the command processor.
+@r 2020-10-27 quit, q
+Syntax:  quit, q
+
+Function:  causes help to return to the command processor without
+printing the remaining info segs selected by the INFO_NAMEs.
+@r 2020-10-27 brief, bf
+Syntax:  brief, bf
+
+Function:  prints a summary of a command, active function or
+subroutine info seg including its Syntax section and item names in
+"Arguments", "Control arguments", and "List of ..." sections.  Then
+repeats the previous "More help?" question.
+@r 2020-10-27 control_arg, ca
+Syntax:
+   control_arg {STRs} {-control_arg}
+            ca {STRs} {-control_arg}
+
+Function:  prints descriptions of "Arguments", "Control arguments" and
+"List of ..." items whose names contain one of the STR strings.  Then
+repeats the previous "More help?" question.
+
+Arguments:
+STRs
+   strings matched with item names in "Arguments", "Control arguments"
+   and "List of ..." sections of the current info block.  If STRs are
+   omitted, the strings used in the previous control_arg response or
+   help -control_arg control are used again.
+
+Control arguments:
+-non_case_sensitive, -ncs
+   matching of STR with item names is performed with both STR and item
+   names translated to lower case letters. (default)
+-case_sensitive, -cs
+   matching of STR with item names is performed in a case sensitive
+   manner.
+@r 2020-10-27 titles, title
+Syntax:
+   titles {-control_arg}
+    title {-control_arg}
+
+Function:  displays section titles in the current info block.
+
+Control arguments:
+-top, -t
+   displays all section titles.  By default, only section titles below
+   the current section are displayed.
+-unseen, -uns
+   displays all section titles containing unseen paragraphs.
+@r 2020-11-11 top, t
+Syntax:  t {-control_arg}
+
+Function:  skips to the beginning of the info block, prints its
+heading line, and asks whether the user wants to see the first
+section.  This is useful if the user wishes to review earlier parts
+of the info seg.
+
+Control arguments:
+-section, -scn
+   skips to the beginning of the current section and begins printing
+   the entire section.
+@r 2020-10-27 header, he
+Syntax:  header, he
+
+Function:  prints a long heading line to identify the current info
+seg.  The line consists of the pathname of the info block, its heading,
+and count of lines in the block.
+@r 2020-10-27 unseen_paragraphs_only, unseen, uns
+Syntax:  unseen_paragraphs_only, unseen, uns
+
+Function:  skips to the top of the info block, then searches for
+unseen paragraphs.  Those in the first section with unseen paragraphs
+are printed as a group; then help prompts asking if the user wants to
+see the next group of unseen paragraphs.  Typical responses are
+described below in "Notes on unseen paragraphs".
+
+Notes on unseen paragraphs:
+The help command remembers which paragraphs the user has seen and
+which have been skipped or not yet reached.  It automatically stops
+printing an info block if all paragraphs have been seen when reaching
+the end of the info block.
+
+If any paragraphs were skipped, help enters an unseen_paragraphs_only
+mode of operation, asking if groups of adjacent unseen paragraphs
+should be printed.  The unseen_paragraphs_only response enters this
+mode before the end of block is reached.
+
+Typical responses when in unseen_paragraphs_only mode include the
+following:
+
+yes, y
+   print the next group of unseen paragraphs.
+rest -unseen, rest
+   print all remaining unseen paragraphs.
+titles -unseen, titles
+   print section titles for all sections containing an unseen
+   paragraph.
+section STR, scn STR
+   select which section containing unseen paragraphs to display from
+   sections listed by:  titles -unseen
+
+For responses that include an -unseen control argument, that control
+becomes the default when in unseen_paragraphs_only mode.
+@r 2020-10-27 every_paragraph_visible, every_pgh, every
+Syntax:  every_paragraph_visible, every_pgh, every
+
+Function:  reverts from unseen_paragraphs_only mode to normal mode in
+which both seen and unseen paragraphs are printed.
+@r 2020-10-27 find_info, find
+Syntax:
+   find_info {STRs} {-control_args}
+        find {STRs} {-control_args}
+
+Function:  selects for display the next info block in the current info
+segment whose description includes one of the STR strings.  This
+search can locate an info block describing a particular operation when
+the operation name is not known.
+
+Arguments:
+STRs
+   strings matched against paragraphs in the info block.  The next
+   block matching one of the STR strings is selected for display.  If
+   no STRs are given, the strings given with the most recent find_info
+   request are reused.
+
+Control arguments:
+-top, -t
+   searching begins with the first info block in the info segment,
+   rather than searching only descriptions following the current
+   block.
+-non_case_sensitive, -ncs
+   matching of STR with paragraphs is performed with both STR and
+   paragraph translated to lower case letters. (default)
+-case_sensitive, -cs
+   matching of STR with item names is performed in a case sensitive
+   manner.
+@r 2021-02-01 info
+Syntax:  info {INFO_NAME} {-control_arg}
+
+Function: selects another info block in the current info segment,
+given one of the names in its block divider.  Or lists info blocks
+in the current info segment.
+
+Arguments:
+INFO_NAME
+   gives a name for the desired info block to be displayed.
+
+Control arguments:
+-list, -ls
+   displays a list of info blocks in the info segment.
+
+Notes: Either an info_name or -list may be given.  Both are not
+supported.
+@r 2020-10-27 all_paragraphs, all
+Syntax:  all
+
+Function:  prints a heading for the current info block, then prints
+all of its sections without asking questions.
+@r 2020-10-27 help, h
+Syntax:
+   help {RESPONSE_NAME} {-control_args},
+      h {RESPONSE_NAME} {-control_args}
+
+Function:  prints details about help responses.  If RESPONSE_NAME is
+omitted, prints a list of help responses.
+
+Arguments:
+RESPONSE_NAME
+   the name of any help response.  By default, prints a list of help
+   responses.
+
+Control arguments:
+-brief, -bf
+   prints the "Syntax" section, and item names in "Arguments" and
+   "Control arguments" sections to summarize use of the response.
+-control_arg STR, -ca STR
+   matches STR string against names of items in the "Arguments" and
+   "Control arguments" section.  Prints a description of matching
+   items.
+@r 2020-10-27 list_responses, list_requests, lr
+Syntax:
+   list_responses {STRs} {-control_args}
+    list_requests {STRs} {-control_args}
+               lr {STRs} {-control_args}
+
+Function:  prints a brief description of selected subsystem requests.
+
+Arguments:
+STRs
+   specifies the requests to be listed.  Any request with a name
+   containing one of these strings is listed.  If no STRs are given,
+   all requests are listed.
+
+Control arguments:
+-all, -a
+   includes undocumented and unimplemented requests in the list of
+   requests eligible for matching the STR arguments.
+-exact
+   lists only those requests one of whose names exactly match one of
+   the STR arguments.
+
+Notes:
+When matching STRs with request names, a request name is considered
+to match a STR only if that STR is at the beginning or end of a word
+within the request name.  Words in request names are bounded by the
+beginning and end of the request name and by the characters period (.),
+hyphen (-), underscore (_), and dollar sign ($).
+
+Examples:
+The request line:
+   list_requests list
+will match requests named list, list_users, and forum_list but will not
+match a request named prelisting.
+@r 2020-10-27 ?
+Syntax: ?
+
+Function:  prints a summary of available response names and their
+arguments and control arguments.
+@r 2020-10-27 .
+Syntax:  .
+
+Function:  prints "help" with current version to identify the help
+subsystem.
+@r 2020-10-27 section, scn
+Syntax:
+   section {STRs} {-control_args},
+       scn {STRs} {-control_args}
+
+Function:  positions to a section of the current info block whose
+title has words matching one of the STR strings.
+
+Arguments:
+STRs
+   strings matched with words in the section titles.  If STRs are
+   omitted, the strings used in the previous section response or
+   help -section control are used again.
+
+Control arguments:
+-top, -t
+   searches all section titles.  By default, only section titles below
+   the current section are searched.
+-non_case_sensitive, -ncs
+   matching of STR with title words is performed with both STR and
+   titles translated to lower case letters. (default)
+-case_sensitive, -cs
+   matching of STR with title words is performed in a case sensitive
+   manner.
+@r 2020-10-27 search, srh, sh
+Syntax:
+   search {STRs} {-control_args},
+      srh {STRs} {-control_args},
+       sh {STRs} {-control_args}
+
+Function:  in the current info block, skips to the next paragraph
+containing one of the STR strings.
+
+Arguments:
+STRs
+   strings matched with words in the paragraphs.  If STRs are
+   omitted, the strings used in the previous search response or
+   help -search control are used again.
+
+Control arguments:
+-top, -t
+   searches all paragraphs.  By default, only paragraphs following
+   the most recently displayed paragraph are searched.
+-non_case_sensitive, -ncs
+   matching of STR with paragraphs is performed with both STR and
+   paragraphs translated to lower case letters. (default)
+-case_sensitive, -cs
+   matching of STR with paragraphs is performed in a case sensitive
+   manner.
+@r 2020-10-27 ..
+Syntax:  .. MULTICS_COMMAND_LINE
+
+Function:  passes the remainder of the response line to the Multics
+command processor as a command line.
+
+Arguments:
+MULTICS_COMMAND_LINE
+   is a standard Multics command line containing one or more Multics
+   commands.
+`;});
