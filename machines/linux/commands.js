@@ -3638,14 +3638,15 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
   if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
   var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0;
   /* the few that do more with their arguments (progargs.js), for any line but the captured ones */
-  if(ROFF.test(n)||(a.length||NOARG.test(n))&&!(a.length===1&&(k||P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))))&&ARGP.test(n)){ /* those read their input, or say more, with none */
+  if(ROFF.test(n)||(a.length||NOARG.test(n))&&!(a.length===1&&(k||P.has(X,a[0])&&!(a[0]==='nosuchfile'&&(P.find(a[0])||VIMS.test(n)))))&&ARGP.test(n)){ /* those read their input, or say more, with none */
     var IN=P.stdin(); /* a pipe's lines, kept: by the time the files have loaded the pipe is no longer to be had */
     P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
   first(V,a);
 }});FIRST[n]=R[n]})};
-var FIRST={},ARGP=/^(service|vim\.tiny|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
-  NOARG=/^(vim\.tiny|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
+var FIRST={},ARGP=/^(service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
+  NOARG=/^(vim\.tiny|ex|view|wall|ldconfig|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
 var ROFF=/^(groff|troff|nroff|tbl|eqn|neqn|pic|soelim|preconv|grotty|grops|gtbl|geqn|gpic)$/; /* groff-base's programs: the real ones (groff.js), whatever they are given */
+var VIMS=/^(vim\.tiny|ex|view)$/; /* vim on a terminal: a file that is not there is a new one to edit, not the answer captured with no terminal */
 D.progFirst=function(n,a){first(FIRST[n],a)};
 function first(V,a){ /* the captured answer to these arguments */
   var X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];

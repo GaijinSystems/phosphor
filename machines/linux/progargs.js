@@ -730,17 +730,34 @@ function col(a){
 D.progArgs.col=col;
 /* init-system-helpers 1.69's service: with systemd running, status, restart and try-restart are systemctl's; start and stop also
    start or stop the sockets that trigger the service (systemctl -p Triggers show), and reload is systemctl's (a unit that cannot
-   reload goes to its /etc/init.d script); any other action goes to the /etc/init.d script, and this server has none there */
+   reload goes to its /etc/init.d script); any other action, or none, runs the /etc/init.d script itself */
 var TRIG={ssh:['ssh.socket'],dbus:['dbus.socket'],'systemd-journald':['systemd-journald-audit.socket','systemd-journald-dev-log.socket','systemd-journald.socket'],
   'systemd-udevd':['systemd-udevd-control.socket','systemd-udevd-kernel.socket']};
+/* each /etc/init.d script run with no action it knows (trixie, booted): its usage line, whether that goes to stderr, its exit status, and
+   what its status answers here (lsb's 40-systemd hook makes that systemctl status of its unit: + an active one; - an inactive one, and
+   console-setup.sh and keyboard-setup.sh, whose status prints nothing). sudo's unit is masked, so the hook ends the script at once, quietly */
+var INITD={apparmor:['{start|stop|restart|reload|force-reload|status}',0,1,'+'],'console-setup.sh':['{start|reload|restart|force-reload|stop|status}',0,3,'-'],
+  cron:['{start|stop|status|restart|reload|force-reload}.',0,2,'+'],dbus:['{start|stop|reload|restart|force-reload|status}',1,2,'+'],
+  exim4:['{start|stop|restart|reload|status|force-stop}',0,1,'+'],'keyboard-setup.sh':['{start|reload|restart|force-reload|stop|status}',0,3,'-'],
+  'nethack-common':['{start|stop|restart|force-reload|status}',1,1,'-'],networking:['{start|stop|reload|restart|force-reload}',0,1,'+'],
+  procps:['{start|stop|status|reload|restart|try-restart|force-reload}',1,3,'+'],ssh:['{start|stop|reload|force-reload|restart|try-restart|status}.',0,1,'+'],
+  sudo:null,'unattended-upgrades':['{start|stop|status|restart|force-reload}',1,3,'+',' /etc/init.d/unattended-upgrades-shutdown'],
+  'wtmpdb-update-boot':['{start|stop|status|restart|try-restart|force-reload}',1,3,'+']};
+function initd(n){var f=P.find('/etc/init.d/'+n,true);return f&&f.type!=='d'&&/^...x/.test(f.mode||'')?f:null}
 function shq(x){return /^[\w.@:\/=+-]+$/.test(x)?x:"'"+x.replace(/'/g,"'\\''")+"'"}
 D.progArgs.service=function(a){
-  var S=null,A=null,O=[];
+  var S=null,A=null,O=[],USE='Usage: service < option > | --status-all | [ service_name [ command | --full-restart ] ]';
+  if(!a.length){err(USE);st(1);return}
   for(var i=0;i<a.length;i++){
     var x=a[i];
-    if(x==='--help'||x==='-h'||/^--h/.test(x)){err('Usage: service < option > | --status-all | [ service_name [ command | --full-restart ] ]');st(0);return}
+    if(x==='--help'||x==='-h'||/^--h/.test(x)){err(USE);st(0);return}
     if(x==='--version'||x==='-V'){err('service ver. 1.69~deb13u1');st(0);return}
-    if(S===null&&a.length-i===1&&x==='--status-all'){st(0);return} /* " [ + ]  name" for each /etc/init.d script whose status says so; this server has none there */
+    if(S===null&&a.length-i===1&&x==='--status-all'){ /* each executable script in /etc/init.d, run with status */
+      var d=P.find('/etc/init.d',true);
+      say(Object.keys(d&&d.type==='d'?d.kids:{}).sort().filter(function(n){return !/^(functions|halt|killall|single|linuxconf|kudzu|skeleton|README|rc|rcS|reboot|bootclean\.sh)$|\.dpkg-(dist|old)$/.test(n)&&initd(n)})
+        .map(function(n){return ' [ '+(INITD[n]?INITD[n][3]:'-')+' ]  '+n}));
+      st(0);return;
+    }
     if(a.length-i===2&&a[i+1]==='--full-restart'){S=x;A='restart';break}
     if(S===null)S=x;else if(A===null)A=x;else O.push(x);
   }
@@ -750,10 +767,96 @@ D.progArgs.service=function(a){
     if(A==='start'||A==='stop')(root?[]:TRIG[S]||[]).forEach(function(t){P.exec('systemctl '+A+' '+t)});
     P.exec('systemctl '+(A==='force-reload'?'reload':A)+' '+shq(U));return;
   }
-  err(S+': unrecognized service');st(1); /* run_via_sysvinit: no /etc/init.d/S */
+  if(!initd(S)){err(S+': unrecognized service');st(1);return} /* run_via_sysvinit: no /etc/init.d/S */
+  var I=INITD[S];
+  if(I===null){st(0);return}
+  if(!I){st(1);return}
+  P.typeLine('Usage:'+(I[4]||' /etc/init.d/'+S)+' '+I[0],I[1]?'err':undefined);st(I[2]);
 };
 /* Debian's vi is vim.tiny (the alternative /etc/alternatives/vi): the same editor by its own name */
 D.progArgs['vim.tiny']=function(a){P.exec(['vi'].concat(a.map(shq)).join(' '))};
+/* and so are view and ex, its other names: by those trixie's starts 'nocompatible' (vim -N); view reads its files only (vim -R),
+   ex starts in Ex mode (vim -e) */
+D.progArgs.view=function(a){P.exec(['vi','-N','-R'].concat(a.map(shq)).join(' '))};
+D.progArgs.ex=function(a){P.exec(['vi','-N','-e'].concat(a.map(shq)).join(' '))};
+/* ---------- the first answers of a few more, with their arguments (trixie, the machine's packages, debian:trixie in podman) ---------- */
+function ctime(d){var p=function(n){return String(n).padStart(2,'0')};return 'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getDay()]+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+d.getFullYear()}
+/* util-linux 2.41's wall: the message, from its words or what it reads, to every terminal whose mesg is y; here that is this one. Its lines
+   are padded to 79 columns, and the header names whoever logged in on the terminal (getlogin), whatever su made of them since */
+D.progArgs.wall=function(a){
+  if(a.some(function(x){return /^-/.test(x)})){D.progFirst('wall',a);return}
+  function send(T,pad){
+    var B=' '.repeat(79),f=function(t){return pad?t.padEnd(79):t};
+    P.say([B,('Broadcast message from '+P.profile.user+'@'+P.st.hostname+' (ttyS0) ('+ctime(P.now())+'):').padEnd(79),B].concat(T.map(f),[B]));st(0);
+  }
+  if(a.length){send([a.join(' ')],false);return}
+  readIn(function(L){send(L,true)});
+};
+/* glibc 2.41's ldconfig: -p prints the cache, which anyone may read; making it is root's */
+var LDCACHE='libzstd.so.1 libz.so.1 libyyjson.so.0 libxxhash.so.0 libxtables.so.12 libxml2.so.2 libxcb.so.1 libwtmpdb.so.0 libwrap.so.0 libvorbisenc.so.2 libvorbis.so.0 libuv.so.1 libuuid.so.1 libutil.so.1 libusb-1.0.so.0 liburcu.so.8 liburcu-qsbr.so.8 liburcu-memb.so.8 liburcu-mb.so.8 liburcu-common.so.8 liburcu-cds.so.8 liburcu-bp.so.8 libunistring.so.5 libunbound.so.8 libudev.so.1 libuchardet.so.0 libtirpc.so.3 libtinfo.so.6 libtic.so.6 libthread_db.so.1 libtasn1.so.6 libsystemd.so.0 libstdc++.so.6 libssl.so.3 libss.so.2 libsqlite3.so.0 libsndfile.so.1 libsmartcols.so.1 libslang.so.2 libsepol.so.2 libsemanage.so.2 libselinux.so.1 libseccomp.so.2 libsamplerate.so.0 librt.so.1 libresolv.so.2 librecode.so.3 libreadline.so.8 libp11-kit.so.0 libpthread.so.0 libpsx.so.2 libpsl.so.5 libprotobuf-c.so.1 libproc2.so.0 libpopt.so.0 libpng16.so.16 libpipeline.so.1 libperl.so.5.40 libpcre2-8.so.0 libpcprofile.so libpci.so.3 libpanelw.so.6 libpanel.so.6 libpamc.so.0 libpam_misc.so.0 libpam.so.0 libopus.so.0 libogg.so.0 libnss_systemd.so.2 libnss_hesiod.so.2 libnss_files.so.2 libnss_dns.so.2 libnss_compat.so.2 libnsl.so.2 libnsl.so.1 libns-9.20.30-1~deb13u1-Debian.so libnghttp2.so.14 libnftnl.so.11 libnftables.so.1 libnewt.so.0.52 libnettle.so.8 libncursesw.so.6 libncurses.so.6 libmvec.so.1 libmp3lame.so.0 libmpg123.so.0 libmount.so.1 libmodplug.so.1 libmnl.so.0 libmenuw.so.6 libmenu.so.6 libmemusage.so libmd.so.0 libmaxminddb.so.0 libmagic.so.1 libm.so.6 liblz4.so.1 liblzma.so.5 liblsof.so.0 liblockfile.so.1 liblmdb.so.0 liblastlog2.so.2 libk5crypto.so.3 libkrb5support.so.0 libkrb5.so.3 libkmod.so.2 libkeyutils.so.1 libjson-c.so.5 libjemalloc.so.2 libjansson.so.4 libisccfg-9.20.30-1~deb13u1-Debian.so libisccc-9.20.30-1~deb13u1-Debian.so libisc-9.20.30-1~deb13u1-Debian.so libidn2.so.0 libidn.so.12 libhogweed.so.6 libhistory.so.8 libgthread-2.0.so.0 libgssapi_krb5.so.2 libgpm.so.2 libgobject-2.0.so.0 libgnutls.so.30 libgnutls-dane.so.0 libgmp.so.10 libgmodule-2.0.so.0 libglib-2.0.so.0 libgirepository-1.0.so.1 libgio-2.0.so.0 libgdbm_compat.so.4 libgdbm.so.6 libgcc_s.so.1 libfuse3.so.4 libfstrm.so.0 libfribidi.so.0 libfreetype.so.6 libformw.so.6 libform.so.6 libfido2.so.1 libffi.so.8 libfdisk.so.1 libe2p.so.2 libext2fs.so.2 libexpatw.so.1 libexpat.so.1 libevent-2.1.so.7 libelf.so.1 libefivar.so.1 libefiboot.so.1 libedit.so.2 libdrop_ambient.so.0 libdns-9.20.30-1~deb13u1-Debian.so libdl.so.2 libdiscover.so.2 libdevmapper.so.1.02.1 libdebconfclient.so.0 libdbus-1.so.3 libdb-5.3.so libcryptsetup.so.12 libcrypto.so.3 libcrypt.so.1 libcom_err.so.2 libcbor.so.0.10 libcap.so.2 libcap-ng.so.0 libc_malloc_debug.so.0 libc.so.6 libbz2.so.1.0 libbsd.so.0 libbrotlienc.so.1 libbrotlidec.so.1 libbrotlicommon.so.1 libbpf.so.1 libblkid.so.1 libaudit.so.1 libattr.so.1 libatomic.so.1 libapt-private.so.0.0 libapt-pkg.so.7.0 libapparmor.so.1 libao.so.4 libanl.so.1 libacl.so.1 libX11.so.6 libXmuu.so.1 libXext.so.6 libXdmcp.so.6 libXau.so.6 libFLAC.so.14 libBrokenLocale.so.1 ld-linux-x86-64.so.2';
+D.progArgs.ldconfig=function(a){
+  if(a.length===1&&(a[0]==='-p'||a[0]==='--print-cache')){
+    var N=LDCACHE.split(' ');
+    say([N.length+" libs found in cache `/etc/ld.so.cache'"].concat(N.map(function(n){return '\t'+n+' (libc6,x86-64) => /lib/x86_64-linux-gnu/'+n}),['Cache generated by: ldconfig (Debian GLIBC 2.41-12+deb13u4) stable release version 2.41']));st(0);return;
+  }
+  if(!a.length&&P.st.user==='root'){st(0);return}
+  D.progFirst('ldconfig',a);
+};
+/* procps 4.0.4's pmap: a process's mappings, for its owner and root. Another's process: only its name, and status 1; no such process: 42 */
+var BASHMAP='000065205f5ef000 188 r---- bash|000065205f61e000 804 r-x-- bash|000065205f6e7000 224 r---- bash|000065205f71f000 16 r---- bash|000065205f723000 36 rw--- bash|000065205f72c000 44 rw---   [ anon ]|000065207e3ca000 1836 rw---   [ anon ]|00007c49602b8000 8 rw---   [ anon ]|00007c49602ba000 160 r---- libc.so.6|00007c49602e2000 1420 r-x-- libc.so.6|00007c4960445000 344 r---- libc.so.6|00007c496049b000 16 r---- libc.so.6|00007c496049f000 8 rw--- libc.so.6|00007c49604a1000 52 rw---   [ anon ]|00007c49604ae000 60 r---- libtinfo.so.6.5|00007c49604bd000 80 r-x-- libtinfo.so.6.5|00007c49604d1000 56 r---- libtinfo.so.6.5|00007c49604df000 16 r---- libtinfo.so.6.5|00007c49604e3000 4 rw--- libtinfo.so.6.5|00007c49604e7000 8 rw---   [ anon ]|00007c49604e9000 16 r----   [ anon ]|00007c49604ed000 8 r----   [ anon ]|00007c49604ef000 8 r-x--   [ anon ]|00007c49604f1000 4 r---- ld-linux-x86-64.so.2|00007c49604f2000 160 r-x-- ld-linux-x86-64.so.2|00007c496051a000 44 r---- ld-linux-x86-64.so.2|00007c4960525000 8 r---- ld-linux-x86-64.so.2|00007c4960527000 4 rw--- ld-linux-x86-64.so.2|00007c4960528000 4 rw---   [ anon ]|00007ffd68f4c000 132 rw---   [ stack ]';
+D.progArgs.pmap=function(a){
+  if(a.some(function(x){return !/^\d+$/.test(x)})){D.progFirst('pmap',a);return}
+  var rc=0,i=0;
+  (function next(){
+    if(i>=a.length){st(rc);return}
+    procOf(a[i++],function(p){
+      if(!p){rc=42;next();return}
+      P.typeLine(p.pid+':   '+p.cmd);
+      if(!/^-?(ba)?sh$/.test(p.cmd)||!(p.mine||P.st.user==='root')){rc=1;next();return} /* the maps of a shell of this terminal; another's are not to be read */
+      var t=0;say(BASHMAP.split('|').map(function(l){var f=l.split(' '),k=+f[1];t+=k;return f[0]+(k+'K').padStart(8)+' '+f.slice(2).join(' ')}).concat([' total '+String(t).padStart(16)+'K']));next();
+    });
+  })();
+};
+/* util-linux 2.41's fdisk -l: the disks in /proc/partitions, which only root may open (the guest's fdisk -l lists none) */
+var FDISK=['Disk /dev/vda: 20 GiB, 21474836480 bytes, 41943040 sectors','Units: sectors of 1 * 512 = 512 bytes','Sector size (logical/physical): 512 bytes / 512 bytes',
+  'I/O size (minimum/optimal): 512 bytes / 512 bytes','Disklabel type: gpt','Disk identifier: 07729282-719E-4C22-A86E-4C592DCF31E1','',
+  'Device      Start      End  Sectors  Size Type','/dev/vda1  262144 41940958 41678815 19.9G Linux filesystem','/dev/vda14   2048     8191     6144    3M BIOS boot',
+  '/dev/vda15   8192   262143   253952  124M EFI System','','Partition table entries are not in disk order.'];
+D.progArgs.fdisk=function(a){
+  if(a[0]!=='-l'&&a[0]!=='--list'){D.progFirst('fdisk',a);return}
+  var root=P.st.user==='root',D2=a.slice(1),rc=0;
+  if(!D2.length){if(root)say(FDISK);st(0);return}
+  D2.forEach(function(d){
+    if(d==='/dev/vda'&&root){say(FDISK);return}
+    err('fdisk: cannot open '+d+': '+(BLOCK[d]?(root?'No such file or directory':'Permission denied'):'No such file or directory'));rc=1;
+  });
+  st(rc);
+};
+/* shadow 4.17's useradd: root's; the guest cannot lock /etc/passwd. A name alone adds the user and a group of the same name, with the next ids */
+D.progArgs.useradd=function(a){
+  if(a.length!==1||/^-/.test(a[0])){D.progFirst('useradd',a);return}
+  if(P.st.user!=='root'){err('useradd: Permission denied.');err('useradd: cannot lock /etc/passwd; try again later.');st(1);return}
+  var n=a[0],have=P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===n});
+  if(have){err("useradd: user '"+n+"' already exists");st(9);return}
+  D.added.push([n,1002+D.added.length]);st(0);
+};
+/* util-linux 2.41's script with -c: the command run, and what it printed kept in the file (typescript unless named), with the lines
+   script writes around it; -q leaves out the two on the terminal. Without -c it starts a shell, which is its first answer */
+D.progArgs.script=function(a){
+  var q=false,c=null,f=null;
+  for(var i=0;i<a.length;i++){var x=a[i];if(x==='-q'||x==='--quiet')q=true;else if((x==='-c'||x==='--command')&&i+1<a.length)c=a[++i];else if(/^-/.test(x)||f!==null){D.progFirst('script',a);return}else f=x}
+  if(c===null){D.progFirst('script',a);return}
+  f=f||'typescript';
+  var t0=P.now(),iso=function(d){var p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+'+00:00'};
+  if(!q)P.typeLine("Script started, output log file is '"+f+"'.");
+  P.capture(c,null,function(out){
+    var rc=P.statusNow();
+    say(out);
+    if(f!=='/dev/null')P.writeFile(f,['Script started on '+iso(t0)+' [COMMAND="'+c+'" TERM="'+(P.env.TERM||'')+'" TTY="/dev/ttyS0" COLUMNS="'+P.columns()+'" LINES="24"]'].concat(out.map(function(l){return l+'\r'}),['','Script done on '+iso(P.now())+' [COMMAND_EXIT_CODE="'+rc+'"]']),false);
+    if(!q)P.typeLine('Script done.');
+    st(0);
+  });
+};
 /* systemd 257's systemd-detect-virt on this KVM guest: a VM (kvm), no container, no confidential VM, no chroot or user namespace */
 var VIRTS='none kvm amazon qemu bochs xen uml vmware oracle microsoft zvm parallels bhyve qnx acrn powervm apple sre google vm-other systemd-nspawn lxc-libvirt lxc openvz docker podman rkt wsl proot pouch container-other'.split(' ');
 D.progArgs['systemd-detect-virt']=function(a){

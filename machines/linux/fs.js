@@ -238,6 +238,16 @@ Phosphor.setup(function(P){
   /* the rest of a trixie server's /etc: the packages' configuration files (their text loads from etc.js the first time one is read), and the folders
      the installed packages make */
   ETC.forEach(function(e){var p=e[0];sys(p,'f',{size:e[1],date:new Date(e[2],e[3],e[4],12,0),mode:e[5]?'-rwxr-xr-x':undefined,later:['etc.js'],body:function(){var T=D.etc&&D.etc[p];return T?T.slice():[]}})});
+  /* the packages' SysV init scripts, at their packages' dates (ls -l --time-style=full-iso /etc/init.d on trixie), and the links
+     update-rc.d made for them when they were installed: S01 in the runlevels each script's LSB header starts it in, K01 where it stops it */
+  [['apparmor',3740,2025,3,10,15,6],['console-setup.sh',1235,2025,9,19,14,3],['cron',3100,2025,3,3,10,18],['dbus',3152,2025,2,8,19,4],['exim4',4358,2026,4,28,16,45],
+   ['keyboard-setup.sh',1482,2024,3,15,6,22],['nethack-common',907,2023,5,18,15,59],['networking',4531,2025,10,3,19,20],['procps',959,2025,6,30,11,58],['ssh',4060,2026,4,6,12,33],
+   ['sudo',1161,2026,3,11,12,21],['unattended-upgrades',1391,2025,0,1,17,22],['wtmpdb-update-boot',1221,2025,9,9,23,41]].forEach(function(e){
+    var p='/etc/init.d/'+e[0];sys(p,'f',{size:e[1],date:new Date(e[2],e[3],e[4],e[5],e[6]),mode:'-rwxr-xr-x',later:['etc.js'],body:function(){var T=D.etc&&D.etc[p];return T?T.slice():[]}})});
+  [['0','K01exim4 K01networking K01unattended-upgrades K01wtmpdb-update-boot'],['1','K01exim4'],['6','K01exim4 K01networking K01unattended-upgrades K01wtmpdb-update-boot'],
+   ['S','S01apparmor S01keyboard-setup.sh S01networking S01procps S01wtmpdb-update-boot']].concat(['2','3','4','5'].map(function(r){
+    return [r,'S01console-setup.sh S01cron S01dbus S01exim4 S01nethack-common S01ssh S01sudo S01unattended-upgrades']})).forEach(function(r){
+    r[1].split(' ').forEach(function(l){var t='../init.d/'+l.slice(3);sys('/etc/rc'+r[0]+'.d/'+l,'s',{sym:t,size:t.length,mode:'lrwxrwxrwx'})})});
   ['alternatives','apparmor.d','binfmt.d','ca-certificates','console-setup','credstore','credstore.encrypted','dbus-1','dhcp','dpkg','groff','init.d','iproute2','kernel','logcheck','logrotate.d',
    'modprobe.d','modules-load.d','network','opt','perl','python3','python3.13','rc0.d','rc1.d','rc2.d','rc3.d','rc4.d','rc5.d','rc6.d','rcS.d','selinux','ssl','sysctl.d','systemd','terminfo',
    'tmpfiles.d','udev','X11','xdg','cron.hourly','cron.weekly','cron.monthly','cron.yearly','nethack'].forEach(function(d){if(!P.find('/etc/'+d,true))sys('/etc/'+d,'d')});
@@ -254,17 +264,18 @@ Phosphor.setup(function(P){
     '# line below by hand. a better password before the auditors come.','SHELL=/bin/sh','PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin','',
     '30 2 * * *\troot\ttar -czf /var/backups/home.tar.gz /home 2>/dev/null']});
   sys('/etc/motd','f',{body:function(){return MOTD.concat([''],P.profile.welcome.slice(WEL))}});
+  D.added=[]; /* the users root adds with useradd this session: [name, uid], their group the same (useradd's defaults: /etc/default/useradd's SHELL=/bin/sh, no home made) */
   sys('/etc/passwd','f',{body:function(){
     return ['root:x:0:0:root:/root:/bin/bash','daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin','bin:x:2:2:bin:/bin:/usr/sbin/nologin','sys:x:3:3:sys:/dev:/usr/sbin/nologin','sync:x:4:65534:sync:/bin:/bin/sync',
       'games:x:5:60:games:/usr/games:/usr/sbin/nologin','man:x:6:12:man:/var/cache/man:/usr/sbin/nologin','lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin','mail:x:8:8:mail:/var/mail:/usr/sbin/nologin',
       'news:x:9:9:news:/var/spool/news:/usr/sbin/nologin','uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin','proxy:x:13:13:proxy:/bin:/usr/sbin/nologin','www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin','backup:x:34:34:backup:/var/backups:/usr/sbin/nologin','list:x:38:38:Mailing List Manager:/var/list:/usr/sbin/nologin','irc:x:39:39:ircd:/run/ircd:/usr/sbin/nologin','_apt:x:42:65534::/nonexistent:/usr/sbin/nologin',
       'nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin','systemd-network:x:998:998:systemd Network Management:/:/usr/sbin/nologin','systemd-timesync:x:997:997:systemd Time Synchronization:/:/usr/sbin/nologin',
       'messagebus:x:100:101::/nonexistent:/usr/sbin/nologin','sshd:x:101:65534::/run/sshd:/usr/sbin/nologin','Debian-exim:x:102:102::/var/spool/exim4:/usr/sbin/nologin',
-      OWNER+':x:1000:1000:'+P.profile.name.toLowerCase()+',,,:/home/'+OWNER+':/bin/bash',GUEST+':x:1001:1001:guest,,,:/home/'+GUEST+':/bin/bash'];
+      OWNER+':x:1000:1000:'+P.profile.name.toLowerCase()+',,,:/home/'+OWNER+':/bin/bash',GUEST+':x:1001:1001:guest,,,:/home/'+GUEST+':/bin/bash'].concat(D.added.map(function(u){return u[0]+':x:'+u[1]+':'+u[1]+'::/home/'+u[0]+':/bin/sh'}));
   }});
   sys('/etc/group','f',{body:function(){
     return ['root:x:0:','daemon:x:1:','bin:x:2:','sys:x:3:','adm:x:4:'+OWNER,'tty:x:5:','disk:x:6:','mail:x:8:','sudo:x:27:'+OWNER,'audio:x:29:','www-data:x:33:','shadow:x:42:','utmp:x:43:','games:x:60:','users:x:100:'+GUEST,
-      'systemd-journal:x:999:'+OWNER,'systemd-network:x:998:','systemd-timesync:x:997:','messagebus:x:101:','Debian-exim:x:102:','nogroup:x:65534:',OWNER+':x:1000:',GUEST+':x:1001:'];
+      'systemd-journal:x:999:'+OWNER,'systemd-network:x:998:','systemd-timesync:x:997:','messagebus:x:101:','Debian-exim:x:102:','nogroup:x:65534:',OWNER+':x:1000:',GUEST+':x:1001:'].concat(D.added.map(function(u){return u[0]+':x:'+u[1]+':'}));
   }});
 
   /* /proc: worked out when read */
