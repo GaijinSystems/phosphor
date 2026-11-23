@@ -186,6 +186,7 @@ as that machine's mailer wrote it, and the machine's own mail program reads it, 
 | 4.3BSD | `/usr/spool/mail/guest` | sendmail 5.51 (Received, Date, From, Message-Id, To, Subject) | `mail` and `Mail` (Berkeley Mail 5.2, the `&` prompt), `/bin/mail` (as V7's), `from` |
 | IRIX | `/usr/mail/guest` | `/bin/mail`, which hands it to sendmail 920330.SGI (Received, Date, From, Message-Id, Apparently-To) | `mail`, System V's: `?`, `h`, `d`, `u`, `s`, numbers |
 | Debian | `/var/mail/guest` | exim4 | `mail` (bsd-mailx 8.1.2, the `&` prompt) |
+| VMS | `SYS$LOGIN:MAIL.MAI` (the NEWMAIL folder) | VAX/VMS V4.6 MAIL (From, To, Subject) | `MAIL`, the `MAIL>` prompt (`READ`, `DIRECTORY`, `SEND`, `HELP` and the rest) |
 | TOPS-20 | `MAIL.TXT.1` | DEC's MAILER (Sender, Date, From, To, Cc, Subject) | `RDMAIL`, DEC's: the messages since a date, or since it last read them |
 | Multics | `Guest.mbx` | `send_mail` | `read_mail`, `print_mail` |
 
