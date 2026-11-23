@@ -1160,13 +1160,13 @@ D.progArgs.script=function(a){
   });
 };
 /* nftables 1.1.3's nft (trixie): the commands for tables, chains and rules (list ruleset, tables, table, chain, chains, sets, counters;
-   add, create, insert, delete, flush), -a, -c, -n and -f with its file (Debian's /etc/nftables.conf: an inet filter table), in nft's own
+   add, create, insert, delete, flush), -a, -c, -n, -j, -i and -f with its file (Debian's /etc/nftables.conf: an inet filter table), in nft's own
    words. The ruleset is the kernel's, empty after boot (nftables.service is disabled on trixie), kept for the session. A user may
    not open netlink's nftables: a listing says so and that the cache could not be made, a change that it could not be processed; a
    line nft cannot parse says so as bison does, under the word it stopped at (as root, and as the guest after the refusal). Rules are
    kept as typed, in the form nft lists them (quoted interface names, port numbers for service names, ct state in the kernel's order,
    a counter's zeros). Captured from debian:trixie's nft as a user and as root (CAP_NET_ADMIN) */
-var NFTOPS={a:'handle',n:'numeric',N:'reversedns',s:'stateless',S:'service',t:'terse',u:'guid',y:'numeric-priority',p:'numeric-protocol',T:'numeric-time',c:'check',f:'file'};
+var NFTOPS={a:'handle',j:'json',i:'interactive',n:'numeric',N:'reversedns',s:'stateless',S:'service',t:'terse',u:'guid',y:'numeric-priority',p:'numeric-protocol',T:'numeric-time',c:'check',f:'file'};
 var NFAM=/^(ip|ip6|inet|arp|bridge|netdev)$/,NVERD=/^(accept|drop|reject|return|continue|queue|masquerade)$/;
 var NPRIO=[['raw',-300],['mangle',-150],['dstnat',-100],['filter',0],['security',50],['srcnat',100]];
 var NSERV={ftp:21,ssh:22,telnet:23,smtp:25,domain:53,http:80,pop3:110,ntp:123,imap:143,snmp:161,https:443,submission:587,imaps:993,pop3s:995,'http-alt':8080};
@@ -1219,7 +1219,66 @@ function nftRule(W,line){ /* a rule's statements as nft lists them, or a syntax 
   if(!out.length)return {err:nftSyntax(line,null)};
   return {text:out.join(' '),set:W.some(function(t){return t.t==='{'})};
 }
+/* nft -j: libnftables' JSON (json.c, schema 1), one line for each listing: the metainfo, then the tables, their chains, and the chains'
+   rules as expressions, with jansson's ", " and ": ". Every object has its handle, -a or not; one made in the same batch has handle 0
+   until the batch is the kernel's; -n gives numbers for names (proto.c's protocols, ICMP types, ct states and statuses, reject codes),
+   -s a counter without its numbers. Captured from debian:trixie's nft -j as root */
+var NJP={icmp:1,igmp:2,tcp:6,udp:17,gre:47,esp:50,ah:51,'ipv6-icmp':58,icmpv6:58,sctp:132,udplite:136};
+var NJCT={invalid:1,established:2,related:4,'new':8,untracked:64},NJST={expected:1,'seen-reply':2,assured:4,confirmed:8,snat:16,dnat:32,dying:512};
+var NJI4={'echo-reply':0,'destination-unreachable':3,'source-quench':4,redirect:5,'echo-request':8,'router-advertisement':9,'router-solicitation':10,'time-exceeded':11,
+  'parameter-problem':12,'timestamp-request':13,'timestamp-reply':14,'info-request':15,'info-reply':16,'address-mask-request':17,'address-mask-reply':18};
+var NJI6={'destination-unreachable':1,'packet-too-big':2,'time-exceeded':3,'parameter-problem':4,'echo-request':128,'echo-reply':129,'mld-listener-query':130,
+  'mld-listener-report':131,'mld-listener-done':132,'nd-router-solicit':133,'nd-router-advert':134,'nd-neighbor-solicit':135,'nd-neighbor-advert':136,'nd-redirect':137,
+  'router-renumbering':138,'ind-neighbor-solicit':141,'ind-neighbor-advert':142,'mld2-listener-report':143};
+function nftJ(v){ /* jansson's compact form, with spaces */
+  if(v===null)return 'null';if(typeof v!=='object')return JSON.stringify(v);
+  if(Array.isArray(v))return '['+v.map(nftJ).join(', ')+']';
+  return '{'+Object.keys(v).map(function(k){return JSON.stringify(k)+': '+nftJ(v[k])}).join(', ')+'}';
+}
+function nftJRule(text,fam,o){ /* a rule as nft lists it, as its expressions */
+  var W=nftTok(text),i=0,E=[];
+  function val(){var v=[];
+    if(W[i]&&W[i].t==='{'){i++;while(W[i]&&W[i].t!=='}'){if(W[i].t!==',')v.push(W[i].t);i++}i++;return {v:v,set:true}}
+    v.push(W[i++].t);while(W[i]&&W[i].t===','&&W[i+1]){v.push(W[i+1].t);i+=2}return {v:v};
+  }
+  function match(left,map,op){var x=val(),v=x.v.map(function(y){
+      if(/^"/.test(y))return y.slice(1,-1);if(o.n&&map&&P.has(map,y))return map[y];
+      if(/^\d+$/.test(y))return +y;if(/^0x[\da-f]+$/i.test(y))return parseInt(y,16);
+      var p=/^([\da-f.:]+)\/(\d+)$/i.exec(y);return p?{prefix:{addr:p[1],len:+p[2]}}:y});
+    E.push({match:{op:op||'==',left:left,right:x.set?{set:v}:v.length>1?v:v[0]}})}
+  while(i<W.length){
+    var w=W[i].t,k=W[i+1]&&W[i+1].t;
+    if(/^(tcp|udp)$/.test(w)&&/^(dport|sport)$/.test(k)||/^(ip|ip6)$/.test(w)&&/^(saddr|daddr|protocol|nexthdr)$/.test(k)||/^(icmp|icmpv6)$/.test(w)&&k==='type'){
+      i+=2;match({payload:{protocol:w,field:k}},k==='type'?(w==='icmp'?NJI4:NJI6):NJP);continue}
+    if(w==='ct'){i+=2;match({ct:{key:k}},k==='state'?NJCT:k==='status'?NJST:null,/^(state|status)$/.test(k)?'in':'==');continue}
+    if(/^(iif|oif|iifname|oifname)$/.test(w)){i++;match({meta:{key:w}});continue}
+    if(w==='meta'){i+=2;match({meta:{key:k}},k==='l4proto'?NJP:null);continue}
+    if(w==='counter'){i+=5;E.push({counter:o.s?null:{packets:0,bytes:0}});continue}
+    if(w==='log'){i++;var lg={};while(W[i]&&/^(prefix|level)$/.test(W[i].t)){var lv=W[i+1].t;if(W[i].t==='prefix')lg.prefix=lv.replace(/^"|"$/g,'');else if(lv!=='warn')lg.level=lv;i+=2} /* warn: the default level, not given */
+      E.push({log:Object.keys(lg).length?lg:null});continue}
+    if(w==='limit'){var r=/^(\d+)\/(\w+)$/.exec(W[i+2].t);i+=3;E.push({limit:{rate:+r[1],burst:5,per:r[2]}});continue}
+    if(/^(jump|goto)$/.test(w)){var g={};g[w]={target:k};E.push(g);i+=2;continue}
+    if(w==='reject'){i++;E.push({reject:{type:fam==='ip'?'icmp':fam==='ip6'?'icmpv6':'icmpx',expr:o.n?(fam==='ip'?3:fam==='ip6'?4:1):'port-unreachable'}});continue}
+    if(w==='queue'){i++;E.push({queue:{num:0}});continue}
+    var s={};s[w]=null;E.push(s);i++; /* accept, drop, return, continue, masquerade, notrack */
+  }
+  return E;
+}
+function nftJson(S,o,what){ /* what as for nftPrint; what.tables: the tables alone; what.none: nothing of the ruleset */
+  var A=[{metainfo:{version:'1.1.3',release_name:'Commodore Bullmoose #4',json_schema_version:1}}],h=function(x){return x.nw?0:x.h};
+  if(!what.none&&!what.sets)S.tables.forEach(function(t){
+    if(what.fam&&t.fam!==what.fam||what.t&&t!==what.t)return;
+    if(!what.c&&!what.bare)A.push({table:{family:t.fam,name:t.name,handle:h(t)}});
+    if(what.tables)return;
+    var C=t.chains.filter(function(c){return !what.c||c===what.c});
+    C.forEach(function(c){var j={family:t.fam,table:t.name,name:c.name,handle:h(c)};
+      if(c.type){j.type=c.type;j.hook=c.hook;j.prio=c.prio;j.policy=c.policy||'accept'}A.push({chain:j})});
+    if(!what.bare)C.forEach(function(c){c.rules.forEach(function(r){A.push({rule:{family:t.fam,table:t.name,chain:c.name,handle:h(r),expr:nftJRule(r.text,t.fam,o)}})})});
+  });
+  return nftJ({nftables:A});
+}
 function nftPrint(S,o,what){ /* the listing: what.t a table (or all), what.c a chain, what.bare: chains without their rules */
+  if(o.j)return [nftJson(S,o,what)];
   var L=[],hd=function(h){return o.a?' # handle '+h:''};
   S.tables.forEach(function(t){
     if(what.fam&&t.fam!==what.fam||what.t&&t!==what.t)return;
@@ -1245,39 +1304,65 @@ D.progArgs.nft=function(a){
     var m=/^--([\w-]+)(?:=(.*))?$/.exec(x),k=null;
     if(m){for(var c in NFTOPS)if(NFTOPS[c]===m[1])k=c;if(!k){D.progFirst('nft',a);return}if(k==='f'){file=m[2]!==undefined?m[2]:a[++i];if(file===undefined){D.progFirst('nft',a);return}}o[k]=true;continue}
     for(var j=1;j<x.length;j++){var ch=x.charAt(j);
-      if(!P.has(NFTOPS,ch)){D.progFirst('nft',a);return} /* -h, -v, -V, -i, -j, -e, -D, -I, -o and the like: their own first answers */
+      if(!P.has(NFTOPS,ch)){D.progFirst('nft',a);return} /* -h, -v, -V, -e, -D, -I, -o and the like: their own first answers */
       o[ch]=true;if(ch==='f'){file=x.slice(j+1)||a[++i];if(file===undefined){D.progFirst('nft',a);return}break}}
   }
-  var root=P.st.user==='root',rc=0,out=[];
-  function errLines(e,line,where){ /* where: file:line: for -f */
-    var L=[(where?where+(e.at+1)+'-'+(e.at+e.len)+': ':'')+'Error: '+e.msg,line,' '.repeat(e.at)+'^'.repeat(e.len)];
-    L.forEach(function(l){out.push([l,'err'])});rc=1;
-  }
-  var cmds=[]; /* {line, toks, where} */
+  if(o.i&&file!==null){err('Error: -i/--interactive and -f/--file options cannot be combined');st(1);return}
+  var cmds=[]; /* {line, toks, where, semi} */
   if(file!==null){
     var fn=P.find(file),txt=fn&&fn.type!=='d'&&!fn.prot?P.text(fn):null;
     if(!txt){err('internal:0:0-0: Error: Could not open file "'+file+'": '+(!fn?'No such file or directory':fn.type==='d'?'Is a directory':'Permission denied'));err('');err('');st(1);return}
     nftFile(txt,file,cmds);
   }else{
     var line=a.slice(i).join(' ');
-    if(!line.trim()){D.progFirst('nft',[]);return}
-    var T=nftTok(line),cur=[],depth=0;
-    T.forEach(function(t){if(t.t==='{')depth++;if(t.t==='}')depth--;if(t.t===';'&&!depth){if(cur.length)cmds.push({line:line,toks:cur});cur=[]}else cur.push(t)});
-    if(cur.length)cmds.push({line:line,toks:cur});
+    if(!line.trim()){if(o.i)nftCli(o);else D.progFirst('nft',[]);return} /* -i with words to run runs them, as without it */
+    cmds=nftLine(line);
+  }
+  st(nftRun(cmds,o));
+};
+function nftLine(line){ /* a line's commands, split at the semicolons outside braces; semi: the one that ends it */
+  var T=nftTok(line),cur=[],depth=0,cmds=[];
+  T.forEach(function(t){if(t.t==='{')depth++;if(t.t==='}')depth--;if(t.t===';'&&!depth){if(cur.length)cmds.push({line:line,toks:cur,semi:t});cur=[]}else cur.push(t)});
+  if(cur.length)cmds.push({line:line,toks:cur});
+  return cmds;
+}
+function nftRun(cmds,o){ /* one batch: all of it is checked, and only then made the kernel's; its status */
+  var root=P.st.user==='root',rc=0,out=[];
+  function errLines(e,line,where){ /* where: file:line: for -f */
+    var L=[(where?where+(e.at+1)+'-'+(e.at+e.len)+': ':'')+'Error: '+e.msg,line,' '.repeat(e.at)+'^'.repeat(e.len)];
+    L.forEach(function(l){out.push([l,'err'])});rc=1;
   }
   var S=nftCopy(nftState()),perm='Operation not permitted (you must be root)';
   for(var n=0;n<cmds.length&&!rc;n++){
     var C=cmds[n],r=nftCmd(S,C.toks,C.line,o);
+    if(r.syntax&&C.semi&&r.syntax.at===C.line.length&&/unexpected newline/.test(r.syntax.msg)) /* the end of this command is its semicolon */
+      r.syntax={msg:r.syntax.msg.replace('unexpected newline','unexpected semicolon'),at:C.semi.at,len:1};
     if(r.syntax){if(!root)out.push([perm,'err']);errLines(r.syntax,C.line,C.where);break}
     if(!root){if(r.list){out.push([perm,'err']);out.push(['netlink: Error: cache initialization failed: Operation not permitted','err']);rc=1}
       else errLines({msg:'Could not process rule: Operation not permitted',at:C.toks[0].at,len:C.line.length-C.toks[0].at+1},C.line,C.where);break}
     if(r.err){errLines(r.err,C.line,C.where);break}
     if(r.lines)r.lines.forEach(function(l){out.push([l])});
   }
-  if(!rc&&root&&!o.c)D.nft=S;
+  if(!rc&&root){
+    var K=nftState();
+    if(!o.c){nftOld(S);D.nft=S}
+    else{K.th=S.th;K.tables.forEach(function(t){S.tables.forEach(function(u){if(u.fam===t.fam&&u.name===t.name)t.n=u.n})})} /* -c: the kernel takes the batch and drops it, its handles used */
+  }
   out.forEach(function(x){if(x[1])err(x[0]);else P.typeLine(x[0])});
-  st(rc);
-};
+  return rc;
+}
+function nftOld(S){S.tables.forEach(function(t){delete t.nw;t.chains.forEach(function(c){delete c.nw;c.rules.forEach(function(r){delete r.nw})})})} /* made the kernel's: they have their handles */
+/* nft -i: libedit's "nft> " prompt, each line a batch of its own, its errors as nft gives them without a file's place; only "quit" (the
+   whole line) or ^D ends it, with status 0; ^C kills it. Input that is not a terminal is read without the prompt */
+function nftCli(o){
+  var IN=D.progIn;
+  if(IN){for(var k=0;k<IN.length&&IN[k]!=='quit';k++)nftRun(nftLine(IN[k]),o);st(0);return}
+  (function ask(){P.ask('nft> ',function(l){
+    if(l===P.INT){st(130);return}
+    if(l===null||l==='quit'){st(0);return}
+    nftRun(nftLine(l),o);ask();
+  },true)})();
+}
 function nftFile(txt,name,cmds){ /* a file of commands, and table { chain { ... } } blocks, made into the commands they stand for */
   var L=txt.map(function(l){return l.replace(/(^|\s)#.*$/,'')}),stack=[];
   L.forEach(function(l,ln){
@@ -1317,7 +1402,7 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
     if(other&&verb==='delete')return {err:{msg:"No such file or directory; did you mean table '"+t.t+"' in family "+other.fam+'?',at:t.at,len:t.t.length}};
     return {err:{msg:(list||verb==='add'||verb==='create'||verb==='insert'?'':'Could not process rule: ')+'No such file or directory',at:t.at,len:t.t.length}}}
   if(!/^(list|add|create|insert|delete|destroy|flush)$/.test(verb)){ /* nft reads a line that starts with no command as add rule's family, table and chain */
-    return {syntax:nftSyntax(line,null,W.length<3?'string or last':null)};
+    return {syntax:nftSyntax(line,null,W.length<2?'string or last':null)}; /* one word: bison still wants a name; two or more: just the end of the line */
   }
   i=1;var obj=W[i];
   if(!obj)return {syntax:nftSyntax(line,null,/^(add|create|insert)$/.test(verb)?'string or last':null)};
@@ -1325,9 +1410,9 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
   if(isList){
     var o2=obj.t;
     if(o2==='ruleset'){var f0=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d=done();if(d)return d;return {list:true,lines:nftPrint(S,o,{fam:f0})}}
-    if(o2==='tables'){var f1=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d1=done();if(d1)return d1;return {list:true,lines:S.tables.filter(function(t){return !f1||t.fam===f1}).map(function(t){return 'table '+t.fam+' '+t.name})}}
+    if(o2==='tables'){var f1=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d1=done();if(d1)return d1;return {list:true,lines:o.j?nftPrint(S,o,{fam:f1,tables:true}):S.tables.filter(function(t){return !f1||t.fam===f1}).map(function(t){return 'table '+t.fam+' '+t.name})}}
     if(o2==='chains'||o2==='sets'||o2==='maps'){var f2=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d2=done();if(d2)return d2;return {list:true,lines:nftPrint(S,o,{fam:f2,bare:true,sets:o2!=='chains'})}}
-    if(/^(counters|quotas|limits|flowtables|meters|ct)$/.test(o2))return {list:true,lines:[]};
+    if(/^(counters|quotas|limits|flowtables|meters|ct)$/.test(o2))return {list:true,lines:o.j?nftPrint(S,o,{none:true}):[]};
     if(o2==='table'||o2==='chain'){
       var f3=fam(),tn=need('string or last');if(tn.syntax)return tn;
       var cn=null;if(o2==='chain'){cn=need('string or last');if(cn.syntax)return cn}
@@ -1344,7 +1429,7 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
     var f4=fam(),t4=need('string or last');if(t4.syntax)return t4;var d5=done();if(d5)return d5;
     var ex=S.tables.filter(function(z){return z.fam===f4&&z.name===t4.t.t})[0];
     if(verb==='add'||verb==='create'){if(ex){if(verb==='create')return {err:{msg:'Could not process rule: File exists',at:t4.t.at,len:t4.t.t.length}};return {lines:[]}}
-      S.th++;S.tables.push({fam:f4,name:t4.t.t,h:S.th,n:0,chains:[]});return {lines:[]}}
+      S.th++;S.tables.push({fam:f4,name:t4.t.t,h:S.th,n:0,chains:[],nw:true});return {lines:[]}}
     var tb4=table(f4,t4.t);if(tb4.err)return tb4;
     if(verb==='flush'){tb4.x.chains.forEach(function(c){c.rules=[]});return {lines:[]}}
     if(verb==='delete'||verb==='destroy'){S.tables.splice(S.tables.indexOf(tb4.x),1);return {lines:[]}}
@@ -1369,7 +1454,7 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
     var tb5=table(f5,t5.t);if(tb5.err)return tb5;
     var ch5=tb5.x.chains.filter(function(c){return c.name===c5.t.t})[0];
     if(verb==='add'||verb==='create'){if(ch5){if(verb==='create')return {err:{msg:'Could not process rule: File exists',at:c5.t.at,len:c5.t.t.length}};if(spec&&spec.policy)ch5.policy=spec.policy;return {lines:[]}}
-      tb5.x.n++;tb5.x.chains.push(Object.assign({name:c5.t.t,h:tb5.x.n,rules:[]},spec&&spec.type?{type:spec.type,hook:spec.hook,prio:spec.prio,policy:spec.policy||'accept'}:{}));return {lines:[]}}
+      tb5.x.n++;tb5.x.chains.push(Object.assign({name:c5.t.t,h:tb5.x.n,rules:[],nw:true},spec&&spec.type?{type:spec.type,hook:spec.hook,prio:spec.prio,policy:spec.policy||'accept'}:{}));return {lines:[]}}
     if(!ch5)return {err:{msg:'Could not process rule: No such file or directory',at:c5.t.at,len:c5.t.t.length}};
     if(verb==='flush'){ch5.rules=[];return {lines:[]}}
     if(verb==='delete'||verb==='destroy'){tb5.x.chains.splice(tb5.x.chains.indexOf(ch5),1);return {lines:[]}}
@@ -1387,7 +1472,7 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
     if(verb==='delete'||verb==='destroy'){ch6.rules.splice(at,1);return {lines:[]}}
     if(verb!=='add'&&verb!=='insert')return {syntax:nftSyntax(line,obj)};
     if(rl.set)tb6.x.n++; /* an anonymous set takes a handle of its own */
-    tb6.x.n++;var R={text:rl.text,h:tb6.x.n};
+    tb6.x.n++;var R={text:rl.text,h:tb6.x.n,nw:true};
     if(at<0)ch6.rules[verb==='insert'?'unshift':'push'](R);else ch6.rules.splice(verb==='insert'?at:at+1,0,R);
     return {lines:[]};
   }
