@@ -320,3 +320,6 @@ behind gaijin.systems.
   and elsewhere the line takes a tab, as the tty echoed it, to the next tab stop. Escape and then Tab (Shift-Tab to go back)
   moves the browser's focus out of the terminal. On 4.3BSD, `set filec` makes Escape complete a file name in csh and ^D
   list the choices.
+- The site's own `== command: ==` sections are no longer typed at any machine's prompt: each is one of SET-UP's pages
+  (f6, by its name, help text or not), and the HELP page (f1) lists them. At the prompt the word is the machine's, its own
+  command or its answer to a word it does not know.

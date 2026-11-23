@@ -43,8 +43,9 @@ to reach the operator, write to:
 {email} -> mailto:{email}
 ~ no modem detected. copy it down by hand.
 
-# A command of your own: == command: NAME | HELP TEXT == then what it prints.
-# Several names: == command: projects, proj | ... ==   No help text = not on SET-UP's keys or its HELP page.
+# A page of your own in SET-UP: == command: NAME | HELP TEXT == then what it shows. f6 shows it, titled
+# NAME, and the HELP page lists it with its help text (optional). It is not typed at the prompt: there
+# the name is the machine's. Several names: == command: projects, proj | ... ==, the first is its title.
 == command: motto | words to live by ==
 keep the tube warm.
 

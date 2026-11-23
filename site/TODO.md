@@ -24,7 +24,7 @@ placeholder and generic line in it, so nothing is missed.
   - `welcome to {site}!`, `here is what is on the bench:`, `~ tap or click a title to visit.`,
     `~ no terminal should be without one!`, `to reach the operator, write to:`, `{email} -> mailto:{email}` and
     `~ no modem detected. copy it down by hand.` are generic.
-- `== command: motto | words to live by ==` (`keep the tube warm.`): an example of a command of your own.
+- `== command: motto | words to live by ==` (`keep the tube warm.`): an example of a page of your own (SET-UP's f6).
 
 ## The home folder (`site/home.js`)
 

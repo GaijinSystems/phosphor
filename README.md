@@ -102,7 +102,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `teletype:` | `yes` offers visitors of the V7 machine a Teletype Model 33 instead of the video terminal, on SET-UP's Teletype row (off until they turn it on, and their browser remembers): paper speed, capitals only and its sounds; see [Version 7 Unix](#version-7-unix). The other machines ignore it. Without this line, `no`. |
 | `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice in SET-UP wins in their browser. |
 | `source:` | Where SET-UP's SOURCE page points. Must start with `http://` or `https://`. See [Licence](#licence). |
-| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the built-in commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are never switched off, so delete those instead. |
+| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the built-in commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are SET-UP's pages, not commands, so it does not touch them: delete one to remove it. |
 | `protected:` | Locked files and folders: listed (by `ls`, `DIR` and the like), but they will not open, and each machine says so in its own words: `cat: can't open secrets` on V7, `secrets: Permission denied` on 4.3BSD, `cat: secrets: Permission denied` on Debian, `-RMS-E-PRV` on VMS, `Access denied` on MS-DOS. Paths work (`.trash/core`); a trailing `/` makes a locked folder. |
 | `guest files:` | Files and folders in the home that are the guest's own: `guest files: .profile, .trash`. On the Unix machines they belong to the guest, with ordinary modes (`-rw-r--r--`): the guest can change them and `chmod` them, and add to a folder named here (which covers everything in it); what they change is kept like the rest of their files (see [Saves](#saves)). One named at the top of the home, and anything under a folder named here, the guest can also rename or remove. One named inside a folder that stays the site owner's (`notes/todo`) the guest can change but not rename or remove, since that folder is not theirs, as on Unix. A locked file stays the site owner's, even in one of these folders. The shell startup files (`.profile`, `.bashrc`, `.cshrc` and so on) are the guest's already. Unset, everything else the site gives is the site owner's and read-only; see [Commands](#commands). |
 | `persist:` | `yes` (the default) keeps what visitors do to the files in their browser, so their next visit finds it; see [Saves](#saves). `no`: a reload puts every file back as the site gave it. |
@@ -131,7 +131,7 @@ A line like `== welcome ==` starts a section; the lines after it are printed as 
 | `== mail ==` | The letter: SET-UP's MAIL page, and the guest's mail on the machines that had mail, delivered into their mailbox as their own mailer wrote it (see [Commands](#commands)). `you have mail.`, in the machine's words, shows when the guest logs in, while it is there. |
 | `== file: NAME ==` | A file in the home folder. `NAME` may be a path (`notes/todo`); folders are made as needed. A name starting with a dot is hidden (`ls -a`). A path starting with `/` goes anywhere. |
 | `== dir: NAME ==` | An empty folder. |
-| `== command: NAME \| HELP ==` | A new command that prints the section, typed at any machine's prompt, and with help text one of SET-UP's own pages (f6). `NAME, OTHER` gives it two names. Without help text it is on neither SET-UP's keys nor its HELP page. It replaces a built-in of the same name, except the core ones (`man`, `clear`, `ls`, `cat`, `cd`, `pwd`, `echo`, `mail`, `alias`): switch one of those off first (`commands: -mail`) and yours takes its place. |
+| `== command: NAME \| HELP ==` | A page of your own in [SET-UP](#set-up-and-the-power-button): f6 shows it, titled with its name, and the HELP page (f1) lists it with its help text. The help text is optional. It is not a command: typed at a machine's prompt, the name gets whatever that machine makes of it (`source` is csh's and bash's own command, `source: not found` on V7). `NAME, OTHER` gives it two names; the first is its title. The bulletin board also shows the ones with help text among its bulletins. |
 | `== man: NAME ==` | The description part of a manual page. Replaces a built-in page or adds a new one. |
 | `== boot ==` | A machine coming up after power-on, a line at a time; `text @300` waits 300 ms after the line. |
 | `== boot: ID ==` | The boot for the machines named, by the ids `machine:` and `machines:` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
@@ -175,7 +175,7 @@ other machines, the about section, the letter and where the source is are not ty
 gets the answer the machine gives any word it does not know (`help: not found` on V7, `Bad command or file name` on
 MS-DOS, `?SYNTAX ERROR` on the Apple), unless the machine really had that command: then it is the machine's own (HELP on
 VMS, TOPS-20, Multics, the TRS-80 and the C128, TOPS-20's `CONNECT`, csh's and bash's `source`, `mail` where there was
-mail). Your own `== command: ==` sections are still typed, on every machine.
+mail). Your own `== command: ==` sections are SET-UP's pages too, and are not typed either.
 
 The letter is real mail where the machine had mail. When the machine starts it is delivered into the guest's mailbox
 as that machine's mailer wrote it, and the machine's own mail program reads it, links and all:
@@ -229,7 +229,8 @@ completes names with tab (twice lists the choices), repeats with `!!` and takes 
 Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. PageUp and PageDown scroll back through the output
 once it has finished typing. Tab stays in the terminal on every machine; to move the browser's focus out of it, press Escape and then Tab (Shift-Tab to go back).
 
-To add a command that prints text, use a `== command: ==` section. To add one that does
+To add a command that prints text, use a `== command: ==` section in the machine's own
+files (as V7's `sudo` in `machines/v7-1979/machine.js`); in `site/` the same section is a SET-UP page instead. To add one that does
 something, write a small file like the ones in `engine/commands/` and add a `<script>`
 tag for it in `index.html`, after the other commands:
 
@@ -266,12 +267,12 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 
 | Key | |
 |---|---|
-| f1 HELP | the terminal's help: the machine's commands that have a manual page or a few words here, and apart from them your own `== command: ==` sections that have help text |
+| f1 HELP | the terminal's help: the machine's commands that have a manual page or a few words here, and apart from them your own `== command: ==` pages, with their help text |
 | f2 CONNECT | the machines on the line (those `machines:` allows, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. Off when there is nowhere else to go |
 | f3 ABOUT | the `== about ==` section (off when there is none) |
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
-| f6 | your own `== command: ==` pages that have help text: the first, by its name; with several, once one is showing f6 reads MORE and steps to the next |
+| f6 | your own `== command: ==` pages, every one, each titled with its name: the first; with several, once one is showing f6 reads MORE and steps to the next |
 | f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore, CONSOLE on VMS (DISKS and CONSOLE only while `destroy:` is on). With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
 | f8 DEFAULTS | the settings back to the site's own, after a Y/N question |
 
@@ -516,7 +517,7 @@ line. `qedx` is a real editor, with no prompt: `a` to type lines, `\f` to stop, 
 An `exec_com` segment (`name.ec`) runs with `&1` to `&9`, `&if [...] &then ... &else`, `&goto`, `&print` and `&quit`.
 
 The letter is the mail in `Guest.mbx`; `help` prints the few info segments in `>doc>info` that date from the machine's own
-time a block at a time, and `help` on its own lists, under a heading of their own, your text commands. What the guest writes, renames or deletes in the home
+time a block at a time. What the guest writes, renames or deletes in the home
 directory is kept in the browser (see [Saves](#saves)), up to the guest's quota of 1024 records, 4 MB; past that a
 write says `Record quota overflow.` `Repair.SysAdmin` is the privileged account that reads and changes nearly
 everything: `login Repair` takes the `root password:` in `machines/multics-1981/machine.js` (with
@@ -549,11 +550,9 @@ kinds of number (`A%`, `A!`, `A#`, and `DEFINT` and the rest), `PRINT @`, `PRINT
 the 128 by 48 block grid, `INKEY$`, `STRING$` and `TIME$`, and drop into EDIT mode at a line with a syntax error. The
 up arrow (or `^`) types the power sign, which the Model III shows as an arrow.
 
-Your own text commands are words typed at `TRSDOS Ready` or at `>`: they show on the terminal's glass, and a key
-brings the Model III back; TRSDOS's `HELP` lists them after its own. They come from `PHOSPHOR/CMD`, which TRSDOS runs at
-boot (its `AUTO`), as utilities of the time hooked themselves in; killing or overwriting it turns them off from the
-next boot (except in the ROM's BASIC, reached by holding BREAK at power-on), and clearing the site's data in the
-browser brings the disk back as it came. `ZORK1` and `ZORK2` start Infocom's games. BASIC, TRSDOS and the disk are
+`PHOSPHOR/CMD`, which TRSDOS runs at boot (its `AUTO`), as utilities of the time hooked themselves in, prints the
+site's welcome; killing or overwriting it leaves that out from the next boot, and clearing the site's data in the
+browser brings the disk back as it came. Your own `== command: ==` sections are SET-UP's pages, not words typed here. `ZORK1` and `ZORK2` start Infocom's games. BASIC, TRSDOS and the disk are
 written for this terminal and contain nothing of Tandy's or Microsoft's, and the boot screen's
 picture is drawn for it; the screens, prompts, messages and what BASIC prints were checked against a Model III running
 TRSDOS 1.3 in xtrs, and its ROM BASIC in MAME. A few Commodore words, and a few others, typed at a prompt get an answer
@@ -571,9 +570,9 @@ which is how you mend a line you have listed. Ctrl-C stops a program (`BREAK IN 
 BASIC. The disk lives in your browser: what you save, delete or lock is still there next time, and clearing the site's
 data gives you the original disk back.
 
-Your own text commands are typed at the `]` prompt as words of their own: they show on the terminal's glass, and a key
-brings the Apple back. A program can use them too, after an ampersand: `& "MOTTO"`. They come from
-`PHOSPHOR`, the program the disk's `HELLO` loads at boot, the way a utility of the time hooked itself to DOS and to `&`.
+`PHOSPHOR`, the program the disk's `HELLO` loads at boot, hooks the terminal to DOS and to `&`, the way a utility of
+the time hooked itself in: `& "WELCOME"` prints the site's welcome again. Your own `== command: ==` sections are
+SET-UP's pages, not words typed here.
 
 `RUN ZORK I`, `RUN ZORK II` and `RUN ZORK III` start Infocom's games. The BASIC interpreter, the 6502 behind `CALL` and the monitor's
 `G`, and the disk are written for this terminal and contain nothing of Apple's or Microsoft's; the ROM is not there,
@@ -847,14 +846,16 @@ gets `%DCL-W-IVVERB, unrecognized command verb`. This is the way to do it that s
 A stub is a game that is listed and won't run, with a message in the style of the machine,
 which is what every game was before the ports. Two ways:
 
-- **From `site/`**, a text command:
+- **As a text command**, in the machine's own `machine.js` (among its other `== command: ==`
+  sections, such as `sudo`):
 
   ```
   == command: hunt ==
   hunt: load average too high. try again after hours.
   ```
 
-  It replaces the game, but on every machine: `hunt` on V7 would print it too.
+  It replaces the game on that machine only. The same section
+  in `site/` would not do this: there it is a SET-UP page, and `hunt` stays the game.
 - **In the machine**, in its `commands.js` (or a new file added after `later.js` in its
   `files`):
 
