@@ -344,8 +344,8 @@ too). The files of another site on the same host, in another folder, are left al
 |---|---|---|---|
 | `v7` | PDP-11/70, Version 7 Unix | 1979 | `/usr/games` |
 | `vm370` | IBM System/370 Model 158, VM/370 Release 6 with CMS | 1980 | none: Release 6 came with no games |
-| `multics` | Honeywell Level 68, Multics MR8.0 | 1980 | none |
 | `trs80` | Radio Shack TRS-80 Model III, TRSDOS 1.3 and Level II BASIC | 1981 | on its disk: `DIR` lists them; `BASIC` then `RUN"NAME/BAS"`, and `ZORK1`, `ZORK2` |
+| `multics` | Honeywell Level 68, Multics MR8.0 | 1981 | none |
 | `cpm` | S-100 Z80, CP/M 2.2 | 1982 | `ZORK1` in user area 0, `ZORK2` in user area 3 |
 | `apple2` | Apple IIe, DOS 3.3 | 1984 | `ZORK I`, `ZORK II`, `ZORK III` and four BASIC games on the disk, started with `RUN` |
 | `tops20` | DECSYSTEM-2060, TOPS-20 V6.1 | 1986 | `<GAMES>`, started by name |
@@ -497,7 +497,7 @@ their replies to `MSG OPERATOR`.
 
 ### Multics
 
-The Honeywell runs Multics MR8.0, installed here at the start of 1980, and its clock says 1980. The terminal is on a line to
+The Honeywell runs Multics MR8.0, installed here in June 1980, so its clock says 1981. The terminal is on a line to
 it: the banner gives the load and the users, `login Guest` (any password; `help` before logging in says so) prints
 `Password:` and the mask a printing terminal typed the password over, then the login messages, and the guest's
 `start_up.ec` prints the site's welcome as the message of the day and `You have mail.` There is no prompt: after

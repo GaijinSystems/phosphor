@@ -7,7 +7,7 @@
 Phosphor.content(String.raw`
 
 badge:         PHOSPHOR-9
-installed:     1980-01-02 08:30
+installed:     1980-06-23 08:30
 user:          guest
 home:          /user_dir_dir/Guest/Guest
 shell:         dcl

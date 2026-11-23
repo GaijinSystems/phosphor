@@ -25,7 +25,7 @@
 (function(P){
 'use strict';
 var M=P.multics,W=null,SYS0=null,VITAL=['installation_parms','sat','cdt','ttt']; /* what as_init_ needs first, in that order (MR12.8) */
-var SC1='/system_control_1',BOSV='10.2'; /* BOS's version in its ready message: unverified for 1980 */
+var SC1='/system_control_1',BOSV='10.2'; /* BOS's version in its ready message: unverified for 1981 */
 function dim(t){P.typeLine(t,'dim')}
 function node(p){return P.find(p,true)}
 function names(n){return M.namesOf(n).slice()}

@@ -333,7 +333,7 @@ function one(c,fromEc){
   }
   exec(W);
 }
-/* other systems' words, which Multics never had: after its own message, a word from a Multics hand of 1980 */
+/* other systems' words, which Multics never had: after its own message, a word from a Multics hand of 1981 */
 var ELSEWHERE={unix:'One of whatever Multics is many of.  Try Murray Hill.'};
 [['cat','print (pr)'],['rm','delete (dl)'],['mkdir','create_dir (cd)'],['man','help'],['chmod','set_acl (sa)']].forEach(function(u){ELSEWHERE[u[0]]='That is UNIX.  Here it is '+u[1]+'.'});
 ['logoff','bye','exit'].forEach(function(w){ELSEWHERE[w]='This is Multics.  The word is logout.'});
