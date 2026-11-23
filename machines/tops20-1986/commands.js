@@ -153,7 +153,7 @@ function runFile(r,a){ /* r from find1: start what is behind it, with the rest o
   if(userExe(r)){later('lang.js',function(){if(!P.tops20.lang.runExe(r.e.node))err('?File is not in SAVE or EXE format')});return} /* one LINK saved */
   if(r.abs==='/games'&&P.has(GAMEMAP,nm)&&P.has(P.cmds,GAMEMAP[nm])){P.cmds[GAMEMAP[nm]]([],GAMEMAP[nm],[GAMEMAP[nm]]);return}
   if(r.abs==='/subsys'&&P.has(PROG,nm)){PROG[nm](a||[]);return}
-  if(r.abs==='/games'&&prime()){err('?Games may not be played during prime time');return} /* the site's rule; after hours the EXEC's own answer below */
+  if(r.abs==='/games'&&r.e.ext==='exe'&&prime()){err('?Games may not be played during prime time');return} /* a game the site has switched off: the site's rule; after hours the EXEC's own answer below */
   if(r.e.ext!=='exe'||!r.e.node.bin){err('?File is not in SAVE or EXE format');return}
   err('?Execute access required - "'+dirName(r.abs)+show(r.e)+'"');
 }
@@ -1084,20 +1084,20 @@ function hlp(n){var h=helpFiles().filter(function(x){return x.name===n})[0];retu
 function helper(n){var h=hlp(n);return h.length?h:['%HLRNHF No .HLP file on SYS:; I\'m sorry, I can\'t help you','']}
 PROG.macro=function(){later('lang.js',function(){P.tops20.lang.macro()})};PROG.link=function(){later('lang.js',function(){P.tops20.lang.link()})};
 PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};
-/* FILCOM, DUMPER and SYSDPY: in tools.js */
-['filcom','dumper','sysdpy'].forEach(function(k){PROG[k]=function(a){later('tools.js',function(){T20[k](a||[])})}});
+/* FILCOM and DUMPER: in tools.js */
+['filcom','dumper'].forEach(function(k){PROG[k]=function(a){later('tools.js',function(){T20[k](a||[])})}});
 
 /* ---------- the programs whose code loads the first time one of them runs (edit.js, lang.js, tools.js,
    mail.js): what they share with the EXEC ---------- */
 var T20=P.tops20={
-  P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,JOB:JOB,TTY:TTY,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
-  up:up,say:say,err:err,dt:dt,day:day,tod:tod,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
+  P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
+  up:up,say:say,err:err,dt:dt,day:day,tod:tod,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
-  jobs:jobs,users:users,known:known,row:row,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
-  prime:prime,bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,mailSent:mailSent,guest:function(){return GUEST},
+  users:users,known:known,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
+  bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,mailSent:mailSent,guest:function(){return GUEST},
   ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,newMail:newMail,mailMake:mailMake,mailWho:mailWho,mplain:mplain,mstamp:mstamp,mdate:mdate,MHOST:MHOST,
-  booted:function(){return BOOTED},fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
+  fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
 };
 function later(file,then){ /* load file, then go on; a file that does not arrive is a program that will not load */
   var ok;

@@ -1,7 +1,5 @@
 /* PHOSPHOR-9 terminal: machine "tops20-1986", structure PS:. Files have generations: NAME.TYP.n,
-   and <DIR.SUB> is the folder /dir/sub. The names in <GAMES> are the ones a real DEC-20 site of the
-   time kept there (SRI-NIC's, as its tapes show); those with no program behind them refuse in prime time,
-   and after it lack execute access, as files kept but not playable.
+   and <DIR.SUB> is the folder /dir/sub.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
   'use strict';
@@ -20,12 +18,11 @@ Phosphor.setup(function(P){
   f('/system/login.cmd.1',['DEFINE GAMES: PS:<GAMES>','DEFINE HLP: PS:<HELP>']);
   /* what SYSJOB has PTYCON type at startup, to log in the OPR job: OPERATOR's password, in a file anyone may read */
   if(P.profile.rootPassword)f('/system/ptycon.ato.1',['SILENCE','LOG PTYCON.LOG','DEFINE 0 OPR','CONNECT 0','LOGIN OPERATOR '+String(P.profile.rootPassword||'').toUpperCase()+' OPERATOR','ENABLE','OPR']);
-  [['fortra',212],['sysdpy',22]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1])});
+  exe('/subsys/fortra.exe.1',212);
   [['edit',25,dec(1985,8,20,7,47,20)],['macro',36,dec(1985,8,19,13,21,30)],['link',108,dec(1985,8,19,13,29,43)],['dumper',35,dec(1985,8,27,6,47,59)],
    ['filcom',9,dec(1985,8,20,7,49,38)],['mail',7,dec(1985,9,6,2,28,34)],['rdmail',6,dec(1985,9,5,13,44,50)]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1],x[2])});
-  [['adventure',112],['old-adventure',74],['dungeon',96],['bkg',23],['brkout',14],['chess',38],['crime',61],['lugi',29],['moles',11],['startrek',44],['tech2',87],['sign',6]].forEach(function(x){exe('/games/'+x[0]+'.exe.1',x[1])});
-  exe('/games/dtext.dat.1',41);
-  exe('/games/dindx.dat.1',3);
+  /* the games: ADVENTURE, and DUNGEON with the text and index files its FORTRAN opens beside it */
+  [['adventure.exe',112],['dungeon.exe',96],['dtext.dat',41],['dindx.dat',3]].forEach(function(x){exe('/games/'+x[0]+'.1',x[1])});
   f('/guest/login.cmd.1',['DEFINE SYS: SYS:,GAMES:','TERMINAL VT100','INFORMATION MAIL']);
   f('/mail/mail.txt.1',[],{prot:true});
 });

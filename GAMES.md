@@ -76,8 +76,7 @@ though `LOGIN.COM` defines only four of them as foreign commands):
 | `STARTREK` | Super Star Trek, from SST2K, a later descendant standing in for the DECUS program, whose source was not found |
 
 **TOPS-20**, in `<GAMES>` (`DIR <GAMES>` lists them; `LOGIN.CMD` puts `GAMES:` in `SYS:`, so the
-name at the `@` starts one, as does `RUN GAMES:name`). The other names there are a real site's:
-during prime time they say games may not be played, and after it that execute access is required:
+name at the `@` starts one, as does `RUN GAMES:name`):
 
 | Game | |
 |---|---|
@@ -156,9 +155,9 @@ width, with no cable.
 Moria and Conquest keep their sites' original rules and refuse to run in working hours, by
 the visitor's own clock: Moria is closed 8 AM to 5 PM, Monday to Friday, and Conquest plays
 from 6 PM to 8 AM on weekdays, all weekend and on the holidays its file lists. The other VMS
-games run any time. On TOPS-20, the names in `<GAMES>` other than ADVENTURE and DUNGEON say
-`?Games may not be played during prime time` from 8 AM to 6 PM, Monday to Friday, and the rest of
-the time that execute access is required; ADVENTURE and DUNGEON run any time.
+games run any time. On TOPS-20, ADVENTURE and DUNGEON run any time; one switched off in the
+site's settings says `?Games may not be played during prime time` from 8 AM to 6 PM, Monday to
+Friday, and the rest of the time that execute access is required.
 
 To open them all the time:
 

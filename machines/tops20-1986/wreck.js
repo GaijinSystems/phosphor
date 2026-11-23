@@ -35,7 +35,7 @@ function tapeFiles(){
   function f(abs,name,ext,pages){return {abs:abs,name:name,ext:ext,gen:1,body:null,bin:true,size:pages*2560,date:d,pages:pages}}
   return [{kind:'monitor'},{kind:'exec'},{kind:'dluser'},{kind:'dluser-data'},{kind:'dumper'},
     {name:'SYSTEM Files for TOPS-20 V6.1',date:d,files:[f('/new-system','2060-monbig','exe',MONPG),f('/new-system','exec','exe',EXECPG)]},
-    {name:'SUBSYS Files for TOPS-20 V6.1',date:d,files:[['dumper',31],['edit',39],['filcom',12],['link',97],['macro',88],['rdmail',27],['sysdpy',22]].map(function(x){return f('/new-subsys',x[0],'exe',x[1])})}];
+    {name:'SUBSYS Files for TOPS-20 V6.1',date:d,files:[['dumper',31],['edit',39],['filcom',12],['link',97],['macro',88],['rdmail',27]].map(function(x){return f('/new-subsys',x[0],'exe',x[1])})}];
 }
 var SCRATCH=null;
 function mountInstall(pos){ /* the operator puts the installation tape on MTA0: in place of the scratch tape */

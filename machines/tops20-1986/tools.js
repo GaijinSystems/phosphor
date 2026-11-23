@@ -1,9 +1,9 @@
 /* PHOSPHOR-9 terminal: machine "tops20-1986", the utilities in SYS: that do real work here: FILCOM, which compares two
-   files; DUMPER, which saves files to the scratch tape on MTA0: and restores them; and SYSDPY's display of the jobs.
+   files; and DUMPER, which saves files to the scratch tape on MTA0: and restores them.
    Loaded the first time one of them runs.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    The prompts, messages and layouts are those of the programs on TOPS-20 7.1 under KLH10 (the Panda distribution):
-   FILCOM V22A(117), DUMPER and SYSDPY; the code is new. */
+   FILCOM V22A(117) and DUMPER; the code is new. */
 Phosphor.setup(function(P){
 'use strict';
 var T=P.tops20,up=T.up,say=T.say,err=T.err;
@@ -268,27 +268,6 @@ T.dumper=function(){
     say(out);
   }
   loop();
-};
-
-/* ---------- SYSDPY: the jobs on the system, on the whole screen, brought up to date every few seconds until CTRL/C,
-   which clears the screen and goes back to the EXEC; a key it does not take rings the bell (TOPS-20 7.1 under KLH10:
-   ?, H and Q ring it, CTRL/C ends it). The lines are SYSTAT's. ---------- */
-T.sysdpy=function(){
-  P.program(function(S,done){
-    function draw(){
-      var n=P.now(),J=T.jobs().concat([[T.JOB,T.TTY,'SYSDPY',T.me()]]).sort(function(x,y){return x[0]-y[0]});
-      var L=[' '+T.DAY3[n.getDay()]+' '+T.dt(n)+'  Up '+T.hms(Date.now()-T.booted()+(3*24+4)*36e5+17*6e4)+'   Load av 1.42 1.17 1.05','',' Job Line Program  User']
-        .concat(J.map(function(j){return T.row(j,j[0]===T.JOB)}));
-      while(L.length<S.rows)L.push('');
-      S.draw(L.slice(0,S.rows),0,0);
-    }
-    var tick=S.every(5000,draw);
-    draw();
-    return {draw:draw,feed:function(k){
-      if(k==='C-c'){S.cancel(tick);S.close();done();return}
-      P.click(1,420);
-    }};
-  },{tty:'SYSDPY'});
 };
 
 });
