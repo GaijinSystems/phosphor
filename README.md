@@ -985,6 +985,10 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **V7's manual pages** (the text in `machines/v7-1979/man.js`, which `man` prints) are the UNIX Programmer's Manual, Seventh
   Edition, as V7's own `nroff` formatted them. They are under Caldera's licence for Ancient UNIX, whose notice is kept in the
   file: this product includes software developed or owned by Caldera International, Inc. The program in that file that prints them is under the AGPL.
+- **V7's compiler and its tools** (`machines/v7-1979/v7bin.js`: cc, cpp, c0, c1, c2, as, ld, size, nm, strip, crt0.o, libc.a and
+  libm.a; `machines/v7-1979/include.js`: `/usr/include`) are V7's own PDP-11 binaries and files, unchanged, which the PDP-11
+  in `machines/v7-1979/pdp11.js` runs. They are under Caldera's licence for Ancient UNIX, whose notice is kept in each file;
+  the emulator is under the AGPL.
 - **4.3BSD's manual pages** (the text in `machines/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
   Programmer's Manual, as 4.3BSD's own `nroff` formatted them. The Berkeley pages are under the Regents' BSD licence, and the pages from
   UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file, which also holds 4.3BSD's `/usr/lib/whatis` for `whatis` and `apropos`. 4.3BSD's word list (`machines/bsd-1987/dict.js`, for `look`) is the UNIX/32V one, under Caldera's licence, with its notice. The program in that file that prints them is under the AGPL.
