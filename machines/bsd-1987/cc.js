@@ -2329,6 +2329,7 @@ function runC(obj,w,node){
   function intTrap(){var h=R.sigs[2]>>>0;return h!==0} /* SIGINT caught or ignored: the program takes ^C at a read */
   function step(){
     if(R.intr){RUNNING=null;syncFiles();P.status(1);return}
+    if(piped&&P.statusNow()===141){finish({sig:13});return} /* a write met a reader that has gone: SIGPIPE, which csh does not report */
     var t0=Date.now(),c0=clock(),r,n=0;
     if(R.away){R.vt+=Math.max(0,c0-R.away);R.away=0} /* the time it waited for a line */
     for(;;){
@@ -2342,7 +2343,7 @@ function runC(obj,w,node){
       var v=r.value;
       if(v&&v.read){
         var pr=flush(true);syncFiles();
-        if(v.pause&&R.alarmAt){var wt=Math.max(0,R.alarmAt-R.vt);R.vt=R.alarmAt;P.queue(step);return P.sleep(wt)} /* pause: until the alarm */
+        if(v.pause&&R.alarmAt){var wt=Math.max(0,R.alarmAt-R.vt);R.vt=R.alarmAt;wait(wt);return} /* pause: until the alarm */
         R.away=clock();
         P.ask(pr,function(l){
           if(l===P.INT&&intTrap()){var ign=R.sigs[2]>>>0===1;gen=sigWrap(gen,ign?0:2,ign||!v.pause?v:null);P.queue(step);return}
@@ -2351,7 +2352,7 @@ function runC(obj,w,node){
         },intTrap());
         return;
       }
-      if(v&&v.sleep){flush();R.vt+=v.sleep;P.queue(step);return P.sleep(v.sleep)}
+      if(v&&v.sleep){flush();R.vt+=v.sleep;wait(v.sleep);return}
       if(v&&v.system){
         flushAll();
         var cmdl=v.system;
@@ -2363,9 +2364,13 @@ function runC(obj,w,node){
     flush();syncFiles();
     if(!piped&&(part[1]||part[2])){var pf=part[1]?1:2;P.say(open(part[pf]));part[pf]=''} /* what it has written of a line so far is on the glass already, as it computes on (a ^C handler's write(1, "x", 1)) */
     R.vt+=Math.max(4,clock()-c0); /* the machine's own time, which alarm counts in: what it ran, and what it slept */
-    P.queue(step);return P.sleep(4);
+    wait(4);
   }
+  /* the next step after ms: the wait is a step of its own, so the program's next step comes after it and not at once (a step queued
+     from a step runs as soon as this one returns, before a sleep it returns is over), and ^C and the page get their turn between */
+  function wait(ms){P.queue(function(){return P.sleep(ms)});P.queue(step)}
   RUNNING=R;
+  if(piped)P.status(0); /* so that a SIGPIPE before this program is not taken for its own */
   P.queue(step);
 }
 P.bsdRun=P.bsdRun||{};
@@ -2891,16 +2896,18 @@ function keepObj(name,obj,mode,size,how){ /* the file name becomes an object or 
   return true;
 }
 function libFind(l,Ldirs){ /* -lx: /lib/libx.a, /usr/lib/libx.a, /usr/local/lib/libx.a */
-  if(l==='c'||l==='m'||l==='c_p'||l==='m_p'||l==='g')return l.replace(/_p$/,'');
+  if(l==='c'||l==='m'||l==='c_p'||l==='g')return l;
+  if(l==='m_p')return 'm';
   var D=(Ldirs||[]).concat(['/lib','/usr/lib','/usr/local/lib']);
   for(var i=0;i<D.length;i++){if(fileNode(D[i]+'/lib'+l+'.a'))return 'other'}
   return null;
 }
-/* where ld puts each object and library member, and so the a.out's sizes and symbols (aout.js, from the real /lib/crt0.o and the
-   libraries' members); null when an object or a library is one whose make-up is not known here */
-function layout(files,haveCrt0,prof,strip){
-  var B=P.bsdObj;if(!B||prof)return null;
-  var F=haveCrt0?[B.crt0]:[];
+/* where ld puts each object and library member, and so the a.out's sizes and symbols (aout.js, from the real /lib/crt0.o, the
+   profiling /lib/mcrt0.o and /usr/lib/gcrt0.o, and the libraries' members); null when an object or a library is one whose make-up
+   is not known here */
+function layout(files,crt,strip){
+  var B=P.bsdObj;if(!B)return null;
+  var F=crt?[crt==='/lib/crt0.o'?B.crt0:B.crts[crt]]:[];
   for(var i=0;i<files.length;i++){
     var f=files[i];
     if(f.obj){var s=B.syms(f.obj);if(!s)return null;F.push({name:f.name,text:f.obj.text||0,data:f.obj.data||0,bss:f.obj.bss||0,syms:s});continue}
@@ -2914,7 +2921,7 @@ function layout(files,haveCrt0,prof,strip){
 /* ld (bin/ld.c): its flags, the objects and archives in order; what is still undefined at the end; a.out made executable only
    when nothing went wrong */
 function ld(args,out,silentMsgs){
-  var files=[],libs=[],o='a.out',Ldirs=[],prof=false,strip=false,rflag=false,bad=null,i=0,haveCrt0=false;
+  var files=[],libs=[],o='a.out',Ldirs=[],prof=false,strip=false,rflag=false,bad=null,i=0,haveCrt0=false,crt=null;
   function say(l){out.push(l)}
   for(i=0;i<args.length;i++){
     var a=args[i];
@@ -2926,7 +2933,7 @@ function ld(args,out,silentMsgs){
       if(/^[xXsSrdnNzMtiA]$/.test(f)||f==='e'||f==='u'||f==='T'||f==='D'||f==='H'||f==='y'){if(f==='s')strip=true;if(f==='r')rflag=true;if(/[euTDHAy]/.test(f)&&a.length===2)i++;continue}
       say('ld:'+a+': bad flag');return {fail:true};
     }
-    if(a==='/lib/crt0.o'||a==='/lib/mcrt0.o'||a==='/usr/lib/gcrt0.o'){haveCrt0=true;if(a!=='/lib/crt0.o')prof=true;continue}
+    if(a==='/lib/crt0.o'||a==='/lib/mcrt0.o'||a==='/usr/lib/gcrt0.o'){haveCrt0=true;crt=a;if(a!=='/lib/crt0.o')prof=true;continue}
     var n=fileNode(a);
     if(!n||P.unread(n).prot){say('ld:'+a+': cannot open');return {fail:true}}
     var ob=P.bsdAout.obj(n);
@@ -2961,7 +2968,7 @@ function ld(args,out,silentMsgs){
     while(again){
       again=false;
       undef.slice().forEach(function(nm){
-        var has=f.lib==='c'?libcHas(nm):f.lib==='m'?libmHas(nm):false;
+        var has=f.lib==='c'||f.lib==='c_p'?libcHas(nm):f.lib==='m'?libmHas(nm):false;
         if(has){def[nm]=true;undef.splice(undef.indexOf(nm),1);used.push(nm);if(nm==='printf'||nm==='fprintf'){}again=true}
       });
     }
@@ -2971,7 +2978,7 @@ function ld(args,out,silentMsgs){
   if(U.length){say('Undefined:');U.forEach(function(nm){say('_'+nm)})}
   var ut=0,udt=0,ub=0,us=0;
   files.forEach(function(f){if(f.obj){ut+=f.obj.text||0;udt+=f.obj.data||0;ub+=f.obj.bss||0;us+=(f.obj.nsym||3)*16}});
-  var sz=layout(files,haveCrt0,prof,strip)||aoutSize(ut,udt,ub,us,used,prof);
+  var sz=layout(files,crt,strip)||aoutSize(ut,udt,ub,us,used,prof);
   var ok=!U.length&&!multi.length;
   var obj={lang:'c',kind:'aout',mods:mods,libs:Object.keys(libsSeen),text:sz.text,data:sz.data,bss:sz.bss,crt0:haveCrt0};if(sz.syms)obj.syms=sz.syms;if(strip)obj.stripped=true;
   if(!keepObj(o,obj,ok?'-rwxr-xr-x':'-rw-r--r--',sz.size,'ld')){say('ld:'+o+': Permission denied');return {fail:true}}
@@ -2988,7 +2995,7 @@ function runCpp(file,plist,lint){
 }
 function cppText(r){return r.ev.filter(function(e){return e[0]==='o'}).map(function(e){return e[1]}).join('\n')+'\n'}
 cmd('cc','/bin',function(a,raw,w){
-  var args=w.slice(1),clist=[],llist=[],plist=[],nc=0,nxo=0,outfile=null,cflag=0,sflag=0,eflag=0,exflag=0,pflag=0,oflag=0,proflag=0,gflag=0,wflag=0,chpass=null,exfail=0,O=[];
+  var args=w.slice(1),clist=[],llist=[],plist=[],nc=0,nxo=0,outfile=null,cflag=0,sflag=0,eflag=0,exflag=0,pflag=0,oflag=0,proflag=0,crtp=null,gflag=0,wflag=0,chpass=null,exfail=0,O=[];
   function say(l){P.say([l])}
   for(var i=0;i<args.length;i++){
     var x=args[i];
@@ -2997,7 +3004,7 @@ cmd('cc','/bin',function(a,raw,w){
       case 'S':sflag++;cflag++;continue;
       case 'o':if(++i<args.length){outfile=args[i];if(suffix(outfile)==='c'){say('cc: -o would overwrite '+outfile);P.status(8);return}}continue;
       case 'R':continue;case 'O':oflag++;continue;
-      case 'p':proflag++;continue;case 'f':continue;
+      case 'p':proflag++;crtp=x.charAt(2)==='g'?'/usr/lib/gcrt0.o':'/lib/mcrt0.o';continue;case 'f':continue; /* cc.c: -p, mcrt0.o; -pg, gcrt0.o */
       case 'g':gflag++;continue;case 'w':wflag++;continue;
       case 'E':exflag++;pflag++;plist.push(x);cflag++;continue;
       case 'P':pflag++;err('cc: warning: -P option obsolete; you should use -E instead');plist.push(x);cflag++;continue;
@@ -3055,7 +3062,7 @@ cmd('cc','/bin',function(a,raw,w){
     keepObj(on,r.obj,'-rw-r--r--',r.size);
   }
   if(!cflag&&llist.length){
-    var la=['-X',proflag?'/lib/mcrt0.o':'/lib/crt0.o'];if(outfile){la.push('-o',outfile)}
+    var la=['-X',crtp||'/lib/crt0.o'];if(outfile){la.push('-o',outfile)}
     la=la.concat(llist);if(gflag)la.push('-lg');la.push(proflag?'-lc_p':'-lc');
     var out=[],r2=ld(la,out);
     if(out.length)P.say(out);

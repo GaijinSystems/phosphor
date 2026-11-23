@@ -26,9 +26,10 @@ Phosphor.setup(function(P){
   exe('/sys0/sysmsg/sysmsg.exe;1',540*512);exe('/sys0/syserr/errlog.sys;1',220*512);
   f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
   d('/games');
-  function monsterDate(){ /* posted 30 Nov 1988: that day, or last week if the machine's calendar hasn't reached it */
+  function monsterDate(){ /* posted 30 Nov 1988 (comp.sources.games v05i088), and built here that day: never ahead of the clock, nor before
+                             the install (as the Multics machine dates what came after its install) */
     var posted=new Date(1988,10,30,12,0,0),n=P.now();
-    return n>=posted?posted:new Date(n.getTime()-7*864e5);
+    return posted<n?posted:new Date(Math.max(SD.getTime(),n.getTime()-864e5));
   }
   [['moria',409600],['monster',286720],['conquest',180224],['adventure',132096],['empire',97792],['startrek',52736]].forEach(function(g){
     exe('/games/'+g[0]+'.exe;1',g[1],g[0]==='monster'&&monsterDate());

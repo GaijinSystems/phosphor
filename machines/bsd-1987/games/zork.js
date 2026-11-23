@@ -2900,13 +2900,17 @@ function LAND(a,b){return a&&b}function LOR(a,b){return a||b}
 function DIV(a,b){if(b===0)throw new RangeError('divide');return Math.trunc(a/b)|0}
 function ICHAR(c){return c===0?0:String(c).charCodeAt(0)}
 P.command({names:['zork'],run:function(){
-var o='',pipe=P.stdin(),np=0,G;
-/* ---------- output, a record at a time; the first character of each is carriage control ---------- */
+var o='',held=null,pipe=P.stdin(),np=0,G;
+/* ---------- output, a record at a time; the first character of each is carriage control ----------
+   f77's terminal output gives a record's line feed when the next record starts: the last line before a read is ended by
+   it, but one the game exits after (a death it does not patch) is left open, and csh's prompt follows it in that line.
+   held: the last whole line, until it is known which */
 function pr(s){
   o+=s;
   var i=o.lastIndexOf('\n');
-  if(i>=0){P.say(o.slice(0,i).split('\n'));o=o.slice(i+1)}
+  if(i>=0){var L=o.slice(0,i).split('\n');o=o.slice(i+1);if(held!==null)L.unshift(held);held=L.pop();if(L.length)P.say(L)}
 }
+function sayHeld(open){if(held!==null){var L=[held];if(open)L.open=true;held=null;P.say(L)}}
 var MUTE=false;
 function record(s,more){
   if(MUTE)return;
@@ -14037,19 +14041,19 @@ function* start(){
   pr('There is a small mailbox here.\n'); /* zork.c prints the > too; here the game's own first prompt is that one */
   yield* DUNGEO();
 }
-function flush(){if(o){P.say([o]);o=''}}
+function flush(end){sayHeld(end&&!o);if(o){P.say([o]);o=''}} /* end: the game exits */
 function step(v){
   for(;;){
     var r;
     try{r=G.next(v)}
     catch(e){
-      if(e===STOP){flush();return}
+      if(e===STOP){flush(true);return}
       if(e instanceof RangeError||e instanceof TypeError){flush();P.typeLine('zork: core dumped','err');return}
       throw e;
     }
     if(r.done){flush();return}
     if(pipe){if(np>pipe.length+2){flush();return}v=np<pipe.length?pipe[np]:null;np++;continue} /* the end of a pipe is the end of the input, as it was */
-    var p=o;o='';
+    sayHeld(false);var p=o;o='';
     P.ask(p,function again(l){
       if(l===P.INT){P.ask('',again,true);return} /* signal(2,1) */
       step(l);

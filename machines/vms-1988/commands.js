@@ -1247,7 +1247,7 @@ function helpLib(lib,files,then,keep){ /* the library's text, loading it (and HE
   P.queue(function(){return P.load(files).then(function(x){ok=x})});
   P.queue(function(){
     var t=ok&&P.vmsHelp&&P.vmsHelp.tree(lib,keep);
-    if(!t){err('%HELP-F-OPENIN, error opening SYS$SYSROOT:[SYSHLP]'+lib+'.HLB; as input','-RMS-E-FNF, file not found');return}
+    if(!t){err('%HELP-E-OPENIN, error opening SYS$SYSROOT:[SYSHLP]'+lib+'.HLB; as input','-RMS-E-FNF, file not found');return} /* an error, not fatal: so VAX/VMS V4.6 with HELPLIB.HLB gone (-RMS-E-PRV for one it may not read) */
     then(t);
   });
 }

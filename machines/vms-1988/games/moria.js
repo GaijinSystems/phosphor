@@ -406,7 +406,9 @@ function $zeros(hi){return new Array(hi+2).fill(0)}
    Moria 4.8 text, with the same notices: github.com/dungeons-of-moria/moria-ub, and vms50.tar.Z at ftp.funet.fi),
    whose topics but two (LOCATION and PRINT, where the library has '44' and '99' in quotes and fills its lines differently) have the same text, and whose blank lines fit every block's
    count; WEAPONS and ARMOR, which it lacks, follow the text's own layout (before a paragraph, a heading, a subtopic,
-   and at the end of a module). No undamaged copy of 4.8's own library or source has been found. ARMOR is the copy
+   and at the end of a module). No undamaged copy of 4.8's own library has been found; the help source that DECUS's Moria 4.80
+   package carries ([.EXECUTE]MORIAHLP.HLP in MORIA_480's VMS_SHARE parts 10 to 15, the same file as vms-moria's 4.43 copy on
+   GitHub) has UB 5.00's text and blank lines but for LOCATION's fill, and no WEAPONS or ARMOR either. ARMOR is the copy
    the library's index points to. HELP as on VAX/VMS: the topic's keywords and text, "Additional information
    available:" and its subtopics, "Topic?" and "<topic> Subtopic?", Return to go up a level, ^Z to leave, "?" for
    the last text again, abbreviations and * matching every topic they fit, and a screen at a time (/PAGE). */

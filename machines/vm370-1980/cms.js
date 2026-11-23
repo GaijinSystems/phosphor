@@ -133,8 +133,13 @@ P.onInterrupt=function(trap){
    machine where it is, and BEGIN lets it go on, the read up again (DMKVCN: the read ends with unit exception, and
    DMSCIT reissues it) */
 var dscW=[];
-function letGo(){return new Promise(function(r){dscW.push(r)})} /* when the terminal is disconnected */
+function letGo(until){ /* when the terminal is disconnected, or until is over: the waiter goes then, so none build up */
+  var k,p=new Promise(function(r){k=r;dscW.push(r)});
+  until.then(function(){var i=dscW.indexOf(k);if(i>=0)dscW.splice(i,1)});
+  return p;
+}
 V.letGo=function(){dscW.splice(0).forEach(function(r){r()})};
+V.dscWaiting=function(){return dscW.length};
 function release(){if(V.attnWait){var r=V.attnWait;V.attnWait=null;r()}} /* what waited for the attention's line goes on */
 /* CMS going on beside the attention's read: the command or EXEC cut short, its ready message, then the console stack */
 function goOn(){V.carryOn();nextCms()}
@@ -213,7 +218,7 @@ function attention(raw){
   if(!w)V.stack.push(L.join(LE));
   if(hx){V.owe=false;V.next=null;V.abend();clearRun();if(on)h.stop();release();P.queue(function(){return on&&h.end()});P.queue(function(){V.ready(0)});return} /* the stacked line its command had taken goes too */
   release();
-  if(on)P.queue(function(){return Promise.race([h.end(),letGo()])});else V.carryOn(); /* a DISCONN there leaves it running unseen */
+  if(on)P.queue(function(){var e=h.end();return Promise.race([e,letGo(e)])});else V.carryOn(); /* a DISCONN there leaves it running unseen */
   P.queue(function(){if(V.dsc)V.dark();else if(V.state==='cms'&&!V.cpMode&&!V.attn)cmsNext()}); /* what the stack still holds, the line typed last */
 }
 function logical(l){

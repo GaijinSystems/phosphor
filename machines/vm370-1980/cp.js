@@ -618,10 +618,12 @@ V.disconn=function(){
   V.raw('DISCONNECT AT '+V.stamp(n));
   V.dsc=d;V.letGo();
   setTimeout(function(){if(V.dsc===d){V.stopAll();ended()}},9e5);
-  if(V.state==='cms'){V.cpMode=false;V.cpReady=false;V.held=false}
+  var stopped=V.state==='cms'&&V.held; /* DISCONN in CP mode after #CP alone: the virtual machine stays stopped where it was, till LOGON and
+                                          BEGIN (Release 6 under Hercules: an EXEC in a loop types its next line only after BEGIN) */
+  if(V.state==='cms'){V.cpMode=false;V.cpReady=false}
   P.pause(700);
   P.queue(function(){V.raw('');V.raw('VM/370 ONLINE')});
-  V.dark();
+  if(!stopped)V.dark();
 };
 V.shutdown=function(){
   V.stopAll();V.ending();
