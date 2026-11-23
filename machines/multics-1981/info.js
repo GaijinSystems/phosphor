@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "multics-1981", the info segments in >doc>info that help prints and list_help lists.
    They are the real ones of Multics MR12.8 dated 1981 or earlier (infosegs.js, read in the first time help or list_help
-   runs), with help's paging as MR12.8 pages them; until then each is its names and its length, from the index here.
+   runs), told in the paragraphs help groups; until then each is its names and its length, from the index here.
    Any other is not found, as on a system without it. One is this terminal's own, in their form: multics.info.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
