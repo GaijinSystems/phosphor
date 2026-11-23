@@ -11,14 +11,18 @@ Phosphor.setup(function(P){
   function exe(p,pages,o){P.put(p,'f',Object.assign({owner:'operator',date:SD,bin:true,size:pages*2560},o||{}))}
   ['/subsys','/games','/system','/help','/operator','/mail','/documentation'].forEach(function(p){d(p)});
   P.find('/operator',true).prot=true;
-  exe('/system/monitr.exe.1',412,{prot:true});
-  exe('/system/exec.exe.1',152);
+  /* DEC's programs as the 6.1 tapes restore them: their own dates (Pacific time) and writer */
+  function dec(y,mo,d,h,mi,s){return {date:new Date(y,mo-1,d,h,mi,s),author:'DMCDANIEL'}}
+  exe('/system/monitr.exe.1',553,Object.assign({prot:true},dec(1985,9,6,10,59,23)));
+  exe('/system/exec.exe.1',115,dec(1985,8,23,8,47,50));
   f('/system/6-1-config.cmd.1',['TERMINAL 12 SPEED 9600','ENABLE LOGINS'],{prot:true});
   f('/system/monnam.txt.1',['DEC20, TOPS-20 Monitor 6.1(7030)']);
   f('/system/login.cmd.1',['DEFINE GAMES: PS:<GAMES>','DEFINE HLP: PS:<HELP>']);
   /* what SYSJOB has PTYCON type at startup, to log in the OPR job: OPERATOR's password, in a file anyone may read */
   if(P.profile.rootPassword)f('/system/ptycon.ato.1',['SILENCE','LOG PTYCON.LOG','DEFINE 0 OPR','CONNECT 0','LOGIN OPERATOR '+String(P.profile.rootPassword||'').toUpperCase()+' OPERATOR','ENABLE','OPR']);
-  [['mm',236],['finger',18],['kermit',61],['emacs',164],['edit',39],['macro',88],['link',97],['fortra',212],['pascal',143],['dumper',31],['filcom',12],['sysdpy',22],['mail',41],['rdmail',27]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1])});
+  [['mm',236],['finger',18],['kermit',61],['emacs',164],['fortra',212],['pascal',143],['sysdpy',22]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1])});
+  [['edit',25,dec(1985,8,20,7,47,20)],['macro',36,dec(1985,8,19,13,21,30)],['link',108,dec(1985,8,19,13,29,43)],['dumper',35,dec(1985,8,27,6,47,59)],
+   ['filcom',9,dec(1985,8,20,7,49,38)],['mail',7,dec(1985,9,6,2,28,34)],['rdmail',6,dec(1985,9,5,13,44,50)]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1],x[2])});
   [['adventure',112],['old-adventure',74],['dungeon',96],['bkg',23],['brkout',14],['chess',38],['crime',61],['lugi',29],['moles',11],['startrek',44],['tech2',87],['sign',6]].forEach(function(x){exe('/games/'+x[0]+'.exe.1',x[1])});
   exe('/games/dtext.dat.1',41);
   exe('/games/dindx.dat.1',3);

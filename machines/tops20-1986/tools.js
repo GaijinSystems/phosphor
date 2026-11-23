@@ -278,7 +278,7 @@ T.sysdpy=function(){
   P.program(function(S,done){
     function draw(){
       var n=P.now(),J=T.jobs().concat([[T.JOB,T.TTY,'SYSDPY',T.me()]]).sort(function(x,y){return x[0]-y[0]});
-      var L=[' '+T.DAY3[n.getDay()]+' '+T.dt(n)+'  Up '+T.hms(Date.now()-T.booted()+(3*24+4)*36e5+17*6e4)+'   Load av 1.42 1.17 1.05','',T.heading({tty:1,sub:1,usr:1})]
+      var L=[' '+T.DAY3[n.getDay()]+' '+T.dt(n)+'  Up '+T.hms(Date.now()-T.booted()+(3*24+4)*36e5+17*6e4)+'   Load av 1.42 1.17 1.05','',' Job Line Program  User']
         .concat(J.map(function(j){return T.row(j,j[0]===T.JOB)}));
       while(L.length<S.rows)L.push('');
       S.draw(L.slice(0,S.rows),0,0);

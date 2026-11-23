@@ -1,7 +1,8 @@
 /* PHOSPHOR-9 terminal: machine "multics-1981", the info segments help prints, as the help command of Multics MR12.8
    prints them under DPS8M; only those dated 1981 or earlier are kept. Each one's lines come with help's paging, a
    "More help?" question between its pages. "@@ dir names" begins an info (the directory it is in and the names it is
-   found by); "@?N text" is a question, N the blanks after it; "@b" begins what help -brief prints for it; \x60 stands
+   found by); "@?N text" is a question, N the blanks after it; "@p Section" begins a paragraph, in that section, of an info
+   whose pages help works out from its paragraphs (commands.js); "@b" begins what help -brief prints for it; \x60 stands
    for a backquote. The text is the info segments' own, unchanged. Read in the first time help or list_help runs
    (info.js). No backtick, no dollar sign followed by {. */
 Phosphor.setup(function(P){P.multics.INFOSRC=String.raw`
@@ -9,19 +10,21 @@ Phosphor.setup(function(P){P.multics.INFOSRC=String.raw`
 
 >doc>info>runoff.info   (10 lines follow; 152 lines in info)
 
+@p
 1979-08-30  runoff, rf
+@p Syntax
 
 Syntax:  rf paths {-control_args}
+@p Function
 
 Function: types out text segments in manuscript form.
+@p Arguments
 
 Arguments:
 paths
    are pathnames of input segments or multisegment files; the runoff suffix
    need not be given.
-
-Control arguments (34).
-@?2   More help?
+@p Control arguments
 
 Control arguments:
 -ball N, -bl N
@@ -56,9 +59,7 @@ Control arguments:
    finish printing after the page numbered N.
 -wait, -wt
    wait for a carriage return before the first page.
-
-Control requests (27).
-@?2   More help?
+@p Control requests
 
 Control requests:  are defined below.  If the request has a
 default, it is in parentheses following the definition.
@@ -86,9 +87,7 @@ t     title of the form 'part1'part2'part3'
 .eq N        next N lines are equations (1)
 .ex text     call command processor with "text"
 .fh t        format of footnote demarcation line (underscore)
-
-Control requests (14 more).
-@?2   More help?
+@p Control requests
 
 .fi          fill output lines (on)
 .fo # t      equivalent to--  .ef # t, .of # t
@@ -103,9 +102,7 @@ Control requests (14 more).
 .in +/-n     indent left margin n spaces (0)
 .la xxx      define label xxx
 .li n        next n lines treated as text (1)
-
-Control requests (13 more).
-@?2   More help?
+@p Control requests
 
 .ll +/-n     line length is n (65)
 .ma +/-n     equivalent to-- .m1 +/-n, .m4 +/-n (4)
@@ -119,9 +116,7 @@ Control requests (13 more).
 .ne n        need n lines; begin new page if not enough remain (1)
 .nf          does not fill output lines;
              print them exactly as entered (off)
-
-Control requests (15 more).
-@?2   More help?
+@p Control requests
 
 .of # t      defines odd footer line #
 .oh # t      defines odd header line #
@@ -137,9 +132,7 @@ Control requests (15 more).
 .sk n        skip n page numbers (1)
 .sp n        space n lines (1)
 .sr sym exp  assign value of "exp" to variable named "sym"
-
-Control requests (13 more)  &  Built-in symbols (6).
-@?2   More help?
+@p Control requests
 
 .ss          single space (on)
 .tr cd....   translate nonblank character c into d on output
@@ -153,15 +146,14 @@ Control requests (13 more)  &  Built-in symbols (6).
 .*           comment line; ignored
 .~           comment line; ignored, but included in chars
              output segment
+@p Built-in symbols
 
 Built-in symbols:  runoff has over 50 internal variables,
 which are available to the user.  In addition, the user can
 set his own variables with the .sr control request.  See the
 runoff command in the MPM Commands for the list of built-in
 symbols.
-
-Expressions (20).
-@?2   More help?
+@p Expressions
 
 Expressions:  can be either arithmetic or string and consist
 of numbers and operators in appropriate combinations.  The

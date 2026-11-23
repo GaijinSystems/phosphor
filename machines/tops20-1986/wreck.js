@@ -22,7 +22,7 @@
 (function(P){
 'use strict';
 var W=null,T=null,MODE=null,TOOK=false,LOADED=null,EN=false,CWD='/operator';
-var MONPG=412,EXECPG=152,LOADING='[BOOT: Loading] [OK]',EXECV=' TOPS-20 Command processor 6.1(430)';
+var MONPG=553,EXECPG=115,LOADING='[BOOT: Loading] [OK]',EXECV=' TOPS-20 Command processor 6.1(273)';
 function dim(t){P.typeLine(t,'dim')}
 function say(L){L.forEach(function(l){P.typeLine(l)})}
 function up(s){return String(s).toUpperCase()}

@@ -19,11 +19,15 @@ Phosphor.setup(function(P){
       if(!cur)return;
       if(l==='@b'){cur.brief=[];return}
       if(cur.brief){cur.brief.push(l);return}
+      m=/^@p(?: (.*))?$/.exec(l);
+      if(m){(cur.paras||(cur.paras=[])).push({sec:m[1]||'',lines:[]});return} /* a paragraph, and the section it is in */
+      if(cur.paras){cur.paras[cur.paras.length-1].lines.push(l);return}
       m=/^@\?(\d+) (.*)$/.exec(l);
       if(m){cur.q.push({t:m[2],n:+m[1]});cur.pages.push([]);return}
       cur.pages[cur.pages.length-1].push(l);
     });
-    Object.keys(INFO).forEach(function(n){var I=INFO[n];I.total=+(/(\d+) lines? in info\)$/.exec(I.pages[0][1]||'')||[0,0])[1]});
+    Object.keys(INFO).forEach(function(n){var I=INFO[n];I.total=+(/(\d+) lines? in info\)$/.exec(I.pages[0][1]||'')||[0,0])[1];
+      if(I.paras&&!I.whole){I.whole=true;I.pages[0]=I.pages[0].concat.apply(I.pages[0],I.paras.map(function(p){return p.lines}))}}); /* its whole text, as -all and the segment have it */
     OWN.forEach(function(I){I.names.forEach(function(n){INFO[n]=I})}); /* this terminal's own, over any of the same name */
     return INFO;
   }

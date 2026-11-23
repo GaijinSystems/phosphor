@@ -1902,6 +1902,7 @@ function helpRun(a){
     }
     if(o.bf){say(['',whole].concat(I.brief||[],['']));done();return}
     if(o.all){say(['',whole].concat(rest(0).slice(2),['']));done();return}
+    if(I.paras){paged(I,hd,done);return}
     say([P0[0][0],hd].concat(P0[0].slice(2)));
     if(!Q.length){end();return}
     ask(0);
@@ -1930,6 +1931,138 @@ function helpRun(a){
         again(i,['','help: Unknown response "'+w+'".  Type "?" for possible responses.']);
       },true);
     }
+  }
+}
+/* an info told in paragraphs (@p in infosegs.js): help works out its pages. Each paragraph counts its lines, the blank one
+   before it too; a page is the paragraphs that fit 24 lines (one at least), and its question names each section in it with
+   the lines it shows there ("more" when the section began before: "Control requests (13 more)  &  Built-in symbols (6).").
+   The responses that move about in it, as MR12.8's help does them under DPS8M: yes, rest; skip (the question again; -section:
+   on to the next page of the same section; -seen: shows the rest of this section; -rest: the last section); titles (those after this section; -top all; -unseen those not all seen); section (STRs, a word of
+   a title beginning with one of them, in a later section unless -top) shows that section's first page; search (STRs, in a
+   word of the page asked about or a later one; -top from the first) shows the page asked about when it has one, else the
+   paragraph before the one that has, and asks about that; with no STRs, the last ones again; .. COMMAND_LINE. At the end,
+   with paragraphs not seen, help asks about those ("End of info.  7 paragraphs unseen.  ..."), and goes on asking only about
+   them; skip then shows the next of them */
+function helpFold(s){var L=[];while(s.length>79){L.push(s.slice(0,79));s='\\c'+s.slice(79)}L.push(s);return L} /* a line longer than the terminal's 79: \c and the rest */
+function paged(I,hd,done){
+  var Pg=I.paras,N=Pg.length,seen=Pg.map(function(){return false});
+  var HELPSTR={section:null,search:null}; /* the strings of this help's last section and search responses */
+  var um=false,eoi=false; /* um: asking only about the paragraphs not seen; eoi: the first such question, which says End of info */
+  function len(i){return Pg[i].lines.length}
+  function secStart(i){while(i>0&&Pg[i-1].sec===Pg[i].sec)i--;return i}
+  function unseen(){return seen.filter(function(x){return !x}).length}
+  function group(i){var j=i,n=len(i);while(j+1<N&&n+len(j+1)<=24&&!(um&&seen[j+1])){j++;n+=len(j)}return j} /* the last paragraph of the page from i */
+  function show(i,j){var L=[];for(var k=i;k<=j;k++){L=L.concat(Pg[k].lines);seen[k]=true}say(L)}
+  function title(i){ /* the page's question line */
+    var j=group(i),parts=[];
+    for(var k=i;k<=j;){var s=Pg[k].sec,n=0,k0=k;while(k<=j&&Pg[k].sec===s){n+=len(k);k++}parts.push(s+' ('+n+(secStart(k0)<k0?' more':'')+')')}
+    var u=unseen(),pre=um?(eoi?'End of info.  ':'')+u+' paragraph'+(u===1?'':'s')+' unseen.  ':'';
+    return pre+parts.join('  &  ')+'.';
+  }
+  var cur=0;
+  function ask(i){cur=i;say([title(i)]);eoi=false;question()}
+  function again(L){say(L.concat(['',title(cur)]));question()}
+  function after(j){ /* what comes after paragraph j was shown: the next page, or the end, or the paragraphs not yet seen */
+    if(!um&&j+1<N){ask(j+1);return}
+    var u=seen.indexOf(false);
+    if(u<0){done();return}
+    if(!um){um=true;eoi=true}
+    ask(u);
+  }
+  function words(t,cs){return (t.match(/[A-Za-z0-9_]+/g)||[]).map(function(w){return cs?w:w.toLowerCase()})}
+  function bad(name,why){again([''].concat(helpFold('help ('+name+'): '+why),['']))}
+  function opts(name,W,ok){ /* the response's words: its control arguments (ok), and the rest */
+    var o={str:[]};
+    for(var k=0;k<W.length;k++){
+      var x=W[k];
+      if(x.charAt(0)==='-'){if(!ok[x]){bad(name,'Specified control argument is not accepted. Unsupported control arg: '+x);return null}o[ok[x]]=true}
+      else o.str.push(x);
+    }
+    return o;
+  }
+  var TOP={'-top':'top','-t':'top'},CS={'-case_sensitive':'cs','-cs':'cs','-non_case_sensitive':'ncs','-ncs':'ncs'};
+  function find(name,W){ /* section and search: the STRs, or the last ones; a word that begins with one of them matches */
+    var o=opts(name,W,Object.assign({},TOP,CS));if(!o)return null;
+    if(!o.str.length){
+      if(!HELPSTR[name]){say(['','help ('+name+'): Expected argument missing. No search STRs were given, and','   the '+name+' response has no saved arguments from a prior use.']);again([]);return null}
+      o.str=HELPSTR[name];
+    }
+    HELPSTR[name]=o.str;
+    var want=o.str.map(function(x){return o.cs?x:x.toLowerCase()});
+    o.hit=function(t){return words(t,o.cs).some(function(w){return want.some(function(x){return w.indexOf(x)===0})})};
+    return o;
+  }
+  function yes(){var j=group(cur);show(cur,j);say(['']);after(j)}
+  say(['',hd,'']);
+  var j0=group(0);show(0,j0);
+  if(j0+1>=N){say(['']);done();return} /* all of it on the first page */
+  say(['']);ask(j0+1);
+  function question(){
+    P.ask('  More help?  ',function(l){
+      if(l===null||l===P.INT){quitHere(l);return}
+      var w=String(l).trim(),W=w.split(/\s+/),c=W[0];W=W.slice(1);
+      if(c==='yes'||c==='y'){yes();return}
+      if(c==='no'||c==='n'||c==='next'){done();return}
+      if(c==='quit'||c==='q'){out('');return}
+      if(c==='rest'||c==='r'){show(cur,N-1);say(['']);done();return}
+      if(c==='skip'||c==='s'){
+        var o=opts('skip',W,{'-section':'scn','-scn':'scn','-seen':'seen','-rest':'rest'});if(!o)return;
+        if(o.str.length){bad('skip','Invalid argument. Unsupported positional argument: '+o.str[0]);return}
+        if(o.rest){say(['']);if(um)ask(cur);else ask(secStart(N-1));return}
+        if(o.scn){var e=group(cur);if(!um&&e+1<N&&Pg[e+1].sec===Pg[cur].sec){say(['']);ask(e+1)}else again([]);return}
+        if(o.seen){
+          var e2=cur;while(e2+1<N&&Pg[e2+1].sec===Pg[cur].sec)e2++;show(cur,e2);say(['']);after(e2);return;
+        }
+        if(um){yes();return} /* asking about the unseen ones only, skip shows the next of them */
+        again([]);return;
+      }
+      if(c==='titles'||c==='title'){
+        var t=opts(c,W,{'-top':'top','-t':'top','-unseen':'uns','-uns':'uns'});if(!t)return;
+        if(t.str.length){bad(c,'Invalid argument. Unsupported positional argument: '+t.str[0]);return}
+        if(um&&!t.top)t.uns=true;
+        var S0=[],from=secStart(cur);
+        for(var k1=0;k1<N;k1++){
+          if(!Pg[k1].sec||secStart(k1)!==k1)continue;
+          if(!t.top&&!t.uns&&k1<=from)continue;
+          var e3=k1,n=0,un=false;while(e3<N&&Pg[e3].sec===Pg[k1].sec){n+=len(e3);if(!seen[e3])un=true;e3++}
+          if(t.uns&&!un)continue;
+          S0.push(Pg[k1].sec+' ('+n+')');
+        }
+        var rows=Math.ceil(Math.sqrt(S0.length)),cols=Math.ceil(S0.length/rows),L=[];
+        for(var r=0;r<rows;r++){
+          var line=' ';
+          for(var q=0;q<cols;q++){
+            var x=S0[q*rows+r];if(x===undefined)continue;
+            var wd=0;for(var z=q*rows;z<Math.min(S0.length,(q+1)*rows);z++)wd=Math.max(wd,S0[z].length);
+            line+=q*rows+r+rows<S0.length?x.padEnd(wd+3):x;
+          }
+          L.push(line);
+        }
+        again(['',t.uns?'Section Titles with unseen paragraphs:':t.top?'Section Titles:':'Section Titles that follow current paragraph:'].concat(L));return;
+      }
+      if(c==='section'||c==='scn'){
+        var f=find('section',W);if(!f)return;
+        var fs=f.top?0:secStart(cur),hit=-1;
+        for(var k2=fs;k2<N&&hit<0;k2++){if(Pg[k2].sec&&secStart(k2)===k2&&(f.top||k2>fs)&&f.hit(Pg[k2].sec))hit=k2}
+        if(hit<0){again(['No matching section found.']);return}
+        var e4=hit;while(e4+1<N&&Pg[e4+1].sec===Pg[hit].sec&&group(hit)>=e4+1)e4++;
+        show(hit,e4);say(['']);after(e4);return;
+      }
+      if(c==='search'||c==='srh'||c==='sh'){
+        var g2=find('search',W);if(!g2)return;
+        var m=-1;for(var k3=g2.top?0:cur;k3<N&&m<0;k3++)if(g2.hit(Pg[k3].lines.join(' ')))m=k3;
+        if(m<0){again(['No matching paragraph found.']);return}
+        if(m===cur){yes();return}
+        var b=m-1,pre=secStart(b)<b?['',Pg[b].sec+':',' ...']:[]; /* the paragraph before, under its section's title */
+        say(pre);show(b,b);say(['']);ask(m);return;
+      }
+      if(c==='..'){if(W.length)M.line(W.join(' '));P.queue(function(){again([])});return} /* a command line for the command processor */
+      if(c==='brief'||c==='bf'){again([''].concat((I.brief||[]).slice(3)));return}
+      if(c==='?'||c==='list_responses'||c==='list_requests'||c==='lr'){again([''].concat(HELP_RESPONSES));return}
+      if(c==='help'||c==='h'){again([''].concat(HELP_RESPONSES,HELP_MORE));return}
+      if(!w){again([]);return}
+      again(['','help: Unknown response "'+w+'".  Type "?" for possible responses.']);
+    },true);
   }
 }
 cmd(['list_help','lh'],function(a){later('infosegs.js',function(){

@@ -5,7 +5,7 @@
    under KLH10 and against the 6.1 EXEC's own source; the help texts are this terminal's. */
 (function(P){
 'use strict';
-var MON=' DEC20, TOPS-20 Monitor 6.1(7030)',EXEC=' TOPS-20 Command processor 6.1(430)';
+var MON=' DEC20, TOPS-20 Monitor 6.1(7030)',EXEC=' TOPS-20 Command processor 6.1(273)';
 var JOB=23,TTY=12,DIRNO=412;
 var S={on:true,last:null,read:false,en:false,home:''}; /* logged in; the last login; the letter read; ENABLEd; the home of who is logged in */
 var GUEST={user:'guest',home:'/guest'}; /* who the terminal logs in as, from the setup */
@@ -92,17 +92,18 @@ function writeNew(spec,lines){ /* a new generation, never over the old one: the 
 /* ---------- the commands: name, guide words, what follows, and whether it works before LOGIN ---------- */
 var C=[],BYNAME={};
 function cmd(name,guide,arg,run,o){var c=Object.assign({name:name,guide:guide,arg:arg,run:run},o||{});C.push(c);BYNAME[name]=c;return c}
-/* the rest of the EXEC's commands: there, recognised, and of no use to a guest */
+/* the rest of the EXEC's commands: there, recognised, and of no use to a guest. 6.1's EXEC has no CD, DO, KMIC, QDIRECTORY,
+   RDIRECTORY or WDIRECTORY (TOPS-20 6.1 under KLH10: "?Unrecognized command"; they came with 7.0) */
 ['ACCESS:(TO DIRECTORY):dir','ADVISE:(USER):user','APPEND:(SOURCE FILE):file','ARCHIVE:(FILES):file','ASSIGN:(DEVICE):text','ATTACH:(USER):user:out','BACKSPACE:(DEVICE):text',
  'BREAK:(LINKS WITH):text:out','BUILD:(DIRECTORY NAME):dir','CANCEL:(REQUEST TYPE):text','CLOSE:(JFN):text','COMPILE:(FROM):file','CONTINUE:(FORK):text','CREATE:(FILE):file','CREF:(FILE):file',
  'CSAVE:(ON):file','DDT::','DEASSIGN:(DEVICE):text','DEBUG:(FROM):file','DEFINE:(LOGICAL NAME):text','DEPOSIT:(INTO):text','DETACH::','DISABLE:(CAPABILITIES):',
- 'DISCARD:(TAPE INFORMATION FOR FILES):file','DISMOUNT:(TAPE OR STRUCTURE):text','DO:(COMMAND FILE):file','EDIT:(FILE):file','ENABLE:(CAPABILITIES):','END-ACCESS:(TO DIRECTORY):dir','EOF::text','EXAMINE:(ADDRESS):text',
- 'EXECUTE:(FROM):file','FDIRECTORY:(FULL, OF FILES):file','FORK:(IS):text','FREEZE:(FORK):text','GET:(PROGRAM):file','KEEP:(FORK):text','KMIC::','LOAD:(FROM):file','MERGE:(PROGRAM):file',
+ 'DISCARD:(TAPE INFORMATION FOR FILES):file','DISMOUNT:(TAPE OR STRUCTURE):text','EDIT:(FILE):file','ENABLE:(CAPABILITIES):','END-ACCESS:(TO DIRECTORY):dir','EOF::text','EXAMINE:(ADDRESS):text',
+ 'EXECUTE:(FROM):file','FDIRECTORY:(FULL, OF FILES):file','FORK:(IS):text','FREEZE:(FORK):text','GET:(PROGRAM):file','KEEP:(FORK):text','LOAD:(FROM):file','MERGE:(PROGRAM):file',
  'MODIFY:(REQUEST TYPE):text','MOUNT:(TYPE):text','PERUSE:(FILE):file','PLOT:(FILES):file','POP:(COMMAND LEVEL):','PRINT:(FILES):file',
- 'PUNCH:(ONTO):text','PUSH:(COMMAND LEVEL):','QDIRECTORY:(OF DELETED FILES):file','RDIRECTORY:(OF FILES BY CREATION DATE):file','RECEIVE::text','REENTER:(PROGRAM):','REFUSE::text','REMARK::text','RESET:(FORK):text',
+ 'PUNCH:(ONTO):text','PUSH:(COMMAND LEVEL):','RECEIVE::text','REENTER:(PROGRAM):','REFUSE::text','REMARK::text','RESET:(FORK):text',
  'RETRIEVE:(FILES):file','REWIND:(DEVICE):text','SAVE:(ON FILE):file','SEND:(TO):text','SET::text:out','SKIP:(DEVICE):text','START:(PROGRAM):text','SUBMIT:(BATCH JOB):file','TAKE:(COMMANDS FROM):file',
  'TALK:(TO):text','TDIRECTORY:(OF FILES BY WRITE DATE):file','TERMINAL:(MODE IS):text:out','TRANSLATE:(DIRECTORY):text','UNATTACH:(JOB):text:out','UNKEEP:(FORK):text',
- 'UNLOAD:(DEVICE):text','WDIRECTORY:(OF FILES BY WRITE DATE):file'].forEach(function(x){
+ 'UNLOAD:(DEVICE):text'].forEach(function(x){
   var p=x.split(':');cmd(p[0],p[1],p[2]||'',null,{out:p[3]==='out'});
 });
 BYNAME.ENABLE.run=function(){enable()};BYNAME.DISABLE.run=function(){disable()};
@@ -179,9 +180,11 @@ function filesIn(text,kind){ /* names a partial filespec could become */
   });
   return {pre:pre,list:out};
 }
-function cols(names){ /* a list in columns as wide as the glass allows */
-  var w=names.reduce(function(a,x){return Math.max(a,x.length)},0)+3,n=Math.max(1,Math.floor((P.columns()-1)/w)),L=[];
-  P.chunk(names,n).forEach(function(r){L.push(' '+r.map(function(x,i){return i<r.length-1?x.padEnd(w):x}).join(''))});
+function cols(names){ /* the COMND JSYS's list: columns four wider than the longest name, the first after a blank, as many as the
+                          terminal's width (80, a VT100; less when the glass is narrower) holds (TOPS-20 6.1 under KLH10) */
+  var m=names.reduce(function(a,x){return Math.max(a,x.length)},0),w=m+4,width=Math.min(P.columns(),80),n=1,L=[];
+  while((n)*w+m+1<=width)n++;
+  P.chunk(names,n).forEach(function(r){L.push(' '+r.map(function(x,i){return i<r.length-1?x.padEnd(i?w:w-1):x}).join(''))});
   return L;
 }
 var HELPWORD={file:'FILE NAME',dir:'Directory name',user:'user name',text:'text',prog:'program name'};
@@ -293,13 +296,13 @@ function vlines(abs,L){ /* VDIRECTORY: protection, pages, bytes(byte size) and t
   do it (exec3.mac): DCNT counts the spaces a field is short of its stop, below zero what it ran over, and DFILL makes it good */
   var out=[],cur=null,d=0,last=null;
   function fill(t){cur+=t;if(d>=t.length){cur+=' '.repeat(d-t.length);d=0}else d-=t.length}
-  function fields(e){var n=e.node,b=bytesOf(n);return [protOf(abs,n),pages(n),b[0],b[1],dt2(n.date||P.systemDate)]}
+  function fields(e){var n=e.node,b=bytesOf(n),w=n.author&&n.author!==up(abs.split('/').pop())?n.author:'';return [protOf(abs,n),pages(n),b[0],b[1],dt2(n.date||P.systemDate),w]} /* w: who wrote it, when not the directory's own (DEC's files from the tapes: DMCDANIEL) */
   function rest(f){ /* DFREST */
     cur+=';P';fill(f[0]);
-    d+=16+6;fill(' '); /* the tab stop after the name, and another for the protection */
+    d+=16+4;fill(' '); /* the tab stop after the name, and the protection's field (pages end in column 29: TOPS-20 6.1 under KLH10) */
     d+=3;fill(String(f[1]).padStart(3));cur+=' ';
     fill(String(f[2]));cur+='(';fill(String(f[3]));cur+=')';d+=9;fill(' ');
-    out.push((cur+f[4]).replace(/\s+$/,''));
+    out.push((cur+f[4]+(f[5]?' '+f[5]:'')).replace(/\s+$/,''));
   }
   var F=null;
   L.forEach(function(e){
@@ -410,7 +413,6 @@ cmd('CONNECT','(TO DIRECTORY)','dir',function(a,raw,w){
 },{help:'Directory name'});
 /* CD (TO DIRECTORY): CONNECT under another name (execca.mac, XTND: T CD,,.CONNECT); alone it goes back to the login
    directory, the default DIRNAM gives CONNECT (exec1.mac .CONNE) */
-cmd('CD','(TO DIRECTORY)','dir',function(a){if(!a.length){P.st.cwd=S.home;return}connect(a[0])},{help:'Directory name'});
 function connect(spec){
   var S=parse(spec),abs=S.dirs[0],d=folder(abs);
   if(!/[<\[]/.test(spec)||!d){err('?Does not match directory or user name, or structure not mounted');return}
@@ -484,8 +486,8 @@ function systat(a){
   say(L);
   return true;
 }
-function heading(F){
-  return ' Job'+(F.cjb?' CJB':'')+(F.tty?' Line':'')+(F.sub?' Program':'')+(F.sta?' State':'')+(F.tim?'  Time   ':'')+(F.lim?'  Limit  ':'')+
+function heading(F){ /* Line over the line numbers' right edge (TOPS-20 6.1 under KLH10: " Job  Line Program  User              Origin") */
+  return ' Job'+(F.cjb?' CJB':'')+(F.tty?'  Line':'')+(F.sub?' Program':'')+(F.sta?' State':'')+(F.tim?'  Time   ':'')+(F.lim?'  Limit  ':'')+
     (F.usr?'  User'+(F.con?', <Directory>':'')+(F.org?(F.con?'':'            ')+'  Origin':''):'');
 }
 function row(j,star,F){
@@ -543,10 +545,10 @@ topic('DISK-USAGE',function(){
   say([' '+dirName(P.st.cwd),' '+used+' Pages assigned',' 250 Working pages, 250 Permanent pages allowed',' 41822 Pages free on PS:, 113506 pages used.']);
 });
 /* DIRPNT (exec4.mac): the account default is always there, "- none set" when there is none */
-topic('DIRECTORY',function(){say([' Name '+dirName(P.st.cwd),' Working disk storage page limit 250',' Permanent disk storage page limit 250',' Number of directory '+DIRNO,' Account default for LOGIN - none set',' Last LOGIN '+dt(S.last)])});
+topic('DIRECTORY',function(){say([' Name '+dirName(P.st.cwd),' Working disk storage page limit 250',' Permanent disk storage page limit 250',' Number of directory '+DIRNO,' Account default for LOGIN - none set',' Last LOGIN '+dt(S.last),' TOPS10 project-programmer number - none set'])}); /* the last line as 6.1's EXEC gives it (under KLH10) */
 topic('MAIL',function(){P.typeLine(newMail()?' Mail '+mailFrom():' No new mail exists')},{}); /* execin.mac: ETYPE < Mail %1\> */
 topic('TERMINAL-MODE',function(){say([' TERMINAL VT100',' TERMINAL SPEED 9600',' TERMINAL LENGTH 24',' TERMINAL WIDTH 80',' TERMINAL LOWERCASE',' TERMINAL NO RAISE',' TERMINAL INDICATE',' TERMINAL FULLDUPLEX'])});
-topic('LOGICAL-NAMES',function(){say(Object.keys(JOBLOG).sort().map(function(k){return ' '+up(k)+': => '+JOBLOG[k].text}))}); /* the job's, from DEFINE (the LOGIN.CMD files make them) */
+topic('LOGICAL-NAMES',function(){say(Object.keys(JOBLOG).sort().map(function(k){return up(k)+': => '+JOBLOG[k].text}))}); /* the job's, from DEFINE (the LOGIN.CMD files make them); no blank before each (TOPS-20 6.1 under KLH10) */
 function info(a){
   var w=up(a[0]||'');
   if(!w){err('?Null switch or keyword given');return}
@@ -681,14 +683,13 @@ cmd('HELP','(ON SUBJECT)','text',function(a){helpOn(a)},{kw:function(){return he
 
 /* ---------- HELP (ON SUBJECT): the files in HLP: (.HELP, execin.mac). Alone it types HLP:HELP.HLP; a subject is the name
    of a .HLP file there, typed in full, and nothing else will do: not an abbreviation, unless ESCAPE finished it. The files
-   are the real ones of the Panda TOPS-20 distribution's PS:<HELP> dated no later than 18-Nov-85, the day this 6.1 was
-   installed (hlp.js, whose text loads the first time one is read or HELP runs), with their sizes, byte sizes and dates as
-   its VDIRECTORY gives them. ---------- */
-var HLPFILES="actdmp.hlp.1 811 7 19820317110321|actgen.hlp.1 612 7 19770811124436|algddt.hlp.1 366 36 19780119070400|basic.hlp.1 4350 7 19810514064200|blis10.hlp.1 3887 7 19780312064548|cbl74.hlp.1 3412 7 19790220201007|chans.hlp.1 1857 7 19800212074036|checkd.hlp.1 1365 36 19840910131845|chkpnt.hlp.1 1103 7 19770801114332|cnvdsk.hlp.1 627 7 19791101104256|cobddt.hlp.1 2627 7 19790709153328|cobol.hlp.1 3219 7 19790220200953|compar.hlp.1 314 36 19810915030500|cref.hlp.1 1140 7 19800717065900|dbedit.hlp.1 227 7 19830802200205|dirpnt.hlp.1 1246 7 19800212080013|dirtst.hlp.1 1288 7 19800207131629|dluser.hlp.1 836 7 19760224100537|dnsnup.hlp.1 703 7 19850524122207|dntatl.hlp.1 538 7 19850524122757|ds.hlp.1 3292 7 19820121182559|dskerr.hlp.1 1453 7 19800528144424|dts.hlp.1 1037 7 19781023103922|dumper.hlp.1 19031 7 19850123142112|edit.hlp.1 7887 7 19760609103717|edt.hlp.1 21548 36 19850828034458|environment.hlp.1 728 7 19820401122937|exec-alter-keys.hlp.1 922 7 19850624074433|exec-command-editor.hlp.1 1474 7 19850628055311|exec-emacs-keys.hlp.1 1043 7 19850624073852|exec-sed-keys.hlp.1 801 7 19850628031341|exec-vms-keys.hlp.1 617 7 19850628032235|fe.hlp.1 145 7 19760429082504|find.hlp.1 1762 7 19820203171254|finger.hlp.1 3566 7 19830924192200|format.hlp.1 1638 36 19771205163000|gealt.hlp.2 370 7 19801218122311|gebox.hlp.2 339 7 19801218122312|gecir.hlp.2 360 7 19801218122312|gecmd.hlp.2 1677 7 19801218122313|geed.hlp.2 296 7 19801218122314|getxt.hlp.2 294 7 19801218122314|help.hlp.1 482 7 19791023123156|isam.hlp.1 4305 7 19790220201023|jstrap.hlp.1 1661 7 19800209134616|libary.hlp.1 1043 7 19790220201122|mail.hlp.1 1536 7 19760125054742|maklib.hlp.1 2150 7 19821201025200|makram.hlp.1 3243 7 19760721010239|makvfu.hlp.1 3845 7 19760805064129|merge.hlp.1 402 36 19810915030500|mm.hlp.1 761 7 19830420011249|mm-mail.hlp.2 766 7 19850927225427|monrd.hlp.1 3337 7 19800209134709|mtest.hlp.1 1987 7 19810116132552|ncp.hlp.1 118 36 19820309012456|netcon.hlp.1 302 7 19790906072736|netpth.hlp.1 1564 7 19850712110038|netsrv.hlp.1 1269 7 19840106061333|nft.hlp.1 9547 7 19850318124121|pep.hlp.1 984 36 19810114102600|pip.hlp.1 2019 7 19780326014619|please.hlp.1 1935 7 19800424073900|rdmail.hlp.1 637 7 19790530071759|reaper.hlp.1 1233 7 19850620083602|rerun.hlp.1 788 7 19790220201136|rev.hlp.1 2660 7 19800528144737|rmtcon.hlp.1 2686 7 19850610122134|rsxfmt.hlp.1 2861 7 19800601212041|runinp.hlp.1 6625 7 19760806012309|runoff.hlp.1 6227 7 19821121193827|scm.hlp.1 1283 7 19840731113012|scribe.hlp.1 795 7 19840526145922|sed.hlp.1 3654 7 19830716130906|sedonl.hlp.1 7552 36 19830420114840|share.hlp.1 2748 7 19850507183010|sort.hlp.1 2840 7 19780616125927|swserr.hlp.1 1382 7 19810115125317|sysjob.hlp.1 5679 7 19820329074702|tcx.hlp.1 3785 7 19820617123338|toc.hlp.1 3684 7 19820617123348|ttyloc.hlp.1 2511 7 19830928165856|typvf7.hlp.1 4039 7 19800217115919|ulist.hlp.1 731 7 19760224100549|units.hlp.1 2210 7 19800428142303|update.hlp.1 303 36 19810915030500|usag20.hlp.1 154 36 19771003080736|usah20.hlp.1 770 7 19771202065110|watch.hlp.1 5327 7 19800213052600";
+   are those a 6.1 system installed from DEC's tapes has, its own and FORTRAN-20 V10's (hlp.js, whose text loads the first time one is read or HELP runs), with their sizes, byte sizes and dates as VDIRECTORY
+   gives them there. ---------- */
+var HLPFILES="actgen.hlp.1 612 7 19770811124436|checkd.hlp.1 1365 36 19840910131845|chkpnt.hlp.1 1103 7 19770801114332|cref.hlp.1 1140 7 19800717070000|dluser.hlp.1 836 7 19760224100537|dumper.hlp.1 19031 7 19850123142112|edit.hlp.1 7887 7 19760609103717|edt.hlp.1 21548 36 19850828034458|fe.hlp.1 145 7 19760429082504|filcom.hlp.1 1101 7 19850318103203|forddt.hlp.1 3019 7 19850507201000|fortra.hlp.1 5901 7 19850507201000|help.hlp.1 482 7 19791023123156|link.hlp.1 3745 36 19841107184103|macro.hlp.1 685 7 19850904073924|mail.hlp.1 1536 7 19760125054742|maklib.hlp.1 2150 7 19821201025300|makram.hlp.1 3243 7 19760721010239|makvfu.hlp.1 3845 7 19760805064129|opr.hlp.1 26350 7 19841129073201|please.hlp.1 1935 7 19800424073900|ptycon.hlp.1 1207 7 19760224100545|rdmail.hlp.1 637 7 19790530071759|reaper.hlp.1 1233 7 19850620083602|rsxfmt.hlp.1 2861 7 19800601212041|runinp.hlp.1 6625 7 19760806012309|runoff.hlp.1 6227 7 19821121193827|sysjob.hlp.1 5679 7 19820329074702|tcx.hlp.1 3785 7 19820617123338|terminal.hlp.1 1191 36 19850124113502|toc.hlp.1 3684 7 19820617123348|ulist.hlp.1 731 7 19760224100549|watch.hlp.1 5327 7 19800213052600";
 function hlpPut(Q){ /* the files in <HELP>: the distribution's, whose text comes with hlp.js */
   HLPFILES.split('|').forEach(function(r){
     var f=r.split(' '),name=f[0],key=name.replace(/\.\d+$/,''),d=f[3],bs=+f[2],n=+f[1];
-    Q.put('/help/'+name,'f',{owner:'operator',date:new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+d.slice(8,10),+d.slice(10,12),+d.slice(12,14)),
+    Q.put('/help/'+name,'f',{owner:'operator',author:/^(forddt|fortra)\.hlp/.test(name)?undefined:'DMCDANIEL',date:new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+d.slice(8,10),+d.slice(10,12),+d.slice(12,14)),
       size:bs===36?n*5:n,hlp:[n,bs],later:['hlp.js'],
       body:function(){var t=P.tops20hlp&&P.tops20hlp[key];return t==null?[]:t.replace(/\n$/,'').split('\n')}});
   });
@@ -1012,12 +1013,6 @@ BYNAME.DISMOUNT.run=function(a){
 }});
 BYNAME.CREF.run=function(){err('?Can\'t find SYS:CREF.EXE - File not found')}; /* RUNGO, with no CREF in SYS: here */
 
-/* DO (COMMAND FILE): MIC carries out the file's commands, as TAKE does, typing each */
-BYNAME.DO.run=function(a){
-  if(!a[0]){err('?Missing file name');return}
-  var r=readable(a[0],{ext:'mic'});if(!r)return;
-  P.text(r.e.node).forEach(function(l){P.queue(function(){P.typeLine('@'+l);parseLine(l)})});
-};
 BYNAME.BUILD.run=function(){err('?WHEEL or OPERATOR capability required')};
 /* TRANSLATE (DIRECTORY): the project-programmer number TOPS-10 programs know it by (execcs.mac .TRANS) */
 BYNAME.TRANSLATE.run=function(a){
@@ -1062,10 +1057,9 @@ BYNAME.TERMINAL.run=function(a){
   if(TERMRUN)TERMRUN(a);
 };
 
-/* The other directory commands: the same listing, with the dates they are named for, newest first (exec3.mac .TDIRE,
-   .WDIRE, .RDIRE: CHWRF/CHRDF and REVF); QDIRECTORY the deleted files only, as VDIRECTORY shows them; FDIRECTORY everything
-   VDIRECTORY shows */
-function dated(a,what){
+/* The other directory commands: TDIRECTORY, the same listing with the write dates, newest first (exec3.mac .TDIRE: CHWRF
+   and REVF); FDIRECTORY everything VDIRECTORY shows */
+function dated(a){
   var specs=a.length?a.join(' ').split(','):['*.*.*'],out=[];
   specs.forEach(function(spec){
     var S=parse(spec.trim()||'*.*.*',{name:'*',ext:'*',gen:'*'}),any=false;
@@ -1078,27 +1072,15 @@ function dated(a,what){
       any=true;
       L.sort(function(x,y){return (y.node.date||P.systemDate)-(x.node.date||P.systemDate)});
       out.push('','   '+dirName(abs),'');
-      L.forEach(function(e){var n=e.node,s=' '+show(e);out.push(s.padEnd(24)+(what==='size'?String(pages(n)).padStart(4)+' '+bytesOf(n)[0]+'('+bytesOf(n)[1]+')  ':'')+dt2(n.date||P.systemDate))});
+      L.forEach(function(e){var n=e.node,s=' '+show(e);out.push(s.padEnd(24)+dt2(n.date||P.systemDate))});
       out.push('',' Total of '+L.length+' file'+(L.length===1?'':'s'));
     });
     if(!any)err('%File not found - '+up(spec.trim()));
   });
   say(out);
 }
-BYNAME.TDIRECTORY.run=function(a){dated(a,'')};
-BYNAME.WDIRECTORY.run=function(a){dated(a,'size')};
-BYNAME.RDIRECTORY.run=function(a){dated(a,'size')};
+BYNAME.TDIRECTORY.run=function(a){dated(a)};
 BYNAME.FDIRECTORY.run=function(a){dir(a,true)};
-BYNAME.QDIRECTORY.run=function(a){ /* deleted files only */
-  var specs=a.length?a.join(' ').split(','):['*.*.*'];
-  specs.forEach(function(spec){
-    var S=parse(spec.trim()||'*.*.*',{name:'*',ext:'*',gen:'*'}),abs=S.dirs[0],d=folder(abs);
-    if(!d){err('%No such directory name - '+dirName(abs).slice(3));return}
-    var L=matches(S,d,true).filter(function(e){return e.node.del});
-    if(!L.length){err('%File not found - '+up(spec.trim()||'*.*.*'));return}
-    say(['','   '+dirName(abs)].concat(vlines(abs,L),['',' Total of '+L.reduce(function(s,e){return s+pages(e.node)},0)+' pages in '+L.length+' file'+(L.length===1?'':'s')]));
-  });
-};
 
 /* ---------- EDIT, CREATE and PERUSE: DEC's line editor EDIT (EDITOR:, SYS:EDIT), in edit.js. EDIT (FILE) input (OUTPUT AS)
    output; CREATE makes a new generation; PERUSE reads only. EDIT alone takes the last file again. Run by itself, EDIT finds
@@ -1107,7 +1089,7 @@ function sos(spec,how,outSpec){later('edit.js',function(){T20.edit(spec,how,outS
 function editArgs(a){var w=a.join(' ').replace(/\((FILE|OUTPUT AS)\)/ig,' ').replace(/\/\S*/g,' ').trim().split(/\s+/).filter(Boolean);return w}
 BYNAME.EDIT.run=function(a){
   var w=editArgs(a),spec=w[0];
-  if(!spec){if(!LASTEDIT){err('?No saved arguments');return}spec=LASTEDIT}
+  if(!spec){if(!LASTEDIT){P.typeLine('%No saved filespec');PROG.edit([]);return}spec=LASTEDIT} /* none yet: EDIT runs with no file and asks (TOPS-20 6.1 under KLH10) */
   LASTEDIT=spec;sos(spec,'edit',w[1]);
 };
 BYNAME.CREATE.run=function(a){var spec=editArgs(a)[0];if(!spec){err('?Missing file name');return}LASTEDIT=spec;sos(spec,'create')};
@@ -1154,7 +1136,7 @@ var T20=P.tops20={
   up:up,say:say,err:err,dt:dt,day:day,tod:tod,ampm:ampm,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
-  jobs:jobs,users:users,known:known,heading:heading,row:row,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
+  jobs:jobs,users:users,known:known,row:row,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
   prime:prime,bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,mailSent:mailSent,guest:function(){return GUEST},
   ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,newMail:newMail,mailMake:mailMake,mailWho:mailWho,mplain:mplain,mstamp:mstamp,mdate:mdate,MHOST:MHOST,
   booted:function(){return BOOTED},fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
@@ -1190,7 +1172,7 @@ P.command({names:['mail'],noHelpFlag:true,terminal:true,run:function(a,raw){pars
 /* ---------- a line: the command, its guide words dropped, its fields; or a program in SYS: ---------- */
 function go(c,a,raw){
   if(c.run){c.run(a,raw);return}
-  if(/^(SET|TERMINAL|RECEIVE|REFUSE|REMARK|KMIC|BREAK|UNKEEP|RESET)$/.test(c.name))return; /* taken, and nothing to show for it */
+  if(/^(SET|TERMINAL|RECEIVE|REFUSE|REMARK|BREAK|UNKEEP|RESET)$/.test(c.name))return; /* taken, and nothing to show for it */
   if(c.arg==='file'&&!a.length){err('?Missing file name');return}
 }
 function parseLine(raw){

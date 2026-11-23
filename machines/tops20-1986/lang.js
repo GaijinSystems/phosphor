@@ -2136,6 +2136,12 @@ function compileCmd(a,raw,mode){
 }
 
 /* ---------- FORTRA, MACRO and LINK run by themselves, at their own prompts ---------- */
+var FTNQ=[' Command, one of the following:',' COMPILE   EXIT       HELP       RUN        TAKE','  or filespec of source file to implicitly begin COMPILE command',
+  '  or switch to implicitly begin COMPILE command, one of the following:',' /ABORT                 /BINARY:                /CROSS-REFERENCE',' /DEBUG:                /DFLOATING              /ECHO-OPTION',
+  ' /ERRORS                /EXPAND                 /EXTEND:',' /F66                   /F77                    /FLAG-NON-STANDARD:',' /GFLOATING             /INCLUDE                /LISTING:',
+  ' /LNMAP                 /MACHINE-CODE           /NOABORT',' /NOBINARY              /NOCROSS-REFERENCE      /NODEBUG',' /NOERRORS              /NOEXPAND               /NOEXTEND',
+  ' /NOF77                 /NOFLAG-NON-STANDARD    /NOINCLUDE',' /NOLISTING             /NOLNMAP                /NOMACHINE-CODE',' /NOOPTIMIZE            /NOOPTION               /NOSYNTAX',
+  ' /NOWARNINGS:           /OPTIMIZE               /OPTION:',' /SYNTAX                /WARNINGS'];
 function fortra(){
   (function loop(){
     P.ask('FORTRAN>',function(l){
@@ -2143,6 +2149,7 @@ function fortra(){
       var s=String(l).trim();if(!s)return loop();
       var w=up(s.split(/[\s\/]/)[0]),rest=s;
       if(/^EXIT$/.test(w)||w.length>1&&'EXIT'.indexOf(w)===0&&w!=='E')return;
+      if(s==='?'){say(FTNQ);return loop()} /* the COMND JSYS's help for the first field (FORTRAN-20 V10 under TOPS-20 6.1 on KLH10) */
       if(w.length>1&&'HELP'.indexOf(w)===0){var h=T.hlp('fortra');say(h.length?h:['%FTNCMD Can\'t open help file;  I\'m sorry but I can\'t help you.']);return loop()} /* CMND20.MAC v10 .HELP, HLPERR */
       if(w==='COMPILE'||w.length>2&&'COMPILE'.indexOf(w)===0)rest=s.slice(w.length).trim();
       var m=rest.match(/^([^\/=+\s]+)(.*)$/);
@@ -2203,6 +2210,7 @@ function linker(){
         if(/\/MAP\b/i.test(x)){T.writeNew(T.parse(nm).name+'.map',['LINK map of '+up(nm)]);continue}
         if(isOut)continue;
         var r=T.find1(nm,{ext:'rel'}),rl=r.e&&relOf(r.e.node);
+        if(/\?/.test(nm)){say(['%LNKCOF\tCannot open file DSK:'+up(nm)+'.REL','\tInvalid character "?" in file specification','[\tPlease retype the incorrect parts of the file specification]']);return loop()} /* *? (TOPS-20 6.1 under KLH10) */
         if(!rl){
           var any=T.parse(nm).ext===null&&T.find1(nm+'.*').e;
           say(['%LNKCOF\tCannot open file DSK:'+up(T.parse(nm).name)+'.'+up(T.parse(nm).ext||'REL'),'\t'+(any?'No such file type':'File not found'),'[\tPlease retype the incorrect parts of the file specification]']);

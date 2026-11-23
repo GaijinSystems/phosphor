@@ -265,7 +265,7 @@ T.mm=function(a){
         case 'BLANK':P.clear();return loop();
         case 'ECHO':P.typeLine(rest);return loop();
         case 'GET':load();box=M.length||box;return loop();
-        case 'HELP':say(T.hlp('mm'));return loop();
+        case 'HELP':{var h=T.hlp('mm');if(h.length)say(h);else P.typeLine('?Can\'t find help file HLP:MM.HLP');return loop()} /* DEC's 6.1 HLP: has no MM.HLP (the wording is MM's own idea of it) */
         default:return loop(); /* the rest: taken, and nothing to show for it here */
       }
     },true);
