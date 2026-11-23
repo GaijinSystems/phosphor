@@ -1881,12 +1881,20 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
   '-S          sort by file size, largest first',
   '-t          sort by time, newest first',
   '-1          list one file per line',
+  '-f          same as -a -U',
+  '-U          do not sort; list entries in directory order',
   '-i, --inode   print the index number of each file',
   '--color[=WHEN], --colour[=WHEN]   color the output WHEN: always, auto (when it goes to the terminal) or never. this terminal has one colour; what is bold in LS_COLORS comes out bold',
   '--group-directories-first   accepted, and changes nothing here',
-  '-b -B -c -C -D -f -G -H -I -k -L -m -N -p -q -Q -s -T -u -U -v -w -x -X -Z   accepted, and change nothing here'],function(a){
-  var o=opts(a),all=o.has('a','all'),almost=o.has('A','almost-all'),long=/[lgno]/.test(o.f),hum=o.has('h','human-readable'),self=o.has('d','directory'),
-      mark=o.has('F','classify'),inode=o.has('i','inode'),one=o.has('1'),rev=o.has('r','reverse'),byT=o.has('t'),byS=o.has('S'),rec=o.has('R','recursive'),files=[],dirs=[],bad=0;
+  '-b -B -c -C -D -G -H -I -k -L -m -N -p -q -Q -s -T -u -v -w -x -X -Z   accepted, and change nothing here'],function(a){
+  var o=opts(a),long=/[lgno]/.test(o.f),hum=o.has('h','human-readable'),self=o.has('d','directory'),
+      mark=o.has('F','classify'),inode=o.has('i','inode'),one=o.has('1'),rev=o.has('r','reverse'),rec=o.has('R','recursive'),files=[],dirs=[],bad=0;
+  /* the last of -f, -U, -t and -S decides the order, and the last of -a, -A and -f which dot names show (coreutils 9.7's ls: -f is -a -U,
+     and leaves -l, -s and --color as they are). Unsorted is the order the folder holds its names, . and ..
+     first; -r has then nothing to reverse */
+  function last(set){for(var i=o.f.length-1;i>=0;i--)if(set.indexOf(o.f.charAt(i))>=0)return o.f.charAt(i);return ''}
+  var srt=last('fUtS'),dots=last('aAf'),none=srt==='f'||srt==='U',byT=srt==='t',byS=srt==='S';
+  var all=dots==='a'||dots==='f'||!dots&&o.has('a','all'),almost=dots==='A'||!dots&&o.has('A','almost-all');
   var unknown=Object.keys(o.L).filter(function(k){return !/^(all|almost-all|human-readable|directory|classify|inode|reverse|recursive|color|colour|group-directories-first)$/.test(k)})[0];
   /* its status goes after its complaints, each of which makes it 1 as it is written */
   if(unknown){P.tryHelp('ls',"unrecognized option '--"+unknown+"'",2);return}
@@ -1904,6 +1912,7 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
     return b?'\u00051'+name+'\u0005z':name;
   }
   function sorter(L){
+    if(none)return L;
     L.sort(function(x,y){
       if(byS&&sizeOf(x.n)!==sizeOf(y.n))return sizeOf(y.n)-sizeOf(x.n);
       if(byT&&x.n.date-y.n.date)return y.n.date-x.n.date;
