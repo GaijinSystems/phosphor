@@ -126,7 +126,8 @@ P.command({names:['man'],path:'/usr/bin',noHelpFlag:true,help:'the manual',
   run:function(a,raw,words){
     /* IRIX 4.0.5's man: man [-cdwWtpr] [-M path] [-T macropackage] [section] title ...; -k as apropos, -f as whatis. Each entry
        found is unpacked with pcat and goes through "ul | more -s -f"; when more than one is found, man asks between them. -c copies
-       to the standard output, -w prints the paths, -p the commands. The terminal's own commands keep the terminal's pages */
+       to the standard output, -w prints the paths, -p the commands. The terminal's own commands keep the terminal's pages.
+       The question between entries is man's own string, "Next page ('q' to quit):", with nothing after it */
     var A=(words?words.slice(1):a).slice(),o={},i;
     while(A.length&&/^-./.test(A[0])&&A[0]!=='--'){
       var w=A.shift();
@@ -161,7 +162,7 @@ P.command({names:['man'],path:'/usr/bin',noHelpFlag:true,help:'the manual',
       var L=[];out[n].L.forEach(function(l){if(l!==''||L[L.length-1]!=='')L.push(l)}); /* more -s: runs of blank lines as one */
       function go(){P.irixMore(L,function(){show(n+1)})}
       if(!n){go();return}
-      P.queue(function(){return P.readLine("Next page ('q' to quit): ",true).then(function(l){if(l!==null&&!/^\s*q/.test(l))go()})});
+      P.queue(function(){return P.readLine("Next page ('q' to quit):",true).then(function(l){if(l!==null&&!/^\s*q/.test(l))go()})});
     })(0);
   }});
 P.command({names:['whatis'],path:'/usr/bin',noHelpFlag:true,run:function(a){db('whatis',a)}});

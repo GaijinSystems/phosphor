@@ -438,11 +438,15 @@ cmd('tset','/bin',function(a,raw,words){
     if(!o.report||o.r||set){
       var e=o.erase===-1?'\b':o.erase||erase0,kl=o.kill||kill0;
       rep('Erase',e,erase0);rep('Kill',kl,kill0);
+      if(P.irixTermio){var TL=P.irixTermio();if(o.erase!==undefined)TL.cc[2]=e.charCodeAt(0);if(o.kill!==undefined)TL.cc[3]=kl.charCodeAt(0)}
       if(!o.I)P.pause(1000); /* the initialization sent, a carriage return, and a second for the terminal to settle */
     }
     if(set){
-      if(o.s)P.say(csh?['set noglob;','setenv TERM '+type+';','unset noglob;']:['export TERM;','TERM='+type+';']);
-      else P.typeLine(type);
+      /* tset.c's own strings, in the 4.3BSD order: for csh the type and a blank, then with -s ";" (so "setenv TERM p9 ;"); -S
+         leaves just "p9 ", the line open; for sh both write "export TERM;" and "TERM=p9;" */
+      if(!csh)P.say(['export TERM;','TERM='+type+';']);
+      else if(o.s)P.say(['set noglob;','setenv TERM '+type+' ;','unset noglob;']);
+      else{var O=[type+' '];O.open=true;P.say(O)}
     }
     else if(o.report)P.typeLine(type);
     if(o.r)P.typeLine('Terminal type is '+type,'err');

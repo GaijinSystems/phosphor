@@ -451,7 +451,10 @@ C.TYPE=function(a,o){
   if(from&&from!=='*'){if(!/^\d+$/.test(from)){err('DMSTYP049E INVALID LINE NUMBER \''+from+'\'');return 24}n1=+from}
   if(to&&to!=='*'){if(!/^\d+$/.test(to)){err('DMSTYP049E INVALID LINE NUMBER \''+to+'\'');return 24}n2=Math.min(+to,L.length)}
   if(n1>L.length){err('DMSTYP049E INVALID LINE NUMBER \''+from+'\'');return 24}
-  var S=L.slice(n1-1,n2);
+  var S=L.slice(n1-1,n2),eof=!!(to&&to!=='*'&&+to>L.length);
+  /* DMSTYP types a carriage return (an empty line) before the records and another after them; an end line past the file's last
+     record reads to its end, and then types -EOF- (CARET with CARCNT=EOFCNT: X'40164016',C'-EOF-', the blanks backspaced over) */
+  out('');
   if(hex){ /* DMSTYP's HEXRTN: ' RECORD nnnnn LENGTH= nnnnn' with the record's length as read (a fixed file's records are LRECL
     long, blanks and all), then the columns asked for, ten words of four bytes to a line from column 2, a last odd word as
     two digits a byte; a typed part of a multiple of 40 bytes, or none, leaves its empty buffer to be typed: an empty line */
@@ -463,12 +466,16 @@ C.TYPE=function(a,o){
       for(var i=0;i<h.length;i+=10)out(' '+h.slice(i,i+10).join('  '));
       if(b.length%40===0)out('');
     });
+    if(eof)out('-EOF-');
+    out('');
     return 0;
   }
   if(col)S=S.map(function(l){var x=P.lineOf(l);return [String(x[0]).slice(col[0]-1,col[1]),x[1]||'',x[2]]});
   if(r.f.ft==='LISTING')S=S.map(function(l){return V.text(l).slice(1)});
   /* no more than 130 characters of a record: so the Release 6 reference says, and so TYPE does under Hercules */
   P.say(S.map(function(l){return Array.isArray(l)?[String(l[0]).slice(0,130),l[1]||'',l[2]]:String(l).slice(0,130)}));
+  if(eof)out('-EOF-');
+  out('');
   return 0;
 };
 V.records=function(f){ /* what a file holds, as lines; a module is not text */

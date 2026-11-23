@@ -228,23 +228,130 @@ P.command({names:['csh'],path:'/bin',noHelpFlag:true,
     var rc=P.find(P.st.home.replace(/\/$/,'')+'/.cshrc');
     if(rc&&rc.type==='f'&&!P.unread(rc).prot)P.runScript(P.text(rc),null,{name:'.cshrc'});
   }});
-/* stty as SVR3's stty.c (IRIX's): -g prints the line's modes for a later stty to set again, in hexadecimal: the input, output, control and
-   local modes, the 31 control characters (SVR3's 8, room for 7, SGI's 16) and the line discipline, as port 2 has them after the guest's
-   .login (co_9600, intr ^C, echoe). The modes and characters its words name are taken; a speed runs the glass at it, as before */
+/* stty as IRIX 4.0.5's /bin/stty (SVR3's stty.c 1.11 with SGI's additions, as its code shows): the line's termio is kept for the
+   login and told from there. Port 2 comes up with gettydefs' co_9600 (B9600 SANE TAB3 CLOCAL: 7 bits, even parity, BRKINT IGNPAR
+   ISTRIP ICRNL IXON, OPOST ONLCR, ISIG ICANON ECHO ECHOK), line discipline 1 and SGI's characters (lnext ^V, werase ^W, rprnt ^R,
+   flush ^O, stop ^S, start ^Q); csh's swtch is ^Z. The guest's .login then runs "stty intr '^C' echoe". stty alone tells the
+   control modes, the characters that are not the defaults (sys/termio.h: intr DEL, quit ^\, erase ^H, kill ^U, eof ^D, eol ^@,
+   swtch ^Z; SGI's only on line 1) and the modes worth telling; -a everything, its characters on two lines of their own; -g the
+   modes, the 31 characters and the line in hexadecimal, for a later stty to set again. A word stty does not know stops it before
+   anything is set ("unknown mode: x"). A speed runs the glass at it; the rest is kept and told, the glass going on as it is */
 P.setup(function(){
-  var stty=P.cmds.stty;if(!stty)return;
-  var MODES=/^-?(parenb|parodd|cs[5-8]|cstopb|hupcl|hup|cread|clocal|loblk|ignbrk|brkint|ignpar|parmrk|inpck|istrip|inlcr|igncr|icrnl|iuclc|ixon|ixany|ixoff|isig|icanon|xcase|echo|echoe|echok|echonl|noflsh|opost|olcuc|onlcr|ocrnl|onocr|onlret|ofill|ofdel|evenp|parity|oddp|raw|cooked|nl|lcase|LCASE|tabs|ek|sane|cr[0-3]|nl[01]|tab[0-3]|bs[01]|vt[01]|ff[01])$/;
+  var stty0=P.cmds.stty;if(!stty0)return;
+  var TT={at:null},CC=[0x7f,0x1c,8,0x15,4,0,0,0x1a,0,0,0,0,0,0,0,0x16,0x17,0x12,0x0f,0x13,0x11,0,0,0,0,0,0,0,0,0,0];
+  var SPEEDS={'0':0,'50':1,'75':2,'110':3,'134':4,'134.5':4,'150':5,'200':6,'300':7,'600':8,'1200':9,'1800':10,'2400':11,'4800':12,'9600':13,'19200':14,'19.2':14,'38400':15,'38.4':15};
+  var BAUD=[0,50,75,110,134,150,200,300,600,1200,1800,2400,4800,9600,19200,38400];
+  var CSIZE=0o60,CS6=0o20,CS7=0o40,CS8=0o60,PARENB=0o400,PARODD=0o1000,CSTOPB=0o100,CREAD=0o200,HUPCL=0o2000,CLOCAL=0o4000,LOBLK=0o40000;
+  var IGNBRK=1,BRKINT=2,IGNPAR=4,PARMRK=0o10,INPCK=0o20,ISTRIP=0o40,INLCR=0o100,IGNCR=0o200,ICRNL=0o400,IUCLC=0o1000,IXON=0o2000,IXANY=0o4000,IXOFF=0o10000;
+  var OPOST=1,OLCUC=2,ONLCR=4,OCRNL=0o10,ONOCR=0o20,ONLRET=0o40,OFILL=0o100,OFDEL=0o200,NLDLY=0o400,CRDLY=0o3000,TABDLY=0o14000,BSDLY=0o20000,VTDLY=0o40000,FFDLY=0o100000;
+  var ISIG=1,ICANON=2,XCASE=4,ECHO=0o10,ECHOE=0o20,ECHOK=0o40,ECHONL=0o100,NOFLSH=0o200,ALLDLY=CRDLY|TABDLY|NLDLY|FFDLY|VTDLY|BSDLY;
+  function M(L){var o={};for(var i=0;i<L.length;i+=3)o[L[i]]=[L[i+1],L[i+2]];return o}
+  var CM=M(['-parity',CS8,PARENB|CSIZE,'-evenp',CS8,PARENB|CSIZE,'-oddp',CS8,PARENB|PARODD|CSIZE,'parity',PARENB|CS7,PARODD|CSIZE,'evenp',PARENB|CS7,PARODD|CSIZE,
+    'oddp',PARENB|PARODD|CS7,CSIZE,'parenb',PARENB,0,'-parenb',0,PARENB,'parodd',PARODD,0,'-parodd',0,PARODD,'cs8',CS8,CSIZE,'cs7',CS7,CSIZE,'cs6',CS6,CSIZE,'cs5',0,CSIZE,
+    'cstopb',CSTOPB,0,'-cstopb',0,CSTOPB,'hupcl',HUPCL,0,'hup',HUPCL,0,'-hupcl',0,HUPCL,'-hup',0,HUPCL,'clocal',CLOCAL,0,'-clocal',0,CLOCAL,'loblk',LOBLK,0,'-loblk',0,LOBLK,
+    'tostop',LOBLK,0,'-tostop',0,LOBLK,'cread',CREAD,0,'-cread',0,CREAD,'raw',CS8,CSIZE|PARENB,'-raw',CS7|PARENB,CSIZE,'cooked',CS7|PARENB,CSIZE,'sane',CS7|PARENB|CREAD,CSIZE|PARODD|CLOCAL]);
+  var IM=M(['ignbrk',IGNBRK,0,'-ignbrk',0,IGNBRK,'brkint',BRKINT,0,'-brkint',0,BRKINT,'ignpar',IGNPAR,0,'-ignpar',0,IGNPAR,'parmrk',PARMRK,0,'-parmrk',0,PARMRK,'inpck',INPCK,0,'-inpck',0,INPCK,
+    'istrip',ISTRIP,0,'-istrip',0,ISTRIP,'inlcr',INLCR,0,'-inlcr',0,INLCR,'igncr',IGNCR,0,'-igncr',0,IGNCR,'icrnl',ICRNL,0,'-icrnl',0,ICRNL,'-nl',ICRNL,INLCR|IGNCR,'nl',0,ICRNL,
+    'iuclc',IUCLC,0,'-iuclc',0,IUCLC,'lcase',IUCLC,0,'-lcase',0,IUCLC,'LCASE',IUCLC,0,'-LCASE',0,IUCLC,'ixon',IXON,0,'-ixon',0,IXON,'ixany',IXANY,0,'-ixany',0,IXANY,
+    'decctlq',0,IXANY,'-decctlq',IXANY,0,'ixoff',IXOFF,0,'-ixoff',0,IXOFF,'raw',0,-1,'-raw',BRKINT|IGNPAR|ISTRIP|ICRNL|IXON,0,'cooked',BRKINT|IGNPAR|ISTRIP|ICRNL|IXON,0,
+    'sane',BRKINT|IGNPAR|ISTRIP|ICRNL|IXON,IGNBRK|PARMRK|INPCK|INLCR|IGNCR|IUCLC|IXOFF]);
+  var LM=M(['isig',ISIG,0,'-isig',0,ISIG,'icanon',ICANON,0,'-icanon',0,ICANON,'xcase',XCASE,0,'-xcase',0,XCASE,'lcase',XCASE,0,'-lcase',0,XCASE,'LCASE',XCASE,0,'-LCASE',0,XCASE,
+    'echo',ECHO,0,'-echo',0,ECHO,'echoe',ECHOE,0,'-echoe',0,ECHOE,'echok',ECHOK,0,'-echok',0,ECHOK,'lfkc',ECHOK,0,'-lfkc',0,ECHOK,'echonl',ECHONL,0,'-echonl',0,ECHONL,
+    'noflsh',NOFLSH,0,'-noflsh',0,NOFLSH,'raw',0,ISIG|ICANON|XCASE,'-raw',ISIG|ICANON,0,'cooked',ISIG|ICANON,0,'sane',ISIG|ICANON|ECHO|ECHOK,XCASE|ECHOE|ECHONL|NOFLSH|0o3400,
+    'stflush',0o400,0,'-stflush',0,0o400,'stwrap',0o1000,0,'-stwrap',0,0o1000,'stappl',0o2000,0,'-stappl',0,0o2000]); /* the last six: synchronous terminals' (stermio's bits), set here all the same */
+  var OM=M(['opost',OPOST,0,'-opost',0,OPOST,'olcuc',OLCUC,0,'-olcuc',0,OLCUC,'lcase',OLCUC,0,'-lcase',0,OLCUC,'LCASE',OLCUC,0,'-LCASE',0,OLCUC,'onlcr',ONLCR,0,'-onlcr',0,ONLCR,
+    '-nl',ONLCR,OCRNL|ONLRET,'nl',0,ONLCR,'ocrnl',OCRNL,0,'-ocrnl',0,OCRNL,'onocr',ONOCR,0,'-onocr',0,ONOCR,'onlret',ONLRET,0,'-onlret',0,ONLRET,'fill',OFILL,OFDEL,'-fill',0,OFILL|OFDEL,
+    'nul-fill',OFILL,OFDEL,'del-fill',OFILL|OFDEL,0,'ofill',OFILL,0,'-ofill',0,OFILL,'ofdel',OFDEL,0,'-ofdel',0,OFDEL,'cr0',0,CRDLY,'cr1',0o1000,CRDLY,'cr2',0o2000,CRDLY,'cr3',0o3000,CRDLY,
+    'tab0',0,TABDLY,'tabs',0,TABDLY,'tab1',0o4000,TABDLY,'tab2',0o10000,TABDLY,'tab3',TABDLY,TABDLY,'-tabs',TABDLY,TABDLY,'nl0',0,NLDLY,'nl1',NLDLY,NLDLY,'ff0',0,FFDLY,'ff1',FFDLY,FFDLY,
+    'vt0',0,VTDLY,'vt1',VTDLY,VTDLY,'bs0',0,BSDLY,'bs1',BSDLY,BSDLY,'raw',0,OPOST,'-raw',OPOST,0,'cooked',OPOST,0,'tty33',0o1000,ALLDLY,'tn300',0o1000,ALLDLY,'ti700',0o2000,ALLDLY,
+    'vt05',NLDLY,ALLDLY,'tek',FFDLY,ALLDLY,'tty37',FFDLY|VTDLY|0o2000|0o4000|NLDLY,ALLDLY,'sane',OPOST|ONLCR,OLCUC|OCRNL|ONOCR|ONLRET|OFILL|OFDEL|ALLDLY]);
+  var CHARS={intr:0,quit:1,erase:2,kill:3,eof:4,min:4,eol:5,time:5,swtch:7,lnext:15,werase:16,rprnt:17,flush:18,stop:19,start:20,susp:21};
+  function line(){ /* this login's termio */
+    if(TT.at!==P.st.login){TT={at:P.st.login,i:BRKINT|IGNPAR|ISTRIP|ICRNL|IXON,o:OPOST|ONLCR|TABDLY,c:13|CS7|PARENB|CREAD|CLOCAL,l:ISIG|ICANON|ECHO|ECHOK,line:1,cc:CC.slice()}}
+    var b=P.baud();if(b){var k=BAUD.indexOf(b);if(k>0)TT.c=TT.c&~0o17|k}
+    return TT;
+  }
+  function gct(w){var c=w.charCodeAt(0)||0;if(w.charAt(0)==='^'&&w.length>1){var d=w.charAt(1);return d==='?'?0x7f:d==='-'?0xff:d.charCodeAt(0)&31}return c&255}
+  function pit(c,name,sep){ /* a character: ^X, DEL, <undef> */
+    if(c===0xff)return name+' <undef>'+sep;
+    var o=name+' = ';if(c&0x80){o+='-';c&=0x7f}
+    if(c===0x7f)return o+'DEL'+sep;
+    return o+(c<32?'^'+String.fromCharCode(c+64):String.fromCharCode(c))+sep;
+  }
+  function flag(m,b,w){return (m&b?'':'-')+w+' '}
+  function delays(m){var o='';[[CRDLY,0o1000,'cr'],[NLDLY,NLDLY,'nl'],[TABDLY,0o4000,'tab'],[BSDLY,BSDLY,'bs'],[VTDLY,VTDLY,'vt'],[FFDLY,FFDLY,'ff']].forEach(function(d){var n=(m&d[0])/d[1];if(n)o+=d[2]+n+' '});return o}
+  function prmodes(T){
+    var m=T.c,L=[],o='speed '+BAUD[m&0o17]+' baud; ';
+    o+=m&PARENB?(m&PARODD?'oddp ':'evenp '):'-parity ';
+    if((m&PARENB)&&!(m&CS7)||!(m&PARENB)&&!(m&CS8))o+='cs'+(5+(m&CSIZE)/CS6)+' ';
+    if(m&CSTOPB)o+='cstopb ';if(m&HUPCL)o+='hupcl ';if(!(m&CREAD))o+='cread ';if(m&CLOCAL)o+='clocal ';if(m&LOBLK)o+='loblktostop';
+    L.push(o);o='';
+    var c=T.cc,D=[[0,0x7f,'intr'],[1,0x1c,'quit'],[2,8,'erase'],[3,0x15,'kill'],[4,4,'eof'],[5,0,'eol'],[7,0x1a,'swtch']],pitt=false;
+    if(T.line)o+='line = '+T.line+'; ';
+    D.forEach(function(d){if(c[d[0]]!==d[1]){o+=pit(c[d[0]],d[2],'; ');pitt=true}});
+    if(T.line===1)[[15,0x16,'lnext'],[16,0x17,'werase'],[17,0x12,'rprnt'],[18,0x0f,'flush'],[19,0x13,'stop'],[20,0x11,'start']].forEach(function(d){if(c[d[0]]!==d[1]){o+=pit(c[d[0]],d[2],'; ');pitt=true}});
+    if(pitt){L.push(o);o=''}
+    m=T.i;
+    if(m&IGNBRK)o+='ignbrk ';else if(m&BRKINT)o+='brkint ';
+    if(!(m&INPCK))o+='-inpck ';else if(m&IGNPAR)o+='ignpar ';
+    if(m&PARMRK)o+='parmrk ';if(!(m&ISTRIP))o+='-istrip ';if(m&INLCR)o+='inlcr ';if(m&IGNCR)o+='igncr ';if(m&ICRNL)o+='icrnl ';if(m&IUCLC)o+='iuclc ';
+    if(!(m&IXON))o+='-ixon ';else if(!(m&IXANY))o+='-ixany ';
+    if(m&IXOFF)o+='ixoff ';
+    m=T.o;
+    if(!(m&OPOST))o+='-opost ';
+    else{if(m&OLCUC)o+='olcuc ';if(m&ONLCR)o+='onlcr ';if(m&OCRNL)o+='ocrnl ';if(m&ONOCR)o+='onocr ';if(m&ONLRET)o+='onlret ';if(m&OFILL)o+=m&OFDEL?'del-fill ':'nul-fill ';o+=delays(m)}
+    L.push(o);o='';m=T.l;
+    if(!(m&ISIG))o+='-isig ';if(!(m&ICANON))o+='-icanon ';if(m&XCASE)o+='xcase ';
+    o+=flag(m,ECHO,'echo')+flag(m,ECHOE,'echoe')+flag(m,ECHOK,'echok');
+    if(m&ECHONL)o+='echonl ';if(m&NOFLSH)o+='noflsh ';
+    L.push(o);return L;
+  }
+  function pramodes(T){
+    var c=T.cc,m=T.c,L=['speed '+BAUD[m&0o17]+' baud; line = '+T.line+'; '];
+    L.push(['intr','quit','erase','kill','eof','eol','swtch'].map(function(n,k){return pit(c[k===6?7:k],n,k===6?'':'; ')}).join(''));
+    L.push(['lnext','werase','rprnt','flush','stop','start'].map(function(n,k){return pit(c[15+k],n,k===5?'':'; ')}).join(''));
+    L.push(flag(m,PARENB,'parenb')+flag(m,PARODD,'parodd')+'cs'+(5+(m&CSIZE)/CS6)+' '+flag(m,CSTOPB,'cstopb')+flag(m,HUPCL,'hupcl')+flag(m,CREAD,'cread')+flag(m,CLOCAL,'clocal')+flag(m,LOBLK,'loblk')+flag(m,LOBLK,'tostop'));
+    m=T.i;
+    L.push([[IGNBRK,'ignbrk'],[BRKINT,'brkint'],[IGNPAR,'ignpar'],[PARMRK,'parmrk'],[INPCK,'inpck'],[ISTRIP,'istrip'],[INLCR,'inlcr'],[IGNCR,'igncr'],[ICRNL,'icrnl'],[IUCLC,'iuclc']].map(function(f){return flag(m,f[0],f[1])}).join(''));
+    L.push(flag(m,IXON,'ixon')+flag(m,IXANY,'ixany')+flag(m,IXOFF,'ixoff'));
+    m=T.l;
+    L.push([[ISIG,'isig'],[ICANON,'icanon'],[XCASE,'xcase'],[ECHO,'echo'],[ECHOE,'echoe'],[ECHOK,'echok'],[ECHONL,'echonl'],[NOFLSH,'noflsh']].map(function(f){return flag(m,f[0],f[1])}).join(''));
+    m=T.o;
+    L.push([[OPOST,'opost'],[OLCUC,'olcuc'],[ONLCR,'onlcr'],[OCRNL,'ocrnl'],[ONOCR,'onocr'],[ONLRET,'onlret'],[OFILL,'ofill'],[OFDEL,'ofdel']].map(function(f){return flag(m,f[0],f[1])}).join('')+delays(m));
+    return L;
+  }
+  function hex(n){return n.toString(16)}
+  P.irixTermio=line; /* tset's -e and -k set the line's erase and kill */
   P.cmds.stty=function(a,raw,words){
-    if(!a.length||P.teletype&&P.teletype())return stty.apply(this,arguments);
-    if(a.length===1&&a[0]==='-g'){P.typeLine('506:1805:cbd:3b:3:1c:8:15:4:0:0:0:0:0:0:0:0:0:0:16:17:12:f:13:11:0:0:0:0:0:0:0:0:0:0:1');return}
-    var speed=null;
-    for(var i=0;i<a.length;i++){
-      var m=a[i];
-      if(/^(intr|quit|erase|kill|eof|eol|swtch|lnext|werase|rprnt|flush|stop|start)$/.test(m)){if(i+1<a.length)i++;continue}
-      if(/^(0|50|75|110|134|150|200|300|600|1200|1800|2400|4800|9600|19200|38400|exta|extb)$/.test(m)){speed=m;continue}
-      if(!MODES.test(m)){P.typeLine('unknown mode: '+m,'err');P.status(1);return}
+    if(P.teletype&&P.teletype())return stty0.apply(this,arguments);
+    var T=line();
+    if(!a.length){P.say(prmodes(T));return}
+    if(a.length===1&&a[0].length===2&&a[0].charAt(0)==='-'){
+      if(a[0]==='-a'){P.say(pramodes(T));return}
+      if(a[0]==='-g'){P.typeLine([T.i,T.o,T.c,T.l].concat(T.cc,[T.line]).map(hex).join(':'));return}
+      P.typeLine('usage: stty [-ag] [modes]','err');P.queue(function(){P.status(2)});return;
     }
-    if(speed!==null)stty.call(this,[speed],'stty '+speed,['stty',speed]);
+    var N={i:T.i,o:T.o,c:T.c,l:T.l,line:T.line,cc:T.cc.slice()},B0=T.c&0o17; /* set all at once at the end, as TCSETAW does */
+    for(var i=0;i<a.length;i++){
+      var w=a[i],match=false;
+      if(P.has(CHARS,w)&&i+1<a.length){N.cc[CHARS[w]]=gct(a[++i]);match=true}
+      else if(w==='ek'){N.cc[2]=8;N.cc[3]=0x15;match=true}
+      else if(w==='dec'){N.cc[2]=0x7f;N.cc[3]=0x15;N.cc[0]=3;N.i&=~IXANY;match=true}
+      else if(w==='line'&&i+1<a.length){N.line=parseInt(a[++i],10)||0;match=true}
+      if(w==='raw'){N.cc[4]=1;N.cc[5]=1}
+      else if(w==='-raw'||w==='cooked'){N.cc[4]=4;N.cc[5]=0}
+      else if(w==='sane'){N.cc[2]=8;N.cc[3]=0x15;N.cc[1]=0x1c;N.cc[0]=0x7f;N.cc[4]=4;N.cc[5]=0}
+      if(P.has(SPEEDS,w)){N.c=N.c&~0o17|SPEEDS[w];match=true}
+      [[IM,'i'],[OM,'o'],[CM,'c'],[LM,'l']].forEach(function(t){if(P.has(t[0],w)){var r=t[0][w];N[t[1]]=N[t[1]]&~r[1]|r[0];match=true}});
+      if(!match){
+        var g=w.split(':');
+        if(g.length===36&&g.every(function(x){return /^[0-9a-fA-F]+$/.test(x)})){var v=g.map(function(x){return parseInt(x,16)});N.i=v[0]&0xffff;N.o=v[1]&0xffff;N.c=v[2]&0xffff;N.l=v[3]&0xffff;N.cc=v.slice(4,35).map(function(x){return x&255});N.line=v[35]&255;continue}
+        P.typeLine('unknown mode: '+w,'err');P.queue(function(){P.status(2)});return;
+      }
+    }
+    TT.i=N.i;TT.o=N.o;TT.c=N.c;TT.l=N.l;TT.line=N.line;TT.cc=N.cc;
+    if(!(N.c&0o17)){TT.c=TT.c&~0o17|B0;stty0.call(this,['0'],'stty 0',['stty','0']);return} /* (0 would hang up the line: here it puts the glass back to its own speed) */
+    var sp=BAUD[N.c&0o17];if(sp!==(P.baud()||9600))stty0.call(this,[String(sp)],'stty '+sp,['stty',String(sp)]); /* the glass at the line's speed */
   };
   /* hostname -s: the name without its domain (/usr/bsd/hostname, hostname.c 5.3 as SGI has it) */
   var hn=P.cmds.hostname;

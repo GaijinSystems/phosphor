@@ -66,6 +66,17 @@ game('games/nethack.js',['nethack','nethack-console'],{what:'Exploring The Mazes
   /* games/nethack.js is made by _build/build.sh; where it has not been, Debian's script (/usr/games/nethack, line 28)
      finds no program to exec, as dash says it */
   failed:'/usr/games/nethack: 28: exec: /usr/lib/games/nethack/nethack-console: not found',failedStatus:127});
+(function(d){ /* the script's $0 in that message is the path the shell found it at: /usr/games/nethack-console for nethack-console */
+  var later=d.run;
+  d.run=function(a,raw,w){
+    var ok,n=w&&w[0]&&w[0].replace(/^.*\//,'')||d.names[0],zero=(P.paths[n]||'/usr/games')+'/'+n;
+    P.queue(function(){return P.load(['games/nethack.js']).then(function(x){ok=x})});
+    P.queue(function(){
+      if(ok){later(a,raw,w);return} /* loaded: run as any program that comes later */
+      P.typeLine(zero+': 28: exec: /usr/lib/games/nethack/nethack-console: not found','err');P.queue(function(){P.status(127)});
+    });
+  };
+})(P.defs[P.defs.length-1]);
 P.later(['bashhelp.js'],{names:['help'],hidden:true}); /* bash's help builtin, with its texts: no manual page of its own (bash(1) has it) */
 P.later(['nano.js'],{names:['nano','rnano'],path:'/usr/bin',man:{what:'Nano\'s ANOther editor, inspired by Pico',syn:'nano [options] [[+line[,column]] file]...',desc:[
   'a small and friendly editor. the top line shows the version, the file and whether it has been changed; the bottom two lines the commands most used, ^ being the control key.','',

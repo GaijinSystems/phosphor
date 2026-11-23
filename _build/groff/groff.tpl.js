@@ -56,8 +56,11 @@ function setupFS(M,o){ /* groff's files, the working directory, and this server'
     if(DATA.test(abs))return;
     try{look.call(FS,abs,{});return}catch(e){}
     var r=o.read(abs);if(r==null)return;
+    if(r.shut){FS.mkdirTree(r.shut);FS.chmod(r.shut,0);return} /* a folder on the way the guest may not search: EACCES, as namei gives */
     if(r==='dir'){FS.mkdirTree(abs);return}
-    var dir=abs.replace(/\/[^\/]*$/,'')||'/';FS.mkdirTree(dir);FS.writeFile(abs,r);
+    var dir=abs.replace(/\/[^\/]*$/,'')||'/';FS.mkdirTree(dir);
+    if(r==='denied'){FS.writeFile(abs,'');FS.chmod(abs,0);return} /* a file the guest may not read: open() fails with EACCES */
+    FS.writeFile(abs,r);
   }
   FS.lookupPath=function(path){if(!busy&&typeof path==='string'){busy=true;try{bring(path)}catch(e){}finally{busy=false}}return look.apply(FS,arguments)};
   busy=true;try{if(o.cwd!=='/'){FS.mkdirTree(o.cwd)}FS.chdir(o.cwd)}catch(e){}busy=false;
@@ -166,8 +169,10 @@ function show(r,pre){
   if(u.length){var s=isText(u)?TD.decode(u):toBin(u),O=s.split('\n');if(O[O.length-1]==='')O.pop();else O.open=true;P.say(O)}
   var s=r.status;P.queue(function(){P.status(s)}); /* after the lines it typed to the standard error, which leave 1 */
 }
-function simRead(abs){ /* a file of this server's, as its bytes; 'dir' for a folder */
-  var n=P.unread(P.find(abs));if(!n||n.prot)return null;
+function simRead(abs){ /* a file of this server's, as its bytes; 'dir' for a folder; 'denied' for a file the guest may not read, and
+                          {shut} for the first folder on the way the guest may not search */
+  if(P.shut(abs)){var s=abs.split('/').filter(Boolean);for(var i=0;i<s.length;i++){var d='/'+s.slice(0,i).join('/');if(P.shut(d.replace(/\/$/,'')+'/x'))return {shut:d}}return null}
+  var n=P.unread(P.find(abs));if(n&&n.prot&&n.type==='f')return 'denied';if(!n||n.prot)return null;
   if(n.type==='d')return 'dir';if(n.type!=='f')return null;
   return D.bytesOf(P.text(n)||[]);
 }

@@ -904,7 +904,7 @@ function tzParse(s){ /* __tzset_parse_tz: the two rules of a POSIX TZ string */
     return true;
   }
   if(name(0)&&off(0)){
-    if(p<s.length){if(name(1)){off(1)}if(rule(0))rule(1)} /* (no rule: glibc would take the rules of posixrules; here the default M3.2.0,M11.1.0) */
+    if(p<s.length){if(name(1)){off(1);if(p===s.length||s.slice(p)===',')R.norule=true}if(rule(0))rule(1)} /* no rule: posixrules' when it is there (tzDefault), else M3.2.0,M11.1.0 */
     else{R[1].name=R[0].name;R[1].off=R[0].off}
   }
   return R;
@@ -932,10 +932,27 @@ function utcYear(t){ /* the year of t in UT (t within the int years) */
   return Number(civil(t)[0]);
 }
 function tzRuleAt(R,t){var y=utcYear(t),c0=tzChange(R[0],y),c1=tzChange(R[1],y),dst=c0>c1?(t<c1||t>=c0):(t>=c0&&t<c1);return {off:R[dst?1:0].off,isdst:dst?1:0,abbr:R[dst?1:0].name}}
-function tzZone(TZ,name){ /* localtime for a zone: a file, or a TZ string */
+function tzDefault(TZ,R,ST){ /* __tzfile_default: a TZ string with daylight time but no rule takes the transitions of posixrules
+  (-> America/New_York): every one becomes the user's standard or daylight type by its own flavour, and is moved by the user's
+  standard offset less the rule file's last standard one when wall time was standard before it, else by the user's daylight
+  offset less rule_dstoff, which only a zone file without transitions or an earlier such TZ string sets in the same process
+  (0 at first). (The few transitions zic marks as in UT, 1883's and 1945's, are left alone in glibc; moving them here changes
+  nothing seen, as the flavour is the same on both sides.) Past the last transition the file's own TZ string, names and all */
+  var F=TZ.get('posixrules');if(!F||F.types.length<2)return null;
+  var n=F.tt.length,i,stdoff=0,isdst=0,tt=new Float64Array(n),ti=new Uint8Array(n);
+  for(i=n-1;i>=0;i--)if(!F.types[F.ti[i]][1]){stdoff=F.types[F.ti[i]][0];break}
+  for(i=0;i<n;i++){var d=F.types[F.ti[i]][1];tt[i]=F.tt[i]+(isdst?R[1].off-ST.dstoff:R[0].off-stdoff);ti[i]=d;isdst=d}
+  ST.dstoff=R[1].off;
+  return {types:[[R[0].off,0,R[0].name],[R[1].off,1,R[1].name]],footer:F.footer,tt:tt,ti:ti};
+}
+function tzFile(TZ,name,ST){ /* the zone as tzset finds it: its file, posixrules' for a TZ string without a rule, or null */
   var nm=name.charAt(0)===':'?name.slice(1):name;
   if(nm==='localtime')nm='America/Chicago'; /* /usr/share/zoneinfo/localtime -> /etc/localtime, which is America/Chicago here */
   var Z=TZ.get(nm);
+  if(Z){if(!Z.tt.length)ST.dstoff=Z.types[0][0];return Z}
+  var R=tzParse(nm);return R.norule?tzDefault(TZ,R,ST):null;
+}
+function tzZone(name,Z){ /* localtime for a zone: Z, its file (tzFile), or else its TZ string */
   if(!Z){var R=tzParse(name.charAt(0)===':'?name.slice(1):name);return function(t){return t>=YMIN&&t<=YMAX?tzRuleAt(R,t):null}}
   var tt=Z.tt,ti=Z.ti,ty=Z.types,n=tt.length,R2=Z.footer?tzParse(Z.footer):null,first=0;
   while(first<ty.length&&ty[first][1])first++;if(first===ty.length)first=0;
@@ -948,9 +965,8 @@ function tzZone(TZ,name){ /* localtime for a zone: a file, or a TZ string */
     return type(ti[hi-1]);
   };
 }
-function tzNext(TZ,name,t){ /* the first time after t at which the zone may change, or null: its next transition or rule change */
-  var nm=name.charAt(0)===':'?name.slice(1):name;if(nm==='localtime')nm='America/Chicago';
-  var Z=TZ.get(nm),R=Z?(Z.footer?tzParse(Z.footer):null):tzParse(nm),tn=Number(t);
+function tzNext(name,Z,t){ /* the first time after t at which the zone may change, or null: its next transition or rule change */
+  var R=Z?(Z.footer?tzParse(Z.footer):null):tzParse(name.charAt(0)===':'?name.slice(1):name),tn=Number(t);
   if(Z&&Z.tt.length&&tn<Z.tt[Z.tt.length-1]){var tt=Z.tt,lo=-1,hi=tt.length-1;while(lo+1<hi){var mid=(lo+hi)>>1;if(tt[mid]>tn)hi=mid;else lo=mid}return BigInt(tt[hi])}
   if(!R||R[0].off===R[1].off&&R[0].name===R[1].name)return null;
   if(t<YMIN||t>YMAX)return null;
@@ -989,8 +1005,9 @@ function zdumpTz(TZ,a){
   }
   var now=iflag||v||V?0n:BigInt(Math.floor(P.now().getTime()/1000))||1n,longest=Math.max.apply(null,Z.map(function(z){return z.length}).concat([0])),rows=[];
   function pushOut(){if(rows.length){P.say(rows);rows=[]}}
+  var ST={dstoff:0}; /* glibc's rule_dstoff, kept from one zone to the next */
   Z.forEach(function(zone){
-    var zf=tzZone(TZ,zone),warned=false;
+    var zfile=tzFile(TZ,zone,ST),zf=tzZone(zone,zfile),warned=false;
     function lt(t){var s=zf(t);if(!s)return null;var l=t+BigInt(s.off);if(l<YMIN||l>YMAX)return null;return s} /* localtime: null when it fails */
     function gm(t){return t>=YMIN&&t<=YMAX}
     function abbrok(ab){
@@ -1046,7 +1063,7 @@ function zdumpTz(TZ,a){
     var guard=0;
     while(t<cuthi-1n&&++guard<4000000){ /* (the real one would run on for ages where nothing is defined) */
       /* no change before the zone's next transition: the twelve-hour steps up to it are skipped */
-      var nx=tm?tzNext(TZ,zone,t):null,lim=cuthi-1n;
+      var nx=tm?tzNext(zone,zfile,t):null,lim=cuthi-1n;
       if(tm&&lt(t)&&nx!==null){var k=(nx-t)/43200n-1n;if(k>0n&&t+k*43200n+43200n<lim)t+=k*43200n}
       else if(tm&&nx===null){var tg=YMAX-86400n<lim?YMAX-86400n:lim,k2=(tg-t)/43200n-1n;if(k2>0n&&t+k2*43200n+43200n<lim)t+=k2*43200n}
       var newt=t<TMAX-43200n&&t+43200n<cuthi-1n?t+43200n:cuthi-1n;

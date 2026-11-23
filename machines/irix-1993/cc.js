@@ -22,7 +22,7 @@ var MSG={4:'%s undefined',18:"can't take & of %s",20:'case not in switch',23:'in
   33:'duplicate case in switch, %d',34:'duplicate default in switch',36:'empty character constant illegal(ANSI 3.1.3.4)',50:'illegal break',53:'illegal combination of pointer and integer, op %s',
   55:'illegal continue',58:'illegal function',60:'illegal indirection',61:'illegal initialization',63:'illegal member use: %s',66:'illegal pointer combination',67:'illegal pointer subtraction',
   76:'member of structure or union required',85:'null dimension',89:'operands of %s have 1) incompatible types or 2) disallowed type(s)',90:'pointer required',96:'redeclaration of %s',
-  103:'struct/union or struct/union pointer required',108:'too many initializers',110:'unacceptable operand of &',112:'undefined structure or union',114:'unknown size',116:'void function %s cannot return value',
+  103:'struct/union or struct/union pointer required',108:'too many initializers',110:'unacceptable operand of &',112:'undefined structure or union',114:'unknown size',116:'void function %s cannot return value',289:'types : %s',328:'function returns void, so return <expression> is illegal',
   117:'void type for %s',118:'void type illegal in expression',143:'illegal use of void. void specifies that the function has no parameters(ANSI 3.5.4.3)',
   201:'possible precedence confusion, ops %s and %s',229:'modifiable lvalue (3.2.2.1) required for assignment operators (3.3.16) and increment and decrement(ANSI 3.3.2.1,3.3.2.4)',
   235:'Non-portable character constant (more than 1 character)(ANSI 3.1.3.4)',249:'Actual parameters count %d while formal parameter count is %d',
@@ -484,6 +484,17 @@ function compileUnit(toks,diag,unitName){
 
   /* ---------- expressions ---------- */
   function N(o,ty,tk,x){x=x||{};x.o=o;x.ty=ty;x.tk=tk;return x}
+  /* accom checks an expression when its whole tree is built: at the end of an expression statement, a condition, a return, an
+     initializer or a call's arguments. So a name that is not declared and a pointer mixed with a number are told there, the caret
+     under the token that ends it (the 4.0.5F compiler under qemu-irix: "x = 1;" under the ;, "printf("%d\n", zz);" under the ),
+     "char *q = i, *r = 7;" under the , and the ;) */
+  var LATE=[];
+  function late(n,args){if(LATE.length)LATE[LATE.length-1].push([n,args]);else diag.at(pk(),n,args)}
+  function full(f){LATE.push([]);var r,fr;try{r=f()}finally{fr=LATE.pop()}var t=pk();fr.forEach(function(m){diag.at(t,m[0],m[1])});return r}
+  function tname(t){ /* a type as accom's messages name it */
+    return t.k==='p'?'pointer to '+tname(t.to):t.k==='fn'?'function returning '+tname(t.ret):t.k==='a'?'array of '+tname(t.of):t.k==='s'?(t.uni?'union':'struct'):t.n;
+  }
+  function mixed(op,a,b){late(53,[op]);late(289,['  '+tname(a)+'  versus   '+tname(b)])} /* an error, and the two types */
   function num(v,ty,tk){return N('num',ty||T.int,tk,{v:v})}
   function pnum(t){
     var s=t.v,m;
@@ -528,7 +539,7 @@ function compileUnit(toks,diag,unitName){
           s={kind:'fn',type:fnT(T.int,[],false,false),name:t.v,ext:true,implicit:true};scopes[0][t.v]=s;
           U.refs[t.v]=U.refs[t.v]||t;return N('var',s.type,t,{sym:s});
         }
-        diag.at(t,4,[t.v]);s={kind:'var',type:T.int,name:t.v,glob:true,dummy:true};scopes[scopes.length-1][t.v]=s;
+        late(4,[t.v]);s={kind:'var',type:T.int,name:t.v,glob:true,dummy:true};scopes[scopes.length-1][t.v]=s;
       }
       if(s.kind==='enumc')return num(s.v,T.int,t);
       if(s.kind==='typedef')syn(t);
@@ -561,7 +572,7 @@ function compileUnit(toks,diag,unitName){
       }
       if(acc('(')){
         var args=[];
-        if(!isOp(')'))do{args.push(assign())}while(acc(','));
+        if(!isOp(')'))full(function(){do{args.push(assign())}while(acc(','))});
         exp(')');
         e=call(e,args,t);continue;
       }
@@ -611,13 +622,15 @@ function compileUnit(toks,diag,unitName){
   }
   function conv(e,ty,why,t){ /* assignment conversion, with accom's warnings */
     e=rv(e);
-    if(ty.k==='s'){if(e.ty!==ty){diag.at(t,89,['=']);throw new Stop()}return e}
+    var op=why==='return'?'RETURN':'=';
+    if(ty.k==='s'){if(e.ty!==ty){diag.at(why==='arg'?t:pk(),89,['=']);throw new Stop()}return e}
     if(isArith(ty)&&isArith(e.ty))return cast(e,ty);
     if(isPtr(ty)&&isPtr(e.ty)){if(!same(ty,e.ty)&&!(ty.to.k==='v'||e.ty.to.k==='v'))diag.at(t,66,null,true);return e.ty===ty?e:N('cast',ty,e.tk,{a:e})}
-    if(isPtr(ty)&&isInt(e.ty)){if(!(e.o==='num'&&e.v===0))diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
-    if(isInt(ty)&&isPtr(e.ty)){diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
+    if(why==='arg'&&(isPtr(ty)&&isInt(e.ty)||isInt(ty)&&isPtr(e.ty))){if(!(e.o==='num'&&e.v===0))diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
+    if(isPtr(ty)&&isArith(e.ty)){if(!(e.o==='num'&&e.v===0))mixed(op,ty,e.ty);return N('cast',ty,e.tk,{a:e})} /* a double too ("pointer to int  versus   double") */
+    if(isInt(ty)&&isPtr(e.ty)){mixed(op,ty,e.ty);return N('cast',ty,e.tk,{a:e})}
     if(ty.k==='v'||e.ty.k==='v'){diag.at(t,118);throw new Stop()}
-    diag.at(t,89,['=']);throw new Stop();
+    diag.at(why==='arg'?t:pk(),89,['=']);throw new Stop(); /* the caret where the expression ends, as above */
   }
   function unary(){
     var t=pk();
@@ -686,7 +699,7 @@ function compileUnit(toks,diag,unitName){
     if(/^(==|!=|<|>|<=|>=)$/.test(op)){
       if(isPtr(a.ty)||isPtr(b.ty)){
         if(isPtr(a.ty)&&isPtr(b.ty)){if(!same(a.ty,b.ty))diag.at(t,66,null,true)}
-        else if(!((a.o==='num'&&a.v===0)||(b.o==='num'&&b.v===0)))diag.at(t,53,[op],true);
+        else if(!((a.o==='num'&&a.v===0)||(b.o==='num'&&b.v===0)))mixed(op,a.ty,b.ty);
         return N('cmp',T.int,t,{op:op,a:cast(a,T.uint),b:cast(b,T.uint)});
       }
       if(!isArith(a.ty)||!isArith(b.ty)){diag.at(t,89,[op]);throw new Stop()}
@@ -723,7 +736,7 @@ function compileUnit(toks,diag,unitName){
     else if(isPtr(a.ty)&&b.o==='num'&&b.v===0){ty=a.ty;b=N('cast',ty,b.tk,{a:b})}
     else if(isPtr(b.ty)&&a.o==='num'&&a.v===0){ty=b.ty;a=N('cast',ty,a.tk,{a:a})}
     else if(a.ty.k==='s'&&a.ty===b.ty||a.ty.k==='v'&&b.ty.k==='v')ty=a.ty;
-    else if(isPtr(a.ty)&&isInt(b.ty)||isInt(a.ty)&&isPtr(b.ty)){diag.at(t,53,[':'],true);ty=isPtr(a.ty)?a.ty:b.ty;a=cast(a,ty);b=cast(b,ty)}
+    else if(isPtr(a.ty)&&isInt(b.ty)||isInt(a.ty)&&isPtr(b.ty)){mixed(':',a.ty,b.ty);ty=isPtr(a.ty)?a.ty:b.ty;a=cast(a,ty);b=cast(b,ty)}
     else{diag.at(t,'illegal types in :');throw new Stop()}
     if(c.o==='num')return c.v?a:b;
     return N('cond',ty,t,{c:c,a:a,b:b});
@@ -765,11 +778,11 @@ function compileUnit(toks,diag,unitName){
       case 'while':{p++;exp('(');var c2=cond();exp(')');loops++;var s=stmt();loops--;return {o:'while',c:c2,s:s}}
       case 'do':{p++;loops++;var s2=stmt();loops--;var w=nx();if(w.v!=='while')syn(w);exp('(');var c3=cond();exp(')');exp(';');return {o:'do',c:c3,s:s2}}
       case 'for':{
-        p++;exp('(');var i=isOp(';')?null:expr();exp(';');var c4=isOp(';')?null:cond();exp(';');var st=isOp(')')?null:expr();exp(')');
+        p++;exp('(');var i=isOp(';')?null:full(expr);exp(';');var c4=isOp(';')?null:cond();exp(';');var st=isOp(')')?null:full(expr);exp(')');
         loops++;var s3=stmt();loops--;return {o:'for',i:i,c:c4,st:st,s:s3,next:pk().line};
       }
       case 'switch':{
-        p++;exp('(');var e=rv(expr());exp(')');
+        p++;exp('(');var e=rv(full(expr));exp(')');
         if(!isInt(e.ty)){diag.at(t,'expression must have integral type');throw new Stop()}
         if(e.ty.sz===8){diag.at(t,324,null,true);e=cast(e,e.ty.u?T.uint:T.int)}
         e=cast(e,promote(e.ty));
@@ -794,8 +807,8 @@ function compileUnit(toks,diag,unitName){
       case 'return':{
         p++;var r=null;
         if(!isOp(';')){
-          r=expr();
-          if(fnNow.type.ret.k==='v'){diag.at(t,116,[fnNow.name]);r=null}
+          r=full(expr);
+          if(fnNow.type.ret.k==='v'){diag.at(pk(),328);r=null}
           else r=conv(r,fnNow.type.ret,'return',t);
         }
         exp(';');return {o:'return',e:r};
@@ -803,9 +816,9 @@ function compileUnit(toks,diag,unitName){
       case 'goto':{p++;var lt=nx();if(lt.t!=='id')syn(lt);exp(';');gotos.push(lt);return {o:'goto',name:lt.v}}
     }
     if(isDeclStart()){diag.at(t,'syntax error');throw new Stop()}
-    var x=expr();exp(';');return {o:'expr',e:x};
+    var x=full(expr);exp(';');return {o:'expr',e:x};
   }
-  function cond(){var e=rv(expr());if(!isScalar(e.ty)){diag.at(e.tk,89,['?']);throw new Stop()}return e}
+  function cond(){var e=rv(full(expr));if(!isScalar(e.ty)){diag.at(e.tk,89,['?']);throw new Stop()}return e}
   function block(scope){
     p++;
     if(scope){scopes.push({});tags.push({})}
@@ -895,7 +908,7 @@ function compileUnit(toks,diag,unitName){
         return 1;
       }
       var b3=acc('{');
-      var e=assign();
+      var e=full(assign);
       if(b3){acc(',');exp('}')}
       items.push({off:off,ty:ty,e:conv(e,ty,'init',e.tk||tk),bits:bits});
       return 1;
