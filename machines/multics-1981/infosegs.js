@@ -1,16 +1,17 @@
 /* PHOSPHOR-9 terminal: machine "multics-1981", the info segments help prints: the real ones of Multics MR12.8, only those
-   dated 1981 or earlier. "@@ dir names" begins an info (the directory it is in and the names it is found by); its first
+   dated 1980 or earlier. "@@ dir names" begins an info (the directory it is in and the names it is found by); its first
    lines are help's heading for it; "@p Section" begins a paragraph, in that section, of an info that help prints a
    group of paragraphs at a time (commands.js); "@b" begins what help -brief prints for it; \x60 stands for a backquote.
-   The text is the info segments' own, unchanged. Read in the first time help or list_help runs (info.js). No backtick,
-   no dollar sign followed by {. */
+   The text is the info segments' own, but for the dates, which are in the form of 1980 (AG92-03, help:
+   "04/10/77   list, ls") instead of MR12.8's 1979-08-30. Read in the first time help or list_help runs (info.js).
+   No backtick, no dollar sign followed by {. */
 Phosphor.setup(function(P){P.multics.INFOSRC=String.raw`
 @@ >doc>info runoff rf
 
 >doc>info>runoff.info   (10 lines follow; 152 lines in info)
 
 @p
-1979-08-30  runoff, rf
+08/30/79  runoff, rf
 @p Syntax
 
 Syntax:  rf paths {-control_args}
@@ -175,7 +176,7 @@ Arithmetic adecimal number; # followed by octal digits - an octal number; @
    followed by hexadecimal digits - a hexadecimal number
 @b
 
-1979-08-30  runoff, rf
+08/30/79  runoff, rf
 
 Syntax:  rf paths {-control_args}
 
@@ -192,35 +193,35 @@ Control arguments:
 
 >doc>info>ready_off.info   (5 lines in info)
 
-1976-02-13  ready_off, rdf
+02/13/76  ready_off, rdf
 
 Syntax:  rdf
 
 Function: turns off the ready messages printed at command level.
 @b
 
-1976-02-13  ready_off, rdf
+02/13/76  ready_off, rdf
 
 Syntax:  rdf
 @@ >doc>info ready_on rdn
 
 >doc>info>ready_on.info   (5 lines in info)
 
-1976-02-13  ready_on, rdn
+02/13/76  ready_on, rdn
 
 Syntax:  rdn
 
 Function: prints a ready message after each command line has been processed.
 @b
 
-1976-02-13  ready_on, rdn
+02/13/76  ready_on, rdn
 
 Syntax:  rdn
 @@ >doc>info ready rdy
 
 >doc>info>ready.info   (15 lines in info)
 
-1980-06-20  ready, rdy
+06/20/80  ready, rdy
 
 Syntax:  rdy
 
@@ -237,7 +238,7 @@ Notes:  See the descriptions of ready_on, ready_off, and general_ready
 in MPM Commands and Active Functions, AG92.
 @b
 
-1980-06-20  ready, rdy
+06/20/80  ready, rdy
 
 Syntax:  rdy
 `;});
