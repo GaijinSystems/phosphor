@@ -1,7 +1,8 @@
 /* PHOSPHOR-9 terminal: machine "irix-1993", uopt, the global optimizer of the C 3.10.1 compiler, that cc runs between accom and ugen
    with -O2 (and -O, which is the same). It takes each function as accom left it (its statements as assignments, jumps and labels,
    one basic block ending at each label, jump and call) and gives ugen the same function improved, as uopt does:
-   - a variable assigned an expression is replaced by it where it is used, while what it reads is unchanged (for a global, only a
+   - a variable assigned an expression is replaced by it where it is used, while what it reads is unchanged (never what is loaded
+     through a pointer, which stays in its variable; for a global, only a
      constant or another variable; past the end of its block, not an expression that reads memory or a global, other than a
      variable's load, nor a copy of a call's result); an assignment nothing reads goes, and a store to a global that is stored again first; a test
      whose arms are left empty goes once the registers are given out;
@@ -75,6 +76,7 @@ function key(e){ /* the same key for the same computation */
 function size(e){var n=0;walk(e,function(){n++});return n}
 function hasCall(e){var c=false;walk(e,function(x){if(x.t==='call')c=true});return c}
 function hasRes(e){var c=false;walk(e,function(x){if(x.t==='call'||x.t==='cres')c=true});return c}
+function hasInd(e){var c=false;walk(e,function(x){if(x.t==='lod'&&x.x.t==='ind')c=true});return c}
 
 function U(IR,X){
   var cand=new Map(),tsyms=new Map(),ord=0;
@@ -232,6 +234,7 @@ function U(IR,X){
       if(x.k!=='str')return;var c=cv(x.d);if(!c||x.narrow)return;
       var r=reads(x.e);if(r.call||hasRes(x.e)){if(hasCall(x.e))fromCall.add(c);return}
       if(c.glob&&!leaf(x.e))return;
+      if(hasInd(x.e))return; /* what is loaded through a pointer stays in its variable */
       /* what still holds the result register as a call or a body put in its caller left it is taken from it only in the block */
       var loc=Array.from(r.v).some(function(y){return y.rv||fromCall.has(y)});
       var f={id:facts.length,st:x,c:c,r:r,b:b,loc:loc};facts.push(f);byS.set(x,f);
@@ -411,6 +414,7 @@ function U(IR,X){
     B.forEach(function(b){b.S.forEach(function(x,j){if(x.sr)return;stExprs(x).forEach(function(e,k){walk(e,function(n){if(offAddr(n))return;
       if(cseable(n))occ.push({b:b,j:j,x:x,n:n,k:key(n),r:reads(n),br:x.k==='cjp'&&n===x.e&&n.t==='cmp'});
       if(n.t==='cmp'&&(n.op==='=='||n.op==='!=')&&!isF(n.ty))[n.a,n.b].forEach(function(c){if(c.t==='c'&&i32(c.v)!==0)occ.push({b:b,j:j,x:x,n:c,k:'K'+i32(c.v),r:reads(c)})}); /* beq and bne take no constant: one used twice is kept */
+      if(n.t==='op'&&n.op==='add'&&adr.has(n))[n.a,n.b].forEach(function(c,i){var o2=i?n.a:n.b;if(c.t==='lda'&&c.s.where==='g'&&o2.t!=='c')occ.push({b:b,j:j,x:x,n:c,k:key(c),r:reads(c),ladr:true})}); /* a global array indexed twice in a block: its address is kept */
     })})})});
     var groups=new Map();
     occ.forEach(function(o){if(!groups.has(o.k))groups.set(o.k,[]);groups.get(o.k).push(o)});
@@ -422,21 +426,47 @@ function U(IR,X){
       g.forEach(function(o){for(var i=0;i<cl.length;i++)if(reaches(cl[i][0],o)){cl[i].push(o);return}cl.push([o])});
       cl.forEach(function(m){
         if(m.length<2||m.every(function(o){return o.br}))return; /* tests alone are not kept */
+        if(m[0].ladr&&m.some(function(o){return o.b!==m[0].b}))return;
         var sz=size(m[0].n);if(!best||sz>best.sz)best={k:k,g:m,sz:sz};
       });
     });
     if(!best)return false;
-    var g=best.g,f=g[0],c=newTemp(f.n.ty);c.first=Math.min.apply(null,g.map(function(o){return o.n.pos==null?1e9:o.n.pos*4+1}));
+    var g=best.g,f=g[0];
+    /* the first time is what a variable is set to, in the same block as the others, and it loads through a pointer: if it is worked out again before the variable is
+       read, the variable is what is kept (s = p[0]; return p[0] + s); read first, the value is kept apart and copied to the variable */
+    var sv=f.x.k==='str'&&f.n===f.x.e&&!f.x.cse&&cv(f.x.d);
+    if(sv&&hasInd(f.n)&&!sv.glob&&!sv.s.tmp&&sv.ty.k===f.n.ty.k&&sv.ty.sz===f.n.ty.sz&&g.every(function(o,i){return !i||o.b===f.b&&o.j>f.j})){
+      var Sb=f.b.S,mem=new Set(g.slice(1).map(function(o){return o.n})),last=g[g.length-1].j,first=null,ok=true;
+      for(var j=f.j+1;j<=last;j++){var y=Sb[j];
+        stExprs(y).forEach(function(e){walk(e,function(n){if(first)return;if(mem.has(n))first='e';else if(n.t==='lod'&&n.x.t==='var'&&cv(n.x)===sv)first='s'})});
+        if(j<last&&stWrites(y).def===sv)ok=false}
+      if(ok&&first==='e'){
+        var whole=new Set(g.filter(function(o){return o.x.k==='str'&&o.n===o.x.e}).map(function(o){return o.x}));
+        g.slice(1).forEach(function(o){stMap(o.x,function(e){return map(e,function(n){if(n===o.n)return {t:'lod',x:{t:'var',s:sv.s,off:0,ty:sv.ty},ty:sv.ty}})})});
+        /* another variable set to it once, while the first is set only once, is the first (s = p[0]; t = p[0]) */
+        var nd=new Map();B.forEach(function(b){b.S.forEach(function(y){var d=stWrites(y).def;if(d)nd.set(d,(nd.get(d)||0)+1)})});
+        g.slice(1).forEach(function(o){var tv=whole.has(o.x)&&cv(o.x.d);
+          if(!tv||tv===sv||tv.glob||tv.param||tv.s.tmp||nd.get(tv)!==1||nd.get(sv)!==1||tv.ty.k!==sv.ty.k||tv.ty.sz!==sv.ty.sz)return;
+          B.forEach(function(b){b.S.forEach(function(y){stMap(y,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&cv(n.x)===tv)return {t:'lod',x:{t:'var',s:sv.s,off:0,ty:sv.ty},ty:n.ty}})})})});
+          Sb.splice(Sb.indexOf(o.x),1)});
+        return true;
+      }
+    }
+    var c=newTemp(f.n.ty);c.first=Math.min.apply(null,g.map(function(o){return o.n.pos==null?1e9:o.n.pos*4+1}));
     var members=g;
     var byX=new Map();members.forEach(function(o){if(!byX.has(o.x))byX.set(o.x,new Set());byX.get(o.x).add(o.n)});
     byX.forEach(function(ns,x){stMap(x,function(e){return map(e,function(n){if(ns.has(n))return {t:'lod',x:{t:'var',s:c.s,off:0,ty:c.ty},ty:c.ty}})})});
     var at=f.b.S.indexOf(f.x);
-    if(f.n.t==='c'||f.n.t==='lod'&&f.n.x.t==='var'){ /* a constant, or a variable in memory: loaded where its block starts, if nothing in the block before changes it */
+    if(f.n.t==='c'||f.n.t==='lda'||f.n.t==='lod'&&f.n.x.t==='var'){ /* a constant, an address, or a variable in memory: loaded where its block starts, if nothing in the block before changes it */
       var at0=0;while(at0<f.b.S.length&&f.b.S[at0].k==='lab')at0++;
       var clean=true;for(var q=at0;q<at;q++)if(killsE(f,f.b.S[q]))clean=false;
       if(clean)at=at0;
     }
     f.b.S.splice(at,0,{k:'str',d:{t:'var',s:c.s,off:0,ty:c.ty},e:f.n,cse:true,ix:f.x.ix});
+    if(f.ladr){ /* ugen is told the array's address does not reach the stack, after the line's .loc */
+      c.ladr='$sp';var ai=at+1;while(ai<f.b.S.length&&f.b.S[ai].k==='str'&&f.b.S[ai].cse)ai++;if(ai<f.b.S.length&&f.b.S[ai].k==='loc')ai++;
+      f.b.S.splice(ai,0,{k:'alias',c:c,on:true,base:'$sp'});
+    }
     return true;
   }
   function addr(a,off){ /* an address as what is not constant in it and a constant */
@@ -458,14 +488,12 @@ function U(IR,X){
   function killsE(f,x){
     var w=stWrites(x);
     if(w.def&&f.r.v.has(w.def))return true;
-    if(w.all&&(f.r.mem||f.r.glob))return true;
-    if(w.some&&f.r.mem){
-      if(x.k==='str'&&x.d.t==='ind'&&f.n.t==='lod'&&f.n.x.t==='ind'){ /* the same pointer, another place */
-        var p1=addr(x.d.a,x.d.off),p2=addr(f.n.x.a,f.n.x.off);
-        if(p1.k===p2.k&&(p1.off+x.d.ty.sz<=p2.off||p2.off+f.n.ty.sz<=p1.off))return false;
-      }
-      return true;
+    if(x.k==='str'&&x.d.t==='ind'&&!f.r.glob&&!stReads(x).call&&f.n.t==='lod'&&f.n.x.t==='ind'){ /* a store through the same pointer, to another place */
+      var q1=addr(x.d.a,x.d.off),q2=addr(f.n.x.a,f.n.x.off);
+      if(q1.k===q2.k&&(q1.off+x.d.ty.sz<=q2.off||q2.off+f.n.ty.sz<=q1.off))return false;
     }
+    if(w.all&&(f.r.mem||f.r.glob))return true;
+    if(w.some&&f.r.mem)return true;
     return false;
   }
   function newTemp(ty){var s={key:'C'+temps.length,where:'t',ty:ty.k==='i'&&ty.sz<4?INT:ty,tmp:true,cse:true},c={s:s,ty:s.ty,glob:false,param:false,n:1000+temps.length,cse:true};temps.push(c);cand.set(s,c);return c}
@@ -667,7 +695,7 @@ function U(IR,X){
             steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:lodv(stT),ty:t.ty},sr:true});
           }else{
           if(cv0!=null){var r=rest();init=r?simp(cv0?{t:'op',op:'add',a:r,b:{t:'c',v:cv0,ty:INT},ty:F.n.ty}:r):{t:'c',v:cv0,ty:INT}}
-          else init=F.n;
+          else init=F.n.t==='op'&&F.n.op==='add'&&F.n.a.t==='lda'&&F.n.b.t!=='c'?Object.assign({},F.n,{a:F.n.b,b:F.n.a}):F.n; /* an array's address after what is added to it */
           pre.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:init,sr:true});
           steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:{t:'c',v:F.L.k*IV.st,ty:INT},ty:t.ty},sr:true});
           }
@@ -690,9 +718,13 @@ function U(IR,X){
         if(tt&&tt.k==='cjp'&&tt.e.lftr&&!other&&!liveAfter){
           var bnd=tt.e.a.t==='lod'&&cv(tt.e.a.x)===c?tt.e.b:tt.e.b.t==='lod'&&cv(tt.e.b.x)===c?tt.e.a:null,F1=null;
           found.forEach(function(F){if(!F1&&F.adr)F1=F});if(!F1)found.forEach(function(F){if(!F1)F1=F});
-          if(bnd&&bnd.t==='c'&&F1&&F1.L.rest.every(function(q){return q.e.t==='lda'})){ /* not when the end would be worked out from a variable */
+          if(bnd&&F1&&F1.L.rest.every(function(q){return q.e.t==='lda'})&&(bnd.t==='c'||F1.L.rest.length&&!dl.call&&invariant(bnd,dl))){ /* not when the end would be worked out from a pointer in a variable, nor from a variable in a loop that calls */
             var r2=null;F1.L.rest.forEach(function(q){r2=!r2?q.e:{t:'op',op:q.sg>0?'add':'sub',a:r2,b:q.e,ty:F1.n.ty}});
-            var kv=F1.L.k*i32(bnd.v)+F1.L.k0,be=r2?simp(kv?{t:'op',op:'add',a:r2,b:{t:'c',v:kv,ty:INT},ty:F1.n.ty}:r2):{t:'c',v:kv,ty:INT};
+            var kv=bnd.t==='c'?F1.L.k*i32(bnd.v)+F1.L.k0:0,be=r2?simp(kv?{t:'op',op:'add',a:r2,b:{t:'c',v:kv,ty:INT},ty:F1.n.ty}:r2):{t:'c',v:kv,ty:INT};
+            if(bnd.t!=='c'){ /* an end in a variable: the end times the step, then the array's address */
+              var kn2=F1.L.k===1?bnd:{t:'op',op:'mul',a:bnd,b:{t:'c',v:F1.L.k,ty:INT},ty:INT};if(F1.L.k0)kn2={t:'op',op:'add',a:kn2,b:{t:'c',v:F1.L.k0,ty:INT},ty:INT};
+              be={t:'op',op:'add',a:kn2,b:r2,ty:F1.n.ty};
+              var Et=newTemp({k:'p',sz:4});Et.sr=++srn;Et.first=3e6+srn;pre.push({k:'str',d:{t:'var',s:Et.s,off:0,ty:Et.ty},e:be,sr:true});be=lodv(Et)} /* set with the reduced counters, given its register after them */
             tt.e=Object.assign({},tt.e,{a:lodv(F1.t),b:be});
             IV.b.S.splice(IV.b.S.indexOf(IV.y),1);
           }
@@ -891,7 +923,8 @@ function U(IR,X){
     if(r===2&&!rvCopy.has(I.c)&&busy('rv',I.blocks))return false;
     if(busy(r,I.blocks)||excluded(I,r)||!pref&&reserved(I,r))return false;I.reg=r;take(r,I.blocks);if(SAVED.indexOf(r)>=0)usedS.add(r);else used.add(r);return true}
   function tryF(I,f){if(busy('f'+f,I.blocks)||f===0&&!rvCopy.has(I.c)&&busy('rvf',I.blocks))return false;if(f===0&&isF(X.ret)){for(var b of I.blocks)if(retB.has(b))return false}I.freg=f;take('f'+f,I.blocks);if(FSAVED.indexOf(f)>=0)usedFS.add(f);else usedF.add(f);return true}
-  X.params.forEach(function(p){if(p.pr&&p.pr.r!=null){var c=cand.get(p.s),I=c&&R.get(c);if(!I||promoted.indexOf(I)<0)take(p.pr.r,new Set([B[0]]))}});
+  /* the register of a parameter never used is free from the start */
+  X.params.forEach(function(p){if(p.pr&&p.pr.r!=null&&seen.has(p.s)){var c=cand.get(p.s),I=c&&R.get(c);if(!I||promoted.indexOf(I)<0)take(p.pr.r,new Set([B[0]]))}});
   promoted.forEach(function(I){
     var c=I.c,i;
     if(c.rv){if(isF(c.ty)){I.freg=0;take('rvf',I.blocks)}else{I.reg=2;take('rv',I.blocks);used.add(2)}return}
@@ -989,6 +1022,9 @@ function U(IR,X){
       if(hs&&hat&&j===hat)hs.forEach(function(s){out.push(s)});
       if(es&&j===at)es.forEach(function(s){out.push(s)});
       var pb=function(e){return map(put(e,b),function(n){if(n.t==='cres')return n.mapped})};
+      var naOf=function(a){var r=null;walk(a,function(n){if(n.t==='lod'&&n.x.t==='var'){var c3=cv(n.x);if(c3&&c3.ladr&&regOf(c3))r=c3.ladr}});return r}; /* an address worked out from an array's kept address */
+      stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind'){var na=naOf(n.x.a);if(na)n.x=Object.assign({},n.x,{na:na})}})});
+      if(x.k==='str'&&x.d.t==='ind'){var na2=naOf(x.d.a);if(na2)x.d=Object.assign({},x.d,{na:na2})}
       if(x.k==='callpart'){x.cr.mapped=pb(x.e);return}
       if(x.back){out.push(x);return}
       if(x.k==='lab'&&x.l.pre)return; /* the start of a block made only for the loop's own values */

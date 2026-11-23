@@ -587,13 +587,16 @@ function G(U,o){
     var UO=null;
     if(ol>=2&&!dbg&&P.irixUopt){ /* uopt: the function improved, its variables in registers */
       UO=P.irixUopt(IR,{va:!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),params:F.params.map(function(p,i){return {s:S(p),pr:PR[i]}}),addrTaken:addrTaken,exitL:exitL,ret:F.type.ret,leaf:leaf});
-      IR=UO.IR;tmpMax={i:0,f:0};
+      IR=UO.IR;var accT=tmpMax;tmpMax={i:0,f:0};
       var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
-      var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});
+      var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});if(Array.from(inMem).some(function(h){return h.home}))keepG.add(0);
       F.locals.forEach(function(l){if(!keepG.has(l.grp||0))return;var s=S(l),a=localAlign(l.type);if(l.al8)cur=al8(cur);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory (with -O3, those of each function put in its caller by themselves) */
-      inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top});
-      inMem.forEach(function(s){if(s.spill&&s.top==null){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
+      var c0=cur;inMem.forEach(function(s){if(s.spill&&!s.home){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
+      inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top}); /* a variable kept in memory across a call is kept in its own place */
+      var hs=Array.from(inMem).filter(function(s){return s.home&&s.spill}); /* a value worked out once and kept across a call: a place of its own under the locals and accom's temporaries */
+      if(hs.length){var ce=c0+accT.i*4;if(accT.f)ce=al8(ce)+accT.f*8;cur=Math.max(cur,ce)}
+      hs.forEach(function(s){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur});
       tmpBase=cur;
     }
     var memR=UO?Math.ceil(UO.memVars/2)*8:0; /* uopt's frame: 4 bytes for each variable it leaves in memory, under the saved registers */
@@ -704,7 +707,13 @@ function G(U,o){
         case 'tmp':{if(e.c==='f'){var tf=tmpReg.f[e.i];if(tf>=20)usedF.add(tf);return {f:tf,own:'h',d:isD(e.ty)}}var tr=tmpReg.i[e.i];if(tr>=16)usedS.add(tr);return {r:tr,own:'h'}}
         case 'fnaddr':r=dR(dst)!=null?dR(dst):allocR();I('la',[rn(r),e.name]);return {r:r,own:dR(dst)!=null?'d':'t'};
         case 'ldstr':r=dR(dst)!=null?dR(dst):allocR();I('la',[rn(r),strLab[e.id]+(e.off?'+'+e.off:'')]);return {r:r,own:dR(dst)!=null?'d':'t'};
-        case 'lda':return addrOf(e.s,e.off,dR(dst));
+        case 'lda':{
+          if(!UO||e.s.where!=='g')return addrOf(e.s,e.off,dR(dst));
+          var ak='@'+e.s.name+':'+(e.off||0);evt({t:'lod',key:ak}); /* after uopt, a global's address put in a register is kept there for the rest of the block */
+          var ac=cache.get(ak);if(ac&&!rec)return {r:ac.r,own:'c',ent:ac};
+          var an=future(ak,false),ao=addrOf(e.s,e.off,an?null:dR(dst));
+          if(an&&ao.r!=null&&ao.own==='t'){cache.set(ak,{key:ak,r:ao.r,cnt:an});return {r:ao.r,own:'n'}}
+          return ao}
         case 'lod':return load(e,dst);
         case 'op':{var ek=!isF(e.ty)&&exprKey(e);return ek?cse(e,ek,dst):binop(e,dst)}
         case 'cmp':return cmpv(e,dR(dst));
@@ -734,7 +743,7 @@ function G(U,o){
       var gb=B&&(B.t==='ldstr'||B.s.where==='g'),ix=sumTerms(Fl.terms,B?(gb?h:null):h);
       if(gb){var nm=B.t==='ldstr'?strLab[B.id]:B.s.name;return {m:nm+(off?'+'+off:'')+'('+R(ix)+')',o:ix}}
       if(B){use(ix);var t=h!=null?h:allocR();I('addu',[rn(t),'$sp',R(ix)]);ix={r:t,own:h!=null?'d':'t'};off+=B.s.where==='l'?FS-B.s.top:FS+B.s.pr.off}
-      return {m:off+'('+R(ix)+')',o:ix};
+      return {m:off+'('+R(ix)+')',o:ix,na:x.na&&!B&&Fl.terms.length>1?R(ix)+','+x.na:null}; /* an address worked out from an array's address uopt keeps: ugen is told it does not reach the stack */
     }
     function sumTerms(T,h){ /* the parts of an address that are not constant, added up in order */
       var acc=inReg(gen(T[0]));
@@ -762,7 +771,7 @@ function G(U,o){
         if(n){cache.set(key,{key:key,r:f,f:true,cnt:n,glob:g});return {f:f,own:'n',d:isD(e.ty)}}
         return {f:f,own:dF(dst)===f?'d':'t',d:isD(e.ty)}}
       var r=dR(dst)!=null&&!n?dR(dst):allocR();
-      I(ldOp(e.ty),[rn(r),am.m]);
+      if(am.na)rawI('\t.noalias\t'+am.na);I(ldOp(e.ty),[rn(r),am.m]);if(am.na)rawI('\t.alias\t'+am.na);
       if(n){cache.set(key,{key:key,r:r,cnt:n,glob:g});return {r:r,own:'n'}}
       return {r:r,own:dR(dst)===r?'d':'t'};
     }
@@ -923,10 +932,11 @@ function G(U,o){
       if(!fl&&v.t==='cvt'&&isF(v.a.ty)&&d.ty.k==='i'&&d.ty.sz===4)val=conv(v,'w');
       else{val=gen(v);if(fl)val=fpv(val)}
       if(!fl&&val.c!=null){kc=val.c;if(i32(val.c)!==0)val=inReg(val)} /* a constant goes into its register before the address is worked out */
-      var am=amode(d),key=keyOf(d),g=globOf(d);
+      var am=amode(d),key=keyOf(d),g=globOf(d);if(am.na)rawI('\t.noalias\t'+am.na);
       if(val.w){I('swc1',[fr(val.f),am.m]);use(val)}
       else if(fl)I(stOp(d.ty),[fr(val.f),am.m]);
       else I(stOp(d.ty),[val.c!=null?'$0':R(val),am.m]);
+      if(am.na)rawI('\t.alias\t'+am.na);
       if(am.o)use(am.o);
       if(!key){evt({t:'istr'});if(!rec)dropAll(false);use(val);return}
       evt({t:'str',key:key});
