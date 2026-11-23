@@ -1430,8 +1430,8 @@ function moreMain(a,raw,w){
   if(!F.length&&!I){bad('bad usage');return}
   function sq(L){if(!o.s)return L;var r=[];L.forEach(function(l){if(l!==''||r[r.length-1]!=='')r.push(l)});return r}
   var J=[]; /* {name, L: its lines, msg: a message in its place, pipe} */
-  if(!F.length)J.push({name:'',L:sq(I.splice(0)),pipe:true});
-  else F.forEach(function(f){
+  if(!F.length||I&&tty)J.push({name:'',L:sq(I.splice(0)),pipe:true}); /* a standard input that is not the terminal comes first, before the files (util-linux more: more file </dev/null, as bsd-mailx runs the pager, says --More--(Next file: file) at once) */
+  F.forEach(function(f){
     var n=P.find(f);
     if(!n){J.push({name:f,err:'more: cannot open '+f+': No such file or directory'});return}
     if(n.type==='d'){J.push({name:f,msg:['','*** '+f+': directory ***','']});return}
@@ -1440,7 +1440,7 @@ function moreMain(a,raw,w){
     if(n.bin||looksBin(joined(T))){J.push({name:f,msg:['','******** '+f+': Not a text file ********','']});return}
     J.push({name:f,L:tty?sq(T.slice()):T.slice()});
   });
-  var head=F.length>1||!tty; /* the headings: on a terminal only for several files; into a pipe for every file */
+  var head=J.length>1||!tty; /* the headings: on a terminal only for several inputs; into a pipe for every file */
   if(J.some(function(j){return j.err}))P.queue(function(){P.status(0)}); /* a file it cannot open is no failure */
   if(!tty){J.forEach(function(j){if(j.err)err(j.err);else if(j.msg)say(j.msg);else say((F.length?['::::::::::::::',j.name,'::::::::::::::']:[]).concat(j.L))});return}
   var ROWS=24,COLS=80,LPS=page||ROWS-1,DS=page?Math.max(1,Math.floor(page/2)):11,quit=false,lastRe=null;
@@ -1458,7 +1458,7 @@ function moreMain(a,raw,w){
     }
     if(d.err){err(d.err);P.queue(function(){P.status(0)});between();return}
     if(d.msg){say(d.msg);file(j+1);return}
-    var L=d.L,total=L.reduce(function(t,l){return t+bytes(l)},0),at=0,pos=0,heading=head?['::::::::::::::',d.name,'::::::::::::::']:[];
+    var L=d.L,total=L.reduce(function(t,l){return t+bytes(l)},0),at=0,pos=0,heading=head&&!d.pipe?['::::::::::::::',d.name,'::::::::::::::']:[];
     if(j===0&&start)at=Math.min(start,L.length);
     function show(n,pre){ /* n screen lines from at, after pre (a heading takes its lines too) */
       var S=(pre||[]).slice(),used=S.length;

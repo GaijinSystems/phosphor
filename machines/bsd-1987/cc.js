@@ -369,7 +369,7 @@ function ccom(src,o){
   o=o||{};
   var S=src,pos=0,line=1,file=o.name||'',msgs=[],nerrors=0,tok=null,errFlag=0,lintNotes={};
   var scopes=[Object.create(null)],tags=[Object.create(null)],MEMB=Object.create(null),blevel=0,curFn=null,strs=[],statics=[],labels=null;
-  var ALLSD=[],globals=[],funcs=[],unit={globals:globals,funcs:funcs,strs:strs,file:o.name,uses:[],defs:[],lint:[],top:[]};
+  var ALLSD=[],globals=[],funcs=[],TOKL=[],unit={globals:globals,funcs:funcs,strs:strs,file:o.name,uses:[],defs:[],lint:[],top:[],toks:TOKL};
   var reached=true,brk=0,cont=0,sw=null,retstat=0,fnLint=null,vaflag=-1,argsused=false,notreached=false;
   function where(){return o.lint?file+'('+line+'): ':'"'+file+'", line '+line+': '}
   function uerror(m,ln){if(ln!=null){var l0=line;line=ln}msgs.push(where()+m);if(ln!=null)line=l0;nerrors++;if(nerrors>30)cerror('too many errors')}
@@ -495,7 +495,7 @@ function ccom(src,o){
   }
   /* ---- tokens for the parser ---- */
   var peeked=null;
-  function next(){tok=peeked||lex();peeked=null;return tok}
+  function next(){tok=peeked||lex();peeked=null;if(tok.n==null){tok.n=TOKL.length;TOKL.push(tok.line)}return tok} /* n: the token's place in the stream, TOKL its line (cc -g: where pcc's scanner crosses a line) */
   function peek2(){if(!peeked)peeked=lex();return peeked}
   function take(){var t=tok;if(errFlag>0)errFlag--;next();return t}
   function is(v){return (tok.t==='op'||tok.t==='kw')&&tok.v===v}
@@ -594,6 +594,7 @@ function ccom(src,o){
       want('}');
       if(kind==='struct')sd.size=off;
       sd.align=al;sd.size=Math.ceil(sd.size/al)*al;sd.done=true;ALLSD.push(sd);
+      if(blevel===0)unit.top.push({sd:sd}); /* defined: its stab (cc -g) */
     }else{
       if(!tag)syntax();
       sd=lookTag(tag);
@@ -605,15 +606,16 @@ function ccom(src,o){
     take();var tag=null,ed;
     if(tok.t==='id'){tag=tok.v;take()}
     if(is('{')){
-      take();ed={tag:tag};if(tag)tags[tags.length-1]['enum '+tag]=ed;var et={k:'enum',ed:ed};
+      take();ed={tag:tag,mem:[]};if(tag)tags[tags.length-1]['enum '+tag]=ed;var et={k:'enum',ed:ed};
       var v=0;
       while(tok.t==='id'){
         var n=tok.v;take();
         if(eat('=')){var e=condExpr();if(e.op!=='ICON')uerror('constant expected');else v=e.v}
-        var s=newSym(n,'moe',et,blevel);s.v=v++;scopes[scopes.length-1][n]=s;
+        var s=newSym(n,'moe',et,blevel);s.v=v++;scopes[scopes.length-1][n]=s;ed.mem.push([n,s.v]);
         if(!eat(','))break;
       }
       want('}');
+      if(blevel===0)unit.top.push({ed:ed});
     }else{ed=lookTag('enum '+tag)||{tag:tag}}
     return {k:'enum',ed:ed};
   }
@@ -990,30 +992,35 @@ function ccom(src,o){
   function isLocal(s){return (s.cls==='auto'||s.cls==='register')&&s.lev>=1&&!s.undef}
   function lintCall(sym,args,p){p.lint={name:sym.name,line:line,rt:isFn(sym.t)?tname(sym.t.to):'i',nargs:args.length,types:args.map(function(a){var c=argConv(a);return {t:tname(c.t),c:isICON(c)}})}}
   /* ---- statements ---- */
-  function stmt(){
+  function stmt(){ /* t0, t1: its first and last tokens' places (cc -g) */
+    var n0=tok.n,r=stmt1();
+    if(r){if(r.t0==null)r.t0=n0;r.t1=tok.n-1}
+    return r;
+  }
+  function stmt1(){
     var t=tok,s;
     if(notreached){notreached=false;reached=false;var nr=true}
     if(t.t==='id'&&peek2().t==='op'&&peek2().v===':'){
-      take();take();var L=labels[t.v];
+      take();take();var ncol=tok.n-1,L=labels[t.v];
       if(L&&L.def)uerror('redeclaration of '+t.v);
       else if(L)L.def=true;else labels[t.v]={def:true,line:t.line};
       reached=true;
-      return {s:'label',lab:t.v,st:stmt()};
+      return {s:'label',lab:t.v,col:ncol,st:stmt()};
     }
     if(t.t==='kw'){
       switch(t.v){
       case 'case':
-        take();var ce=condExpr();want(':');
+        take();var ce=condExpr();want(':');var ccol=tok.n-1;
         if(!sw)uerror('case not in switch');
         else if(ce.op!=='ICON')uerror('non-constant case expression');
         else{if(sw.cases.indexOf(ce.v)>=0)uerror('duplicate case in switch, '+ce.v);sw.cases.push(ce.v)}
         reached=true;
-        return {s:'case',v:ce.v|0,st:stmt()};
+        return {s:'case',v:ce.v|0,col:ccol,st:stmt()};
       case 'default':
-        take();want(':');
+        take();want(':');var dcol=tok.n-1;
         if(!sw||sw.def)uerror('duplicate default in switch');else sw.def=true;
         reached=true;
-        return {s:'default',st:stmt()};
+        return {s:'default',col:dcol,st:stmt()};
       }
     }
     var unr=!reached;
@@ -1022,35 +1029,35 @@ function ccom(src,o){
     if(t.t==='kw'){
       switch(t.v){
       case 'if':
-        take();want('(');var c=fx(expr);want(')');chkCond(c);if(unr)unreach();lw(c,'use');
+        take();want('(');var c=fx(expr);want(')');var irp=tok.n-1;chkCond(c);if(unr)unreach();lw(c,'use');
         var a=stmt(),ra=reached;reached=true;
-        if(is('else')||(tok.t==='kw'&&tok.v==='else')){take();var b=stmt();reached=reached||ra;return {s:'if',c:c,a:a,b:b}}
+        if(is('else')||(tok.t==='kw'&&tok.v==='else')){var iel=tok.n;take();var b=stmt();reached=reached||ra;return {s:'if',c:c,a:a,b:b,rp:irp,el:iel}}
         reached=true;
-        return {s:'if',c:c,a:a,b:null};
+        return {s:'if',c:c,a:a,b:null,rp:irp,el:tok.n}; /* el: the token after it, which pcc's parser reads to see there is no else */
       case 'while':
-        take();want('(');var wc=fx(expr);want(')');chkCond(wc);if(unr)unreach();lw(wc,'use');
+        take();want('(');var wc=fx(expr);want(')');var wrp=tok.n-1;chkCond(wc);if(unr)unreach();lw(wc,'use');
         var lp=loop(function(){return stmt()});
         reached=lp.brk||!(isICON(wc)&&wc.v);
-        return {s:'while',c:wc,body:lp.st};
+        return {s:'while',c:wc,body:lp.st,rp:wrp};
       case 'do':
-        take();var dl=loop(function(){return stmt()});
+        var dn=tok.n;take();var dl=loop(function(){return stmt()});
         if(!(tok.t==='kw'&&tok.v==='while'))syntax();take();want('(');var dc=fx(expr);want(')');want(';');chkCond(dc);lw(dc,'use');
         reached=true;
-        return {s:'do',c:dc,body:dl.st};
+        return {s:'do',c:dc,body:dl.st,dn:dn};
       case 'for':
-        take();want('(');var fi=is(';')?null:fx(expr);if(unr)unreach();lw(fi,'eff');want(';');var fc=is(';')?null:fx(expr);want(';');var fn=is(')')?null:fx(expr);want(')');
+        take();want('(');var fi=is(';')?null:fx(expr);if(unr)unreach();lw(fi,'eff');want(';');var fc=is(';')?null:fx(expr);want(';');var fsm=tok.n-1;var fn=is(')')?null:fx(expr);want(')');var frp=tok.n-1;
         if(fc)chkCond(fc);lw(fc,'use');lw(fn,'eff');
         var fl=loop(function(){return stmt()});
         reached=fl.brk||!!(fc&&!(isICON(fc)&&fc.v));
-        return {s:'for',i:fi,c:fc,n:fn,body:fl.st};
+        return {s:'for',i:fi,c:fc,n:fn,body:fl.st,sm:fsm,rp:frp};
       case 'switch':
-        take();want('(');var se=fx(expr);want(')');if(unr)unreach();lw(se,'use');
+        take();want('(');var se=fx(expr);want(')');var srp=tok.n-1;if(unr)unreach();lw(se,'use');
         if(!isIntT(se.t)){werror('switch expression not type int');se=conv(pconvert(se),T.int)}
         else se=conv(se,T.int);
         var osw=sw,ob=brk;sw={cases:[],def:false,brk:false};brk++;
         reached=false;
         var body=stmt();
-        var r={s:'switch',e:se,body:body};
+        var r={s:'switch',e:se,body:body,rp:srp};
         reached=reached||sw.brk||!sw.def;
         sw=osw;brk=ob;
         return r;
@@ -1095,13 +1102,15 @@ function ccom(src,o){
   function chkCond(c){if(isICON(c)&&o.h)werror('constant in conditional context')}
   function lintEffect(e){if(o.h&&!/^(=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<=|>>=|INCR|DECR|CALL|CONV)$/.test(e.op))werror('null effect')}
   function compound(fnBody){
-    want('{');
+    var lb=tok.n;want('{');
     blevel++;scopes.push(Object.create(null));tags.push(Object.create(null));
     var list=[];list.decls=[]; /* decls: what the declarations allocate, in order, with the automatics' initializations */
     /* declarations first */
     while(startsDecl()){
       try{declaration(list)}catch(e){if(!(e instanceof SynErr))throw e;if(!recover(false))break}
+      list.decls.ends=(list.decls.ends||[]).concat([[list.decls.length,tok.n-1]]); /* after each declaration: how many of decls, and its ; */
     }
+    var dEnd=tok.n-1;
     while(!is('}')){
       if(tok.t==='eof'){syntax()}
       try{list.push(stmt())}
@@ -1110,7 +1119,7 @@ function ccom(src,o){
     var endLn=tok.line;if(is('}'))take();
     scopeEnd(endLn);
     blevel--;scopes.pop();tags.pop();
-    return {s:'block',list:list,endLn:endLn,decls:list.decls};
+    return {s:'block',list:list,endLn:endLn,decls:list.decls,lb:lb,dEnd:dEnd,rb:tok.n-1};
   }
   function scopeEnd(endLn){ /* lint: the locals of this block */
     var sc=scopes[scopes.length-1];
@@ -1187,7 +1196,7 @@ function ccom(src,o){
     }
     function agg(t,braced){
       if(isArr(t)){
-        if(t.to.k==='char'&&tok.t==='str'){var b=takeStr();if(t.n<0)t.n=b.length+1;else if(b.length>t.n)werror('non-null byte ignored in string initializer');return {str:b,n:t.n}}
+        if(t.to.k==='char'&&tok.t==='str'){var b=takeStr();if(t.n<0){t.n=b.length+1;t.late=true}else if(b.length>t.n)werror('non-null byte ignored in string initializer');return {str:b,n:t.n}}
         var el=[],n=0;
         for(;;){
           if(is('}')||tok.t==='eof')break;
@@ -1198,7 +1207,7 @@ function ccom(src,o){
           if(!braced&&t.n>=0&&n>=t.n)break;
           take();
         }
-        if(t.n<0)t.n=n;
+        if(t.n<0){t.n=n;t.late=true} /* late: its size from the initializer (cc -g gives its stab only then) */
         return {arr:el,t:t};
       }
       if(isStr(t)){
@@ -1248,7 +1257,7 @@ function ccom(src,o){
       first=false;
       var cls=a.cls||'';
       if(cls==='auto'||cls==='register')uerror('illegal class');
-      if(cls==='typedef'){var ts=defid(d,'typedef',0);ts.cls='typedef';ts.t=d.t}
+      if(cls==='typedef'){var ts=defid(d,'typedef',0);ts.cls='typedef';ts.t=d.t;unit.top.push({td:{name:d.name,t:d.t}})}
       else{
         var init=!isFn(d.t)&&(is('=')||startsInit());
         var s=defid(d,'x',0,false),had=s.cls,first=!s.inDecl&&!s.implicit;
@@ -2324,6 +2333,7 @@ function runC(obj,w,node){
     if(R.away){R.vt+=Math.max(0,c0-R.away);R.away=0} /* the time it waited for a line */
     for(;;){
       if(R.alarmAt&&R.vt>=R.alarmAt){R.alarmAt=0;gen=sigWrap(gen,14,null,input);input=undefined}
+      if(R.pend){var ps=R.pend;R.pend=0;gen=sigWrap(gen,ps,null,input);input=undefined} /* a ^C it catches, which came while it computed */
       R.tk=4000;
       try{r=gen.next(input);input=undefined}
       catch(e){finish(e);return}
@@ -2351,6 +2361,7 @@ function runC(obj,w,node){
       if(Date.now()-t0>30||++n>60)break;
     }
     flush();syncFiles();
+    if(!piped&&(part[1]||part[2])){var pf=part[1]?1:2;P.say(open(part[pf]));part[pf]=''} /* what it has written of a line so far is on the glass already, as it computes on (a ^C handler's write(1, "x", 1)) */
     R.vt+=Math.max(4,clock()-c0); /* the machine's own time, which alarm counts in: what it ran, and what it slept */
     P.queue(step);return P.sleep(4);
   }
@@ -2360,7 +2371,16 @@ function runC(obj,w,node){
 P.bsdRun=P.bsdRun||{};
 /* ^C: the program dies of SIGINT, and csh, which says nothing for it, leaves 1 in $status (as the real one does after ^C) */
 var RUNNING=null,I0=P.onInterrupt;
-P.onInterrupt=function(t){if(RUNNING&&!(t&&(RUNNING.sigs[2]>>>0)!==0)){RUNNING.intr=true;RUNNING=null;P.queue(function(){P.status(1)},true)}return I0?I0(t):null}; /* t: at a read that takes ^C, which a program that catches or ignores SIGINT does */
+P.onInterrupt=function(t){ /* t: at a read that takes ^C, which a program that catches or ignores SIGINT does */
+  if(RUNNING&&!t){
+    var h=RUNNING.sigs[2]>>>0;
+    if(h){if(h!==1)RUNNING.pend=2;return {says:'^C',fresh:true,take:true}} /* caught while it computes: the handler runs where the program is, and it goes on (ignored: only the echo); the real 4.3BSD shows ^Ccaught on one line */
+    RUNNING.intr=true;RUNNING=null;P.queue(function(){P.status(1)},true);
+    return {says:'^C',fresh:true}; /* the echo at the start of a line after a whole one, and csh's prompt straight after it: ^C% */
+  }
+  if(RUNNING&&!(t&&(RUNNING.sigs[2]>>>0)!==0)){RUNNING.intr=true;RUNNING=null;P.queue(function(){P.status(1)},true)}
+  return I0?I0(t):null;
+};
 P.bsdRun.c=runC;
 /* the a.out command: what csh does with a file a command's name finds (sh.exec.c): no file, Command not found.; no x in its
    mode, Permission denied.; an object file whose header is a .o's, run as it is (it faults at once); a file of no known magic
@@ -2390,7 +2410,7 @@ P.command({names:['a.out'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
    function starts .word Lmask and jumps to its prologue at the end (subl2 for the frame), which jumps back; locals from -4(fp)
    down, parameters from 4(ap), register variables from r11. as reads it back: what each line assembles to, and so how big an
    object is ---------- */
-function vaxAsm(unit){
+function vaxAsm(unit,opt){ /* opt.p: cc -p, each function counting its calls through mcount; opt.g: cc -g's stabs, opt.name the source's name */
   var o=[],lab=10,pend=[],lab2=100000;
   function gl(){return ++lab}
   function gl2(){return --lab2} /* the second pass's own labels (&&, || and ?: in an expression), from 99999 down */
@@ -2398,11 +2418,13 @@ function vaxAsm(unit){
   function I(op,a){E('\t'+op+(a?'\t'+a:''))}
   function sname(s){return '_'+s.name}
   function asciz(b){var s='';b.forEach(function(c){s+=c===34?'\\"':c===92?'\\\\':c>=32&&c<127?String.fromCharCode(c):'\\'+c.toString(8)});return s}
+  if(opt&&opt.g)E('\t.stabs\t"'+(opt.name||unit.file||'')+'",0144,0,0,LL0'); /* cc -g: the source file (N_SO) */
   E('LL0:');E('\t.data');
   var strLab={};
-  var PC=P.bsdPcc?P.bsdPcc({gl:gl,E:E,T:T,tptr:tptr,tarr:tarr,tfn:tfn,tsize:tsize,talign:talign,isFn:isFn,isArr:isArr,strs:unit.strs,dataInit:function(t,v){dataInit(t,v)}}):null;
+  var PC=P.bsdPcc?P.bsdPcc({gl:gl,E:E,T:T,tptr:tptr,tarr:tarr,tfn:tfn,tsize:tsize,talign:talign,isFn:isFn,isArr:isArr,strs:unit.strs,prof:!!(opt&&opt.p),g:!!(opt&&opt.g),toks:unit.toks,dataInit:function(t,v){dataInit(t,v)}}):null;
   if(PC&&unit.top){ /* pcc's order: each declaration and function where the source has it */
     unit.top.forEach(function(it){
+      if(it.sd||it.ed||it.td){PC.stabTop(it);return} /* a structure's or a typedef's stab (cc -g) */
       if(it.F){var o0=o.length,l0=lab,l2=lab2;if(PC.fn(it.F,it.F.isNew)!==true){o.length=o0;lab=l0;lab2=l2;fn(it.F)}return}
       PC.glob(it);
     });
@@ -2669,7 +2691,7 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
     return v;
   }
   var JBRF=opt&&opt.J?4:1,JXF=opt&&opt.J?6:3; /* asjxxx.c: what the long form adds, brw or (as -J) jmp */
-  var TX=[],TL=Object.create(null); /* the text's labels, jxxx branches and aligns, in order, for asjxxx.c's jxxxfix */
+  var TX=[],TL=Object.create(null),STB=[]; /* the text's labels, jxxx branches and aligns, in order, for asjxxx.c's jxxxfix; STB: the stabs of .lcomm symbols */
   function osize(op,a,sz,star){ /* an operand specifier's bytes */
     a=a.trim();if(!a)return 0;
     if(/^r\d+$|^(ap|fp|sp|pc)$/.test(a))return 1;
@@ -2707,9 +2729,12 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
       case '.space':add(+args[0]||0);break;
       case '.ascii':case '.asciz':add(strLen(rest)+(op==='.asciz'?1:0));break;
       case '.comm':{var cs=sym(args[0].trim());cs.ext=true;cs.comm=+args[1]||0;break}
-      case '.lcomm':{var ln0=args[0].trim();if(/^L/.test(ln0)){bss+=+args[1]||0;break}var ls=sym(ln0);ls.def=true;ls.seg='b';ls.off=bss;ls.lsize=+args[1]||0;bss+=ls.lsize;break}
-      case '.stabs':case '.stabn':{ /* a stab whose value is a .lcomm symbol gets space of that size in bss as well, as 4.3BSD's as gives it */
-        var sv2=args[args.length-1].trim();if(hasOwn(syms,sv2)&&syms[sv2].seg==='b'&&syms[sv2].lsize)bss+=syms[sv2].lsize;break}
+      case '.lcomm':{var ln0=args[0].trim();if(/^L/.test(ln0))lref(ln0);var ls=sym(ln0);ls.def=true;ls.seg='b';ls.off=bss;ls.lsize=+args[1]||0;bss+=ls.lsize;break} /* an L name too: it is no label, and nm shows it (b) */
+      case '.stabs':case '.stabn':{ /* a stab whose value is a .lcomm symbol already defined gets space in bss as well, as 4.3BSD's as
+           gives it: .lcomm leaves the symbol's size as its value and its segment number 0, and the stab (floating, as its value is
+           not 0) is sorted among the text's labels and jxxxes by that value, so the jxxxes before it that explode bump it too (asparse.c,
+           asjxxx.c jxxxbump); freezesymtab then counts it as a .lcomm of its own (the real as: f77 -g on a SAVEd array, bss 1608) */
+        var sv2=args[args.length-1].trim();if(hasOwn(syms,sv2)&&syms[sv2].seg==='b'&&syms[sv2].lsize)STB.push({tag:0xF7,v:syms[sv2].lsize});break}
       case '.set':{if(args.length>1){var ss=sym(args[0].trim()),sv=args[1].trim();ss.def=true;
         if(/^[A-Za-z_.$]/.test(sv)&&syms[sv]&&syms[sv].def&&syms[sv].seg!=='a'){ss.alias=sv;refs(sv)}
         else{var aval=absval(sv);ss.seg='a';ss.val=aval!==null?aval:parseInt(sv,/^0x/i.test(sv)?16:10)||0}}break}
@@ -2743,6 +2768,7 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
   }
   /* asjxxx.c jxxxfix: a jxxx whose label is out of a byte's reach becomes brw, or a reversed branch over brw; one that can reach
      an earlier jump to the same label is tunnelled through it; the aligns then take what they need */
+  STB.forEach(function(st){var k=0;while(k<TX.length&&TX[k].v<=st.v)k++;TX.splice(k,0,st)}); /* sortsymtab: by value */
   (function jxxxfix(E){
     var ACTIVE=0xFF,NOTYET=0xFE,ALIGN=0xFD,INACTIVE=0xFC,TUNNEL=0xFA,jbrf=JBRF,jxf=JXF,nchange=1,bad=0,a,b,j,d,displ;
     E.forEach(function(e){if(e.tag===ACTIVE){e.dest=TL[e.dname];if(!e.dest)e.tag=INACTIVE}});
@@ -2781,6 +2807,7 @@ function vaxAs(text,name,opt){ /* opt.J: as -J, as f77 runs it (a jxxx too far f
     }
     E.forEach(function(e){if(e.s)e.s.off=e.v});
   })(TX);
+  STB.forEach(function(st){bss+=st.v});
   /* asmain.c roundsegments: each piece of text and data rounded to a longword, the data's pieces one after another after the text */
   var tbase=[0],text=Math.ceil(tsz/4)*4,dbase=[],data=0;
   for(var k0=1;k0<4;k0++){tbase[k0]=text;text+=Math.ceil(tsub[k0]/4)*4}
@@ -2877,7 +2904,7 @@ function layout(files,haveCrt0,prof,strip){
   for(var i=0;i<files.length;i++){
     var f=files[i];
     if(f.obj){var s=B.syms(f.obj);if(!s)return null;F.push({name:f.name,text:f.obj.text||0,data:f.obj.data||0,bss:f.obj.bss||0,syms:s});continue}
-    if(f.lib==='g')continue; /* libg.a: only what dbx wants */
+    if(f.lib==='g'){F.push(B.libg);continue} /* libg.a: an object, loaded whole */
     if(!B.lib(f.lib))return null;
     F.push({lib:f.lib});
   }
@@ -3012,7 +3039,7 @@ cmd('cc','/bin',function(a,raw,w){
     var src=cppText(r),c=ccom(src,{name:f,w:!!wflag});
     c.msgs.forEach(err);
     if(c.nerrors){cflag++;eflag++;return}
-    var asm=vaxAsm(c.unit);
+    var asm=vaxAsm(c.unit,{p:!!proflag,g:!!gflag,name:f});
     if(oflag&&P.bsdC2){try{asm=P.bsdC2(asm)}catch(e){}} /* -O: the assembly language through /lib/c2 (c2.js); cc keeps the unoptimized code if c2 fails */
     if(sflag){P.writeFile(nc===1&&outfile?outfile:setSuf(f,'s'),lines(asm),false);rememberAsm(asm,{name:f,src:src});return}
     var info=objInfo(c.unit,asm);
@@ -3039,6 +3066,11 @@ cmd('cc','/bin',function(a,raw,w){
 });
 var ASMKEY='bsd-asm/';
 P.bsdAs={vaxAs:vaxAs,objSize:objSize}; /* f77 assembles what its passes write with the same as */
+P.bsdCcS=function(name,text,opt){ /* cc -S of a source given as text (no #include), with opt.p (-p) and opt.g (-g): the assembly language, or null */
+  var r=cpp({name:name,text:text,D:[],U:[],I:[]});if(r.fail)return null;
+  var c=ccom(cppText(r),{name:name});if(c.nerrors)return null;
+  return vaxAsm(c.unit,{p:!!(opt&&opt.p),g:!!(opt&&opt.g),name:name});
+};
 function rememberAsm(asm,info){P.save(ASMKEY+hashOf(asm),info)}
 function asObject(text,name){
   var a=vaxAs(text,name),obj={lang:'c',kind:'o',name:name,asm:true,text:a.text,data:a.data,bss:a.bss,nsym:a.syms.length,syms:a.nm};

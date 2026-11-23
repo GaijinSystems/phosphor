@@ -327,6 +327,8 @@ Phosphor.setup(function(P){
     '2026-11-13 06:24:30,871 INFO Packages that will be upgraded: libmpg123-0t64 libsndfile1 linux-image-amd64 openssh-server vim-tiny','2026-11-13 06:24:30,872 INFO Writing dpkg log to /var/log/unattended-upgrades/unattended-upgrades-dpkg.log','2026-11-13 06:25:12,604 INFO All upgrades installed']});
 
   /* /usr/games and what goes with it */
+  sys('/usr/share/bsd-mailx','d');
+  sys('/usr/share/bsd-mailx/mail.help','f',{size:1793,date:new Date(2009,8,11,8,47),body:function(){return (window.Phosphor.debMailHelp||[]).slice()}}); /* what mail's ? and help page through */
   sys('/usr/share/games','d');
   sys('/usr/local/share/games/zork','d',{date:new Date(2025,10,2,19,6)});
   [['zork1',86838],['zork2',92524],['zork3',87984]].forEach(function(z){sys('/usr/local/share/games/zork/'+z[0]+'.z3','f',{bin:true,size:z[1],story:z[0],owner:OWNER,group:OWNER,date:new Date(2025,10,2,19,6)})});

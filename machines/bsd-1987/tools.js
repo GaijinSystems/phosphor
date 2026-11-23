@@ -1614,9 +1614,13 @@ cmd('systat','/usr/ucb',function(a){
         P_.forEach(function(q){scr.eol(y,0);scr.put(y,0,q.u);scr.put(y,9,('          '+q.c).slice(-10));scr.put(y,20,'X'.repeat(Math.trunc(q.p*factor+.5)));y++});
         scr.clear(y,23);
       },
-      function(){ /* swap: the space on ra0's swap, by block size */
-        [72,10,3,3,0,0].forEach(function(v,i){scr.put(7+i,5,'X'.repeat(v));scr.eol(7+i,5+v)});
-        [38,10,3,1,0,0].forEach(function(v,i){scr.put(14+i,5,'X'.repeat(v));scr.eol(14+i,5+v)});
+      function(){ /* swap: the space on ra0's swap, by block size: the texts', then the processes' data and stack (swap.c vsacct). Each
+           process of a job running beside it has a data and a stack map of one 32-block piece each: two more in the first row (the
+           real 4.3BSD, sleep or yes running in the background) */
+        var pr=[38,10,3,1,0,0];pr[0]+=2*(P.jobs?P.jobs().length:0);
+        function row(y,v){var s=v>75?'X'.repeat(Math.max(0,75-(' '+v).length))+' '+v:'X'.repeat(v);scr.put(y,5,s);scr.eol(y,5+s.length)} /* swapdisplay: past the column's width, the count */
+        [72,10,3,3,0,0].forEach(function(v,i){row(7+i,v)});
+        pr.forEach(function(v,i){row(14+i,v)});
       },
       function(){ /* mbufs: the network's buffers by type */
         [['pcbs',38],['sockets',25],['free',20],['routes',2],['socknames',2],['ifaddrs',1]].forEach(function(m,i){scr.put(6+i,0,(m[0]+'          ').slice(0,10)+'X'.repeat(m[1]))});

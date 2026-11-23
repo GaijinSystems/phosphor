@@ -1267,11 +1267,61 @@ P.bsdPcc=function(H){
   function locctr(l){
     if(l===lastloc)return l;
     var t=lastloc;lastloc=l;
-    switch(l){case PROG:put('\t.text\n');break;case DATA:case ADATA:put('\t.data\n');break;case STRNG:put('\t.data\t1\n');break;case ISTRNG:put('\t.data\t2\n');break}
+    switch(l){case PROG:put('\t.text\n');psline();break;case DATA:case ADATA:put('\t.data\n');break;case STRNG:put('\t.data\t1\n');break;case ISTRNG:put('\t.data\t2\n');break}
     return t;
   }
   function getlab(){return H.gl()}
   function deflab(n){put('L'+n+':\n')}
+  /* stab.c, cc -g: the symbols and lines for dbx. Types get numbers as they are first seen (the predefined ones first, at the
+     first symbol defined); a declaration's stab comes as it is defined; the line stabs come as the scanner crosses into a new line
+     while the text is where it writes (scan.c lxtitle, psline), which readTo plays over the tokens' lines (H.toks) up to the
+     token the parser reads before it writes each piece of code */
+  var G=!!H.g,TT=Object.create(null),tcount=1,firsttime=true,lastlineno=0,fdefflag=0,rd=0,TOKL=H.toks||[],SDID=[];
+  function readTo(i){if(!G||i==null)return;for(var k=rd+1;k<=i&&k<TOKL.length;k++){var ch=TOKL[k]!==TOKL[k-1];rd=k;if(ch&&lastloc===PROG)psline()}}
+  function psline(){if(!G)return;var n=TOKL[rd]||0;if(n===lastlineno)return;lastlineno=n;if(fdefflag)put('\t.stabd\t0104,0,0'+n.toString(8)+'\n')}
+  function stabd(type,v){put('\t.stabd\t0'+type.toString(8)+',0,0'+v.toString(8)+'\n')}
+  function sid(x){var i=SDID.indexOf(x);if(i<0){SDID.push(x);i=SDID.length-1}return i}
+  function tkey(t){
+    switch(t.k){case 'ptr':return '*'+tkey(t.to);case 'arr':return '['+(t.n>0?t.n:0)+']'+tkey(t.to);case 'fn':return '()'+tkey(t.to);
+    case 'struct':case 'union':return t.k+'#'+sid(t.sd);case 'enum':return 'enum#'+sid(t.ed);case 'undef':return 'void';
+    case 'long':return 'int';case 'ulong':return 'uint';default:return t.k} /* long is int on the VAX (local.c ctype) */
+  }
+  function enter(k){TT[k]=tcount;return tcount++}
+  function inittypes(){
+    function mk(name,k,lo,hi){var n=enter(k);put('\t.stabs\t"'+name+':t'+n+'=r'+(k==='char'?n:1)+';'+lo+';'+hi+';",0x80,0,0,0\n')}
+    mk('int','int','-2147483648','2147483647');mk('char','char','0','127');mk('long','long','-2147483648','2147483647');mk('short','short','-32768','32767');
+    mk('unsigned char','uchar','0','255');mk('unsigned short','ushort','0','65535');mk('unsigned long','ulong','0','-1');mk('unsigned int','uint','0','-1');
+    mk('float','float','4','0');mk('double','double','8','0');
+    var v=enter('void');put('\t.stabs\t"void:t'+v+'='+v+'",0x80,0,0,0\n');
+    var f=enter('farg');put('\t.stabs\t"???:t'+f+'=1",0x80,0,0,0\n');
+  }
+  function first(){if(firsttime){firsttime=false;inittypes()}}
+  function basic(t){return !/^(ptr|arr|fn|struct|union|enum)$/.test(t.k)}
+  function gentype(t){
+    var o='';if(t.k==='fn')t=t.to;
+    while(!basic(t)&&!/^(struct|union|enum)$/.test(t.k)&&TT[tkey(t)]==null){
+      o+=enter(tkey(t))+'=';
+      o+=t.k==='ptr'?'*':t.k==='fn'?'f':'ar1;0;'+((t.n>0?t.n:0)-1)+';';
+      t=t.to;
+    }
+    var n=TT[tkey(t)];
+    return o+(n!=null?n:genstruct(t,enter(tkey(t))));
+  }
+  function genstruct(t,id){
+    if(t.k==='enum')return id+'=e'+(t.ed.mem||[]).map(function(m){return m[0]+':'+m[1]+','}).join('')+';';
+    return id+'='+(t.k==='struct'?'s':'u')+t.sd.size+t.sd.mem.map(function(m){
+      var w=m.width!=null?m.width:H.tsize(m.t)*SZCHAR;return m.name+':'+gentype(m.t)+','+(m.off*SZCHAR+(m.bit||0))+','+w+';';
+    }).join('')+';';
+  }
+  function bsize(t){while(t.k==='ptr'||t.k==='arr'||t.k==='fn')t=t.to;return t.k==='struct'||t.k==='union'?t.sd.size:t.k==='enum'?4:H.tsize(t)}
+  function zlen(t){return t.k==='arr'&&!(t.n>0)} /* a global array with no size yet: no stab (zero_length_array) */
+  function stab(name,cls,t,type,val){put('\t.stabs\t"'+name+':'+cls+gentype(t)+'",0x'+type.toString(16)+',0,'+bsize(t)+','+val+'\n')}
+  function stabTop(it){ /* a structure, union or enumeration defined (outstruct), a typedef (outstab) */
+    if(!G)return;first();
+    if(it.sd||it.ed){var x=it.sd||it.ed;if(!x.tag)return;var t=it.sd?{k:it.sd.kind,sd:it.sd}:{k:'enum',ed:it.ed},k=tkey(t),n=TT[k]!=null?TT[k]:enter(k);
+      put('\t.stabs\t"'+x.tag+':T'+genstruct(t,n)+'",0x80,0,'+bsize(t)+',-1275\n');return} /* the tag's offset: NOOFFSET, -10201 bits */
+    if(it.td)stab(it.td.name,'t',it.td.t,0x80,-1275);
+  }
   function branch(n){if(n===F1.retlab&&!F1.strftn)put('\tret\n');else put('\tjbr \tL'+n+'\n')}
   /* the sim's types as pcc's type words; long is int on the VAX (local.c ctype) */
   function tw(t){
@@ -1967,27 +2017,30 @@ P.bsdPcc=function(H){
   /* cgram.y's statements */
   var labs={};
   function ulabel(name){if(!labs[name])labs[name]={lab:getlab(),def:false};return labs[name]}
-  function stmt(s){
+  function stmt(s,lev){
     if(!s)return;
     var L,L2,q,top,e;
     switch(s.s){
-    case 'nop':return;
-    case 'expr':if(s.isInit)return;lex(s.e);ecomp(build(s.e.src));return;
-    case 'block':compound(s);return;
+    case 'nop':readTo(s.t1);return;
+    case 'expr':if(s.isInit)return;readTo(s.t1);lex(s.e);ecomp(build(s.e.src));return;
+    case 'block':compound(s,(lev||2)+1);return;
     case 'if':
+      readTo(s.rp);
       lex(s.c);
       q=build(s.c.src);
       ecomp(buildtree(CBRANCH,q,bcon(L=getlab())));
       reached=1;
-      stmt(s.a);
+      stmt(s.a,lev);
+      readTo(s.el); /* the else, or the token after: the parser looks for an else */
       if(s.b){
         if(reached)branch(L2=getlab());else L2=NOLAB;
         deflab(L);reached=1;
-        stmt(s.b);
+        stmt(s.b,lev);
         if(L2!==NOLAB){deflab(L2);reached=1}
       }else{deflab(L);reached=1}
       return;
     case 'while':
+      readTo(s.rp);
       lex(s.c);
       q=build(s.c.src);
       savebc();
@@ -1996,15 +2049,17 @@ P.bsdPcc=function(H){
       reached=1;
       brklab=getlab();
       if(flostat===FLOOP)tfree(q);else ecomp(buildtree(CBRANCH,q,bcon(brklab)));
-      stmt(s.body);
+      stmt(s.body,lev);
       branch(contlab);deflab(brklab);
       reached=(flostat&FBRK)||!(flostat&FLOOP)?1:0;
       resetbc(0);
       return;
     case 'do':
+      readTo(s.dn);
       savebc();
       brklab=getlab();contlab=getlab();deflab(top=getlab());reached=1;
-      stmt(s.body);
+      stmt(s.body,lev);
+      readTo(s.t1);
       lex(s.c);
       q=build(s.c.src);
       deflab(contlab);
@@ -2014,14 +2069,16 @@ P.bsdPcc=function(H){
       resetbc(0);
       return;
     case 'for':
+      readTo(s.sm);
       lex(s.i);lex(s.c);
       if(s.i)ecomp(build(s.i.src));
       savebc();
       contlab=getlab();brklab=getlab();deflab(top=getlab());reached=1;
       if(s.c)ecomp(buildtree(CBRANCH,build(s.c.src),bcon(brklab)));else flostat|=FLOOP;
+      readTo(s.rp);
       lex(s.n);
       e=s.n?build(s.n.src):null;
-      stmt(s.body);
+      stmt(s.body,lev);
       deflab(contlab);
       if(flostat&FCONT)reached=1;
       if(e)ecomp(e);
@@ -2030,6 +2087,7 @@ P.bsdPcc=function(H){
       resetbc(0);
       return;
     case 'switch':{
+      readTo(s.rp);
       lex(s.e);
       q=build(s.e.src);
       savebc();
@@ -2039,7 +2097,7 @@ P.bsdPcc=function(H){
       branch(L=getlab());
       swx=swtab.length;swtab.push({sval:0,slab:-1});
       reached=0;
-      stmt(s.body);
+      stmt(s.body,lev);
       if(reached)branch(brklab);
       deflab(L);
       swend();
@@ -2048,11 +2106,12 @@ P.bsdPcc=function(H){
       resetbc(FCONT);
       return;
     }
-    case 'case':{var c={sval:s.v|0,slab:getlab()};deflab(c.slab);swtab.push(c);reached=1;stmt(s.st);return}
-    case 'default':deflab(swtab[swx].slab=getlab());reached=1;flostat|=FDEF;stmt(s.st);return;
-    case 'break':if(brklab!==NOLAB&&reached)branch(brklab);flostat|=FBRK;reached=0;return;
-    case 'cont':if(contlab!==NOLAB)branch(contlab);flostat|=FCONT;reached=0;return;
+    case 'case':{readTo(s.col);var c={sval:s.v|0,slab:getlab()};deflab(c.slab);swtab.push(c);reached=1;stmt(s.st,lev);return}
+    case 'default':readTo(s.col);deflab(swtab[swx].slab=getlab());reached=1;flostat|=FDEF;stmt(s.st,lev);return;
+    case 'break':readTo(s.t1);if(brklab!==NOLAB&&reached)branch(brklab);flostat|=FBRK;reached=0;return;
+    case 'cont':readTo(s.t1);if(contlab!==NOLAB)branch(contlab);flostat|=FCONT;reached=0;return;
     case 'ret':
+      readTo(s.t1);
       if(s.rsrc){
         lex(s.rlex);
         var rt=F1.fn.sym.t.to,tn=block(NAME,null,null,tw(rt),rt);tn.rval=-1;
@@ -2062,30 +2121,42 @@ P.bsdPcc=function(H){
       }
       branch(F1.retlab);reached=0;
       return;
-    case 'goto':branch(ulabel(s.lab).lab);reached=0;return;
-    case 'label':{var ul=ulabel(s.lab);locctr(PROG);deflab(ul.lab);ul.def=true;reached=1;stmt(s.st);return}
+    case 'goto':{readTo(s.t1);var ug=labs[s.lab];if(G)put('/* no info for '+s.lab+' ('+(ug&&ug.def?6:7)+') */\n');branch(ulabel(s.lab).lab);reached=0;return} /* outstab on the label: LABEL 6, ULABEL 7 */
+    case 'label':{readTo(s.col);var seen=!!labs[s.lab],ul=ulabel(s.lab);locctr(PROG);if(G&&seen)put('/* no info for '+s.lab+' (7) */\n');deflab(ul.lab);if(G&&!seen)put('/* no info for '+s.lab+' (6) */\n');ul.def=true;reached=1;stmt(s.st,lev);return}
     }
   }
-  function compound(b){
-    var sv=[regvar,autooff];
-    (b.decls||[]).forEach(function(d){
+  function compound(b,lev){
+    var sv=[regvar,autooff],ends=(b.decls&&b.decls.ends)||[],ge=0,nd=(b.decls||[]).length;
+    lev=lev||2;readTo(b.lb);readTo(b.lb+1); /* the { and the token after it, which says whether declarations come */
+    (b.decls||[]).forEach(function(d,di){
+      decl(d);
+      if(G&&ends[ge]&&di+1>=ends[ge][0]){readTo(ends[ge][1]+1);ge++} /* each declaration's ; and the token after it */
+    });
+    function decl(d){
       if(d.init){bccode();lex(d.init.e);ecomp(build(d.init.e.src));return}
       var s=d.sym,q;
       if(s.cls==='typedef'||s.cls==='moe')return;
-      if(d.ext||s.cls==='extern'||s.cls==='extdef'||s.cls==='fn'||H.isFn(s.t)){if(d.isNew&&!s.pcLab)s.pcLab=getlab();return}
+      if(d.ext||s.cls==='extern'||s.cls==='extdef'||s.cls==='fn'||H.isFn(s.t)){if(d.isNew&&!s.pcLab)s.pcLab=getlab();if(G&&d.isNew&&!H.isFn(s.t)&&!zlen(s.t))stab(s.name,'G',s.t,0x20,0);return}
       q={sclass:AUTO,offset:0,slevel:s.lev,stype:tw(s.t),st:s.t};
       s.pc=q;
       if(s.cls==='static'){
         q.sclass=STATIC;q.offset=getlab();
+        var vst=G?function(){stab(s.name,'V',s.t,s.init?0x26:0x28,'L'+q.offset)}:null;
+        if(vst&&!(s.t.late&&s.init)){if(!zlen(s.t))vst();vst=null}
         if(!s.init){var sz=Math.max(H.tsize(s.t),1);if(sz%4)sz+=4-sz%4;put('\t.lcomm\tL'+q.offset+','+sz+'\n')}
-        else{locctr(H.isArr(s.t)?ADATA:DATA);defalign(H.talign(s.t));deflab(q.offset);pinit(s.t,s.init,s.lev)}
+        else{locctr(H.isArr(s.t)?ADATA:DATA);defalign(H.talign(s.t));deflab(q.offset);pinit(s.t,s.init,s.lev);if(vst)vst()}
         return;
       }
-      if(s.cls==='register'&&regvar>=MINRVAR&&cisreg(q.stype)){q.sclass=REGISTER;q.offset=regvar--;return}
+      if(s.cls==='register'&&regvar>=MINRVAR&&cisreg(q.stype)){q.sclass=REGISTER;q.offset=regvar--;if(G)stab(s.name,'r',s.t,0x40,q.offset);return}
       var po={v:autooff};q.offset=oalloc(q,po,true);autooff=po.v;
-    });
+      if(G)stab(s.name,'',s.t,0x80,Math.trunc(q.offset/SZCHAR));
+    }
+    var hasD=G&&(b.decls&&b.decls.ends&&b.decls.ends.length);
+    if(hasD)stabd(0o300,lev); /* LBRAC, after the declarations */
     bccode();locctr(PROG);
-    b.list.forEach(stmt);
+    b.list.forEach(function(st){stmt(st,lev)});
+    readTo(b.rb);
+    if(hasD)stabd(0o340,lev); /* RBRAC */
     regvar=sv[0];autooff=sv[1];
   }
   var toreg={2:'cvtbl',3:'cvtwl',4:'movl',5:'movl',6:'movf',7:'movd',12:'movzbl',13:'movzwl',14:'movl',15:'movl'};
@@ -2107,6 +2178,12 @@ P.bsdPcc=function(H){
       var po2={v:argoff};q.offset=oalloc(q,po2,false);argoff=po2.v;p.pc=q;
     });
     autooff=AUTOINIT;
+    if(G){ /* pfstab, then fixarg for each parameter, as dclargs takes them */
+      first();readTo(F.body.lb);
+      stab(F.sym.name,F.sym.cls==='static'?'f':'F',F.sym.t,0x24,'_'+F.sym.name);
+      (F.regDecl||[]).forEach(function(p){if(p.pc&&p.pc.sclass===REGISTER)stab(p.name,'r',p.t,0x40,p.pc.offset)}); /* a register parameter, as its declaration defines it */
+      var ao=ARGINIT;F.params.forEach(function(p){var at=p.pc&&p.pc.sclass===REGISTER?p.pc.argoff:p.pc?p.pc.offset:ao;stab(p.name,'p',p.pc&&p.pc.st||p.t,0xa0,Math.trunc(at/SZCHAR))});
+    }
     locctr(PROG);
     F1.ftnno=getlab();
     /* bfcode */
@@ -2120,8 +2197,14 @@ P.bsdPcc=function(H){
     F1.ftlab1=getlab();F1.ftlab2=getlab();
     put('\tjbr \tL'+F1.ftlab1+'\n');
     put('L'+F1.ftlab2+':\n');
+    if(H.prof){ /* proflg (cc -p): the call counter, a word of data for mcount */
+      i=getlab();
+      put('\tmovab\tL'+i+',r0\n');put('\tjsb \tmcount\n');put('\t.data\n');put('\t.align\t2\n');put('L'+i+':\t.long\t0\n');put('\t.text\n');
+    }
     F.params.forEach(function(p){if(p.pc&&p.pc.sclass===REGISTER)put('\t'+(toreg[p.pc.stype]||'movl')+'\t'+(p.pc.argoff/SZCHAR)+'(ap),r'+p.pc.offset+'\n')});
-    compound(F.body);
+    if(G){stabd(0o104,TOKL[rd]||0);fdefflag=1} /* bfcode: the line of the {, as it is */
+    compound(F.body,2);
+    fdefflag=0;
     /* efcode */
     if(F1.strftn){
       var st=F.sym.t.to;
@@ -2210,6 +2293,10 @@ P.bsdPcc=function(H){
   /* a declaration outside any function, in its place: pftn.c defid, nidcl, beginit; local.c commdec */
   function glob(it){
     var s=it.s;
+    var gst=null;
+    if(G&&s){if(H.isFn(s.t))first();else if(it.cls!=='typedef'&&s.cls!=='typedef'){ /* outstab: nothing (not even the predefined types) for an array with no size yet */
+      gst=s.cls==='static'||it.cls==='static'?function(){first();stab(s.name,'S',s.t,it.init?0x26:0x28,'_'+s.name)}:function(){first();stab(s.name,'G',s.t,0x20,0)};
+      if(s.t.late&&it.init){}else if(!zlen(s.t)){gst();gst=null}else gst=null}} /* an array sized by its initializer: its stab after the data */
     if(it.cls==='typedef'||s.cls==='typedef'||s.cls==='x')return;
     if(H.isFn(s.t)){if(it.first)getlab();return}
     if(!it.init){
@@ -2226,6 +2313,7 @@ P.bsdPcc=function(H){
     if(s.cls!=='static')put('\t.globl\t_'+s.name+'\n');
     put('_'+s.name+':\n');
     pinit(s.t,s.init,0);
+    if(gst)gst();
   }
   /* a function pcc's tables here do not cover leaves no partial output: cc.js then lays it out its own simpler way */
   if(FORT)return {
@@ -2238,7 +2326,7 @@ P.bsdPcc=function(H){
     rbrac:function(){p2bend()},                           /* FRBRAC */
     busy:function(r,t){rbusy(r,t)}
   };
-  return {glob:glob,fn:function(F,isNew){try{fn(F,isNew);return true}catch(e){out='';lastloc=DATA;return String(e&&e.message||e)}},
+  return {glob:glob,stabTop:stabTop,fn:function(F,isNew){try{fn(F,isNew);return true}catch(e){out='';lastloc=DATA;return String(e&&e.message||e)}},
   };
 };
 });

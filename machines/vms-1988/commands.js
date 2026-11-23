@@ -1161,6 +1161,15 @@ function mailWrite(u,L){
 }
 function mailNew(u){var L=mailRead(u);return L?L.filter(function(m){return m.f==='NEWMAIL'&&m.isNew}).length:0}
 P.vmsMailbox={user:mailUser,read:mailRead,write:mailWrite,count:mailNew,path:mailPath,parse:mailParse};
+/* the terminal driver's echoes (VAX/VMS V4.6 on a VT100 under SIMH): CTRL/Z ends a read with " Exit " in reverse video where the
+   cursor is (at DCL's $ it asks again); CTRL/C while a program has a CTRL/C AST (MAIL as a message is put together) is " Cancel "
+   over the start of the line; any other CTRL/C is taken as CTRL/Y: " Interrupt " on a line of its own, and a blank line */
+P.onEof=function(k){return k==='z'?{says:' Exit ',rev:true}:null};
+P.onInterrupt=(function(was){return function(t){
+  var q=was?was(t):null;if(q!=null)return q;
+  if(t&&P.vmsCtrlcAst)return {says:' Cancel ',rev:true,cr:true};
+  return {says:' Interrupt ',rev:true,nl:true,blank:true};
+}})(P.onInterrupt);
 P.setup(function(){ /* the owner's letter, in GUEST's NEWMAIL: sent three hours before the login, as on SET-UP's MAIL page */
   if(!P.profile.mail.length)return;
   var t=new Date((P.st.login||P.now()).getTime()-36e5*3);t.setMilliseconds(0);

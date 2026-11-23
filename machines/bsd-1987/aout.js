@@ -28,6 +28,9 @@ function lib(k){
   });
 }
 function symOf(s){var d=s.indexOf('.'),t=s.charAt(0),v=s.slice(1,d);return [t,v?parseInt(v,16):0,s.slice(d+1)]}
+/* /usr/lib/libg.a, which cc -g and f77 -g load with -lg: libg's Makefile assembles dbxxx.s straight into it, so it is an object, not
+   an archive, and ld always loads it: __lg_flag, and dbx's 512-byte __dbargs among the commons */
+var LIBG={name:'/usr/lib/libg.a',text:48,data:4,bss:0,syms:[['t',0,'_sccsid'],['T',36,'__dbsubc'],['T',47,'__dbsubn'],['C',512,'__dbargs'],['D',48,'__lg_flag']]};
 var CRT0={name:'crt0.o',text:84,data:8,bss:4,syms:"D54._environ T.start U._errno U._main U._exit T4a._moncontrol D58.mcount".split(' ').map(symOf)};
 /* the profiling start-ups, /lib/mcrt0.o (cc -p) and /usr/lib/gcrt0.o (cc -pg), as nm lists them (sorted) */
 var OTHERCRT={'/lib/mcrt0.o':'U.__cleanup U._close C4._countbase U._creat D2d0._environ U._errno U._etext T5c._exit U._main T286._moncontrol T18a._monitor T7c._monstartup C4._numctrs U._profil U._sbrk U._write T11c.mcount U.minbrk T.start'.split(' ').map(symOf),'/usr/lib/gcrt0.o':'U.__cleanup T1fa.__mcleanup U._close U._creat D50c._environ U._errno U._etext T5c._exit U._main T4b8._moncontrol T428._monitor T7c._monstartup U._perror U._profil U._sbrk U._write T2fc.mcount U.minbrk T.start U.udiv'.split(' ').map(symOf)};
@@ -316,7 +319,7 @@ P.command({names:['strip'],path:'/bin',noHelpFlag:true,run:function(a){
   P.status(st);
 }});
 
-P.bsdObj={link:link,lib:lib,crt0:CRT0,symBytes:symBytes,sysSize:sysSize,
+P.bsdObj={link:link,lib:lib,crt0:CRT0,libg:LIBG,symBytes:symBytes,sysSize:sysSize,
   syms:function(o){ /* an object's or a.out's symbols, [letter, value, name] as nm -p lists them */
     if(o.syms)return o.syms;
     if(P.bsdObj.symsOf)return P.bsdObj.symsOf(o);

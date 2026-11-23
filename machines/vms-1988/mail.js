@@ -57,7 +57,7 @@ function deliver(me,pname,to,subj,body,copyMe){
     var m={f:'NEWMAIL',d:P.now().getTime(),from:me,pname:pname||'',to:to.join(','),subj:subj,isNew:true,body:body.slice()};
     if(who.toLowerCase()===me.toLowerCase()&&S){S.all.push(m);if(S.sel&&S.sel.name==='NEWMAIL')S.sel.list.push(m);save()} /* NEWMAIL, if it is the folder being read, has it at once */
     else if(MB.path(who)){var L=MB.read(who)||[];L.push(m);MB.write(who,L)}
-    if(who.toLowerCase()===String(P.st.user).toLowerCase())P.typeLine('New mail from '+fromLine({from:me,pname:pname})); /* the broadcast, with a bell, to a recipient logged in here */
+    if(who.toLowerCase()===String(P.st.user).toLowerCase())P.typeLine(function(){if(P.bell)P.bell();return 'New mail from '+fromLine({from:me,pname:pname})}); /* the broadcast to a recipient logged in here, after a BEL, which rings as it comes */
   });
 }
 
@@ -122,7 +122,7 @@ function directory(then){ /* and no message is being read after it */
 /* SEND, REPLY, ANSWER, FORWARD: To:, Subj:, then the text to CTRL/Z. CTRL/Z at To: or Subj: goes back to MAIL> sending
    nothing; CTRL/C is %MAIL-E-SENDABORT. A message typed while one was being read: "Press RETURN to return to reading
    your mail" */
-function ask(p,then){P.ask(p,function(l){then(l===P.INT?null:l,l===P.INT)},true)}
+function ask(p,then){P.vmsCtrlcAst=true;P.ask(p,function(l){P.vmsCtrlcAst=false;then(l===P.INT?null:l,l===P.INT)},true)} /* MAIL takes CTRL/C itself as a message is put together (a CTRL/C AST): the driver echoes " Cancel " (commands.js) */
 function names(line){return line.split(',').map(function(x){return up(x.trim()).replace(/^[A-Z0-9$_]+::/,function(n){return n===X.node()+'::'?'':n})}).filter(Boolean)}
 function compose(o,then){
   function abort(){blank();err('%MAIL-E-SENDABORT, no message sent');then()}

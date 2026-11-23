@@ -1466,7 +1466,7 @@ function index(w,ix,F,node){ /* the element, from 0; -C checks it (s_rnge.c) */
   var D=w.dims,k=0,mul=1;
   for(var i=0;i<ix.length;i++){var s=ev(ix[i],F);k+=(s-D[i][0])*mul;mul*=D[i][1]-D[i][0]+1}
   if(F.u.check&&!w.asz&&(k<0||k>=w.n)){
-    throw new Abort(-2,['Subscript out of range on file line '+F.line+', procedure '+(F.u.kind==='main'?'MAIN':F.u.name).slice(0,8).padEnd(8)+'.',
+    throw new Abort(-2,['Subscript out of range on file line '+F.line+', procedure '+(F.u.kind==='main'?'MAIN    ':F.u.name.slice(0,8))+'.', /* s_rnge prints the name f77 gives it up to its _ (show_: show), or 8 characters: MAIN and its spaces */
       'Attempt to access the '+(k+1)+'-th element of variable '+node.n.slice(0,6)+'.']);
   }
   return k;
@@ -2941,7 +2941,7 @@ P.bsdRun.f77=function(obj,words){
   var prog=new Prog(mods,{onetrip:(obj.mods||[]).some(function(m){return m.opt&&m.opt.onetrip})},(words||['a.out']).slice());
   var rt=new Runtime(prog,words),main=prog.units.MAIN_;
   if(!main){P.status(0);return}
-  var job={rt:rt,prog:prog,intr:false,inp:undefined,done:false,bg:!!(P.asideNow&&P.asideNow())};
+  var job={rt:rt,prog:prog,intr:false,inp:undefined,done:false,bg:!!(P.asideNow&&P.asideNow()),lg:!!obj.lg,core:obj.data!=null?3072+Math.ceil(((obj.data||0)+(obj.bss||0))/1024)*1024+7168:19456}; /* core: its user area, data and bss, and the stack an f77 program has used (the real ones: 19456 and 20480) */
   job.gen=(function*(){yield* prog.exec(main,{u:main,vw:main.st,prog:prog,line:0})})();
   JOBS=JOBS.filter(function(j){return !j.done});JOBS.push(job);
   step(job);
@@ -2987,11 +2987,33 @@ function pause(job,msg){ /* s_paus.c */
     P.ask('',function(l){if(l===P.INT||job.intr){finish(job,new Sig(2,'Interrupt!'));return}wait()},true);
   })();
 }
+/* f77_abort.c: a core dump instead of "*** Execution terminated" when the program was loaded with -lg (f77 -g) and f77_dump_flag
+   does not begin with n, or when f77_dump_flag begins with y; for the aborts of the library (s_rnge, the I/O errors) always, for
+   a signal only for those main.c's table gives a core (not hangup, interrupt, pipe, alarm or terminate). It calls abort(), the
+   VAX's halt in user mode: SIGILL, and csh says Illegal instruction (core dumped) (the real 4.3BSD: f77 -C -g, status 132) */
+var SIGCORE={3:1,4:1,5:1,6:1,7:1,8:1,10:1,11:1,12:1};
+function dumps(job,sig){
+  if(sig&&!SIGCORE[sig])return false;
+  var f=String(P.env.f77_dump_flag==null?'':P.env.f77_dump_flag).charAt(0);
+  return job.lg&&f!=='n'||f==='y';
+}
+function coreOut(job){ /* abort(): the core file (its user area, data and stack), and csh's words */
+  var cored=P.writeFile('core',[],false);
+  if(cored){var cn=P.named('core');if(cn){delete cn.body;cn.bin=true;cn.size=job.core||19456;cn.mode='-rw-r--r--'}}
+  P.typeLine('Illegal instruction'+(cored?' (core dumped)':''),'err');
+  return 132;
+}
 function finish(job,e){
   if(job.done)return;
   job.done=true;JOBS=JOBS.filter(function(j){return j!==job});
   var rt=job.rt,code=0;
   try{
+    if(e instanceof IOErr){try{rt.fatal(e,null)}catch(a){if(!(a instanceof Abort))throw a;e=a}}
+    if(e instanceof Abort&&dumps(job,0)||e instanceof Sig&&dumps(job,e.sig)){
+      if(e instanceof Sig)rt.errLine('*** '+e.msg);else e.lines.forEach(function(l){rt.errLine(l)});
+      rt.exit();code=coreOut(job);
+      P.queue(function(){P.status(code)});return;
+    }
     if(e instanceof Exit){
       if(e.msg!==undefined&&e.msg!==null&&e.msg!=='')rt.errLine('STOP: '+e.msg);
       code=e.code;
@@ -3212,9 +3234,9 @@ P.command({names:['f77'],path:'/usr/bin',noHelpFlag:true,run:function(a){
       return false;
     }
     if(node){ /* where ld puts them (aout.js): /lib/crt0.o, the objects, then f77's libraries in drivedefs.h's order */
-      var ao={lang:'f77',kind:'aout',mods:mods},sz=aoutSize(all);
+      var ao={lang:'f77',kind:'aout',mods:mods},sz=aoutSize(all);if(opt.g)ao.lg=true; /* f77.c: -g loads with -lg, whose _lg_flag f77_abort reads */
       if(P.bsdObj){
-        var lay=P.bsdObj.link([P.bsdObj.crt0].concat(lfiles,[{lib:'U77'},{lib:'F77'},{lib:'I77'},{lib:'m'},{lib:'c'}]));
+        var lay=P.bsdObj.link([P.bsdObj.crt0].concat(lfiles,opt.g&&P.bsdObj.libg?[P.bsdObj.libg]:[],[{lib:'U77'},{lib:'F77'},{lib:'I77'},{lib:'m'},{lib:'c'}])); /* -g: -lg, libg's object (the real f77 -g -C: bss 5572 to -C's 5060) */
         ao.text=lay.text;ao.data=lay.data;ao.bss=lay.bss;ao.syms=lay.syms;sz=Math.ceil((1024+lay.text+lay.data+P.bsdObj.symBytes(lay.syms))/1024)*1024;
       }
       node.mode='-rwxr-xr-x';node.size=sz;P.bsdAout.keep(node,ao);node.size=sz;
