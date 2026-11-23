@@ -3630,6 +3630,13 @@ P.setup(function(){
     P.cmds[n]=w;
   });
 });
+/* the packages' /etc/init.d scripts, run by their path or with sh: what lsb-base's 40-systemd hook makes of them under systemd (progargs.js) */
+P.scriptFile=function(n,w){
+  var b=String(w[0]||'').replace(/^.*\//,'');
+  if(!/^(apparmor|console-setup\.sh|cron|dbus|exim4|keyboard-setup\.sh|nethack-common|networking|procps|ssh|sudo|unattended-upgrades|wtmpdb-update-boot)$/.test(b)||P.find('/etc/init.d/'+b,true)!==n)return false;
+  P.queue(function(){if(!D.progArgs||!D.initScript)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.initScript(b,w.slice(1))});
+  return true;
+};
 /* the programs that have no more here than their first answer (progs/*.js, loaded when first run): that answer, with no arguments,
    --help or --version, and those to -h, -V, -v, -Z, --bogus and a file that is not there (nosuchfile) where they differ; for anything
    else, the first, unless progargs.js has more of it. One that waited for its input then waits for it here, until ^D */
@@ -3643,8 +3650,8 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
     P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
   first(V,a);
 }});FIRST[n]=R[n]})};
-var FIRST={},ARGP=/^(service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
-  NOARG=/^(vim\.tiny|ex|view|wall|ldconfig|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
+var FIRST={},ARGP=/^(service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|adduser|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
+  NOARG=/^(vim\.tiny|ex|view|wall|ldconfig|adduser|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
 var ROFF=/^(groff|troff|nroff|tbl|eqn|neqn|pic|soelim|preconv|grotty|grops|gtbl|geqn|gpic)$/; /* groff-base's programs: the real ones (groff.js), whatever they are given */
 var VIMS=/^(vim\.tiny|ex|view)$/; /* vim on a terminal: a file that is not there is a new one to edit, not the answer captured with no terminal */
 D.progFirst=function(n,a){first(FIRST[n],a)};

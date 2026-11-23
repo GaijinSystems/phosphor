@@ -744,6 +744,39 @@ var INITD={apparmor:['{start|stop|restart|reload|force-reload|status}',0,1,'+'],
   sudo:null,'unattended-upgrades':['{start|stop|status|restart|force-reload}',1,3,'+',' /etc/init.d/unattended-upgrades-shutdown'],
   'wtmpdb-update-boot':['{start|stop|status|restart|try-restart|force-reload}',1,3,'+']};
 function initd(n){var f=P.find('/etc/init.d/'+n,true);return f&&f.type!=='d'&&/^...x/.test(f.mode||'')?f:null}
+/* an /etc/init.d script run itself (by its path, or with sh): lsb-base's 40-systemd hook sends start, stop, restart, reload, force-reload,
+   try-restart and status to systemctl ("Starting cron (via systemctl): cron.service" and lsb's end, "." or " failed!"), except reload
+   where the unit cannot reload; then, and for any other action, the script's own case answers. This server has no polkit: the guest's
+   systemctl, on a terminal, cannot start pkttyagent and is refused (trixie, booted, as the guest). Its sudo unit is masked: the hook ends the
+   script at once, quietly */
+var OWN={ /* the scripts' own answers, where the hook leaves them be: [guest's lines, root's lines (if they differ), status] */
+  'console-setup.sh':{status:[[]],stop:[[]],reload:[['Setting up console font and keymap.../lib/console-setup/console-setup.sh: 13: cannot create /run/console-setup/boot_completed: Permission denied',
+    'setupcon: /etc/console-setup is not writable. No files will be saved there.','setupcon: We are not on the console, the console is left unconfigured.','done.'],
+    ['Setting up console font and keymap...setupcon: We are not on the console, the console is left unconfigured.','done.']],'try-restart':null},
+  'keyboard-setup.sh':{status:[[]],stop:[[]],reload:[["Setting up keyboard layout...Couldn't get a file descriptor referring to the console.","Couldn't get a file descriptor referring to the console.",
+    'setupcon: We are not on the console, the console is left unconfigured.','done.']],'try-restart':null},
+  cron:{reload:[['Reloading configuration files for periodic command scheduler: cron.']]},
+  networking:{reload:[['Reloading network interfaces configuration...ifdown: failed to open lockfile /run/network/.ifstate.lock: Permission denied','done.'],['Reloading network interfaces configuration...done.']]},
+  procps:{reload:[['sysctl: permission denied on key "kernel.core_pattern"','sysctl: permission denied on key "kernel.pid_max"'],[],1]},
+  'nethack-common':{reload:[[]]},'unattended-upgrades':{reload:null},'wtmpdb-update-boot':{reload:null}};
+D.initScript=function(S,a){
+  var A=a[0]||'',I=INITD[S],root=P.st.user==='root',U=(S==='procps'?'systemd-sysctl':S.replace(/\.sh$/,''))+'.service';
+  if(I===null){st(0);return} /* sudo */
+  if(!I){st(0);return}
+  var own=OWN[S]&&P.has(OWN[S],A)?OWN[S][A]:undefined;
+  function usage(){P.typeLine('Usage:'+(I[4]||' /etc/init.d/'+S)+' '+I[0],I[1]?'err':undefined);st(I[2])}
+  if(own===null){usage();return}
+  if(own){say(root&&own[1]?own[1]:own[0]);st(own[2]||0);return}
+  if(A==='status'){P.exec('systemctl status '+U);return}
+  var V={start:'Starting',stop:'Stopping',restart:'Restarting',reload:'Reloading',
+    'force-reload':'Reloading','try-restart':'Restarting'}[A];
+  if(!V){usage();return}
+  var unit=S.replace(/\.sh$/,'')+'.service',m=V+' '+S+(/reload/.test(A)?' configuration':A==='try-restart'?' if running':'')+' (via systemctl): '+unit;
+  if(root){P.typeLine(m+'.');st(0);return}
+  P.typeLine(m+'Failed to execute /usr/bin/pkttyagent: No such file or directory');
+  err('Failed to '+(A==='force-reload'?'reload-or-try-restart':A)+' '+unit+': Access denied');err("See system logs and 'systemctl status "+unit+"' for details.");
+  P.typeLine(' failed!');st(4);
+};
 function shq(x){return /^[\w.@:\/=+-]+$/.test(x)?x:"'"+x.replace(/'/g,"'\\''")+"'"}
 D.progArgs.service=function(a){
   var S=null,A=null,O=[],USE='Usage: service < option > | --status-all | [ service_name [ command | --full-restart ] ]';
@@ -763,6 +796,7 @@ D.progArgs.service=function(a){
   }
   var U=S.replace(/\.sh$/,'')+'.service',root=P.st.user==='root';
   if(/^(restart|status|try-restart)$/.test(A)){P.exec('systemctl '+A+' '+shq(U));return}
+  if(A==='reload'&&OWN[S]&&P.has(OWN[S],A)&&initd(S)){D.initScript(S,[A]);return} /* CanReload=no: run_via_sysvinit */
   if(A==='start'||A==='stop'||A==='reload'||A==='force-reload'){
     if(A==='start'||A==='stop')(root?[]:TRIG[S]||[]).forEach(function(t){P.exec('systemctl '+A+' '+t)});
     P.exec('systemctl '+(A==='force-reload'?'reload':A)+' '+shq(U));return;
@@ -839,6 +873,35 @@ D.progArgs.useradd=function(a){
   var n=a[0],have=P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===n});
   if(have){err("useradd: user '"+n+"' already exists");st(9);return}
   D.added.push([n,1002+D.added.length]);st(0);
+};
+/* adduser 3.152 (trixie), root's: the user, its group and home with /etc/skel's files are made first, quietly (the info: lines only with
+   --verbose), then passwd and chfn ask their questions; a password retyped wrong may be tried again. The guest's is the refusal */
+D.progArgs.adduser=function(a){
+  if(P.st.user!=='root'){D.progFirst('adduser',a);return}
+  var N=a.filter(function(x){return !/^-/.test(x)});
+  if(N.length!==1){err('fatal: Only one or two names allowed.');st(51);return}
+  var n=N[0];
+  if(P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===n})){err("fatal: The user `"+n+"' already exists.");st(11);return}
+  var u=[n,1002+D.added.length,'/bin/bash',',,,',true],G=['','','','',''];D.added.push(u);
+  var now=P.now();P.put('/home/'+n,'d',{owner:n,mode:'drwx------',date:now});
+  ['.bash_logout','.bashrc','.profile'].forEach(function(k){var s=P.find('/etc/skel/'+k,true);if(s)P.put('/home/'+n+'/'+k,'f',{owner:n,body:P.text(s).slice(),date:now})});
+  function sig(p){err('fatal: `/bin/'+p+' '+n+"' exited from signal 2. Exiting.");st(83)}
+  function pw(){P.ask('New password: ',function(p1){if(p1===P.INT){sig('passwd');return}P.ask('Retype new password: ',function(p2){
+    if(p2===P.INT){sig('passwd');return}
+    if(p1===p2){P.typeLine('passwd: password updated successfully');chfn();return}
+    say(['Sorry, passwords do not match.','passwd: Authentication token manipulation error','passwd: password unchanged',"warn: `/bin/passwd "+n+"' failed with status 10. Continuing.",'warn: wrong password given or password retyped incorrectly']);
+    (function again(){P.ask('Try again? [y/N] ',function(l){if(l===P.INT){st(1);return}if(/^y/i.test(l||''))pw();else if(!l||/^n/i.test(l))chfn();else again()})})();
+  },false,true)},false,true)}
+  function chfn(){
+    say(['Changing the user information for '+n,'Enter the new value, or press ENTER for the default']);
+    var Q=['Full Name','Room Number','Work Phone','Home Phone','Other'],i=0;
+    (function q(){
+      if(i===Q.length){u[3]=G.slice(0,4).join(',')+(G[4]?','+G[4]:'');ok();return}
+      P.ask('\t'+Q[i]+' ['+G[i]+']: ',function(l){if(l===P.INT){sig('chfn');return}if(l)G[i]=l;i++;q()});
+    })();
+  }
+  function ok(){P.ask('Is the information correct? [Y/n] ',function(l){if(l===P.INT){st(1);return}if(!l||/^y/i.test(l))st(0);else if(/^n/i.test(l))chfn();else ok()})}
+  pw();
 };
 /* util-linux 2.41's script with -c: the command run, and what it printed kept in the file (typescript unless named), with the lines
    script writes around it; -q leaves out the two on the terminal. Without -c it starts a shell, which is its first answer */
