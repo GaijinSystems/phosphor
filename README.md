@@ -552,7 +552,7 @@ up arrow (or `^`) types the power sign, which the Model III shows as an arrow.
 
 `PHOSPHOR/CMD`, which TRSDOS runs at boot (its `AUTO`), as utilities of the time hooked themselves in, prints the
 site's welcome; killing or overwriting it leaves that out from the next boot, and clearing the site's data in the
-browser brings the disk back as it came. Your own `== command: ==` sections are SET-UP's pages, not words typed here. `ZORK1` and `ZORK2` start Infocom's games. BASIC, TRSDOS and the disk are
+browser brings the disk back as it came. Your own `== command: ==` sections are SET-UP's pages, not words typed here. `ZORK1` and `ZORK2` start Infocom's games, the releases sold at the end of 1981 (Zork I release 15, Zork II release 7). BASIC, TRSDOS and the disk are
 written for this terminal and contain nothing of Tandy's or Microsoft's, and the boot screen's
 picture is drawn for it; the screens, prompts, messages and what BASIC prints were checked against a Model III running
 TRSDOS 1.3 in xtrs, and its ROM BASIC in MAME. A few Commodore words, and a few others, typed at a prompt get an answer
@@ -574,7 +574,7 @@ data gives you the original disk back.
 the time hooked itself in: `& "WELCOME"` prints the site's welcome again. Your own `== command: ==` sections are
 SET-UP's pages, not words typed here.
 
-`RUN ZORK I`, `RUN ZORK II` and `RUN ZORK III` start Infocom's games. The BASIC interpreter, the 6502 behind `CALL` and the monitor's
+`RUN ZORK I`, `RUN ZORK II` and `RUN ZORK III` start Infocom's games, the releases of 1984 (88, 48 and 17). The BASIC interpreter, the 6502 behind `CALL` and the monitor's
 `G`, and the disk are written for this terminal and contain nothing of Apple's or Microsoft's; the ROM is not there,
 so memory above `$C000` reads as zeros, and the `GR` and `HGR` graphics are accepted but draw nothing. Its output
 was checked line for line against an Apple IIe running DOS 3.3 in MAME. `XYZZY`, `PLUGH` and `PR#7` (or `IN#7`) at the `]`
@@ -781,8 +781,9 @@ Games that kept a save file or a score file in their day keep it in the visitor'
 browser (`localStorage`), under keys starting `phosphor-9/` and then the game's name:
 `phosphor-9/rogue/...`, `phosphor-9/moria/files`, `phosphor-9/nethack/files`, `phosphor-9/adventure/...`,
 `phosphor-9/startrek/...`, `phosphor-9/empire/save`, `phosphor-9/monster/...`, `phosphor-9/conquest/common` and so on.
-A game on more than one machine keeps one set for all of them: Zork I, II and III save under
-`phosphor-9/zork1/save/...` (`zork2`, `zork3`) on every machine that has them, Adventure's saves are the same on
+A game on more than one machine keeps one set for all of them: Zork I, II and III releases 119, 63 and 25 save under
+`phosphor-9/zork1/save/...` (`zork2`, `zork3`) on DOS and Linux, and each earlier release (the TRS-80's, CP/M's and the
+Apple's) under its own name, such as `phosphor-9/zork1-r88/save/...`, so no release is offered another's saves; Adventure's saves are the same on
 4.3BSD and VMS (VMS file names have no case, so there `ADVENTURE CAVE` finds a game saved as
 `Cave`; on 4.3BSD the case must match, and VMS finds a 4.3BSD save
 with capitals only when its name is typed the same way; TOPS-20's ADVENTURE is the DEC-20's own and keeps its
@@ -1054,7 +1055,8 @@ how. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 | TOPS-20: `ADVENTURE` (`advent.js`) | Crowther and Woods' ADVENT.FOR and ADVENT.DAT, 350 points (1977) | No notice in the source; the credits are kept in the file | The program's data file is included as it is |
 | 4.3BSD: `number`, `primes`, `factor`, `banner`, `hangman`, `worm`, `robots`, `snake` (`games.js`, `banner-font.js`) | NetBSD | BSD licence, kept | |
 | Rogue | Rogue 5.4.4 | BSD licence, kept, with the notice for the parts based on the work of Nicholas J. Kisseberth | |
-| Zork I and II (DOS, CP/M, Linux, Apple IIe, TRS-80), Zork III (DOS, Linux, Apple IIe) | Infocom's story files, releases 119, 63 and 25 | MIT licence (Microsoft, 2025), kept | The licence covers the software, read here as including the story files; Zork is a trademark and the licence does not cover the name |
+| Zork I, II and III (DOS, Linux) | Infocom's story files, releases 119, 63 and 25 | MIT licence (Microsoft, 2025), kept | The licence covers the software, read here as including the story files; Zork is a trademark and the licence does not cover the name |
+| Zork I and II on the TRS-80 (releases 15 and 7, 1981) and CP/M (28 and 19, 1982), Zork I, II and III on the Apple IIe (88, 48 and 17, 1984) | Infocom's story files as sold, from The Obsessively Complete Infocom Catalog (eblong.com/infocom); the source and SHA-256 of each are in its file | No licence: Infocom's copyright, kept as period files | Microsoft's MIT release covers the final releases above, not these; Zork is a trademark |
 | Apple IIe: `GUESS`, `BAGELS`, `LANDER`, `KINGDOM` | New, for this terminal | AGPL, with the rest of `machines/` | |
 | C128: `HELLO`, `NICOMACHUS`, `ONE CHECK`, `BUZZWORD`, `DIAMOND`, `SINE WAVE` | *BASIC Computer Games* (1978), the listings Vintage BASIC carries | Public domain: on 15 June 2022 David Ahl placed everything he had written or edited in the public domain; the book credits each of these to him alone. Quoted in `games.js` | He asks that his work be used for educational and historical purposes and not for profit, which is a wish, not a condition. Only his own programs are used: the book's other games are other people's |
 | TRS-80: `BULLSEYE`, `BUZZWORD` | *BASIC Computer Games* (1978), the listings coding-horror/basic-computer-games carries | Public domain: on 15 June 2022 David Ahl placed everything he had written or edited in the public domain; the book credits both to him alone. Quoted in `disk.js` | He asks that his work be used for educational and historical purposes and not for profit, which is a wish, not a condition. Typed in as a Model III owner would: `RND(0)` for `RND(1)`, `CLEAR 500` in `BULLSEYE`, the titles centred in 64 columns |

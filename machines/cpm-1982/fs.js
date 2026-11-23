@@ -18,7 +18,7 @@ Phosphor.setup(function(P){
     }));
   }});
   P.queue(function(){return P.load(['../shared/bbs.js'])});
-  [['zork1.com',8704,0],['zork1.dat',86912,0],['zork2.com',8704,3],['zork2.dat',92544,3]].forEach(function(f){
+  [['zork1.com',8704,0],['zork1.dat',76032,0],['zork2.com',8704,3],['zork2.dat',82688,3]].forEach(function(f){ /* the .DATs: Zork I release 28, Zork II release 19, in whole records */
     P.sys('/'+f[0],'f',{bin:true,size:f[1],user:f[2]}); /* user: the CP/M user area it lives in */
   });
 });

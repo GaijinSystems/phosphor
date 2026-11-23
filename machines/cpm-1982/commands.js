@@ -426,7 +426,7 @@ P.fallback=function(word,s){
   if(/^[b-p]:$/.test(w)){bdos(w.charAt(0).toUpperCase());return true}
   var z=/^(?:a:)?(zork[12])$/.exec(w);
   if(z&&get(z[1]+'.com')){
-    if(get(z[1]+'.dat'))P.zork.play(z[1]);
+    if(get(z[1]+'.dat'))P.zork.play({zork1:'zork1-r28',zork2:'zork2-r19'}[z[1]]); /* the last releases of 1982 */
     else P.typeLine('NO FILE');
     return true;
   }

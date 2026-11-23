@@ -729,7 +729,9 @@ function terminal(w,args,then){
    column 37), each value on the bar's blocks, drawn when the game next asks for a line; the story below it; --More--
    in the middle of a bottom row of the same blocks when a screenful has gone by, and a key for the rest. SAVE and
    RESTORE ask for a TRSDOS file, the game's /SAV file unless another is typed, then for the data disk again; a save is
-   a file on the disk, and the game itself is kept in this browser. */
+   a file on the disk, and the game itself is kept in this browser. The games are the releases Infocom sold at the end
+   of 1981, Zork I release 15 and Zork II release 7 (Z-machine version 2); how its interpreter of 1981 drew them is not
+   recorded, so they are drawn as the 1982 one does. */
 var Z=null; /* the game being played: {game,row,col,said,file} */
 function zat(){cp=Z.row*64+Math.min(Z.col,63);dirty=true}
 function zput(s){
@@ -792,10 +794,10 @@ function znamed(kind,then){
   },true);
 }
 function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game in it */
-  mode='busy';
+  mode='busy';game={zork1:'zork1-r15',zork2:'zork2-r7'}[game];
   P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
     cls();
-    Z={game:game,row:1,col:0,said:'',file:game.toUpperCase()+'/SAV'};zat();
+    Z={game:game,row:1,col:0,said:'',file:game.replace(/-r\d+$/,'').toUpperCase()+'/SAV'};zat();
     if(ok&&P.zmachine.onScreen(game,{cols:64,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
       end:function(){if(Z.col)znl();Z=null;dosReady()},
       crash:function(e){if(Z.col)znl();Z=null;dosError(35)}}))return;
