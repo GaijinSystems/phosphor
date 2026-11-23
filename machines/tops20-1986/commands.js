@@ -21,9 +21,13 @@ function hms(ms){var s=Math.floor(ms/1000);return Math.floor(s/3600)+':'+P.p2(Ma
 function me(){return up(P.st.user)}
 
 /* ---------- names: PS:<DIR.SUB>NAME.TYP.GEN, logical names, and the folders behind them ---------- */
-var LOGICAL={sys:['/subsys','/games'],games:['/games'],hlp:['/help'],system:['/system'],doc:['/documentation'],mail:['/mail']};
+var LOGICAL={sys:['/subsys','/games'],games:['/games'],system:['/system'],doc:['/documentation'],mail:['/mail']};
 var JOBLOG={}; /* the job's own logical names, from DEFINE: {name:{dirs,text}}; LOGOUT clears them */
-function logical(n){return P.has(JOBLOG,n)?JOBLOG[n].dirs:P.has(LOGICAL,n)?LOGICAL[n]:null}
+/* the system-wide names. HLP: is SYS:, so the help files are the .HLP files in PS:<SUBSYS> beside their programs, and a
+   job's own SYS: is searched for them too (INFORMATION LOGICAL-NAMES SYSTEM, TOPS-20 6.1 installed from DEC's tapes, under KLH10) */
+function sysLogical(n){return n==='hlp'?logical('sys'):P.has(LOGICAL,n)?LOGICAL[n]:null}
+function sysText(n){return n==='hlp'?'SYS:':n==='ps'?'PS:':LOGICAL[n].map(dirName).join(',')}
+function logical(n){return P.has(JOBLOG,n)?JOBLOG[n].dirs:sysLogical(n)}
 function dirName(abs){return 'PS:<'+(abs==='/'?'ROOT-DIRECTORY':up(abs.slice(1)).replace(/\//g,'.'))+'>'}
 function folder(abs){var n=P.find(abs,true);return n&&n.type==='d'?n:null}
 function parse(spec,dflt){ /* {dirs:[abs...], name, ext, gen, dev}; ext and gen are null when not given */
@@ -116,7 +120,7 @@ BYNAME.DEFINE.run=function(a){
   var dirs=[];
   def.split(',').forEach(function(x){
     var dv=x.match(/^([a-z0-9$-]+):$/i),n=dv&&dv[1].toLowerCase();
-    if(dv)dirs=dirs.concat(n===name?LOGICAL[n]||[]:logical(n)||[]); /* SYS: in SYS:'s own list is the system's SYS: */
+    if(dv)dirs=dirs.concat(n===name?sysLogical(n)||[]:logical(n)||[]); /* SYS: in SYS:'s own list is the system's SYS: */
     else if(x)dirs=dirs.concat(parse(x).dirs);
   });
   JOBLOG[name]={dirs:dirs,text:up(def)};
@@ -281,11 +285,11 @@ function dirsLike(abs){ /* <*>, <G*>, <*.*>: every directory whose name matches,
   })(P.root,'');
   return L.filter(function(p){return re.test(p.slice(1).replace(/\//g,'.'))}).sort(function(x,y){x=x.replace(/\//g,'.');y=y.replace(/\//g,'.');return x<y?-1:x>y?1:0});
 }
-var PUBLIC=['/subsys','/games','/help','/system','/documentation'];
+var PUBLIC=['/subsys','/games','/system','/documentation'];
 function protOf(abs,n){return !n.prot&&PUBLIC.indexOf(abs)>=0?'777752':'777700'} /* SYS: and the like readable and runnable by all; the rest the owner's */
 function bytesOf(n){ /* .FBSIZ and the byte size: a program in 36-bit words, a text in 7-bit characters, CR LF ending each line */
   if(n.type==='d')return [0,0];
-  if(n.hlp)return n.hlp.slice(); /* a file of the distribution's <HELP>: as its VDIRECTORY gives it */
+  if(n.hlp)return n.hlp.slice(); /* one of the distribution's .HLP files: as its VDIRECTORY gives it */
   if(n.bin)return [pages(n)*512,36];
   var T=P.text(n);
   if(!T.length&&P.fsize(n))return [P.fsize(n),8]; /* a picture: eight-bit bytes */
@@ -548,7 +552,21 @@ topic('DISK-USAGE',function(){
 topic('DIRECTORY',function(){say([' Name '+dirName(P.st.cwd),' Working disk storage page limit 250',' Permanent disk storage page limit 250',' Number of directory '+DIRNO,' Account default for LOGIN - none set',' Last LOGIN '+dt(S.last),' TOPS10 project-programmer number - none set'])}); /* the last line as 6.1's EXEC gives it (under KLH10) */
 topic('MAIL',function(){P.typeLine(newMail()?' Mail '+mailFrom():' No new mail exists')},{}); /* execin.mac: ETYPE < Mail %1\> */
 topic('TERMINAL-MODE',function(){say([' TERMINAL VT100',' TERMINAL SPEED 9600',' TERMINAL LENGTH 24',' TERMINAL WIDTH 80',' TERMINAL LOWERCASE',' TERMINAL NO RAISE',' TERMINAL INDICATE',' TERMINAL FULLDUPLEX'])});
-topic('LOGICAL-NAMES',function(){say(Object.keys(JOBLOG).sort().map(function(k){return up(k)+': => '+JOBLOG[k].text}))}); /* the job's, from DEFINE (the LOGIN.CMD files make them); no blank before each (TOPS-20 6.1 under KLH10) */
+/* the job's names (from DEFINE; the LOGIN.CMD files make them), the system's, ALL, or one name: no blank before each, and
+   with JOB-WIDE and SYSTEM-WIDE headings for ALL and a name (TOPS-20 6.1 under KLH10) */
+topic('LOGICAL-NAMES',function(a){
+  var w=up(a[0]||''),SYSN=Object.keys(LOGICAL).concat(['hlp','ps']).sort();
+  function job(){return Object.keys(JOBLOG).sort().map(function(k){return up(k)+': => '+JOBLOG[k].text})}
+  function sys(){return SYSN.map(function(k){return up(k)+': => '+sysText(k)})}
+  if(!w||'JOB'.indexOf(w)===0){say(job());return}
+  if('SYSTEM'.indexOf(w)===0){say(sys());return}
+  if('ALL'.indexOf(w)===0){say(['Job-wide logical names:',''].concat(job(),['','System-wide logical names:',''],sys()));return}
+  var n=w.replace(/:$/,'').toLowerCase(),L=[];
+  if(P.has(JOBLOG,n))L=['Job-wide:','',up(n)+': => '+JOBLOG[n].text];
+  if(SYSN.indexOf(n)>=0)L=L.concat(L.length?['']:[],['System-wide:','',up(n)+': => '+sysText(n)]);
+  if(!L.length){P.typeLine('%Logical name '+up(n)+': is not defined');return}
+  say(L);
+});
 function info(a){
   var w=up(a[0]||'');
   if(!w){err('?Null switch or keyword given');return}
@@ -684,16 +702,20 @@ cmd('HELP','(ON SUBJECT)','text',function(a){helpOn(a)},{kw:function(){return he
    are those a 6.1 system installed from DEC's tapes has, its own and FORTRAN-20 V10's (hlp.js, whose text loads the first time one is read or HELP runs), with their sizes, byte sizes and dates as VDIRECTORY
    gives them there. ---------- */
 var HLPFILES="actgen.hlp.1 612 7 19770811124436|checkd.hlp.1 1365 36 19840910131845|chkpnt.hlp.1 1103 7 19770801114332|cref.hlp.1 1140 7 19800717070000|dluser.hlp.1 836 7 19760224100537|dumper.hlp.1 19031 7 19850123142112|edit.hlp.1 7887 7 19760609103717|edt.hlp.1 21548 36 19850828034458|fe.hlp.1 145 7 19760429082504|filcom.hlp.1 1101 7 19850318103203|forddt.hlp.1 3019 7 19850507201000|fortra.hlp.1 5901 7 19850507201000|help.hlp.1 482 7 19791023123156|link.hlp.1 3745 36 19841107184103|macro.hlp.1 685 7 19850904073924|mail.hlp.1 1536 7 19760125054742|maklib.hlp.1 2150 7 19821201025300|makram.hlp.1 3243 7 19760721010239|makvfu.hlp.1 3845 7 19760805064129|opr.hlp.1 26350 7 19841129073201|please.hlp.1 1935 7 19800424073900|ptycon.hlp.1 1207 7 19760224100545|rdmail.hlp.1 637 7 19790530071759|reaper.hlp.1 1233 7 19850620083602|rsxfmt.hlp.1 2861 7 19800601212041|runinp.hlp.1 6625 7 19760806012309|runoff.hlp.1 6227 7 19821121193827|sysjob.hlp.1 5679 7 19820329074702|tcx.hlp.1 3785 7 19820617123338|terminal.hlp.1 1191 36 19850124113502|toc.hlp.1 3684 7 19820617123348|ulist.hlp.1 731 7 19760224100549|watch.hlp.1 5327 7 19800213052600";
-function hlpPut(Q){ /* the files in <HELP>: the distribution's, whose text comes with hlp.js */
+function hlpPut(Q){ /* the .HLP files in <SUBSYS>: the distribution's, whose text comes with hlp.js */
   HLPFILES.split('|').forEach(function(r){
     var f=r.split(' '),name=f[0],key=name.replace(/\.\d+$/,''),d=f[3],bs=+f[2],n=+f[1];
-    Q.put('/help/'+name,'f',{owner:'operator',author:/^(forddt|fortra)\.hlp/.test(name)?undefined:'DMCDANIEL',date:new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+d.slice(8,10),+d.slice(10,12),+d.slice(12,14)),
+    Q.put('/subsys/'+name,'f',{owner:'operator',author:/^(forddt|fortra)\.hlp/.test(name)?undefined:'DMCDANIEL',date:new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+d.slice(8,10),+d.slice(10,12),+d.slice(12,14)),
       size:bs===36?n*5:n,hlp:[n,bs],later:['hlp.js'],
       body:function(){var t=P.tops20hlp&&P.tops20hlp[key];return t==null?[]:t.replace(/\n$/,'').split('\n')}});
   });
 }
 function hlpLoaded(){return !!P.tops20hlp}
-function helpFiles(){var d=folder('/help');return d?newest(entries(d)).filter(function(e){return e.ext==='hlp'&&e.node.type!=='d'}):[]}
+function helpFiles(){ /* the .HLP files in HLP:, the first of each name along its list */
+  var seen={},L=[];
+  (logical('hlp')||[]).forEach(function(abs){var d=folder(abs);if(d)newest(entries(d)).forEach(function(e){if(e.ext==='hlp'&&e.node.type!=='d'&&!seen[e.name]){seen[e.name]=1;L.push(e)}})});
+  return L;
+}
 function helpTopics(){return helpFiles().map(function(e){return up(e.name)}).sort()}
 function helpOn(a){
   var t=up(a[0]||''),e;
@@ -1142,7 +1164,7 @@ function parseLine(raw){
   }
   var W=line.split(/\s+/),w0=W[0],a=W.slice(1);
   if(!w0||/^[!;]/.test(w0))return;
-  if(!hlpLoaded()&&(/hlp:|<help>|\bhelp\b/i.test(line)||P.st.cwd==='/help')){later('hlp.js',function(){parseLine(raw)});return} /* the text in <HELP> first */
+  if(!hlpLoaded()&&(/hlp:|sys:|<subsys>|\.hlp|\bhelp\b/i.test(line)||P.st.cwd==='/subsys')){later('hlp.js',function(){parseLine(raw)});return} /* the text of the .HLP files in SYS: first */
   var hit=lookup(w0.split('/')[0]);
   if(hit.c){go(hit.c,a,raw);return}
   if(hit.amb){err('?Ambiguous - "'+up(w0)+'"');return}

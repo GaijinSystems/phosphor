@@ -1272,7 +1272,9 @@ function store(n,src,t){
   if(t.length)room(lineSize(t)-(k===undefined?0:lineSize(prog[k].toks))); /* no room between the variables and HIMEM: the line is not kept */
   if(k!==undefined)prog.splice(k,1);
   if(t.length){var j=0;while(j<prog.length&&prog[j].n<n)j++;prog.splice(j,0,{n:n,src:src,toks:t})}
-  reindex();clear();
+  reindex();gos=[];fors=[]; /* the variables stay: a line entered or deleted leaves them as they were, only RUN, CLR,
+    NEW and LOMEM: clear them (DOS 3.3 System Master's Integer BASIC on an Apple IIe in MAME: X=5, 10 PRINT X, PRINT X
+    gives 5) */
 }
 function brk(){ /* Ctrl-C: at an INPUT, back to > with nothing said */
   var w=want;want=null;listing=null;

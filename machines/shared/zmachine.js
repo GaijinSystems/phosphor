@@ -372,7 +372,9 @@ function create(story,io,seed){
 
   /* ---------- reading a line, and saved games ---------- */
   function answer(line){
-    var clean=String(line).toLowerCase().replace(/[^ -~]/g,''),max=maxInput(),i;
+    /* a question mark is a blank: Infocom's interpreters for Zork I, II and III took it out of the line before the game
+       read it, so WHAT IS A GRUE? asks about the grue (Frotz does the same for these stories, by release and serial) */
+    var clean=String(line).toLowerCase().replace(/[^ -~]/g,'').replace(/\?/g,' '),max=maxInput(),i;
     clean=clean.slice(0,max);
     for(i=0;i<clean.length;i++)wb(textBuf+1+i,clean.charCodeAt(i));
     wb(textBuf+1+clean.length,0);

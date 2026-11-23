@@ -315,7 +315,7 @@ function dluser(shell){ /* DLUSER: LOAD MTA0: makes the directories the tape's d
       if(/^MTA0:?$/.test(w[1]||'')&&t.install&&t.sets[t.pos]&&t.sets[t.pos].kind==='dluser-data'){
         t.pos++;
         if(fresh())W.mark({dirs:true});
-        else ['guest','games','help','mail','documentation'].forEach(function(k){if(!P.find('/'+k,true))P.put('/'+k,'d',{owner:'operator',date:P.now()})});
+        else ['guest','games','mail','documentation'].forEach(function(k){if(!P.find('/'+k,true))P.put('/'+k,'d',{owner:'operator',date:P.now()})});
         P.typeLine('DONE.');dluser(shell);return;
       }
     }

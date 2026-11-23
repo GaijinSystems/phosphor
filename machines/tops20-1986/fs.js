@@ -7,7 +7,7 @@ Phosphor.setup(function(P){
   function d(p,o){P.put(p,'d',Object.assign({owner:'operator',date:SD},o||{}))}
   function f(p,body,o){P.put(p,'f',Object.assign({owner:'operator',date:SD,body:body},o||{}))}
   function exe(p,pages,o){P.put(p,'f',Object.assign({owner:'operator',date:SD,bin:true,size:pages*2560},o||{}))}
-  ['/subsys','/games','/system','/help','/operator','/mail','/documentation'].forEach(function(p){d(p)});
+  ['/subsys','/games','/system','/operator','/mail','/documentation'].forEach(function(p){d(p)});
   P.find('/operator',true).prot=true;
   /* DEC's programs as the 6.1 tapes restore them: their own dates (Pacific time) and writer */
   function dec(y,mo,d,h,mi,s){return {date:new Date(y,mo-1,d,h,mi,s),author:'DMCDANIEL'}}
@@ -15,7 +15,7 @@ Phosphor.setup(function(P){
   exe('/system/exec.exe.1',115,dec(1985,8,23,8,47,50));
   f('/system/6-1-config.cmd.1',['TERMINAL 12 SPEED 9600','ENABLE LOGINS'],{prot:true});
   f('/system/monnam.txt.1',['DEC20, TOPS-20 Monitor 6.1(7030)']);
-  f('/system/login.cmd.1',['DEFINE GAMES: PS:<GAMES>','DEFINE HLP: PS:<HELP>']);
+  f('/system/login.cmd.1',['DEFINE GAMES: PS:<GAMES>']);
   /* what SYSJOB has PTYCON type at startup, to log in the OPR job: OPERATOR's password, in a file anyone may read */
   if(P.profile.rootPassword)f('/system/ptycon.ato.1',['SILENCE','LOG PTYCON.LOG','DEFINE 0 OPR','CONNECT 0','LOGIN OPERATOR '+String(P.profile.rootPassword||'').toUpperCase()+' OPERATOR','ENABLE','OPR']);
   exe('/subsys/fortra.exe.1',212);
