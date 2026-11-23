@@ -38,7 +38,23 @@ Phosphor.setup(function(P){
    ['stdarg.h',1991],['stdio.h',8801],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634]].forEach(function(h){
     var p='/usr/include/'+h[0];sys(p,'f',{size:h[1],mode:'-r--r--r--',later:['include.js'],body:function(){var T=P.irixInclude&&P.irixInclude[p];return T?T.slice():[]}});
   });
-  P.mailbox({path:'/usr/mail/'+ST.user,style:'svr3',mode:'-rw-rw----',gid:4,empty:true,made:P.fileDate}); /* the guest's mailbox, which SVR3's mail never removes; the letter as its /bin/mail left it (people.js) */
+  P.mailbox({path:'/usr/mail/'+ST.user,style:'svr3',mode:'-rw-rw----',gid:4,empty:true,made:P.fileDate}); /* the guest's mailbox, which SVR3's mail never removes */
+  /* IRIX 4.0.5's /bin/mail does not write a letter itself: it execs /usr/lib/sendmail (920330.SGI), which hands it to the local
+     mailer, "mail -s -d user" (/usr/lib/sendmail.cf: Mlocal F=EDFMlsmhu; HReceived: ... $?ufor $u$. id $i; $b). So the letter
+     waits as sendmail wrote it: its From line ("From $g  $d", ctime), Received, Date, From (the owner's passwd entry has no
+     full name to add), Message-Id (the time in GMT, the queue id, the host's name as /etc/hosts gives it), Apparently-To for a
+     letter with no To:, a blank line, the letter, a blank line; the dates with sendmail's numeric zone */
+  (function(){
+    var n=P.find('/usr/mail/'+ST.user,true),B=n&&P.body(n);if(!B||!B.length||!/^From /.test(P.lineOf(B[0])[0]))return;
+    var t=n.date,p2=P.p2,D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var o=-t.getTimezoneOffset(),zone=(o<0?'-':'+')+p2(Math.floor(Math.abs(o)/60))+p2(Math.abs(o)%60);
+    var b=D[t.getDay()]+', '+t.getDate()+' '+M[t.getMonth()]+' '+p2(t.getFullYear()%100)+' '+p2(t.getHours())+':'+p2(t.getMinutes())+':'+p2(t.getSeconds())+' '+zone;
+    var U=new Date(t.getTime()+t.getTimezoneOffset()*6e4),id='AA'+String(200+Math.floor(t.getTime()/1000)%700).padStart(5,'0');
+    var host=ST.domain?ST.hostname+'.'+ST.domain:ST.hostname;
+    n.body=['From '+OWNER+'  '+P.ctime(t)+' '+t.getFullYear(),'Received: by '+host+' (920330.SGI/920502.SGI)','\tfor '+ST.user+' id '+id+'; '+b,'Date: '+b,'From: '+OWNER,
+      'Message-Id: <'+p2(t.getFullYear()%100)+p2(U.getMonth()+1)+p2(U.getDate())+p2(U.getHours())+p2(U.getMinutes())+'.'+id+'@'+host+'>','Apparently-To: '+ST.user,''].concat(B.slice(1));
+    n.size=0;delete n.raw;
+  })();
   sys('/usr/adm/SYSLOG','f',{mode:'-rw-r--r--',body:['']});
   /* Mail's own files, as eoe1.sw.unix installs them (IRIX 4.0.5F): the ? list, the ~? list, and the settings every user gets. /usr/sbin/Mail
      itself (UCB Mail 5.2, SGI's version SGI.911220) is not here; IRIX 4.0.5 had no mailx */
@@ -97,9 +113,11 @@ Phosphor.setup(function(P){
   P.put('/usr/people/4Dgifts/examples','d',{owner:'4Dgifts',date:SD});
   P.put('/usr/people/4Dgifts/examples/hello.c','f',{owner:'4Dgifts',date:SD,body:['#include <gl/gl.h>','','main()','{','    prefsize(400, 400);','    winopen("hello");','    color(BLUE);','    clear();','    sleep(5);','}']});
   /* the guest's own startup files, as IRIX 4.0.5 ships them in /usr/people/guest (eoe1): csh reads .cshrc at every start and .login after it
-     at login (tset sets TERM, stty -g leaves the line's modes in .wshttymode for wsh); sh reads .profile at login */
+     at login (tset sets TERM, stty -g leaves the line's modes in .wshttymode for wsh); sh reads .profile at login. A new guest home has these, so they take the place
+     of any the site gives under the same names */
   P.put(ST.home+'/.cshrc','f',{date:SD,body:["# guest's cshrc settings", "#", "# The commands in this file are executed each time a new csh shell", "# is started.", "#", "# $Revision: 1.7 $", "#", "", "# List directories in columns", "alias ls 'ls -C'", "", "# Remember last 100 commands", "set history = 100", "", "# For interactive shells, set the prompt to show the host name and event number.", "if ( $?prompt ) then", "\tif ( -o /bin/su ) then", "\t\tset prompt=\"`hostname -s` \\!# \"", "\telse", "\t\tset prompt=\"`hostname -s` \\!% \"", "\tendif", "endif"]});
   P.put(ST.home+'/.login','f',{date:SD,body:["# guest's csh login profile", "#", "# The commands in this file are executed when you first", "# log in as guest.  This file is processed after .cshrc.", "#", "# $Revision: 1.7 $", "#", "", "# Set the interrupt character to Ctrl-c and do clean backspacing.", "if (-t 0) then", "    stty intr '^C' echoe ", "endif", "", "# Set the TERM environment variable", "eval `tset -s -Q`", "", "# save tty state in a file where wsh can find it", "if ((! -f $HOME/.wshttymode) && (-t 0)) then", "    stty -g > $HOME/.wshttymode", "endif", "", "# Set the default X server.", "if ($?DISPLAY == 0) then", "    if ($?REMOTEHOST) then", "\tsetenv DISPLAY ${REMOTEHOST}:0", "    else", "\tsetenv DISPLAY :0", "    endif", "endif"]});
   P.put(ST.home+'/.profile','f',{date:SD,body:["# guest's sh profile", "#", "# The commands in this file are executed when an sh user first", "# logs in.", "#", "# $Revision: 1.8 $", "#", "", "# Set the interrupt character to Ctrl-c and do clean backspacing.", "if [ -t 0 ]", "then", "\tstty intr '^C' echoe", "fi", "", "# Set the TERM environment variable", "eval `tset -s -Q`", "", "# Set the default X server.", "if [ ${DISPLAY:-setdisplay} = setdisplay ]", "then", "    if [ ${REMOTEHOST:-islocal} != islocal ]", "    then", "        DISPLAY=${REMOTEHOST}:0", "    else", "        DISPLAY=:0", "    fi", "    export DISPLAY", "fi", "", "# List files in columns if standard out is a terminal.", "ls()\t{ if [ -t ]; then /bin/ls -C $*; else /bin/ls $*; fi }"]});
+  for(var gi=P.profile.files.length-1;gi>=0;gi--)if(/^\.(cshrc|login|profile)$/.test(P.profile.files[gi].name))P.profile.files.splice(gi,1);
   sys('/usr/people/'+OWNER,'d',{owner:OWNER,date:P.fileDate,prot:true});
 });

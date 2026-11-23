@@ -225,6 +225,13 @@ function U(IR,X){
 
   /* ---------- copy propagation ---------- */
   function leaf(e){return e.t==='c'||e.t==='fc'||e.t==='lod'&&e.x.t==='var'&&!!cv(e.x)}
+  var copyPhase=1; /* a variable copied into another (n = k) is the other only in its own block until the loops are done (1); then everywhere but the tests at the loops' feet (2) */
+  function isCopy(f){var e=f.st.e;if(f.c.glob||f.c.cse||!(e.t==='lod'&&e.x.t==='var'&&cv(e.x)))return false;var sw=false;B.forEach(function(b){b.S.forEach(function(x){if(x.k==='switch'&&cv(x.tv)===f.c)sw=true})});return !sw} /* (a switch's own copy of its value is not one) */
+  function copies(){ /* the second time: the copies, then a copy no longer read goes (nothing else that is not read) */
+    copyPhase=2;var did=propagate();copyPhase=1;if(!did)return;
+    var rd=new Set();B.forEach(function(b){b.S.forEach(function(x){stReads(x).v.forEach(function(c){rd.add(c)})})});
+    B.forEach(function(b){for(var j=b.S.length-1;j>=0;j--){var x=b.S[j],c=x.k==='str'&&cv(x.d);if(c&&!c.glob&&!c.cse&&!rd.has(c)&&x.e.t==='lod'&&x.e.x.t==='var'&&cv(x.e.x))b.S.splice(j,1)}});
+  }
   function propagate(){
     var facts=[],byS=new Map();
     B.forEach(function(b,i){var fromCall=new Set(),pb=B[i-1],pl=pb&&pb.S.filter(function(y){return y.k!=='loc'&&y.k!=='lab'}).pop();
@@ -237,11 +244,12 @@ function U(IR,X){
       if(hasInd(x.e))return; /* what is loaded through a pointer stays in its variable */
       /* what still holds the result register as a call or a body put in its caller left it is taken from it only in the block */
       var loc=Array.from(r.v).some(function(y){return y.rv||fromCall.has(y)});
-      var f={id:facts.length,st:x,c:c,r:r,b:b,loc:loc};facts.push(f);byS.set(x,f);
+      var f={id:facts.length,st:x,c:c,r:r,b:b,loc:loc};if(copyPhase===2&&!isCopy(f))return; /* the second time, only the copies */
+      facts.push(f);byS.set(x,f);
     })});
     if(!facts.length)return false;
     function blockOnly(f){ /* an expression (not a variable's load) that reads memory or a global is used for its variable only in its own block */
-      var e=f.st.e;if(f.loc)return true;if(leaf(e)||e.t==='lod'&&e.x.t==='var')return false;var r=reads(e);return r.glob||r.mem}
+      var e=f.st.e;if(f.loc)return true;if(copyPhase===1&&isCopy(f))return true;if(leaf(e)||e.t==='lod'&&e.x.t==='var')return false;var r=reads(e);return r.glob||r.mem}
     function kills(f,w){
       if(w.def&&(w.def===f.c||f.r.v.has(w.def)))return true;
       if(w.all&&(f.c.glob||f.r.mem||f.r.glob))return true;
@@ -272,6 +280,7 @@ function U(IR,X){
         var valid=new Map(),wx=stWrites(x);s.forEach(function(id){var f=facts[id];if(f.r.mem&&(wx.all||wx.some)&&x.k==='str'&&x.d.t!=='var')return;valid.set(f.c,f)}); /* not what reads memory into a store through a pointer */
         function sub(e){return map(e,function(n){
           if(n.t==='lod'&&n.x.t==='var'&&!n.held){var c=cv(n.x),f=c&&valid.get(c);if(f&&f.b!==b&&blockOnly(f))f=null;
+            if(f&&copyPhase===2&&x.k==='cjp'&&labB.get(x.l)&&labB.get(x.l).id<=b.id)f=null; /* not into the test at a loop's foot */
             if(f&&deferLatch&&f.st.e.t==='c'&&x.k==='cjp'&&labB.get(x.l)&&labB.get(x.l).id<=b.id){n.defer=asType(f.st.e,c.ty);return} /* a constant reaches the test at a loop's foot only after the loops are done */
             if(f){did=true;return asType(f.st.e,c.ty)}}
         })}
@@ -515,7 +524,7 @@ function U(IR,X){
       });
     }
     findLoops();
-    if(!loops.length)return;
+    if(!loops.length){copies();return}
     function before(h){ /* the block a loop is entered from, past blocks with only labels in them */
       var p=B[h.id-1];while(p&&p.id>0&&p.S.every(function(x){return x.k==='lab'||x.k==='loc'})&&p.pred.length===1)p=p.pred[0];return p}
     function defsIn(l){var d=new Set(),mem=false,call=false;l.body.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)d.add(w.def);if(w.all||w.some)mem=true;if(stReads(x).call)call=true})});return {d:d,mem:mem,call:call}}
@@ -553,7 +562,8 @@ function U(IR,X){
       else if(e.op==='<'&&Bv&&Bv.st===-1&&invariant(e.a,dl))ne={a:e.a,b:e.b};
       if(!ne)return;
       var cnt=(A||Bv).c,pb=before(l.h),pl=null;if(pb)for(var k=pb.S.length-1;k>=0;k--)if(pb.S[k].k!=='loc'&&pb.S[k].k!=='lab'){pl=pb.S[k];break}
-      var entered=pl&&pl.k==='cjp'&&pl.guard&&pl.e.t!=='c'&&!(pl.e.t==='cmp'&&pl.e.a.t==='c'&&pl.e.b.t==='c')||(A?e.b:e.a).t==='c'&&pb&&pb.S.some(function(y){return y.k==='str'&&cv(y.d)===cnt&&y.e.t==='c'}); /* with no test first, both ends known */
+      var bv=(A?e.b:e.a).t==='lod'&&cv((A?e.b:e.a).x);
+      var entered=pl&&pl.k==='cjp'&&pl.guard&&pl.e.t!=='c'&&!(pl.e.t==='cmp'&&pl.e.a.t==='c'&&pl.e.b.t==='c')&&(!bv||reads(pl.e).v.has(bv))||(A?e.b:e.a).t==='c'&&pb&&pb.S.some(function(y){return y.k==='str'&&cv(y.d)===cnt&&y.e.t==='c'}); /* with no test first, both ends known */
       if(!entered){if(e.b.t==='c'&&e.b.was)t.e=Object.assign({},e,{op:e.b.was,b:{t:'c',v:(i32(e.b.v)-1)|0,ty:e.b.ty}});return} /* a loop gone into with no test first, from a value not known (do ... while): its test stays as it was written */
       t.e=Object.assign({},e,{op:'!=',a:ne.a,b:ne.b,lftr:true});
     });
@@ -627,6 +637,19 @@ function U(IR,X){
       });
       if(did)findLoops();
     })();
+    /* in a loop's blocks, a variable set again further on in the same block, unread between, loses the first setting (the copies
+       of a loop made longer that only the last one counts for) */
+    loops.forEach(function(l){l.body.forEach(function(b){
+      var later=new Set();
+      for(var j=b.S.length-1;j>=0;j--){var x=b.S[j],w=stWrites(x),c=x.k==='str'&&cv(x.d);
+        if(c&&!c.glob&&later.has(c)&&!hasCall(x.e)){b.S.splice(j,1);continue}
+        if(w.all||stReads(x).call)later.clear();
+        if(c&&!c.glob)later.add(c);
+        stReads(x).v.forEach(function(y){later.delete(y)});
+      }
+    })});
+    /* the copies now reach every block but the tests at the loops' feet; one no longer read goes */
+    copies();
     /* strength reduction: in a loop, a multiple of a counter (and the address of an element it indexes) is a counter of its own,
        set before the loop and stepped where the counter is; a counter left only for the test is then replaced in it */
     var srn=0,srIns=new Map(),srAt=new Map();
@@ -735,7 +758,10 @@ function U(IR,X){
           if(F2&&F2.L.rest.every(function(q){return q.e.t==='lda'})){
             var r3=null;F2.L.rest.forEach(function(q){r3=!r3?q.e:{t:'op',op:q.sg>0?'add':'sub',a:r3,b:q.e,ty:F2.n.ty}});
             var kn=F2.L.k===1?tt.e.b:{t:'op',op:'mul',a:tt.e.b,b:{t:'c',v:F2.L.k,ty:INT},ty:INT};if(F2.L.k0)kn={t:'op',op:'add',a:kn,b:{t:'c',v:F2.L.k0,ty:INT},ty:INT};
-            tt.e=Object.assign({},tt.e,{a:lodv(F2.t),b:r3?{t:'op',op:'add',a:r3,b:kn,ty:F2.t.ty}:kn,ty:F2.t.ty});
+            var be3=r3?{t:'op',op:'add',a:r3,b:kn,ty:F2.t.ty}:kn;
+            if(r3&&tt.e.b.t!=='c'&&!tt.e.b.defer){ /* an end in a variable: the end times the step, then the array's address, set before the loop */
+              var Et3=newTemp({k:'p',sz:4});Et3.sr=++srn;Et3.first=3e6+srn;pre.push({k:'str',d:{t:'var',s:Et3.s,off:0,ty:Et3.ty},e:{t:'op',op:'add',a:kn,b:r3,ty:F2.t.ty},sr:true});be3=lodv(Et3)}
+            tt.e=Object.assign({},tt.e,{a:lodv(F2.t),b:be3,ty:F2.t.ty});
             IV.b.S.splice(IV.b.S.indexOf(IV.y),1);
           }
         }

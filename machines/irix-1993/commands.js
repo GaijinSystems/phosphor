@@ -265,7 +265,7 @@ P.setup(function(){
     'tab0',0,TABDLY,'tabs',0,TABDLY,'tab1',0o4000,TABDLY,'tab2',0o10000,TABDLY,'tab3',TABDLY,TABDLY,'-tabs',TABDLY,TABDLY,'nl0',0,NLDLY,'nl1',NLDLY,NLDLY,'ff0',0,FFDLY,'ff1',FFDLY,FFDLY,
     'vt0',0,VTDLY,'vt1',VTDLY,VTDLY,'bs0',0,BSDLY,'bs1',BSDLY,BSDLY,'raw',0,OPOST,'-raw',OPOST,0,'cooked',OPOST,0,'tty33',0o1000,ALLDLY,'tn300',0o1000,ALLDLY,'ti700',0o2000,ALLDLY,
     'vt05',NLDLY,ALLDLY,'tek',FFDLY,ALLDLY,'tty37',FFDLY|VTDLY|0o2000|0o4000|NLDLY,ALLDLY,'sane',OPOST|ONLCR,OLCUC|OCRNL|ONOCR|ONLRET|OFILL|OFDEL|ALLDLY]);
-  var CHARS={intr:0,quit:1,erase:2,kill:3,eof:4,min:4,eol:5,time:5,swtch:7,lnext:15,werase:16,rprnt:17,flush:18,stop:19,start:20,susp:21};
+  var CHARS={intr:0,quit:1,erase:2,kill:3,eof:4,min:4,eol:5,time:5,swtch:7,lnext:15,werase:16,rprnt:17,flush:18,stop:19,start:20,susp:7}; /* susp is swtch: IRIX 4.0.5 has no VSUSP (sys/termio.h: CSUSP is CSWTCH), and its stty stores it in c_cc[VSWTCH] */
   function line(){ /* this login's termio */
     if(TT.at!==P.st.login){TT={at:P.st.login,i:BRKINT|IGNPAR|ISTRIP|ICRNL|IXON,o:OPOST|ONLCR|TABDLY,c:13|CS7|PARENB|CREAD|CLOCAL,l:ISIG|ICANON|ECHO|ECHOK,line:1,cc:CC.slice()}}
     var b=P.baud();if(b){var k=BAUD.indexOf(b);if(k>0)TT.c=TT.c&~0o17|k}
@@ -336,7 +336,7 @@ P.setup(function(){
       var w=a[i],match=false;
       if(P.has(CHARS,w)&&i+1<a.length){N.cc[CHARS[w]]=gct(a[++i]);match=true}
       else if(w==='ek'){N.cc[2]=8;N.cc[3]=0x15;match=true}
-      else if(w==='dec'){N.cc[2]=0x7f;N.cc[3]=0x15;N.cc[0]=3;N.i&=~IXANY;match=true}
+      else if(w==='dec'){N.cc[2]=0x7f;N.cc[3]=0x15;N.cc[0]=3;N.i&=~IXANY;N.l|=ECHOE|ECHOK;match=true} /* and echoe echok, from its table of local modes (IRIX 4.0.5 /bin/stty), as stty(1) says */
       else if(w==='line'&&i+1<a.length){N.line=parseInt(a[++i],10)||0;match=true}
       if(w==='raw'){N.cc[4]=1;N.cc[5]=1}
       else if(w==='-raw'||w==='cooked'){N.cc[4]=4;N.cc[5]=0}

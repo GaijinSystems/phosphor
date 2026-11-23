@@ -353,7 +353,9 @@ function G(U,o){
         case 'break':loc(s.line,true);jump(brk[brk.length-1]);return;
         case 'continue':loc(s.line,true);jump(cnt[cnt.length-1]);return;
         case 'return':
-          loc(s.line);
+          var lk=IR.length;while(IN&&lk>0&&IR[lk-1].k==='lab')lk--;
+          if(lk<IR.length&&s.line!=null&&!noLoc&&s.line!==lastLine){IR.splice(lk,0,{k:'loc',line:s.line});lastLine=s.line} /* in a body put in its caller, the line comes before the labels the return is reached by */
+          else loc(s.line);
           if(IN){ /* in a body put in its caller: the result into its variable, and on past the body */
             if(s.e){var rd={t:'var',s:S(IN.res),off:0,ty:IN.res.type};storeInto(rd,s.e);flushPost()}
             freeTmps();jump(IN.exit);return;
