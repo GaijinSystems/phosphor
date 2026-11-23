@@ -20,7 +20,7 @@ P.setup(function(){
      .bashrc's eval "$(dircolors -b)" (coreutils 9.7's database, which knows TERM=vt220) */
   P.env.XDG_SESSION_ID='1';P.env.XDG_RUNTIME_DIR='/run/user/1001';P.env.XDG_SESSION_TYPE='tty';P.env.XDG_SESSION_CLASS='user';P.env.MOTD_SHOWN='pam';
   P.env.LS_COLORS='rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.7z=01;31:*.ace=01;31:*.alz=01;31:*.apk=01;31:*.arc=01;31:*.arj=01;31:*.bz=01;31:*.bz2=01;31:*.cab=01;31:*.cpio=01;31:*.crate=01;31:*.deb=01;31:*.drpm=01;31:*.dwm=01;31:*.dz=01;31:*.ear=01;31:*.egg=01;31:*.esd=01;31:*.gz=01;31:*.jar=01;31:*.lha=01;31:*.lrz=01;31:*.lz=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.lzo=01;31:*.pyz=01;31:*.rar=01;31:*.rpm=01;31:*.rz=01;31:*.sar=01;31:*.swm=01;31:*.t7z=01;31:*.tar=01;31:*.taz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tgz=01;31:*.tlz=01;31:*.txz=01;31:*.tz=01;31:*.tzo=01;31:*.tzst=01;31:*.udeb=01;31:*.war=01;31:*.whl=01;31:*.wim=01;31:*.xz=01;31:*.z=01;31:*.zip=01;31:*.zoo=01;31:*.zst=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.jxl=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:';
-  if(!document.getElementById('p9-bold')){var st=document.createElement('style');st.id='p9-bold';st.textContent='.line .k1{font-weight:bold}.line .k2{background:var(--phos);color:#020603;text-shadow:none}';document.head.appendChild(st)} /* the VT220's bold, which ls --color asks for (\u0005 1), and its reverse video, nano's bars (\u0005 2) */
+  if(!document.getElementById('p9-bold')){var st=document.createElement('style');st.id='p9-bold';st.textContent='.line .k1{font-weight:bold}.line .k2{background:var(--phos);color:#020603;text-shadow:none}.line .k4{text-decoration:underline;text-underline-offset:.15em}';document.head.appendChild(st)} /* the VT220's bold, which ls --color asks for (\u0005 1), its reverse video, nano's bars (\u0005 2), and its underline, a manual page's (\u0005 4) */
   P.umask(2); /* pam_umask at login: login.defs' 022, with the group's bits as the owner's (USERGROUPS_ENAB: the guest's group is the guest's own) */
   exported(); /* what the session starts with is exported */
   function ps1(){
@@ -293,7 +293,7 @@ P.versionOf=function(name,args){ /* --version given to a program (not a builtin,
 };
 
 /* ---------- the shell ---------- */
-var BUILTIN=['.',':','[','alias','bg','break','cd','command','continue','declare','echo','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','set','shift','shopt','source','test','true','type','typeset','ulimit','umask','unalias','unset','wait'];
+var BUILTIN=['.',':','[','alias','bg','break','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','set','shift','shopt','source','test','true','type','typeset','ulimit','umask','unalias','unset','wait'];
 P.builtin=function(w){return BUILTIN.indexOf(w)>=0}; /* the shell's own commands: it forks for none of them */
 /* bash's own variables, worked out when they are read (variables.c): its version, where it is, the machine's name, who is running it and its
    parent. The login shell's parent is login (the serial getty's process); a shell started from another has that one as its parent. dash sets PPID only */
@@ -838,7 +838,17 @@ cmd('printenv','/usr/bin','print all or part of environment','printenv [OPTION].
   if(L.length)nul?P.typeLine(L.join('')):lines(L); /* NUL shows as nothing */
   if(L.length<g.ops.length)P.queue(function(){P.status(1)});
 });
-cmd('man','/usr/bin','an interface to the system reference manuals','man [OPTION...] [SECTION] PAGE...','prints the manual page for each page named. the section number, if given, is accepted and changes nothing here.',function(a){
+/* man, whatis and apropos: man-db's own over the machine's real pages (mandb.js) when manpages.js has been made (_build/build.sh);
+   without it, the short summaries below */
+function realMan(which,a,raw,w,fallback){
+  var ok=false;
+  P.queue(function(){return P.load(['manpages.js','mandb.js']).then(function(x){ok=x&&!!D.manDb;if(ok)return D.manDb.ready().then(null,function(){ok=false})})});
+  P.queue(function(){if(ok)D.manDb[which](which==='man'?a:w,raw,w);else if(a.indexOf('--help')>=0)P.typeLine('Usage: '+P.man[which].syn);else fallback(a,raw,w)});
+}
+cmd('man','/usr/bin','an interface to the system reference manuals','man [OPTION...] [SECTION] PAGE...','prints the manual page for each page named. the section number, if given, is accepted and changes nothing here.',function(a,raw,w){realMan('man',a,raw,w,shortMan)},{core:true,help:'the manual',noHelpFlag:true});
+function shortMan(a){
+  if(a[0]==='-k'||a[0]==='--apropos'){apropos(a.slice(1));return} /* man -k is apropos, man -f whatis */
+  if(a[0]==='-f'||a[0]==='--whatis'){shortWhatis(a.slice(1));return}
   var w=a.filter(function(x){return !/^\d\w*$/.test(x)&&x.charAt(0)!=='-'});
   if(!w.length){P.say(['What manual page do you want?',"For example, try 'man man'."]);P.status(1);return}
   w.forEach(function(x,i){
@@ -846,7 +856,7 @@ cmd('man','/usr/bin','an interface to the system reference manuals','man [OPTION
     if(P.has(P.man,x))P.say(P.manPage(x));
     else{err('No manual entry for '+x);P.status(16)}
   });
-},{core:true,help:'the manual'});
+}
 function homeOf(u){return u==='root'?'/root':'/home/'+u}
 function maskOf(u){return u==='root'?18:2} /* the umask PAM gives a session: root 022, a user with a group of their own 002 */
 function known(u){return u==='root'||u===P.st.owner||u===P.st.user||/^[a-z_][a-z0-9_-]*$/.test(u)&&!!P.find('/home/'+u,true)}
@@ -1950,7 +1960,8 @@ cmd('locale','/usr/bin','get locale-specific information','locale [OPTION]... [N
 function whatisRow(k){var m=P.man[k],sec=m.sec||(P.paths[k]==='/usr/games'?6:/sbin$/.test(P.paths[k]||'')?8:1);var l=(k+' ('+sec+')').padEnd(20)+' - '+m.what;return l.length>80?l.slice(0,77)+'...':l}
 function pages(){return Object.keys(P.man).filter(function(k){return P.has(P.paths,k)&&P.man[k].what})} /* the shell's builtins have no pages of their own */
 function slLS(){if(!P.has(P.paths,'sl'))return null;var l=('LS (6)').padEnd(20)+' - '+P.man.sl.what;return l.length>80?l.slice(0,77)+'...':l} /* sl ships its page as LS(6) too */
-cmd('whatis','/usr/bin','display one-line manual page descriptions','whatis [-dlv?V] [-r|-w] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] name ...',['prints the one-line description of each manual page named.'],function(a){
+cmd('whatis','/usr/bin','display one-line manual page descriptions','whatis [-dlv?V] [-r|-w] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] name ...',['prints the one-line description of each manual page named.'],function(a,raw,w){realMan('whatis',a,raw,w,shortWhatis)},{noHelpFlag:true});
+function shortWhatis(a){
   var W=a.filter(function(x){return x.charAt(0)!=='-'});
   if(!W.length){err('whatis what?');P.status(1);return}
   var bad=false;
@@ -1960,7 +1971,7 @@ cmd('whatis','/usr/bin','display one-line manual page descriptions','whatis [-dl
     if(L.length)lines(L);else{P.typeLine(x+': nothing appropriate.');bad=true}
   });
   if(bad)P.status(16);
-});
+}
 function apropos(a){
   var W=a.filter(function(x){return x.charAt(0)!=='-'}),exact=a.indexOf('-e')>=0||a.indexOf('--exact')>=0;
   if(!W.length){err('apropos what?');P.status(1);return}
@@ -1977,11 +1988,7 @@ function apropos(a){
   lines(L.sort(function(x,y){return x.toLowerCase()<y.toLowerCase()?-1:x.toLowerCase()>y.toLowerCase()?1:0}));
 }
 cmd('apropos','/usr/bin','search the manual page names and descriptions','apropos [-dalv?V] [-e|-w|-r] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] keyword ...',['lists the manual pages whose name or one-line description matches each keyword, a regular expression.','',
-  '-e, --exact   search each keyword for exact match'],function(a){apropos(a)});
-P.setup(function(){ /* man -k is apropos */
-  var m=P.cmds.man;
-  if(m)P.cmds.man=function(a,raw,w){if(a[0]==='-k'||a[0]==='--apropos'){apropos(a.slice(1));return}if(a[0]==='-f'||a[0]==='--whatis'){P.cmds.whatis(a.slice(1),raw,w);return}m(a,raw,w)};
-});
+  '-e, --exact   search each keyword for exact match'],function(a,raw,w){realMan('apropos',a,raw,w,apropos)},{noHelpFlag:true});
 cmd('mount','/usr/bin','mount a filesystem','mount [-lhV] or mount -a [options] or mount [options] [--source] <source> | [--target] <directory>',['with no arguments, lists what is mounted. only root may mount anything.'],function(a){
   if(!a.length||a[0]==='-l'){lines(['sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime)','proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)',
     'udev on /dev type devtmpfs (rw,nosuid,relatime,size=977320k,nr_inodes=244330,mode=755,inode64)','devpts on /dev/pts type devpts (rw,nosuid,noexec,relatime,gid=5,mode=600,ptmxmode=000)',

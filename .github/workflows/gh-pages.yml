@@ -38,7 +38,7 @@ jobs:
       - name: Decide whether the generated files need building
         run: |
           need=no
-          for f in machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/games/nethack.js; do
+          for f in machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/manpages.js machines/linux/games/nethack.js; do
             git ls-files --error-unmatch "$f" >/dev/null 2>&1 || need=yes
           done
           git diff --quiet "$BEFORE" HEAD -- _build || need=yes
@@ -51,7 +51,7 @@ jobs:
         run: |
           podman --version
           sh _build/build.sh --rmi
-          git add -f machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/games/nethack.js
+          git add -f machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/manpages.js machines/linux/games/nethack.js
           git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from _build"
 
       - name: Push gh-pages

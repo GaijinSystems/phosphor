@@ -1,17 +1,19 @@
 # Building the generated files
 
-Four files of the Debian machine (`machines/linux`) are made from source instead of being kept in `main`:
+Five files of the Debian machine (`machines/linux`) are made from source instead of being kept in `main`:
 
 | File | What it is | Made from |
 | :--- | :--- | :--- |
 | `machines/linux/groff.js` | GNU groff 1.23.0 as Debian 13 has it (groff-base 1.23.0-9): `groff`, `troff`, `tbl`, `eqn`, `pic`, `soelim`, `preconv`, `grotty` and `grops` compiled to WebAssembly, `preconv` with uchardet 0.0.8, and groff-base's macro, font and configuration files | `groff/`, `uchardet/` |
 | `machines/linux/kmods.js` | what kmod 34.2's `modinfo` says of every module of the machine's kernel, linux-image-6.12.117+deb13-amd64 (4230 modules and 191 built-in ones), and the symbols the modules export (`modules.symbols`, for `modinfo symbol:NAME`) | `kmods/` |
 | `machines/linux/tzdata.js` | the time zone files of Debian 13's tzdata 2026f-0+deb13u1 (`/usr/share/zoneinfo`), built with zic as Debian builds them, for `zdump` | `tzdata/` |
+| `machines/linux/manpages.js` | the manual pages of the 358 packages the machine has (1699 pages and 477 links in `/usr/share/man/man*`), with man-db 2.13.1's index of them, for `man`, `whatis` and `apropos` | `manpages/` |
 | `machines/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
 
 `main` does not track them (they are in `.gitignore`). The `gh-pages` build runs the build and adds them with
 `git add -f`. A checkout that never ran the build still works: the groff programs give their first answers,
-`modinfo` answers that the module is not found, `zdump` uses the browser's own time zone data, and `nethack` gets the message Debian's start-up script gives
+`modinfo` answers that the module is not found, `zdump` uses the browser's own time zone data, `man`, `whatis` and `apropos`
+give short summaries of the commands, and `nethack` gets the message Debian's start-up script gives
 when the program it runs is missing.
 
 The folder's name starts with an underscore so that GitHub Pages (Jekyll) leaves it off the published site.
@@ -26,7 +28,7 @@ sh _build/build.sh          # or: sh _build/build.sh --rmi   to remove the build
 ```
 
 It builds four container images (`phosphor-build-emscripten`, `phosphor-build-groff-data`,
-`phosphor-build-nethack`, `phosphor-build-tzdata`), works in a podman volume that it removes when it is done, and writes the four
+`phosphor-build-nethack`, `phosphor-build-tzdata`), works in a podman volume that it removes when it is done, and writes the five
 files into `machines/linux`. Every step after the images runs without the network. Once the images are built it takes
 about five minutes on a laptop. Building the images the first time takes longer: they take about 3.5 GB of disk,
 most of it the Emscripten image.
@@ -64,7 +66,10 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
    `zic -b fat`, links as symbolic links; the files `debian/tzdata.install` names are kept. They are byte for byte
    the `/usr/share/zoneinfo` of `tzdata_2026f-0+deb13u1_all.deb`. `enc.py` keeps each file's 64-bit transitions,
    local time types and TZ string, compactly.
-6. **NetHack** (`nethack/port/build.sh`, image `containers/nethack.Containerfile`: Debian 12):
+6. **manpages.js** (`manpages/enc.py`): the pages, their links and the index, kept as text (see below), in one
+   archive (raw deflate, base64) put into `manpages/manpages.tpl.js`. Each page goes in as its uncompressed roff
+   source; the machine has it as the same path with `.gz`.
+7. **NetHack** (`nethack/port/build.sh`, image `containers/nethack.Containerfile`: Debian 12):
    - `native.sh` builds NetHack natively with its own Linux settings (`sys/unix/hints/linux`), tty only,
      with `patches/no-compress.patch`. Its own `makedefs`, `lev_comp`, `dgn_comp` and `dlb` make the data
      files, and `makedefs` also generates `onames.h`, `pm.h`, `date.h` and `vis_tab.c`.
@@ -96,6 +101,12 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
 | `tzdata/tzdata-2026f/` | the tz database 2026f (`tzdata_2026f.orig.tar.gz`), unpacked, unchanged |
 | `tzdata/debian/` | Debian's packaging for tzdata 2026f-0+deb13u1 (`tzdata_2026f-0+deb13u1.debian.tar.xz`), less its translations (`debian/po/`) |
 | `tzdata/zic.sh`, `enc.py` | the build of the zone files, and the generator of tzdata.js |
+| `manpages/man/` | the manual pages of the machine's packages as `/usr/share/man/man*` has them (the C locale's), each unpacked: `man1/ls.1` is the machine's `/usr/share/man/man1/ls.1.gz` |
+| `manpages/links.txt` | the links among them, `path -> target`; a link update-alternatives made, through `/etc/alternatives`, ends `=> ` the page the machine's choice points to |
+| `manpages/index.txt` | man-db's index of them (`/var/cache/man/index.db`, which `mandb` makes), as `accessdb` prints it |
+| `manpages/packages.txt`, `files.txt` | the packages and versions the pages come from, and which package ships each page |
+| `manpages/enc.py`, `manpages.tpl.js` | the generator of manpages.js, and its template |
+| `manpages/capture/` | how the pages were captured: `capture.sh` (Debian 13 in a container; the machine's packages at their versions, `packages.list`; update-alternatives' links to pages, `alternatives.txt`; man-db's `mandb` and `accessdb`), not part of the build |
 | `nethack/NetHack-3.6.7/` | the NetHack 3.6.7 release, unpacked, unchanged (less the files listed below) |
 | `nethack/patches/` | this project's patches to NetHack |
 | `nethack/port/` | the translator (`c2js/`), the C library headers (`libc/`) and JavaScript runtime (`rt.js`), the glue, the vt100, `fakecap.c` (a fixed vt100 termcap) and the build scripts |
@@ -128,6 +139,10 @@ These files are binary and the build does not need them:
 
 The modinfo captures come from Debian 13's `linux-image-6.12.117+deb13-amd64` package, read with kmod 34.2.
 
+The manual pages come from the Debian 13 packages listed in `manpages/packages.txt`, at those versions (from
+deb.debian.org, and from snapshot.debian.org of 15 November 2026 for the 16 the archive has since updated), unpacked
+with `dpkg-deb`; the index was made by man-db 2.13.1-1's `mandb` from them.
+
 The build images are:
 
 | Image | Base (pinned by digest) | Packages |
@@ -150,6 +165,8 @@ The build images are:
   the release, the patches, the translator and the build.
 - The modinfo captures are the Linux kernel modules' own fields (descriptions, authors, licences, aliases,
   parameters, signatures), under the kernel's licence, GPL version 2.
+- The manual pages: each is its package's, under the licence in that package's `copyright` file (on the machine,
+  `/usr/share/doc/<package>/copyright`). They keep their own notices.
 - The tz database: in the public domain (`tzdata/tzdata-2026f/LICENSE`). Debian's packaging is under the
   terms in `tzdata/debian/copyright`.
 - This project's own files here (the patches, the scripts, the translator, the C library headers and the

@@ -94,10 +94,15 @@ P.command({names:['nethack'],run:function(a,raw,words){
       if(!$FS)$FS=$loadFiles(parts,t0);else $syncFiles($FS,t0);
       /* nothing else runs this game here: a lock left by an earlier run that broke is stale */
       $FS.files.forEach(function(v,k){if(/^\/usr\/lib\/games\/nethack\/([0-9]+[^\/]*\.[0-9]+|[a-z]lock\.[0-9]+|perm_lock|record_lock|[0-9]+[^\/]*lock)$/.test(k))$FS.files.delete(k)});
-      var home=st.home||'/',rcp=home.replace(/\/$/,'')+'/.nethackrc',rc=P.unread(P.find(rcp));
-      $FS.files.delete(rcp);
-      if(rc&&rc.type!=='d'&&!rc.prot){var tx=P.text(rc).join('\n')+'\n',u=new Uint8Array(tx.length);for(var i=0;i<tx.length;i++)u[i]=tx.charCodeAt(i)&255;$FS.dirs.add(home);$FS.files.set(rcp,{data:u,size:u.length,mtime:t0})}
-      else if(rc&&rc.type!=='d'){$FS.dirs.add(home);$FS.files.set(rcp,{data:new Uint8Array(0),size:0,mtime:t0,deny:true})} /* there, and not to be read: files.c says it couldn't open it, and goes on without it */
+      var home=st.home||'/';
+      function bring(path){ /* a configuration file of the machine's, as the game finds it there */
+        var f=P.unread(P.find(path)),dir=path.replace(/\/[^\/]*$/,'')||'/';
+        $FS.files.delete(path);
+        if(f&&f.type!=='d'&&!f.prot){var tx=P.text(f).join('\n')+'\n',u=new Uint8Array(tx.length);for(var i=0;i<tx.length;i++)u[i]=tx.charCodeAt(i)&255;$FS.dirs.add(dir);$FS.files.set(path,{data:u,size:u.length,mtime:t0})}
+        else if(f&&f.type!=='d'){$FS.dirs.add(dir);$FS.files.set(path,{data:new Uint8Array(0),size:0,mtime:t0,deny:true})} /* there, and not to be read: files.c says it couldn't open it, and goes on without it */
+      }
+      bring(home.replace(/\/$/,'')+'/.nethackrc');
+      if(P.env&&typeof P.env.NETHACKOPTIONS==='string'&&P.env.NETHACKOPTIONS.charAt(0)==='/')bring(P.env.NETHACKOPTIONS); /* Debian's script names /etc/nethack/nethackrc.console */
       var vars={USER:user,LOGNAME:user,HOME:home,TERM:'vt100',SHELL:'/bin/sh'};
       if(P.env&&typeof P.env.NETHACKOPTIONS==='string')vars.NETHACKOPTIONS=P.env.NETHACKOPTIONS;
       sig=$keptSig($FS);

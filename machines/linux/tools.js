@@ -1244,7 +1244,8 @@ function fileUsage(){err(['Usage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--exte
 
 /* ---------- less 668, on the whole screen ---------- */
 var LESSHELP=null;
-function lessMain(a,raw,w){
+function lessMain(a,raw,w){lessRun(w,null)}
+function lessRun(w,given){ /* given: a document another program pipes to it, as man does (D.lessView) */
   var W=w.slice(1),files=[],num=false,chop=false,quitEnd=false,i;
   for(i=0;i<W.length;i++){var x=W[i];
     if(x==='--version'||x==='-V'){say(['less 668 (GNU regular expressions)','Copyright (C) 1984-2024  Mark Nudelman','','less comes with NO WARRANTY, to the extent permitted by law.','For information about the terms of redistribution,','see the file named README in the less distribution.','Home page: https://greenwoodsoftware.com/less']);return}
@@ -1252,6 +1253,7 @@ function lessMain(a,raw,w){
     if(x.charAt(0)==='-'&&x.length>1){if(/N/.test(x))num=true;if(/S/.test(x))chop=true;if(/[eE]/.test(x))quitEnd=true;continue}
     files.push(x);
   }
+  if(given){show(given);return}
   var pipe=P.stdin();
   if(files&&!files.length&&!pipe){err('Missing filename ("less --help" for help)');return}
   if(P.piped()){ /* not to a terminal: it is cat */
@@ -1287,12 +1289,13 @@ function lessMain(a,raw,w){
         var L=rows(),V=[],h=H(),end=top+h>=L.length;
         for(var k=0;k<h;k++){var t=L[top+k];if(t===undefined){if(d.L.length>=h||!first&&!end)V.push('~');continue}
           t=t.replace(/\t/g,function(){return '        '});
-          if(HL&&pat){t=t.replace(HL,function(m){return R+m+B})}
+          if(HL&&pat){t=t.replace(/\u0005[\s\S]|[^\u0005]+/g,function(x){return x.charAt(0)==='\u0005'?x:x.replace(HL,function(m){return R+m+B})})} /* not inside the bold and underline marks */
           V.push(chop?t.slice(0,S.cols):t)}
         if(end&&d.L.length<h){V=V.filter(function(x){return x!=='~'})}
         var p;
         if(mode)p=mode+ans;
         else if(msg)p=R+msg+B;
+        else if(d.prompt){if(end)d.seen=true;p=R+d.prompt(top,Math.min(top+h,L.length),L.length,end,!!d.seen)+B} /* -P: its own prompt (top line, bottom line, lines, at the end, the end read) */
         else if(end)p=R+(first&&!d.pipe?d.name+' ':'')+'(END)'+B;
         else if(first&&!d.pipe&&!d.help)p=R+d.name+B;
         else if(d.help)p=R+'HELP -- Press RETURN for more, or q when done'+B;
@@ -1304,8 +1307,8 @@ function lessMain(a,raw,w){
       function go(t){top=Math.max(0,Math.min(t,Math.max(0,rows().length-1)));if(top>maxTop()&&rows().length>H())top=maxTop()}
       function search(back,again){
         if(!pat)return;
-        var re;try{re=new RegExp(pat,'g')}catch(e){msg='Invalid pattern  (press RETURN)';return}
-        HL=re;var L=d.L,from=again?(back?top-1:top+1):back?top+H()-1:top+(first?0:1);
+        var re;try{re=new RegExp(pat,d.icase&&!/[A-Z]/.test(pat)?'gi':'g')}catch(e){msg='Invalid pattern  (press RETURN)';return} /* -i: a pattern with no capitals ignores case */
+        HL=re;var L=d.L.map(function(l){return l.indexOf('\u0005')<0?l:l.replace(/\u0005[\s\S]/g,'')}),from=again?(back?top-1:top+1):back?top+H()-1:top+(first?0:1);
         if(!again&&!back)from=top+(first?0:1);
         for(var k=from;back?k>=0:k<L.length;k+=back?-1:1){re.lastIndex=0;if(re.test(L[k])){go(k);return}}
         msg='Pattern not found  (press RETURN)';
@@ -1386,6 +1389,7 @@ function helpText(){
   return LESSHELP;
 }
 cmd(['less','pager'],lessMain);
+D.lessView=function(d){lessRun(['less'],d)}; /* d: {name, L: its lines (bold and underline marked as the terminal marks them), pipe, prompt(top, bottom, lines, end, endRead), icase} */
 
 /* ---------- more: util-linux 2.41's (text-utils/more.c), on the serial console: TERM=vt220 and no window size, so 24 lines of 80.
    23 lines a screen, then --More--(n%) by the bytes shown so far (no % for a pipe), which a key wipes again. space or z: the next

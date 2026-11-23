@@ -4,6 +4,7 @@
 #                                     groff-base's data files
 #   machines/linux/kmods.js           what modinfo says of every module of the machine's kernel, and the symbols they export
 #   machines/linux/tzdata.js          the time zone files of Debian's tzdata 2026f-0+deb13u1, built with zic as Debian builds them
+#   machines/linux/manpages.js        the manual pages of the machine's packages, and man-db's index of them
 #   machines/linux/games/nethack.js   NetHack 3.6.7, translated from C to JavaScript, and its data files
 # Usage: sh _build/build.sh [--rmi]
 #   --rmi  remove the container images this script builds when it is done (they are rebuilt next time)
@@ -46,11 +47,14 @@ step "the time zone files, as Debian builds tzdata, and tzdata.js"
 run /src -v "$B/tzdata:/in:ro" phosphor-build-tzdata sh /in/zic.sh
 run /src -v "$B/tzdata:/t:ro" $PY sh -c 'mkdir -p /src/tz && python3 -I /t/enc.py /src/zoneinfo /src/tz'
 
+step "manpages.js"
+run /src -v "$B/manpages:/m:ro" $PY sh -c 'mkdir -p /src/man && python3 -I /m/enc.py /m /src/man'
+
 step "NetHack: data files, translation, nethack.js"
 run /out -e SOURCE_DATE_EPOCH=1793925249 -v "$B/nethack/NetHack-3.6.7:/src:ro" -v "$B/nethack/port:/nh:ro" \
   -v "$B/nethack/patches:/patches:ro" phosphor-build-nethack sh /nh/build.sh
 
 step "copying the files into machines/linux"
-run /src -v "$R/machines/linux:/dst" $PY sh -c 'cp /src/groff.js /src/kmods/kmods.js /src/tz/tzdata.js /dst/ && cp /src/nethack.js /dst/games/'
-ls -l "$R/machines/linux/groff.js" "$R/machines/linux/kmods.js" "$R/machines/linux/tzdata.js" "$R/machines/linux/games/nethack.js"
+run /src -v "$R/machines/linux:/dst" $PY sh -c 'cp /src/groff.js /src/kmods/kmods.js /src/tz/tzdata.js /src/man/manpages.js /dst/ && cp /src/nethack.js /dst/games/'
+ls -l "$R/machines/linux/groff.js" "$R/machines/linux/kmods.js" "$R/machines/linux/tzdata.js" "$R/machines/linux/manpages.js" "$R/machines/linux/games/nethack.js"
 step "done"
