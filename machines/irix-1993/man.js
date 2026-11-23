@@ -162,7 +162,8 @@ P.command({names:['man'],path:'/usr/bin',noHelpFlag:true,help:'the manual',
       var L=[];out[n].L.forEach(function(l){if(l!==''||L[L.length-1]!=='')L.push(l)}); /* more -s: runs of blank lines as one */
       function go(){P.irixMore(L,function(){show(n+1)})}
       if(!n){go();return}
-      P.queue(function(){return P.readLine("Next page ('q' to quit):",true).then(function(l){if(l!==null&&!/^\s*q/.test(l))go()})});
+      /* the prompt between smso and rmso from the terminal's terminfo entry: standout where the terminal has it */
+      P.queue(function(){return P.readLine("Next page ('q' to quit):",true,false,{rev:!/^(dumb|unknown)?$/.test(P.env.TERM||'')}).then(function(l){if(l!==null&&!/^\s*q/.test(l))go()})});
     })(0);
   }});
 P.command({names:['whatis'],path:'/usr/bin',noHelpFlag:true,run:function(a){db('whatis',a)}});
