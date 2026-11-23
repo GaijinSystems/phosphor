@@ -17,7 +17,6 @@ function dt(d){return day(d)+' '+tod(d)} /* ODTIM: date and time, as the EXEC's 
 function day(d){return d.getDate()+'-'+MON3[d.getMonth()]+'-'+String(d.getFullYear()).slice(2)}
 function tod(d){return P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())}
 var DAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-function ampm(d){var h=d.getHours()%12||12;return DAY3[d.getDay()]+' '+day(d)+' '+h+':'+P.p2(d.getMinutes())+(d.getHours()<12?'AM':'PM')} /* ODTIM with OT%DAY, OT%NSC and OT%12H */
 function hms(ms){var s=Math.floor(ms/1000);return Math.floor(s/3600)+':'+P.p2(Math.floor(s/60)%60)+':'+P.p2(s%60)}
 function me(){return up(P.st.user)}
 
@@ -330,6 +329,7 @@ cmd('TYPE','(FILE)','file',function(a){
     if(r.e.node.prot){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
     if(r.e.node.bin){P.typeLine(garble(r.e.name));return}
     say(P.text(r.e.node));
+    if(r.e.node===mboxNode(S.home))r.e.node.readAt=new Date(Math.max(P.now().getTime(),r.e.node.date.getTime())); /* read: no new mail now */
   });
 },{help:'FILE NAME'});
 function garble(s){ /* what a 36-bit binary looks like printed seven bits at a time */
@@ -425,10 +425,10 @@ cmd('DAYTIME','','',function(){
     ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds()));
 },{out:true});
 cmd('BLANK','','',function(){P.clear()});
-var USERS=[[2,'DET','SYSJB1','OPERATOR'],[3,13,'OPR','OPERATOR'],[4,14,'PTYCON','OPERATOR'],[7,21,'EMACS','KRAMER'],[11,33,'MM','HOLLIS'],[14,40,'TV','WEBER'],[17,25,'EXEC','LINDQUIST'],[19,44,'KERMIT','OSTROW']];
+var USERS=[[2,'DET','SYSJB1','OPERATOR'],[3,13,'OPR','OPERATOR'],[4,14,'PTYCON','OPERATOR'],[7,21,'EDIT','KRAMER'],[11,33,'RDMAIL','HOLLIS'],[14,40,'TV','WEBER'],[17,25,'EXEC','LINDQUIST'],[19,44,'EDT','OSTROW']];
 function jobs(){ /* the others, and the site's owner reading mail */
   var J=USERS.slice(),own=up(P.profile.owner);
-  if(own!=='OPERATOR'&&own!==me())J.push([21,37,'MM',own]);
+  if(own!=='OPERATOR'&&own!==me())J.push([21,37,'RDMAIL',own]);
   return J;
 }
 var BOOTED=Date.now();
@@ -521,8 +521,8 @@ topic('PSI-STATUS',report([' No program']));
 topic('SPOOLED-OUTPUT-ACTION',report([' SET SPOOLED-OUTPUT IMMEDIATE']));
 topic('STRUCTURE',report(['Status of structure PS:','Mount count: 0, open file count: 97, units in structure: 2','Public Domestic ','No users have PS: MOUNTed','No users are ACCESSing PS:',
   function(){return 'Users CONNECTed to PS: '+jobs().map(function(j){return j[3]}).concat(S.on?[me()]:[]).filter(function(u,i,A){return A.indexOf(u)===i}).join(', ')}]));
-topic('SUBSYSTEM-STATISTICS',report(['',' Subsys  Time(sec)   PGF/SEC   Nblocks   WS-size   Scounts'].concat([['EXEC',4127,'1.86',90213,'61.4',0],['MM',2210,'2.07',41187,'88.2',211],['EMACS',1876,'3.12',38804,'102.7',96],
-  ['MACRO',640,'4.40',12033,'71.9',38],['LINK',302,'5.18',6521,'93.0',37],['FORTRA',955,'3.61',17760,'124.5',29],['KERMIT',211,'0.94',3107,'40.3',18],['SYSTAT',58,'0.31',904,'22.6',412]].map(function(x){
+topic('SUBSYSTEM-STATISTICS',report(['',' Subsys  Time(sec)   PGF/SEC   Nblocks   WS-size   Scounts'].concat([['EXEC',4127,'1.86',90213,'61.4',0],['RDMAIL',210,'2.07',4187,'38.2',211],['EDIT',1876,'3.12',38804,'62.7',96],
+  ['MACRO',640,'4.40',12033,'71.9',38],['LINK',302,'5.18',6521,'93.0',37],['FORTRA',955,'3.61',17760,'124.5',29],['EDT',611,'0.94',13107,'90.3',18],['SYSTAT',58,'0.31',904,'22.6',412]].map(function(x){
     return tab(' '+x[0])+String(x[1]).padStart(12)+('    '+x[2].padStart(6))+String(x[3]).padStart(12)+('    '+x[4].padStart(6))+(x[0]==='EXEC'?'':String(x[5]).padStart(12));
   }),[''])));
 topic('SUPERIORS',report(['%No superior forks']));
@@ -556,22 +556,22 @@ function info(a){
   if(K.length!==1&&K.indexOf(w)<0){err('?'+(K.length?'Ambiguous':'Does not match switch or keyword')+' - "'+w+'"');return}
   INFO[K.length===1?K[0]:w].run(a.slice(1));
 }
-/* ---------- mail: each user's MAIL.TXT.1 in the login directory, as MM and the mailer keep it: each message after a line
-   "date,size;flags" (the size in characters, a line ending CR LF; the flags twelve octal digits, 1 seen, 2 deleted,
-   4 flagged, 10 answered), then its header lines, a blank line and the text. The site's letter is the first message in
-   the guest's, from the site's owner. MM, RDMAIL, the EXEC's mail check and FINGER all read the file. ---------- */
+/* ---------- mail: each user's MAIL.TXT.1 in the login directory, as DEC's MAILER writes it: each message after a line
+   "date,size;flags" (the size in characters, ten digits, a line ending CR LF; the flags twelve octal digits), then its
+   header lines, a blank line, the text and a line of ========. The site's letter is the first message in the guest's,
+   from the site's owner. RDMAIL and the EXEC's mail check read the file. ---------- */
 var MHOST='DEC20',ZONE=(function(){try{var z=new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(new Date()).filter(function(x){return x.type==='timeZoneName'})[0].value;return /^[A-Z]{3}$/.test(z)?z:'EST'}catch(e){return 'EST'}})();
 function mailSent(){return new Date(P.st.login.getTime()-36e5*3)}
 function mboxNode(home){var n=P.find((home==='/'?'':home)+'/mail.txt.1',true);return n&&n.type==='f'?n:null}
-function mstamp(d){return String(d.getDate()).padStart(2)+'-'+MON3[d.getMonth()]+'-'+String(d.getFullYear()).slice(2)+' '+tod(d)+'-'+ZONE} /* the date on a message's first line */
-function mdate(d){return DAY3[d.getDay()]+' '+d.getDate()+' '+MON3[d.getMonth()]+' '+String(d.getFullYear()).slice(2)+' '+tod(d)+'-'+ZONE} /* its Date: header, as MM of the time wrote it */
-var MSTAMP=/^ ?(\d{1,2})-([A-Z][a-z]{2})-(\d\d) (\d\d):(\d\d):(\d\d)-[A-Z]+,(\d+);(\d{12})$/;
+function mstamp(d){var y=d.getFullYear();return String(d.getDate()).padStart(2)+'-'+MON3[d.getMonth()]+'-'+(y>=1900&&y<2000?String(y).slice(2):y)+' '+tod(d)+'-'+ZONE} /* the date on a message's first line: ODTIM's own form, with the zone (mailer.mac) */
+function mdate(d){return d.getDate()+' '+MON3[d.getMonth()]+' '+d.getFullYear()+' '+P.p2(d.getHours())+P.p2(d.getMinutes())+'-'+ZONE} /* its Date: header: ODTIM with OT%4YR, OT%SPA, OT%NCO, OT%NSC, OT%TMZ (mailer.mac) */
+var MSTAMP=/^ ?(\d{1,2})-([A-Z][a-z]{2})-(\d\d|\d{4}) (\d\d):(\d\d):(\d\d)-[A-Z]+,(\d+);(\d{12})$/;
 function mailbox(home){ /* the messages in a MAIL.TXT.1: {i (its first line), date, flags, raw (its lines), text, head {from,to,cc,subject,date}, body} */
   var n=mboxNode(home);if(!n)return [];
   var R=P.body(n)||[],L=P.text(n),M=[],cur=null;
   L.forEach(function(t,i){
     var m=t.match(MSTAMP);
-    if(m){cur={i:i,date:new Date(2000+(+m[3]<50?+m[3]:+m[3]-100),MON3.indexOf(m[2]),+m[1],+m[4],+m[5],+m[6]),flags:parseInt(m[8],8),raw:[],text:[],head:{},body:[],bodyRaw:[]};M.push(cur);return}
+    if(m){cur={i:i,date:new Date(m[3].length===4?+m[3]:2000+(+m[3]<50?+m[3]:+m[3]-100),MON3.indexOf(m[2]),+m[1],+m[4],+m[5],+m[6]),flags:parseInt(m[8],8),raw:[],text:[],head:{},body:[],bodyRaw:[]};M.push(cur);return}
     if(!cur)return;
     cur.raw.push(R[i]);cur.text.push(t);
   });
@@ -584,24 +584,22 @@ function mailbox(home){ /* the messages in a MAIL.TXT.1: {i (its first line), da
   return M;
 }
 function mailWrite(home,M,owner,came){ /* the messages back into MAIL.TXT.1 (made if need be, in a directory the mailer writes in for its owner);
-  came: the mailer adding one, which is what makes it new mail (MM marking and expunging is not) */
+  came: the mailer adding one, which is what makes it new mail */
   var p=(home==='/'?'':home)+'/mail.txt.1',L=[];
-  M.forEach(function(m){L.push(mstamp(m.date)+','+m.size+';'+('000000000000'+m.flags.toString(8)).slice(-12));L=L.concat(m.raw)});
+  M.forEach(function(m){L.push(mstamp(m.date)+','+String(m.size).padStart(10,'0')+';'+('000000000000'+m.flags.toString(8)).slice(-12));L=L.concat(m.raw)});
   var n=P.find(p,true);
   if(n){n.body=L;n.size=0;if(came)n.date=new Date(Math.max(P.now().getTime(),(n.readAt?n.readAt.getTime():0)+1000))} /* written after it was read, though in the same second */else P.put(p,'f',{owner:owner||'operator',date:P.now(),body:L});
 }
-var MSGID=0;
-function mailMake(from,to,cc,subject,raw,date){ /* a message as the mailer delivers it: MM's header lines, and its ------- after the text
-  (TOPS-20 7.1 under KLH10: TYPE MAIL.TXT) */
-  var id=String(Math.floor(date.getTime()/1000)*7+12000000000).slice(0,11)+'.'+(++MSGID+8)+'.'+from.replace(/^.*</,'').replace(/>.*$/,'');
-  var h=['Date: '+mdate(date),'From: '+from,'Subject: '+subject,'To: '+to].concat(cc?['cc: '+cc]:[]).concat(['Message-ID: <'+id+'>','']),m={date:date,flags:0,raw:h.concat(raw,['-------'])};
+function mailMake(from,to,cc,subject,raw,date){ /* a message as MAILER delivers what MAIL hands it: Sender, Date, From, To, Cc (empty
+  or not) and Subject, the text, and three blanks and ======== after it (TOPS-20 6.1 under KLH10: MAIL, then TYPE MAIL.TXT) */
+  var h=['Sender: '+from,'Date: '+mdate(date),'From: '+from,'To: '+to,'Cc: '+cc,'Subject: '+subject,''],m={date:date,flags:0,raw:h.concat(raw,['   ========'])};
   m.size=m.raw.reduce(function(s,l){return s+mplain(l).length+2},0);
   return m;
 }
 function mplain(l){return String(P.lineOf(l)[0]).replace(/\u0003([^\u0004]*)(\u0004|$)/g,'$1').replace(/\u0005[\s\S]?/g,'').replace(/[\u0001-\u0004]/g,'')} /* a line's text, as TYPE shows it */
 function mailWho(m){var f=(m.head.from||'').replace(/^.*<([^>]*)>.*$/,'$1');return up(f.replace(/@.*$/,'').replace(/ at .*$/i,'').trim())} /* the user a message is from */
 function myMail(){return mailbox(S.home)}
-function newMail(home){var n=mboxNode(home||S.home);return !!n&&!(n.readAt>=n.date)} /* MALCHK: written since it was last read (MM, RDMAIL read it) */
+function newMail(home){var n=mboxNode(home||S.home);return !!n&&!(n.readAt>=n.date)} /* MALCHK: written since it was last read (RDMAIL, or TYPE, reads it) */
 function mailFrom(){ /* MALCHK (execsu.mac): "from %2M at %3\%4E", who last wrote MAIL.TXT.1 and when, with the date too once that is a day ago */
   var n=mboxNode(S.home),M=myMail(),m=M[M.length-1],d=n?n.date:mailSent();return 'from '+(m?mailWho(m):up(P.profile.owner))+' at '+(P.now()-d>=864e5?day(d)+' ':'')+tod(d);
 }
@@ -663,7 +661,7 @@ function run(a,raw,where){ /* R and RUN: the program the first word names, then 
   if(!a[0]){err('?Filename was not specified');return}
   var r=program(a[0].replace(/\/.*$/,''),where),sw=(a[0].match(/\/.*$/)||[''])[0]+a.slice(1).join('');
   if(!r.S.name){err('?Filename was not specified - "'+String(raw||a.join(' ')).replace(/\([^)]*\)/g,' ').trim().replace(/^[^\s\/]+\s*/,'')+'"');return}
-  if(!r.e){err('?File not found - "'+said(r.S)+'"');return}
+  if(!r.e){err('?File not found - "'+up(a[0].replace(/\/.*$/,''))+'"');return} /* the name as typed: RUN SYS:MM, R FINGER (TOPS-20 6.1 under KLH10) */
   if(sw&&!/^(\/U(S(E(-(S(E(C(T(I(O(N)?)?)?)?)?)?)?)?)?)?:\d+)+$/i.test(sw)){err(sw.charAt(0)==='/'?'?Does not match switch - "'+up(sw.split('/')[1].split(':')[0])+'"':'?Not confirmed');return}
   runFile(r,[]);
 }
@@ -707,38 +705,8 @@ function helpOn(a){
   say(P.text(e.node));
 }
 
-/* ---------- system programs: MM and FINGER ---------- */
-/* FINGER, as SRI-NIC's (finger.mac): PNTHDR's heading, PNTJOB's columns (user, personal name, job, program, idle time, a
-   period for a job at EXEC level, line), and PNTMAI's line about the user's MAIL.TXT.1 when there is one */
-var PNAME={GUEST:'Guest account'};
-function fingerRow(j,more){
-  var u=j[3],idle=j[3]===me()&&j[0]===JOB?0:(j[0]*13)%50, /* minutes */
-      id=!idle?'    ':idle<60?String(idle).padStart(4):Math.floor(idle/60)+':'+P.p2(idle%60);
-  return (more?' '.repeat(8+19+2):u.slice(0,8).padEnd(8)+' '+(PNAME[u]||'').slice(0,19).padEnd(19)+' ') /* OUTPAD: cut to the field, or filled out */+String(j[0]).padStart(3)+' '+j[2].padEnd(6)+' '+id+(j[2]==='EXEC'?'.':' ')+
-    (j[1]==='DET'?'    Detached':String(j[1]).padStart(3));
-}
-PROG.finger=function(a){
-  a=a||[];
-  var J=jobs().filter(function(j){return j[1]!=='DET'&&j[3]!=='OPERATOR'}).concat(S.on?[[JOB,TTY,'FINGER',me()]]:[]);
-  if(a[0]){
-    var u=up(a[0]),hit=J.filter(function(j){return j[3]===u});
-    if(!hit.length&&['GUEST','OPERATOR'].indexOf(u)<0){err('?No such user name - "'+u+'"');return}
-    var L=hit.map(function(j,i){return fingerRow(j,i>0)});
-    if(!L.length)L.push(u.padEnd(9)+'not logged in, last logout '+dt(new Date(P.now().getTime()-26*36e5)));
-    var mh=u===up(GUEST.user)?GUEST.home:u==='OPERATOR'?'/operator':null,MB=mh?mailbox(mh):[];
-    if(MB.length){ /* PNTMAI: new if written since it was last read */
-      var nd=mboxNode(mh),fresh=newMail(mh),lm=MB[MB.length-1];
-      L.push('',fresh?'New mail from '+mailWho(lm)+' at '+ampm(nd.date):'No new mail, '+(nd.readAt?'last read on '+ampm(nd.readAt):'never read'));
-      if(fresh)L.push(nd.readAt?' Last read on '+ampm(nd.readAt):' Never read');
-    }
-    say(L.concat(['']));
-    return;
-  }
-  var h=' User'.padEnd(8)+' Personal name'.padEnd(20)+' Job Subsys Idle TTY Terminal location';
-  say([h].concat(J.map(function(j){return fingerRow(j)})));
-};
-/* MM, and DEC's MAIL and RDMAIL: mm.js */
-['mm','mail','rdmail'].forEach(function(k){PROG[k]=function(a){later('mm.js',function(){T20[k](a||[])})}});
+/* ---------- DEC's mail programs in SYS:, MAIL and RDMAIL: mail.js ---------- */
+['mail','rdmail'].forEach(function(k){PROG[k]=function(a){later('mail.js',function(){T20[k](a||[])})}});
 
 /* ---------- the rest of the EXEC's commands, as each answers an ordinary user (the 6.1 EXEC's source, and the
    examples in the 6.1 Commands Reference Manual); and the programs in SYS: ---------- */
@@ -929,7 +897,7 @@ function getProg(a,raw){
 }
 BYNAME.GET.run=getProg;BYNAME.MERGE.run=getProg;
 BYNAME.START.run=function(){if(!FORK){err('?No program');return}if(FORK.kind==='user'){later('lang.js',function(){P.tops20.lang.start(FORK)});return}runFile(FORK,[])};
-BYNAME.CONTINUE.run=function(){if(!FORK){err('?No program');return}if(FORK.kind==='user'){later('lang.js',function(){P.tops20.lang.cont(FORK)});return}if(FORK.resume){FORK.resume();return}runFile(FORK,[])}; /* a program that went back to the EXEC (EMACS's ^X^C) goes on where it was */
+BYNAME.CONTINUE.run=function(){if(!FORK){err('?No program');return}if(FORK.kind==='user'){later('lang.js',function(){P.tops20.lang.cont(FORK)});return}if(FORK.resume){FORK.resume();return}runFile(FORK,[])}; /* a program that went back to the EXEC (DUMPER's ^C) goes on where it was */
 BYNAME.REENTER.run=function(){err(FORK?'?No REENTER address':'?No program')};
 BYNAME.RESET.run=function(){FORK=null};
 function saveProg(a){
@@ -1108,32 +1076,22 @@ PROG.edit=function(a){ /* R EDIT: no file in the rescan line; it asks again, for
   })();
 };
 
-/* ---------- the other programs in SYS:, as each starts. FORTRA, MACRO and LINK are in lang.js; PASCAL gives only the *
-   that asks for a command string. CTRL/C (or EXIT where there is one) goes back to the EXEC. ---------- */
+/* ---------- the other programs in SYS:, as each starts. FORTRA, MACRO and LINK are in lang.js.
+   CTRL/C (or EXIT where there is one) goes back to the EXEC. ---------- */
 function hlp(n){var h=helpFiles().filter(function(x){return x.name===n})[0];return h?P.text(h.node):[]}
 /* HELPER, the help module that FILCOM, MACRO and LINK load for /HELP: the program's HLP: file, or, when there is none, its
    warning and a blank line (FILCOM's and MACRO's /H with their .HLP files renamed away, TOPS-20 7.1 under KLH10) */
 function helper(n){var h=hlp(n);return h.length?h:['%HLRNHF No .HLP file on SYS:; I\'m sorry, I can\'t help you','']}
-function star10(help){
-  return function(){
-    (function loop(){P.ask('*',function(l){
-      if(l===null||l===P.INT)return;
-      if(help&&/^\s*\/H(ELP)?\s*$/i.test(l))say(hlp(help));
-      loop();
-    },true)})();
-  };
-}
 PROG.macro=function(){later('lang.js',function(){P.tops20.lang.macro()})};PROG.link=function(){later('lang.js',function(){P.tops20.lang.link()})};
-PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};PROG.pascal=star10('');
-/* FILCOM, DUMPER, KERMIT and SYSDPY: in tools.js */
-['filcom','dumper','kermit','sysdpy'].forEach(function(k){PROG[k]=function(a){later('tools.js',function(){T20[k](a||[])})}});
-PROG.emacs=function(a){later('emacs.js',function(){T20.emacs(a||[])})}; /* EMACS, the display editor: in emacs.js */
+PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};
+/* FILCOM, DUMPER and SYSDPY: in tools.js */
+['filcom','dumper','sysdpy'].forEach(function(k){PROG[k]=function(a){later('tools.js',function(){T20[k](a||[])})}});
 
-/* ---------- the programs whose code loads the first time one of them runs (edit.js, emacs.js, lang.js, tools.js,
-   mm.js): what they share with the EXEC ---------- */
+/* ---------- the programs whose code loads the first time one of them runs (edit.js, lang.js, tools.js,
+   mail.js): what they share with the EXEC ---------- */
 var T20=P.tops20={
   P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,JOB:JOB,TTY:TTY,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
-  up:up,say:say,err:err,dt:dt,day:day,tod:tod,ampm:ampm,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
+  up:up,say:say,err:err,dt:dt,day:day,tod:tod,hms:hms,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
   jobs:jobs,users:users,known:known,row:row,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
@@ -1143,7 +1101,7 @@ var T20=P.tops20={
 };
 function later(file,then){ /* load file, then go on; a file that does not arrive is a program that will not load */
   var ok;
-  P.queue(function(){return P.load(/^(tools|mm|lang|edit)\.js$/.test(file)?[file,'hlp.js']:file).then(function(x){ok=x})}); /* the programs that type their HLP: file */
+  P.queue(function(){return P.load(/^(tools|mail|lang|edit)\.js$/.test(file)?[file,'hlp.js']:file).then(function(x){ok=x})}); /* the programs that type their HLP: file */
   P.queue(function(){if(ok)then();else err('?Program could not be loaded')}); /* unverified wording */
 }
 
@@ -1154,7 +1112,7 @@ Phosphor.setup(function(Q){
   S.last=new Date(Q.now().getTime()-(26*60+43)*6e4-17e3);WELCOME=Q.profile.welcome;
   Q.profile.mailNotice=''; /* the EXEC says it itself, after the LOGIN.CMD files */
   if(Q.profile.mail.length&&!mboxNode(GUEST.home)){ /* the site's letter, delivered to the guest's MAIL.TXT.1 three hours before this login */
-    mailWrite(GUEST.home,[mailMake(up(Q.profile.owner)+'@'+MHOST,up(GUEST.user)+'@'+MHOST,'','Welcome',Q.profile.mail.slice(),mailSent())],GUEST.user);
+    mailWrite(GUEST.home,[mailMake(up(Q.profile.owner),up(GUEST.user),'','Welcome',Q.profile.mail.slice(),mailSent())],GUEST.user);
     mboxNode(GUEST.home).date=mailSent();
   }
   Q.profile.welcome=[function(){Q.queue(function(){say(WELCOME);afterLogin()});return jobLine(Q.now())[0]}];

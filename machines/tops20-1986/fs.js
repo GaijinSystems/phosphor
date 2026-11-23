@@ -20,7 +20,7 @@ Phosphor.setup(function(P){
   f('/system/login.cmd.1',['DEFINE GAMES: PS:<GAMES>','DEFINE HLP: PS:<HELP>']);
   /* what SYSJOB has PTYCON type at startup, to log in the OPR job: OPERATOR's password, in a file anyone may read */
   if(P.profile.rootPassword)f('/system/ptycon.ato.1',['SILENCE','LOG PTYCON.LOG','DEFINE 0 OPR','CONNECT 0','LOGIN OPERATOR '+String(P.profile.rootPassword||'').toUpperCase()+' OPERATOR','ENABLE','OPR']);
-  [['mm',236],['finger',18],['kermit',61],['emacs',164],['fortra',212],['pascal',143],['sysdpy',22]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1])});
+  [['fortra',212],['sysdpy',22]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1])});
   [['edit',25,dec(1985,8,20,7,47,20)],['macro',36,dec(1985,8,19,13,21,30)],['link',108,dec(1985,8,19,13,29,43)],['dumper',35,dec(1985,8,27,6,47,59)],
    ['filcom',9,dec(1985,8,20,7,49,38)],['mail',7,dec(1985,9,6,2,28,34)],['rdmail',6,dec(1985,9,5,13,44,50)]].forEach(function(x){exe('/subsys/'+x[0]+'.exe.1',x[1],x[2])});
   [['adventure',112],['old-adventure',74],['dungeon',96],['bkg',23],['brkout',14],['chess',38],['crime',61],['lugi',29],['moles',11],['startrek',44],['tech2',87],['sign',6]].forEach(function(x){exe('/games/'+x[0]+'.exe.1',x[1])});

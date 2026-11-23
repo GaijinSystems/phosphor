@@ -186,7 +186,7 @@ as that machine's mailer wrote it, and the machine's own mail program reads it, 
 | 4.3BSD | `/usr/spool/mail/guest` | sendmail 5.51 (Received, Date, From, Message-Id, To, Subject) | `mail` and `Mail` (Berkeley Mail 5.2, the `&` prompt), `/bin/mail` (as V7's), `from` |
 | IRIX | `/usr/mail/guest` | System V's `/bin/mail` | `mail`, System V's: `?`, `h`, `d`, `u`, `s`, numbers |
 | Debian | `/var/mail/guest` | exim4 | `mail` (bsd-mailx 8.1.2, the `&` prompt) |
-| TOPS-20 | `MAIL.TXT.1` | MM | `MM`, `RDMAIL` |
+| TOPS-20 | `MAIL.TXT.1` | DEC's MAILER (Sender, Date, From, To, Cc, Subject) | `RDMAIL`, DEC's: the messages since a date, or since it last read them |
 | Multics | `Guest.mbx` | `send_mail` | `read_mail`, `print_mail` |
 
 `mail user` sends what is typed next to a user of the same machine. Elsewhere (VM/370's reader aside, where the
@@ -409,7 +409,7 @@ does the same here): it fills in the rest, with guide words in parentheses, as i
 `DIRECTORY (OF FILES)`; Escape again gives the default, `*.*.*`. `?` lists what can come next
 and gives you your line back. File names are `NAME.TYP.n` in directories like `<GUEST>`;
 `DELETE` only marks a file, `UNDELETE` brings it back and `EXPUNGE` makes it go. `SYSTAT`,
-`FINGER`, `MM` (the mail) and `LOGOUT` are there, and after `LOGOUT`, `LOGIN GUEST` with any
+`RDMAIL` (the mail) and `LOGOUT` are there, and after `LOGOUT`, `LOGIN GUEST` with any
 password. `HELP ?` lists the topics; bare `CONNECT` goes back to the login directory, and `CONNECT <DIR>` moves you to a
 directory you own.
 `ENABLE` turns the `@` prompt into `$` and `DISABLE` turns it back, for anyone, as the real EXEC does; only
