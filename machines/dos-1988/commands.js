@@ -737,12 +737,19 @@ function formatC(sys,vol){
   })();
 }
 /* FORMAT C: on a disk that will not be written: the first track it formats fails, and FORMAT says why and stops, the
-   disk as it was. The messages are 3.30's FORMAT.COM's own, "Attempted write-protect violation" and "Format failure"
-   (MS-DOS 4.0's FORMAT.ASM, CheckError, has the layout: two CRLFs, the message, then the failure; 3.30's layout here
-   unverified) */
+   disk as it was. As MS-DOS 3.30's FORMAT.COM writes it (seen formatting a write-protected diskette under Bochs): the
+   head and cylinder line, then a CR and "Attempted write-protect violation" over it, then "Format failure" */
 function protectedC(){
-  var p=pri();
-  P.say(['','Head:   0 Cylinder: '+String(p.start).padStart(4),'','Attempted write-protect violation','Format failure']);
+  var p=pri(),head='Head:   0 Cylinder: '+String(p.start).padStart(4),msg='Attempted write-protect violation';
+  P.typeLine('');
+  P.typeLine(head,'',null,{open:!P.piped()});
+  P.queue(function(){ /* the CR: the message goes over the line, in it */
+    var out=document.getElementById('out'),l=out&&out.lastElementChild,t=l&&l.firstChild;
+    if(!t||t.nodeType!==3||t.data!==head)return;
+    return new Promise(function(res){setTimeout(function(){t.data='';res()},150)});
+  });
+  P.typeLine(msg);
+  P.typeLine('Format failure');
 }
 function wipe(){ /* every file and directory on C: gone; the devices are not on the disk, nor is the diskette */
   Object.keys(P.root.kids).forEach(function(k){if(!P.root.kids[k].dev&&'/'+k!==AROOT)delete P.root.kids[k]});

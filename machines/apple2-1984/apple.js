@@ -107,8 +107,16 @@ function draw(){
   var waiting=idleNow();
   if(!dirty)return;
   dirty=false;
-  var cur=waiting&&(blinkOn||calm);
+  var cur=waiting&&(blinkOn||calm),gr=loresRows();
+  if(gr&&!phos)phos=getComputedStyle(el).getPropertyValue('--phos').trim()||'#3dff7e';
   for(var r=0;r<24;r++){
+    if(r<gr){
+      var at=base(r)+(VID.page2?0x400:0),gs='G'+String.fromCharCode.apply(null,mem.subarray(at,at+40));
+      if(rows[r]&&rows[r].sig===gs)continue;
+      var gd=document.createElement('div');gd.className='line';gd.appendChild(loresCanvas(r));
+      if(rows[r])el.replaceChild(gd,rows[r].d);else el.appendChild(gd);
+      rows[r]={d:gd,sig:gs};continue;
+    }
     var segs=[],sig='';
     for(var c=0;c<cols();c++){
       var x=cell(r,c),inv=x[1]===1||x[1]===2&&blinkOn;
@@ -128,6 +136,42 @@ function draw(){
     if(rows[r])el.replaceChild(d,rows[r].d);else el.appendChild(d);
     rows[r]={d:d,sig:sig};
   }
+}
+/* the low-resolution picture, while the soft switches show it: each byte of the text page is two blocks, the low four
+   bits the upper one; a text row is two blocks down. The IIe here is on a green monochrome monitor, so the colours show
+   as the real one shows them there: each colour's four bits sent out as dots, lowest bit first, over and over across
+   the block (fourteen dots of the 560 the line has), the odd columns starting two dots on to keep the colour's phase,
+   as MAME's Apple II video draws its green monitor */
+var VID={gr:false,mix:false,page2:false,hires:false};
+function softSwitch(a){ /* $C050-$C057, read or written: graphics/text, mixed off/on, page 1/2, lo-res/hi-res */
+  var k=['gr','mix','page2','hires'][(a-0xC050)>>1],on=!!(a&1);
+  VID[k]=k==='gr'?!on:on;dirty=true;
+}
+function loresRows(){return VID.gr&&!VID.hires&&!col80?(VID.mix?20:24):0}
+function gbase(r){r&=0x1F;return 0x400|((r>>1)&3)<<8|(r&1)<<7|(r&0x18)*5} /* the monitor's GBASCALC: rows past 23 land in the page's unused bytes */
+function plot(x,y){
+  var a=(gbase(y>>1)+x)&0xFFFF,m=y&1?0xF0:0x0F;
+  mem[a]=mem[a]&~m|mem[0x30]&m; /* $30: the colour, in both halves of the byte */
+  if(a>=0x400&&a<0x800)dirty=true;
+}
+function scrn(x,y){var b=mem[(gbase(y>>1)+x)&0xFFFF];return y&1?b>>4:b&15}
+function setGr(){ /* the monitor's SETGR: graphics, mixed; the 40 rows of blocks cleared to black (and the colour with
+   them); the text window the four lines at the bottom, the cursor on the last */
+  VID.gr=true;VID.mix=true;VID.page2=false;VID.hires=false;
+  for(var r=0;r<20;r++)for(var c=0;c<40;c++)mem[base(r)+c]=0;
+  mem[0x30]=0;mem[WL]=0;mem[WW]=40;mem[WT]=20;mem[WB]=24;mem[CV]=23;dirty=true;
+}
+var phos='';
+function loresCanvas(r){
+  var cv=document.createElement('canvas');cv.width=560;cv.height=8;
+  cv.style.cssText='display:block;width:100%;height:1.28em;filter:drop-shadow(0 0 3px rgba(var(--phos-rgb),.7))';
+  var g=cv.getContext('2d'),at=base(r)+(VID.page2?0x400:0);
+  g.fillStyle=phos;
+  for(var c=0;c<40;c++)for(var h=0;h<2;h++){
+    var n=h?mem[at+c]>>4:mem[at+c]&15,bits=c&1?n*0x1111>>2:n*0x1111;
+    for(var k=0;k<14;k++)if(bits>>k&1)g.fillRect(c*14+k,h*4,1,4);
+  }
+  return cv;
 }
 function lineText(r){var s='';for(var c=0;c<cols();c++)s+=cell(r,c)[0];return s.replace(/ +$/,'')}
 
@@ -153,11 +197,12 @@ function keyNow(){return kq.length?kq.shift():null}
 function waitKey(f){var k=keyNow();if(k!==null){f(k);return}keyCb=f;mode='key';dirty=true}
 
 /* ---------- GETLN: the line input, with the escape key to move about and the right arrow to copy ---------- */
-function getln(prompt,cb,brk){
+function getln(prompt,cb,brk,pre){ /* pre: text already in the line as it starts (Integer BASIC's AUTO number), as if typed */
   if(prompt)out(prompt.charCodeAt(0));
   GL={buf:'',cb:cb,esc:false,prompt:prompt,brk:brk};
   mode='getln';dirty=true;
   if(DOS.exec&&DOS.exec.length){var l=DOS.exec.shift();say(l);glKey(13);return}
+  if(pre)for(var i=0;i<pre.length;i++)glKey(pre.charCodeAt(i));
   while(mode==='getln'&&kq.length)glKey(kq.shift());
   if(mode==='getln'&&S)S.say(lineText(mem[CV]));
 }
@@ -414,6 +459,7 @@ function peek(a){
   if(a===0xC000)return kq.length?kq[0]|0x80:lastKey&0x7F;
   if(a===0xC010){var k=kq.length?kq[0]:lastKey;if(kq.length)kq.shift();return k&0x7F}
   if(a===0xC030){P.click(.3,400);return 0}
+  if(a>=0xC050&&a<=0xC057){softSwitch(a);return 0}
   if(a>=0xC000)return 0; /* soft switches, cards and the ROM: the ROM is not copied here */
   if(a===222)return basic.errInfo().code;
   if(a===218)return basic.errInfo().line&255;
@@ -426,6 +472,7 @@ function poke(a,v){
   a&=0xFFFF;v&=255;
   if(a===0xC010){if(kq.length)kq.shift();return}
   if(a===0xC030){P.click(.3,400);return}
+  if(a>=0xC050&&a<=0xC057){softSwitch(a);return}
   if(a>=0xC000)return;
   if(a===216&&!(v&0x80)){basic.clearOnerr();return}
   if(a===WW||a===WL||a===WT||a===WB){mem[a]=v;fixWindow();return}
@@ -437,7 +484,7 @@ function fixWindow(){
   if(mem[WT]>23)mem[WT]=23;if(mem[WB]>24)mem[WB]=24;if(mem[WB]<=mem[WT])mem[WB]=mem[WT]+1;
   if(mem[CV]<mem[WT])mem[CV]=mem[WT];if(mem[CV]>=mem[WB])mem[CV]=mem[WB]-1;if(mem[CH]>=mem[WW])mem[CH]=0;
 }
-function textMode(){mem[WL]=0;mem[WW]=40;mem[WT]=0;mem[WB]=24;mem[INV]=0xFF;graphics=false;fixWindow()}
+function textMode(){mem[WL]=0;mem[WW]=40;mem[WT]=0;mem[WB]=24;mem[INV]=0xFF;mem[CV]=23;graphics=false;VID.gr=false;VID.page2=false;dirty=true;fixWindow()} /* the monitor's SETTXT: the whole screen text again, the cursor on the last line */
 
 /* ---------- the 6502, and the ROM routines it may call ---------- */
 var EXIT=0xC800;
@@ -575,7 +622,7 @@ function afterMonCpu(why){
 
 /* ---------- BASIC: the ] prompt, and running ---------- */
 function basicPrompt(){if(!isInt()||mem[CH])cr();prompt()} /* Integer BASIC gives its > on a new line, without a blank one */
-function prompt(){mode='busy';getln(isInt()?'>':']',immediate)}
+function prompt(){mode='busy';getln(isInt()?'>':']',immediate,null,isInt()?basic.auto():'')}
 function isInt(){return !!basic&&basic.lang==='I'}
 function toInt(){if(!isInt()){fpBasic=basic;basic=P.intbasic(MACH)}else basic.newProg()}
 function toFP(){if(isInt()){basic=fpBasic||P.applesoft(MACH);fpBasic=null}}
@@ -676,6 +723,8 @@ var MACH={
   htab:function(n){var x=n-1;while(x>=mem[WW]){x-=mem[WW];lf()}mem[CH]=x},
   vtab:function(n){mem[CV]=Math.max(mem[WT],Math.min(n-1,mem[WB]-1))},
   mode:function(v){mem[INV]=v},text:textMode,graphics:function(){graphics=true},
+  lores:setGr,color:function(c){mem[0x30]=(c&15)*17},plot:plot,scrn:scrn,
+  hlin:function(a,b,y){for(var x=a;x<=b;x++)plot(x,y)},vlin:function(a,b,x){for(var y=a;y<=b;y++)plot(x,y)},
   peek:peek,poke:poke,
   call:function(a){return {wait:'cpu',at:a}},
   slot:function(io,n){if(n===6)return {wait:'boot'};return null},
