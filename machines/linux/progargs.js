@@ -749,15 +749,17 @@ function initd(n){var f=P.find('/etc/init.d/'+n,true);return f&&f.type!=='d'&&/^
    where the unit cannot reload; then, and for any other action, the script's own case answers. This server has no polkit: the guest's
    systemctl, on a terminal, cannot start pkttyagent and is refused (trixie, booted, as the guest). Its sudo unit is masked: the hook ends the
    script at once, quietly */
-var OWN={ /* the scripts' own answers, where the hook leaves them be: [guest's lines, root's lines (if they differ), status] */
+var OWN={ /* the scripts' own answers, where the hook leaves them be: [guest's lines, root's lines (if they differ), status, root's status (if it
+   differs)]; root's as on the booted machine, at its serial console (trixie in QEMU, the machine's packages): the console is set up */
   'console-setup.sh':{status:[[]],stop:[[]],reload:[['Setting up console font and keymap.../lib/console-setup/console-setup.sh: 13: cannot create /run/console-setup/boot_completed: Permission denied',
     'setupcon: /etc/console-setup is not writable. No files will be saved there.','setupcon: We are not on the console, the console is left unconfigured.','done.'],
-    ['Setting up console font and keymap...setupcon: We are not on the console, the console is left unconfigured.','done.']],'try-restart':null},
-  'keyboard-setup.sh':{status:[[]],stop:[[]],reload:[["Setting up keyboard layout...Couldn't get a file descriptor referring to the console.","Couldn't get a file descriptor referring to the console.",
-    'setupcon: We are not on the console, the console is left unconfigured.','done.']],'try-restart':null},
+    ['Setting up console font and keymap...done.']],'try-restart':null},
+  'keyboard-setup.sh':{status:[[]],stop:[[]],reload:[['Setting up keyboard layout.../etc/console-setup/cached_setup_keyboard.sh: 7: cannot open /dev/tty1: Permission denied'].concat([2,3,4,5,6].map(function(n){
+    return '/etc/console-setup/cached_setup_keyboard.sh: '+(n+6)+': cannot open /dev/tty'+n+': Permission denied'}),["Couldn't get a file descriptor referring to the console.",
+    'setupcon: We are not on the console, the console is left unconfigured.','done.']),['Setting up keyboard layout...done.']],'try-restart':null},
   cron:{reload:[['Reloading configuration files for periodic command scheduler: cron.']]},
   networking:{reload:[['Reloading network interfaces configuration...ifdown: failed to open lockfile /run/network/.ifstate.lock: Permission denied','done.'],['Reloading network interfaces configuration...done.']]},
-  procps:{reload:[['sysctl: permission denied on key "kernel.core_pattern"','sysctl: permission denied on key "kernel.pid_max"'],[],1]},
+  procps:{reload:[['sysctl: permission denied on key "kernel.core_pattern"','sysctl: permission denied on key "kernel.pid_max"'],[],1,0]},
   'nethack-common':{reload:[[]]},'unattended-upgrades':{reload:null},'wtmpdb-update-boot':{reload:null}};
 D.initScript=function(S,a){
   var A=a[0]||'',I=INITD[S],root=P.st.user==='root',U=(S==='procps'?'systemd-sysctl':S.replace(/\.sh$/,''))+'.service';
@@ -766,7 +768,7 @@ D.initScript=function(S,a){
   var own=OWN[S]&&P.has(OWN[S],A)?OWN[S][A]:undefined;
   function usage(){P.typeLine('Usage:'+(I[4]||' /etc/init.d/'+S)+' '+I[0],I[1]?'err':undefined);st(I[2])}
   if(own===null){usage();return}
-  if(own){say(root&&own[1]?own[1]:own[0]);st(own[2]||0);return}
+  if(own){say(root&&own[1]?own[1]:own[0]);st((root&&own.length>3?own[3]:own[2])||0);return}
   if(A==='status'){P.exec('systemctl status '+U);return}
   var V={start:'Starting',stop:'Stopping',restart:'Restarting',reload:'Reloading',
     'force-reload':'Reloading','try-restart':'Restarting'}[A];
@@ -818,12 +820,30 @@ function ctime(d){var p=function(n){return String(n).padStart(2,'0')};return 'Su
 /* util-linux 2.41's wall: the message, from its words or what it reads, to every terminal whose mesg is y; here that is this one. Its lines
    are padded to 79 columns, and the header names whoever logged in on the terminal (getlogin), whatever su made of them since */
 D.progArgs.wall=function(a){
-  if(a.some(function(x){return /^-/.test(x)})){D.progFirst('wall',a);return}
+  var root=P.st.user==='root',banner=true,g=null,M=[];
+  for(var i=0;i<a.length;i++){
+    var x=a[i];
+    if(x==='--'){M=M.concat(a.slice(i+1));break}
+    if(x==='-'||!/^-/.test(x)){M.push(x);continue}
+    if(x==='-n'||x==='--nobanner'){if(root)banner=false;else err('wall: --nobanner is available only for root');continue}
+    if(x==='-h'||x==='--help'||x==='-V'||x==='--version'){D.progFirst('wall',[x==='-h'?'--help':x==='-V'?'--version':x]);return}
+    var m=/^(?:-([tg])(.*)|--(timeout|group)(?:=(.*))?)$/.exec(x);
+    if(m){var k=m[1]||m[3].charAt(0),v=m[2]||m[4];if(!v){v=a[++i];if(v===undefined){err("wall: option requires an argument -- '"+k+"'");err("Try 'wall --help' for more information.");st(1);return}}
+      if(k==='t'){if(!/^\d+$/.test(v)||+v===0){err('wall: invalid timeout argument: '+(/^\d+$/.test(v)?v:"'"+v+"'"));st(1);return}continue}
+      var G=P.text(P.find('/etc/group',true)).map(function(l){return l.split(':')}).filter(function(f){return /^\d+$/.test(v)?f[2]===v:f[0]===v})[0];
+      if(!G){err("wall: invalid group argument: '"+v+"'");st(1);return}
+      g=G;continue}
+    err("wall: invalid option -- '"+x.charAt(1)+"'");err("Try 'wall --help' for more information.");st(1);return;
+  }
+  /* -g: only terminals whose user (the one logged in on them) is in the group, as its primary group or a member */
+  var who=P.profile.user,pw=P.text(P.find('/etc/passwd',true)).map(function(l){return l.split(':')}).filter(function(f){return f[0]===who})[0];
+  var to=!g||g[3].split(',').indexOf(who)>=0||!!pw&&pw[3]===g[2];
   function send(T,pad){
     var B=' '.repeat(79),f=function(t){return pad?t.padEnd(79):t};
-    P.say([B,('Broadcast message from '+P.profile.user+'@'+P.st.hostname+' (ttyS0) ('+ctime(P.now())+'):').padEnd(79),B].concat(T.map(f),[B]));st(0);
+    if(to)P.say((banner?[B,('Broadcast message from '+P.profile.user+'@'+P.st.hostname+' (ttyS0) ('+ctime(P.now())+'):').padEnd(79),B]:[B]).concat(T.map(f),[B]));st(0);
   }
-  if(a.length){send([a.join(' ')],false);return}
+  if(M.length===1&&M[0]!=='-'){var F=P.find(M[0],true);if(F&&F.type!=='d'&&P.may&&P.may(F,'r')!==false){send(P.text(F),true);return}} /* a file it may read: its lines */
+  if(M.length){send([M.join(' ')],false);return}
   readIn(function(L){send(L,true)});
 };
 /* glibc 2.41's ldconfig: -p prints the cache, which anyone may read; making it is root's */
@@ -836,20 +856,85 @@ D.progArgs.ldconfig=function(a){
   if(!a.length&&P.st.user==='root'){st(0);return}
   D.progFirst('ldconfig',a);
 };
-/* procps 4.0.4's pmap: a process's mappings, for its owner and root. Another's process: only its name, and status 1; no such process: 42 */
-var BASHMAP='000065205f5ef000 188 r---- bash|000065205f61e000 804 r-x-- bash|000065205f6e7000 224 r---- bash|000065205f71f000 16 r---- bash|000065205f723000 36 rw--- bash|000065205f72c000 44 rw---   [ anon ]|000065207e3ca000 1836 rw---   [ anon ]|00007c49602b8000 8 rw---   [ anon ]|00007c49602ba000 160 r---- libc.so.6|00007c49602e2000 1420 r-x-- libc.so.6|00007c4960445000 344 r---- libc.so.6|00007c496049b000 16 r---- libc.so.6|00007c496049f000 8 rw--- libc.so.6|00007c49604a1000 52 rw---   [ anon ]|00007c49604ae000 60 r---- libtinfo.so.6.5|00007c49604bd000 80 r-x-- libtinfo.so.6.5|00007c49604d1000 56 r---- libtinfo.so.6.5|00007c49604df000 16 r---- libtinfo.so.6.5|00007c49604e3000 4 rw--- libtinfo.so.6.5|00007c49604e7000 8 rw---   [ anon ]|00007c49604e9000 16 r----   [ anon ]|00007c49604ed000 8 r----   [ anon ]|00007c49604ef000 8 r-x--   [ anon ]|00007c49604f1000 4 r---- ld-linux-x86-64.so.2|00007c49604f2000 160 r-x-- ld-linux-x86-64.so.2|00007c496051a000 44 r---- ld-linux-x86-64.so.2|00007c4960525000 8 r---- ld-linux-x86-64.so.2|00007c4960527000 4 rw--- ld-linux-x86-64.so.2|00007c4960528000 4 rw---   [ anon ]|00007ffd68f4c000 132 rw---   [ stack ]';
+/* procps 4.0.4's pmap: a process's mappings (pmaps.js), for its owner and root; another's process: only its name, and status 1; no such
+   process: 42. -x adds each mapping's resident and dirty kB, -X what smaps says of it (columns as wide as their names and numbers), -d
+   the offset and device with a summary, -p the file's path, -q leaves out the header and footer */
+var PMKEY=[[/^\/sbin\/init$/,'/sbin/init'],[/^\/usr\/lib\/systemd\/systemd-journald/,'/usr/lib/systemd/systemd-journald'],[/^\/usr\/lib\/systemd\/systemd-udevd/,'/usr/lib/systemd/systemd-udevd'],
+  [/^\/usr\/lib\/systemd\/systemd-timesyncd/,'/usr/lib/systemd/systemd-timesyncd'],[/^\/usr\/bin\/dbus-daemon/,'/usr/bin/dbus-daemon'],[/^\/usr\/sbin\/cron/,'/usr/sbin/cron -f'],
+  [/^\/usr\/lib\/systemd\/systemd-logind/,'/usr/lib/systemd/systemd-logind'],[/^sshd:/,'sshd:'],[/^\/sbin\/agetty/,'/sbin/agetty'],[/^\/bin\/login/,'/bin/login -p --'],
+  [/^\/usr\/sbin\/exim4/,'/usr/sbin/exim4'],[/^\/usr\/lib\/systemd\/systemd --user/,'/usr/lib/systemd/systemd --user'],[/^\(sd-pam\)/,'(sd-pam)'],[/^-?(ba)?sh$/,'bash']];
+function pmapsOf(key){ /* the compact table decoded: [start, perm, offset, device, inode, file, Size, Rss, Pss, Pss_Dirty, Referenced, Anonymous, dirty, THPeligible] */
+  var e=D.pmaps[key],F=e[0].split('|').map(function(x){var i=x.lastIndexOf(' ');return [x.slice(0,i),x.slice(i+1)]}),end=0,foff={};
+  return e[1].split(';').map(function(r){
+    var f=r.split(' '),st=f[0]?parseInt(f[0],16):end,file=f[3]!==''?F[+f[3]]:null,path=file?file[0]:'',ino=file?file[1]:'0',slash=path.charAt(0)==='/';
+    var off=f[2]!==''?parseInt(f[2],16):slash&&P.has(foff,path)?foff[path]:0,n=f.slice(5).map(Number),size=n[0];
+    if(slash)foff[path]=off+size*1024;end=st+size*1024;
+    var x=n.length>4?n.slice(4):[n[3],n[3],n[1],0]; /* Pss_Dirty, dirty, Referenced, THPeligible */
+    return {st:st,perm:{'':'r--p',x:'r-xp',w:'rw-p','-':'---p',s:'rw-s',S:'r--s'}[f[1]]||f[1],off:off,dev:f[4]||(slash&&ino!=='0'?'fe:01':'00:00'),ino:ino,path:path,
+      size:size,rss:n[1],pss:n[2],anon:n[3],pssd:x[0],dirty:x[1],ref:x[2],thp:x[3]};
+  });
+}
+function pmHex(n,w){var h=n.toString(16);return w?h.padStart(w,'0'):h}
+function pmapOut(p,M,o){ /* the lines for one process */
+  var L=[p.pid+':   '+p.cmd],q=o.q,mode=function(m){return m.perm.slice(0,3)+(m.perm.charAt(3)==='s'?'s':'-')+'-'};
+  var name=function(m){return !m.path||m.path==='[heap]'||m.path==='[vvar]'||m.path==='[vvar_vclock]'||m.path==='[vdso]'?'  [ anon ]':m.path==='[stack]'?'  [ stack ]':o.p?m.path:m.path.replace(/^.*\//,'')};
+  var sum=function(k){return M.reduce(function(t,m){return t+m[k]},0)};
+  if(o.X){
+    var C=['Size','Rss','Pss','Pss_Dirty','Referenced','Anonymous','KSM','LazyFree','ShmemPmdMapped','FilePmdMapped','Shared_Hugetlb','Private_Hugetlb','Swap','SwapPss','Locked','THPeligible','ProtectionKey'],
+      K=['size','rss','pss','pssd','ref','anon'],val=function(m,i){return i<6?m[K[i]]:i===15?m.thp:0},
+      R=M.map(function(m){return [pmHex(m.st),m.perm,pmHex(m.off,8),m.dev,m.ino].concat(C.map(function(c,i){return String(val(m,i))}),[!m.path?'':m.path.charAt(0)==='['?m.path:m.path.replace(/^.*\//,'')])}),
+      T=C.map(function(c,i){return String(M.reduce(function(t,m){return t+val(m,i)},0))}),H=['Address','Perm','Offset','Device','Inode'].concat(C),
+      W=H.map(function(h,i){return R.reduce(function(w,r){return Math.max(w,r[i].length)},q?0:Math.max(h.length,i>=5?T[i-5].length:0))});
+    var row=function(r){return r.slice(0,-1).map(function(x,i){return x.padStart(W[i])}).join(' ')+' '+r[r.length-1]};
+    if(!q)L.push(H.map(function(h,i){return h.padStart(W[i])}).join(' ')+' Mapping');
+    L=L.concat(R.map(row));
+    if(!q){var lead=' '.repeat(W.slice(0,5).reduce(function(t,w){return t+w+1},0));
+      L.push(lead+W.slice(5).map(function(w){return '='.repeat(w)+' '}).join(''));L.push(lead+T.map(function(t,i){return t.padStart(W[i+5])+' '}).join('')+'KB ')}
+    return L;
+  }
+  if(o.d){
+    if(!q)L.push('Address           Kbytes Mode  Offset           Device    Mapping');
+    M.forEach(function(m){var d=m.dev.split(':');L.push(pmHex(m.st,16)+' '+String(m.size).padStart(7)+' '+mode(m)+' '+pmHex(m.off,16)+' '+pmHex(parseInt(d[0],16),3)+':'+pmHex(parseInt(d[1],16),5)+' '+name(m))});
+    if(!q){var wp=0,sh=0;M.forEach(function(m){if(m.perm.charAt(3)==='s')sh+=m.size;else if(m.perm.charAt(1)==='w')wp+=m.size});
+      L.push('mapped: '+sum('size')+'K    writeable/private: '+wp+'K    shared: '+sh+'K')}
+    return L;
+  }
+  if(o.x){
+    if(!q)L.push('Address           Kbytes     RSS   Dirty Mode  Mapping');
+    M.forEach(function(m){L.push(pmHex(m.st,16)+' '+String(m.size).padStart(7)+' '+String(m.rss).padStart(7)+' '+String(m.dirty).padStart(7)+' '+mode(m)+' '+name(m))});
+    if(!q){L.push('---------------- ------- ------- ------- ');L.push('total kB'+String(sum('size')).padStart(16)+' '+String(sum('rss')).padStart(7)+' '+String(sum('dirty')).padStart(7))}
+    return L;
+  }
+  M.forEach(function(m){L.push(pmHex(m.st,16)+' '+(m.size+'K').padStart(7)+' '+mode(m)+' '+name(m))});
+  if(!q)L.push(' total '+String(sum('size')).padStart(16)+'K');
+  return L;
+}
 D.progArgs.pmap=function(a){
-  if(a.some(function(x){return !/^\d+$/.test(x)})){D.progFirst('pmap',a);return}
-  var rc=0,i=0;
-  (function next(){
-    if(i>=a.length){st(rc);return}
-    procOf(a[i++],function(p){
-      if(!p){rc=42;next();return}
-      P.typeLine(p.pid+':   '+p.cmd);
-      if(!/^-?(ba)?sh$/.test(p.cmd)||!(p.mine||P.st.user==='root')){rc=1;next();return} /* the maps of a shell of this terminal; another's are not to be read */
-      var t=0;say(BASHMAP.split('|').map(function(l){var f=l.split(' '),k=+f[1];t+=k;return f[0]+(k+'K').padStart(8)+' '+f.slice(2).join(' ')}).concat([' total '+String(t).padStart(16)+'K']));next();
-    });
-  })();
+  var o={},pids=[],kinds=0;
+  for(var i=0;i<a.length;i++){
+    var x=a[i];
+    if(/^\d+$/.test(x)){pids.push(x);continue}
+    if(x==='-XX'||/^-[cCnNA]|^--(read-rc|create-rc|range)/.test(x)||!/^-/.test(x)){D.progFirst('pmap',a);return}
+    var L={'--extended':'x','--device':'d','--quiet':'q','--show-path':'p','--help':'h','--version':'V'}[x];
+    var fl=L?[L]:/^--/.test(x)?null:x.slice(1).split('');
+    if(!fl){D.progFirst('pmap',a);return}
+    for(var j=0;j<fl.length;j++){var c=fl[j];if(!/^[xXdqphV]$/.test(c)){D.progFirst('pmap',a);return}if(/[xXd]/.test(c)&&!o[c])kinds++;o[c]=true}
+  }
+  if(o.h||o.V||!pids.length){D.progFirst('pmap',a);return}
+  if(kinds>1){err('pmap: options -c, -C, -d, -n, -N, -x, -X are mutually exclusive');st(1);return}
+  var rc=0,n=0;
+  P.queue(function(){if(!D.pmaps)return P.load(['pmaps.js'])});
+  P.queue(function(){
+    (function next(){
+      if(n>=pids.length){st(rc);return}
+      procOf(pids[n++],function(p){
+        if(!p){rc=42;next();return}
+        var k=PMKEY.filter(function(e){return e[0].test(p.cmd)})[0];
+        if(!(p.mine&&k[1]!=='(sd-pam)'||P.st.user==='root')||!k||!D.pmaps){P.typeLine(p.pid+':   '+p.cmd);rc=1;next();return} /* another's maps are not to be read */
+        say(pmapOut(p,pmapsOf(k[1]),o));next();
+      });
+    })();
+  });
 };
 /* util-linux 2.41's fdisk -l: the disks in /proc/partitions, which only root may open (the guest's fdisk -l lists none) */
 var FDISK=['Disk /dev/vda: 20 GiB, 21474836480 bytes, 41943040 sectors','Units: sectors of 1 * 512 = 512 bytes','Sector size (logical/physical): 512 bytes / 512 bytes',
@@ -866,60 +951,236 @@ D.progArgs.fdisk=function(a){
   });
   st(rc);
 };
-/* shadow 4.17's useradd: root's; the guest cannot lock /etc/passwd. A name alone adds the user and a group of the same name, with the next ids */
+/* the account files as they are now: users [name, uid, gid, gecos, home, shell] and groups [name, gid, members] */
+function pwd(){return P.text(P.find('/etc/passwd',true)).map(function(l){var f=l.split(':');return [f[0],+f[2],+f[3],f[4],f[5],f[6]]})}
+function grp(){return P.text(P.find('/etc/group',true)).map(function(l){var f=l.split(':');return [f[0],+f[2],f[3]?f[3].split(','):[]]})}
+function grpOf(x){return grp().filter(function(g){return /^\d+$/.test(x)?g[1]===+x:g[0]===x})[0]}
+function member(g,n){(D.member[g]=D.member[g]||[]).push(n)} /* a user added to a group that was there before (or root's) */
+function skel(home,owner,group,now,keep){['.bash_logout','.bashrc','.profile'].forEach(function(k){var f=P.find('/etc/skel/'+k,true);
+  if(f)P.put(home+'/'+k,'f',{owner:owner,group:group,mode:'-rw-r--r--',body:P.text(f).slice(),date:keep?f.date:now})})}
+/* shadow 4.17's useradd, root's (the guest cannot lock /etc/passwd). A user gets the next uid after the highest in 1000-60000 (a system
+   one, -r, the highest free below 1000), and a group of its own name (USERGROUPS_ENAB), with its uid as gid when that is free; -N puts it
+   in GROUP=100 (users). No home is made without -m (Debian's CREATE_HOME is unset); -m copies /etc/skel's files as they are. The shell
+   is /etc/default/useradd's SHELL=/bin/sh (trixie, the machine's account files, as root) */
 D.progArgs.useradd=function(a){
-  if(a.length!==1||/^-/.test(a[0])){D.progFirst('useradd',a);return}
-  if(P.st.user!=='root'){err('useradd: Permission denied.');err('useradd: cannot lock /etc/passwd; try again later.');st(1);return}
-  var n=a[0],have=P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===n});
-  if(have){err("useradd: user '"+n+"' already exists");st(9);return}
-  D.added.push([n,1002+D.added.length]);st(0);
-};
-/* adduser 3.152 (trixie), root's: the user, its group and home with /etc/skel's files are made first, quietly (the info: lines only with
-   --verbose), then passwd and chfn ask their questions; a password retyped wrong may be tried again. The guest's is the refusal */
-D.progArgs.adduser=function(a){
-  if(P.st.user!=='root'){D.progFirst('adduser',a);return}
-  var N=a.filter(function(x){return !/^-/.test(x)});
-  if(N.length!==1){err('fatal: Only one or two names allowed.');st(51);return}
-  var n=N[0];
-  if(P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===n})){err("fatal: The user `"+n+"' already exists.");st(11);return}
-  var u=[n,1002+D.added.length,'/bin/bash',',,,',true],G=['','','','',''];D.added.push(u);
-  var now=P.now();P.put('/home/'+n,'d',{owner:n,mode:'drwx------',date:now});
-  ['.bash_logout','.bashrc','.profile'].forEach(function(k){var s=P.find('/etc/skel/'+k,true);if(s)P.put('/home/'+n+'/'+k,'f',{owner:n,body:P.text(s).slice(),date:now})});
-  function sig(p){err('fatal: `/bin/'+p+' '+n+"' exited from signal 2. Exiting.");st(83)}
-  function pw(){P.ask('New password: ',function(p1){if(p1===P.INT){sig('passwd');return}P.ask('Retype new password: ',function(p2){
-    if(p2===P.INT){sig('passwd');return}
-    if(p1===p2){P.typeLine('passwd: password updated successfully');chfn();return}
-    say(['Sorry, passwords do not match.','passwd: Authentication token manipulation error','passwd: password unchanged',"warn: `/bin/passwd "+n+"' failed with status 10. Continuing.",'warn: wrong password given or password retyped incorrectly']);
-    (function again(){P.ask('Try again? [y/N] ',function(l){if(l===P.INT){st(1);return}if(/^y/i.test(l||''))pw();else if(!l||/^n/i.test(l))chfn();else again()})})();
-  },false,true)},false,true)}
-  function chfn(){
-    say(['Changing the user information for '+n,'Enter the new value, or press ENTER for the default']);
-    var Q=['Full Name','Room Number','Work Phone','Home Phone','Other'],i=0;
-    (function q(){
-      if(i===Q.length){u[3]=G.slice(0,4).join(',')+(G[4]?','+G[4]:'');ok();return}
-      P.ask('\t'+Q[i]+' ['+G[i]+']: ',function(l){if(l===P.INT){sig('chfn');return}if(l)G[i]=l;i++;q()});
-    })();
+  var o={G:[]},name=[],ARG={s:'shell',d:'home',u:'uid',g:'gid',G:'groups',c:'comment',e:'expire',b:'base',k:'skel',K:'key',p:'password',f:'inactive',R:'root',P:'prefix',Z:'selinux'},
+    LONG={'create-home':'m','no-create-home':'M','no-user-group':'N','system':'r','non-unique':'o','user-group':'U','help':'h','defaults':'D','shell':'s','home-dir':'d','uid':'u','gid':'g','groups':'G','comment':'c','expiredate':'e','badname':'badname'};
+  for(var i=0;i<a.length;i++){
+    var x=a[i];
+    if(x==='--'){name=name.concat(a.slice(i+1));break}
+    if(/^--./.test(x)){var m=/^--([^=]+)(=(.*))?$/.exec(x),k=LONG[m[1]];if(!k){err("useradd: unrecognized option '"+x+"'");D.progFirst('useradd',[]);return}
+      if(k==='badname'){o.badname=true;continue}
+      if(ARG[k]){var v=m[2]?m[3]:a[++i];if(v===undefined){err("useradd: option '--"+m[1]+"' requires an argument");D.progFirst('useradd',[]);return}if(k==='G')o.G=o.G.concat(v.split(','));else o[k]=v}else o[k]=true;continue}
+    if(/^-./.test(x)){
+      for(var j=1;j<x.length;j++){var c=x.charAt(j);
+        if(ARG[c]){var w=x.slice(j+1)||a[++i];if(w===undefined){err("useradd: option requires an argument -- '"+c+"'");D.progFirst('useradd',[]);return}if(c==='G')o.G=o.G.concat(w.split(','));else o[c]=w;break}
+        if(/[mMNroUhD]/.test(c)){o[c]=true;continue}
+        err("useradd: invalid option -- '"+c+"'");D.progFirst('useradd',[]);return;
+      }
+      continue;
+    }
+    name.push(x);
   }
-  function ok(){P.ask('Is the information correct? [Y/n] ',function(l){if(l===P.INT){st(1);return}if(!l||/^y/i.test(l))st(0);else if(/^n/i.test(l))chfn();else ok()})}
-  pw();
+  if(o.h){D.progFirst('useradd',['-h']);return}
+  if(o.D&&!name.length){say(['GROUP=100','GROUPS=','HOME=/home','INACTIVE=-1','EXPIRE=','SHELL=/bin/sh','SKEL=/etc/skel','USRSKEL=/usr/etc/skel','CREATE_MAIL_SPOOL=no','LOG_INIT=yes']);st(0);return}
+  if(name.length!==1){D.progFirst('useradd',[]);return}
+  if(o.m&&o.M){err('useradd: options -m and -M conflict');D.progFirst('useradd',[]);return}
+  if(o.badname)err('useradd: WARNING: --badname is deprecated and will be removed');
+  if(P.st.user!=='root'){err('useradd: Permission denied.');err('useradd: cannot lock /etc/passwd; try again later.');st(1);return}
+  var n=name[0],U=pwd(),G=grp();
+  if(o.c!==undefined&&/[:\n]/.test(o.c)){err("useradd: invalid comment '"+o.c+"'");st(3);return}
+  if(o.u!==undefined&&!/^\d+$/.test(o.u)){err("useradd: invalid user ID '"+o.u+"'");st(3);return}
+  if(o.e!==undefined&&o.e!==''&&!/^\d{4}-\d{1,2}-\d{1,2}$/.test(o.e)&&!/^-?\d+$/.test(o.e)){err("useradd: invalid date '"+o.e+"'");st(3);return}
+  if(U.some(function(u){return u[0]===n})){err("useradd: user '"+n+"' already exists");st(9);return}
+  var g0=o.g!==undefined?grpOf(o.g):null;
+  if(o.g!==undefined&&!g0){err("useradd: group '"+o.g+"' does not exist");st(6);return}
+  var bad=o.G.filter(function(x){return !grpOf(x)})[0];
+  if(bad!==undefined){err("useradd: group '"+bad+"' does not exist");st(6);return}
+  var used=function(L,k){return function(id){return L.some(function(r){return r[k]===id})}},uU=used(U,1),gU=used(G,1);
+  function down(f){for(var id=999;id>=100;id--)if(!f(id))return id;return 999}
+  function next(L,k){var m=999;L.forEach(function(r){if(r[k]>=1000&&r[k]<=60000&&r[k]>m)m=r[k]});return m+1}
+  var uid;
+  if(o.u!==undefined){uid=+o.u;if(uU(uid)&&!o.o){err('useradd: UID '+uid+' is not unique');st(4);return}}
+  else uid=o.r?down(uU):next(U,1);
+  var gid,own=!g0&&!o.N;
+  if(g0)gid=g0[1];else if(o.N)gid=100;else gid=!gU(uid)?uid:o.r?down(gU):next(G,1);
+  var shell=o.s||'/bin/sh',home=o.d||'/home/'+n,hf=P.find(home,true);
+  if(o.s){var sf=P.find(shell,true);if(!sf||sf.type==='d'||!/x/.test(sf.mode||''))err("useradd: Warning: missing or non-executable shell '"+shell+"'")}
+  if(own)D.grps.push([n,gid]);
+  D.added.push({n:n,uid:uid,gid:gid,gecos:o.c||'',home:home,shell:shell});
+  o.G.forEach(function(x){member(grpOf(x)[0],n)});
+  if(o.m){
+    if(hf){err('useradd: warning: the home directory '+home+' already exists.');err('useradd: Not copying any file from skel directory into it.')}
+    else{var gn=own?n:(g0?g0[0]:'users'),now=P.now();P.put(home,'d',{owner:n,group:gn,mode:'drwx------',date:now});skel(home,n,gn,now,true)}
+  }
+  st(0);
 };
-/* util-linux 2.41's script with -c: the command run, and what it printed kept in the file (typescript unless named), with the lines
-   script writes around it; -q leaves out the two on the terminal. Without -c it starts a shell, which is its first answer */
+/* adduser 3.152 (trixie), root's; the guest's is the refusal. Its forms: adduser USER (a user, its own group with the same id, the lowest
+   free in 1000-59999, home /home/USER made from /etc/skel, shell /bin/bash, and the group users; then passwd and chfn ask their questions,
+   unless --disabled-password/--disabled-login or --comment say otherwise), adduser --system USER (the lowest free uid in 100-999, nogroup
+   or with --group its own, home /nonexistent, shell /usr/sbin/nologin) and adduser USER GROUP (an existing user into an existing group).
+   It says what it does with --verbose, and more with --debug (trixie, the machine's account files, as root) */
+D.progArgs.adduser=function(a){
+  var o={},N=[],VAL={home:1,shell:1,uid:1,gid:1,ingroup:1,gecos:1,comment:1,conf:1,firstuid:1,lastuid:1,firstgid:1,lastgid:1,'extrausers':0},
+    FLAG={'disabled-password':1,'disabled-login':1,system:1,group:1,quiet:1,q:1,debug:1,verbose:1,'no-create-home':1,'add-extra-groups':1,'allow-all-names':1,'allow-bad-names':1,help:1,h:1,version:1,v:1};
+  for(var i=0;i<a.length;i++){
+    var x=a[i],m=/^--?([^=]+)(=(.*))?$/.exec(x);
+    if(x==='--'){N=N.concat(a.slice(i+1));break}
+    if(!m||x==='-'){N.push(x);continue}
+    var k=m[1];
+    if(VAL[k]){var v=m[2]?m[3]:a[++i];if(v===undefined){err('Option '+k+' requires an argument');usage(51);return}o[k]=v;continue}
+    if(FLAG[k]){o[k]=true;continue}
+    err('Unknown option: '+k);usage(51);return;
+  }
+  function usage(rc){D.progFirst('adduser',['--help']);if(rc)P.queue(function(){P.status(rc)})}
+  if(o.help||o.h){usage(0);return}
+  if(o.version||o.v){D.progFirst('adduser',['--version']);return}
+  if(P.st.user!=='root'){D.progFirst('adduser',['bob']);return}
+  if(o.comment===undefined&&o.gecos!==undefined)o.comment=o.gecos;
+  var q=o.quiet||o.q,dbg=o.debug,vb=(o.verbose||dbg)&&!q,U=pwd(),G=grp(),info=function(t){if(vb)err('info: '+t)},debug=function(t){if(dbg)err('debug: '+t)};
+  if(N.length<1||N.length>2||(N.length===2&&(o.system||o.group))){err('fatal: Only one or two names allowed.');st(51);return}
+  if(N.length===2){ /* adduser USER GROUP */
+    var who=U.filter(function(u){return u[0]===N[0]})[0],g=grpOf(N[1]);
+    if(!who){err("fatal: The user `"+N[0]+"' does not exist.");st(12);return}
+    if(!g||/^\d+$/.test(N[1])){err("fatal: The group `"+N[1]+"' does not exist.");st(12);return}
+    if(g[2].indexOf(N[0])>=0){err("warn: The user `"+N[0]+"' is already a member of `"+N[1]+"'.");st(0);return}
+    info("Adding user `"+N[0]+"' to group `"+N[1]+"' ...");debug('executing systemcall: /usr/sbin/usermod -a -G '+N[1]+' '+N[0]);
+    member(N[1],N[0]);st(0);return;
+  }
+  var n=N[0],have=U.filter(function(u){return u[0]===n})[0],now=P.now();
+  if(o.comment!==undefined&&/[:\n]/.test(o.comment)){err('unwanted chars in comment at /usr/sbin/adduser line 364.');st(255);return}
+  var uU=function(id){return U.some(function(u){return u[1]===id})},gU=function(id){return G.some(function(g){return g[1]===id})};
+  if(o.system){
+    if(have){if(have[1]>=1000){err("fatal: The user `"+n+"' already exists, but is not a system user. Exiting.");st(13);return}st(0);return}
+    if(o.uid!==undefined&&uU(+o.uid)){err("fatal: The user `"+n+"' already exists with a different UID. Exiting.");st(13);return}
+    var sg=o.ingroup!==undefined?grpOf(o.ingroup):o.gid!==undefined?grpOf(o.gid):null;
+    if(o.ingroup!==undefined&&!sg){err("fatal: The group `"+o.ingroup+"' does not exist.");st(12);return}
+    if(o.gid!==undefined&&!sg&&!o.group){err('fatal: No group with GID '+o.gid+' found.');st(12);return}
+    debug('check_user_group 1 called, make_group_also '+(o.group?1:0));debug('return from check_user_group');
+    var su=o.uid!==undefined?+o.uid:(function(){for(var id=100;id<=999;id++)if(!uU(id))return id})();
+    if(o.uid===undefined){info('Selecting UID from range 100 to 999 ...');if(vb)err('')}
+    var sgid,sgn;
+    if(o.group){sgid=o.gid!==undefined?+o.gid:(function(){for(var id=100;id<=999;id++)if(!gU(id))return id})();sgn=n;if(o.gid===undefined)info('Selecting GID from range 100 to 999 ...')}
+    else if(sg){sgid=sg[1];sgn=sg[0]}else{sgid=65534;sgn='nogroup'}
+    var sh=o.shell||'/usr/sbin/nologin',hm=o.home||'/nonexistent';
+    info("Adding system user `"+n+"' (UID "+su+") ...");
+    if(o.group){info("Adding new group `"+n+"' (GID "+sgid+") ...");D.grps.push([n,sgid])}
+    info("Adding new user `"+n+"' (UID "+su+") with group `"+sgn+"' ...");
+    debug('executing systemcall_useradd (0): /sbin/useradd -r -K SYS_UID_MIN=100 -K SYS_UID_MAX=999 -d '+hm+' -g '+sgn+' -s '+sh+' -u '+su+' '+n);
+    D.added.push({n:n,uid:su,gid:sgid,gecos:o.comment||'',home:hm,shell:sh});
+    if(hm==='/nonexistent'||o['no-create-home'])info("Not creating `"+hm+"'.");
+    else if(!P.find(hm,true)){info("Creating home directory `"+hm+"' ...");P.put(hm,'d',{owner:n,group:sgn,mode:'drwxr-xr-x',date:now})}
+    st(0);return;
+  }
+  if(have){err("fatal: The user `"+n+"' already exists.");st(11);return}
+  var ig=o.ingroup!==undefined?grpOf(o.ingroup):null;
+  if(o.ingroup!==undefined&&(!ig||/^\d+$/.test(o.ingroup))){err("fatal: The group `"+o.ingroup+"' does not exist.");st(12);return}
+  var gg=o.gid!==undefined?G.filter(function(g){return g[1]===+o.gid})[0]:null;
+  if(o.gid!==undefined&&!gg){err('fatal: No group with GID '+o.gid+' found.');st(12);return}
+  var mk=!ig&&!gg,uid;
+  debug('primary_gid '+(gg?gg[1]:-1)+', supplemental groups users');debug('check_user_group 0 called, make_group_also '+(mk?1:0));debug('return from check_user_group');
+  info("Adding user `"+n+"' ...");
+  if(o.uid!==undefined){uid=+o.uid;if(mk&&gU(uid)){err('fatal: The GID '+uid+' is already in use.');st(21);return}}
+  else{info('Selecting UID/GID from range 1000 to 59999 ...');for(uid=1000;uid<=59999;uid++)if(!uU(uid)&&(!mk||!gU(uid)))break;debug('new_uid '+uid+' selected')}
+  var gid=mk?uid:(ig||gg)[1],gname=mk?n:(ig||gg)[0];
+  debug('primary_gid defined '+(gg?gg[1]:-1)+', ingroup_name '+(ig?ig[0]:-1));debug('make_group_also '+(mk?1:0));
+  var shell=o['disabled-login']?'/usr/sbin/nologin':o.shell||'/bin/bash',home=o.home||'/home/'+n;
+  if(mk){info("Adding new group `"+n+"' ("+gid+") ...");debug('executing systemcall_useradd (0): /sbin/groupadd -g '+gid+' '+n);D.grps.push([n,gid])}
+  info("Adding new user `"+n+"' ("+uid+") with group `"+gname+' ('+gid+")' ...");
+  debug('creating new user '+n+' with home_dir '+home+' and shell '+shell);debug('executing systemcall_useradd (0): /sbin/useradd -d '+home+' -g '+gid+' -s '+shell+' -u '+uid+' '+n);
+  if(uU(uid)){err('useradd: UID '+uid+' is not unique');err("fatal: `/sbin/useradd -d "+home+' -g '+gid+' -s '+shell+' -u '+uid+' '+n+"' returned error code 4. Exiting.");st(82);return} /* the group made just before stays */
+  if(o.shell){var sf=P.find(shell,true);if(!sf||sf.type==='d'||!/x/.test(sf.mode||''))err("useradd: Warning: missing or non-executable shell '"+shell+"'")}
+  var u={n:n,uid:uid,gid:gid,gecos:o.comment||'',home:home,shell:shell};D.added.push(u);
+  if(P.find(home,true)){err('warn: The home dir '+home+' you specified already exists.');err('');err("warn: The home directory `"+home+"' already exists.  Not touching this directory.");
+    var hf=P.find(home,true);if(hf.owner!==n)err("warn: Warning: The home directory `"+home+"' does not belong to the user you are currently creating.")}
+  else if(o['no-create-home'])info("Not creating home directory `"+home+"'.");
+  else{info("Creating home directory `"+home+"' ...");P.put(home,'d',{owner:n,group:gname,mode:'drwx------',date:now});info("Copying files from `/etc/skel' ...");skel(home,n,gname,now,false)}
+  function sig(p){err('fatal: `/bin/'+p+' '+n+"' exited from signal 2. Exiting.");st(83)}
+  function pw(){
+    debug('executing systemcall_or_warn: /bin/passwd '+n);
+    var tries=0;
+    (function ask(){P.ask('New password: ',function(p1){if(p1===P.INT){sig('passwd');return}P.ask('Retype new password: ',function(p2){
+      if(p2===P.INT){sig('passwd');return}
+      if(p1===''&&++tries<3){P.typeLine('No password has been supplied.');ask();return}
+      if(p1!==''&&p1===p2){P.typeLine('passwd: password updated successfully');debug('systemcall_or_warn /bin/passwd '+n+' return value 0');gecos();return}
+      say((p1===''?['No password has been supplied.']:['Sorry, passwords do not match.']).concat(['passwd: Authentication token manipulation error','passwd: password unchanged',"warn: `/bin/passwd "+n+"' failed with status 10. Continuing.",'warn: wrong password given or password retyped incorrectly']));
+      (function again(){P.ask('Try again? [y/N] ',function(l){if(l===P.INT){st(1);return}if(/^y/i.test(l||''))pw();else if(!l||/^n/i.test(l))gecos();else again()})})();
+    },false,true)},false,true)})();
+  }
+  function gecos(){
+    if(o.comment!==undefined){debug('executing systemcall: /sbin/usermod -c '+o.comment+' '+n);if(o.comment==='')err('usermod: no changes');extra();return}
+    debug('executing systemcall: /bin/chfn '+n);u.gecos=',,,';chfn();
+  }
+  var F=['','','','',''];
+  function chfn(){
+    var Q=['Full Name','Room Number','Work Phone','Home Phone','Other'],i=0; /* asked again, what was given before is the default */
+    say(['Changing the user information for '+n,'Enter the new value, or press ENTER for the default']);
+    (function q(){
+      if(i===Q.length){u.gecos=F.slice(0,4).join(',')+(F[4]?','+F[4]:'');ok();return}
+      P.ask('\t'+Q[i]+' ['+F[i]+']: ',function(l){if(l===P.INT){sig('chfn');return}if(l)F[i]=l;i++;q()});
+    })();
+    function ok(){P.ask('Is the information correct? [Y/n] ',function(l){if(l===P.INT){st(1);return}if(!l||/^y/i.test(l))extra();else if(/^n/i.test(l))chfn();else ok()})}
+  }
+  function extra(){
+    info("Adding new user `"+n+"' to supplemental / extra groups `users' ...");info("Adding user `"+n+"' to group `users' ...");
+    member('users',n);debug('executing systemcall: /bin/gpasswd -M '+grpOf('users')[2].join(',')+' users');st(0);
+  }
+  if(o['disabled-password']||o['disabled-login'])gecos();else pw();
+};
+/* util-linux 2.41's script: with -c the command run, without it a shell (the user's, here this bash) until exit; what the terminal showed
+   kept in the file (typescript unless named; -a adds to it), with the lines script writes around it; -q leaves out the two on the
+   terminal. script's own status is 0 unless -e (-c's command's or the shell's then) */
 D.progArgs.script=function(a){
-  var q=false,c=null,f=null;
-  for(var i=0;i<a.length;i++){var x=a[i];if(x==='-q'||x==='--quiet')q=true;else if((x==='-c'||x==='--command')&&i+1<a.length)c=a[++i];else if(/^-/.test(x)||f!==null){D.progFirst('script',a);return}else f=x}
-  if(c===null){D.progFirst('script',a);return}
+  var q=false,c=null,f=null,app=false,ec=false;
+  for(var i=0;i<a.length;i++){var x=a[i];if(x==='-q'||x==='--quiet')q=true;else if(x==='-a'||x==='--append')app=true;else if(x==='-e'||x==='--return')ec=true;
+    else if((x==='-c'||x==='--command')&&i+1<a.length)c=a[++i];else if(/^-/.test(x)||f!==null){D.progFirst('script',a);return}else f=x}
   f=f||'typescript';
   var t0=P.now(),iso=function(d){var p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+'+00:00'};
+  var head='Script started on '+iso(t0)+' ['+(c!==null?'COMMAND="'+c+'" ':'')+'TERM="'+(P.env.TERM||'')+'" TTY="/dev/ttyS0" COLUMNS="'+P.columns()+'" LINES="24"]';
+  function save(out,rc){if(f!=='/dev/null')P.writeFile(f,[head].concat(out.map(function(l){return l+'\r'}),['','Script done on '+iso(P.now())+' [COMMAND_EXIT_CODE="'+rc+'"]']),app)}
   if(!q)P.typeLine("Script started, output log file is '"+f+"'.");
+  if(c===null){ /* the shell: what it showed is read back off the screen as it ends */
+    var mark=null;
+    P.queue(function(){var o=document.getElementById('out');mark=o&&o.lastElementChild});
+    D.scriptShell(function(rc){
+      var L=[],e=mark&&mark.isConnected?mark.nextElementSibling:null;
+      for(;e;e=e.nextElementSibling)L.push(e.textContent);
+      save(L,rc);if(!q)P.typeLine('Script done.');st(ec?rc:0);
+    });
+    return;
+  }
   P.capture(c,null,function(out){
     var rc=P.statusNow();
-    say(out);
-    if(f!=='/dev/null')P.writeFile(f,['Script started on '+iso(t0)+' [COMMAND="'+c+'" TERM="'+(P.env.TERM||'')+'" TTY="/dev/ttyS0" COLUMNS="'+P.columns()+'" LINES="24"]'].concat(out.map(function(l){return l+'\r'}),['','Script done on '+iso(P.now())+' [COMMAND_EXIT_CODE="'+rc+'"]']),false);
+    say(out);save(out,rc);
     if(!q)P.typeLine('Script done.');
-    st(0);
+    st(ec?rc:0);
   });
 };
+/* shadow 4.17's chsh and chfn, the guest's: the options are looked at first (chfn may change only the room and the phones,
+   login.defs' CHFN_RESTRICT rwh), then PAM asks for the guest's own password, which a visitor does not have (trixie, as the guest) */
+function chUser(prog,a,opts,restrict){
+  var who=null,i;
+  for(i=0;i<a.length;i++){var x=a[i];
+    if(x==='--help'||x==='-h'&&prog==='chsh'){say(D.usageOf(prog));st(0);return}
+    var m=/^--([\w-]+)(=.*)?$/.exec(x),L=m?opts.long[m[1]]:null;
+    if(m&&!L){err(prog+": unrecognized option '"+x+"'");err(D.usageOf(prog).join('\n'));st(2);return}
+    if(L){if(restrict.indexOf(L)>=0&&P.st.user!=='root'){err(prog+': Permission denied.');st(1);return}if(!m[2])i++;continue}
+    if(/^-./.test(x)){var c=x.charAt(1);
+      if(opts.arg.indexOf(c)<0){err(prog+": invalid option -- '"+c+"'");err(D.usageOf(prog).join('\n'));st(2);return}
+      if(restrict.indexOf(c)>=0&&P.st.user!=='root'){err(prog+': Permission denied.');st(1);return}
+      if(x.length===2)i++;continue}
+    who=x;
+  }
+  if(P.st.user==='root')return false;
+  var me=P.st.user;
+  if(who!==null&&who!==me){
+    if(!P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===who})){err(prog+": user '"+who+"' does not exist");st(1);return}
+    if(prog==='chsh')err("You may not change the shell for '"+who+"'.");else err(prog+': Permission denied.');st(1);return;
+  }
+  P.ask('Password: ',function(l){if(l===P.INT||l===null){st(1);return}P.pause(2200);err(prog+': PAM: Authentication failure');st(1)},false,true);
+}
+D.progArgs.chsh=function(a){return chUser('chsh',a,{arg:'sR',long:{shell:'s',root:'R'}},'')};
+D.progArgs.chfn=function(a){return chUser('chfn',a,{arg:'frwhoR',long:{'full-name':'f','room':'r','work-phone':'w','home-phone':'h',other:'o',root:'R'}},'fo')};
 /* systemd 257's systemd-detect-virt on this KVM guest: a VM (kvm), no container, no confidential VM, no chroot or user namespace */
 var VIRTS='none kvm amazon qemu bochs xen uml vmware oracle microsoft zvm parallels bhyve qnx acrn powervm apple sre google vm-other systemd-nspawn lxc-libvirt lxc openvz docker podman rkt wsl proot pouch container-other'.split(' ');
 D.progArgs['systemd-detect-virt']=function(a){

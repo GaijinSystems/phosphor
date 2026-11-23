@@ -1907,9 +1907,9 @@ cmd('logger',function(a,raw,w){
 /* ---------- procps and psmisc: pgrep, pkill, pidof, pwdx, killall, pstree, fuser, vmstat, watch ---------- */
 function procList(){ /* every process: pid, ppid, user, comm, full command; the shells and jobs of this terminal too */
   var R=P.procs().map(function(p){return {pid:p.pid,mine:p.mine,cmd:p.cmd}});
-  var ppid={1:0,2:0,553:1,655:1,656:655,662:553},user={};
+  var ppid={1:0,2:0,553:1,844:1,848:844,868:553},user={};
   R.forEach(function(p){p.ppid=ppid[p.pid]!==undefined?ppid[p.pid]:p.pid<200?2:1;p.comm=comm(p.cmd)});
-  var up=662;
+  var up=868;
   (P.bourne&&P.bourne.shells?P.bourne.shells():[]).forEach(function(t){R.push({pid:t.pid,ppid:up,mine:true,cmd:t.bash?'bash':'sh',comm:t.bash?'bash':'sh'});up=t.pid});
   (P.jobs?P.jobs():[]).forEach(function(j){R.push({pid:j.pid,ppid:up,mine:true,cmd:j.cmd,comm:comm(j.cmd)})});
   return R;
@@ -1970,7 +1970,7 @@ cmd('pwdx',function(a,raw,w){
     var p=L.filter(function(e){return e.pid===pid})[0];
     if(!p){P.typeLine(x+': No such process');bad=true;return}
     if(!p.mine&&!P.isRoot()){P.typeLine(x+': Permission denied');bad=true;return}
-    P.typeLine(x+': '+(p.pid===662||p.cmd==='bash'||p.cmd==='sh'||p.ppid>=662?P.st.cwd:p.pid===655||p.pid===656?'/':P.st.cwd));
+    P.typeLine(x+': '+(p.pid===868||p.cmd==='bash'||p.cmd==='sh'||p.ppid>=868?P.st.cwd:p.pid===844||p.pid===848?'/':P.st.cwd));
   });
   if(bad)st(1);
 });
@@ -2001,7 +2001,7 @@ cmd('killall',function(a,raw,w){
   });
   P.queue(function(){P.status(fail?1:0)},true);
 });
-var PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',655:'systemd',656:'(sd-pam)'};
+var PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',844:'systemd',848:'(sd-pam)'};
 cmd('pstree',function(a,raw,w){
   var W=w.slice(1),pids=false,args=false,ascii=!/UTF-?8/i.test(P.env.LANG||P.env.LC_ALL||''),root=1,user=null;
   for(var i=0;i<W.length;i++){var x=W[i];
@@ -2012,7 +2012,7 @@ cmd('pstree',function(a,raw,w){
   }
   var L=procList().filter(function(p){return p.ppid!==2&&p.pid!==2});
   L.forEach(function(p){if(PST[p.pid])p.comm=PST[p.pid]});
-  var me=P.newPid?P.newPid():99999;L.push({pid:me,ppid:L.filter(function(p){return p.mine&&(p.comm==='bash'||p.comm==='sh')}).reduce(function(m,p){return Math.max(m,p.pid)},662),comm:'pstree',cmd:'pstree '+W.join(' ')});
+  var me=P.newPid?P.newPid():99999;L.push({pid:me,ppid:L.filter(function(p){return p.mine&&(p.comm==='bash'||p.comm==='sh')}).reduce(function(m,p){return Math.max(m,p.pid)},868),comm:'pstree',cmd:'pstree '+W.join(' ')});
   if(!L.some(function(p){return p.pid===root})){st(1);return}
   var H=ascii?{h:'-',v:'|',t:'+',l:'`',b:'-+-',b2:'---'}:{h:'─',v:'│',t:'├',l:'└',b:'─┬─',b2:'───'};
   function label(p){return (args?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm)+(pids?'('+p.pid+')':'')}

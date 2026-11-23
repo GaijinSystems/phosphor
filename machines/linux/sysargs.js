@@ -1091,6 +1091,7 @@ function zdump(a){ /* the machine's zone files when tzdata.js is there, else the
   P.queue(function(){if(D.tzdata)return D.tzdata().then(function(T){TZ=T})});
   P.queue(function(){if(TZ){if(zdumpTz(TZ,a)===false)D.progFirst('zdump',a)}else if(zdumpIntl(a)===false)D.progFirst('zdump',a)});
 }
+D.bootUnit=function(n){return BLAME.some(function(b){return b[0]===n})||P.has(CHAIN,n)}; /* a unit the boot loaded */
 D.sysArgs={'ssh-keygen':sshKeygen,zdump:zdump,iconv:iconv,sysctl:sysctl,lspci:lspci,modinfo:modinfo,passwd:passwd,chage:chage,'apt-mark':aptMark,'update-alternatives':updAlt,'systemd-analyze':sdAnalyze};
 /* groff-base's programs: groff.js has them, the real ones; it is made by _build/build.sh, and where it has not been they give
    their first answers */

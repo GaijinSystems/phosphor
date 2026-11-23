@@ -357,18 +357,21 @@ RP.outW=function(s){
   if(bool(this.sv('main::|').v)&&!P.piped()){this.emit(this.out);this.out='';return}
   if(!P.piped()&&this.out.indexOf('\n')>=0||this.out.length>65536){var k=this.out.lastIndexOf('\n');if(k>=0){this.emit(this.out.slice(0,k+1));this.out=this.out.slice(k+1)}}
 };
+var SYSCALL=null; /* a write(2) of the process now running: the scheduler counts them (drive) */
+var LATEW=null; /* what processes write once the command has ended (the first perl has, the shell's prompt is out): kept for after the prompt */
 RP.emit=function(s){
   if(!s)return;
   s=fromB(s);
+  if(LATEW){LATEW.s+=s;return}
   var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
   P.say(L);
 };
 RP.flush=function(){if(this.out){this.emit(this.out);this.out=''}this.errFlush();this.flushFiles()};
-RP.errFlush=function(){if(this.errBuf){var e=this.errBuf;this.errBuf='';P.typeLine(fromB(e),'err')}};
+RP.errFlush=function(){if(this.errBuf){var e=this.errBuf;this.errBuf='';if(LATEW)LATEW.s+=fromB(e)+'\n';else P.typeLine(fromB(e),'err')}};
 RP.errOut=function(s){ /* STDERR is unbuffered: it can come before a line STDOUT has not finished */
   if(this.rp)return;
   var L=(this.errBuf+s).split('\n');this.errBuf=L.pop();
-  L.forEach(function(l){P.typeLine(fromB(l),'err')});
+  L.forEach(function(l){if(SYSCALL)SYSCALL();if(LATEW)LATEW.s+=fromB(l)+'\n';else P.typeLine(fromB(l),'err')});
 };
 RP.flushFiles=function(){var R=this;R.files.forEach(function(f){if(f.buf&&f.path)R.fileFlush(f)})};
 RP.fileFlush=function(f){
@@ -721,7 +724,7 @@ RP.closeG=function*(v){ /* close, and a pipe's: its command's status in $?, and 
     this.sv('main::?').v=st*256;if(st){this.errno=0;return 0}return 1;
   }
   if(fh&&fh.pipeKid&&fh.isOpen){
-    var kid=fh.pipeKid,pp=fh.pipe;fh.pipeKid=null;fh.pipe=null;fh.mem=null;fh.isOpen=false;fh.data='';fh.pos=0;
+    var kid=fh.pipeKid,pp=fh.pipe;if(fh.mem&&fh.mem.flush)fh.mem.flush();fh.pipeKid=null;fh.pipe=null;fh.mem=null;fh.isOpen=false;fh.data='';fh.pos=0;
     if(fh.mode==='>')yield {k:'pclose',pipe:pp};
     var w=yield {k:'wait',pid:kid,fl:0};this.sv('main::?').v=w.st;
     if(w.st){this.errno=0;return 0}return 1;
@@ -817,7 +820,7 @@ RP.readline=function*(v,want){
       if(src.src)src.src.pos=src.pos;
       return r;
     }
-    if(src.pipe&&!src.eof&&src.mode==='<'){var got=yield {k:'pipe',pipe:src.pipe};src.data+=got;src.eof=true;continue} /* what the other end wrote, once it has closed it */
+    if(src.pipe&&!src.eof&&src.mode==='<'){var got=yield {k:'pipe',pipe:src.pipe};src.data+=got.d;if(got.eof)src.eof=true;continue} /* what the other end has written (flushed) so far; end of file once it has closed it */
     if(src.kb&&!src.eof){
       this.flush();
       var line=yield {k:'read'};
@@ -3039,6 +3042,14 @@ RP.jput=function(e){if(this.jr.length<JMAX)this.jr.push(e);else this.jfull=true;
 RP.live=function(){ /* the replay has reached the fork that made this process: from here on it is itself */
   this.rp=null;this.out='';this.errBuf='';this.files.forEach(function(f){f.buf=''});
 };
+/* a writing end of a pipe, as perl's buffering gives it to the reader: a handle to a pipe is block-buffered (PerlIO's 8192 bytes, then
+   at close or exit), except STDOUT when it was a terminal as perl started, which stays line-buffered when the child's STDOUT is made the
+   pipe, and with $| everything at once (trixie's perl 5.40.1). lb() says how: true by line, false by block, null to drop it */
+function pipeOut(pp,lb,af){
+  var st='';
+  function move(n){if(n>0){pp.buf+=st.slice(0,n);st=st.slice(n);if(SYSCALL)SYSCALL();if(pp.wake)pp.wake(pp)}}
+  return {get v(){return st},set v(x){st=x;var m=lb();if(m===null){st='';return}move(af&&af()?st.length:m?st.lastIndexOf('\n')+1:Math.floor(st.length/8192)*8192)},flush:function(){move(st.length)}};
+}
 RP.forkOpen=function*(target,mode,pkg){ /* open(FH, "-|") and open(FH, "|-"): a fork, with a pipe from the child's STDOUT to FH, or from FH to its STDIN */
   var fh;
   if(target instanceof Box||target instanceof ABox||target instanceof HBox){if(target.v instanceof Ref&&target.v.t==='GLOB'&&target.v.v instanceof FH)fh=target.v.v;else{fh=new FH('$fh');fh.lex=target.lexName||'fh';target.v=new Ref('GLOB',fh)}}
@@ -3051,7 +3062,7 @@ RP.forkOpen=function*(target,mode,pkg){ /* open(FH, "-|") and open(FH, "|-"): a 
   var R=this,pp=e.pobj||{buf:'',closed:true};
   Object.assign(fh,{pos:0,data:'',buf:'',kb:false,eof:false,std:null,src:null,isDir:false,slurped:false,wpath:null,path:null,mem:null,ln:0,isOpen:true,pipeKid:e.r,pipe:pp});
   if(mode==='-|')fh.mode='<';
-  else{fh.mode='>';fh.mem={get v(){return pp.buf},set v(x){if(!R.rp)pp.buf=x}}}
+  else{fh.mode='>';fh.mem=pipeOut(pp,function(){return R.rp?null:false})}
   return e.r;
 };
 var SIGS={HUP:1,INT:2,QUIT:3,ILL:4,TRAP:5,ABRT:6,BUS:7,FPE:8,KILL:9,USR1:10,SEGV:11,USR2:12,PIPE:13,ALRM:14,TERM:15,STKFLT:16,CHLD:17,CONT:18,STOP:19,TSTP:20,TTIN:21,TTOU:22};
@@ -3362,7 +3373,8 @@ function ppidOf(){var S=P.bourne&&P.bourne.shells?P.bourne.shells():[];return S.
    scheduler gives them the processor (the one running goes on until it waits, sleeps or ends, or has run a while), and the
    command ends when all of them have. */
 function drive(first,proc){
-  var procs=[],runq=[],clock=0,top=null;
+  var procs=[],runq=[],clock=0,top=null,orphaned=false,pre=false,preK=0;LATEW=null;
+  SYSCALL=function(){if(preK>0&&!--preK){pre=true;if(CUR)CUR.tk=1}};
   function mkProc(x,pid,ppid,parent){
     var p={R:x.R,stack:[x.mk([],undefined)],sent:undefined,err:null,thrown:false,status:0,phase:'main',ended:false,pid:pid,ppid:ppid,
       parent:parent,kids:[],state:'run',wake:0,waitFor:null,reaped:false};
@@ -3371,7 +3383,7 @@ function drive(first,proc){
   top=mkProc(first,first.R.sv('main::$').v,first.R.ppid,null);
   function finish(p){
     if(p.ended)return;p.ended=true;p.state='done';
-    p.R.flush();(p.wpipes||[]).forEach(pclose);
+    p.R.flush();(p.wflush||[]).forEach(function(f){f()});(p.wpipes||[]).forEach(pclose);
     var par=p.parent;
     if(par&&!par.ended&&par.state==='wait'&&waits(par,p)){par.sent=par.R.jput(reap(par,par.waitFor));par.waitFor=null;par.state='run';runq.push(par)}
   }
@@ -3395,17 +3407,19 @@ function drive(first,proc){
     if(p.phase==='end'&&R.pipes&&R.pipes.length){p.phase='pipes';p.stack=[R.closePipesG()];return true}
     return false;
   }
-  function reap(p,pid){ /* wait and waitpid: the child's pid and $? (-1 and ECHILD when there is no child), or null while it runs */
+  function reap(p,pid,fl){ /* wait and waitpid: the child's pid and $? (-1 and ECHILD when there is no child), or null while it runs */
     var L=p.kids.filter(function(k){return !k.reaped&&(pid===-1||k.pid===pid)});
     if(!L.length)return {r:-1,st:-1,e:10};
     var d=L.filter(function(k){return k.ended})[0];
     if(d){d.reaped=true;return {r:d.pid,st:d.sig?d.sig:(d.status&255)*256}}
+    var t=fl&2?L.filter(function(k){return k.stopped&&!k.told})[0]:null; /* WUNTRACED: a stopped one; perl's $? keeps only an exit or a signal (STATUS_NATIVE_CHILD_SET), so 0 */
+    if(t){t.told=true;return {r:t.pid,st:0}}
     return null;
   }
   function forkOf(p,pipe){ /* a child: the parent's journal, and fork's 0 at its end */
     var R=p.R;
     if(R.jfull||procs.filter(function(q){return !q.ended}).length>=64)return {r:undefined,e:11}; /* no process can be made: EAGAIN */
-    var pid=P.newPid?P.newPid():p.pid+1,pobj=pipe?{buf:'',closed:false,readers:[],writers:pipe==='|-'?1:0}:null;
+    var pid=P.newPid?P.newPid():p.pid+1,pobj=pipe?{buf:'',closed:false,readers:[],writers:pipe==='|-'?1:0,lb:!P.piped(),wake:feed}:null;
     var k=mkProc(proc(R.jr.concat([{r:0,pid:pid,ppid:p.pid,pipe:pipe,pobj:pobj}]),p.pid),pid,p.pid,p);
     k.R.sv('main::$').v=top.pid;k.R.ppid=top.ppid;
     if(pobj&&pipe==='|-')(p.wpipes=p.wpipes||[]).push(pobj);
@@ -3413,12 +3427,16 @@ function drive(first,proc){
   }
   function pipeEnd(p,mode,pp){ /* the child's end of an open(FH, "-|") or "|-": its STDOUT into the pipe, or its STDIN from it */
     var R=p.R;
-    if(mode==='-|'){var O=R.G['main::STDOUT'];O.std=null;O.mem={get v(){return pp.buf},set v(x){pp.buf=x}};pp.writers++;(p.wpipes=p.wpipes||[]).push(pp)}
+    if(mode==='-|'){var O=R.G['main::STDOUT'];O.std=null;O.mem=pipeOut(pp,function(){return !!pp.lb},function(){return bool(R.sv('main::|').v)});pp.writers++;(p.wpipes=p.wpipes||[]).push(pp);(p.wflush=p.wflush||[]).push(O.mem.flush)}
     else{var I=R.G['main::STDIN'];I.kb=false;I.data='';I.pos=0;I.eof=false;I.pipe=pp;I.mode='<'}
+  }
+  function feed(pp){ /* what a writer has flushed goes to a reader that waits for it */
+    if(!pp.buf||!pp.readers.length)return;
+    var q=pp.readers.shift();q.sent=q.R.jput({r:{d:pp.buf,eof:false}}).r;pp.buf='';q.state='run';runq.push(q);preK=2; /* the reader wakes on the other processor while the writer goes on: it is seen to run after the writer's next two writes */
   }
   function pclose(pp){ /* a writer closes its end: when none is left, the readers get what was written, and then end of file */
     if(pp.closed)return;if(--pp.writers>0)return;pp.closed=true;
-    pp.readers.splice(0).forEach(function(q){q.sent=q.R.jput({r:pp.buf}).r;q.state='run';runq.push(q)});
+    pp.readers.splice(0).forEach(function(q){q.sent=q.R.jput({r:{d:pp.buf,eof:true}}).r;pp.buf='';q.state='run';runq.push(q)});
   }
   function signal(y){ /* kill: a process of this run gets the signal (0: only whether it is there); one long reaped is not */
     var n=0,e=0;
@@ -3427,13 +3445,25 @@ function drive(first,proc){
       if(!q){if(procs.some(function(x){return x.pid===pid})){e=3;return}n++;return} /* not one of these: as before, it is taken to be there */
       n++;if(!y.sig||q.ended)return;
       var h=q.R.hv('main::SIG').get(y.name);
+      if(y.sig===18&&q.stopped)cont(q); /* CONT goes on, whatever it does besides */
+      if(q.stopped&&y.sig!==9&&y.sig!==18){(q.pend=q.pend||[]).push(y);return} /* a stopped process: the signal waits until it goes on */
       if(h instanceof Ref&&h.t==='CODE'&&y.sig!==9&&y.sig!==19){(q.sigq=q.sigq||[]).push([h.v,y.name]);if(q.state==='sleep'){q.state='run';runq.push(q)}return}
       if(h==='IGNORE'&&y.sig!==9&&y.sig!==19||y.sig===17||y.sig===18||y.sig===28)return; /* ignored, or by default nothing (CHLD, CONT, WINCH) */
-      if(y.sig===19||y.sig===20||y.sig===21||y.sig===22)return; /* stopping is not followed here */
+      if(y.sig===19||y.sig===20||y.sig===21||y.sig===22){stop(q,y.sig);return} /* STOP, and TSTP, TTIN, TTOU by default, stop it */
       q.R.out='';q.R.files.forEach(function(f){f.buf=''}); /* what it had not flushed is lost with it */
       q.sig=y.sig;q.stack.length=0;finish(q);
     });
     return n||!e?{r:n}:{r:0,e:e};
+  }
+  function stop(q,sig){ /* a stopped process runs no more until CONT; a parent's waitpid with WUNTRACED hears of it once */
+    q.stopped=true;q.stopSig=sig;q.told=false;
+    var par=q.parent;
+    if(par&&!par.ended&&par.state==='wait'&&waits(par,q)&&par.waitFl&2){var g=reap(par,par.waitFor,par.waitFl);if(g){par.sent=par.R.jput(g);par.waitFor=null;par.state='run';runq.push(par)}}
+  }
+  function cont(q){
+    q.stopped=false;
+    if(q.state==='run'||q.state==='sleep'&&q.wake<=clock){q.state='run';runq.push(q)}
+    var L=q.pend||[];q.pend=[];L.forEach(function(y){signal({pids:[q.pid],sig:y.sig,name:y.name})}); /* what came while it was stopped */
   }
   function deliver(p){ /* a signal caught: its handler runs before the process goes on from where it was */
     if(!p.sigq||!p.sigq.length||p.R.rp)return;
@@ -3441,17 +3471,29 @@ function drive(first,proc){
     try{p.stack.push(p.R.enter(sq[0],[sq[1]],0));p.stack[p.stack.length-1].sigFrame=true}catch(e){p.err=e;p.thrown=true}
   }
   function pick(){
-    while(runq.length&&runq[0].state!=='run')runq.shift();
+    while(runq.length&&(runq[0].state!=='run'||runq[0].stopped))runq.shift();
     return runq[0]||null;
   }
   function step(){
     var p=pick();
     if(!p){
-      var sl=procs.filter(function(q){return q.state==='sleep'});
-      if(!sl.length){P.queue(function(){P.status(top.sig?128+top.sig:top.status)});return}
+      if(top.ended&&!orphaned){ /* the first perl has gone: its stopped children's process group is orphaned, and the kernel sends them HUP and CONT */
+        orphaned=true;var st=procs.filter(function(q){return q.stopped&&!q.ended});
+        if(st.length){st.forEach(function(q){signal({pids:[q.pid],sig:1,name:'HUP'});signal({pids:[q.pid],sig:18,name:'CONT'})});return step()}
+      }
+      var sl=procs.filter(function(q){return q.state==='sleep'&&!q.stopped});
+      if(!sl.length){
+        if(!top.ended&&procs.some(function(q){return q.stopped&&!q.ended})){P.queue(function(){return P.sleep(2147483647)});P.queue(step);return} /* waiting for a stopped child: it waits for good */
+        if(LATEW){var ls=LATEW.s,LL=ls.split('\n');LATEW=null;if(LL[LL.length-1]==='')LL.pop();else LL.open=true;if(LL.length)P.afterPrompt(LL)}
+        P.queue(function(){P.status(top.sig?128+top.sig:top.status)});return;
+      }
       var w=Math.min.apply(null,sl.map(function(q){return q.wake}));
+      if(top.ended&&!P.piped()&&P.afterPrompt){ /* children that outlive the first perl write after the shell's prompt: their time is not waited for here */
+        if(!LATEW)LATEW={s:''};
+        clock=w;sl.forEach(function(q){if(q.wake<=clock&&q.state==='sleep'){q.state='run';runq.push(q)}});P.queue(step);return;
+      }
       P.queue(function(){return P.sleep(Math.min(w-clock,2147483647))});
-      P.queue(function(){clock=w;sl.forEach(function(q){if(q.wake<=clock&&q.state==='sleep'){q.state='run';runq.push(q)}});return step()});
+      P.queue(function(){clock=w;sl.forEach(function(q){if(q.wake<=clock&&q.state==='sleep'){q.state='run';if(!q.stopped)runq.push(q)}});return step()});
       return;
     }
     slice(p);
@@ -3473,7 +3515,7 @@ function drive(first,proc){
       }
       var y=r.value;
       if(y.k==='call'){try{p.stack.push(R.enter(y.f,y.args,y.want))}catch(e){p.err=e;p.thrown=true}continue}
-      if(y===R.TICK){R.tk=2000;if(Date.now()-t0<30&&++n<100)continue;if(!R.rp)R.flushOut();if(runq.length>1){runq.shift();runq.push(p)}P.queue(function(){return P.sleep(0)});P.queue(step);return}
+      if(y===R.TICK){R.tk=2000;if(!pre&&Date.now()-t0<30&&++n<100)continue;pre=false;if(!R.rp)R.flushOut();if(runq.length>1){runq.shift();runq.push(p)}P.queue(function(){return P.sleep(0)});P.queue(step);return}
       if(R.rp){ /* a child going through the parent's run again: given what the parent was given */
         if(y.k==='sleep'||y.k==='pclose')continue;
         var je=R.jnext();
@@ -3481,14 +3523,14 @@ function drive(first,proc){
         p.sent=y.k==='fork'||y.k==='wait'?je:je.r;continue;
       }
       if(y.k==='fork'){p.sent=R.jput(forkOf(p,y.pipe));continue}
-      if(y.k==='kill'){p.sent=R.jput(signal(y));if(p.ended){runq.shift();step();return}deliver(p);continue}
-      if(y.k==='pipe'){if(y.pipe.closed){p.sent=R.jput({r:y.pipe.buf}).r;continue}y.pipe.readers.push(p);off('pipe');return}
+      if(y.k==='kill'){p.sent=R.jput(signal(y));if(p.ended||p.stopped){runq.shift();step();return}deliver(p);continue}
+      if(y.k==='pipe'){var yp=y.pipe;if(yp.closed||yp.buf){p.sent=R.jput({r:{d:yp.buf,eof:!!yp.closed}}).r;yp.buf='';continue}yp.readers.push(p);off('pipe');return}
       if(y.k==='pclose'){pclose(y.pipe);continue}
       if(y.k==='wait'){
-        var got=reap(p,y.pid<-1||y.pid===0?-1:y.pid);
+        var got=reap(p,y.pid<-1||y.pid===0?-1:y.pid,y.fl);
         if(!got&&y.fl&1)got={r:0,st:-1}; /* WNOHANG */
         if(got){p.sent=R.jput(got);continue}
-        p.waitFor=y.pid<-1||y.pid===0?-1:y.pid;off('wait');return; /* the child's end wakes it (finish) */
+        p.waitFor=y.pid<-1||y.pid===0?-1:y.pid;p.waitFl=y.fl;off('wait');return; /* the child's end wakes it (finish), or its stop with WUNTRACED */
       }
       if(y.k==='read'){R.flush();var got2;P.queue(function(){return P.readLine().then(function(l){got2=l})});P.queue(function(){p.sent=R.jput({r:got2}).r;return slice(p)});return}
       if(y.k==='sleep'){p.wake=clock+y.ms;off('sleep');return}
