@@ -857,21 +857,21 @@ D.progArgs.ldconfig=function(a){
   D.progFirst('ldconfig',a);
 };
 /* procps 4.0.4's pmap: a process's mappings (pmaps.js), for its owner and root; another's process: only its name, and status 1; no such
-   process: 42. -x adds each mapping's resident and dirty kB, -X what smaps says of it (columns as wide as their names and numbers), -d
-   the offset and device with a summary, -p the file's path, -q leaves out the header and footer */
+   process: 42. -x adds each mapping's resident and dirty kB, -X what smaps says of it (columns as wide as their names and numbers), -XX all of
+   its fields and the VmFlags, -d the offset and device with a summary, -p the file's path, -q leaves out the header and footer */
 var PMKEY=[[/^\/sbin\/init$/,'/sbin/init'],[/^\/usr\/lib\/systemd\/systemd-journald/,'/usr/lib/systemd/systemd-journald'],[/^\/usr\/lib\/systemd\/systemd-udevd/,'/usr/lib/systemd/systemd-udevd'],
   [/^\/usr\/lib\/systemd\/systemd-timesyncd/,'/usr/lib/systemd/systemd-timesyncd'],[/^\/usr\/bin\/dbus-daemon/,'/usr/bin/dbus-daemon'],[/^\/usr\/sbin\/cron/,'/usr/sbin/cron -f'],
   [/^\/usr\/lib\/systemd\/systemd-logind/,'/usr/lib/systemd/systemd-logind'],[/^sshd:/,'sshd:'],[/^\/sbin\/agetty/,'/sbin/agetty'],[/^\/bin\/login/,'/bin/login -p --'],
   [/^\/usr\/sbin\/exim4/,'/usr/sbin/exim4'],[/^\/usr\/lib\/systemd\/systemd --user/,'/usr/lib/systemd/systemd --user'],[/^\(sd-pam\)/,'(sd-pam)'],[/^-?(ba)?sh$/,'bash']];
 function pmapsOf(key){ /* the compact table decoded: [start, perm, offset, device, inode, file, Size, Rss, Pss, Pss_Dirty, Referenced, Anonymous, dirty, THPeligible] */
-  var e=D.pmaps[key],F=e[0].split('|').map(function(x){var i=x.lastIndexOf(' ');return [x.slice(0,i),x.slice(i+1)]}),end=0,foff={};
-  return e[1].split(';').map(function(r){
+  var e=D.pmaps[key],F=e[0].split('|').map(function(x){var i=x.lastIndexOf(' ');return [x.slice(0,i),x.slice(i+1)]}),end=0,foff={},XX=e[2].split(';'),VF=e[3].split('|');
+  return e[1].split(';').map(function(r,j){
     var f=r.split(' '),st=f[0]?parseInt(f[0],16):end,file=f[3]!==''?F[+f[3]]:null,path=file?file[0]:'',ino=file?file[1]:'0',slash=path.charAt(0)==='/';
     var off=f[2]!==''?parseInt(f[2],16):slash&&P.has(foff,path)?foff[path]:0,n=f.slice(5).map(Number),size=n[0];
     if(slash)foff[path]=off+size*1024;end=st+size*1024;
-    var x=n.length>4?n.slice(4):[n[3],n[3],n[1],0]; /* Pss_Dirty, dirty, Referenced, THPeligible */
+    var x=n.length>4?n.slice(4):[n[3],n[3],n[1],0],xx=XX[j].split(' '); /* Pss_Dirty, dirty, Referenced, THPeligible; Shared_Clean, Shared_Dirty, Private_Clean, VmFlags */
     return {st:st,perm:{'':'r--p',x:'r-xp',w:'rw-p','-':'---p',s:'rw-s',S:'r--s'}[f[1]]||f[1],off:off,dev:f[4]||(slash&&ino!=='0'?'fe:01':'00:00'),ino:ino,path:path,
-      size:size,rss:n[1],pss:n[2],anon:n[3],pssd:x[0],dirty:x[1],ref:x[2],thp:x[3]};
+      size:size,rss:n[1],pss:n[2],anon:n[3],pssd:x[0],dirty:x[1],ref:x[2],thp:x[3],sc:+xx[0],sd:+xx[1],pc:+xx[2],pd:x[1]-xx[1],vf:VF[+xx[3]]};
   });
 }
 function pmHex(n,w){var h=n.toString(16);return w?h.padStart(w,'0'):h}
@@ -879,17 +879,19 @@ function pmapOut(p,M,o){ /* the lines for one process */
   var L=[p.pid+':   '+p.cmd],q=o.q,mode=function(m){return m.perm.slice(0,3)+(m.perm.charAt(3)==='s'?'s':'-')+'-'};
   var name=function(m){return !m.path||m.path==='[heap]'||m.path==='[vvar]'||m.path==='[vvar_vclock]'||m.path==='[vdso]'?'  [ anon ]':m.path==='[stack]'?'  [ stack ]':o.p?m.path:m.path.replace(/^.*\//,'')};
   var sum=function(k){return M.reduce(function(t,m){return t+m[k]},0)};
-  if(o.X){
-    var C=['Size','Rss','Pss','Pss_Dirty','Referenced','Anonymous','KSM','LazyFree','ShmemPmdMapped','FilePmdMapped','Shared_Hugetlb','Private_Hugetlb','Swap','SwapPss','Locked','THPeligible','ProtectionKey'],
-      K=['size','rss','pss','pssd','ref','anon'],val=function(m,i){return i<6?m[K[i]]:i===15?m.thp:0},
-      R=M.map(function(m){return [pmHex(m.st),m.perm,pmHex(m.off,8),m.dev,m.ino].concat(C.map(function(c,i){return String(val(m,i))}),[!m.path?'':m.path.charAt(0)==='['?m.path:m.path.replace(/^.*\//,'')])}),
-      T=C.map(function(c,i){return String(M.reduce(function(t,m){return t+val(m,i)},0))}),H=['Address','Perm','Offset','Device','Inode'].concat(C),
-      W=H.map(function(h,i){return R.reduce(function(w,r){return Math.max(w,r[i].length)},q?0:Math.max(h.length,i>=5?T[i-5].length:0))});
+  if(o.X||o.XX){ /* the fields of smaps, -X some of them: an AMD EPYC-Rome has no protection keys, so its kernel shows no ProtectionKey */
+    var C=o.XX?['Size','KernelPageSize','MMUPageSize','Rss','Pss','Pss_Dirty','Shared_Clean','Shared_Dirty','Private_Clean','Private_Dirty','Referenced','Anonymous','KSM','LazyFree','AnonHugePages','ShmemPmdMapped','FilePmdMapped','Shared_Hugetlb','Private_Hugetlb','Swap','SwapPss','Locked','THPeligible']
+        :['Size','Rss','Pss','Pss_Dirty','Referenced','Anonymous','KSM','LazyFree','ShmemPmdMapped','FilePmdMapped','Shared_Hugetlb','Private_Hugetlb','Swap','SwapPss','Locked','THPeligible'],
+      K={Size:'size',Rss:'rss',Pss:'pss',Pss_Dirty:'pssd',Referenced:'ref',Anonymous:'anon',THPeligible:'thp',Shared_Clean:'sc',Shared_Dirty:'sd',Private_Clean:'pc',Private_Dirty:'pd'},
+      val=function(m,i){var c=C[i];return /PageSize$/.test(c)?4:K[c]?m[K[c]]:0},vf=o.XX?1:0,
+      R=M.map(function(m){return [pmHex(m.st),m.perm,pmHex(m.off,8),m.dev,m.ino].concat(C.map(function(c,i){return String(val(m,i))}),vf?[m.vf]:[],[!m.path?'':m.path.charAt(0)==='['?m.path:m.path.replace(/^.*\//,'')])}),
+      T=C.map(function(c,i){return String(M.reduce(function(t,m){return t+val(m,i)},0))}),H=['Address','Perm','Offset','Device','Inode'].concat(C,vf?['VmFlags']:[]),
+      W=H.map(function(h,i){return R.reduce(function(w,r){return Math.max(w,r[i].length)},q?0:Math.max(h.length,i>=5&&i<5+C.length?T[i-5].length:0))});
     var row=function(r){return r.slice(0,-1).map(function(x,i){return x.padStart(W[i])}).join(' ')+' '+r[r.length-1]};
     if(!q)L.push(H.map(function(h,i){return h.padStart(W[i])}).join(' ')+' Mapping');
     L=L.concat(R.map(row));
     if(!q){var lead=' '.repeat(W.slice(0,5).reduce(function(t,w){return t+w+1},0));
-      L.push(lead+W.slice(5).map(function(w){return '='.repeat(w)+' '}).join(''));L.push(lead+T.map(function(t,i){return t.padStart(W[i+5])+' '}).join('')+'KB ')}
+      L.push(lead+W.slice(5,5+C.length).map(function(w){return '='.repeat(w)+' '}).join(''));L.push(lead+T.map(function(t,i){return t.padStart(W[i+5])+' '}).join('')+'KB ')}
     return L;
   }
   if(o.d){
@@ -914,7 +916,8 @@ D.progArgs.pmap=function(a){
   for(var i=0;i<a.length;i++){
     var x=a[i];
     if(/^\d+$/.test(x)){pids.push(x);continue}
-    if(x==='-XX'||/^-[cCnNA]|^--(read-rc|create-rc|range)/.test(x)||!/^-/.test(x)){D.progFirst('pmap',a);return}
+    if(x==='-XX'){if(!o.XX)kinds++;o.XX=true;continue}
+    if(/^-[cCnNA]|^--(read-rc|create-rc|range)/.test(x)||!/^-/.test(x)){D.progFirst('pmap',a);return}
     var L={'--extended':'x','--device':'d','--quiet':'q','--show-path':'p','--help':'h','--version':'V'}[x];
     var fl=L?[L]:/^--/.test(x)?null:x.slice(1).split('');
     if(!fl){D.progFirst('pmap',a);return}
@@ -1156,28 +1159,314 @@ D.progArgs.script=function(a){
     st(ec?rc:0);
   });
 };
-/* shadow 4.17's chsh and chfn, the guest's: the options are looked at first (chfn may change only the room and the phones,
-   login.defs' CHFN_RESTRICT rwh), then PAM asks for the guest's own password, which a visitor does not have (trixie, as the guest) */
+/* nftables 1.1.3's nft (trixie): the commands for tables, chains and rules (list ruleset, tables, table, chain, chains, sets, counters;
+   add, create, insert, delete, flush), -a, -c, -n and -f with its file (Debian's /etc/nftables.conf: an inet filter table), in nft's own
+   words. The ruleset is the kernel's, empty after boot (nftables.service is disabled on trixie), kept for the session. A user may
+   not open netlink's nftables: a listing says so and that the cache could not be made, a change that it could not be processed; a
+   line nft cannot parse says so as bison does, under the word it stopped at (as root, and as the guest after the refusal). Rules are
+   kept as typed, in the form nft lists them (quoted interface names, port numbers for service names, ct state in the kernel's order,
+   a counter's zeros). Captured from debian:trixie's nft as a user and as root (CAP_NET_ADMIN) */
+var NFTOPS={a:'handle',n:'numeric',N:'reversedns',s:'stateless',S:'service',t:'terse',u:'guid',y:'numeric-priority',p:'numeric-protocol',T:'numeric-time',c:'check',f:'file'};
+var NFAM=/^(ip|ip6|inet|arp|bridge|netdev)$/,NVERD=/^(accept|drop|reject|return|continue|queue|masquerade)$/;
+var NPRIO=[['raw',-300],['mangle',-150],['dstnat',-100],['filter',0],['security',50],['srcnat',100]];
+var NSERV={ftp:21,ssh:22,telnet:23,smtp:25,domain:53,http:80,pop3:110,ntp:123,imap:143,snmp:161,https:443,submission:587,imaps:993,pop3s:995,'http-alt':8080};
+var NCT=['invalid','established','related','new','untracked'];
+function nftState(){return D.nft||(D.nft={tables:[],th:0})}
+function nftCopy(S){return JSON.parse(JSON.stringify(S))}
+function nftPrio(p,hook,o){ /* rule.c prio2str: a standard priority within 10 of it, by name, if the hook allows it */
+  if(o.y)return String(p);
+  for(var i=0;i<NPRIO.length;i++){var n=NPRIO[i][0],d=p-NPRIO[i][1];
+    if(n==='dstnat'&&!/^(prerouting|output)$/.test(hook)||n==='srcnat'&&!/^(postrouting|input)$/.test(hook))continue;
+    if(Math.abs(d)<=10)return n+(d>0?' + '+d:d<0?' - '+(-d):'');}
+  return String(p);
+}
+function nftTok(s){ /* words, quoted strings, { } ; , with where each starts */
+  var T=[],re=/"[^"]*"|[{};,]|[^\s{};,"]+/g,m;
+  while((m=re.exec(s)))T.push({t:m[0],at:m.index});
+  return T;
+}
+function nftSyntax(line,tok,expect){ /* bison's message: the token it did not expect (newline at the end) */
+  var what=!tok?'newline':/^"/.test(tok.t)?'quoted string':NVERD.test(tok.t)||/^[{};,]$/.test(tok.t)?(/^[{};,]$/.test(tok.t)?"'"+tok.t+"'":tok.t):'string';
+  return {msg:'syntax error, unexpected '+what+(expect?', expecting '+expect:''),at:tok?tok.at:line.length,len:tok?tok.t.length:1};
+}
+function nftRule(W,line){ /* a rule's statements as nft lists them, or a syntax error */
+  var out=[],i=0;
+  function val(){
+    var t=W[i];
+    if(!t||NVERD.test(t.t))return {err:nftSyntax(line,t)};
+    if(t.t==='{'){var v=[];i++;while(i<W.length&&W[i].t!=='}'){if(W[i].t!==',')v.push(W[i].t);i++}if(i>=W.length)return {err:nftSyntax(line,null)};i++;return {v:v,set:true}}
+    i++;var v1=t.t;while(W[i]&&W[i].t===','&&W[i+1]&&!/^[{};,]$/.test(W[i+1].t)){v1+=','+W[i+1].t;i+=2}return {v:[v1]}; /* a,b: a list of flags */
+  }
+  function fmt(x,f){var v=x.v.map(f||function(y){return y});return x.set?'{ '+v.join(', ')+' }':v[0]}
+  var port=function(y){return P.has(NSERV,y)?String(NSERV[y]):y},quote=function(y){return /^"/.test(y)?y:'"'+y+'"'};
+  while(i<W.length){
+    var w=W[i].t,x;
+    if(/^(tcp|udp)$/.test(w)&&W[i+1]&&/^(dport|sport)$/.test(W[i+1].t)){var kp=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+kp+' '+fmt(x,port));continue}
+    if(/^(ip|ip6)$/.test(w)&&W[i+1]&&/^(saddr|daddr|protocol|nexthdr)$/.test(W[i+1].t)){var k=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push(w+' '+k+' '+fmt(x));continue}
+    if(w==='ct'&&W[i+1]&&/^(state|status|mark)$/.test(W[i+1].t)){var k2=W[i+1].t;i+=2;x=val();if(x.err)return x;
+      if(k2==='state'&&!x.set){x.v=[x.v[0].split(',').sort(function(a,b){return NCT.indexOf(a)-NCT.indexOf(b)}).join(',')]}
+      out.push('ct '+k2+' '+fmt(x));continue}
+    if(/^(iif|oif|iifname|oifname)$/.test(w)){i++;x=val();if(x.err)return x;out.push(w+' '+fmt(x,quote));continue}
+    if(w==='meta'&&W[i+1]){var k3=W[i+1].t;i+=2;x=val();if(x.err)return x;out.push('meta '+k3+' '+fmt(x,/name$/.test(k3)?quote:null));continue}
+    if(/^(icmp|icmpv6)$/.test(w)&&W[i+1]&&W[i+1].t==='type'){i+=2;x=val();if(x.err)return x;out.push(w+' type '+fmt(x));continue}
+    if(w==='counter'){i++;out.push('counter packets 0 bytes 0');continue}
+    if(w==='log'){i++;var l='log';while(W[i]&&/^(prefix|level)$/.test(W[i].t)){var k4=W[i].t;i++;x=val();if(x.err)return x;l+=' '+k4+' '+(k4==='prefix'?quote(x.v[0]):x.v[0])}out.push(l);continue}
+    if(w==='limit'&&W[i+1]&&W[i+1].t==='rate'){i+=2;x=val();if(x.err)return x;out.push('limit rate '+x.v[0]);continue}
+    if(/^(jump|goto)$/.test(w)){i++;x=val();if(x.err)return x;out.push(w+' '+x.v[0]);continue}
+    if(NVERD.test(w)||w==='notrack'){i++;out.push(w);continue}
+    return {err:nftSyntax(line,null)}; /* a word it cannot start a statement with: it reads to the end of the line, and fails there */
+  }
+  if(!out.length)return {err:nftSyntax(line,null)};
+  return {text:out.join(' '),set:W.some(function(t){return t.t==='{'})};
+}
+function nftPrint(S,o,what){ /* the listing: what.t a table (or all), what.c a chain, what.bare: chains without their rules */
+  var L=[],hd=function(h){return o.a?' # handle '+h:''};
+  S.tables.forEach(function(t){
+    if(what.fam&&t.fam!==what.fam||what.t&&t!==what.t)return;
+    L.push('table '+t.fam+' '+t.name+' {'+hd(t.h));
+    var first=true;
+    t.chains.forEach(function(c){
+      if(what.c&&c!==what.c||what.sets)return;
+      if(!first)L.push('');first=false;
+      L.push('\tchain '+c.name+' {'+hd(c.h));
+      if(c.type)L.push('\t\ttype '+c.type+' hook '+c.hook+' priority '+nftPrio(c.prio,c.hook,o)+'; policy '+(c.policy||'accept')+';');
+      if(!what.bare)c.rules.forEach(function(r){L.push('\t\t'+r.text+hd(r.h))});
+      L.push('\t}');
+    });
+    L.push('}');
+  });
+  return L;
+}
+D.progArgs.nft=function(a){
+  var o={},i=0,file=null;
+  for(;i<a.length;i++){var x=a[i];
+    if(x==='--'){i++;break}
+    if(!/^-./.test(x))break;
+    var m=/^--([\w-]+)(?:=(.*))?$/.exec(x),k=null;
+    if(m){for(var c in NFTOPS)if(NFTOPS[c]===m[1])k=c;if(!k){D.progFirst('nft',a);return}if(k==='f'){file=m[2]!==undefined?m[2]:a[++i];if(file===undefined){D.progFirst('nft',a);return}}o[k]=true;continue}
+    for(var j=1;j<x.length;j++){var ch=x.charAt(j);
+      if(!P.has(NFTOPS,ch)){D.progFirst('nft',a);return} /* -h, -v, -V, -i, -j, -e, -D, -I, -o and the like: their own first answers */
+      o[ch]=true;if(ch==='f'){file=x.slice(j+1)||a[++i];if(file===undefined){D.progFirst('nft',a);return}break}}
+  }
+  var root=P.st.user==='root',rc=0,out=[];
+  function errLines(e,line,where){ /* where: file:line: for -f */
+    var L=[(where?where+(e.at+1)+'-'+(e.at+e.len)+': ':'')+'Error: '+e.msg,line,' '.repeat(e.at)+'^'.repeat(e.len)];
+    L.forEach(function(l){out.push([l,'err'])});rc=1;
+  }
+  var cmds=[]; /* {line, toks, where} */
+  if(file!==null){
+    var fn=P.find(file),txt=fn&&fn.type!=='d'&&!fn.prot?P.text(fn):null;
+    if(!txt){err('internal:0:0-0: Error: Could not open file "'+file+'": '+(!fn?'No such file or directory':fn.type==='d'?'Is a directory':'Permission denied'));err('');err('');st(1);return}
+    nftFile(txt,file,cmds);
+  }else{
+    var line=a.slice(i).join(' ');
+    if(!line.trim()){D.progFirst('nft',[]);return}
+    var T=nftTok(line),cur=[],depth=0;
+    T.forEach(function(t){if(t.t==='{')depth++;if(t.t==='}')depth--;if(t.t===';'&&!depth){if(cur.length)cmds.push({line:line,toks:cur});cur=[]}else cur.push(t)});
+    if(cur.length)cmds.push({line:line,toks:cur});
+  }
+  var S=nftCopy(nftState()),perm='Operation not permitted (you must be root)';
+  for(var n=0;n<cmds.length&&!rc;n++){
+    var C=cmds[n],r=nftCmd(S,C.toks,C.line,o);
+    if(r.syntax){if(!root)out.push([perm,'err']);errLines(r.syntax,C.line,C.where);break}
+    if(!root){if(r.list){out.push([perm,'err']);out.push(['netlink: Error: cache initialization failed: Operation not permitted','err']);rc=1}
+      else errLines({msg:'Could not process rule: Operation not permitted',at:C.toks[0].at,len:C.line.length-C.toks[0].at+1},C.line,C.where);break}
+    if(r.err){errLines(r.err,C.line,C.where);break}
+    if(r.lines)r.lines.forEach(function(l){out.push([l])});
+  }
+  if(!rc&&root&&!o.c)D.nft=S;
+  out.forEach(function(x){if(x[1])err(x[0]);else P.typeLine(x[0])});
+  st(rc);
+};
+function nftFile(txt,name,cmds){ /* a file of commands, and table { chain { ... } } blocks, made into the commands they stand for */
+  var L=txt.map(function(l){return l.replace(/(^|\s)#.*$/,'')}),stack=[];
+  L.forEach(function(l,ln){
+    var T=nftTok(l),where=name+':'+(ln+1)+':';if(!T.length)return;
+    var cur=[];
+    function end(){
+      if(!cur.length)return;var t0=cur[0].t,top=stack[stack.length-1];
+      if(!top)cmds.push({line:l,toks:cur,where:where});
+      else if(top.k==='table'&&t0==='chain'&&cur[1])cmds.push({line:l,toks:nftTok('add chain '+top.fam+' '+top.name+' '+cur[1].t).map(function(t){return {t:t.t,at:cur[0].at}}),where:where,chainOf:top});
+      else if(top.k==='chain'&&/^(type|policy)$/.test(t0)){var c=top.cmd;c.body=(c.body||[]).concat(cur.map(function(t){return t.t}),[';'])}
+      else if(top.k==='chain')cmds.push({line:l,toks:nftTok('add rule '+top.fam+' '+top.t+' '+top.name).map(function(t){return {t:t.t,at:cur[0].at}}).concat(cur),where:where});
+      else cmds.push({line:l,toks:cur,where:where});
+      cur=[];
+    }
+    T.forEach(function(t){
+      if(t.t==='{'){
+        var top=stack[stack.length-1];
+        if(!top&&cur[0]&&cur[0].t==='table'){var fam=cur.length>2&&NFAM.test(cur[1].t)?cur[1].t:'ip',nm=cur[cur.length-1].t;cmds.push({line:l,toks:nftTok('add table '+fam+' '+nm).map(function(x){return {t:x.t,at:cur[0].at}}),where:where});stack.push({k:'table',fam:fam,name:nm});cur=[];return}
+        if(top&&top.k==='table'&&cur[0]&&cur[0].t==='chain'){var cc={line:l,toks:nftTok('add chain '+top.fam+' '+top.name+' '+cur[1].t).map(function(x){return {t:x.t,at:cur[0].at}}),where:where};cmds.push(cc);stack.push({k:'chain',fam:top.fam,t:top.name,name:cur[1].t,cmd:cc});cur=[];return}
+        cur.push(t);return;
+      }
+      if(t.t==='}'&&!cur.some(function(x){return x.t==='{'})){end();var s=stack.pop();if(s&&s.k==='chain'&&s.cmd.body){var b=s.cmd.body;s.cmd.toks=s.cmd.toks.concat([{t:'{',at:0}],b.map(function(x){return {t:x,at:0}}),[{t:'}',at:0}])}return}
+      if(t.t===';'){end();return}
+      cur.push(t);
+    });
+    end();
+  });
+}
+function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: true} (a listing), {err}, {syntax} */
+  var i=0,verb=W[0].t,isList=verb==='list';
+  function tok(){return W[i]}
+  function need(expect){var t=W[i];if(!t||/^[{};,]$/.test(t.t))return {syntax:nftSyntax(line,t,expect)};i++;return {t:t}}
+  function fam(){if(W[i]&&NFAM.test(W[i].t)&&W[i+1]&&!/^[{};,]$/.test(W[i+1].t))return W[i++].t;return 'ip'}
+  function done(){return W[i]?{syntax:nftSyntax(line,W[i],'end of file or newline or semicolon')}:null}
+  function table(f,t,list){var x=S.tables.filter(function(z){return z.fam===f&&z.name===t.t})[0];if(x)return {x:x};
+    var other=!list&&S.tables.filter(function(z){return z.name===t.t})[0]; /* a table of that name in another family: nft says which */
+    if(other&&verb==='delete')return {err:{msg:"No such file or directory; did you mean table '"+t.t+"' in family "+other.fam+'?',at:t.at,len:t.t.length}};
+    return {err:{msg:(list||verb==='add'||verb==='create'||verb==='insert'?'':'Could not process rule: ')+'No such file or directory',at:t.at,len:t.t.length}}}
+  if(!/^(list|add|create|insert|delete|destroy|flush)$/.test(verb)){ /* nft reads a line that starts with no command as add rule's family, table and chain */
+    return {syntax:nftSyntax(line,null,W.length<3?'string or last':null)};
+  }
+  i=1;var obj=W[i];
+  if(!obj)return {syntax:nftSyntax(line,null,/^(add|create|insert)$/.test(verb)?'string or last':null)};
+  i++;
+  if(isList){
+    var o2=obj.t;
+    if(o2==='ruleset'){var f0=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d=done();if(d)return d;return {list:true,lines:nftPrint(S,o,{fam:f0})}}
+    if(o2==='tables'){var f1=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d1=done();if(d1)return d1;return {list:true,lines:S.tables.filter(function(t){return !f1||t.fam===f1}).map(function(t){return 'table '+t.fam+' '+t.name})}}
+    if(o2==='chains'||o2==='sets'||o2==='maps'){var f2=W[i]&&NFAM.test(W[i].t)?W[i++].t:null,d2=done();if(d2)return d2;return {list:true,lines:nftPrint(S,o,{fam:f2,bare:true,sets:o2!=='chains'})}}
+    if(/^(counters|quotas|limits|flowtables|meters|ct)$/.test(o2))return {list:true,lines:[]};
+    if(o2==='table'||o2==='chain'){
+      var f3=fam(),tn=need('string or last');if(tn.syntax)return tn;
+      var cn=null;if(o2==='chain'){cn=need('string or last');if(cn.syntax)return cn}
+      var d3=done();if(d3)return d3;
+      var tb=table(f3,tn.t,true);if(tb.err)return {list:true,err:tb.err};
+      if(o2==='table')return {list:true,lines:nftPrint(S,o,{t:tb.x})};
+      var ch=tb.x.chains.filter(function(c){return c.name===cn.t.t})[0];if(!ch)return {list:true,err:{msg:'No such file or directory',at:cn.t.at,len:cn.t.t.length}};
+      return {list:true,lines:nftPrint(S,o,{t:tb.x,c:ch})};
+    }
+    return {syntax:nftSyntax(line,obj)};
+  }
+  if(obj.t==='ruleset'){if(verb!=='flush')return {syntax:nftSyntax(line,obj)};var d4=done();if(d4)return d4;S.tables=[];return {lines:[]}}
+  if(obj.t==='table'){
+    var f4=fam(),t4=need('string or last');if(t4.syntax)return t4;var d5=done();if(d5)return d5;
+    var ex=S.tables.filter(function(z){return z.fam===f4&&z.name===t4.t.t})[0];
+    if(verb==='add'||verb==='create'){if(ex){if(verb==='create')return {err:{msg:'Could not process rule: File exists',at:t4.t.at,len:t4.t.t.length}};return {lines:[]}}
+      S.th++;S.tables.push({fam:f4,name:t4.t.t,h:S.th,n:0,chains:[]});return {lines:[]}}
+    var tb4=table(f4,t4.t);if(tb4.err)return tb4;
+    if(verb==='flush'){tb4.x.chains.forEach(function(c){c.rules=[]});return {lines:[]}}
+    if(verb==='delete'||verb==='destroy'){S.tables.splice(S.tables.indexOf(tb4.x),1);return {lines:[]}}
+    return {syntax:nftSyntax(line,obj)};
+  }
+  if(obj.t==='chain'){
+    var f5=fam(),t5=need('string or last');if(t5.syntax)return t5;var c5=need('string or last');if(c5.syntax)return c5;
+    var spec=null;
+    if(W[i]&&W[i].t==='{'){ /* { type T hook H priority P; policy X; } */
+      spec={};i++;
+      while(W[i]&&W[i].t!=='}'){var k=W[i].t;
+        if(k===';'){i++;continue}
+        if(k==='type'){spec.type=W[i+1]&&W[i+1].t;if(!W[i+2]||W[i+2].t!=='hook')return {syntax:nftSyntax(line,W[i+2])};spec.hook=W[i+3]&&W[i+3].t;i+=4;
+          if(!W[i]||W[i].t!=='priority')return {syntax:nftSyntax(line,W[i])};var pv=W[i+1],pn=NPRIO.filter(function(z){return pv&&z[0]===pv.t})[0];
+          if(!pv||!pn&&!/^-?\d+$/.test(pv.t))return {syntax:nftSyntax(line,pv)};spec.prio=pn?pn[1]:+pv.t;i+=2;continue}
+        if(k==='policy'){var pl=W[i+1];if(!pl||!/^(accept|drop)$/.test(pl.t))return {syntax:nftSyntax(line,pl)};spec.policy=pl.t;i+=2;continue}
+        return {syntax:nftSyntax(line,W[i])};
+      }
+      if(!W[i])return {syntax:nftSyntax(line,null)};i++;
+    }
+    var d6=done();if(d6)return d6;
+    var tb5=table(f5,t5.t);if(tb5.err)return tb5;
+    var ch5=tb5.x.chains.filter(function(c){return c.name===c5.t.t})[0];
+    if(verb==='add'||verb==='create'){if(ch5){if(verb==='create')return {err:{msg:'Could not process rule: File exists',at:c5.t.at,len:c5.t.t.length}};if(spec&&spec.policy)ch5.policy=spec.policy;return {lines:[]}}
+      tb5.x.n++;tb5.x.chains.push(Object.assign({name:c5.t.t,h:tb5.x.n,rules:[]},spec&&spec.type?{type:spec.type,hook:spec.hook,prio:spec.prio,policy:spec.policy||'accept'}:{}));return {lines:[]}}
+    if(!ch5)return {err:{msg:'Could not process rule: No such file or directory',at:c5.t.at,len:c5.t.t.length}};
+    if(verb==='flush'){ch5.rules=[];return {lines:[]}}
+    if(verb==='delete'||verb==='destroy'){tb5.x.chains.splice(tb5.x.chains.indexOf(ch5),1);return {lines:[]}}
+    return {syntax:nftSyntax(line,obj)};
+  }
+  if(obj.t==='rule'){
+    var f6=fam(),t6=need('string or last');if(t6.syntax)return t6;var c6=need('string or last');if(c6.syntax)return c6;
+    var pos=null;if(W[i]&&/^(handle|position|index)$/.test(W[i].t)){var pt=W[i+1];if(!pt||!/^\d+$/.test(pt.t))return {syntax:nftSyntax(line,pt)};pos={k:W[i].t,t:pt};i+=2}
+    if(verb==='delete'||verb==='destroy'){if(!pos||pos.k!=='handle')return {syntax:nftSyntax(line,W[i])};var d7=done();if(d7)return d7}
+    var rl=null;if(verb==='add'||verb==='insert'){rl=nftRule(W.slice(i),line);if(rl.err)return {syntax:rl.err}}
+    var tb6=table(f6,t6.t);if(tb6.err)return tb6;
+    var ch6=tb6.x.chains.filter(function(c){return c.name===c6.t.t})[0];
+    if(!ch6)return {err:{msg:'Could not process rule: No such file or directory',at:c6.t.at,len:c6.t.t.length}};
+    var at=-1;if(pos){at=ch6.rules.map(function(r){return r.h}).indexOf(+pos.t.t);if(at<0)return {err:{msg:'Could not process rule: No such file or directory',at:pos.t.at,len:pos.t.t.length}}}
+    if(verb==='delete'||verb==='destroy'){ch6.rules.splice(at,1);return {lines:[]}}
+    if(verb!=='add'&&verb!=='insert')return {syntax:nftSyntax(line,obj)};
+    if(rl.set)tb6.x.n++; /* an anonymous set takes a handle of its own */
+    tb6.x.n++;var R={text:rl.text,h:tb6.x.n};
+    if(at<0)ch6.rules[verb==='insert'?'unshift':'push'](R);else ch6.rules.splice(verb==='insert'?at:at+1,0,R);
+    return {lines:[]};
+  }
+  return {syntax:nftSyntax(line,obj)};
+}
+/* kmod 34's lsmod: /proc/modules as a table (its name, size and use count, and the modules using it as sysfs's holders list them), the
+   modules this server's kernel loaded at boot (fs.js); anyone may read it. One argument too many, or an option it does not have, is an error */
+D.progArgs.lsmod=function(a){
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(x==='-h'||x==='--help'){D.progFirst('lsmod',['--help']);return}
+    if(x==='-V'||x==='--version'){D.progFirst('lsmod',['--version']);return}
+    if(/^(-[sv]+|--syslog|--verbose)$/.test(x))continue;
+    if(/^--/.test(x)){err("lsmod: unrecognized option '"+x+"'");st(1);return}
+    if(/^-./.test(x)){var c=x.slice(1).replace(/[sv]/g,'').charAt(0);err("lsmod: invalid option -- '"+c+"'");st(1);return}
+    err('lsmod: ERROR: too many arguments provided.');st(1);return;
+  }
+  say(['Module                  Size  Used by'].concat(D.mods.map(function(m){return m.name.padEnd(19)+' '+String(m.size).padStart(8)+'  '+m.used+(m.lsby?' '+m.lsby:'')})));
+};
+/* shadow 4.17's chsh and chfn. The guest's: the options are looked at first (chfn may change only the room and the phones,
+   login.defs' CHFN_RESTRICT rwh), then PAM asks for the guest's own password, which a visitor does not have (trixie, as the guest).
+   Root's (pam_rootok): with no option, the questions, the present value the default (chsh: the login shell; chfn: the full name, room,
+   work and home phones and other); with options, those values. A shell not in /etc/shells, not there or not executable is only warned
+   of, a ':' refused; chfn refuses a name, room or phone with ':' ',' '=' or '"' (other: ':'), after all its questions, and warns of a
+   name not in ASCII. What it sets is /etc/passwd's for the session (trixie, as root) */
 function chUser(prog,a,opts,restrict){
-  var who=null,i;
+  var who=null,o={},i,usage=function(){err(D.usageOf(prog).join('\n'));st(2)};
   for(i=0;i<a.length;i++){var x=a[i];
-    if(x==='--help'||x==='-h'&&prog==='chsh'){say(D.usageOf(prog));st(0);return}
-    var m=/^--([\w-]+)(=.*)?$/.exec(x),L=m?opts.long[m[1]]:null;
-    if(m&&!L){err(prog+": unrecognized option '"+x+"'");err(D.usageOf(prog).join('\n'));st(2);return}
-    if(L){if(restrict.indexOf(L)>=0&&P.st.user!=='root'){err(prog+': Permission denied.');st(1);return}if(!m[2])i++;continue}
+    if(x==='--help'||x==='-h'&&prog==='chsh'||x==='-u'&&prog==='chfn'){say(D.usageOf(prog));st(0);return}
+    var m=/^--([\w-]+)(=([\s\S]*))?$/.exec(x),L=m?opts.long[m[1]]:null;
+    if(m&&!L){err(prog+": unrecognized option '"+x+"'");usage();return}
+    if(L){if(restrict.indexOf(L)>=0&&P.st.user!=='root'){err(prog+': Permission denied.');st(1);return}
+      if(m[2]===undefined){if(i+1>=a.length){err(prog+": option '--"+m[1]+"' requires an argument");usage();return}o[L]=a[++i]}else o[L]=m[3];continue}
     if(/^-./.test(x)){var c=x.charAt(1);
-      if(opts.arg.indexOf(c)<0){err(prog+": invalid option -- '"+c+"'");err(D.usageOf(prog).join('\n'));st(2);return}
+      if(opts.arg.indexOf(c)<0){err(prog+": invalid option -- '"+c+"'");usage();return}
       if(restrict.indexOf(c)>=0&&P.st.user!=='root'){err(prog+': Permission denied.');st(1);return}
-      if(x.length===2)i++;continue}
+      if(x.length>2)o[c]=x.slice(2);else if(i+1<a.length)o[c]=a[++i];else{err(prog+": option requires an argument -- '"+c+"'");usage();return}
+      continue}
+    if(who!==null){usage();return}
     who=x;
   }
-  if(P.st.user==='root')return false;
-  var me=P.st.user;
-  if(who!==null&&who!==me){
-    if(!P.text(P.find('/etc/passwd',true)).some(function(l){return l.split(':')[0]===who})){err(prog+": user '"+who+"' does not exist");st(1);return}
-    if(prog==='chsh')err("You may not change the shell for '"+who+"'.");else err(prog+': Permission denied.');st(1);return;
+  var me=P.st.user,row=function(n){return P.text(P.find('/etc/passwd',true)).map(function(l){return l.split(':')}).filter(function(f){return f[0]===n})[0]};
+  if(who!==null&&!row(who)){err(prog+": user '"+who+"' does not exist");st(1);return}
+  if(me!=='root'){
+    if(who!==null&&who!==me){if(prog==='chsh')err("You may not change the shell for '"+who+"'.");else err(prog+': Permission denied.');st(1);return}
+    P.ask('Password: ',function(l){if(l===P.INT||l===null){st(1);return}P.pause(2200);err(prog+': PAM: Authentication failure');st(1)},false,true);
+    return;
   }
-  P.ask('Password: ',function(l){if(l===P.INT||l===null){st(1);return}P.pause(2200);err(prog+': PAM: Authentication failure');st(1)},false,true);
+  var n=who===null?me:who,f=row(n),set=function(k,v){(D.pwSet[n]=D.pwSet[n]||{})[k]=v};
+  function asked(Q,V,done){ /* each question in turn, the present value the default; after ^D the rest go by unanswered */
+    var i=0,eof=false;
+    say([prog==='chsh'?'Changing the login shell for '+n:'Changing the user information for '+n,'Enter the new value, or press ENTER for the default']);
+    (function q(){
+      if(i===Q.length){if(eof)P.typeLine('');done();return}
+      var pr='\t'+Q[i]+' ['+V[i]+']: ';
+      if(eof){P.typeLine(pr,null,null,{open:true});i++;q();return}
+      P.ask(pr,function(l){if(l===P.INT){st(130);return}if(l===null)eof=true;else if(l)V[i]=l;i++;q()});
+    })();
+  }
+  if(prog==='chsh'){
+    var shell=function(s){
+      if(/[:\n]/.test(s)){err('chsh: Invalid entry: '+s);st(1);return}
+      var sh=P.find('/etc/shells',true),ok=!!sh&&P.text(sh).some(function(l){return l===s}),t=P.find(s);
+      if(!ok)err('chsh: Warning: '+s+' is an invalid shell');
+      if(!t)err('chsh: Warning: '+s+' does not exist');else if(t.type!=='f'||!/x/.test(D.modeOf(t)))err('chsh: Warning: '+s+' is not executable');
+      set('shell',s);st(0);
+    };
+    if(o.s!==undefined){shell(o.s);return}
+    var S=[f[6]];asked(['Login Shell'],S,function(){shell(S[0])});
+    return;
+  }
+  var G=(f[4]||'').split(','),V=[G[0]||'',G[1]||'',G[2]||'',G[3]||'',G.slice(4).join(',')],K='frwho',any=K.split('').some(function(k){return o[k]!==undefined});
+  function save(){
+    var W=['name','room number','work phone','home phone'];
+    for(var j=0;j<5;j++)if(/[:\n]/.test(V[j])||j<4&&/[,="]/.test(V[j])){err('chfn: invalid '+(j<4?W[j]:'other')+": '"+V[j]+"'");st(1);return}
+    if(/[^\x00-\x7f]/.test(V[0]))err("chfn: name with non-ASCII characters: '"+V[0]+"'");
+    set('gecos',V.slice(0,4).join(',')+(V[4]?','+V[4]:''));st(0);
+  }
+  if(any){K.split('').forEach(function(k,j){if(o[k]!==undefined)V[j]=o[k]});save();return}
+  asked(['Full Name','Room Number','Work Phone','Home Phone','Other'],V,save);
 }
 D.progArgs.chsh=function(a){return chUser('chsh',a,{arg:'sR',long:{shell:'s',root:'R'}},'')};
 D.progArgs.chfn=function(a){return chUser('chfn',a,{arg:'frwhoR',long:{'full-name':'f','room':'r','work-phone':'w','home-phone':'h',other:'o',root:'R'}},'fo')};

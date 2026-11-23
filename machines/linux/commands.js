@@ -592,7 +592,9 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
   '-n   remove the export property from each name',
   '-p   display a list of all exported variables and functions'],function(a,raw,w){
   var W=w.slice(1),fn=false,un=false;
-  if(!P.bashOpts('export',W,'fnp','export [-fn] [name[=value] ...] or export -p',function(c){if(c==='f')fn=true;else if(c==='n')un=true}))return; /* bash's export.def: -f, -n and -p, then names */
+  if(P.bourne.dash()){for(var o;W.length&&/^-./.test(W[0])&&W[0]!=='--';W.shift())for(var j=1;j<W[0].length;j++)if((o=W[0].charAt(j))!=='p'){P.failed(P.bashAt()+'export: Illegal option -'+o,2);P.queue(function(){P.status(2)});return} /* dash's export: -p only (var.c exportcmd, nextopt("p")); another is an error of a special builtin */
+    if(W[0]==='--')W.shift()}
+  else if(!P.bashOpts('export',W,'fnp','export [-fn] [name[=value] ...] or export -p',function(c){if(c==='f')fn=true;else if(c==='n')un=true}))return; /* bash's export.def: -f, -n and -p, then names */
   if(!W.length&&fn){P.fn.names().filter(P.fn.exported).forEach(function(n){lines(P.fn.text(n).concat(['declare -fx '+n]))});return} /* the exported functions, and how to export them */
   if(!W.length){var E=envAll();lines(Object.keys(E).sort().map(function(k){return 'declare -x '+k+'="'+E[k]+'"'}));return}
   W.forEach(function(x){
@@ -855,7 +857,8 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   if(!clear&&!P.bourne.dash())E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not */
   un.forEach(function(k){delete E[k]});
   set.forEach(function(x){var k=x.slice(0,x.indexOf('='));E[k]=x.slice(k.length+1)});
-  if(i>=W.length){lines(Object.keys(E).sort().map(function(k){return k+'='+E[k]}));return}
+  if(i>=W.length){var L=Object.assign({},E);if(!clear)P.fn.env().forEach(function(r){if(un.indexOf(r[0])<0&&!P.has(L,r[0]))L[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
+    lines(Object.keys(L).sort().map(function(k){return k+'='+L[k]}).join('\n').split('\n'));return}
   var c=W[i],at=c.indexOf('/')>=0?P.find(c):null;
   if(c.indexOf('/')>=0?!at||at.type==='d':!P.has(P.paths,c)){err("env: '"+c+"': No such file or directory");P.queue(function(){P.status(127)});return}
   var keep=Object.assign({},P.env),pwd0=Object.getOwnPropertyDescriptor(P.env,'PWD'),q=function(s){return "'"+s.replace(/'/g,"'\\''")+"'"};
@@ -877,9 +880,9 @@ cmd('printenv','/usr/bin','print all or part of environment','printenv [OPTION].
   'exit status: 0 if all variables specified were found, 1 if at least one was not, 2 if a write error occurred.'],function(a,raw,w){
   var g=gopts('printenv',w.slice(1),'0',['null'],'');
   if(!g)return P.queue(function(){P.status(2)});
-  var E=envAll();if(!P.bourne.dash())E._='/usr/bin/printenv';
+  var E=envAll();if(!P.bourne.dash())E._='/usr/bin/printenv';P.fn.env().forEach(function(r){E[r[0]]=r[1]});
   var nul=g.o['0']||g.o['null'],L=g.ops.length?g.ops.filter(function(k){return k.indexOf('=')<0&&P.has(E,k)}).map(function(k){return E[k]}):Object.keys(E).sort().map(function(k){return k+'='+E[k]});
-  if(L.length)nul?P.typeLine(L.join('')):lines(L); /* NUL shows as nothing */
+  if(L.length)nul?P.typeLine(L.join('')):lines(L.join('\n').split('\n')); /* NUL shows as nothing */
   if(L.length<g.ops.length)P.queue(function(){P.status(1)});
 });
 /* man, whatis and apropos: man-db's own over the machine's real pages (mandb.js) when manpages.js has been made (_build/build.sh);
@@ -1767,7 +1770,8 @@ function modeOf(n){
 function sizeOf(n){return n.type==='d'?4096:n.dev?0:P.fsize(n)}
 /* coreutils 9.7's du: disk usage, the blocks a file takes (4096-byte ones here, ext4's; nothing for an empty file or a symbolic link), in
    1024-byte units rounded up; --apparent-size and -b its length instead, and nothing for a directory (trixie, as the guest). Each directory
-   after what is in it, in name order here (the real one in the order the directory gives them) */
+   after what is in it, its entries in the order the directory gives them (fts with no comparison): the order this file system keeps its
+   names, which find (find.js) reads them in too */
 var DUHELP=["Usage: du [OPTION]... [FILE]...", "  or:  du [OPTION]... --files0-from=F", "Summarize device usage of the set of FILEs, recursively for directories.", "", "Mandatory arguments to long options are mandatory for short options too.", "  -0, --null            end each output line with NUL, not newline", "  -a, --all             write counts for all files, not just directories", "      --apparent-size   print apparent sizes rather than device usage; although", "                          the apparent size is usually smaller, it may be", "                          larger due to holes in ('sparse') files, internal", "                          fragmentation, indirect blocks, and the like", "  -B, --block-size=SIZE  scale sizes by SIZE before printing them; e.g.,", "                           '-BM' prints sizes in units of 1,048,576 bytes;", "                           see SIZE format below", "  -b, --bytes           equivalent to '--apparent-size --block-size=1'", "  -c, --total           produce a grand total", "  -D, --dereference-args  dereference only symlinks that are listed on the", "                          command line", "  -d, --max-depth=N     print the total for a directory (or file, with --all)", "                          only if it is N or fewer levels below the command", "                          line argument;  --max-depth=0 is the same as", "                          --summarize", "      --files0-from=F   summarize device usage of the", "                          NUL-terminated file names specified in file F;", "                          if F is -, then read names from standard input", "  -H                    equivalent to --dereference-args (-D)", "  -h, --human-readable  print sizes in human readable format (e.g., 1K 234M 2G)", "      --inodes          list inode usage information instead of block usage", "  -k                    like --block-size=1K", "  -L, --dereference     dereference all symbolic links", "  -l, --count-links     count sizes many times if hard linked", "  -m                    like --block-size=1M", "  -P, --no-dereference  don't follow any symbolic links (this is the default)", "  -S, --separate-dirs   for directories do not include size of subdirectories", "      --si              like -h, but use powers of 1000 not 1024", "  -s, --summarize       display only a total for each argument", "  -t, --threshold=SIZE  exclude entries smaller than SIZE if positive,", "                          or entries greater than SIZE if negative", "      --time            show time of the last modification of any file in the", "                          directory, or any of its subdirectories", "      --time=WORD       show time as WORD instead of modification time:", "                          atime, access, use, ctime or status", "      --time-style=STYLE  show times using STYLE, which can be:", "                            full-iso, long-iso, iso, or +FORMAT;", "                            FORMAT is interpreted like in 'date'", "  -X, --exclude-from=FILE  exclude files that match any pattern in FILE", "      --exclude=PATTERN    exclude files that match PATTERN", "  -x, --one-file-system    skip directories on different file systems", "      --help        display this help and exit", "      --version     output version information and exit", "", "Display values are in units of the first available SIZE from --block-size,", "and the DU_BLOCK_SIZE, BLOCK_SIZE and BLOCKSIZE environment variables.", "Otherwise, units default to 1024 bytes (or 512 if POSIXLY_CORRECT is set).", "", "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).", "Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).", "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.", "", "GNU coreutils online help: <https://www.gnu.org/software/coreutils/>", "Report any translation bugs to <https://translationproject.org/team/>", "Full documentation <https://www.gnu.org/software/coreutils/du>", "or available locally via: info '(coreutils) du invocation'"];
 function absPath(x){var R=[];((x.charAt(0)==='/'?'':P.st.cwd+'/')+x).split('/').forEach(function(p){if(p==='..')R.pop();else if(p&&p!=='.')R.push(p)});return '/'+R.join('/')} /* the name, absolute, as written (no links followed) */
 function humanSi(b){if(b<1000)return String(b);var u='kMGTPE',i=0;b/=1000;while(b>=999.95&&i<5){b/=1000;i++}var r=b<10?Math.ceil(b*10-1e-9)/10:Math.ceil(b-1e-9);if(r>=1000&&i<5){r=1;i++}return (r<10?r.toFixed(1):String(r))+u.charAt(i)}
@@ -1815,7 +1819,7 @@ cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['s
     if(n.type==='d'&&linkOf(path,n)===null){
       if(n.prot||!P.may(n,'r')){flush();err("du: cannot read directory '"+at+"': Permission denied");rc=1}
       else{var ok=P.may(n,'x');
-        Object.keys(n.kids).sort().forEach(function(k){if(k==='.'||k==='..')return;var c=n.kids[k],p2=(at==='/'?'':at.replace(/\/+$/,''))+'/'+k;
+        Object.keys(n.kids).forEach(function(k){if(k==='.'||k==='..')return;var c=n.kids[k],p2=(at==='/'?'':at.replace(/\/+$/,''))+'/'+k;
           if(!ok){flush();err("du: cannot access '"+p2+"': Permission denied");rc=1;return}
           var r=walk(c,p2,(path==='/'?'':path)+'/'+k,lv+1);if(c.type==='d'&&o.S)return;t+=r})}
       if(depth===null||lv<=depth)show(t,at);
@@ -3795,8 +3799,8 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
     P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
   first(V,a);
 }});FIRST[n]=R[n]})};
-var FIRST={},ARGP=/^(chsh|chfn|service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|adduser|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
-  NOARG=/^(vim\.tiny|ex|view|wall|ldconfig|adduser|script|chsh|chfn|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
+var FIRST={},ARGP=/^(lsmod|nft|chsh|chfn|service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|adduser|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
+  NOARG=/^(lsmod|vim\.tiny|ex|view|wall|ldconfig|adduser|script|chsh|chfn|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
 var ROFF=/^(groff|troff|nroff|tbl|eqn|neqn|pic|soelim|preconv|grotty|grops|gtbl|geqn|gpic)$/; /* groff-base's programs: the real ones (groff.js), whatever they are given */
 var VIMS=/^(vim\.tiny|ex|view)$/; /* vim on a terminal: a file that is not there is a new one to edit, not the answer captured with no terminal */
 D.progFirst=function(n,a){first(FIRST[n],a)};
