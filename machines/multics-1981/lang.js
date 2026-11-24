@@ -115,6 +115,12 @@ function qstr(s){ /* a decimal literal, exactly: 1.5, .25e-3, 2.0d0 */
   if(!m||!(m[2]+m[3]))return Q(Z0);
   var n=BigInt((m[2]+m[3])||'0'),e=(m[4]?+m[4]:0)-m[3].length;
   if(m[1]==='-')n=-n;
+  if(!n)return Q(Z0);
+  /* far beyond the range of any of the machine's numbers (decimal floats reach 1e127, binary 2**127): a value just
+     past it either way, which the callers find too large or too small as they find any other */
+  var mag=zlen(n,10)+e,sg=n<Z0?-Z1:Z1;
+  if(mag>400)return Q(sg*Z10**BigInt(401));
+  if(mag<-400)return Q(sg,Z10**BigInt(401));
   return e>=0?Q(n*Z10**BigInt(e)):Q(n,Z10**BigInt(-e));
 }
 function qadd(a,b){return Q(a.n*b.d+b.n*a.d,a.d*b.d)}
@@ -306,6 +312,10 @@ function Stream(){
   }
 }
 function RunErr(name,extra){this.name=name;this.extra=extra}
+/* the largest a variable can be: a segment, 262144 words (pl1_error_messages_ 357: "The variable $ exceeds the maximum
+   size of 262144 words"), so 1048576 characters; a program that asks for more at run time gets the storage condition */
+var MAXW=262144,MAXC=MAXW*4;
+function room(n,max){if(!(n<=max))throw new RunErr('storage');return n}
 /* a result past the largest the processor holds (2**127 less a bit): the exponent overflow fault, taken in the
    library operator named, if any (MR12.8: dexp (100.0d0) in double_exponential_, a float bin (27) exp in exponential_,
    a real to an integer power in single_power_integer_) */
@@ -329,8 +339,9 @@ M.runObject=function(n,args,typed){ /* a program that pl1 or fortran made: it ru
   var gen=o.lang==='pl1'?pl1Run(prog,st,where,args):ftRun(prog,st,where);
   drive(gen,st,where);
 };
-function drive(gen,st,where){
-  var level=S.level,input=null,result;
+function drive(gen,st,where,input){ /* input: the line a get list or read is given, going on after it */
+  var level=S.level,result;
+  if(input===undefined)input=null;
   P.queue(function step(){
     return new Promise(function(res){
       (function go(){
@@ -342,8 +353,8 @@ function drive(gen,st,where){
             if(r.value&&r.value.read){ /* get list, read: a line from the terminal */
               st.flush();
               P.ask(r.value.prompt||'',function(l){
-                if(l===P.INT||l===null){M.quitHere(l===P.INT?l:null);if(l===P.INT){pending=function(){input='';drive(gen,st,where)}}return}
-                input=String(l);drive(gen,st,where);
+                if(l===P.INT||l===null){M.quitHere(l===P.INT?l:null);if(l===P.INT){pending=function(){drive(gen,st,where,'')}}return}
+                drive(gen,st,where,String(l));
               },true);
               res();return;
             }
@@ -356,6 +367,9 @@ function drive(gen,st,where){
           });
         }catch(e){
           st.flush();
+          /* anything else the program runs into (a string or array past what the browser can make) ends it as the
+             storage or error condition would, so that the command level comes back */
+          if(!(e instanceof RunErr)){console.error(e);e=new RunErr(e instanceof RangeError?'storage':'error')}
           if(e instanceof RunErr){
             S.level++;
             M.err('');
@@ -365,7 +379,6 @@ function drive(gen,st,where){
             M.err('system handler for error returns to command level');
             res();return;
           }
-          throw e;
         }
       })();
     });
@@ -805,19 +818,21 @@ function* pl1Run(prog,st,where,args){
   var steps=0,REG=null; /* REG: the float binary value in the EAQ after an assignment, and the variables it is the value of */
   function tick(){return ++steps%2000===0}
   /* storage: each block activation has its variables */
-  function Frame(pr,outer){
-    var F={pr:pr,vars:{},outer:outer};
-    Object.keys(pr.decl).forEach(function(k){
-      var d=pr.decl[k];
-      if(d.entry||d.file||d.builtin||d.label&&!d.dims||d.other)return;
-      F.vars[k]=alloc(d,F);
-    });
+  function* Frame(pr,outer){
+    var F={pr:pr,vars:{},outer:outer},K=Object.keys(pr.decl);
+    for(var i=0;i<K.length;i++){
+      var d=pr.decl[K[i]];
+      if(d.entry||d.file||d.builtin||d.label&&!d.dims||d.other)continue;
+      yield* pre([d.len,d.prec,d.dims,(d.init||[]).map(function(x){return [x.rep,x.e]})],F);
+      F.vars[K[i]]=alloc(d,F);
+    }
     return F;
   }
   function lookup(F,name){for(var f=F;f;f=f.outer)if(P.has(f.vars,name))return f.vars[name];return null}
   function evalConst(e,F){return val(e,F)}
   function alloc(d,F){
     var len=d.len===null||d.len===undefined?null:typeof d.len==='object'?num(evalConst(d.len,F)):d.len;
+    if(len!==null)room(len,d.type==='bit'?MAXW*36:MAXC);
     var v={d:d,type:d.type||(d.ptr?'ptr':'fixed'),len:len,varying:d.varying,fl:d.type==='float',prec:d.prec?num(evalConst(d.prec,F)):null};
     /* the defaults: float binary (27), float decimal (10), fixed binary (17), fixed decimal (7) (MR12.8: dcl x float prints
        nine digits, dcl z float dec ten, dcl y fixed a number ten columns wide) */
@@ -826,10 +841,11 @@ function* pl1Run(prog,st,where,args){
     if(d.dims){
       v.lo=d.dims.map(function(b){return num(evalConst(b[0],F))});v.hi=d.dims.map(function(b){return num(evalConst(b[1],F))});
       var n=1;for(var i=0;i<v.lo.length;i++)n*=Math.max(0,v.hi[i]-v.lo[i]+1);
+      room(n*(v.type==='char'?Math.ceil((len||1)/4):v.type==='bit'?Math.ceil((len||1)/36):1),MAXW);
       v.a=[];for(var j=0;j<n;j++)v.a.push(blank(v));
     }else v.v=blank(v);
     if(d.init){
-      var vals=[];d.init.forEach(function(x){var n2=x.rep?num(val(x.rep,F)):1;for(var q=0;q<n2;q++)vals.push(val(x.e,F))});
+      var vals=[];d.init.forEach(function(x){var n2=x.rep?room(num(val(x.rep,F)),MAXW):1;for(var q=0;q<n2;q++)vals.push(val(x.e,F))});
       if(v.a)for(var k=0;k<v.a.length&&k<vals.length;k++)v.a[k]=conv(v,vals[k]);
       else if(vals.length)v.v=conv(v,vals[0]);
     }
@@ -1017,7 +1033,7 @@ function* pl1Run(prog,st,where,args){
       case 'ref':{
         var d=e.d||{};
         if(d.builtin||!lookup(F,e.name)&&P.has(BUILTINS,e.name)&&!d.proc&&!d.entry)return builtin(e,F);
-        if(d.proc||d.entry){var r=callProc(e,F,true);if(r===undefined)throw new RunErr('error');return r}
+        if(d.proc||d.entry){var r=F.pre&&F.pre.has(e)?F.pre.get(e):callProc(e,F);if(F.pre)F.pre.delete(e);if(r===undefined)throw new RunErr('error');return r}
         return get(e,F);
       }
     }
@@ -1055,18 +1071,18 @@ function* pl1Run(prog,st,where,args){
       case 'search':{var h3=str(x),c2=str(A[1]);for(var k2=0;k2<h3.length;k2++)if(c2.indexOf(h3[k2])>=0)return N(k2+1);return N(0)}
       case 'ltrim':{var t=str(x),set=A.length>1?str(A[1]):' ';var j=0;while(j<t.length&&set.indexOf(t[j])>=0)j++;return t.slice(j)}
       case 'rtrim':{var t2=str(x),set2=A.length>1?str(A[1]):' ';var j2=t2.length;while(j2>0&&set2.indexOf(t2[j2-1])>=0)j2--;return t2.slice(0,j2)}
-      case 'copy':return str(x).repeat(Math.max(0,Math.trunc(num(A[1]))));
+      case 'copy':{var cs=str(x),cn=Math.max(0,Math.trunc(num(A[1])));room(cs.length*cn,MAXC);return cs.repeat(cn)}
       case 'reverse':return str(x).split('').reverse().join('');
       case 'translate':{var s3=str(x),to=str(A[1]),fr=A.length>2?str(A[2]):'';return s3.split('').map(function(ch){var p=fr?fr.indexOf(ch):ch.charCodeAt(0);return p>=0&&p<to.length?to[p]:ch}).join('')}
-      case 'char':case 'character':{var s4=isNum(x)?listNum(x).trim():str(x);if(A.length>1){var w=Math.trunc(num(A[1]));s4=(s4+' '.repeat(w)).slice(0,w)}return s4}
-      case 'bit':{var b2=isBit(x)?x.b:Math.trunc(num(x)).toString(2);if(A.length>1){var w2=Math.trunc(num(A[1]));b2=b2.padStart(w2,'0').slice(-w2)}return {b:b2}}
+      case 'char':case 'character':{var s4=isNum(x)?listNum(x).trim():str(x);if(A.length>1){var w=room(Math.trunc(num(A[1])),MAXC);s4=(s4+' '.repeat(w)).slice(0,w)}return s4}
+      case 'bit':{var b2=isBit(x)?x.b:Math.trunc(num(x)).toString(2);if(A.length>1){var w2=room(Math.trunc(num(A[1])),MAXC);b2=b2.padStart(w2,'0').slice(-w2)}return {b:b2}}
       case 'hbound':case 'lbound':case 'dim':{var v=lookup(F,e.args[0].name),dd=Math.trunc(num(A[1]))-1;if(!v||!v.a)throw new RunErr('error');return N(n==='hbound'?v.hi[dd]:n==='lbound'?v.lo[dd]:v.hi[dd]-v.lo[dd]+1)}
       case 'date':{var D=P.now();return P.p2(D.getFullYear()%100)+P.p2(D.getMonth()+1)+P.p2(D.getDate())}
       case 'time':{var T=P.now();return P.p2(T.getHours())+P.p2(T.getMinutes())+P.p2(T.getSeconds())+'000000'}
       case 'clock':case 'vclock':return N(P.now().getTime()*1000);
       case 'null':return null;
       case 'collate':{var o='';for(var z=0;z<128;z++)o+=String.fromCharCode(z);return o}
-      case 'high':return '\x7f'.repeat(Math.trunc(num(x)));case 'low':return '\0'.repeat(Math.trunc(num(x)));
+      case 'high':return '\x7f'.repeat(room(Math.trunc(num(x)),MAXC));case 'low':return '\0'.repeat(room(Math.trunc(num(x)),MAXC));
       case 'before':{var h4=str(x),p4=h4.indexOf(str(A[1]));return p4<0?h4:h4.slice(0,p4)}
       case 'after':{var h5=str(x),f5=str(A[1]),p5=h5.indexOf(f5);return p5<0?'':h5.slice(p5+f5.length)}
       case 'rank':return N(str(x).charCodeAt(0)||0);case 'byte':return String.fromCharCode(Math.trunc(num(x)));
@@ -1094,14 +1110,41 @@ function* pl1Run(prog,st,where,args){
   }
   /* ---------- calls ---------- */
   var callDepth=0;
-  function callProc(r,F,fn){
-    var d=r.d||{},name=r.name,A=(r.args||[]).map(function(a){return val(a,F)});
+  function isCall(e){var d=e.d||{};return !d.builtin&&!!(d.proc||d.entry)}
+  var HC=new WeakMap();
+  function hc(e){ /* whether an expression (or a list of them) calls a procedure */
+    if(!e||typeof e!=='object')return false;
+    if(Array.isArray(e))return e.some(hc);
+    var h=HC.get(e);if(h!==undefined)return h;
+    h=e.k==='ref'?isCall(e)||hc(e.args):e.k==='bin'?hc(e.a)||hc(e.b):e.k==='un'?hc(e.a):false;
+    HC.set(e,h);return h;
+  }
+  /* the procedures an expression calls run first, stepped as the program is (a QUIT stops them, get list reads in
+     them), and val takes their results from the frame */
+  function* pre(e,F){
+    if(!hc(e))return;
+    if(Array.isArray(e)){for(var i=0;i<e.length;i++)yield* pre(e[i],F);return}
+    if(e.k==='ref'){if(isCall(e))(F.pre||(F.pre=new Map())).set(e,yield* callG(e,F));else yield* pre(e.args,F)}
+    else if(e.k==='bin'){yield* pre(e.a,F);yield* pre(e.b,F)}
+    else if(e.k==='un')yield* pre(e.a,F);
+  }
+  function callProc(r,F){ /* a call met where the program cannot step (a format item read again): run to its end */
+    var g=callG(r,F),x,n=0;
+    for(;;){
+      x=g.next();if(x.done)return x.value;
+      if(x.value&&x.value.read||++n>5000)throw new RunErr('error');
+    }
+  }
+  function* callG(r,F){
+    var d=r.d||{},name=r.name;
+    yield* pre(r.args,F);
+    var A=(r.args||[]).map(function(a){return val(a,F)});
     REG=null;
     if(d.proc){
       if(++callDepth>200)throw new RunErr('storage',['Attempt to reference beyond end of stack.']);
-      var pr=d.proc,G=Frame(pr,F);
+      var pr=d.proc,G=yield* Frame(pr,F);
       pr.params.forEach(function(p,i){if(G.vars[p])G.vars[p].v=conv(G.vars[p],A[i]===undefined?N(0):A[i])});
-      var res=runBlock(pr,G);
+      var res=yield* procBody(pr,G);
       callDepth--;
       return res;
     }
@@ -1111,7 +1154,7 @@ function* pl1Run(prog,st,where,args){
     var r2=M.path(name);
     if(!r2.err&&r2.n&&r2.n.obj&&r2.n.obj.lang==='pl1'){
       var C=pl1Compile(r2.n.obj.src,r2.n.obj.name);
-      if(C.prog){var G2=Frame(C.prog,null);C.prog.params.forEach(function(p,i){if(G2.vars[p])G2.vars[p].v=conv(G2.vars[p],A[i]===undefined?N(0):A[i])});return runBlock(C.prog,G2)}
+      if(C.prog){var G2=yield* Frame(C.prog,null);C.prog.params.forEach(function(p,i){if(G2.vars[p])G2.vars[p].v=conv(G2.vars[p],A[i]===undefined?N(0):A[i])});return yield* procBody(C.prog,G2)}
     }
     var e=new RunErr('Linkage error',['referencing '+name+'|'+name,'Segment not found.']);e.link=true;e.line=r.line;
     throw e;
@@ -1124,7 +1167,7 @@ function* pl1Run(prog,st,where,args){
       var m=f.slice(i+1).match(/^(\d*)(?:\.(\d+))?([adfeobi\/\-x^s])/i);
       if(!m){o+=c;continue}
       i+=m[0].length;
-      var w=m[1]?+m[1]:null,dg=m[2]?+m[2]:null,t=m[3].toLowerCase(),v=A[k];
+      var w=m[1]?room(+m[1],MAXC):null,dg=m[2]?room(+m[2],MAXC):null,t=m[3].toLowerCase(),v=A[k];
       if(t==='/'){o+='\n'.repeat(w||1);continue}
       if(t==='-'){var n=w||1;for(var q=0;q<n;q++){var col=o.length-o.lastIndexOf('\n')-1;o+=' '.repeat(10-col%10)}continue}
       if(t==='x'){o+=' '.repeat(w||1);continue}
@@ -1163,15 +1206,16 @@ function* pl1Run(prog,st,where,args){
     if(x===null)return 'null ';
     return String(x)+' ';
   }
-  function editItems(items,fmts,F){
+  function fmtExprs(L){var o=[];(L||[]).forEach(function(f){o.push(f.rep,f.args);if(f.items)o.push(fmtExprs(f.items))});return o}
+  function* editItems(items,fmts,F){
     var flat=[];
-    (function expand(L){L.forEach(function(f){var n=f.rep?Math.trunc(num(val(f.rep,F))):1;for(var i=0;i<n;i++){if(f.k==='group')expand(f.items);else flat.push(f)}})})(fmts);
+    (function expand(L){L.forEach(function(f){var n=f.rep?room(Math.trunc(num(val(f.rep,F))),MAXC):1;for(var i=0;i<n;i++){if(f.k==='group')expand(f.items);else room(flat.push(f),MAXC)}})})(fmts);
     if(!flat.length)return;
     var fi=0;
     function nextData(){
       for(var guard=0;guard<1000;guard++){
         var f=flat[fi%flat.length];fi++;
-        var A=f.args.map(function(a){return Math.trunc(num(val(a,F)))});
+        var A=f.args.map(function(a){return room(Math.trunc(num(val(a,F))),MAXC)});
         if(f.k==='x'){st.put(' '.repeat(A[0]||1));continue}
         if(f.k==='skip'){st.put('\n'.repeat(A.length?A[0]:1));continue}
         if(f.k==='column'||f.k==='col'){var c=st.col(),w=(A[0]||1)-1;if(c>w)st.put('\n');st.put(' '.repeat(Math.max(0,w-st.col())));continue}
@@ -1180,8 +1224,9 @@ function* pl1Run(prog,st,where,args){
       }
       return null;
     }
-    items.forEach(function(it){
-      var x=val(it,F),g=nextData();if(!g)return;
+    for(var j=0;j<items.length;j++){
+      var it=items[j];yield* pre(it,F);
+      var x=val(it,F),g=nextData();if(!g)continue;
       var f=g.f,A=g.A,s;
       if(f.k==='a'){s=isNum(x)?listNum(x).trim():str(x);if(A.length)s=(s+' '.repeat(A[0])).slice(0,A[0])}
       else if(f.k==='f'){ /* from the exact value (MR12.8: f(25,22) of a float bin (63) third is 0.3333333333333333333153) */
@@ -1197,7 +1242,7 @@ function* pl1Run(prog,st,where,args){
       else if(f.k==='p'){s=str(x)}
       else s=str(x);
       st.put(s);
-    });
+    }
   }
   /* ---------- statements ---------- */
   function Goto(label,frame){this.label=label;this.frame=frame}
@@ -1216,7 +1261,7 @@ function* pl1Run(prog,st,where,args){
     try{
       switch(s.k){
         case 'null':return;
-        case 'assign':{var v=val(s.e,F);s.targets.forEach(function(t){
+        case 'assign':{yield* pre([s.e,s.targets.map(function(t){return t.args})],F);var v=val(s.e,F);s.targets.forEach(function(t){
           if(t.d&&t.d.builtin&&t.name==='substr'){ /* substr as a pseudovariable */
             var base=t.args[0],cur2=str(get(base,F)),i=Math.trunc(num(val(t.args[1],F))),l=t.args.length>2?Math.trunc(num(val(t.args[2],F))):cur2.length-i+1;
             if(i<1||l<0||i+l-1>cur2.length)throw new RunErr('stringrange');
@@ -1230,17 +1275,18 @@ function* pl1Run(prog,st,where,args){
           if(isNum(v)&&v.fl&&v.bs==='b'&&v.q&&tv.every(Boolean))REG={q:v.q,vars:(REG&&REG.q===v.q?REG.vars:[]).concat(tv)};
           else REG=null;
           return}
-        case 'call':callProc(s.ref,F,false);return;
-        case 'if':if(truth(val(s.c,F)))yield* one(s.then,F);else if(s.els)yield* one(s.els,F);return;
+        case 'call':yield* callG(s.ref,F);return;
+        case 'if':yield* pre(s.c,F);if(truth(val(s.c,F)))yield* one(s.then,F);else if(s.els)yield* one(s.els,F);return;
         case 'do':{
           if(!s.v&&!s.w&&!s.to&&!s.from){yield* block(s.body,F);return}
-          if(!s.v){while(truth(val(s.w,F))){if(tick())yield {};yield* block(s.body,F)}return}
+          if(!s.v){for(;;){yield* pre(s.w,F);if(!truth(val(s.w,F)))break;if(tick())yield {};yield* block(s.body,F)}return}
+          yield* pre([s.by,s.to,s.from,s.v.args],F);
           var by=s.by?val(s.by,F):N(1),to=s.to?val(s.to,F):null;
           set(s.v,F,val(s.from,F));
           for(;;){
             var cv=num(get(s.v,F)),b=num(by);
             if(to!==null&&(b>=0?cv>num(to):cv<num(to)))break;
-            if(s.w&&!truth(val(s.w,F)))break;
+            if(s.w){yield* pre(s.w,F);if(!truth(val(s.w,F)))break}
             if(tick())yield {};
             yield* block(s.body,F);
             set(s.v,F,N(num(get(s.v,F))+b,by.fl));
@@ -1248,20 +1294,25 @@ function* pl1Run(prog,st,where,args){
           return;
         }
         case 'goto':throw new Goto(s.label,F);
-        case 'return':throw new Ret(s.e?val(s.e,F):undefined);
+        case 'return':yield* pre(s.e,F);throw new Ret(s.e?val(s.e,F):undefined);
         case 'stop':throw new Stop();
         case 'put':{
+          yield* pre(s.skip,F);
           if(s.page)st.put('\n');
-          if(s.skip){var n=Math.trunc(num(val(s.skip,F)));st.put('\n'.repeat(Math.max(1,n)))}
-          if(s.mode==='list')s.items.forEach(function(e){var x=val(e,F);if(x&&x.arr){x.arr.a.forEach(function(y){putItem(listForm(typed(x.arr,y)))})}else putItem(listForm(x))});
-          else if(s.mode==='edit')editItems(s.items,s.fmt,F);
-          else if(s.mode==='data')s.items.forEach(function(e){putItem(e.tok+'='+listForm(val(e,F)).trim()+';')});
+          if(s.skip){var n=room(Math.trunc(num(val(s.skip,F))),MAXC);st.put('\n'.repeat(Math.max(1,n)))}
+          if(s.mode==='edit'){yield* pre(fmtExprs(s.fmt),F);yield* editItems(s.items,s.fmt,F);return}
+          for(var j=0;j<(s.mode==='list'||s.mode==='data'?s.items.length:0);j++){ /* each item evaluated as it is put */
+            var e=s.items[j];yield* pre(e,F);
+            if(s.mode==='data'){putItem(e.tok+'='+listForm(val(e,F)).trim()+';');continue}
+            var x=val(e,F);if(x&&x.arr){x.arr.a.forEach(function(y){putItem(listForm(typed(x.arr,y)))})}else putItem(listForm(x));
+          }
           return;
         }
         case 'get':{
           for(var k=0;k<s.items.length;k++){
             if(!inbuf.length){var l=yield {read:true};inbuf=String(l||'').split(/[\s,]+/).filter(function(x){return x})}
             if(!inbuf.length){k--;continue}
+            yield* pre(s.items[k].args,F);
             var tok=inbuf.shift(),m=tok.match(/^"(.*)"$/);
             set(s.items[k],F,m?m[1]:/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(tok)?N(parseFloat(tok),/[.eE]/.test(tok)):tok);
           }
@@ -1286,10 +1337,6 @@ function* pl1Run(prog,st,where,args){
     }
   }
   function findLabel(L,l){for(var i=0;i<L.length;i++)if(L[i]&&(L[i].labels||[]).indexOf(l)>=0)return i;return -1}
-  function runBlock(pr,F){ /* a procedure called from an expression or a call: run to its end */
-    var g=procBody(pr,F),r;
-    for(;;){r=g.next();if(r.done)return r.value}
-  }
   function* procBody(pr,F){
     try{yield* block(pr.body,F)}
     catch(e){
@@ -1298,7 +1345,7 @@ function* pl1Run(prog,st,where,args){
       throw e;
     }
   }
-  var main=Frame(prog,null);
+  var main=yield* Frame(prog,null);
   prog.params.forEach(function(p,i){if(main.vars[p])main.vars[p].v=conv(main.vars[p],args[i]===undefined?'':args[i])});
   try{
     yield* procBody(prog,main);
@@ -1552,8 +1599,8 @@ function* ftRun(prog,st,where){
   function decl(s){
     s.items.forEach(function(it){
       var ty=s.type||(V[it.name]&&V[it.name].type)||implicitType(it.name);
-      var v={type:ty,len:it.len||1};
-      if(it.dims){v.dims=it.dims.map(function(e){return Math.trunc(num(ev(e)))});var n=v.dims.reduce(function(a,b){return a*b},1);v.a=[];for(var i=0;i<n;i++)v.a.push(zero(v))}
+      var v={type:ty,len:room(it.len||1,MAXC)};
+      if(it.dims){v.dims=it.dims.map(function(e){return Math.trunc(num(ev(e)))});var n=room(v.dims.reduce(function(a,b){return a*b},1)*(ty==='character'?Math.ceil(v.len/4):ty==='doubleprecision'?2:1),MAXW);v.a=[];for(var i=0;i<n;i++)v.a.push(zero(v))}
       else v.v=zero(v);
       V[it.name]=v;
     });

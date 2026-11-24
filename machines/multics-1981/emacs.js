@@ -25,7 +25,7 @@ var CTLS=['adds980','adm2','adm3a','ambassador','cdc713','concept100','delta4000
   'hazeltine1510','heath19','hp2645','ibm3101','infoton100','iq120','iriscope200','ktm2','mmind','owl1200','pe550','regent200','smarterm',
   'tdv2220','tek4023','tek4025','teleray1061','tvi912','tvi920','versaterm','vip7200','vip7201','vip7800','vis200','vistar','vt100','vt132','vt52'];
 var EQUIV={vt102:'vt100',h19:'heath19',adm3:'adm3a',concept:'concept100'};
-var pending=null,ED=null; /* a QUIT editor, waiting for start; the editor of this process */
+var pending=null,ED=null,inCmd=false; /* a QUIT editor, waiting for start; the editor of this process; a command line it runs */
 var R0=M.resume,D0=M.drop;
 M.resume=function(){if(pending){var p=pending;pending=null;p();return true}return R0()};
 M.drop=function(){pending=null;D0()};
@@ -41,6 +41,7 @@ M.emacs=function(a){
     if(x.charAt(0)==='-'){M.err('emacs: Specified control argument is not implemented by this command. '+x);return}
     paths.push(x);
   }
+  if(inCmd){M.err('emacs: Emacs is already active.');return} /* a command line run from the editor: not a second editor */
   if(ED&&pending){pending=null;ED.enter(paths);return} /* the editor left by a QUIT: emacs goes back into it */
   if(ttp!==null){
     if(!known(ttp)){M.out('Unknown terminal type.');ask(true);return}
@@ -468,14 +469,19 @@ function Editor(){
   /* ---------- Multics command lines from the editor: ^X^M types the output on the terminal, ^X^E puts it in the
      buffer file_output. The output is what the commands type (P.typeLine and P.say, caught while they run) ---------- */
   function multics(line,then){
-    var got=[],T0=P.typeLine,S0=P.say;
+    var got=[],T0=P.typeLine,S0=P.say,A0=P.ask,asked=0,over=false;
     function add(t){got.push(String(typeof t==='function'?t():t))}
-    hold={wait:true};
+    function restore(){over=true;P.typeLine=T0;P.say=S0;P.ask=A0;inCmd=false}
+    hold={wait:true,restore:restore};
     P.aside(function(){
       P.typeLine=function(t,cls,cb){add(t);if(cb)cb();return Promise.resolve()};
       P.say=function(L){(L||[]).forEach(add);return Promise.resolve()};
-      try{M.line(line,true)}catch(e){P.typeLine=T0;P.say=S0;throw e}
-      P.queue(function(){P.typeLine=T0;P.say=S0;hold=null;if(!gone){then(got);draw()}});
+      /* the keys are the editor's: a command that reads the terminal gets end of input (one that asks again and
+         again is left waiting, for the BREAK key) */
+      P.ask=function(p,cb){if(++asked<=20)P.queue(function(){return cb(null)})};
+      inCmd=true;
+      try{M.line(line,true)}catch(e){restore();throw e}
+      P.queue(function(){if(over)return;restore();hold=null;if(!gone){then(got);draw()}}); /* (over: a QUIT came first) */
     });
   }
   function evalMultics(){
@@ -498,7 +504,7 @@ function Editor(){
         var b=buf('file_output')||make('file_output');
         var w=WIN.indexOf(LRU[LRU.length-1]);
         if(!WIN.some(function(x){return x.b===b})&&w!==sel&&w>=0)selectWin(w);
-        toBuf(b);b.L=L.length?L.concat(['']):[''];b.r=b.c=0;b.top=0;b.mod=true;b.path=null;
+        toBuf(b);b.L=L.length?L.concat(['']):[''];b.r=b.c=0;b.top=0;b.mark=null;b.mod=true;b.path=null;
         mb[remark('Reading...')]='';
       });
     });
@@ -1398,7 +1404,7 @@ function Editor(){
     'C-r':function(){ask('Read File: ',function(s){
       s=s.trim();if(!s)error('You must supply a pathname.');
       var r=M.path(s);if(r.err||!r.n||r.n.type==='d')error((r.err||(!r.n?'Entry not found.':'Entry is a directory.'))+' '+(r.shown||s));
-      var T=P.text(r.n);cur.L=T.length?T.slice():[''];if(T.length&&!T.open)cur.L.push('');cur.r=cur.c=0;cur.top=0;cur.path=abs(r.n);cur.mod=false;mb[remark('Reading...')]='';
+      var T=P.text(r.n);cur.L=T.length?T.slice():[''];if(T.length&&!T.open)cur.L.push('');cur.r=cur.c=0;cur.top=0;cur.mark=null;cur.path=abs(r.n);cur.mod=false;mb[remark('Reading...')]='';
     })},
     'i':function(){ask('Insert File: ',function(s){
       s=s.trim();if(!s)error('You must supply a pathname.');
@@ -1481,7 +1487,11 @@ function Editor(){
     return k==='ESC'?'ESC':k==='C-m'?'CR':k===' '?'SPACE':k==='DEL'?'\\177':k==='TAB'?'TAB':/^C-.$/.test(k)?'^'+k.slice(2).toUpperCase():k;
   }
   function feed(k0,fromMacro){
-    if(gone||hold&&hold.wait)return;
+    if(gone)return;
+    if(hold&&hold.wait){ /* a command line is running: only the BREAK key, a QUIT */
+      if(!fromMacro&&norm(k0)==='C-c'){hold.restore();hold=null;breakKey()}
+      return;
+    }
     var k=fromMacro?k0:norm(k0);
     if(k==='C-c'&&pre!=='C-x'){breakKey();return} /* the BREAK key: QUIT */
     if(!fromMacro){ /* the last fifty keys, for ^_ L; and the keys of a macro being learned */

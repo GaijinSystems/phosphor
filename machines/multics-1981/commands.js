@@ -1083,7 +1083,7 @@ cmd(['do'],function(a){
   var x;
   try{x=doExpand(a[0],a.slice(1))}catch(e){if(e instanceof CPErr){err(e.msg);return}throw e}
   if(DO.long)err(x);
-  if(DO.go)line(x,true);
+  if(DO.go)nestedLine(x);
 });
 
 /* ---------- calc: a calculator, with + - * / **, sin cos tan atan abs ln log, and variables (AG92-03A). The value's
@@ -1286,7 +1286,7 @@ cmd(['memo'],function(a){
     var due=MEMO.L.filter(function(m){return m.t&&m.t<=now});
     if(!due.length){if(act!=='brief')err('No memos.');return}
     due.forEach(function(m){
-      if(m.call)line(m.text,true);else out(String(m.n).padStart(3)+')  '+m.text);
+      if(m.call)nestedLine(m.text);else out(String(m.n).padStart(3)+')  '+m.text);
       if(m.alarm)MEMO.L.splice(MEMO.L.indexOf(m),1);
     });
     memoSave();return;
@@ -1604,13 +1604,20 @@ cmd(['new_proc'],function(){
 
 /* ---------- exec_com ---------- */
 var EC={depth:0,run:0,steps:0}; /* exec_coms inside one another; run changes when the stack overflows and they all stop */
+function stackFull(){ /* MR12.8 runs out of stack 64 exec_coms down; the message is MR8's (CH26-00, 3-20) */
+  if(EC.depth<64)return false;
+  EC.depth=0;EC.run++;S.level++;
+  say(['','Error:  storage condition by directory_commands_$get_wdir_|6773','(>system_library_standard>bound_fscom1_)',
+    'Attempt to reference beyond end of stack. Stack has been extended.','system handler for error returns to command level']);
+  return true;
+}
+function nestedLine(x){ /* a command line that do or memo -call makes: one more on the stack, as an exec_com is */
+  if(stackFull())return;
+  EC.depth++;line(x,true);
+  P.queue(function(){if(EC.depth>0)EC.depth--});
+}
 function ecRun(p,args,first){ /* one exec_com: its lines, &-statements, and the commands in it */
-  if(EC.depth>=64){ /* MR12.8 runs out of stack 64 exec_coms down; the message is MR8's (CH26-00, 3-20) */
-    EC.depth=0;EC.run++;S.level++;
-    say(['','Error:  storage condition by directory_commands_$get_wdir_|6773','(>system_library_standard>bound_fscom1_)',
-      'Attempt to reference beyond end of stack. Stack has been extended.','system handler for error returns to command level']);
-    return;
-  }
+  if(stackFull())return;
   var r=path(/\.ec$/.test(p)?p:p+'.ec');
   if(r.err){bad('exec_com',r.err,r.shown);return}
   if(!r.n){bad('exec_com','Entry not found.',r.shown);return}

@@ -87,7 +87,8 @@ function cdtb(str,base){ /* a Date, or throws Bad; base: what a day of the week 
     var di=DAYL.findIndex(function(x){return w.length>=3&&x.indexOf(w)===0});
     if(di>=0){ /* the first such day after the one counted from */
       t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1);
-      while(t.getDay()!==di)t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1);
+      while(t.getDay()!==di&&!isNaN(t))t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1);
+      if(isNaN(t))throw new Bad('The date/time is invalid.');
       i++;got=true;continue;
     }
     var n,u;
@@ -97,6 +98,7 @@ function cdtb(str,base){ /* a Date, or throws Bad; base: what a day of the week 
     if(u==='m')t=new Date(t.getFullYear(),t.getMonth()+n,t.getDate());
     else if(u==='y')t=new Date(t.getFullYear()+n,t.getMonth(),t.getDate());
     else t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+n*u);
+    if(isNaN(t))throw new Bad('The date/time is invalid.'); /* beyond the dates the clock can hold */
     got=true;
   }
   if(!got)throw new Bad('The date/time is invalid.');
