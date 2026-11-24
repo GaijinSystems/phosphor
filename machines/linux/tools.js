@@ -8,30 +8,18 @@
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
-var D=P.debian,TE=D.TE,TD=D.TD;
+var D=P.debian,TE=D.TE,TD=D.TD,toBin=D.toBin,isText=D.isText,concat=D.concat;
 function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
 function say(L){P.say(L)}
 function st(n){P.queue(function(){P.status(n)})}
 
 /* ---------- bytes and the file system ---------- */
-function toBin(u){ /* bytes as the characters a binary file keeps */
-  var s='',CH=4096;
-  for(var i=0;i<u.length;i+=CH){
-    var a=u.subarray(i,i+CH),t=[];
-    for(var j=0;j<a.length;j++){var b=a[j];t.push(b>=1&&b<=5?0xE000+b:b)}
-    s+=String.fromCharCode.apply(null,t);
-  }
-  return s;
-}
 function fromBin(s){var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);u[i]=c>=0xE001&&c<=0xE005?c-0xE000:c&255}return u}
 function looksBin(s){return /[\u0000-]/.test(s)||/^(BZh[1-9]|\x1f\x8b|\xfd7zXZ|\x28\xb5\x2f\xfd)/.test(s)} /* the bytes a program here wrote, and not text */
-function joined(L){return L.length?L.join('\n')+(L.open?'':'\n'):''}
-function linesOf(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;return L}
-function bytesOfLines(L){var s=joined(L);return looksBin(s)?fromBin(s):TE.encode(s)}
-function nodeBytes(n){var L=P.text(n),s=joined(L);return n.bin&&L.length||looksBin(s)?fromBin(s):TE.encode(s)}
-function rawBytes(n){return fromBin(joined(P.text(n)))} /* what a decompressor reads: always the bytes as kept */
-function isText(u){if(u.indexOf(0)>=0)return false;try{new TextDecoder('utf-8',{fatal:true}).decode(u);return true}catch(e){return false}}
-function asLines(u){return linesOf(isText(u)?TD.decode(u):toBin(u))} /* what is written out: text as text, anything else as kept bytes */
+function bytesOfLines(L){var s=P.joined(L);return looksBin(s)?fromBin(s):TE.encode(s)}
+function nodeBytes(n){var L=P.text(n),s=P.joined(L);return n.bin&&L.length||looksBin(s)?fromBin(s):TE.encode(s)}
+function rawBytes(n){return fromBin(P.joined(P.text(n)))} /* what a decompressor reads: always the bytes as kept */
+function asLines(u){return P.lines(isText(u)?TD.decode(u):toBin(u))} /* what is written out: text as text, anything else as kept bytes */
 function putFile(path,u,o){ /* write the bytes to path; o: date, mode of the file they came from. false if it may not be written */
   var L=asLines(u);
   if(!P.writeFile(path,L,false))return false;
@@ -42,8 +30,7 @@ function putFile(path,u,o){ /* write the bytes to path; o: date, mode of the fil
 function emit(u){say(asLines(u))} /* bytes to the standard output */
 function stdinBytes(){var L=P.stdin();return L?bytesOfLines(L):null}
 function canMake(path){var abs=P.norm(path),ex=P.find(abs,true);return ex?P.mayWrite(ex):P.canWrite(abs)}
-function concat(A){var n=A.reduce(function(s,a){return s+a.length},0),u=new Uint8Array(n),o=0;A.forEach(function(a){u.set(a,o);o+=a.length});return u}
-function ctime(d){return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())+' '+d.getFullYear()}
+function ctime(d){return P.dateLine(d)}
 function shq(x){return "'"+String(x).replace(/'/g,"'\\''")+"'"}
 
 /* ---------- checksums ---------- */
@@ -739,7 +726,7 @@ function gzipMain(me,a,raw,w){
     P.queue(function(){
       if(x==='-'){
         if(!P.stdin()&&!P.piped()&&!dec&&!test&&!force){err('gzip: compressed data not written to a terminal. Use -f to force compression.');err('For help, type: gzip -h');rc=1;return}
-        u=dec||test?(function(){var L=P.stdin();return L?fromBin(joined(L)):new Uint8Array(0)})():stdinBytes()||new Uint8Array(0);
+        u=dec||test?(function(){var L=P.stdin();return L?fromBin(P.joined(L)):new Uint8Array(0)})():stdinBytes()||new Uint8Array(0);
       }else{
         src=P.find(x,false,false,true);var n=P.unread(P.find(x));
         if(src&&src.type==='s'&&!force&&!out){err('gzip: '+x+' is not a directory or a regular file - ignored');rc=Math.max(rc,2);return}
@@ -774,7 +761,7 @@ function gzipMain(me,a,raw,w){
       function finish(){
         if(!canMake(dest)){err('gzip: '+dest+': Permission denied');rc=1;return}
         var orig=dec?res.data.length:u.length,comp=dec?u.length:res.data.length,hl=dec?(gzHead(u)?gzHead(u).at+8:18):18+(P.nameOf(x).length+1);
-        putFile(dest,res.data,{date:src.date,mode:P.debian.modeOf(src)});
+        putFile(dest,res.data,{date:src.date,mode:P.modeOf(src)});
         if(!keep&&P.find(x,true))P.unlink(P.norm(x));
         if(verbose)err(x+':\t'+(pct(comp-hl,orig).toFixed(1)+'%').padStart(6)+' -- '+(keep?'created ':'replaced with ')+dest);
       }
@@ -857,7 +844,7 @@ function packMain(kind,me,a,raw,w){
           else{err('zstd: stdout is a console, aborting')}
           rc=1;skip=true;return;
         }
-        var L=P.stdin()||[];u=dec||test?fromBin(joined(L)):bytesOfLines(L);
+        var L=P.stdin()||[];u=dec||test?fromBin(P.joined(L)):bytesOfLines(L);
       }else{
         var n=P.unread(P.find(x));
         if(!n||n.prot||n.type==='d'){
@@ -907,7 +894,7 @@ function packMain(kind,me,a,raw,w){
         rc=1;return;
       }
       if(!canMake(dest)){err((kind==='zstd'?'zstd':p)+': '+dest+': Permission denied');rc=1;return}
-      putFile(dest,res.data,{date:src.date,mode:P.debian.modeOf(src)});
+      putFile(dest,res.data,{date:src.date,mode:P.modeOf(src)});
       if(!keep)P.unlink(P.norm(x));
       var orig=dec?res.data.length:u.length,comp=dec?u.length:res.data.length;
       if(kind==='zstd'&&!quiet&&!dec)err((x.padEnd(20)+' :'+(orig?(100*comp/orig).toFixed(2):'0.00').padStart(6)+'%   ('+zsz(orig)+' => '+zsz(comp)+', '+dest+') ').replace(/\s+$/,' '));
@@ -995,8 +982,7 @@ function tarHead(name,o){
   var s=0;for(var i=0;i<512;i++)s+=h[i];put(148,s.toString(8).padStart(6,'0')+'\0 ',8);
   return h;
 }
-function modeBits(m){var b=0;for(var i=1;i<10;i++){var c=m.charAt(i);if(c!=='-'&&c!=='S'&&c!=='T')b|=1<<(9-i)}if(/[sS]/.test(m.charAt(3)))b|=2048;if(/[sS]/.test(m.charAt(6)))b|=1024;if(/[tT]/.test(m.charAt(9)))b|=512;return b}
-function modeStr(t,b){var r='rwxrwxrwx',s=t==='5'?'d':t==='2'?'l':'-';for(var i=0;i<9;i++)s+=b&(256>>i)?r.charAt(i):'-';if(b&2048)s=s.slice(0,3)+(b&64?'s':'S')+s.slice(4);if(b&1024)s=s.slice(0,6)+(b&8?'s':'S')+s.slice(7);if(b&512)s=s.slice(0,9)+(b&1?'t':'T');return s}
+function modeStr(t,b){return P.modeText(b,t==='5'?'d':t==='2'?'l':'-')} /* a tar member's type and mode as tar tv shows them */
 function ids(u){var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===u})[0];return r?[+r[2],+r[3]]:[0,0]}
 function grpName(gid){var r=P.colonRows('/etc/group').filter(function(x){return +x[2]===gid})[0];return r?r[0]:String(gid)}
 function tarParse(u){ /* the members, or null when it is no tar archive */
@@ -1043,7 +1029,7 @@ function tarMain(a,raw,w){
       else if(k==='file')file=arg();else if(k==='directory')dir=arg();else if(k==='verbose')verb++;else if(k==='gzip'||k==='gunzip'||k==='ungzip')comp='gzip';
       else if(k==='bzip2')comp='bzip2';else if(k==='xz')comp='xz';else if(k==='zstd')comp='zstd';else if(k==='auto-compress')auto=true;else if(k==='to-stdout')toOut=true;
       else if(k==='keep-old-files')keepOld=true;else if(k==='exclude')excl.push(arg());else if(k==='absolute-names')absNames=true;
-      else if(k==='help'){tarHelp();return}else if(k==='version'){say(['tar (GNU tar) 1.35','Copyright (C) 2023 Free Software Foundation, Inc.','License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.','This is free software: you are free to change and redistribute it.','There is NO WARRANTY, to the extent permitted by law.','','Written by John Gilmore and Jay Fenlason.']);return}
+      else if(k==='help'){tarHelp();return}else if(k==='version'){P.versionOf('tar',['--version']);return}
       else if(k==='usage'){say(['Usage: tar [-AcdrtuxGnSkUWOmpsMBiajJzZhPlRvwo?] [-g FILE] [-C DIR] [-T FILE] [-V WORD] [-X FILE] [-f ARCHIVE]','            [--create] [--extract] [--list] [--file=ARCHIVE] [--verbose] [--gzip] [--bzip2] [--xz]','            [--zstd] [--directory=DIR] [--exclude=PATTERN] [--to-stdout] [--help] [--usage] [--version] [FILE...]']);return}
       else if(/^(preserve-permissions|same-permissions|same-owner|no-same-owner|numeric-owner|overwrite|totals|no-recursion|recursion|wildcards|show-transformed-names)$/.test(k)){}
       else{usage("unrecognized option '"+x+"'");return}
@@ -1079,7 +1065,7 @@ function tarMain(a,raw,w){
       if(!absNames&&arc.charAt(0)==='/'){arc=arc.replace(/^\/+/,'');if(!said){err("tar: Removing leading `/' from member names");said=true}if(!arc)arc='./'}
       var own=n.owner||'root',id=ids(own),gname=n.group||(own==='root'?'root':own),gid=id[1];
       if(n.group){var g=P.colonRows('/etc/group').filter(function(r){return r[0]===n.group})[0];if(g)gid=+g[2]}
-      var o={mode:modeBits(P.debian.modeOf(n))&4095,uid:id[0],gid:gid,size:0,mtime:(n.date||P.now()).getTime(),uname:own,gname:gname,type:'0'};
+      var o={mode:P.modeBits(P.modeOf(n))&4095,uid:id[0],gid:gid,size:0,mtime:(n.date||P.now()).getTime(),uname:own,gname:gname,type:'0'};
       if(n.type==='s'){o.type='2';o.link=n.sym}
       else if(n.type==='d'){o.type='5';if(!/\/$/.test(arc))arc+='/'}
       else if(n.dev){err('tar: '+name+': socket ignored');return}
@@ -1116,7 +1102,7 @@ function tarMain(a,raw,w){
   /* t and x */
   var u=null,M=null;
   P.queue(function(){
-    if(file==='-'){var L=P.stdin();if(!L){fail('Refusing to read archive contents from terminal (missing -f option?)');u=false;return}u=fromBin(joined(L))}
+    if(file==='-'){var L=P.stdin();if(!L){fail('Refusing to read archive contents from terminal (missing -f option?)');u=false;return}u=fromBin(P.joined(L))}
     else{var n=P.unread(P.find(file));if(!n||n.prot||n.type==='d'){fail(file+': Cannot open: '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory'));u=false;return}u=rawBytes(n)}
     var k=u[0]===0x1f&&u[1]===0x8b?'gzip':u[0]===0x42&&u[1]===0x5A&&u[2]===0x68?'bzip2':u[0]===0xFD&&u[1]===0x37?'xz':u[0]===0x28&&u[1]===0xB5?'zstd':null;
     if(!k)return;
@@ -1184,15 +1170,15 @@ function textKind(s,u){
 function fileOf(path,n,link,brief,mime,z){
   if(link)return mime?'inode/symlink; charset=binary':'symbolic link to '+(link.sym||link);
   if(n.type==='d')return mime?'inode/directory; charset=binary':'directory';
-  if(n.dev)return mime?'inode/chardevice; charset=binary':(/^b/.test(P.debian.modeOf(n))?'block':'character')+' special ('+n.dev[0]+'/'+n.dev[1]+')';
+  if(n.dev)return mime?'inode/chardevice; charset=binary':(/^b/.test(P.modeOf(n))?'block':'character')+' special ('+n.dev[0]+'/'+n.dev[1]+')';
   var abs=P.norm(path);
   if(/^\/(proc|sys)\//.test(abs))return mime?'inode/x-empty; charset=binary':'empty';
   if(n.bin&&!P.text(n).length){ /* a program or library of the system's own */
-    var so=/\.so(\.|$)/.test(abs),stat=/\/(ldconfig|sln)$/.test(abs),suid=/s/.test(P.debian.modeOf(n).slice(0,7))?'setuid ':/s/.test(P.debian.modeOf(n).charAt(6))?'setgid ':'';
+    var so=/\.so(\.|$)/.test(abs),stat=/\/(ldconfig|sln)$/.test(abs),suid=/s/.test(P.modeOf(n).slice(0,7))?'setuid ':/s/.test(P.modeOf(n).charAt(6))?'setgid ':'';
     if(mime)return so?'application/x-sharedlib; charset=binary':'application/x-pie-executable; charset=binary';
     return suid+'ELF 64-bit LSB '+(so?'shared object':'pie executable')+', x86-64, version 1 ('+(so||stat?'GNU/Linux':'SYSV')+'), '+(stat?'static-pie linked':'dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2')+', BuildID[sha1]='+buildId(abs)+', for GNU/Linux 3.2.0, stripped';
   }
-  var L=P.text(n),s=joined(L);
+  var L=P.text(n),s=P.joined(L);
   if(!s.length)return mime?'inode/x-empty; charset=binary':'empty';
   var u=looksBin(s)||n.bin?fromBin(s):null;
   if(u){
@@ -1225,7 +1211,7 @@ cmd('file',function(a,raw,w){
   var out=[];
   ops.forEach(function(x){
     var r;
-    if(x==='-'){var L=P.stdin()||[];var s=joined(L);r=!s?'empty':looksBin(s)?fileOf('-',{type:'f',body:L},null,brief,mime):textKind(s)}
+    if(x==='-'){var L=P.stdin()||[];var s=P.joined(L);r=!s?'empty':looksBin(s)?fileOf('-',{type:'f',body:L},null,brief,mime):textKind(s)}
     else{
       var l=P.find(x,false,false,true),n=P.find(x),ml=D.links[P.norm(x).replace(/\/+$/,'')];
       if(ml&&!deref)l={type:'s',sym:ml};
@@ -1270,7 +1256,7 @@ function lessRun(w,given){ /* given: a document another program pipes to it, as 
     if(!n){err(x+': No such file or directory');return}
     if(n.type==='d'){err(x+' is a directory');return}
     if(n.prot){err(x+': Permission denied');return}
-    docs.push({name:x,L:P.text(n).slice(),bin:n.bin||looksBin(joined(P.text(n))),node:n});
+    docs.push({name:x,L:P.text(n).slice(),bin:n.bin||looksBin(P.joined(P.text(n))),node:n});
   });
   if(!docs.length)return;
   function first(){ /* the first file it can show; :n would go on to the next, and q leaves them all */
@@ -1340,7 +1326,7 @@ function lessRun(w,given){ /* given: a document another program pipes to it, as 
           case '/':case '?':case ':':mode=k;ans='';return;
           case 'n':search(false,true);return;
           case 'N':search(true,true);return;
-          case '=':case 'C-g':{var L=d.L,bytes=joined(L).length,last=Math.min(top+h,L.length),at=joined(L.slice(0,last)).length;
+          case '=':case 'C-g':{var L=d.L,bytes=P.joined(L).length,last=Math.min(top+h,L.length),at=P.joined(L.slice(0,last)).length;
             msg=(d.pipe?'':d.name+' ')+'lines '+(top+1)+'-'+last+'/'+L.length+' byte '+at+'/'+bytes+' '+Math.round(100*at/Math.max(1,bytes))+'%  (press RETURN)';return}
           case 'h':case 'H':if(!d.help){back=[d,top,first];d={name:'HELP',L:helpText(),help:true};top=0;return}return;
           case 'r':case 'C-r':case 'C-l':return;
@@ -1441,7 +1427,7 @@ function moreMain(a,raw,w){
     if(n.type==='d'){J.push({name:f,msg:['','*** '+f+': directory ***','']});return}
     if(!P.unread(n)||n.prot){J.push({name:f,err:'more: cannot open '+f+': Permission denied'});return}
     var T=P.text(n);
-    if(n.bin||looksBin(joined(T))){J.push({name:f,msg:['','******** '+f+': Not a text file ********','']});return}
+    if(n.bin||looksBin(P.joined(T))){J.push({name:f,msg:['','******** '+f+': Not a text file ********','']});return}
     J.push({name:f,L:tty?sq(T.slice()):T.slice()});
   });
   var head=J.length>1||!tty; /* the headings: on a terminal only for several inputs; into a pipe for every file */
@@ -1711,7 +1697,7 @@ cmd('crontab',function(a,raw,w){
     P.put(P.dirOf(tmp),'d',{owner:me,date:P.now(),mode:'drwx------'});P.put(tmp,'f',{owner:me,date:P.now(),body:body.slice(),mode:'-rw-------'});
     P.exec('nano '+tmp);
     P.queue(function(){var t=P.find(tmp,true);if(!t)return;var B=P.text(t);P.unlink(tmp);P.unlink(P.dirOf(tmp));
-      if(n0&&joined(B)===joined(body)){say(['crontab: no changes made to crontab']);return}
+      if(n0&&P.joined(B)===P.joined(body)){say(['crontab: no changes made to crontab']);return}
       P.put('/var/spool/cron/crontabs','d',{owner:'root',group:'crontab',mode:'drwx-wx--T'});P.put(f,'f',{owner:u,group:'crontab',date:P.now(),body:B,mode:'-rw-------'});say(['crontab: installing new crontab'])});
     return;}
   var file=W.filter(function(x){return x.charAt(0)!=='-'})[0];

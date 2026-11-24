@@ -45,13 +45,13 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
     P.queue(function(){
       var q=SES.pend;if(!q)return;SES.pend=null;
       var tag='/tmp/.nano'+Math.floor(Math.random()*1e9),line=(P.env.SHELL||'/bin/sh').replace(/^.*\//,'')+' -c '+P.shQuote(q.cmd)+' > '+tag+' 2>&1',back=P.keep(),st0=P.statusNow(),st=0;
-      if(q.input!==undefined){var I=q.input.split('\n');if(I[I.length-1]==='')I.pop();else I.open=true;P.writeFile(tag+'i',I,false);line+=' < '+tag+'i'}
+      if(q.input!==undefined){var I=P.lines(q.input);P.writeFile(tag+'i',I,false);line+=' < '+tag+'i'}
       P.exec(line);
       P.queue(function(){st=P.statusNow()});
       P.queue(function(){
         back();P.status(st0);
         var n=P.find(tag),T=n?P.text(n):[];try{if(n)P.unlink(tag);if(q.input!==undefined)P.unlink(tag+'i')}catch(e){}
-        SES.got={q:q,st:st,text:T.length?T.join('\n')+(T.open?'':'\n'):'',n:T.length};
+        SES.got={q:q,st:st,text:P.joined(T),n:T.length};
         session();
       },true);
     });

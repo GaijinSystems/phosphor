@@ -816,7 +816,7 @@ function compile(prog,me,argv){
     if(!OUT)return;
     var i=all?OUT.length:OUT.lastIndexOf('\n')+1;if(!i)return;
     var t=OUT.slice(0,i);OUT=OUT.slice(i);
-    var L=fromB(t).split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
+    var L=P.lines(fromB(t));
     P.say(L);
   }
   function flushErr(all){
@@ -842,7 +842,7 @@ function compile(prog,me,argv){
   function write(f,s){if(f===null){OUT+=s;if(OUT.length>65536)flushOut()}else if(f==='err'){ERRB+=s;flushErr()}else{f.buf+=s;if(!f.pipe&&f.buf.length>262144)flushFile(f)}}
   function flushFile(f){
     if(!f.buf)return;
-    var L=fromB(f.buf).split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;f.buf='';
+    var L=P.lines(fromB(f.buf));f.buf='';
     P.writeFile(fromB(f.name),L,true);
   }
   function flushFiles(){FILES.forEach(function(f){if(!f.pipe)flushFile(f)})}
@@ -2258,7 +2258,7 @@ function awk(a,raw,w){
       if(q.t==='line'){var got=null;P.queue(function(){return P.readLine().then(function(l){got=l})});seg(function(){return got});return}
       if(q.t==='sh'){ /* sh -c, its input from a file in /tmp and its output to one, both gone again after */
         var tag='/tmp/.mawk'+Math.floor(Math.random()*1e9),tin=null,tout=null,line='sh -c '+P.shQuote(fromB(q.cmd)),alive=false,out={status:0,out:''};
-        if(q.input!==undefined){tin=tag+'i';var L=fromB(q.input).split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;P.writeFile(tin,L,false);line+=' < '+tin}
+        if(q.input!==undefined){tin=tag+'i';var L=P.lines(fromB(q.input));P.writeFile(tin,L,false);line+=' < '+tin}
         if(q.capture){tout=tag+'o';line+=' > '+tout}
         var back=P.keep(),st0=P.statusNow();
         P.exec(line);

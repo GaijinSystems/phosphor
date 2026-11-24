@@ -147,7 +147,7 @@ function p2(x){return P.p2(x)}
 function hm(d){return p2(d.getHours())+':'+p2(d.getMinutes())}
 function hms(d){return hm(d)+':'+p2(d.getSeconds())}
 function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
-function stamp(d){var z=P.tz();return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+ymd(d)+' '+hms(d)+(z?' '+z:'')}
+function stamp(d){var z=P.tz();return P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+(z?' '+z:'')}
 function jstamp(d){return P.short(d).replace(/^(\w+) +(\d+)/,function(m,a,b){return a+' '+p2(b)})+':'+p2(d.getSeconds())}
 function since(){return P.now()-BOOT}
 function ago(ms){
@@ -315,14 +315,14 @@ P.versionOf=function(name,args){ /* --version given to a program (not a builtin,
 };
 
 /* ---------- the shell ---------- */
-var BUILTIN=['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','true','type','typeset','ulimit','umask','unalias','unset','wait'];
-P.builtin=function(w){return BUILTIN.indexOf(w)>=0}; /* the shell's own commands: it forks for none of them */
+var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','true','type','typeset','ulimit','umask','unalias','unset','wait']);
+P.builtin=function(w){return BUILTIN.has(w)}; /* the shell's own commands: it forks for none of them */
 /* bash's own variables, worked out when they are read (variables.c): its version, where it is, the machine's name, who is running it and its
    parent. The login shell's parent is login (the serial getty's process); a shell started from another has that one as its parent. dash sets PPID only */
 function uidOf(u){var r=idOf(u);return r?r.uid:1001}
 P.shellVar=function(k){
-  var S=P.bourne.shells();
   if(k==='PPID'){ /* a script or -c line: the shell that started it; a shell at the terminal: the one it was started from */
+    var S=P.bourne.shells();
     if(P.inScript())return String(S.length?S[S.length-1].pid:868);
     return String(S.length>1?S[S.length-2].pid:S.length?868:553);
   }
@@ -552,7 +552,7 @@ cmd('type','','display information about command type','type [-afptP] name [name
     if(!force&&!dash&&KW.indexOf(x)>=0){say('keyword',x+' is a shell keyword');if(!all)return}
     if(!force&&P.fn.has(x)&&!(dash&&DASHSPECIAL.indexOf(x)>=0)){say('function',dash?x+' is a shell function':[x+' is a function'].concat(P.fn.text(x)));if(!all)return} /* a function, before a builtin */
     if(!force&&dash&&DASHSPECIAL.indexOf(x)>=0){say('builtin',x+' is a special shell builtin');if(!all)return}
-    else if(!force&&BUILTIN.indexOf(x)>=0&&!(dash&&DASHNOT.indexOf(x)>=0)){say('builtin',x+' is a shell builtin');if(!all)return}
+    else if(!force&&BUILTIN.has(x)&&!(dash&&DASHNOT.indexOf(x)>=0)){say('builtin',x+' is a shell builtin');if(!all)return}
     if(x.indexOf('/')>=0){var n=P.find(x);if(n&&n.type!=='d'&&/x/.test(P.modeOf(n)))say('file',x+' is '+x,x)}
     else{
       var F=[],f=where(x);
@@ -578,16 +578,16 @@ cmd('command','','execute a simple command or display information about commands
     N.forEach(function(x){
       var al=P.aliases.filter(function(y){return y.from.length===1&&y.from[0]===x})[0],f;
       var fn=P.fn.has(x);
-      any=any||!!al||fn||BUILTIN.indexOf(x)>=0||!!where(x)||x.indexOf('/')>=0&&!!P.find(x);
+      any=any||!!al||fn||BUILTIN.has(x)||!!where(x)||x.indexOf('/')>=0&&!!P.find(x);
       if(V){
         if(al)P.typeLine(x+' is aliased to `'+al.to+"'");
         else if(fn)(P.bourne.dash()?[x+' is a shell function']:[x+' is a function'].concat(P.fn.text(x))).forEach(function(l){P.typeLine(l)});
-        else if(BUILTIN.indexOf(x)>=0)P.typeLine(x+' is a shell builtin');
+        else if(BUILTIN.has(x))P.typeLine(x+' is a shell builtin');
         else if((f=where(x)))P.typeLine(x+' is '+f);
         else{err('bash: command: '+x+': not found');bad=true}
       }
       else if(al)P.typeLine("alias "+x+"='"+al.to+"'");
-      else if(fn||BUILTIN.indexOf(x)>=0)P.typeLine(x);
+      else if(fn||BUILTIN.has(x))P.typeLine(x);
       else if(x.indexOf('/')>=0&&P.find(x)&&P.find(x).type!=='d')P.typeLine(x);
       else if((f=where(x)))P.typeLine(f);
       else bad=true;
@@ -941,7 +941,7 @@ function nest(who,login){ /* a shell started by root, as root or anyone: no pass
 }
 function as(who,line,sudo,login){ /* one command line as another user, then back, ^C or not */
   var w0=line.trim().split(/\s+/)[0]||'';
-  if(sudo&&BUILTIN.indexOf(w0)>=0&&!/^(echo|false|kill|printf|pwd|test|true|\[)$/.test(w0)){err('sudo: '+w0+': command not found');P.status(1);return} /* the shell's own commands are no programs sudo can find; these few are both */
+  if(sudo&&BUILTIN.has(w0)&&!/^(echo|false|kill|printf|pwd|test|true|\[)$/.test(w0)){err('sudo: '+w0+': command not found');P.status(1);return} /* the shell's own commands are no programs sudo can find; these few are both */
   if(/^(exit|logout)$/.test(w0))return; /* su's shell just ends */
   var n=STK.length,u=P.st.user,h=P.st.home,c=P.st.cwd,al=P.aliases,held=P.rootHeld(),um=P.umask(),path=P.env.PATH;
   P.umask(maskOf(who));P.env.PATH=sudo?suPath('root'):suPath(who); /* sudo: /etc/sudoers' secure_path, the same as root's */
@@ -1223,6 +1223,18 @@ cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USE
 
 /* ---------- coreutils 9.7's cut and diffutils 3.10's cmp, on the bytes of each file (UTF-8) ---------- */
 var TE=new TextEncoder(),TD=new TextDecoder();
+function isText(u){if(u.indexOf(0)>=0)return false;try{new TextDecoder('utf-8',{fatal:true}).decode(u);return true}catch(e){return false}} /* bytes that are UTF-8 text, with no NUL */
+function toBin(u){ /* bytes as the characters a binary file keeps */
+  var s='',CH=4096;
+  for(var i=0;i<u.length;i+=CH){
+    var a=u.subarray(i,i+CH),t=[];
+    for(var j=0;j<a.length;j++){var b=a[j];t.push(b>=1&&b<=5?0xE000+b:b)}
+    s+=String.fromCharCode.apply(null,t);
+  }
+  return s;
+}
+function concat(A){var n=A.reduce(function(s,a){return s+a.length},0),u=new Uint8Array(n),o=0;A.forEach(function(a){u.set(a,o);o+=a.length});return u} /* byte arrays one after another */
+function withCore(fn){if(D.HASH){fn();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(fn)} /* fn once coreutils.js (the sums) is loaded */
 function bytesOf(L){ /* a file's lines as its bytes: text as its UTF-8; what a program wrote as bytes (the engine's raw, characters
                        that are all bytes and already make UTF-8, as printf '\303\251' leaves them, or a compressor's file, kept a character
                        a byte with bytes 1 to 5 as U+E001 to U+E005) as they are */
@@ -1517,7 +1529,7 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
   return r;
 }
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
-Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,modeOf:modeOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD});
+Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
@@ -1796,11 +1808,6 @@ cmd('chattr','/usr/bin','change file attributes on a Linux file system','chattr 
 },{noHelpFlag:true});
 
 /* ---------- ls, as GNU's ---------- */
-function modeOf(n){
-  if(n.mode)return n.mode;
-  if(n.type==='d')return n.prot?'drwx------':'drwxr-xr-x';
-  return n.prot?'-rw-------':n.bin?'-rwxr-xr-x':'-rw-r--r--';
-}
 function sizeOf(n){return n.type==='d'?4096:n.dev?0:P.fsize(n)}
 /* coreutils 9.7's du: disk usage, the blocks a file takes (4096-byte ones here, ext4's; nothing for an empty file or a symbolic link), in
    1024-byte units rounded up; --apparent-size and -b its length instead, and nothing for a directory (trixie, as the guest). Each directory
@@ -1811,7 +1818,7 @@ function absPath(x){var R=[];((x.charAt(0)==='/'?'':P.st.cwd+'/')+x).split('/').
 function humanSi(b){if(b<1000)return String(b);var u='kMGTPE',i=0;b/=1000;while(b>=999.95&&i<5){b/=1000;i++}var r=b<10?Math.ceil(b*10-1e-9)/10:Math.ceil(b-1e-9);if(r>=1000&&i<5){r=1;i++}return (r<10?r.toFixed(1):String(r))+u.charAt(i)}
 cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['summarizes the device usage of each file, recursively for directories. -a counts files too, -s only a total for each, -c adds a grand total, -h prints 1K 234M 2G, -b or --apparent-size the files\' lengths, -d N stops N levels down.'],function(a,raw,w){
   var o={},F=[],B=1024,suf='',app=false,hum=0,depth=null,thr=0,rc=0,end=false;
-  function bad(m){err('du: '+m);err("Try 'du --help' for more information.");P.status(1)}
+  function bad(m){P.tryHelp('du',m,1,true)}
   function size(v,opt){var m=/^(\d*)([KMGTPEZYRQ])?(iB|B)?$/.exec(v),U='KMGTPEZYRQ';
     if(!m||(!m[1]&&!m[2])||m[1]&&+m[1]===0||!m[2]&&m[3]){err('du: invalid '+opt+" argument '"+v+"'");P.status(1);return null}
     var base=m[3]==='B'?1000:1024,n=(m[1]?+m[1]:1)*(m[2]?Math.pow(base,U.indexOf(m[2])+1):1);
@@ -1823,9 +1830,9 @@ cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['s
     if(x.slice(0,2)==='--'){
       var m=/^--([^=]+)(=(.*))?$/.exec(x),L=['all','apparent-size','block-size','bytes','total','dereference-args','max-depth','human-readable','inodes','dereference','count-links','no-dereference','separate-dirs','si','summarize','threshold','time','time-style','exclude','exclude-from','one-file-system','null','help','files0-from'].filter(function(k){return k.indexOf(m[1])===0});
       var k=L.indexOf(m[1])>=0?m[1]:L.length===1?L[0]:null;
-      if(!k){if(L.length>1){err("du: option '"+x+"' is ambiguous");err("Try 'du --help' for more information.");P.status(1);return}err("du: unrecognized option '"+x+"'");err("Try 'du --help' for more information.");P.status(1);return}
+      if(!k){if(L.length>1){P.tryHelp('du',"option '"+x+"' is ambiguous",1,true);return}P.tryHelp('du',"unrecognized option '"+x+"'",1,true);return}
       var NEED={'block-size':1,'max-depth':1,threshold:1,'time-style':1,exclude:1,'exclude-from':1,'files0-from':1},v=m[2]?m[3]:NEED[k]?a[++i]:null;
-      if(NEED[k]&&v===undefined){err("du: option '--"+k+"' requires an argument");err("Try 'du --help' for more information.");P.status(1);return}
+      if(NEED[k]&&v===undefined){P.tryHelp('du',"option '--"+k+"' requires an argument",1,true);return}
       if(k==='help'){lines(DUHELP);return}
       if(k==='all')o.a=1;else if(k==='apparent-size')app=true;else if(k==='bytes'){app=true;B=1;suf=''}else if(k==='total')o.c=1;else if(k==='human-readable')hum=1024;else if(k==='si')hum=1000;
       else if(k==='summarize')o.s=1;else if(k==='separate-dirs')o.S=1;else if(k==='block-size'){var z=size(v,'--block-size');if(!z)return;B=z.n;suf=z.s;hum=0}
@@ -1842,7 +1849,7 @@ cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['s
       else if(c==='s')o.s=1;else if(c==='S')o.S=1;else if(/[0DHLlPx]/.test(c)){}else{bad("invalid option -- '"+c+"'");return}
     }
   }
-  if(o.s&&depth!==null&&depth>0){err('du: cannot both summarize and show all entries');err("Try 'du --help' for more information.");P.status(1);return}
+  if(o.s&&depth!==null&&depth>0){P.tryHelp('du','cannot both summarize and show all entries',1,true);return}
   if(o.s)depth=0;
   function fmt(b){return hum===1024?human(b):hum===1000?humanSi(b):String(Math.ceil(b/B))+suf}
   function own(n,path){var ln=linkOf(path,n);if(ln!==null)return app?String(ln).length:0;if(n.type==='d')return /^\/(proc|sys)(\/|$)/.test(path)?0:app?0:4096;if(/^\/(proc|sys)\//.test(path))return 0;var s=sizeOf(n);return app?s:Math.ceil(s/4096)*4096}
@@ -1942,7 +1949,7 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
   var ARCH=/\.(7z|ace|alz|apk|arc|arj|bz|bz2|cab|cpio|crate|deb|drpm|dwm|dz|ear|egg|esd|gz|jar|lha|lrz|lz|lz4|lzh|lzma|lzo|pyz|rar|rpm|rz|sar|swm|t7z|tar|taz|tbz|tbz2|tgz|tlz|txz|tz|tzo|tzst|udeb|war|whl|wim|xz|z|zip|zoo|zst|avif|jpg|jpeg|mjpg|mjpeg|gif|bmp|pbm|pgm|ppm|tga|xbm|xpm|tif|tiff|png|svg|svgz|mng|pcx|mov|mpg|mpeg|m2v|mkv|webm|webp|ogm|mp4|m4v|mp4v|vob|qt|nuv|wmv|asf|rm|rmvb|flc|avi|fli|flv|gl|dl|xcf|xwd|yuv|cgm|emf|ogv|ogx)$/i;
   function hue(e,name){ /* the name as ls --color writes it: bold where LS_COLORS has 01 */
     if(!colour)return name;
-    var n=e.n,b=!!e.link||n.type==='s'||n.type==='d'||n.type==='c'||n.bin||/^-..[xs]/.test(modeOf(n))||ARCH.test(name); /* a link is ln, or or when what it names is gone: both 01 */
+    var n=e.n,b=!!e.link||n.type==='s'||n.type==='d'||n.type==='c'||n.bin||/^-..[xs]/.test(P.modeOf(n))||ARCH.test(name); /* a link is ln, or or when what it names is gone: both 01 */
     return b?'\u00051'+name+'\u0005z':name;
   }
   function sorter(L){
@@ -1957,10 +1964,10 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
   /* -i: each name after its inode number, the numbers right-aligned to the widest in the listing (coreutils' inode_number_width) */
   function inos(L){if(!inode)return;var W=0;L.forEach(function(e){e.ino=String(P.ino(e.p));W=Math.max(W,e.ino.length)});L.forEach(function(e){e.ino=e.ino.padStart(W)+' '})}
   function nm(e){return (inode?e.ino:'')+hue(e,e.name)+tag(e)}
-  function tag(e){return !mark?'':e.link?'@':e.n.type==='d'?'/':e.n.bin||/^-..x/.test(modeOf(e.n))?'*':''}
+  function tag(e){return !mark?'':e.link?'@':e.n.type==='d'?'/':e.n.bin||/^-..x/.test(P.modeOf(e.n))?'*':''}
   function longRows(L){
     var R=L.map(function(e){
-      var n=e.n,m=e.link?'lrwxrwxrwx':modeOf(n),sz=e.link?e.link.length:sizeOf(n);
+      var n=e.n,m=e.link?'lrwxrwxrwx':P.modeOf(n),sz=e.link?e.link.length:sizeOf(n);
       var nl=e.link?1:n.type!=='d'?1:2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'&&n.kids[k].parent===n}).length;
       var lo=e.link&&n.type!=='s'; /* the system's own links are root's; one the visitor made, theirs */
       return {c:[m,String(nl),lo?'root':n.owner,lo?'root':group(n),n.dev?n.dev[0]+', '+n.dev[1]:hum?human(sz):String(sz),lsDate(n.date)],
@@ -2020,8 +2027,8 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
 
 /* ---------- what every trixie has that the commands above do not cover: coreutils' stat, seq, basename and dirname, libc-bin's locale,
    man-db's whatis and apropos, util-linux's mount and lscpu, iproute2's ss, systemd's timedatectl and loginctl, and wtmpdb's last ---------- */
-function statT(d){var z=-d.getTimezoneOffset(),a=Math.abs(z);return ymd(d)+' '+hms(d)+'.'+String(P.hash(String(d.getTime()),999999999)).padStart(9,'0')+' '+(z<0?'-':'+')+p2(Math.floor(a/60))+p2(a%60)}
-function ftype(n,link){return link?'symbolic link':n.type==='d'?'directory':n.dev?(/^b/.test(modeOf(n))?'block special file':'character special file'):P.fsize(n)?'regular file':'regular empty file'}
+function statT(d){return ymd(d)+' '+hms(d)+'.'+String(P.hash(String(d.getTime()),999999999)).padStart(9,'0')+' '+P.zoneNum(d)}
+function ftype(n,link){return link?'symbolic link':n.type==='d'?'directory':n.dev?(/^b/.test(P.modeOf(n))?'block special file':'character special file'):P.fsize(n)?'regular file':'regular empty file'}
 function uidName(u){var r=idOf(u);return r?r.uid:0}
 function gidOf(g){var f=P.colonRows('/etc/group').filter(function(x){return x[0]===g})[0];return f?+f[2]:0}
 cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FILE...',['shows the status of each file: its size, blocks, inode, links, mode, owner and times.','',
@@ -2035,7 +2042,7 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
   g.ops.forEach(function(x){
     var abs=P.norm(x),l=P.find(abs,true,true,true),n=deref?P.find(x):l&&l.type==='s'?l:P.find(x),link=!deref&&n?linkOf(abs,n):null;
     if(!n){err("stat: cannot statx '"+x+"': "+P.why(x,true));bad=true;return}
-    var sz=link?link.length:sizeOf(n),m=link?'lrwxrwxrwx':modeOf(n),oct=link?'777':P.octMode?P.octMode(n):'644',own=link?'root':n.owner,grp=link?'root':group(n),ino=P.ino(abs),nl=n.type==='d'?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
+    var sz=link?link.length:sizeOf(n),m=link?'lrwxrwxrwx':P.modeOf(n),oct=link?'777':P.octMode?P.octMode(n):'644',own=link?'root':n.owner,grp=link?'root':group(n),ino=P.ino(abs),nl=n.type==='d'?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
     var dev=/^\/(dev)(\/|$)/.test(abs)?'0,6':/^\/(proc)(\/|$)/.test(abs)?'0,22':/^\/(sys)(\/|$)/.test(abs)?'0,21':/^\/(tmp|run)(\/|$)/.test(abs)?'0,30':/^\/boot\/efi(\/|$)/.test(abs)?'254,15':'254,1';
     var blocks=n.type==='d'?8:Math.ceil(sz/4096)*8,o=('000'+oct).slice(-4);
     var V={n:x,N:(/[^\w.\/+@%:,-]/.test(x)?"'"+x+"'":x)+(link?' -> '+link:''),s:String(sz),b:String(blocks),B:'512',o:'4096',a:String(parseInt(oct,8).toString(8)),A:m,F:ftype(n,link),i:String(ino),h:String(nl),u:String(uidName(own)),U:own,g:String(gidOf(grp)),G:grp,
@@ -2044,7 +2051,7 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
       var f=fmt!==null?fmt:'%n %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o\n';
       V.f=(n.type==='d'?16384+parseInt(oct,8):32768+parseInt(oct,8)).toString(16);V.t='0';V.T='0';
       var t=f.replace(/%([-#0 +]*\d*)([a-zA-Z%])/g,function(mm,fl,k){var v=P.has(V,k)?V[k]:'?';var wd=parseInt(fl.replace(/[^\d]/g,''),10);return wd?(/-/.test(fl)?v.padEnd(wd):v.padStart(wd,/0/.test(fl)?'0':' ')):v}).replace(/\\n/g,'\n').replace(/\\t/g,'\t');
-      var L=t.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
+      var L=P.lines(t);
       lines(L);return;
     }
     var D=n.dev?'Device: '+dev+'\tInode: '+String(ino).padEnd(11)+' Links: '+String(nl).padEnd(5)+' Device type: '+n.dev[0]+','+n.dev[1]:'Device: '+dev+'\tInode: '+String(ino).padEnd(11)+' Links: '+nl;
@@ -2217,9 +2224,9 @@ var VERBS={loginctl:['help','list-sessions','session-status','show-session','act
   timedatectl:['status','show','set-time','set-timezone','list-timezones','set-local-rtc','set-ntp','timesync-status','show-timesync','ntp-servers','revert'],
   systemctl:['list-units','list-sockets','list-timers','list-jobs','list-unit-files','list-dependencies','list-machines','list-paths','list-automounts','stop','start','reload','restart','try-restart','reload-or-restart','isolate','kill','clean','is-active','is-failed','status','show','cat','set-property','help','reset-failed','enable','disable','reenable','preset','is-enabled','mask','unmask','link','edit','daemon-reload','daemon-reexec','default','rescue','emergency','halt','poweroff','reboot','kexec','exit','suspend','hibernate','hybrid-sleep','get-default','set-default','show-environment','freeze','thaw']};
 cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OPTIONS...] COMMAND ...',['with no command, shows the local and universal time, the time zone, and whether the clock is synchronized. setting any of them needs root.'],function(a){
-  var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'status',n=P.now(),u=new Date(n.getTime()+n.getTimezoneOffset()*6e4),z=-n.getTimezoneOffset(),az=Math.abs(z);
-  if(v==='status'){lines(['               Local time: '+stamp(n),'           Universal time: '+WDAY[u.getDay()].slice(0,3)+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+WDAY[u.getDay()].slice(0,3)+' '+ymd(u)+' '+hms(u),
-    '                Time zone: '+D.zone()+' ('+(P.tz()||'UTC')+', '+(z<0?'-':'+')+p2(Math.floor(az/60))+p2(az%60)+')','System clock synchronized: yes','              NTP service: active','          RTC in local TZ: no']);return}
+  var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'status',n=P.now(),u=new Date(n.getTime()+n.getTimezoneOffset()*6e4);
+  if(v==='status'){lines(['               Local time: '+stamp(n),'           Universal time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u),
+    '                Time zone: '+D.zone()+' ('+(P.tz()||'UTC')+', '+P.zoneNum(n)+')','System clock synchronized: yes','              NTP service: active','          RTC in local TZ: no']);return}
   if(v==='list-timezones'){lines(['Africa/Abidjan','America/Chicago','America/New_York','Asia/Tokyo','Etc/UTC','Europe/Berlin','Europe/London'].concat(D.zone()).filter(function(x,i,A){return A.indexOf(x)===i}).sort());return}
   if(/^(set-time|set-timezone|set-local-rtc|set-ntp)$/.test(v)){if(P.st.user!=='root'){err('Failed to '+v.replace(/-/,' ').replace('timezone','time zone').replace('ntp','ntp')+': Interactive authentication required.');P.status(1)}return}
   if(v==='show'){lines(['Timezone='+D.zone(),'LocalRTC=no','CanNTP=yes','NTP=yes','NTPSynchronized=yes','TimeUSec='+stamp(n),'RTCTimeUSec='+stamp(n)]);return}
@@ -2244,20 +2251,24 @@ cmd('last','/usr/bin','display a listing of last logged in users','last [options
     if(x.charAt(0)==='-'){VERSION.last.L.forEach(function(l,k){err(k?l:l.replace("'--version'","'"+x+"'"))});P.queue(function(){P.status(1)});return}
     who.push(x);
   }
-  function t(d){return full?ctimeY(d):WDAY[d.getDay()].slice(0,3)+' '+P.short(d)}
+  function t(d){return full?P.dateLine(d):P.days[d.getDay()]+' '+P.short(d)}
   var me=STK.length&&STK[0].base?STK[0].from:STK.length?STK[0].user:P.st.user==='root'?'root':P.profile.user;
   var R=[[me,'ttyS0','',P.st.login,'still logged in'],['reboot','system boot',D.krel.slice(0,16),BOOT,'still running']];
   R=R.filter(function(r){return !who.length||who.indexOf(r[0])>=0||who.indexOf(r[1])>=0});
   if(n!==null)R=R.slice(0,n);
-  lines(R.map(function(r){return r[0].padEnd(8)+' '+r[1].padEnd(12)+' '+r[2].padEnd(16)+' '+t(r[3])+' - '+r[4]}).concat(['','wtmpdb begins '+ctimeY(BOOT)]));
+  lines(R.map(function(r){return r[0].padEnd(8)+' '+r[1].padEnd(12)+' '+r[2].padEnd(16)+' '+t(r[3])+' - '+r[4]}).concat(['','wtmpdb begins '+P.dateLine(BOOT)]));
 });
-function ctimeY(d){return WDAY[d.getDay()].slice(0,3)+' '+P.short(d)+':'+p2(d.getSeconds())+' '+d.getFullYear()}
 
 /* ---------- date: coreutils 9.7's, in the C.UTF-8 locale: +FORMAT (strftime with GNU's flags), -u, -d (what parse_datetime takes that a visitor
    is likely to type), -r, -I, -R, --rfc-3339, and -s or MMDDhhmm[[CC]YY][.ss], which only root may do (root's is taken, and this machine's clock,
    which is the visitor's own, goes on as it was) ---------- */
 var WDAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MON=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function lq(x){return '‘'+x+'’'} /* quote() in a UTF-8 locale */
+function argmatch(me,opt,v,list){ /* gnulib's argmatch: v, or the one of list it is a unique start of; else what is wrong, the valid ones and status 1, and null */
+  var L=list.filter(function(x){return x.indexOf(v)===0});if(L.indexOf(v)>=0)L=[v];
+  if(L.length===1)return L[0];
+  err(me+': '+(L.length?'ambiguous':'invalid')+' argument '+lq(v)+' for '+lq(opt));err('Valid arguments are:');list.forEach(function(x){err('  - '+lq(x))});err("Try '"+me+" --help' for more information.");P.queue(function(){P.status(1)});return null;
+}
 function zoneOf(d,utc){var o=utc?0:-d.getTimezoneOffset();return {off:o,name:utc?'UTC':P.tz()||'UTC'}}
 function isoWeek(d){ /* [ISO year, ISO week] */
   var t=new Date(d.getFullYear(),d.getMonth(),d.getDate()),wd=(t.getDay()+6)%7;t.setDate(t.getDate()-wd+3);
@@ -2276,8 +2287,8 @@ function strf(fmt,d,z,ns){ /* d: the wall-clock time to show (already moved to U
     var k=fmt.charAt(j),v=null,num=false,pad='0',w=0,H=d.getHours(),Y=d.getFullYear(),I=H%12||12;
     function n(x,ww,p){num=true;v=String(x);w=ww;pad=p||'0'}
     switch(k){
-      case 'a':v=WDAY[d.getDay()].slice(0,3);break;case 'A':v=WDAY[d.getDay()];break;
-      case 'b':case 'h':v=MON[d.getMonth()].slice(0,3);break;case 'B':v=MON[d.getMonth()];break;
+      case 'a':v=P.days[d.getDay()];break;case 'A':v=WDAY[d.getDay()];break;
+      case 'b':case 'h':v=P.months[d.getMonth()];break;case 'B':v=MON[d.getMonth()];break;
       case 'c':v=strf('%a %b %e %H:%M:%S %Y',d,z,ns);break;
       case 'C':n(Math.floor(Y/100),2);break;case 'd':n(d.getDate(),2);break;
       case 'D':case 'x':v=strf('%m/%d/%y',d,z,ns);break;case 'e':n(d.getDate(),2,' ');break;
@@ -2359,11 +2370,7 @@ cmd('date','/usr/bin','print or set the system date and time','date [OPTION]... 
   function usage(t){P.tryHelp('date',t,1)}
   function multi(){err('date: multiple output formats specified');P.queue(function(){P.status(1)});return false}
   var ISO=['hours','minutes','date','seconds','ns'];
-  function isoArg(v,opt){ /* argmatch: a unique start of one of them */
-    var L=ISO.filter(function(x){return x.indexOf(v)===0});if(L.indexOf(v)>=0)L=[v];
-    if(L.length===1)return L[0];
-    err('date: '+(L.length?'ambiguous':'invalid')+' argument '+lq(v)+' for '+lq(opt));err('Valid arguments are:');ISO.forEach(function(x){err('  - '+lq(x))});err("Try 'date --help' for more information.");P.queue(function(){P.status(1)});return null;
-  }
+  function isoArg(v,opt){return argmatch('date',opt,v,ISO)}
   for(var i=0;i<W.length;i++){
     var x=W[i],m;
     if(end||x==='-'||x.charAt(0)!=='-'){ops.push(x);continue}
@@ -2395,7 +2402,7 @@ cmd('date','/usr/bin','print or set the system date and time','date [OPTION]... 
   if(plus.length){fmt=plus[0].slice(1);ops.splice(ops.indexOf(plus[0]),1)}
   if(fmt!==null&&iso!==null)return multi();
   if(ops.length>1||ops.length&&(dstr!==null||set!==null||ref!==null)){usage('extra operand '+lq(ops[ops.length>1?1:0]));return}
-  if(dstr!==null&&set!==null){err('date: the options to print and set the time may not be used together');err("Try 'date --help' for more information.");P.queue(function(){P.status(1)});return}
+  if(dstr!==null&&set!==null){P.tryHelp('date','the options to print and set the time may not be used together',1);return}
   var now=P.now(),t=now,ns=Math.floor(Math.random()*1e9),setting=false;
   if(ref!==null){var n=P.find(ref);if(!n){err('date: '+ref+': No such file or directory');P.queue(function(){P.status(1)});return}t=new Date(n.date);ns=0}
   else if(dstr!==null||set!==null){t=parseDate(dstr!==null?dstr:set,now);if(!t){err('date: invalid date '+lq(dstr!==null?dstr:set));P.queue(function(){P.status(1)});return}ns=0;setting=set!==null}
@@ -3257,9 +3264,6 @@ function entry(p){var i=installed(p);return p[0]+'/stable'+(i?',now ':' ')+p[1]+
 var BYNAME=new Map(),KNOWN=new Set(PKGS); /* the lists do not change: each package by its name (the first of that name), and the ones this machine has */
 PKGS.concat(AVAIL).forEach(function(p){if(!BYNAME.has(p[0]))BYNAME.set(p[0],p)});
 function pkg(n){return BYNAME.get(n)}
-/* root's apt on this offline box (apt 3.0.4 as it ran on trixie with networking off, these packages installed): what an install of each
-   package not installed would bring, and the files it would fetch. f: [what Ign: and Err: name, the file's URL, where apt's error for it comes in its list] */
-var AVX={"vim":{"a":["Installing:","  vim","","Installing dependencies:","  libgpm2  libsodium23  vim-runtime","","Suggested packages:","  gpm  ctags  vim-doc  vim-scripts"],"n":4,"dl":"8979 kB","sp":"43.9 MB","deps":["libgpm2","libsodium23","vim-runtime"],"sg":"gpm ctags vim-doc vim-scripts","f":[["http://deb.debian.org/debian trixie/main amd64 libgpm2 amd64 1.20.7-11+b2","http://deb.debian.org/debian/pool/main/g/gpm/libgpm2_1.20.7-11%2bb2_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libsodium23 amd64 1.0.18-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/libs/libsodium/libsodium23_1.0.18-1%2bdeb13u1_amd64.deb",1],["http://security.debian.org/debian-security trixie-security/main amd64 vim-runtime all 2:9.1.1230-2+deb13u2","http://security.debian.org/debian-security/pool/updates/main/v/vim/vim-runtime_9.1.1230-2%2bdeb13u2_all.deb",2],["http://security.debian.org/debian-security trixie-security/main amd64 vim amd64 2:9.1.1230-2+deb13u2","http://security.debian.org/debian-security/pool/updates/main/v/vim/vim_9.1.1230-2%2bdeb13u2_amd64.deb",3]]},"bsdgames":{"a":["Installing:","  bsdgames","","Installing dependencies:","  libfl2  wamerican","","Suggested packages:","  mailutils"],"n":3,"dl":"1242 kB","sp":"3864 kB","deps":["libfl2","wamerican"],"sg":"mailutils","f":[["http://deb.debian.org/debian trixie/main amd64 wamerican all 2020.12.07-4","http://deb.debian.org/debian/pool/main/s/scowl/wamerican_2020.12.07-4_all.deb",0],["http://deb.debian.org/debian trixie/main amd64 libfl2 amd64 2.6.4-8.2+b4","http://deb.debian.org/debian/pool/main/f/flex/libfl2_2.6.4-8.2%2bb4_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 bsdgames amd64 2.17-35","http://deb.debian.org/debian/pool/main/b/bsdgames/bsdgames_2.17-35_amd64.deb",2]]},"cowsay-off":{"a":["Installing:","  cowsay-off"],"n":1,"dl":"8392 B","sp":"23.6 kB","deps":[],"sg":"","f":[["http://deb.debian.org/debian trixie/main amd64 cowsay-off all 3.03+dfsg2-8","http://deb.debian.org/debian/pool/main/c/cowsay/cowsay-off_3.03%2bdfsg2-8_all.deb",0]]},"curl":{"a":["Installing:","  curl","","Installing dependencies:","  bash-completion  libldap2       librtmp1             libssh2-1t64","  libbrotli1       libnghttp2-14  libsasl2-2           publicsuffix","  libcurl4t64      libnghttp3-9   libsasl2-modules","  libldap-common   libpsl5t64     libsasl2-modules-db","","Suggested packages:","  libsasl2-modules-gssapi-mit        libsasl2-modules-otp","  | libsasl2-modules-gssapi-heimdal  libsasl2-modules-sql","  libsasl2-modules-ldap"],"n":15,"dl":"2459 kB","sp":"7366 kB","deps":["bash-completion","libbrotli1","libcurl4t64","libldap-common","libldap2","libnghttp2-14","libnghttp3-9","libpsl5t64","librtmp1","libsasl2-2","libsasl2-modules","libsasl2-modules-db","libssh2-1t64","publicsuffix"],"sg":"libsasl2-modules-gssapi-mit | libsasl2-modules-gssapi-heimdal libsasl2-modules-ldap libsasl2-modules-otp libsasl2-modules-sql","f":[["http://deb.debian.org/debian trixie/main amd64 bash-completion all 1:2.16.0-7","http://deb.debian.org/debian/pool/main/b/bash-completion/bash-completion_2.16.0-7_all.deb",0],["http://security.debian.org/debian-security trixie-security/main amd64 libbrotli1 amd64 1.1.0-2+deb13u1","http://security.debian.org/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2%2bdeb13u1_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules-db amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28%2bdfsg1-9_amd64.deb",2],["http://deb.debian.org/debian trixie/main amd64 libsasl2-2 amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28%2bdfsg1-9_amd64.deb",3],["http://security.debian.org/debian-security trixie-security/main amd64 libcurl4t64 amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/libcurl4t64_8.14.1-2%2bdeb13u7_amd64.deb",10],["http://security.debian.org/debian-security trixie-security/main amd64 curl amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/curl_8.14.1-2%2bdeb13u7_amd64.deb",11],["http://deb.debian.org/debian trixie/main amd64 libldap2 amd64 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10%2bdfsg-1_amd64.deb",4],["http://deb.debian.org/debian trixie/main amd64 libnghttp2-14 amd64 1.64.0-1.1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/nghttp2/libnghttp2-14_1.64.0-1.1%2bdeb13u1_amd64.deb",5],["http://deb.debian.org/debian trixie/main amd64 libnghttp3-9 amd64 1.8.0-1","http://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_amd64.deb",6],["http://deb.debian.org/debian trixie/main amd64 libpsl5t64 amd64 0.21.2-1.1+b1","http://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1%2bb1_amd64.deb",7],["http://deb.debian.org/debian trixie/main amd64 librtmp1 amd64 2.4+20151223.gitfa8646d.1-2+b5","http://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4%2b20151223.gitfa8646d.1-2%2bb5_amd64.deb",8],["http://deb.debian.org/debian trixie/main amd64 libssh2-1t64 amd64 1.11.1-1+deb13u2","http://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1%2bdeb13u2_amd64.deb",9],["http://deb.debian.org/debian trixie/main amd64 libldap-common all 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap-common_2.6.10%2bdfsg-1_all.deb",12],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules_2.1.28%2bdfsg1-9_amd64.deb",13],["http://deb.debian.org/debian trixie/main amd64 publicsuffix all 20250328.1952-0.1","http://deb.debian.org/debian/pool/main/p/publicsuffix/publicsuffix_20250328.1952-0.1_all.deb",14]]},"fortunes":{"a":["Installing:","  fortunes"],"n":1,"dl":"849 kB","sp":"2655 kB","deps":[],"sg":"","f":[["http://deb.debian.org/debian trixie/main amd64 fortunes all 1:1.99.1-9","http://deb.debian.org/debian/pool/main/f/fortune-mod/fortunes_1.99.1-9_all.deb",0]]},"git":{"a":["Installing:","  git","","Installing dependencies:","  git-man             libnghttp2-14             libsasl2-2","  libbrotli1          libnghttp3-9              libsasl2-modules","  libcurl3t64-gnutls  libngtcp2-16              libsasl2-modules-db","  liberror-perl       libngtcp2-crypto-gnutls8  libssh2-1t64","  libldap-common      libpsl5t64                patch","  libldap2            librtmp1                  publicsuffix","","Suggested packages:","  gettext-base  git-cvs                            libsasl2-modules-otp","  git-doc       git-mediawiki                      libsasl2-modules-sql","  git-email     git-svn                            ed","  git-gui       libsasl2-modules-gssapi-mit        diffutils-doc","  gitk          | libsasl2-modules-gssapi-heimdal","  gitweb        libsasl2-modules-ldap"],"n":19,"dl":"13.3 MB","sp":"58.2 MB","deps":["git-man","libbrotli1","libcurl3t64-gnutls","liberror-perl","libldap-common","libldap2","libnghttp2-14","libnghttp3-9","libngtcp2-16","libngtcp2-crypto-gnutls8","libpsl5t64","librtmp1","libsasl2-2","libsasl2-modules","libsasl2-modules-db","libssh2-1t64","patch","publicsuffix"],"sg":"gettext-base git-doc git-email git-gui gitk gitweb git-cvs git-mediawiki git-svn libsasl2-modules-gssapi-mit | libsasl2-modules-gssapi-heimdal libsasl2-modules-ldap libsasl2-modules-otp libsasl2-modules-sql ed diffutils-doc","f":[["http://security.debian.org/debian-security trixie-security/main amd64 libbrotli1 amd64 1.1.0-2+deb13u1","http://security.debian.org/debian-security/pool/updates/main/b/brotli/libbrotli1_1.1.0-2%2bdeb13u1_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules-db amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28%2bdfsg1-9_amd64.deb",1],["http://security.debian.org/debian-security trixie-security/main amd64 libcurl3t64-gnutls amd64 8.14.1-2+deb13u7","http://security.debian.org/debian-security/pool/updates/main/c/curl/libcurl3t64-gnutls_8.14.1-2%2bdeb13u7_amd64.deb",11],["http://deb.debian.org/debian trixie/main amd64 libsasl2-2 amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28%2bdfsg1-9_amd64.deb",2],["http://deb.debian.org/debian trixie/main amd64 libldap2 amd64 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10%2bdfsg-1_amd64.deb",3],["http://deb.debian.org/debian trixie/main amd64 libnghttp2-14 amd64 1.64.0-1.1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/nghttp2/libnghttp2-14_1.64.0-1.1%2bdeb13u1_amd64.deb",4],["http://deb.debian.org/debian trixie/main amd64 libnghttp3-9 amd64 1.8.0-1","http://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_amd64.deb",5],["http://deb.debian.org/debian trixie/main amd64 libngtcp2-16 amd64 1.11.0-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/ngtcp2/libngtcp2-16_1.11.0-1%2bdeb13u1_amd64.deb",6],["http://deb.debian.org/debian trixie/main amd64 libngtcp2-crypto-gnutls8 amd64 1.11.0-1+deb13u1","http://security.debian.org/debian-security/pool/updates/main/n/ngtcp2/libngtcp2-crypto-gnutls8_1.11.0-1%2bdeb13u1_amd64.deb",7],["http://deb.debian.org/debian trixie/main amd64 libpsl5t64 amd64 0.21.2-1.1+b1","http://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1%2bb1_amd64.deb",8],["http://deb.debian.org/debian trixie/main amd64 librtmp1 amd64 2.4+20151223.gitfa8646d.1-2+b5","http://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4%2b20151223.gitfa8646d.1-2%2bb5_amd64.deb",9],["http://deb.debian.org/debian trixie/main amd64 libssh2-1t64 amd64 1.11.1-1+deb13u2","http://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1%2bdeb13u2_amd64.deb",10],["http://deb.debian.org/debian trixie/main amd64 liberror-perl all 0.17030-1","http://deb.debian.org/debian/pool/main/libe/liberror-perl/liberror-perl_0.17030-1_all.deb",12],["http://deb.debian.org/debian trixie/main amd64 git-man all 1:2.47.3-0+deb13u1","http://deb.debian.org/debian/pool/main/g/git/git-man_2.47.3-0%2bdeb13u1_all.deb",13],["http://deb.debian.org/debian trixie/main amd64 git amd64 1:2.47.3-0+deb13u1","http://deb.debian.org/debian/pool/main/g/git/git_2.47.3-0%2bdeb13u1_amd64.deb",14],["http://deb.debian.org/debian trixie/main amd64 libldap-common all 2.6.10+dfsg-1","http://deb.debian.org/debian/pool/main/o/openldap/libldap-common_2.6.10%2bdfsg-1_all.deb",15],["http://deb.debian.org/debian trixie/main amd64 libsasl2-modules amd64 2.1.28+dfsg1-9","http://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules_2.1.28%2bdfsg1-9_amd64.deb",16],["http://deb.debian.org/debian trixie/main amd64 patch amd64 2.8-2","http://deb.debian.org/debian/pool/main/p/patch/patch_2.8-2_amd64.deb",17],["http://deb.debian.org/debian trixie/main amd64 publicsuffix all 20250328.1952-0.1","http://deb.debian.org/debian/pool/main/p/publicsuffix/publicsuffix_20250328.1952-0.1_all.deb",18]]},"htop":{"a":["Installing:","  htop","","Suggested packages:","  lm-sensors  lsof  strace"],"n":1,"dl":"171 kB","sp":"434 kB","deps":[],"sg":"lm-sensors lsof strace","f":[["http://deb.debian.org/debian trixie/main amd64 htop amd64 3.4.1-5","http://deb.debian.org/debian/pool/main/h/htop/htop_3.4.1-5_amd64.deb",0]]},"nano":{"a":["Installing:","  nano","","Suggested packages:","  hunspell"],"n":1,"dl":"645 kB","sp":"2907 kB","deps":[],"sg":"hunspell","f":[["http://deb.debian.org/debian trixie/main amd64 nano amd64 8.4-1+deb13u1","http://deb.debian.org/debian/pool/main/n/nano/nano_8.4-1%2bdeb13u1_amd64.deb",0]]},"nginx":{"a":["Installing:","  nginx","","Installing dependencies:","  nginx-common","","Suggested packages:","  fcgiwrap  nginx-doc  ssl-cert"],"n":2,"dl":"725 kB","sp":"1906 kB","deps":["nginx-common"],"sg":"fcgiwrap nginx-doc ssl-cert","f":[["http://security.debian.org/debian-security trixie-security/main amd64 nginx-common all 1.26.3-3+deb13u11","http://security.debian.org/debian-security/pool/updates/main/n/nginx/nginx-common_1.26.3-3%2bdeb13u11_all.deb",0],["http://security.debian.org/debian-security trixie-security/main amd64 nginx amd64 1.26.3-3+deb13u11","http://security.debian.org/debian-security/pool/updates/main/n/nginx/nginx_1.26.3-3%2bdeb13u11_amd64.deb",1]]},"tmux":{"a":["Installing:","  tmux","","Installing dependencies:","  libevent-core-2.1-7t64  libjemalloc2"],"n":3,"dl":"897 kB","sp":"2448 kB","deps":["libevent-core-2.1-7t64","libjemalloc2"],"sg":"","f":[["http://security.debian.org/debian-security trixie-security/main amd64 libevent-core-2.1-7t64 amd64 2.1.13-stable-1~deb13u1","http://security.debian.org/debian-security/pool/updates/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1%7edeb13u1_amd64.deb",0],["http://deb.debian.org/debian trixie/main amd64 libjemalloc2 amd64 5.3.0-3","http://deb.debian.org/debian/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_amd64.deb",1],["http://deb.debian.org/debian trixie/main amd64 tmux amd64 3.5a-3","http://deb.debian.org/debian/pool/main/t/tmux/tmux_3.5a-3_amd64.deb",2]]}};
 var ESSENTIAL=/^(base-files|base-passwd|bash|bsdutils|coreutils|dash|debianutils|diffutils|dpkg|findutils|grep|gzip|hostname|init-system-helpers|libc-bin|ncurses-base|ncurses-bin|perl-base|sed|sysvinit-utils|tar|util-linux)$/; /* Essential: yes */
 /* What is installed is kept in the file tree, as dpkg keeps it: /var/lib/dpkg/info/NAME.list while the package is there, and
    NAME.postrm while what it leaves behind after a remove is (dpkg -l's rc), so what root removes stays removed after a reload,
@@ -3504,7 +3508,7 @@ function rootApt(verb,o,get,E){ /* true if done: root on a box with no network (
     var L=[],want=[];
     names.forEach(function(n){var p=pkg(n);if(installed(p)){L.push(n+' is already the newest version ('+p[1]+').');if(p[4]&&!o.satisfy)L.push(n+' set to manually installed.')}else if(want.indexOf(n)<0)want.push(n)});
     var X=want.map(function(n){ /* one removed here is fetched again, by itself */
-      if(AVX[n])return AVX[n];
+      if(D.avx[n])return D.avx[n]; /* dpkg.js's, loaded before apt runs */
       var p=pkg(n),x=fetchOf(n);
       return {a:['Installing:','  '+n],n:1,dl:aptSize(PD[n][5]),sp:aptSize((p[3]||0)*1024),deps:[],sg:'',f:[[x[0],x[1],0]]};
     }).filter(Boolean);
@@ -3752,7 +3756,7 @@ D.dpkgQuery=function(a,raw,w){withDb(function(){
       m.forEach(function(p){out.push(render(p))});
     });
     var t=out.filter(function(x){return x!==null}).join('');
-    if(t){var L=t.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;lines(L)}
+    if(t){var L=P.lines(t);lines(L)}
     if(bad)P.queue(function(){P.status(1)});
   });
 })};

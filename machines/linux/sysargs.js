@@ -9,7 +9,7 @@
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
 'use strict';
-var D=P.debian;
+var D=P.debian,withCore=D.withCore,concat=D.concat;
 function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
 function st(n){P.queue(function(){P.status(n)})}
 function say(L){if(L.length)P.say(L)}
@@ -19,12 +19,10 @@ function me(){return P.st.user}
 var TE=new TextEncoder();
 function users(){return (P.text(P.find('/etc/passwd'))||[]).map(function(l){return l.split(':')})}
 function userOf(n){return users().filter(function(u){return u[0]===n})[0]}
-function withCore(fn){if(D.HASH){fn();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(fn)} /* the digests are coreutils.js's */
 function hexBytes(h){var u=new Uint8Array(h.length/2);for(var i=0;i<u.length;i++)u[i]=parseInt(h.substr(2*i,2),16);return u}
 function b64(u){var s='';for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s)}
 function unb64(s){try{var b=atob(s.replace(/\s+/g,'')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}catch(e){return null}}
 function rnd(n){var u=new Uint8Array(n);crypto.getRandomValues(u);return u}
-function concat(A){var n=A.reduce(function(s,a){return s+a.length},0),u=new Uint8Array(n),o=0;A.forEach(function(a){u.set(a,o);o+=a.length});return u}
 var INSTALL=new Date(2025,7,21);
 
 /* ---------- shadow's passwd -S and chage -l: the accounts' password ageing (every account's password last changed on the day of
@@ -510,7 +508,7 @@ function icEncode1(cs,cp){ /* bytes of one code point, or null */
 function icBom(cs){return cs==='UTF16'?[0xFF,0xFE]:cs==='UTF32'?[0xFF,0xFE,0,0]:[]}
 function linesOfBytes(u){ /* text as text; anything else a character a byte, as a program writes bytes */
   var t,raw=false;try{t=new TextDecoder('utf-8',{fatal:true}).decode(u)}catch(e){raw=true;t='';for(var i=0;i<u.length;i++){var c=u[i];t+=String.fromCharCode(c>=1&&c<=5?0xE000+c:c)}}
-  var L=t.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;if(raw)L.raw=true;return L;
+  var L=P.lines(t);if(raw)L.raw=true;return L;
 }
 function iconv(a){
   var from=null,to=null,c=false,sil=false,outF=null,files=[],end=false,LO={'--list':'-l','--silent':'-s','--help':'-?','--usage':null,'--version':'-V','--verbose':null};
@@ -735,7 +733,7 @@ function modinfo(a){
   P.queue(function(){
     if(!M){err('modinfo: ERROR: Module '+args[0]+' not found.');P.status(1);return} /* no kmods.js (_build/build.sh makes it): the first answer for a name */
     var named={},buf='',rc=0;M.forEach(function(m){named[m.name]=m});
-    function flush(){if(!buf)return;var R=buf.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;P.say(R);buf=''}
+    function flush(){if(!buf)return;var R=P.lines(buf);P.say(R);buf=''}
     function fail(s){flush();err('modinfo: ERROR: '+s);rc=1}
     function aliases(m){return m.raw.filter(function(f){return f[0]==='alias'}).map(function(f){return f[1]})}
     function byAlias(n,bi){return M.filter(function(m){return (m.path==='')===bi&&aliases(m).some(function(p){return fnmatchRe(kmodNorm(p)).test(n)})})}
@@ -807,14 +805,13 @@ function zAbbr(z,t,off){
   if(new Date(t).getUTCFullYear()<1900&&off%60)return 'LMT';
   var h=Math.floor(Math.abs(off)/3600),mn=Math.floor(Math.abs(off)%3600/60);return (off<0?'-':'+')+String(h).padStart(2,'0')+(mn?String(mn).padStart(2,'0'):'');
 }
-var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function civil(sec){ /* any number of seconds since 1970 (a BigInt): [y,m,d,H,M,S,weekday] in the proleptic Gregorian calendar */
   var days=sec/86400n,r=sec%86400n;if(r<0n){r+=86400n;days-=1n}
   var z=days+719468n,era=(z>=0n?z:z-146096n)/146097n,doe=z-era*146097n,yoe=(doe-doe/1460n+doe/36524n-doe/146096n)/365n,y=yoe+era*400n,doy=doe-(365n*yoe+yoe/4n-yoe/100n),mp=(5n*doy+2n)/153n,d=doy-(153n*mp+2n)/5n+1n,m=mp<10n?mp+3n:mp-9n;
   if(m<=2n)y+=1n;var wd=Number(((days%7n)+7n+4n)%7n);var R=Number(r);
   return [y,Number(m),Number(d),Math.floor(R/3600),Math.floor(R%3600/60),R%60,wd];
 }
-function zfmt(sec,suffix){var c=civil(sec);return WD[c[6]]+' '+MO[c[1]-1]+' '+String(c[2]).padStart(2)+' '+String(c[3]).padStart(2,'0')+':'+String(c[4]).padStart(2,'0')+':'+String(c[5]).padStart(2,'0')+' '+c[0]+(suffix?' '+suffix:'')}
+function zfmt(sec,suffix){var c=civil(sec);return P.days[c[6]]+' '+P.months[c[1]-1]+' '+String(c[2]).padStart(2)+' '+String(c[3]).padStart(2,'0')+':'+String(c[4]).padStart(2,'0')+':'+String(c[5]).padStart(2,'0')+' '+c[0]+(suffix?' '+suffix:'')}
 function zTransitions(z,lo,hi){ /* [utc seconds of the change, new offset] from year lo to hi */
   var R=[],t=Date.UTC(lo,0,1),end=Date.UTC(hi,0,1),step=86400000*14,prev=zOff(z,t),pa=zAbbr(z,t,prev);
   for(var u=t+step;u<=end+step;u+=step){var o=zOff(z,Math.min(u,end)),ab=o===prev?pa:zAbbr(z,Math.min(u,end),o);

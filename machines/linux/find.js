@@ -14,14 +14,8 @@
 'use strict';
 var D=P.debian;
 var FHELP=["Usage: find [-H] [-L] [-P] [-Olevel] [-D debugopts] [path...] [expression]", "", "Default path is the current directory; default expression is -print.", "Expression may consist of: operators, options, tests, and actions.", "", "Operators (decreasing precedence; -and is implicit where no others are given):", "      ( EXPR )   ! EXPR   -not EXPR   EXPR1 -a EXPR2   EXPR1 -and EXPR2", "      EXPR1 -o EXPR2   EXPR1 -or EXPR2   EXPR1 , EXPR2", "", "Positional options (always true):", "      -daystart -follow -nowarn -regextype -warn", "", "Normal options (always true, specified before other expressions):", "      -depth -files0-from FILE -maxdepth LEVELS -mindepth LEVELS", "      -mount -noleaf -xdev -ignore_readdir_race -noignore_readdir_race", "", "Tests (N can be +N or -N or N):", "      -amin N -anewer FILE -atime N -cmin N -cnewer FILE -context CONTEXT", "      -ctime N -empty -false -fstype TYPE -gid N -group NAME -ilname PATTERN", "      -iname PATTERN -inum N -iwholename PATTERN -iregex PATTERN", "      -links N -lname PATTERN -mmin N -mtime N -name PATTERN -newer FILE", "      -nouser -nogroup -path PATTERN -perm [-/]MODE -regex PATTERN", "      -readable -writable -executable", "      -wholename PATTERN -size N[bcwkMG] -true -type [bcdpflsD] -uid N", "      -used N -user NAME -xtype [bcdpfls]", "", "Actions:", "      -delete -print0 -printf FORMAT -fprintf FILE FORMAT -print ", "      -fprint0 FILE -fprint FILE -ls -fls FILE -prune -quit", "      -exec COMMAND ; -exec COMMAND {} + -ok COMMAND ;", "      -execdir COMMAND ; -execdir COMMAND {} + -okdir COMMAND ;", "", "Other common options:", "      --help                   display this help and exit", "      --version                output version information and exit", "", "Valid arguments for -D:", "exec, opt, rates, search, stat, time, tree, all, help", "Use '-D help' for a description of the options, or see find(1)", "", "Please see also the documentation at https://www.gnu.org/software/findutils/.", "You can report (and track progress on fixing) bugs in the \"find\"", "program via the GNU findutils bug-reporting page at", "https://savannah.gnu.org/bugs/?group=findutils or, if", "you have no web access, by sending email to <bug-findutils@gnu.org>."],XHELP=["Usage: xargs [OPTION]... COMMAND [INITIAL-ARGS]...", "Run COMMAND with arguments INITIAL-ARGS and more arguments read from input.", "", "Mandatory and optional arguments to long options are also", "mandatory or optional for the corresponding short option.", "  -0, --null                   items are separated by a null, not whitespace;", "                                 disables quote and backslash processing and", "                                 logical EOF processing", "  -a, --arg-file=FILE          read arguments from FILE, not standard input", "  -d, --delimiter=CHARACTER    items in input stream are separated by CHARACTER,", "                                 not by whitespace; disables quote and backslash", "                                 processing and logical EOF processing", "  -E END                       set logical EOF string; if END occurs as a line", "                                 of input, the rest of the input is ignored", "                                 (ignored if -0 or -d was specified)", "  -e, --eof[=END]              equivalent to -E END if END is specified;", "                                 otherwise, there is no end-of-file string", "  -I R                         same as --replace=R", "  -i, --replace[=R]            replace R in INITIAL-ARGS with names read", "                                 from standard input, split at newlines;", "                                 if R is unspecified, assume {}", "  -L, --max-lines=MAX-LINES    use at most MAX-LINES non-blank input lines per", "                                 command line", "  -l[MAX-LINES]                similar to -L but defaults to at most one non-", "                                 blank input line if MAX-LINES is not specified", "  -n, --max-args=MAX-ARGS      use at most MAX-ARGS arguments per command line", "  -o, --open-tty               Reopen stdin as /dev/tty in the child process", "                                 before executing the command; useful to run an", "                                 interactive application.", "  -P, --max-procs=MAX-PROCS    run at most MAX-PROCS processes at a time", "  -p, --interactive            prompt before running commands", "      --process-slot-var=VAR   set environment variable VAR in child processes", "  -r, --no-run-if-empty        if there are no arguments, then do not run COMMAND;", "                                 if this option is not given, COMMAND will be", "                                 run at least once", "  -s, --max-chars=MAX-CHARS    limit length of command line to MAX-CHARS", "      --show-limits            show limits on command-line length", "  -t, --verbose                print commands before executing them", "  -x, --exit                   exit if the size (see -s) is exceeded", "      --help                   display this help and exit", "      --version                output version information and exit", "", "Please see also the documentation at https://www.gnu.org/software/findutils/.", "You can report (and track progress on fixing) bugs in the \"xargs\"", "program via the GNU findutils bug-reporting page at", "https://savannah.gnu.org/bugs/?group=findutils or, if", "you have no web access, by sending email to <bug-findutils@gnu.org>."];
-function lq(x){return '\u2018'+x+'\u2019'}
-var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 var MONTH=['January','February','March','April','May','June','July','August','September','October','November','December'],WEEKDAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-function p2(n){return String(n).padStart(2,'0')}
-function linkOf(abs,n){if(n&&n.type==='s')return n.sym;if(P.has(D.links,abs))return D.links[abs];return null} /* a symbolic link: the visitor's, or one of the system's (/bin) */
-function group(n){return n.group||(n.owner==='root'||n.owner==='bin'?'root':n.owner)}
-function pwRow(u){return P.colonRows('/etc/passwd').filter(function(r){return r[0]===u})[0]}
-function grRow(g){return P.colonRows('/etc/group').filter(function(r){return r[0]===g})[0]}
+function p2(n){return P.p2(n)}
 function fsType(abs){var m=/^\/(proc|sys|dev|run|tmp)(\/|$)/.exec(abs);return m?{proc:'proc',sys:'sysfs',dev:'devtmpfs',run:'tmpfs',tmp:'tmpfs'}[m[1]]:'ext4'}
 function fsKey(abs){var m=/^\/(proc|sys|dev|run|tmp|boot\/efi)(\/|$)/.exec(abs);return m?m[1]:'/'}
 function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a leading dot, and a slash; \x is x */
@@ -50,11 +44,10 @@ function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a l
   }
   return new RegExp('^'+o+'$',flags||'');
 }
-function typeOf(n){if(!n)return 'N';if(n.type==='d')return 'd';if(n.type==='s')return 'l';var c=D.modeOf(n).charAt(0);return c==='-'?'f':c}
+function typeOf(n){if(!n)return 'N';if(n.type==='d')return 'd';if(n.type==='s')return 'l';var c=P.modeOf(n).charAt(0);return c==='-'?'f':c}
 function quoteLs(s){return s.replace(/[\\ \t\n'"`$&*?(){}[\]|;<>!#~]/g,function(c){return c==='\n'?'\\n':c==='\t'?'\\t':'\\'+c})}
-function lsDate(d){var now=P.now(),old=now-d>15552e6||d-now>36e5;return MON[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+(old?' '+d.getFullYear():p2(d.getHours())+':'+p2(d.getMinutes()))}
 function strf(c,d){ /* one letter of -printf's %Ak %Ck %Tk */
-  var z=-d.getTimezoneOffset(),az=Math.abs(z),F='.0000000000',H=d.getHours(),epoch=Math.floor(d.getTime()/1000);
+  var F='.0000000000',H=d.getHours(),epoch=Math.floor(d.getTime()/1000);
   switch(c){
     case '@':return epoch+F;
     case 'H':return p2(H);case 'I':return p2(H%12||12);case 'k':return String(H).padStart(2);case 'l':return String(H%12||12).padStart(2);
@@ -62,9 +55,9 @@ function strf(c,d){ /* one letter of -printf's %Ak %Ck %Tk */
     case 'S':return p2(d.getSeconds())+F;case 'T':return p2(H)+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+F;
     case '+':return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'+'+p2(H)+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+F;
     case 'X':return p2(H)+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+F;
-    case 'Z':return P.tz()||'UTC';case 'z':return (z<0?'-':'+')+p2(Math.floor(az/60))+p2(az%60);
-    case 'a':return DAY[d.getDay()];case 'A':return WEEKDAY[d.getDay()];case 'b':case 'h':return MON[d.getMonth()];case 'B':return MONTH[d.getMonth()];
-    case 'c':return DAY[d.getDay()]+' '+MON[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+p2(H)+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+' '+d.getFullYear();
+    case 'Z':return P.tz()||'UTC';case 'z':return P.zoneNum(d);
+    case 'a':return P.days[d.getDay()];case 'A':return WEEKDAY[d.getDay()];case 'b':case 'h':return P.months[d.getMonth()];case 'B':return MONTH[d.getMonth()];
+    case 'c':return P.dateLine(d);
     case 'D':case 'x':return p2(d.getMonth()+1)+'/'+p2(d.getDate())+'/'+p2(d.getFullYear()%100);
     case 'd':return p2(d.getDate());case 'e':return String(d.getDate()).padStart(2);case 'F':return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
     case 'j':return String(Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(d.getFullYear(),0,1))/864e5)+1).padStart(3,'0');
@@ -73,11 +66,7 @@ function strf(c,d){ /* one letter of -printf's %Ak %Ck %Tk */
   }
   return null;
 }
-function ctimeF(d){return DAY[d.getDay()]+' '+MON[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+'.0000000000 '+d.getFullYear()}
-function modeBits(m){ /* a mode string as its number */
-  var v=0;for(var i=1;i<10;i++)if(!/[-ST]/.test(m.charAt(i)))v|=1<<(9-i);
-  if(/[sS]/.test(m.charAt(3)))v|=2048;if(/[sS]/.test(m.charAt(6)))v|=1024;if(/[tT]/.test(m.charAt(9)))v|=512;return v;
-}
+function ctimeF(d){return P.ctime(d)+'.0000000000 '+d.getFullYear()}
 function parseMode(s){ /* -perm's MODE: octal, or symbolic as chmod's, from nothing; null if bad */
   if(/^[0-7]+$/.test(s))return parseInt(s,8)&4095;
   var v=0,ok=true;
@@ -91,7 +80,6 @@ function parseMode(s){ /* -perm's MODE: octal, or symbolic as chmod's, from noth
   });
   return ok?v:null;
 }
-function shQ(w){return P.shQuote(w)}
 function lookup(c){ /* can a program of this name be run: a file in PATH, or a path to one */
   if(c.indexOf('/')>=0){var n=P.find(c,true,true);return !!n&&n.type!=='d'}
   if(P.builtin&&P.builtin(c)&&!P.has(P.paths,c))return false;
@@ -105,7 +93,7 @@ function outbuf(){
     out:function(t){if(!t)return;var l=EV[EV.length-1];if(l&&l.o!==undefined)l.o+=t;else EV.push({o:t})},
     err:function(t){EV.push({e:t})},
     flush:function(){
-      EV.forEach(function(x){if(x.e!==undefined){D.err(x.e);return}var R=x.o.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;P.say(R)});
+      EV.forEach(function(x){if(x.e!==undefined){D.err(x.e);return}var R=P.lines(x.o);P.say(R)});
       EV=[];
     }
   };
@@ -167,7 +155,7 @@ function find(W){
   function global(name){if(seenTest&&warn)O.err('find: warning: you have specified the global option '+name+' after the argument '+seenTest+', but global options are not positional, i.e., '+name+' affects tests specified before it as well as those specified after it.  Please specify global options before other arguments.')}
   function file(name){ /* -newer FILE and the like: the file's own times, a link followed as -L says */
     var f=arg(name),n=P.find(f,true,true,follow==='P');
-    if(!n)fail(lq(f)+': '+(P.shut(f)?'Permission denied':'No such file or directory'));
+    if(!n)fail(D.lq(f)+': '+(P.shut(f)?'Permission denied':'No such file or directory'));
     return n;
   }
   function out(name){
@@ -176,7 +164,7 @@ function find(W){
     if(f==='/dev/stderr')return {put:function(t){t.split('\n').forEach(function(l,k,A){if(k<A.length-1||l)O.err(l)})}};
     if(!FILES[f]){
       var ex=P.find(f,true,true);
-      if(ex&&ex.type==='d'||!P.writeFile(f,[]))fail(lq(f)+': '+(ex&&ex.type==='d'?'Is a directory':!P.find(P.dirOf(P.norm(f)),true,true)?'No such file or directory':'Permission denied'));
+      if(ex&&ex.type==='d'||!P.writeFile(f,[]))fail(D.lq(f)+': '+(ex&&ex.type==='d'?'Is a directory':!P.find(P.dirOf(P.norm(f)),true,true)?'No such file or directory':'Permission denied'));
       var b={buf:'',name:f};b.put=function(t){b.buf+=t};FILES[f]=b;
     }
     return FILES[f];
@@ -229,19 +217,19 @@ function find(W){
     empty:function(){return function(e){return e.type==='d'?!Object.keys(e.n.kids).length:e.type==='f'&&e.size===0}},
     time:function(n){var c=num(n,arg(n)),min=/min$/.test(n);return function(e){var d=(P.now()-e.date)/1000;if(G.daystart){var t=P.now();d=(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1)-e.date)/1000}var v=min?Math.ceil(d/60):Math.floor(d/86400);return cmp(c[0],v,c[1])}},
     newer:function(n){var f=file(n);return function(e){return e.date>f.date}},
-    perm:function(n){var s=arg(n),k=s.charAt(0)==='-'||s.charAt(0)==='/'?s.charAt(0):'',v=parseMode(k?s.slice(1):s);if(v===null)fail('invalid mode '+lq(s));
+    perm:function(n){var s=arg(n),k=s.charAt(0)==='-'||s.charAt(0)==='/'?s.charAt(0):'',v=parseMode(k?s.slice(1):s);if(v===null)fail('invalid mode '+D.lq(s));
       return function(e){var m=e.bits&4095;return k==='-'?(m&v)===v:k==='/'?v===0||(m&v)!==0:m===v}},
-    user:function(n){var s=arg(n),r=pwRow(s),u=r?+r[2]:/^\d+$/.test(s)?+s:null;if(u===null)fail('invalid user name or UID argument to -user: '+lq(s));return function(e){return e.uid===u}},
-    group:function(n){var s=arg(n),r=grRow(s),g=r?+r[2]:/^\d+$/.test(s)?+s:null;if(g===null)fail('invalid group name or GID argument to -group: '+lq(s));return function(e){return e.gid===g}},
+    user:function(n){var s=arg(n),r=P.pwnam(s),u=r?+r[2]:/^\d+$/.test(s)?+s:null;if(u===null)fail('invalid user name or UID argument to -user: '+D.lq(s));return function(e){return e.uid===u}},
+    group:function(n){var s=arg(n),r=P.grnam(s),g=r?+r[2]:/^\d+$/.test(s)?+s:null;if(g===null)fail('invalid group name or GID argument to -group: '+D.lq(s));return function(e){return e.gid===g}},
     uid:function(n){var c=num(n,arg(n));return function(e){return cmp(c[0],e.uid,c[1])}},
     gid:function(n){var c=num(n,arg(n));return function(e){return cmp(c[0],e.gid,c[1])}},
-    nouser:function(){return function(e){return !pwRow(e.owner)}},
-    nogroup:function(){return function(e){return !grRow(e.group)}},
+    nouser:function(){return function(e){return !P.pwnam(e.owner)}},
+    nogroup:function(){return function(e){return !P.grnam(e.group)}},
     readable:function(){return function(e){return !e.n.prot&&P.may(e.n,'r')}},
     writable:function(){return function(e){return !e.n.prot&&P.may(e.n,'w')&&!(P.isImmutable&&P.isImmutable(e.n))}},
     executable:function(){return function(e){return !e.n.prot&&P.may(e.n,'x')}},
-    links:function(n){var s=arg(n);if(!/^[+-]?\d+$/.test(s))fail('non-numeric argument to -links: '+lq(s));var c=num(n,s);return function(e){return cmp(c[0],e.nlink,c[1])}},
-    inum:function(n){var s=arg(n);if(!/^[+-]?\d+$/.test(s))fail('non-numeric argument to -inum: '+lq(s));var c=num(n,s);return function(e){return cmp(c[0],e.ino,c[1])}},
+    links:function(n){var s=arg(n);if(!/^[+-]?\d+$/.test(s))fail('non-numeric argument to -links: '+D.lq(s));var c=num(n,s);return function(e){return cmp(c[0],e.nlink,c[1])}},
+    inum:function(n){var s=arg(n);if(!/^[+-]?\d+$/.test(s))fail('non-numeric argument to -inum: '+D.lq(s));var c=num(n,s);return function(e){return cmp(c[0],e.ino,c[1])}},
     samefile:function(n){var f=file(n);return function(e){return e.n===f}},
     fstype:function(n){var t=arg(n);return function(e){return fsType(e.abs)===t}},
     t:function(){return function(){return true}},
@@ -260,7 +248,7 @@ function find(W){
     }
     switch(w){
       case '-maxdepth':case '-mindepth':
-        global(w);var v=arg(w);if(!/^\d+$/.test(v))fail('Expected a positive decimal integer argument to '+w+', but got '+lq(v));G[w.slice(1)]=+v;return {f:PRIM.t()};
+        global(w);var v=arg(w);if(!/^\d+$/.test(v))fail('Expected a positive decimal integer argument to '+w+', but got '+D.lq(v));G[w.slice(1)]=+v;return {f:PRIM.t()};
       case '-depth':case '-d':global(w);if(w==='-d'&&warn)O.err('find: warning: the -d option is deprecated; please use -depth instead, because the latter is a POSIX-compliant feature.');G.depth=true;return {f:PRIM.t()};
       case '-mount':case '-xdev':global(w);G.xdev=true;return {f:PRIM.t()};
       case '-noleaf':case '-ignore_readdir_race':case '-noignore_readdir_race':global(w);return {f:PRIM.t()};
@@ -270,7 +258,7 @@ function find(W){
       case '-follow':follow='L';return {f:PRIM.t()};
       case '-regextype':
         var rt=arg(w),RT={'findutils-default':'emacs',emacs:'emacs',ed:false,'gnu-awk':true,grep:false,'posix-awk':true,awk:true,'posix-basic':false,'posix-egrep':true,egrep:true,'posix-extended':true,'posix-minimal-basic':false,sed:false};
-        if(!P.has(RT,rt))fail('Unknown regular expression type '+lq(rt)+'; valid types are '+['findutils-default','ed','emacs','gnu-awk','grep','posix-awk','awk','posix-basic','posix-egrep','egrep','posix-extended','posix-minimal-basic','sed'].map(lq).join(', ')+'.');
+        if(!P.has(RT,rt))fail('Unknown regular expression type '+D.lq(rt)+'; valid types are '+['findutils-default','ed','emacs','gnu-awk','grep','posix-awk','awk','posix-basic','posix-egrep','egrep','posix-extended','posix-minimal-basic','sed'].map(D.lq).join(', ')+'.');
         G.regextype=RT[rt];return {f:PRIM.t()};
       case '-print':action=true;return {f:function(e){O.out(e.path+'\n');return true}};
       case '-print0':action=true;return {f:function(e){O.out(e.path+'\0');return true}};
@@ -293,9 +281,9 @@ function find(W){
         return {g:function*(e){
           var words=cmdw.map(function(x){return x.split('{}').join(dir?'./'+e.base:e.path)});
           if(ok){var a=yield {ask:'< '+words[0]+' ... '+e.path+' > ? '};if(!/^[yY]/.test(a))return false}
-          if(!lookup(words[0])){O.err('find: '+lq(words[0])+': No such file or directory');return false}
-          var line=words.map(shQ).join(' ');
-          if(dir)line='cd '+shQ(e.dir)+' && '+line;
+          if(!lookup(words[0])){O.err('find: '+D.lq(words[0])+': No such file or directory');return false}
+          var line=words.map(P.shQuote).join(' ');
+          if(dir)line='cd '+P.shQuote(e.dir)+' && '+line;
           var st=yield {exec:line};
           return st===0;
         }};
@@ -364,11 +352,11 @@ function find(W){
   function entry(path,abs,depth,startPath,lFollow){ /* what lstat (or stat, following) finds at abs; null if nothing */
     var n=P.find(abs,true,true,true),link=null,fol=false;
     if(!n)return null;
-    link=abs==='/'?null:linkOf(abs,n);
+    link=abs==='/'?null:D.linkOf(abs,n);
     if(link!==null&&n.type==='s'&&lFollow){var t=P.find(abs,true,true);if(t){n=t;fol=true}}
     else if(link!==null&&lFollow)fol=true;
-    var isLink=link!==null&&!fol,m=isLink?'lrwxrwxrwx':D.modeOf(n),own=isLink&&n.type!=='s'?'root':n.owner,grp=isLink&&n.type!=='s'?'root':group(n),pw=pwRow(own),gr=grRow(grp);
-    var e={path:path,abs:abs,n:n,link:link,follow:fol,depth:depth,start:startPath,type:isLink?'l':typeOf(n),mode:m,bits:modeBits(m),owner:own,group:grp,
+    var isLink=link!==null&&!fol,m=isLink?'lrwxrwxrwx':P.modeOf(n),own=isLink&&n.type!=='s'?'root':n.owner,grp=isLink&&n.type!=='s'?'root':D.group(n),pw=P.pwnam(own),gr=P.grnam(grp);
+    var e={path:path,abs:abs,n:n,link:link,follow:fol,depth:depth,start:startPath,type:isLink?'l':typeOf(n),mode:m,bits:P.modeBits(m),owner:own,group:grp,
       uid:pw?+pw[2]:0,gid:gr?+gr[2]:pw?+pw[3]:0,date:n.date||P.now(),ino:P.ino(abs)};
     e.size=isLink?link.length:n.type==='d'?4096:n.dev?0:P.fsize(n);
     e.nlink=n.type==='d'&&!isLink?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
@@ -384,9 +372,9 @@ function find(W){
     if(isDir&&e.depth<G.maxdepth&&!(e.prune&&!G.depth)){
       if(e.n.prot||!P.may(e.n,'r')){
         if(G.depth&&e.depth>=G.mindepth){}
-        O.err('find: '+lq(e.path)+': Permission denied');status=1;
+        O.err('find: '+D.lq(e.path)+': Permission denied');status=1;
       }
-      else if(anc.indexOf(e.n)>=0&&e.follow){O.err('find: File system loop detected; '+lq(e.path)+' is part of the same file system loop as '+lq(e.start)+'.');status=1}
+      else if(anc.indexOf(e.n)>=0&&e.follow){O.err('find: File system loop detected; '+D.lq(e.path)+' is part of the same file system loop as '+D.lq(e.start)+'.');status=1}
       else if(!(G.xdev&&e.depth>0&&fsKey(e.abs)!==fsKey(e.start0))){
         kids=Object.keys(e.n.kids);
         for(var k=0;k<kids.length&&!QUIT;k++){
@@ -407,30 +395,30 @@ function find(W){
       var s=starts[k];
       if(s===''){O.err('find: \'\': No such file or directory');status=1;continue}
       var e=entry(s,P.norm(s),0,s,follow!=='P'||/\/$/.test(s)); /* a name with a slash after it is looked up through a link */
-      if(!e){O.err('find: '+lq(s)+': '+(P.shut(s)?'Permission denied':/\/$/.test(s)&&P.find(s.replace(/\/+$/,''),true,true)?'Not a directory':'No such file or directory'));status=1;continue}
+      if(!e){O.err('find: '+D.lq(s)+': '+(P.shut(s)?'Permission denied':/\/$/.test(s)&&P.find(s.replace(/\/+$/,''),true,true)?'Not a directory':'No such file or directory'));status=1;continue}
       e.start0=e.abs;
-      if(/\/$/.test(s)&&e.type!=='d'){O.err('find: '+lq(s)+': Not a directory');status=1;continue}
+      if(/\/$/.test(s)&&e.type!=='d'){O.err('find: '+D.lq(s)+': Not a directory');status=1;continue}
       yield* visit(e,[]);
     }
     for(var b=0;b<BAGS.length;b++){
       var g=BAGS[b];
       if(!g.items.length)continue;
-      if(!lookup(g.w[0])){O.err('find: '+lq(g.w[0])+': No such file or directory');status=1;continue}
-      var st=yield {exec:g.w.concat(g.items).map(shQ).join(' ')};
+      if(!lookup(g.w[0])){O.err('find: '+D.lq(g.w[0])+': No such file or directory');status=1;continue}
+      var st=yield {exec:g.w.concat(g.items).map(P.shQuote).join(' ')};
       if(st!==0)status=1;
     }
   }
   function del(e){
     if(e.depth===0&&e.path==='.')return true;
     var parent=P.find(P.dirOf(e.abs),true,true);
-    if(e.type==='d'&&Object.keys(e.n.kids).length){O.err('find: cannot delete '+lq(e.path)+': Directory not empty');status=1;return false}
-    if(!parent||!P.mayPut(parent)||parent.prot){O.err('find: cannot delete '+lq(e.path)+': Permission denied');status=1;return false}
-    if(P.isImmutable&&(P.isImmutable(e.n)||P.isImmutable(parent))){O.err('find: cannot delete '+lq(e.path)+': Operation not permitted');status=1;return false}
+    if(e.type==='d'&&Object.keys(e.n.kids).length){O.err('find: cannot delete '+D.lq(e.path)+': Directory not empty');status=1;return false}
+    if(!parent||!P.mayPut(parent)||parent.prot){O.err('find: cannot delete '+D.lq(e.path)+': Permission denied');status=1;return false}
+    if(P.isImmutable&&(P.isImmutable(e.n)||P.isImmutable(parent))){O.err('find: cannot delete '+D.lq(e.path)+': Operation not permitted');status=1;return false}
     P.unlink(e.abs);return true;
   }
   function lsLine(e){
     var kb=e.type==='l'||e.n.dev?0:Math.ceil(e.size/4096)*4;
-    return String(e.ino).padStart(9)+' '+String(kb).padStart(6)+' '+e.mode+' '+String(e.nlink).padStart(3)+' '+e.owner.padEnd(8)+' '+e.group.padEnd(8)+' '+String(e.size).padStart(8)+' '+lsDate(e.date)+' '+quoteLs(e.path)+(e.type==='l'?' -> '+quoteLs(e.link):'');
+    return String(e.ino).padStart(9)+' '+String(kb).padStart(6)+' '+e.mode+' '+String(e.nlink).padStart(3)+' '+e.owner.padEnd(8)+' '+e.group.padEnd(8)+' '+String(e.size).padStart(8)+' '+D.lsDate(e.date)+' '+quoteLs(e.path)+(e.type==='l'?' -> '+quoteLs(e.link):'');
   }
   function fmtOne(x,e){
     var v;
@@ -476,7 +464,7 @@ function xargs(W){
   var O=outbuf(),o={n:null,L:null,I:null,s:131072,t:false,p:false,r:false,x:false,z:false,d:null,a:null,E:null};
   var LONG=[['null','0'],['arg-file=','a'],['delimiter=','d'],['eof?','e'],['replace?','i'],['max-lines?','l'],['max-args=','n'],['open-tty','o'],['max-procs=','P'],
     ['interactive','p'],['process-slot-var=',''],['no-run-if-empty','r'],['max-chars=','s'],['show-limits','S'],['verbose','t'],['exit','x'],['help','H'],['version','V']];
-  function usage(m){D.err('xargs: '+m);D.err('Try \'xargs --help\' for more information.');P.queue(function(){P.status(1)})}
+  function usage(m){P.tryHelp('xargs',m,1)}
   var k=0,show=false;
   function opt(c,v){
     switch(c){
@@ -530,7 +518,7 @@ function xargs(W){
   }
   var cmd=W.slice(k);if(!cmd.length)cmd=['echo'];
   if(show){D.err('Your environment variables take up '+P.envRows().join('\n').length+' bytes');D.err('POSIX upper limit on argument length (this system): 2091432');D.err('POSIX smallest allowable upper limit on argument length (all systems): 4096');D.err('Maximum length of command we could actually use: '+(2091432-P.envRows().join('\n').length));D.err('Size of command buffer we are actually using: 131072');D.err('Maximum parallelism (--max-procs must be no greater): 2147483647');D.err('');}
-  if(o.a){var an=P.unread(P.find(o.a,true,true));if(!an||an.type==='d'||an.prot){D.err('xargs: Cannot open input file '+lq(o.a)+': '+(an&&an.type==='d'?'Is a directory':!an&&!P.shut(o.a)?'No such file or directory':'Permission denied'));P.queue(function(){P.status(1)});return}go(P.text(an))}
+  if(o.a){var an=P.unread(P.find(o.a,true,true));if(!an||an.type==='d'||an.prot){D.err('xargs: Cannot open input file '+D.lq(o.a)+': '+(an&&an.type==='d'?'Is a directory':!an&&!P.shut(o.a)?'No such file or directory':'Permission denied'));P.queue(function(){P.status(1)});return}go(P.text(an))}
   else P.input([],go);
   function go(IN){
     var text=IN.join('\n')+(IN.open||!IN.length?'':'\n'),items=[],lines=[],bad=null;
@@ -585,7 +573,7 @@ function xargs(W){
         if(o.t&&!o.p)O.err(R.join(' '));
         if(o.p){var ans=yield {ask:R.join(' ')+' ?...',tty:true};if(!/^[yY]/.test(ans))continue}
         if(!lookup(R[0])){O.err('xargs: '+R[0]+': No such file or directory');st=127;return}
-        var s=yield {exec:R.map(shQ).join(' ')+' </dev/null'};
+        var s=yield {exec:R.map(P.shQuote).join(' ')+' </dev/null'};
         if(s===255){O.err('xargs: '+R[0]+': exited with status 255; aborting');st=124;return}
         if(s===126||s===127){st=s;return}
         if(s>=128){st=125;return}

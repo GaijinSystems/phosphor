@@ -363,8 +363,7 @@ RP.emit=function(s){
   if(!s)return;
   s=fromB(s);
   if(LATEW){LATEW.s+=s;return}
-  var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
-  P.say(L);
+  P.say(P.lines(s));
 };
 RP.flush=function(){if(this.out){this.emit(this.out);this.out=''}this.errFlush();this.flushFiles()};
 RP.errFlush=function(){if(this.errBuf){var e=this.errBuf;this.errBuf='';if(LATEW)LATEW.s+=fromB(e)+'\n';else P.typeLine(fromB(e),'err')}};
@@ -376,11 +375,11 @@ RP.errOut=function(s){ /* STDERR is unbuffered: it can come before a line STDOUT
 RP.flushFiles=function(){var R=this;R.files.forEach(function(f){if(f.buf&&f.path)R.fileFlush(f)})};
 RP.fileFlush=function(f){
   if(this.rp){f.buf='';return}
-  var L=fromB(f.buf).split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
+  var L=P.lines(fromB(f.buf));
   f.buf='';
   if(L.length)P.writeFile(f.path,L,true);
 };
-function linesOf(n){var T=P.text(n);return toB(T.length?T.join('\n')+(T.open?'':'\n'):'')}
+function linesOf(n){return toB(P.joined(P.text(n)))}
 /* perl's strings are bytes unless the program says use utf8: text coming in is made its UTF-8 bytes, and going out made text again */
 var TDEC=new TextDecoder();
 function toB(s){if(!BYTES||!/[^\x00-\x7f]/.test(s))return s;return unescape(encodeURIComponent(s))}
@@ -717,7 +716,7 @@ RP.openG=function*(target,args,pkg){ /* open, and the piped forms: "cmd |" and -
 RP.closeG=function*(v){ /* close, and a pipe's: its command's status in $?, and false if it failed */
   var fh=this.fh(v);
   if(fh&&fh.pipeCmd&&fh.isOpen){
-    var t='/tmp/.perl-pipe-'+this.sv('main::$').v+'-'+(++this.qxn),L=fh.pipeBuf.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;
+    var t='/tmp/.perl-pipe-'+this.sv('main::$').v+'-'+(++this.qxn),L=P.lines(fh.pipeBuf);
     var cmd=fh.pipeCmd;fh.pipeCmd=null;fh.mem=null;fh.isOpen=false;this.pipes=(this.pipes||[]).filter(function(x){return x!==fh});
     this.flush();if(!this.rp)P.writeFile(t,L,false);
     var st=yield {k:'exec',line:cmd+' < '+t};try{if(!this.rp)P.unlink(t)}catch(e){}
@@ -860,9 +859,7 @@ RP.ftest=function(op,v){
 };
 RP.stat=function(v){
   var n=P.find(this.abs(str(v)));if(!n){this.errno=2;return []}
-  var m=P.modeOf(n),bits=0,t=m.charAt(0);
-  for(var i=1;i<10;i++)if(m.charAt(i)!=='-'&&!/[ST]/.test(m.charAt(i)))bits|=1<<(9-i);
-  if(/[sS]/.test(m.charAt(3)))bits|=2048;if(/[sS]/.test(m.charAt(6)))bits|=1024;if(/[tT]/.test(m.charAt(9)))bits|=512;
+  var m=P.modeOf(n),bits=P.modeBits(m),t=m.charAt(0);
   bits|=t==='d'?0o40000:t==='l'?0o120000:t==='c'?0o20000:t==='b'?0o60000:0o100000;
   var sz=P.fsize(n),mt=Math.floor((n.date?n.date.getTime():0)/1000),uid=n.owner==='root'?0:n.owner===P.st.user?1001:1000;
   return [2049,P.ino(n.name||''),bits,n.type==='d'?2:1,uid,uid,0,sz,mt,mt,mt,4096,Math.ceil(sz/4096)*8];
@@ -901,7 +898,6 @@ RP.renameF=function(a,b){
 RP.chdir=function(p){var abs=p===undefined?P.st.home:this.abs(p),n=P.find(abs);if(!n)return this.err(2);if(n.type!=='d')return this.err(20);if(!P.may(n,'x'))return this.err(13);this.cwd=abs;return 1};
 
 /* ================= time ================= */
-var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 RP.time=function(){return Math.floor(P.now().getTime()/1000)};
 RP.ltime=function(t,want,utc){
   var d=new Date((t===undefined?this.time():nv(t))*1000);
@@ -910,7 +906,7 @@ RP.ltime=function(t,want,utc){
   var yd=Math.round((Date.UTC(g.y,g.mo,g.md)-Date.UTC(g.y,0,1))/864e5);
   if(want===1)return [g.s,g.mi,g.h,g.md,g.mo,g.y-1900,g.wd,yd,0];
   function p(n){return n<10?'0'+n:''+n}
-  return WD[g.wd]+' '+MN[g.mo]+' '+(g.md<10?' ':'')+g.md+' '+p(g.h)+':'+p(g.mi)+':'+p(g.s)+' '+g.y;
+  return P.days[g.wd]+' '+P.months[g.mo]+' '+(g.md<10?' ':'')+g.md+' '+p(g.h)+':'+p(g.mi)+':'+p(g.s)+' '+g.y;
 };
 RP.strftime=function(f,L){
   var s=toInt(L[0]),mi=toInt(L[1]),h=toInt(L[2]),md=toInt(L[3]),mo=toInt(L[4]),y=toInt(L[5])+1900,d=new Date(y,mo,md,h,mi,s);
@@ -918,13 +914,13 @@ RP.strftime=function(f,L){
   var FN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],FM=['January','February','March','April','May','June','July','August','September','October','November','December'];
   return str(f).replace(/%([a-zA-Z%])/g,function(a,c){
     switch(c){case 'Y':return d.getFullYear();case 'm':return p(d.getMonth()+1);case 'd':return p(d.getDate());case 'e':return String(d.getDate()).padStart(2);case 'H':return p(d.getHours());
-      case 'M':return p(d.getMinutes());case 'S':return p(d.getSeconds());case 'y':return p(d.getFullYear()%100);case 'a':return WD[d.getDay()];case 'A':return FN[d.getDay()];
-      case 'b':case 'h':return MN[d.getMonth()];case 'B':return FM[d.getMonth()];case 'j':return p(Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(d.getFullYear(),0,1))/864e5)+1,3);case 'I':return p(d.getHours()%12||12);
-      case 'p':return d.getHours()<12?'AM':'PM';case 'Z':return P.tz()||'UTC';case 'z':var z=-d.getTimezoneOffset();return (z<0?'-':'+')+p(Math.floor(Math.abs(z)/60))+p(Math.abs(z)%60);
+      case 'M':return p(d.getMinutes());case 'S':return p(d.getSeconds());case 'y':return p(d.getFullYear()%100);case 'a':return P.days[d.getDay()];case 'A':return FN[d.getDay()];
+      case 'b':case 'h':return P.months[d.getMonth()];case 'B':return FM[d.getMonth()];case 'j':return p(Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(d.getFullYear(),0,1))/864e5)+1,3);case 'I':return p(d.getHours()%12||12);
+      case 'p':return d.getHours()<12?'AM':'PM';case 'Z':return P.tz()||'UTC';case 'z':return P.zoneNum(d);
       case 'F':return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());case 'T':return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
       case 'D':return p(d.getMonth()+1)+'/'+p(d.getDate())+'/'+p(d.getFullYear()%100);case 'R':return p(d.getHours())+':'+p(d.getMinutes());
       case 'u':return d.getDay()||7;case 'w':return d.getDay();case 's':return Math.floor(d.getTime()/1000);case 'n':return '\n';case 't':return '\t';case '%':return '%';
-      case 'c':return WD[d.getDay()]+' '+MN[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+d.getFullYear();
+      case 'c':return P.dateLine(d);
     }
     return a;
   });
@@ -2765,8 +2761,8 @@ RP.closedir=function(v){var d=this.dirh(v);if(!d)return this.err(9);d.dir=null;r
 RP.rewinddir=function(v){var d=this.dirh(v);if(d)d.i=0;return 1};
 RP.lenOf=function(L,skip){return Math.max(0,L.length-skip)};
 RP.chmodF=function(L){
-  var m=toInt(L[0]),n=0,R=this,r='rwxrwxrwx';
-  L.slice(1).forEach(function(f){var nd=P.find(R.abs(f));if(!nd){R.errno=2;return}if(!P.mayChmod(nd,R.abs(f))){R.errno=1;return}var s=nd.type==='d'?'d':'-';for(var i=0;i<9;i++)s+=m&(256>>i)?r.charAt(i):'-';nd.mode=s;n++});
+  var m=toInt(L[0]),n=0,R=this;
+  L.slice(1).forEach(function(f){var nd=P.find(R.abs(f));if(!nd){R.errno=2;return}if(!P.mayChmod(nd,R.abs(f))){R.errno=1;return}nd.mode=P.modeText(m&511,nd.type==='d'?'d':'-');n++});
   return n;
 };
 /* sleep flushes nothing: what STDOUT holds (a line not yet ended on the terminal, or anything when it is a pipe or a file) waits for
@@ -3364,7 +3360,7 @@ function run(a,raw,w){
   }
 }
 function envOf(){var e={HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user};if(P.debian&&P.debian.envAll)return P.debian.envAll();Object.keys(P.env).forEach(function(k){if(typeof P.env[k]==='string')e[k]=P.env[k]});return e}
-function uidOf(){var r=(P.colonRows?P.colonRows('/etc/passwd'):[]).filter(function(x){return x[0]===P.st.user})[0];return r?+r[2]:1001}
+function uidOf(){var r=P.pwnam(P.st.user);return r?+r[2]:1001}
 
 RP.flushOut=function(){if(P.piped()){if(this.out){this.emit(this.out);this.out=''}}this.flushFiles()};
 function ppidOf(){var S=P.bourne&&P.bourne.shells?P.bourne.shells():[];return S.length?S[S.length-1].pid:+(P.vars?P.vars('$$'):0)||undefined} /* perl's parent: the shell that runs it */
@@ -3538,7 +3534,7 @@ function drive(first,proc){
       if(y.k==='qx'){
         R.flush();var tmpf='/tmp/.perl-qx-'+R.sv('main::$').v+'-'+(++R.qxn);
         P.queue(function(){P.exec(y.line+' > '+tmpf)});
-        P.queue(function(){var st=P.statusNow(),nd=P.find(tmpf),text=nd?P.text(nd):[];var s=text.length?text.join('\n')+(text.open?'':'\n'):'';if(nd)P.unlink(tmpf);p.sent=R.jput({r:{st:st,text:s}}).r;return slice(p)});
+        P.queue(function(){var st=P.statusNow(),nd=P.find(tmpf),text=nd?P.text(nd):[];var s=P.joined(text);if(nd)P.unlink(tmpf);p.sent=R.jput({r:{st:st,text:s}}).r;return slice(p)});
         return;
       }
     }

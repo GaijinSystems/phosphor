@@ -171,7 +171,7 @@ function sed(W){
     function flush(){
       EV.forEach(function(x){
         if(x.e!==undefined){D.err(x.e);return}
-        var R=x.o.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;P.say(R);
+        var R=P.lines(x.o);P.say(R);
       });
       EV=[];
     }
@@ -184,7 +184,6 @@ function sed(W){
     }
     function emit(o,t,nl){if(o.missing){o.put(DELIM);o.missing=false}o.put(t);if(nl)o.put(DELIM);else o.missing=true}
     function emitRaw(o,t){if(o.missing){o.put(DELIM);o.missing=false}o.put(t)}
-    function bufLines(s){if(s==='')return [];var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;return R}
 
     /* ---------- the compiler ---------- */
     var prog=[],blocks=[],labels={},jumps=[],pend=null,exprNo=0,piece=null,src='',cur=0;
@@ -427,7 +426,7 @@ function sed(W){
         var bp=bn.indexOf('/')>=0?bn:(slashAt>=0?f.name.slice(0,slashAt+1):'')+bn;
         var O=f.orig.slice();O.open=f.orig.open;P.writeFile(bp,O);
       }
-      var L=bufLines(f.buf);
+      var L=P.lines(f.buf);
       if(!P.writeFile(f.name,L)){f.node.body=L;f.node.size=0;f.node.date=P.now()} /* sed writes a new file and renames it over the old one: the old one's mode does not matter */
     }
     function more(){ /* is there a line after this one: in this file (-s, -i), or at all */
@@ -479,9 +478,9 @@ function sed(W){
       APP.forEach(function(x){
         if(x.text!==undefined){emitRaw(OUT,x.text);return}
         if(x.line!==undefined){emitRaw(OUT,x.line);return}
-        if(x.file==='/dev/stdin'){var T=STDIN||[];if(T.length)emitRaw(OUT,T.join('\n')+(T.open?'':'\n'));STDIN=[];return}
+        if(x.file==='/dev/stdin'){var T=STDIN||[];if(T.length)emitRaw(OUT,P.joined(T));STDIN=[];return}
         var n=P.unread(P.find(x.file));
-        if(n&&n.type==='f'&&!n.prot){var L=P.text(n);if(L.length)emitRaw(OUT,L.join('\n')+(L.open?'':'\n'))}
+        if(n&&n.type==='f'&&!n.prot){var L=P.text(n);if(L.length)emitRaw(OUT,P.joined(L))}
       });
       APP=[];
     }
@@ -540,7 +539,7 @@ function sed(W){
       P.queue(function(){alive=true});
       P.queue(function(){
         back();P.status(st0);
-        var n=P.find(tmp);if(n){var T=P.text(n);got=T.length?T.join('\n')+(T.open?'':'\n'):'';try{P.unlink(tmp)}catch(e){}}
+        var n=P.find(tmp);if(n){var T=P.text(n);got=P.joined(T);try{P.unlink(tmp)}catch(e){}}
         if(!alive)return;
         then(got);step();
       },true);
@@ -619,7 +618,7 @@ function sed(W){
     function finish(){
       if(quit===null&&!panic)dumpApp();
       if(inplace!==null&&!panic&&ipFile)finishFile(); /* q in -i: the file keeps only what was written before it; those not yet read are left as they are */
-      Object.keys(WF).forEach(function(k){P.writeFile(k,bufLines(WF[k].buf))});
+      Object.keys(WF).forEach(function(k){P.writeFile(k,P.lines(WF[k].buf))});
       flush();
       var st=panic?4:quit!==null&&quit!==0?quit:status;
       P.queue(function(){P.status(st)});

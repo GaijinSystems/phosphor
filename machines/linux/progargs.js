@@ -6,12 +6,11 @@
    Loaded with progs/*.js. Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
-var D=P.debian;
+var D=P.debian,withCore=D.withCore;
 function err(s){P.typeLine(s,'err')}
 function st(n){P.queue(function(){P.status(n)})}
 function say(L){if(L.length)P.say(L)}
-function open(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;if(L.length)P.say(L)} /* text that may not end its line */
-function withCore(fn){if(D.HASH){fn();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(fn)} /* the sums are coreutils.js's */
+function open(s){var L=P.lines(s);if(L.length)P.say(L)} /* text that may not end its line */
 function fileBytes(x){var n=P.unread(P.find(x));if(!n||n.prot||n.type==='d')return {why:!n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'};return {u:D.bytesOf(P.text(n))}}
 function readIn(fn){var L=D.progIn||P.stdin();if(L){fn(L);return}P.input([],function(L){fn(L||[])})} /* a pipe's lines, or what is typed until ^D */
 function stdinBytes(fn){readIn(function(L){fn(D.bytesOf(L))})}
@@ -147,7 +146,7 @@ function shasum(a){withCore(function(){
 function envsubst(a){
   var only=null,vars=false,ops=[];
   a.forEach(function(x){if(x==='-v'||x==='--variables')vars=true;else ops.push(x)});
-  if(ops.length>1){err('envsubst: too many arguments');err("Try 'envsubst --help' for more information.");st(1);return}
+  if(ops.length>1){P.tryHelp('envsubst','too many arguments',1);return}
   var RE=/\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g;
   if(ops.length){only={};var m;while((m=RE.exec(ops[0])))only[m[2]||m[3]]=true;RE.lastIndex=0}
   if(vars){if(!only){err('envsubst: missing arguments');st(1);return}say(Object.keys(only));return}
@@ -166,7 +165,7 @@ function gettextArgs(me,a){
     if(x==='-d'||x==='--domain'){i++;continue}if(/^--domain=/.test(x)||/^-d./.test(x))continue;
     if(x==='--'){ops=ops.concat(a.slice(i+1));break}
     if(/^-[a-zA-Z]+$/.test(x)){for(var j=1;j<x.length;j++){var c=x.charAt(j);if(c==='s'&&me==='gettext')o.s=true;else if(c==='n'&&me==='gettext')o.n=true;else if(c==='e')o.e=true;else if(c==='E')o.e=false;
-      else{err(me+": invalid option -- '"+c+"'");err("Try '"+me+" --help' for more information.");st(1);return null}}continue}
+      else{P.tryHelp(me,"invalid option -- '"+c+"'",1);return null}}continue}
     ops.push(x);
   }
   o.ops=ops;return o;
@@ -201,7 +200,7 @@ function mountpoint(a){
     else if(/^-[qdxn]+$/.test(w)){if(/q/.test(w))q=true;if(/d/.test(w))dev=true;if(/x/.test(w))x=true}
     else if(/^-/.test(w)){P.exec('mountpoint --bogus');return}else ops.push(w);
   }
-  if(ops.length!==1){err('mountpoint: bad usage');err("Try 'mountpoint --help' for more information.");st(1);return}
+  if(ops.length!==1){P.tryHelp('mountpoint','bad usage',1);return}
   var p=ops[0],n=P.find(p);
   if(!n){if(!q)err('mountpoint: '+p+': No such file or directory');st(1);return}
   var abs=P.pathOf(n);
@@ -295,7 +294,6 @@ D.progArgs={lsb_release:lsb,ldd:ldd,getconf:getconf,shasum:shasum,envsubst:envsu
   'dpkg-query':function(a,raw,w){D.dpkgQuery(a,raw,w)}};
 
 /* ---------- grep 3.11's egrep, fgrep and rgrep: Debian's scripts, exec grep -E, -F and -r ---------- */
-function shq(x){return /^[A-Za-z0-9_.\/:@%+=,-]+$/.test(x)?x:"'"+String(x).replace(/'/g,"'\\''")+"'"}
 function cmdLine(W){return W.map(shq).join(' ')}
 function grepAs(flag){return function(a){P.exec('grep '+flag+(a.length?' '+cmdLine(a):''))}}
 function rgrep(a){ /* grep -r: the files under each folder named (under . when none is, named without ./), with their names */
@@ -319,7 +317,7 @@ function rgrep(a){ /* grep -r: the files under each folder named (under . when n
 }
 
 /* ---------- util-linux 2.41's flock, setsid, setarch, taskset, chrt, ionice, renice, rename.ul and fallocate ---------- */
-function utilErr(me,s,rc){err(me+': '+s);err("Try '"+me+" --help' for more information.");st(rc)}
+function utilErr(me,s,rc){P.tryHelp(me,s,rc)}
 function procOf(pid,fn){ /* the process with that pid, or null */
   function look(){var L=D.procList?D.procList():[];fn(L.filter(function(p){return String(p.pid)===String(pid)})[0]||null)}
   if(D.procList){look();return}P.queue(function(){return P.load(['coreutils.js'])});P.queue(look);
@@ -455,7 +453,7 @@ function renice(a){
   var who='p',pr=null,ids=[],i=0;
   if(!a.length){utilErr('renice','not enough arguments',1);return}
   if(a[0]==='-n'||a[0]==='--priority'){pr=a[1];i=2}else if(/^--priority=/.test(a[0])){pr=a[0].slice(11);i=1}else{pr=a[0];i=1}
-  if(pr===undefined||!/^[+-]?\d+$/.test(pr)){if(pr===undefined||a.length<2){utilErr('renice','not enough arguments',1);return}err('renice: invalid priority \''+pr+'\'');err("Try 'renice --help' for more information.");st(1);return}
+  if(pr===undefined||!/^[+-]?\d+$/.test(pr)){if(pr===undefined||a.length<2){utilErr('renice','not enough arguments',1);return}P.tryHelp('renice','invalid priority \''+pr+'\'',1);return}
   for(;i<a.length;i++){var x=a[i];if(x==='-p'||x==='--pid'){who='p';continue}if(x==='-g'||x==='--pgrp'){who='g';continue}if(x==='-u'||x==='--user'){who='u';continue}ids.push(x)}
   if(!ids.length){utilErr('renice','not enough arguments',1);return}
   var n=Math.max(-20,Math.min(19,+pr)),out=[],bad=false,k=0,kind={p:'process ID',g:'process group ID',u:'user ID'}[who];
@@ -524,7 +522,7 @@ function fallocate(a){
   if(size===cur.length&&n)return;
   var u=new Uint8Array(size);u.set(cur);
   var s='';for(var k=0;k<u.length;k+=8192)s+=String.fromCharCode.apply(null,Array.prototype.map.call(u.subarray(k,k+8192),function(b){return b>=1&&b<=5?0xE000+b:b}));
-  var Ls=s.split('\n');if(Ls[Ls.length-1]==='')Ls.pop();else Ls.open=true;Ls.raw=true;
+  var Ls=P.lines(s);Ls.raw=true;
   P.writeFile(abs,Ls,false);var nn=P.find(abs);if(nn)nn.bin=true;
 }
 
@@ -641,7 +639,7 @@ function jsonPP(a){
       return str(x.s);
     }
     var out=enc(v,0)+(pretty?'\n':'');
-    var L=out.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;if(L.length)P.say(L);
+    var L=P.lines(out);if(L.length)P.say(L);
   });
 }
 Object.assign(D.progArgs,{egrep:grepAs('-E'),fgrep:grepAs('-F'),rgrep:rgrep,flock:flock,setsid:setsid,setarch:setarch,linux32:setarch,linux64:setarch,
@@ -655,7 +653,7 @@ function col(a){
   for(i=0;i<a.length;i++){var x=a[i];
     if(x==='--')continue;
     if(/^--/.test(x)){var L={'--no-backspaces':'b','--fine':'f','--pass':'p','--tabs':'h','--spaces':'x'}[x];if(!L)return false;x='-'+L}
-    if(x.charAt(0)!=='-'||x==='-'){err('col: bad usage');err("Try 'col --help' for more information.");st(1);return}
+    if(x.charAt(0)!=='-'||x==='-'){P.tryHelp('col','bad usage',1);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(c==='b')C.nobs=1;else if(c==='f')C.fine=1;else if(c==='p')C.pass=1;else if(c==='h')C.compress=1;else if(c==='x')C.compress=0;
       else if(c==='l'){var v=x.slice(j+1)||a[++i];if(!/^\d+$/.test(v||'')){err("col: bad -l argument: '"+v+"'");st(1);return}C.maxb=+v*2;break}
@@ -724,7 +722,7 @@ function col(a){
     C.nblank=cur.maxLine-cur.thisLine;if(cur.maxLine&1)C.nblank++;else if(!C.nblank)C.nblank=2;
     flushBlanks();
     var s=String.fromCodePoint.apply(null,out.length>60000?[]:out);if(out.length>60000){s='';for(var o=0;o<out.length;o+=8192)s+=String.fromCodePoint.apply(null,out.slice(o,o+8192))}
-    var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;if(R.length)P.say(R);
+    var R=P.lines(s);if(R.length)P.say(R);
   });
 }
 D.progArgs.col=col;
@@ -816,7 +814,7 @@ D.progArgs['vim.tiny']=function(a){P.exec(['vi'].concat(a.map(shq)).join(' '))};
 D.progArgs.view=function(a){P.exec(['vi','-N','-R'].concat(a.map(shq)).join(' '))};
 D.progArgs.ex=function(a){P.exec(['vi','-N','-e'].concat(a.map(shq)).join(' '))};
 /* ---------- the first answers of a few more, with their arguments (trixie, the machine's packages, debian:trixie in podman) ---------- */
-function ctime(d){var p=function(n){return String(n).padStart(2,'0')};return 'Sun Mon Tue Wed Thu Fri Sat'.split(' ')[d.getDay()]+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[d.getMonth()]+' '+String(d.getDate()).padStart(2)+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+d.getFullYear()}
+function ctime(d){return P.dateLine(d)}
 /* util-linux 2.41's wall: the message, from its words or what it reads, to every terminal whose mesg is y; here that is this one. Its lines
    are padded to 79 columns, and the header names whoever logged in on the terminal (getlogin), whatever su made of them since */
 D.progArgs.wall=function(a){
@@ -828,12 +826,12 @@ D.progArgs.wall=function(a){
     if(x==='-n'||x==='--nobanner'){if(root)banner=false;else err('wall: --nobanner is available only for root');continue}
     if(x==='-h'||x==='--help'||x==='-V'||x==='--version'){D.progFirst('wall',[x==='-h'?'--help':x==='-V'?'--version':x]);return}
     var m=/^(?:-([tg])(.*)|--(timeout|group)(?:=(.*))?)$/.exec(x);
-    if(m){var k=m[1]||m[3].charAt(0),v=m[2]||m[4];if(!v){v=a[++i];if(v===undefined){err("wall: option requires an argument -- '"+k+"'");err("Try 'wall --help' for more information.");st(1);return}}
+    if(m){var k=m[1]||m[3].charAt(0),v=m[2]||m[4];if(!v){v=a[++i];if(v===undefined){P.tryHelp('wall',"option requires an argument -- '"+k+"'",1);return}}
       if(k==='t'){if(!/^\d+$/.test(v)||+v===0){err('wall: invalid timeout argument: '+(/^\d+$/.test(v)?v:"'"+v+"'"));st(1);return}continue}
       var G=P.text(P.find('/etc/group',true)).map(function(l){return l.split(':')}).filter(function(f){return /^\d+$/.test(v)?f[2]===v:f[0]===v})[0];
       if(!G){err("wall: invalid group argument: '"+v+"'");st(1);return}
       g=G;continue}
-    err("wall: invalid option -- '"+x.charAt(1)+"'");err("Try 'wall --help' for more information.");st(1);return;
+    P.tryHelp('wall',"invalid option -- '"+x.charAt(1)+"'",1);return;
   }
   /* -g: only terminals whose user (the one logged in on them) is in the group, as its primary group or a member */
   var who=P.profile.user,pw=P.text(P.find('/etc/passwd',true)).map(function(l){return l.split(':')}).filter(function(f){return f[0]===who})[0];
@@ -1558,7 +1556,7 @@ function chUser(prog,a,opts,restrict){
       if(/[:\n]/.test(s)){err('chsh: Invalid entry: '+s);st(1);return}
       var sh=P.find('/etc/shells',true),ok=!!sh&&P.text(sh).some(function(l){return l===s}),t=P.find(s);
       if(!ok)err('chsh: Warning: '+s+' is an invalid shell');
-      if(!t)err('chsh: Warning: '+s+' does not exist');else if(t.type!=='f'||!/x/.test(D.modeOf(t)))err('chsh: Warning: '+s+' is not executable');
+      if(!t)err('chsh: Warning: '+s+' does not exist');else if(t.type!=='f'||!/x/.test(P.modeOf(t)))err('chsh: Warning: '+s+' is not executable');
       set('shell',s);st(0);
     };
     if(o.s!==undefined){shell(o.s);return}
