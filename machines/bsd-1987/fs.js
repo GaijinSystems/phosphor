@@ -8,8 +8,8 @@ Phosphor.setup(function(P){
   P.env.SHELL='/bin/csh'; /* login.c's environment: HOME, SHELL, TERM, USER and PATH */
   /* where 4.3BSD keeps each program: /usr/ucb Berkeley's, /usr/bin the rest that are not in /bin (the tape's listings) */
   /* mail: the guest's PATH (:/usr/ucb:/bin:/usr/bin) finds /usr/ucb/mail, Berkeley Mail, before /bin/mail, the V7-style one; typed as
-     /bin/mail it is that one still (people.js) */
-  var UCB=['vi','head','tail','more','man','users','groups','printenv','whoami','uptime','clear','finger','w','which','whereis','apropos','last','wc','mail'],
+     /bin/mail it is that one still (people.js). grep likewise: /usr/ucb/grep first, /bin/grep by its path (text.js; real which grep: /usr/ucb/grep) */
+  var UCB=['vi','head','tail','more','man','users','groups','printenv','whoami','uptime','clear','finger','w','which','whereis','apropos','last','wc','mail','grep'],
       USRBIN=['cal','file','sort','touch','tr','uniq','sleep','mesg','tty'];
   sys('/bin','d',{owner:'bin'});
   sys('/etc','d');
@@ -31,7 +31,8 @@ Phosphor.setup(function(P){
   ['/etc','XNSrouted:25600 ac:11264 accton:5120 arff:50176 arp:24576:-rwxr-sr-x bad144:18432 badsect:11264 catman:16384 chown:18432 clri:8192 comsat:17408 config:45056 cron:22528 dcheck:9216 diskpart:13312 dmesg:11264:-rwxr-sr-x dump:34816:-rwxr-sr-x dump.4.1:28672 dumpfs:15360 edquota:24576 fastboot:279 fasthalt:36 fingerd:11264 flcopy:9216 fsck:44032 ftpd:52224 gettable:19456 getty:23552 halt:22528 htable:31744 icheck:17408 ifconfig:28672 implog:16384 implogd:5120 inetd:27648 init:19456:-rwx------ kgmon:14336:-rwxr-sr-x lpc:45056:-rwx--s--x mkfs:22528 mklost+found:748 mknod:9216 mkpasswd:15360 mkproto:16384 mount:14336 named:50176 ncheck:11264 newfs:17408 ntalkd:24576 pac:16384 ping:22528:-rwsr-xr-x pstat:23552:-rwxr-sr-x quot:22528 quotacheck:20480 quotaoff:14336 quotaon:14336 rdump:50176:-rwsr-sr-x reboot:22528 renice:15360 repquota:17408 restore:47104 rexecd:21504 rlogind:24576 rmt:12288 route:24576 routed:38912 rrestore:63488:-rwsr-xr-x rshd:30720 rwhod:21504 rxformat:11264 sa:20480 savecore:21504 shutdown:25600:-rwsr-x--- swapon:12288 syslogd:27648 talkd:23552 telnetd:27648 tftpd:18432 timed:36864 timedc:28672:-r-s--x--x trpt:19456:-rwxr-sr-x tunefs:14336 umount:13312 update:3072 uucpd:26624:-r-x------:uucp vipw:13312']
   ].forEach(function(D){D[1].split(' ').forEach(function(e){
     var f=e.split(':');
-    sys(D[0]+'/'+f[0],'f',{owner:f[3]||'root',bin:true,size:+f[1],mode:f[2]||'-rwxr-xr-x'});
+    sys(D[0]+'/'+f[0],'f',Object.assign({owner:f[3]||'root',bin:true,size:+f[1],mode:f[2]||'-rwxr-xr-x'},D[0]+'/'+f[0]==='/bin/e'?{prog:'ed'}:{})); /* /bin/e is
+      a link to ed (the real ls -li: one inode, two links), /usr/ucb/e to ex: e along the path is ex, /bin/e ed */
   })});
   var GAMES={aardvark:42,adventure:146214,arithmetic:10240,backgammon:45056,banner:19456,battlestar:195584,bcd:7168,bogdict:78710,boggle:24576,btlgammon:19456,canfield:37888,cfscores:16384,chess:7168,ching:283,cribbage:39936,doctor:26016,factor:11264,fish:12288,fortune:14336,hangman:27648,hunt:37888,mille:44032,monop:37736,number:9216,primes:11264,quiz:12288,rain:15360,robots:35840,rogue:113664,sail:83968,snake:36864,snscore:15360,teachgammon:54272,trek:60416,wargames:909,worm:23552,worms:17408,wump:13312,zork:9216};
   Object.keys(GAMES).forEach(function(g){ /* sizes and owners from the real tape */
