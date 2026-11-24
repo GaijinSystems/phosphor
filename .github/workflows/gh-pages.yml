@@ -1,6 +1,7 @@
-# Publishes a release to the gh-pages branch (the live demo): when a release tag (v*) is pushed, merges main into
-# gh-pages, rebuilds the Debian machine's generated files with _build/build.sh when their sources changed (or gh-pages
-# lacks them), and commits them there. main never keeps those files; see _build/README.md.
+# Publishes a release to the gh-pages branch (the live demo): when a release tag (v*) is pushed, merges the tagged
+# commit (main, when run by hand) into gh-pages, rebuilds the Debian machine's generated files with _build/build.sh
+# when their sources changed (or gh-pages lacks them), and commits them there. main never keeps those files; see
+# _build/README.md.
 name: gh-pages
 
 on:
@@ -21,10 +22,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out gh-pages with the full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: gh-pages
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Merge main into gh-pages
         run: |
@@ -32,7 +34,9 @@ jobs:
           git config user.email "17348508+GaijinSystems@users.noreply.github.com"
           git fetch origin main
           before=$(git rev-parse HEAD)
-          git merge --no-edit origin/main
+          # a release tag publishes the commit it tags; a manual run publishes main as it is
+          if [ "$GITHUB_REF_TYPE" = tag ]; then src=$GITHUB_SHA; else src=origin/main; fi
+          git merge --no-edit "$src"
           echo "BEFORE=$before" >> "$GITHUB_ENV"
 
       - name: Decide whether the generated files need building
@@ -55,4 +59,6 @@ jobs:
           git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from _build"
 
       - name: Push gh-pages
-        run: git push origin HEAD:gh-pages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
