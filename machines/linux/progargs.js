@@ -969,7 +969,7 @@ D.progArgs.useradd=function(a){
   for(var i=0;i<a.length;i++){
     var x=a[i];
     if(x==='--'){name=name.concat(a.slice(i+1));break}
-    if(/^--./.test(x)){var m=/^--([^=]+)(=(.*))?$/.exec(x),k=LONG[m[1]];if(!k){err("useradd: unrecognized option '"+x+"'");D.progFirst('useradd',[]);return}
+    if(/^--./.test(x)){var m=/^--([^=]+)(=(.*))?$/.exec(x),k=P.has(LONG,m[1])?LONG[m[1]]:undefined;if(!k){err("useradd: unrecognized option '"+x+"'");D.progFirst('useradd',[]);return}
       if(k==='badname'){o.badname=true;continue}
       if(ARG[k]){var v=m[2]?m[3]:a[++i];if(v===undefined){err("useradd: option '--"+m[1]+"' requires an argument");D.progFirst('useradd',[]);return}if(k==='G')o.G=o.G.concat(v.split(','));else o[k]=v}else o[k]=true;continue}
     if(/^-./.test(x)){

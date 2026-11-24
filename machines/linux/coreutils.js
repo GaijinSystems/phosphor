@@ -379,7 +379,7 @@ core('nl',function(W){
     if(!RX.has(p))try{RX.set(p,new RegExp(P.bre?P.bre(p):p))}catch(e){RX.set(p,null)}
     return RX.get(p)?RX.get(p).test(l):false;
   }
-  readText('nl',g.ops,function(L){
+  readText('nl',g.ops,D.oom('nl',function(L){
     var R=[];
     L.forEach(function(l){
       if(l===delim+delim+delim){sec='h';if(!no)n=start;R.push('');return}
@@ -392,7 +392,7 @@ core('nl',function(W){
       }else R.push(l===''&&style==='t'?' '.repeat(wid+sep.length):' '.repeat(wid+sep.length)+l);
     });
     R.open=L.open;P.say(R);
-  });
+  }));
 });
 function foldLine(l,width,bytes,spaces){ /* fold.c: the pieces of one line */
   var out=[],buf='',col=0;
@@ -749,7 +749,7 @@ cmd('xxd',function(a,raw,w){
     if(x==='-v'||x==='-version'||x==='--version'){P.typeLine('xxd 2025-02-26 by Juergen Weigert et al.');return}
     if(!m||x==='-'){ops.push(x);continue}
     var o=m[1],rest=m[2],val=function(){return rest!==''?rest:W[++i]};
-    if(/^c(ols)?$/.test(o)){cols=+val()}else if(/^g(roupsize)?$/.test(o)){grp=+val()}else if(/^l(en)?$/.test(o)){len=+val()}
+    if(/^c(ols)?$/.test(o)){var cm=/^\s*([+-]?)(0x[0-9a-f]+|0[0-7]*|[1-9]\d*)?/i.exec(val()||'');cols=cm[2]?(cm[1]==='-'?-1:1)*parseInt(cm[2],/^0x/i.test(cm[2])?16:/^0./.test(cm[2])?8:10):0}else if(/^g(roupsize)?$/.test(o)){grp=+val()}else if(/^l(en)?$/.test(o)){len=+val()}
     else if(/^s(eek)?$/.test(o)){var sv=val();seek=parseInt(sv.replace(/^\+/,''),/^\+?0x/i.test(sv)?16:10)}
     else if(o==='o'){off=parseInt(val(),10)||0}
     else if(o==='u')up=true;else if(o==='p'||o==='ps'||o==='postscript'||o==='plain')mode='p';else if(o==='i'||o==='include')mode='i';
@@ -758,6 +758,7 @@ cmd('xxd',function(a,raw,w){
     else if(o==='h'||o==='help'){['Usage:','       xxd [options] [infile [outfile]]','    or','       xxd -r [-s [-]offset] [-c cols] [-ps] [infile [outfile]]'].forEach(function(l){err(l)});st(1);return}
     else{err('xxd: unknown option: '+x);st(1);return}
   }
+  if(cols!==null&&(cols<0||cols>256&&mode!=='p'&&mode!=='i')){err('xxd: invalid number of columns (max. 256).');st(1);return} /* xxd.c: -c is strtol's, base 0; a dump's rows are at most COLS, 256 */
   var inp=ops[0]&&ops[0]!=='-'?ops[0]:null,outf=ops[1]||null;
   if(inp){var n=P.unread(P.find(inp));if(!n||n.prot||n.type==='d'){err('xxd: '+inp+': '+(n&&n.type==='d'?'Is a directory':D.why(n)));st(2);return}}
   readBytes('xxd',inp?[inp]:[],function(b){
@@ -771,7 +772,7 @@ cmd('xxd',function(a,raw,w){
       var L=P.lines(utf(u));if(L.length)P.say(L);return;
     }
     var data=Array.from(b.slice(seek,len===null?undefined:seek+len));
-    if(mode==='p'){var c=cols||30,s='';for(var k=0;k<data.length;k++){s+=H(data[k]);if((k+1)%c===0){R.push(s);s=''}}if(s)R.push(s);}
+    if(mode==='p'){var c=cols===0?Infinity:cols||30,s='';for(var k=0;k<data.length;k++){s+=H(data[k]);if((k+1)%c===0){R.push(s);s=''}}if(s)R.push(s);}
     else if(mode==='i'){
       var c2=cols||12,nm=name!==null?name:inp?hexName(inp):null;if(nm&&cap)nm=nm.toUpperCase();
       if(nm)R.push('unsigned char '+nm+'[] = {');
@@ -898,12 +899,16 @@ cmd('look',function(a,raw,w){
   if(!file){file=g.o.a||g.o.alternative?'/usr/share/dict/web2':'/usr/share/dict/words';dict=fold=true}
   var term=g.v.t!==undefined?g.v.t:g.v.terminate;if(term!==undefined){var k=str.indexOf(term.charAt(0));if(k>=0)str=str.slice(0,k+1)}
   var n=P.unread(P.find(file));if(!n||n.prot||n.type==='d'){err('look: '+file+': '+(n&&n.type==='d'?'Is a directory':D.why(n)));st(2);return}
+  if(n.later){P.queue(function(){return P.load(n.later).then(function(ok){if(ok)delete n.later})});P.queue(go);return} /* the word list's text, not yet loaded when the file was not named */
+  go();
+  function go(){
   function norm(s){if(dict)s=s.replace(/[^A-Za-z0-9 \t]/g,'');return fold?s.toLowerCase():s}
   var L=P.text(n),key=norm(str),lo=0,hi=L.length;
   function cmp(l){var x=norm(l).slice(0,key.length);return x<key?-1:x>key?1:0}
   while(lo<hi){var mid=(lo+hi)>>1;if(cmp(L[mid])<0)lo=mid+1;else hi=mid}
   var R=[];while(lo<L.length&&cmp(L[lo])===0)R.push(L[lo++]);
   if(R.length)P.say(R);else st(1);
+  }
 });
 
 /* ---------- split, csplit ---------- */
@@ -1075,7 +1080,7 @@ core('pr',function(W){
   ops.forEach(function(x){
     var when=P.now(),label=x==='-'?'':x;
     if(x!=='-'){var n=P.find(x);if(n&&n.date)when=n.date}
-    readText('pr',[x],function(L){
+    readText('pr',[x],D.oom('pr',function(L){
       if(num)L=L.map(function(l,k){return String(first+k).padStart(ndig).slice(-ndig)+nsep+l});
       if(dbl){var Dl=[];L.forEach(function(l){Dl.push(l,'')});L=Dl}
       var R=[],per=cols>1?body*cols:body,page=1;
@@ -1109,7 +1114,7 @@ core('pr',function(W){
         if(!L.length)break;
       }
       if(R.length)P.say(R);
-    });
+    }));
   });
 });
 
@@ -1211,7 +1216,7 @@ core('numfmt',function(W){
     var o=show(r.v);parts[fi]=lead?(o.length>=t.length?' '+o:o.padStart(t.length)):o; /* a field after blanks keeps its width */
     return parts.join(delim!==undefined?delim:'');
   }
-  function all(L){var R=[];try{L.forEach(function(l){R.push(line(l))})}catch(e){if(e!=='abort')throw e;if(R.length)P.say(R);st(2);return}if(R.length)P.say(R);if(bad)st(2)}
+  var all=D.oom('numfmt',function(L){var R=[];try{L.forEach(function(l){R.push(line(l))})}catch(e){if(e!=='abort')throw e;if(R.length)P.say(R);st(2);return}if(R.length)P.say(R);if(bad)st(2)});
   if(g.ops.length)all(g.ops);else P.input([],all);
 });
 function factorize(n){ /* the prime factors of a BigInt, smallest first: trial division, then Pollard's rho with Miller-Rabin */

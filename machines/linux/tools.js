@@ -699,7 +699,7 @@ function gzipMain(me,a,raw,w){
     if(x==='--help'){gzHelp();return}
     if(x==='--version'||x==='-V'){say(['gzip 1.13','Copyright (C) 2023 Free Software Foundation, Inc.','Copyright (C) 1993 Jean-loup Gailly.','This is free software.  You may redistribute copies of it under the terms of','the GNU General Public License <https://www.gnu.org/licenses/gpl.html>.','There is NO WARRANTY, to the extent permitted by law.','','Written by Jean-loup Gailly.']);return}
     var m=/^--suffix(?:=(.*))?$/.exec(x);if(m){suffix='.'+(m[1]!==undefined?m[1]:W[++i]).replace(/^\./,'');continue}
-    if(L[x])x='-'+L[x];
+    if(P.has(L,x))x='-'+L[x];
     else if(/^--/.test(x)){err("gzip: unrecognized option '"+x+"'");err('Try `gzip --help\' for more information.');st(1);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(c==='c')out=true;else if(c==='d')dec=true;else if(c==='f')force=true;else if(c==='k')keep=true;else if(c==='l')list=true;else if(c==='t')test=true;
@@ -819,7 +819,7 @@ function packMain(kind,me,a,raw,w){
       var fm=/^--fast(?:=(\d+))?$/.exec(x);if(fm){lv=-(fm[1]===undefined?1:Math.max(1,+fm[1]));continue}
       if(x==='--fast'||x==='--best'){badOpt(kind,me,x);return}
     }
-    if(LO[x]&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
+    if(P.has(LO,x)&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(kind==='xz'&&c==='e'){extreme=true;continue}
       if(kind==='xz'&&c==='T'){var tn=x.slice(j+1)||W[++i];if(tn===undefined){err(p0()+": option requires an argument -- 'T'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tn===1;break} /* -T1: the single-threaded encoder */
@@ -882,7 +882,7 @@ function packMain(kind,me,a,raw,w){
         if(kind==='bzip2')err(res.bad==='magic'?me+': '+nm+' is not a bzip2 file.':me+': Data integrity error when decompressing.');
         else if(kind==='xz')err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':'Compressed data is corrupt'));
         else if(res.bad==='magic')err('zstd: '+nm+': unsupported format');
-        else err(nm+' : Decoding error (36) : '+(res.bad==='checksum'?"Restored data doesn't match checksum":'Data corruption detected')+' ');
+        else err(nm+' : Decoding error (36) : '+(res.bad==='checksum'?"Restored data doesn't match checksum":res.bad==='dst'?'Destination buffer is too small':res.bad==='mem'?'Allocation error : not enough memory':'Data corruption detected')+' ');
         rc=Math.max(rc,kind==='bzip2'&&res.bad==='magic'?2:1);return;
       }
       if(test){if(verbose)err(kind==='bzip2'?'  '+x+': ok':x+': OK');return}
@@ -1111,7 +1111,7 @@ function tarMain(a,raw,w){
   P.queue(function(){
     if(u===false)return;
     M=tarParse(u);
-    if(!M||!M.length&&u.length){err('tar: This does not look like a tar archive');if(u.length>=512)err('tar: Skipping to next header');err('tar: Exiting with failure status due to previous errors');P.status(2);return}
+    if(!M||!M.length&&u.length){err('tar: This does not look like a tar archive');if(u.length>=512)err('tar: Skipping to next header');err('tar: Exiting with failure status due to previous errors');P.queue(function(){P.status(2)});return} /* after the messages, which are queued */
     var want=ops.map(function(x){return x.replace(/\/+$/,'')}),seen={};
     function picked(m){var nm=m.name.replace(/\/+$/,'');if(!want.length)return true;return want.some(function(x){if(nm===x||nm.indexOf(x+'/')===0){seen[x]=true;return true}return false})}
     var out=[];
@@ -1293,7 +1293,7 @@ function lessRun(w,given){ /* given: a document another program pipes to it, as 
       function go(t){top=Math.max(0,Math.min(t,Math.max(0,rows().length-1)));if(top>maxTop()&&rows().length>H())top=maxTop()}
       function search(back,again){
         if(!pat)return;
-        var re;try{re=new RegExp(pat,d.icase&&!/[A-Z]/.test(pat)?'gi':'g')}catch(e){msg='Invalid pattern  (press RETURN)';return} /* -i: a pattern with no capitals ignores case */
+        var re;try{re=D.safeRe(pat,d.icase&&!/[A-Z]/.test(pat)?'gi':'g')}catch(e){msg='Invalid pattern  (press RETURN)';return} /* -i: a pattern with no capitals ignores case */
         HL=re;var L=d.L.map(function(l){return l.indexOf('\u0005')<0?l:l.replace(/\u0005[\s\S]/g,'')}),from=again?(back?top-1:top+1):back?top+H()-1:top+(first?0:1);
         if(!again&&!back)from=top+(first?0:1);
         for(var k=from;back?k>=0:k<L.length;k+=back?-1:1){re.lastIndex=0;if(re.test(L[k])){go(k);return}}
@@ -1507,7 +1507,7 @@ function moreMain(a,raw,w){
       });
     })();
   })(0);
-  function regex(s){try{return new RegExp(s.replace(/\\([(){}|+?])/g,'$1'))}catch(e){return null}}
+  function regex(s){try{return D.safeRe(s.replace(/\\([(){}|+?])/g,'$1'))}catch(e){return null}}
 }
 cmd('more',moreMain);
 

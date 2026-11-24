@@ -127,7 +127,7 @@ function pump(it,O,done){
 
 /* ---------------------------------------------------------------- find ---------------------------------------------------------------- */
 function find(W){
-  var O=outbuf(),status=0,follow='P',i=0,warn=!P.stdin(),FILES={};
+  var O=outbuf(),status=0,follow='P',i=0,warn=!P.stdin(),FILES=Object.create(null);
   function bad(m){O.err('find: '+m);O.flush();P.queue(function(){P.status(1)});return null}
   for(;i<W.length;i++){
     var w=W[i];
@@ -208,7 +208,7 @@ function find(W){
     path:function(n){var re=fnmatchRe(arg(n),/^-i/.test(n)?'i':'');return function(e){return re.test(e.path)}},
     lname:function(n){var re=fnmatchRe(arg(n),n==='-ilname'?'i':'');return function(e){var l=e.follow?null:e.link;return l!==null&&re.test(l)}},
     regex:function(n){var s=arg(n),ty=G.regextype,ic=n==='-iregex';needRe=true;var re=null;return function(e){
-      if(!re){var r;try{r=D.posixRe(s,ty)}catch(x){throw new Fail('Invalid regular expression')}re=new RegExp('^(?:'+r.src+')$','s'+(ic?'i':''))}
+      if(!re){var r;try{r=D.posixRe(s,ty)}catch(x){throw new Fail('Invalid regular expression')}re=D.safeRe('^(?:'+r.src+')$','s'+(ic?'i':''))}
       return re.test(e.path)}},
     type:function(n){var s=arg(n),L=s.split(',');if(!s||L.some(function(c){return !/^[bcdpflsD]$/.test(c)}))fail('Unknown argument to '+n+': '+s);
       return n==='-xtype'?function(e){var t=e.follow?(e.link!==null?'l':e.type):e.link!==null?(function(x){return x?typeOf(x):'l'})(P.find(e.abs,true,true)):e.type;return L.indexOf(t)>=0}:function(e){return L.indexOf(e.type)>=0}},
@@ -265,7 +265,9 @@ function find(W){
       case '-fprint':case '-fprint0':action=true;var fo=out(w);return {f:function(e){fo.put(e.path+(w==='-fprint0'?'\0':'\n'));return true}};
       case '-printf':case '-fprintf':
         action=true;var po=w==='-fprintf'?out(w):{put:O.out},parts=printf(arg(w));
-        return {f:function(e){var s='';for(var k=0;k<parts.length;k++){var x=parts[k];if(typeof x==='string')s+=x;else if(x.stop)break;else s+=fmtOne(x,e)}po.put(s);return true}};
+        return {f:function(e){var s='';try{for(var k=0;k<parts.length;k++){var x=parts[k];if(typeof x==='string')s+=x;else if(x.stop)break;else s+=fmtOne(x,e)}}
+          catch(y){if(!(y instanceof RangeError))throw y;O.err('find: memory exhausted');status=1;QUIT=true;return false} /* a width of a billion: xalloc_die */
+          po.put(s);return true}};
       case '-ls':case '-fls':action=true;var lo=w==='-fls'?out(w):{put:O.out};return {f:function(e){lo.put(lsLine(e)+'\n');return true}};
       case '-prune':return {f:function(e){e.prune=true;return true}};
       case '-quit':action=true;return {f:function(){QUIT=true;return true}}; /* find stops there: nothing after it is done */

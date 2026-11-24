@@ -165,7 +165,7 @@ function sed(W){
   function go(STDIN){
     pieces.forEach(function(p){if(p.file==='-'){var T=(STDIN||[]).slice();p.text=T.join('\n')+(T.open?'':'\n');STDIN=[]}});
     /* ---------- output: stdout and stderr in the order they come, and the files w writes ---------- */
-    var EV=[],DELIM=zflag?'\0':'\n',WF={};
+    var EV=[],DELIM=zflag?'\0':'\n',WF=Object.create(null);
     function evOut(t){if(!t)return;var l=EV[EV.length-1];if(l&&l.o!==undefined)l.o+=t;else EV.push({o:t})}
     function evErr(t){EV.push({e:t})}
     function flush(){
@@ -223,7 +223,7 @@ function sed(W){
       if(s===''){if(/[IM]/.test(flags))bad('no previous regular expression');return {empty:true}}
       var r,re;
       try{r=posixRe(s,ere)}catch(e){if(typeof e==='string')bad(e);throw e}
-      try{re=new RegExp(r.src,'gs'+(/I/.test(flags)?'i':'')+(/M/.test(flags)?'m':''))}catch(e){bad('Invalid regular expression')}
+      try{re=D.safeRe(r.src,'gs'+(/I/.test(flags)?'i':'')+(/M/.test(flags)?'m':''))}catch(e){bad('Invalid regular expression')}
       return {re:re,groups:r.groups};
     }
     function address(){
@@ -445,7 +445,7 @@ function sed(W){
     function isLast(){return !more()}
 
     /* ---------- running it ---------- */
-    var PS='',HS='',line=null,replaced=false,pc=0,phase='read',APP=[],lastRe=null,RFILES={};
+    var PS='',HS='',line=null,replaced=false,pc=0,phase='read',APP=[],lastRe=null,RFILES=Object.create(null);
     function rx(r){if(r.empty){if(!lastRe)throw new Bad('no previous regular expression',1);return lastRe}lastRe=r;return r}
     function test(r){var R=rx(r).re;R.lastIndex=0;return R.test(PS)}
     function one(a){

@@ -12,6 +12,37 @@ var D=P.debian={ /* what the machine is, for this file and fs.js */
   loads:loads,
   zone:function(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}return !z||/^(UTC|Etc\/UTC|GMT)$/.test(z)?'Etc/UTC':z} /* the visitor's zone, as tzdata names it */
 };
+/* Can a backtracking RegExp take time out of all proportion to the line on this source: a backreference, a repeated group with a
+   repeat or an alternative inside it ((a+)+, (a|aa)*), or three unbounded repeats (.*.*.*x) */
+D.reRisky=function(src){
+  var st=[],g={q:false},unb=0,m;
+  for(var i=0;i<src.length;i++){
+    var c=src.charAt(i);
+    if(c==='\\'){if(/[1-9k]/.test(src.charAt(i+1)))return true;i++;continue}
+    if(c==='['){for(i++;i<src.length&&src.charAt(i)!==']';i++)if(src.charAt(i)==='\\')i++;continue}
+    if(c==='('){st.push(g);g={q:false};if((m=/^\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>)/.exec(src.slice(i+1))))i+=m[0].length;continue}
+    if(c===')'){var in_=g;g=st.pop()||{q:false};if(in_.q){if(/^(?:[*+?]|\{\d+(?:,\d*)?\})/.test(src.slice(i+1)))return true;g.q=true}continue}
+    if(c==='|'){g.q=true;continue}
+    if(c==='*'||c==='+'||c==='?'||c==='{'&&(m=/^\{\d+(,\d*)?\}/.exec(src.slice(i)))){g.q=true;if(c!=='?'&&(c!=='{'||m[1]===','))if(++unb>=3)return true;if(m&&c==='{')i+=m[0].length-1}
+  }
+  return false;
+};
+/* A visitor's pattern as a RegExp. One D.reRisky finds could freeze the page, and so is the engine's P.safeRe (as grep's), where the
+   engine's matcher knows the pattern: the s flag's . is [\s\S] there, and the m flag's ^ and $ are "after a newline or at the start"
+   and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own */
+D.safeRe=function(src,fl){
+  fl=fl||'';if(!D.reRisky(src))return new RegExp(src,fl);
+  var ds=/s/.test(fl),ml=/m/.test(fl),o=src;
+  if(ds||ml){o='';for(var i=0;i<src.length;i++){var c=src.charAt(i);
+    if(c==='\\'){o+=c+src.charAt(++i);continue}
+    if(c==='['){var j=i+1;for(;j<src.length&&src.charAt(j)!==']';j++)if(src.charAt(j)==='\\')j++;o+=src.slice(i,j+1);i=j;continue}
+    o+=c==='.'&&ds?'[\\s\\S]':c==='^'&&ml?'(?<![^\\n])':c==='$'&&ml?'(?![^\\n])':c}}
+  var r=null;try{r=P.safeRe(o,fl.replace(/[sm]/g,''))}catch(e){}
+  return r&&!(r.safe&&r.safe.big)?r:new RegExp(src,fl);
+};
+/* f, ending as xalloc_die does ("memory exhausted", status 1) when it would make a string longer than the page can hold: a field
+   width of a billion, which the real program pads out */
+D.oom=function(me,f){return function(){try{return f.apply(this,arguments)}catch(e){if(!(e instanceof RangeError)||!/Invalid (string|array) length/.test(e.message))throw e;P.typeLine(me+': memory exhausted','err');P.queue(function(){P.status(1)})}}};
 var BOOT=null,STK=[],RUN=0; /* the shells su started, newest last: what each says as it ends ('exit', or 'logout' after su -), and who and where to go back to */
 P.setup(function(){
   BOOT=new Date(P.st.login.getTime()-52e3); /* the machine came up as the terminal did */
@@ -1586,7 +1617,7 @@ cmd('rmdir','/usr/bin','remove empty directories','rmdir [OPTION]... DIRECTORY..
   if(!g)return;
   var par=g.o.p||g.o.parents,verb=g.o.v||g.o.verbose,ign=g.o['ignore-fail-on-non-empty'];
   if(!g.ops.length){P.tryHelp('rmdir','missing operand');return}
-  function one(x){ /* rmdir(2) on the name x: true if it went */
+  function one(x,up){ /* rmdir(2) on the name x: true if it went. up: a folder above an operand (remove_parents says "directory") */
     var n=P.find(x,true,false,true),abs=P.norm(x),why=null;
     if(verb)P.typeLine("rmdir: removing directory, '"+x+"'");
     if(!n)why=P.why(x,true);
@@ -1596,13 +1627,13 @@ cmd('rmdir','/usr/bin','remove empty directories','rmdir [OPTION]... DIRECTORY..
     else if(!n.prot&&P.immutable(abs)){P.notPermitted('rmdir',x);return false}
     else if(!n.prot&&Object.keys(n.kids).length){if(ign)return false;why='Directory not empty'}
     else if(n.prot||n===P.root||!P.canWrite(abs))why='Permission denied';
-    if(why){err("rmdir: failed to remove '"+x+"': "+why);return false}
+    if(why){err('rmdir: failed to remove '+(up?'directory ':'')+"'"+x+"': "+why);return false}
     P.unlink(abs);
     return true;
   }
   g.ops.forEach(function(x){
     if(!one(x)||!par)return;
-    for(var p=x.replace(/\/+$/,'');/\/[^\/]/.test(p);){p=p.replace(/\/+[^\/]*$/,'');if(!p||!one(p))break} /* then each folder above it in the name */
+    for(var p=x.replace(/\/+$/,'');/\/[^\/]/.test(p);){p=p.replace(/\/+[^\/]*$/,'');if(!p||!one(p,true))break} /* then each folder above it in the name */
   });
 });
 P.setup(function(){ /* cp and mv: GNU's -i -f -n -v, cp's -r, and more than one source into a folder; the rest is the engine's */
@@ -2034,7 +2065,7 @@ function gidOf(g){var f=P.colonRows('/etc/group').filter(function(x){return x[0]
 cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FILE...',['shows the status of each file: its size, blocks, inode, links, mode, owner and times.','',
   '-c, --format=FORMAT   use the specified FORMAT instead of the default: %n name, %s size, %a octal mode, %A mode, %U %u owner, %G %g group, %F type, %i inode, %h links, %y %Y modified',
   '-L, --dereference   follow links',
-  '-t, --terse   print the information in terse form'],function(a,raw,w){
+  '-t, --terse   print the information in terse form'],D.oom('stat',function(a,raw,w){
   var fmt=null,deref=false,terse=false,g=gopts('stat',w.slice(1),'c:Lft',['format=','printf=','dereference','file-system','terse','cached='],'c',function(k,v){if(k==='c'||k==='format'||k==='printf')fmt=k==='printf'?v:v+'\n';else if(k==='L'||k==='dereference')deref=true;else if(k==='t'||k==='terse')terse=true;return true});
   if(!g)return;
   if(!g.ops.length){P.tryHelp('stat','missing operand',1);return}
@@ -2060,9 +2091,9 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
       'Access: '+V.x,'Modify: '+V.y,'Change: '+V.z,' Birth: '+V.w]);
   });
   if(bad)P.queue(function(){P.status(1)});
-});
+}));
 cmd('seq','/usr/bin','print a sequence of numbers','seq [OPTION]... LAST or seq [OPTION]... FIRST LAST or seq [OPTION]... FIRST INCREMENT LAST',['prints numbers from FIRST to LAST, in steps of INCREMENT.','',
-  '-f, --format=FORMAT   use printf style floating-point FORMAT','-s, --separator=STRING   use STRING to separate numbers (default: \\n)','-w, --equal-width   equalize width by padding with leading zeroes'],function(a,raw,w){
+  '-f, --format=FORMAT   use printf style floating-point FORMAT','-s, --separator=STRING   use STRING to separate numbers (default: \\n)','-w, --equal-width   equalize width by padding with leading zeroes'],D.oom('seq',function(a,raw,w){
   var sep='\n',eq=false,fmt=null,W=w.slice(1),ops=[];
   for(var i=0;i<W.length;i++){ /* a negative number is an operand, not an option */
     var x=W[i],m;
@@ -2086,7 +2117,7 @@ cmd('seq','/usr/bin','print a sequence of numbers','seq [OPTION]... LAST or seq 
   if(!O.length)return;
   if(sep==='\n'){lines(O);return}
   lines((O.join(sep)).split('\n'));
-});
+}));
 function baseOf(x,suf){ /* basename(3) as coreutils uses it: trailing slashes go, then the last part, then the suffix if it is not all of it */
   if(x==='')return '';
   var t=x.replace(/\/+$/,'');if(t==='')return '/';
@@ -2284,7 +2315,7 @@ function strf(fmt,d,z,ns){ /* d: the wall-clock time to show (already moved to U
     while('-_0^#'.indexOf(fmt.charAt(j))>=0&&j<fmt.length)flag+=fmt.charAt(j++);
     while(/\d/.test(fmt.charAt(j)))width+=fmt.charAt(j++);
     while(fmt.charAt(j)===':'){colons++;j++}
-    var k=fmt.charAt(j),v=null,num=false,pad='0',w=0,H=d.getHours(),Y=d.getFullYear(),I=H%12||12;
+    var k=fmt.charAt(j),v=null,num=false,pad='0',w=0,H=d.getHours(),yo=d.yoff||0,Y=d.getFullYear()+yo,I=H%12||12;
     function n(x,ww,p){num=true;v=String(x);w=ww;pad=p||'0'}
     switch(k){
       case 'a':v=P.days[d.getDay()];break;case 'A':v=WDAY[d.getDay()];break;
@@ -2293,7 +2324,7 @@ function strf(fmt,d,z,ns){ /* d: the wall-clock time to show (already moved to U
       case 'C':n(Math.floor(Y/100),2);break;case 'd':n(d.getDate(),2);break;
       case 'D':case 'x':v=strf('%m/%d/%y',d,z,ns);break;case 'e':n(d.getDate(),2,' ');break;
       case 'F':v=strf('%Y-%m-%d',d,z,ns);break;
-      case 'g':n(isoWeek(d)[0]%100,2);break;case 'G':n(isoWeek(d)[0],1);break;
+      case 'g':n((isoWeek(d)[0]+yo)%100,2);break;case 'G':n(isoWeek(d)[0]+yo,1);break;
       case 'H':n(H,2);break;case 'I':n(I,2);break;case 'j':n(yday(d)+1,3);break;
       case 'k':n(H,2,' ');break;case 'l':n(I,2,' ');break;case 'm':n(d.getMonth()+1,2);break;case 'M':n(d.getMinutes(),2);break;
       case 'n':v='\n';break;case 't':v='\t';break;
@@ -2302,7 +2333,7 @@ function strf(fmt,d,z,ns){ /* d: the wall-clock time to show (already moved to U
       case 'P':v=H<12?'am':'pm';break;
       case 'q':n(Math.floor(d.getMonth()/3)+1,1);break;
       case 'r':v=strf('%I:%M:%S %p',d,z,ns);break;case 'R':v=strf('%H:%M',d,z,ns);break;
-      case 's':n(Math.floor((d.getTime()-(z.off+d.getTimezoneOffset())*6e4)/1000),1);break;
+      case 's':if(d.secs!==undefined){n(d.secs,1);break}n(Math.floor((d.getTime()-(z.off+d.getTimezoneOffset())*6e4)/1000),1);break;
       case 'S':n(d.getSeconds(),2);break;case 'T':case 'X':v=strf('%H:%M:%S',d,z,ns);break;
       case 'u':n((d.getDay()+6)%7+1,1);break;case 'w':n(d.getDay(),1);break;
       case 'U':n(Math.floor((yday(d)+7-d.getDay())/7),2);break;case 'W':n(Math.floor((yday(d)+7-(d.getDay()+6)%7)/7),2);break;
@@ -2325,10 +2356,17 @@ function strf(fmt,d,z,ns){ /* d: the wall-clock time to show (already moved to U
   return out;
 }
 var DUNITS={year:'y',month:'m',fortnight:'f',week:'w',day:'d',hour:'h',minute:'n',min:'n',second:'s',sec:'s'};
+function atSecs(x){ /* @N: N seconds from the epoch, in time_t's 64 bits. Past Date's range, whole 400-year cycles of the Gregorian calendar
+     (146097 days, whole weeks) are taken off and the years kept in yoff; past what localtime's int year holds, {range} */
+  var n=BigInt(x);if(n>9223372036854775807n||n< -9223372036854775808n)return null;
+  if(n<=8000000000000n&&n>=-8000000000000n)return new Date(Number(n)*1000);
+  var C=12622780800n,r=(n%C+C)%C,d=new Date(Number(r)*1000);d.yoff=Number((n-r)/C)*400;d.secs=x.replace(/^(-?)0+(?=\d)/,'$1');
+  var y=d.getFullYear()+d.yoff;return y>2147485547||y< -2147481748?{range:d.secs}:d;
+}
 function parseDate(str,now){ /* parse_datetime, for the common forms: a Date, or null when it is not one */
   var s=' '+String(str).toLowerCase().replace(/(\d)t(\d)/,'$1 $2')+' ',m,d=new Date(now.getTime()),date=null,time=null,utc=false,rel={y:0,m:0,f:0,w:0,d:0,h:0,n:0,s:0},wday=null,wdn=0;
   function cut(re,f){var r;while((r=re.exec(s))){f(r);s=s.slice(0,r.index)+' '+s.slice(r.index+r[0].length)}}
-  if((m=/^\s*@(-?\d+)\s*$/.exec(s)))return new Date(+m[1]*1000);
+  if((m=/^\s*@(-?\d+)\s*$/.exec(s)))return atSecs(m[1]);
   var MN='(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
   cut(/\s(\d{4})-(\d{1,2})-(\d{1,2})\s/,function(r){date=[+r[1],+r[2],+r[3]]});
   cut(/\s(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s/,function(r){var y=+r[3];if(r[3].length===2)y+=y<69?2000:1900;date=[y,+r[1],+r[2]]});
@@ -2405,7 +2443,8 @@ cmd('date','/usr/bin','print or set the system date and time','date [OPTION]... 
   if(dstr!==null&&set!==null){P.tryHelp('date','the options to print and set the time may not be used together',1);return}
   var now=P.now(),t=now,ns=Math.floor(Math.random()*1e9),setting=false;
   if(ref!==null){var n=P.find(ref);if(!n){err('date: '+ref+': No such file or directory');P.queue(function(){P.status(1)});return}t=new Date(n.date);ns=0}
-  else if(dstr!==null||set!==null){t=parseDate(dstr!==null?dstr:set,now);if(!t){err('date: invalid date '+lq(dstr!==null?dstr:set));P.queue(function(){P.status(1)});return}ns=0;setting=set!==null}
+  else if(dstr!==null||set!==null){t=parseDate(dstr!==null?dstr:set,now);if(!t||isNaN(t)&&t.range===undefined){err('date: invalid date '+lq(dstr!==null?dstr:set));P.queue(function(){P.status(1)});return}
+    if(t.range!==undefined){err('date: time '+lq(t.range)+' is out of range');P.queue(function(){P.status(1)});return}ns=0;setting=set!==null}
   else if(ops.length){ /* MMDDhhmm[[CC]YY][.ss] */
     var mm=/^(\d\d)(\d\d)(\d\d)(\d\d)((?:\d\d)?\d\d)?(?:\.(\d\d))?$/.exec(ops[0]);
     var y=mm&&mm[5]?(mm[5].length===2?(+mm[5]<69?2000:1900)+ +mm[5]:+mm[5]):now.getFullYear();
@@ -2414,7 +2453,7 @@ cmd('date','/usr/bin','print or set the system date and time','date [OPTION]... 
     ns=0;setting=true;
   }
   if(setting&&P.st.user!=='root'){err('date: cannot set date: Operation not permitted');P.queue(function(){P.status(1)})}
-  var z=zoneOf(t,utc),shown=utc?new Date(t.getTime()+t.getTimezoneOffset()*6e4):t;
+  var z=zoneOf(t,utc),shown=utc?new Date(t.getTime()+t.getTimezoneOffset()*6e4):t;shown.yoff=t.yoff;shown.secs=t.secs;
   var F=fmt!==null?fmt:iso==='R'?'%a, %d %b %Y %H:%M:%S %z':iso==='date'?'%Y-%m-%d':iso==='hours'?'%Y-%m-%dT%H%:z':iso==='minutes'?'%Y-%m-%dT%H:%M%:z':iso==='seconds'?'%Y-%m-%dT%H:%M:%S%:z':
     iso==='ns'?'%Y-%m-%dT%H:%M:%S,%N%:z':iso==='3339date'?'%Y-%m-%d':iso==='3339seconds'?'%Y-%m-%d %H:%M:%S%:z':iso==='3339ns'?'%Y-%m-%d %H:%M:%S.%N%:z':'%a %b %e %H:%M:%S %Z %Y';
   var o=strf(F,shown,z,ns).split('\n');

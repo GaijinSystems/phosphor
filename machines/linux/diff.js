@@ -173,7 +173,7 @@ function diff(W,me,merge){ /* me: the name it goes by (sdiff runs it too); merge
       case 'L':o.left=true;break;case 'S2':o.suppress=true;break;
       case 'D':o.fmt='ifdef';o.ifdef=v;break;
       case 'i':o.i=true;break;case 'E':o.E=true;break;case 'Z':o.Z=true;break;case 'b':o.b=true;break;case 'w':o.w=true;break;case 'B':o.B=true;break;
-      case 'I':try{o.I.push(new RegExp(D.posixRe?D.posixRe(v,false).src:v))}catch(e){D.err(me+': '+v+': Invalid regular expression');P.queue(function(){P.status(2)});return false}break;
+      case 'I':try{o.I.push(D.safeRe(D.posixRe?D.posixRe(v,false).src:v))}catch(e){D.err(me+': '+v+': Invalid regular expression');P.queue(function(){P.status(2)});return false}break;
       case 'cr':o.cr=true;break;case 'a':o.a=true;break;case 'r':o.r=true;break;case 'N':o.N=true;break;case 'P':o.unidir=true;break;
       case 't':o.t=true;break;case 'T':o.T=true;break;
       case 'label':o.labels.push(v);break;
@@ -346,7 +346,7 @@ function diff(W,me,merge){ /* me: the name it goes by (sdiff runs it too); merge
       out((o.fmt==='context'?'*** ':'--- ')+la+'\n'+(o.fmt==='context'?'--- ':'+++ ')+lb+'\n');
       function fnLine(upto){ /* -p and -F: the last line before the group that matches */
         if(!o.F)return '';
-        var re=o.F instanceof RegExp?/^[A-Za-z$_]/:new RegExp(D.posixRe?D.posixRe(o.F,false).src:o.F);
+        var re=o.F instanceof RegExp?/^[A-Za-z$_]/:D.safeRe(D.posixRe?D.posixRe(o.F,false).src:o.F);
         for(var q=upto-1;q>=0;q--)if(re.test(LA[q]))return ' '+LA[q].slice(0,40).replace(/\s+$/,'');
         return '';
       }

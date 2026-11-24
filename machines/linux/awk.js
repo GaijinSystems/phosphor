@@ -376,14 +376,14 @@ function rx(src){ /* {re: a global RegExp, alt: it has alternation (so the longe
     o+=lit(c);i++;atStart=false;quant=false;
   }
   if(depth>0)throw new RxErr("missing ')'");
-  try{r={re:new RegExp(o,'g'),alt:alt,src:o}}catch(e){throw new RxErr('missing operand')}
+  try{r={re:P.debian.safeRe(o,'g'),alt:alt,src:o}}catch(e){throw new RxErr('missing operand')}
   RXC.set(src,r);return r;
 }
 function rmatch(R,s,from){ /* the leftmost-longest match at or after from: [start, end], or null */
   R.re.lastIndex=from||0;var m=R.re.exec(s);if(!m)return null;
   var st=m.index,en=st+m[0].length;
   if(R.alt){
-    var full=R.full||(R.full=new RegExp('^(?:'+R.src+')$'));
+    var full=R.full||(R.full=P.debian.safeRe('^(?:'+R.src+')$'));
     for(var j=s.length;j>en;j--)if(full.test(s.slice(st,j))){en=j;break}
   }
   return [st,en];
@@ -392,8 +392,8 @@ function rtest(R,s){R.re.lastIndex=0;return R.re.test(s)}
 function ereLit(c){return '^$.*+?|[](){}\\'.indexOf(c)>=0?'\\'+c:c}
 
 /* ---------- the program text: mawk's scanner ---------- */
-var KW={BEGIN:1,END:1,'function':1,'if':1,'else':1,'while':1,'for':1,'do':1,'break':1,'continue':1,'next':1,'nextfile':1,'exit':1,'return':1,'delete':1,'in':1,getline:1,print:1,printf:1};
-var BI={length:[0,1],substr:[2,3],index:[2,2],split:[2,3],sub:[2,3],gsub:[2,3],match:[2,2],sprintf:[1,255],sin:[1,1],cos:[1,1],atan2:[2,2],exp:[1,1],log:[1,1],int:[1,1],sqrt:[1,1],rand:[0,0],srand:[0,1],close:[1,1],system:[1,1],toupper:[1,1],tolower:[1,1],fflush:[0,1],systime:[0,0],mktime:[1,1],strftime:[0,3]};
+var KW=Object.assign(Object.create(null),{BEGIN:1,END:1,'function':1,'if':1,'else':1,'while':1,'for':1,'do':1,'break':1,'continue':1,'next':1,'nextfile':1,'exit':1,'return':1,'delete':1,'in':1,getline:1,print:1,printf:1});
+var BI=Object.assign(Object.create(null),{length:[0,1],substr:[2,3],index:[2,2],split:[2,3],sub:[2,3],gsub:[2,3],match:[2,2],sprintf:[1,255],sin:[1,1],cos:[1,1],atan2:[2,2],exp:[1,1],log:[1,1],int:[1,1],sqrt:[1,1],rand:[0,0],srand:[0,1],close:[1,1],system:[1,1],toupper:[1,1],tolower:[1,1],fflush:[0,1],systime:[0,0],mktime:[1,1],strftime:[0,3]});
 function CErr(msgs,raw){this.msgs=msgs;this.raw=raw} /* msgs: [line, text] each */
 function cerr(line,m){return new CErr([[line,m]])}
 function strEsc(s){ /* rm_escape */
@@ -411,7 +411,7 @@ function strEsc(s){ /* rm_escape */
   return o;
 }
 function lex(src){
-  var T=[],i=0,line=1,funcs={},m;
+  var T=[],i=0,line=1,funcs=Object.create(null),m;
   var re=/\bfunction[ \t]+([A-Za-z_]\w*)/g;while((m=re.exec(src)))funcs[m[1]]=true;
   function push(t,v,text){T.push({t:t,v:v,line:line,text:text===undefined?String(v):text})}
   function canRegex(){var p=T[T.length-1];return !p||!/^(NUM|STR|ERE|NAME|BUILTIN|\)|\]|\$|INCR|DECR)$/.test(p.t)}
@@ -472,7 +472,7 @@ function lex(src){
 
 /* ---------- the grammar ---------- */
 function parse(T){
-  var p=0,brace=0,paren=0,FN=null,inLoop=0,ctx='main',prog={begin:[],end:[],rules:[],funcs:{},items:[]},calls=[];
+  var p=0,brace=0,paren=0,FN=null,inLoop=0,ctx='main',prog={begin:[],end:[],rules:[],funcs:Object.create(null),items:[]},calls=[];
   /* yacc's error recovery, as mawk's grammar has it: a statement that goes wrong is reported; at a } the block ends there, else the
      tokens up to the next ; or newline are thrown away and parsing goes on. In the three tokens after that, a token that does not fit
      is thrown away without a word. Five reported errors end it (compile_error's MAX_COMPILE_ERRORS), and so does the end of the

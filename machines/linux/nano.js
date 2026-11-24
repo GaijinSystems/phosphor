@@ -188,7 +188,7 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
     }
     /* ---- search ---- */
     function matcher(s){
-      var re;try{re=new RegExp(opt.re?s.replace(/\\</g,'\\b').replace(/\\>/g,'\\b'):esc(s),'g'+(opt.cs?'':'i'))}catch(e){return null}
+      var re;try{re=P.debian.safeRe(opt.re?s.replace(/\\</g,'\\b').replace(/\\>/g,'\\b'):esc(s),'g'+(opt.cs?'':'i'))}catch(e){return null}
       return re;
     }
     function allMatches(re,from,to){ /* every match in rows from..to: [row, col, length] */
@@ -225,7 +225,7 @@ P.command({names:['nano','rnano'],run:function(a,raw,w){
     function replaceNext(){
       while(RP.queue.length){
         var q=RP.queue[0];
-        var re=new RegExp(RP.re.source,RP.re.flags.replace('g','')+'y');re.lastIndex=q[1];var m=re.exec(L[q[0]]);
+        var re=P.debian.safeRe(RP.re.source,RP.re.flags.replace('g','')+'y');re.lastIndex=q[1];var m=re.exec(L[q[0]]);
         if(!m){RP.queue.shift();continue}
         r=q[0];c=q[1];RP.cur=m;
         if(RP.all){doReplace();continue}

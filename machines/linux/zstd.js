@@ -1370,8 +1370,13 @@ function hufDTable(b,i){ /* the Huffman tree description: {tab, size} */
   return {tab:tab,size:size};
 }
 function hufStream(b,s,e,tab,out,n){var br=new BitR(b,s,e);for(var k=0;k<n;k++){var save=br.pos,v=br.read(tab.max),sy=tab.sym[v];out.push(sy);br.pos=save-tab.nb[v]}}
+/* The output, as it grows: a byte array doubled as it fills. Past OUTMAX it is an allocation error, where the real program would go on */
+var OUTMAX=128<<20;
+function OutBuf(){this.b=new Uint8Array(65536);this.length=0}
+OutBuf.prototype.push=function(v){if(this.length===this.b.length){if(this.length>=OUTMAX)throw 'mem';var n=new Uint8Array(this.b.length*2);n.set(this.b);this.b=n}this.b[this.length++]=v};
+OutBuf.prototype.slice=function(s,e){return this.b.slice(s,e===undefined?this.length:e)};
 function unzstd(u){
-  var out=[],i=0;
+  var out=new OutBuf(),i=0;
   try{
     while(i<u.length){
       if(u.length-i<4)throw 'data';
@@ -1380,13 +1385,21 @@ function unzstd(u){
       if(mg!==0xFD2FB528){if(i===0)return {bad:'magic'};throw 'data'}
       var fd=u[i+4],j=i+5,single=fd&0x20,fcsf=fd>>6,did=fd&3,ck=fd&4,start=out.length,st={huf:null,ll:null,of:null,ml:null,rep:[1,4,8]};
       if(fd&8)throw 'data';
-      if(!single)j++;j+=[0,1,2,4][did];j+=[single?1:0,2,4,8][fcsf];
+      var win=0,fcs=Infinity;
+      if(!single){var wd=u[j++],wb=Math.pow(2,10+(wd>>3));win=wb+wb/8*(wd&7)}
+      j+=[0,1,2,4][did];
+      var fn=[single?1:0,2,4,8][fcsf];if(fn){fcs=0;for(var q=fn-1;q>=0;q--)fcs=fcs*256+u[j+q];if(fn===2)fcs+=256}j+=fn;
+      if(single)win=fcs;
+      /* Block_Maximum_Size: no block makes more than the window, or 128 KiB; one larger than the stream's buffer (the window and two
+         blocks) is too big for it, a smaller one is corrupt (ZSTD_decompressContinue, zstd 1.5.7) */
+      var bmax=Math.min(win,131072),room=Math.min(fcs,win+2*bmax+64);
       for(;;){
         if(j+3>u.length)throw 'data';
         var hd=u[j]|u[j+1]<<8|u[j+2]<<16,last=hd&1,type=(hd>>1)&3,sz=hd>>3;j+=3;
+        if(type<2&&sz>bmax)throw sz>room?'dst':'data';
         if(type===0){if(j+sz>u.length)throw 'data';for(var k=0;k<sz;k++)out.push(u[j+k]);j+=sz}
         else if(type===1){if(j>=u.length)throw 'data';for(k=0;k<sz;k++)out.push(u[j]);j+=1}
-        else if(type===2){if(j+sz>u.length)throw 'data';decBlock(u,j,j+sz,out,st,start);j+=sz}
+        else if(type===2){if(j+sz>u.length||sz>bmax)throw 'data';decBlock(u,j,j+sz,out,st,start,bmax);j+=sz}
         else throw 'data';
         if(last)break;
       }
@@ -1398,10 +1411,11 @@ function unzstd(u){
       }
       i=j;
     }
-  }catch(e){if(typeof e!=='string')throw e;return {bad:'data'}}
-  return {data:new Uint8Array(out)};
+  }catch(e){if(typeof e!=='string')throw e;return {bad:e==='dst'||e==='mem'?e:'data'}}
+  return {data:out.slice(0)};
 }
-function decBlock(b,i,e,out,st,start){
+function decBlock(b,i,e,out,st,start,bmax){
+  var b0=out.length;
   var lt=b[i]&3,sf=(b[i]>>2)&3,n,L,cs,h=b[i]|b[i+1]<<8|b[i+2]<<16;
   if(lt<2){
     if(sf===0||sf===2){n=b[i]>>3;i+=1}else if(sf===1){n=(b[i]>>4)+(b[i+1]<<4);i+=2}else{n=(b[i]>>4)+(b[i+1]<<4)+(b[i+2]<<12);i+=3}
@@ -1419,6 +1433,7 @@ function decBlock(b,i,e,out,st,start){
       hufStream(b,p,p+s1,tab,lits,seg);p+=s1;hufStream(b,p,p+s2,tab,lits,seg);p+=s2;hufStream(b,p,p+s3,tab,lits,seg);p+=s3;hufStream(b,p,cend,tab,lits,n-3*seg)}
     L=lits;i=cend;
   }
+  if(n>bmax)throw 'data'; /* more literals than a block holds */
   var ns=b[i++];
   if(ns>=128){if(ns<255){ns=((ns-0x80)<<8)+b[i++]}else{ns=b[i]+(b[i+1]<<8)+0x7F00;i+=2}}
   var li=0;
@@ -1437,9 +1452,10 @@ function decBlock(b,i,e,out,st,start){
       if(ov>3){off=ov-3;rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}
       else{var r=ll===0?ov:ov-1;if(r===0)off=rep[0];else{off=r===3?rep[0]-1:rep[r];if(r>1)rep[2]=rep[1];rep[1]=rep[0];rep[0]=off}}
       if(li+ll>L.length)throw 'data';
+      if(out.length-b0+ll+ml>bmax)throw 'dst';
       for(var q=0;q<ll;q++)out.push(L[li++]);
       if(!off||off>out.length-start)throw 'data';
-      var from=out.length-off;for(q=0;q<ml;q++)out.push(out[from+q]);
+      var from=out.length-off;for(q=0;q<ml;q++)out.push(out.b[from+q]);
       if(s<ns-1){sL=TL.base[sL]+br.read(TL.nb[sL]);sM=TM.base[sM]+br.read(TM.nb[sM]);sO=TO.base[sO]+br.read(TO.nb[sO])}
     }
   }

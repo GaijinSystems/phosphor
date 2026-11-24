@@ -210,13 +210,43 @@ function sprintf(R,fmt,args){
 /* ================= regular expressions: perl's syntax as JavaScript's ================= */
 var POSIXCLS={alpha:'a-zA-Z',digit:'0-9',alnum:'a-zA-Z0-9',upper:'A-Z',lower:'a-z',space:'\\s',blank:' \\t',punct:'!-\\/:-@\\[-`{-~',xdigit:'0-9A-Fa-f',word:'\\w',cntrl:'\\x00-\\x1f\\x7f',print:'\\x20-\\x7e',graph:'\\x21-\\x7e'};
 var RECACHE=new Map();
-function xlateRe(src,fl){
+var UPROP=new Map(),UALIAS={alpha:'\\p{Alphabetic}',alphabetic:'\\p{Alphabetic}',upper:'\\p{Uppercase}',uppercase:'\\p{Uppercase}',lower:'\\p{Lowercase}',lowercase:'\\p{Lowercase}',
+  digit:'\\p{Nd}',space:'\\p{White_Space}',spaceperl:'\\p{White_Space}',whitespace:'\\p{White_Space}',blank:'[\\p{Zs}\\t]',horizspace:'[\\p{Zs}\\t]',vertspace:'[\\n\\v\\f\\r\\x85\\u2028\\u2029]',
+  word:'[\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\p{Join_Control}]',alnum:'[\\p{Alphabetic}\\p{Nd}]',punct:'[\\p{P}$+<=>^`|~]',cntrl:'\\p{Cc}',xdigit:'\\p{Hex_Digit}',hexdigit:'\\p{Hex_Digit}',
+  graph:'[^\\p{White_Space}\\p{C}]',print:'[^\\p{C}\\p{Zl}\\p{Zp}]',ascii:'[\\0-\\x7f]',any:'[\\s\\S]',all:'[\\s\\S]',assigned:'\\P{Cn}','l&':'\\p{LC}','l_':'\\p{LC}',
+  posixalpha:'[A-Za-z]',posixupper:'[A-Z]',posixlower:'[a-z]',posixdigit:'[0-9]',posixalnum:'[A-Za-z0-9]',posixword:'[A-Za-z0-9_]',posixspace:'[\\t\\n\\v\\f\\r ]',posixblank:'[\\t ]',
+  posixpunct:'[!-\\/:-@\\[-`{-~]',posixcntrl:'[\\0-\\x1f\\x7f]',posixxdigit:'[0-9A-Fa-f]',posixgraph:'[!-~]',posixprint:'[ -~]'};
+function uprop(name,neg){ /* \p{name}: the characters it stands for, as a class's ranges (perl's loose names: case, spaces, - and _ do not count; Is is optional), or null */
+  var key=(neg?'^':'')+name;if(UPROP.has(key))return UPROP.get(key);
+  function js(e){try{return new RegExp('^'+e+'$','u')}catch(x){return null}}
+  function title(w){return w.split(/[\s_-]+/).filter(Boolean).map(function(x){return x.charAt(0).toUpperCase()+x.slice(1).toLowerCase()}).join('_')}
+  function find(nm){
+    var l=nm.toLowerCase().replace(/[\s_-]/g,''),q;
+    if(/^xposix/.test(l))l=l.slice(6);
+    if(P.has(UALIAS,l))return js(UALIAS[l]);
+    var kv=/^\s*([^=:]+?)\s*[=:]\s*(.+?)\s*$/.exec(nm);
+    if(kv){var k=kv[1].toLowerCase().replace(/[\s_-]/g,''),v=kv[2];
+      if(/^(script|sc|scx|scriptextensions)$/.test(k))return js('\\p{Script='+v+'}')||js('\\p{Script='+title(v)+'}');
+      if(/^(gc|generalcategory|category)$/.test(k))return js('\\p{'+v+'}')||js('\\p{'+(v.length<=2?v.charAt(0).toUpperCase()+v.slice(1).toLowerCase():title(v))+'}');
+      return null}
+    var C=[nm.trim(),nm.length<=2?nm.charAt(0).toUpperCase()+nm.slice(1).toLowerCase():null,title(nm)];
+    for(var c=0;c<C.length;c++)if(C[c]&&/^\w+$/.test(C[c])&&((q=js('\\p{'+C[c]+'}'))||(q=js('\\p{Script='+C[c]+'}'))))return q;
+    return null;
+  }
+  var re=find(name)||(/^\s*(is|in)/i.test(name)?find(name.replace(/^\s*(is|in)/i,'')):null),o=null;
+  if(re){o='';for(var c=0,a=-1;c<=0x10000;c++){var hit=c<0x10000&&re.test(String.fromCharCode(c))!==!!neg;if(hit&&a<0)a=c;if(!hit&&a>=0){o+='\\u'+a.toString(16).padStart(4,'0')+(c-1>a?'-\\u'+(c-1).toString(16).padStart(4,'0'):'');a=-1}}}
+  UPROP.set(key,o);return o;
+}
+function xlateRe(src,fl,safe){ /* safe: $ and \Z as "before a newline or at the end", the same on a string with no newline before its last character */
   var o='',i=0,n=src.length,x=fl.indexOf('x')>=0,ms=fl.indexOf('m')>=0,ss=fl.indexOf('s')>=0,extra='';
   while(i<n){
     var c=src.charAt(i);
     if(c==='\\'){
       var d=src.charAt(i+1);i+=2;
-      if(d==='A')o+='(?<![\\s\\S])';else if(d==='z')o+='(?![\\s\\S])';else if(d==='Z')o+='(?=\\n?(?![\\s\\S]))';
+      if(d==='A')o+='(?<![\\s\\S])';else if(d==='z')o+='(?![\\s\\S])';else if(d==='Z')o+=safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';
+      else if(d==='p'||d==='P'){var pn=src.charAt(i)==='{'?src.slice(i+1,src.indexOf('}',i)>=0?src.indexOf('}',i):n):src.charAt(i),pe=src.charAt(i)==='{'?i+pn.length+2:i+1,pb=uprop(pn,d==='P');
+        if(pb===null)die("Can't find Unicode property definition \""+pn+'" in regex; marked by <-- HERE in m/'+src.slice(0,pe)+' <-- HERE '+src.slice(pe)+'/');
+        o+='['+pb+']';i=pe}
       else if(d==='h')o+='[ \\t]';else if(d==='H')o+='[^ \\t]';else if(d==='N')o+='[^\\n]';else if(d==='e')o+='\\x1b';
       else if(d==='R')o+='(?:\\r\\n|[\\n\\v\\f\\r\\x85])';else if(d==='K'||d==='G'){}
       else if(d==='g'){var g=/^\{?-?(\d+)\}?/.exec(src.slice(i));if(g){o+='\\'+g[1];i+=g[0].length}else o+='g'}
@@ -232,6 +262,9 @@ function xlateRe(src,fl){
       while(j<n&&src.charAt(j)!==']'){
         var ch=src.charAt(j);
         if(ch==='['&&src.charAt(j+1)===':'){var pe=src.indexOf(':]',j);var nm=src.slice(j+2,pe);cls+=POSIXCLS[nm.replace(/^\^/,'')]||'';j=pe+2;continue}
+        if(ch==='\\'&&/[pP]/.test(src.charAt(j+1))){var d3=src.charAt(j+1),qn=src.charAt(j+2)==='{'?src.slice(j+3,src.indexOf('}',j)>=0?src.indexOf('}',j):n):src.charAt(j+2),qe=src.charAt(j+2)==='{'?j+qn.length+4:j+3,qb=uprop(qn,d3==='P');
+          if(qb===null)die("Can't find Unicode property definition \""+qn+'" in regex; marked by <-- HERE in m/'+src.slice(0,qe)+' <-- HERE '+src.slice(qe)+'/');
+          cls+=qb;j=qe;continue}
         if(ch==='\\'){var d2=src.charAt(j+1);if(d2==='h')cls+=' \\t';else if(d2==='e')cls+='\\x1b';else if(d2==='x'&&src.charAt(j+2)==='{'){var e3=src.indexOf('}',j);cls+='\\u'+(parseInt(src.slice(j+3,e3),16)||0).toString(16).padStart(4,'0');j=e3+1;continue}else cls+='\\'+d2;j+=2;continue}
         if(ch==='['){cls+='\\[';j++;continue}
         if(ch==='/'){cls+='\\/';j++;continue}
@@ -242,7 +275,7 @@ function xlateRe(src,fl){
     if(x&&/\s/.test(c)){i++;continue}
     if(x&&c==='#'){while(i<n&&src.charAt(i)!=='\n')i++;continue}
     if(c==='.'){o+=ss?'[\\s\\S]':'[^\\n]';i++;continue}
-    if(c==='$'){o+=ms?'(?=\\n|(?![\\s\\S]))':'(?=\\n?(?![\\s\\S]))';i++;continue}
+    if(c==='$'){o+=ms||safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';i++;continue}
     if(c==='^'){o+=ms?'(?<![^\\n])':'(?<![\\s\\S])';i++;continue}
     if(c==='('&&src.charAt(i+1)==='?'){
       if(src.charAt(i+2)==='#'){i=src.indexOf(')',i)+1;continue}
@@ -255,7 +288,7 @@ function xlateRe(src,fl){
         o+=im[2]===':'?'(?:':'';i+=im[0].length;continue;
       }
     }
-    if(c==='+'&&i>0&&/[*+?}]/.test(src.charAt(i-1))&&src.charAt(i-2)!=='\\'){i++;continue} /* possessive: greedy here */
+    if(c==='+'&&i>0&&(/[*+?]/.test(src.charAt(i-1))||/\{\d+(,\d*)?\}$/.test(src.slice(0,i)))&&src.charAt(i-2)!=='\\'){i++;continue} /* possessive: greedy here */
     if(c==='{'&&!/^\{\d+(,\d*)?\}/.test(src.slice(i))){o+='\\{';i++;continue}
     if(c==='}'&&!/\{\d+(,\d*)?$/.test(src.slice(0,i))){o+='\\}';i++;continue}
     if(c==='/'){o+='\\/';i++;continue}
@@ -263,15 +296,19 @@ function xlateRe(src,fl){
   }
   return {src:o,flags:extra};
 }
+class PerlRe extends RegExp{ /* alt: the engine's matcher that cannot freeze the page, where it knows the pattern; nl: its $ is right only on a string with no newline before its last character */
+  exec(s){var a=this.alt;if(!a)return super.exec(s);s=String(s);if(this.nl){var k=s.indexOf('\n');if(k>=0&&k<s.length-1)return super.exec(s)}a.lastIndex=this.lastIndex;var m=a.exec(s);this.lastIndex=a.lastIndex;return m}
+}
 function mkRe(R,src,fl){
   var key=fl+(R.needIdx?'d':'')+'\u0000'+src,r=RECACHE.get(key);
   if(r)return r;
   var t=xlateRe(src,fl),f='g'+(fl.indexOf('i')>=0||t.flags.indexOf('i')>=0?'i':'')+(R.needIdx?'d':'');
-  try{r=new RegExp(t.src,f)}catch(e){
+  try{r=new PerlRe(t.src,f)}catch(e){
     var msg=String(e.message);
     var why=/Unterminated group/i.test(msg)?'Unmatched (':/Unmatched '\)'/i.test(msg)?'Unmatched )':/Nothing to repeat/i.test(msg)?'Quantifier follows nothing':/Unterminated character class/i.test(msg)?'Unmatched [':'Sequence not recognized';
     die(why+' in regex; marked by <-- HERE in m/'+src+' <-- HERE /');
   }
+  if(!R.needIdx&&P.debian.reRisky(t.src)){var t2=xlateRe(src,fl,true),a=null;try{a=P.safeRe(t2.src,f)}catch(e){}if(a&&a.safe&&!a.safe.big){r.alt=a;r.nl=t2.src!==t.src}}
   if(RECACHE.size>500)RECACHE.clear();
   RECACHE.set(key,r);return r;
 }
@@ -507,7 +544,7 @@ RP.leave=function(r){
   if(c.want===1)return Array.isArray(r)?r:r===undefined?[]:[r];
   return Array.isArray(r)?r[r.length-1]:r;
 };
-RP.mro=function(c){var R=this,o=[],seen={};(function walk(k){if(seen[k])return;seen[k]=true;o.push(k);(R.A[k+'::ISA']||[]).forEach(function(p){walk(str(p))})})(c);return o};
+RP.mro=function(c){var R=this,o=[],seen=Object.create(null);(function walk(k){if(seen[k])return;seen[k]=true;o.push(k);(R.A[k+'::ISA']||[]).forEach(function(p){walk(str(p))})})(c);return o};
 RP.findMethod=function(c,m){var L=this.mro(c);for(var i=0;i<L.length;i++){var f=this.subs[L[i]+'::'+m];if(f)return f}return this.subs['UNIVERSAL::'+m]||null};
 RP.method=function*(inv,m,args,want,cpkg){
   var c,R=this;
@@ -872,7 +909,7 @@ RP.opendir=function(pl,p){
   return 1;
 };
 RP.dirh=function(v){if(v instanceof Ref)return v.v;return this.dirs[str(v)]};
-RP.readdir=function(v,want){var d=this.dirh(v);if(!d||!d.dir){if(this.W)this.warn('readdir() attempted on invalid dirhandle '+str(v));return want===1?[]:undefined}if(want===1){var r=d.dir.slice(d.i);d.i=d.dir.length;return r}return d.i<d.dir.length?d.dir[d.i++]:undefined};
+RP.readdir=function(v,want){var d=this.dirh(v);if(!d||!d.dir){if(this.W)this.warn('readdir() attempted on invalid dirhandle '+str(v).replace(/^main::/,''));return want===1?[]:undefined}if(want===1){var r=d.dir.slice(d.i);d.i=d.dir.length;return r}return d.i<d.dir.length?d.dir[d.i++]:undefined};
 RP.unlinkF=function(L){
   var R=this,n=0;
   L.forEach(function(x){var abs=R.abs(x),nd=P.find(abs,true);if(!nd){R.errno=2;return}if(nd.type==='d'){R.errno=21;return}
@@ -900,10 +937,17 @@ RP.chdir=function(p){var abs=p===undefined?P.st.home:this.abs(p),n=P.find(abs);i
 /* ================= time ================= */
 RP.time=function(){return Math.floor(P.now().getTime()/1000)};
 RP.ltime=function(t,want,utc){
-  var d=new Date((t===undefined?this.time():nv(t))*1000);
+  var x=t===undefined?this.time():nv(t),cyc=0;
+  if(!(x>=-67768100567755200&&x<=67767976233316800)){ /* pp_gmtime: past TIME_LOWER_BOUND or TIME_UPPER_BOUND (a year an int holds), or NaN, it warns and gives nothing */
+    if(this.W){var w=(utc?'gmtime':'localtime')+'('+(isNaN(x)?'NaN':!isFinite(x)?(x<0?'-Inf':'Inf'):BigInt(x).toString())+')';this.warn(w+' too '+(x<0?'small':'large'));this.warn(w+' failed')}
+    return want===1?[]:undefined;
+  }
+  if(Math.abs(x)>8e12){var r=x%12622780800;if(r<0)r+=12622780800;cyc=Math.round((x-r)/12622780800);x=r} /* beyond Date's range: whole 400-year cycles of the Gregorian calendar (146097 days, whole weeks) taken off, and the years put back */
+  var d=new Date(x*1000);
   var g=utc?{s:d.getUTCSeconds(),mi:d.getUTCMinutes(),h:d.getUTCHours(),md:d.getUTCDate(),mo:d.getUTCMonth(),y:d.getUTCFullYear(),wd:d.getUTCDay()}:
     {s:d.getSeconds(),mi:d.getMinutes(),h:d.getHours(),md:d.getDate(),mo:d.getMonth(),y:d.getFullYear(),wd:d.getDay()};
   var yd=Math.round((Date.UTC(g.y,g.mo,g.md)-Date.UTC(g.y,0,1))/864e5);
+  g.y+=400*cyc;
   if(want===1)return [g.s,g.mi,g.h,g.md,g.mo,g.y-1900,g.wd,yd,0];
   function p(n){return n<10?'0'+n:''+n}
   return P.days[g.wd]+' '+P.months[g.mo]+' '+(g.md<10?' ':'')+g.md+' '+p(g.h)+':'+p(g.mi)+':'+p(g.s)+' '+g.y;
@@ -2591,7 +2635,7 @@ CP.func=function(n,ctx){
     case 'fileno':return W('R.fileno('+this.fhCode(a0)+')');
     case 'eof':return W('R.eof('+(a0?this.fhCode(a0):n.paren?'"ARGV"':'undefined')+','+!!n.paren+')');
     case 'readline':return '(yield* R.readline('+(a0?this.fhCode(a0):'"STDIN"')+','+(ctx==='L'?1:0)+'))';
-    case 'opendir':return W('R.opendir('+(a0.k==='fhname'?J(a0.name):this.place(a0))+','+this.S(A[1])+')');
+    case 'opendir':return W('R.opendir('+(a0.k==='fhname'||a0.k==='bareword'||a0.k==='str'?this.fhCode(a0):this.place(a0))+','+this.S(A[1])+')');
     case 'readdir':c='R.readdir('+this.fhCode(a0)+','+(ctx==='L'?1:0)+')';return c;
     case 'closedir':case 'rewinddir':return W('R.'+nm+'('+this.fhCode(a0)+')');
     case 'unlink':return W('R.unlinkF('+(A.length?this.listOf(A):'['+this.scalarVar('_')[0]+']')+')');
