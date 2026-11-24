@@ -340,48 +340,44 @@ M.runObject=function(n,args,typed){ /* a program that pl1 or fortran made: it ru
   drive(gen,st,where);
 };
 function drive(gen,st,where,input){ /* input: the line a get list or read is given, going on after it */
-  var level=S.level,result;
+  var level=S.level;
   if(input===undefined)input=null;
-  P.queue(function step(){
-    return new Promise(function(res){
-      (function go(){
-        try{
-          var t=Date.now();
-          for(;;){
-            var r=gen.next(input);input=null;
-            if(r.done){st.flush();res();return}
-            if(r.value&&r.value.read){ /* get list, read: a line from the terminal */
-              st.flush();
-              P.ask(r.value.prompt||'',function(l){
-                if(l===P.INT||l===null){M.quitHere(l===P.INT?l:null);if(l===P.INT){pending=function(){drive(gen,st,where,'')}}return}
-                drive(gen,st,where,String(l));
-              },true);
-              res();return;
-            }
-            if(Date.now()-t>40)break;
-          }
+  /* The program runs in time slices, each a step of its own queued inside the one before, so that the command line's
+     step lasts until the program ends: its output and errors come before the ready message, as on Multics, where
+     the command processor types that only once the program has returned. Between slices the terminal is let go, for
+     BREAK; the slices are queued to run even after one (always), so that a QUIT leaves the program waiting for start. */
+  P.queue(function slice(){
+    if(S.level!==level||S.quit){pending=function(){drive(gen,st,where)};return} /* a QUIT: the program waits at the new level */
+    try{
+      var t=Date.now();
+      for(;;){
+        var r=gen.next(input);input=null;
+        if(r.done){st.flush();return}
+        if(r.value&&r.value.read){ /* get list, read: a line from the terminal */
           st.flush();
-          P.sleep(0).then(function(){
-            if(S.level!==level||S.quit){pending=function(){drive(gen,st,where)};res();return} /* a QUIT: the program waits at the new level */
-            go();
-          });
-        }catch(e){
-          st.flush();
-          /* anything else the program runs into (a string or array past what the browser can make) ends it as the
-             storage or error condition would, so that the command level comes back */
-          if(!(e instanceof RunErr)){console.error(e);e=new RunErr(e instanceof RangeError?'storage':'error')}
-          if(e instanceof RunErr){
-            S.level++;
-            M.err('');
-            M.err('Error:  '+(e.name==='overflow'?'Exponent overflow by ':e.name==='zerodivide'?'Attempt to divide by zero at ':e.name+' condition by ')+where+ /* MR12.8's words for the zerodivide fault */(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
-            if(e.op)M.err('(while in operator '+e.op+')');
-            if(e.extra)e.extra.forEach(function(x){M.err(x)});
-            M.err('system handler for error returns to command level');
-            res();return;
-          }
+          P.ask(r.value.prompt||'',function(l){
+            if(l===P.INT||l===null){M.quitHere(l===P.INT?l:null);if(l===P.INT){pending=function(){drive(gen,st,where,'')}}return}
+            drive(gen,st,where,String(l));
+          },true);
+          return;
         }
-      })();
-    });
+        if(Date.now()-t>40)break;
+      }
+      st.flush();
+      P.queue(function(){return P.sleep(0)},true);
+      P.queue(slice,true);
+    }catch(e){
+      st.flush();
+      /* anything else the program runs into (a string or array past what the browser can make) ends it as the
+         storage or error condition would, so that the command level comes back */
+      if(!(e instanceof RunErr)){console.error(e);e=new RunErr(e instanceof RangeError?'storage':'error')}
+      S.level++;
+      M.err('');
+      M.err('Error:  '+(e.name==='overflow'?'Exponent overflow by ':e.name==='zerodivide'?'Attempt to divide by zero at ':e.name+' condition by ')+where+ /* MR12.8's words for the zerodivide fault */(e.line?'|'+((e.line*7+13)&0o777).toString(8)+' (line '+e.line+')':''));
+      if(e.op)M.err('(while in operator '+e.op+')');
+      if(e.extra)e.extra.forEach(function(x){M.err(x)});
+      M.err('system handler for error returns to command level');
+    }
   });
 }
 
