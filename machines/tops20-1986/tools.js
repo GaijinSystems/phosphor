@@ -212,7 +212,7 @@ T.dumper=function(){
     if(!anyDir&&T.parse(src).dirs[0]!==f.abs)return false;
     if(!/^(PS:)?<\*>/i.test(src)&&!/[<\[]/.test(src)&&f.abs!==P.st.cwd)return false; /* a name alone: the connected directory's */
     var nm=T.parse(src.replace(/^.*[>\]]/,''),{name:'*',ext:'*'});
-    var re=function(x){return new RegExp('^'+String(x).replace(/[.+^${}()|\\\[\]]/g,'\\$&').replace(/\*/g,'.*').replace(/%/g,'.')+'$','i')};
+    var re=function(x){x=String(x).toUpperCase();return {test:function(s){return T.glob(x,String(s).toUpperCase())}}};
     return re(nm.name||'*').test(f.name)&&re(nm.ext===null?'*':nm.ext).test(f.ext);
   }
   function restore(t,A,check){

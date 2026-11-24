@@ -325,6 +325,8 @@ function dluser(shell){ /* DLUSER: LOAD MTA0: makes the directories the tape's d
 
 /* ---------- on a structure made afresh: the EXEC from the tape, with the installation's commands ---------- */
 var VIRT={system:[],subsys:[]}; /* what has been restored onto the new structure */
+function vdir(d){return P.has(VIRT,d)?VIRT[d]:null} /* its own keys only: directories named CONSTRUCTOR or __PROTO__ are names like any other */
+function vnew(d){Object.defineProperty(VIRT,d,{value:[],enumerable:true,writable:true,configurable:true});return VIRT[d]}
 function inst(){
   MODE='inst';
   P.ask(EN?'$':'@',function(l){
@@ -345,7 +347,7 @@ function inst(){
     if(is('RUN',2)){if(/^MTA0:?$/.test(w[1]||'')){tapeRun(false);return}T.err('?File not found - "'+(w[1]||'')+'"');inst();return}
     if(is('CONNECT',3)){var d=(w[1]||'').replace(/^PS:/,'').replace(/[<>]/g,'').toLowerCase();if(['system','subsys','operator'].indexOf(d)<0){T.err('?Does not match directory or user name, or structure not mounted');inst();return}CWD='/'+d;inst();return}
     if(is('DIRECTORY',3)){
-      var L=VIRT[CWD.slice(1)]||[];
+      var L=vdir(CWD.slice(1))||[];
       if(!L.length)T.err('%File not found - *.*.*');else say(['','   PS:<'+up(CWD.slice(1))+'>'].concat(L.map(function(x){return ' '+up(x)+'.1'}),['',' Total of '+L.length+' file'+(L.length===1?'':'s')]));
       inst();return;
     }
@@ -362,11 +364,11 @@ function bare(spec){return spec.replace(/^.*[:>]/,'').replace(/\.\d+$/,'').toLow
 function copyMonitor(a,b){ /* step 61: COPY montyp.EXE MONITR.EXE */
   var d=inDir(a),n=bare(a);if(n.indexOf('.')<0)n+='.';
   if(!a||!b){T.err('?Missing file name');return}
-  if((VIRT[d]||[]).indexOf(n)<0){T.err('?File not found - "'+up(a)+'"');return}
+  if((vdir(d)||[]).indexOf(n)<0){T.err('?File not found - "'+up(a)+'"');return}
   var d2=inDir(b),n2=bare(b);if(n2.indexOf('.')<0)n2+='.'+n.split('.')[1];
   if(!EN&&d2!=='operator'){T.err('?Write or append access required - "'+up(n2)+'.1"');return}
-  if(!VIRT[d2])VIRT[d2]=[];
-  if(VIRT[d2].indexOf(n2)<0)VIRT[d2].push(n2);
+  var V2=vdir(d2)||vnew(d2);
+  if(V2.indexOf(n2)<0)V2.push(n2);
   P.typeLine(' '+up(n)+'.1 => '+up(n2)+'.1 [OK]');
   W.mark({virt:VIRT});
   if(d2==='system'&&n2==='monitr.exe'&&n==='2060-monbig.exe')W.mark({mon:true});
@@ -398,8 +400,8 @@ function dumper(){ /* DUMPER from the tape: TAPE MTA0:, FILES, RESTORE of the ne
       if(LIST)z.files.forEach(function(f){out.push('  PS:<'+up(f.abs.slice(1))+'>'+up(f.name+'.'+f.ext)+'.1 to PS:<'+up(into)+'>'+up(f.name+'.'+f.ext)+'.1;P777752;A [OK]')}); /* as FILES lists them (TOPS-20 7.0's DUMPER under KLH10) */
       out.push(' End of Saveset.','',' Total files restored:     '+z.files.length,' Total pages restored:     '+z.files.reduce(function(s,f){return s+f.pages},0));
       say(out);
-      if(!VIRT[into])VIRT[into]=[];
-      z.files.forEach(function(f){var k=f.name+'.'+f.ext;if(VIRT[into].indexOf(k)<0)VIRT[into].push(k)});
+      var VI=vdir(into)||vnew(into);
+      z.files.forEach(function(f){var k=f.name+'.'+f.ext;if(VI.indexOf(k)<0)VI.push(k)});
       W.mark({virt:VIRT});
       dumper();return;
     }

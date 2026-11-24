@@ -156,7 +156,9 @@ function subNext(){ /* readcom with the submit flag set: the last record of $$$.
   var n=get('$$$.sub'),s=n?bytes(n):'',r=s.length>>7;
   if(!n||!r){delSub();return}
   var c=s.slice(r*128-128,r*128),line=c.substr(1,c.charCodeAt(0)).replace(/\u0000[\s\S]*$/,'');
-  P.writeFile(n.name,[s.slice(0,r*128-128)],false);n.bin=true;n.size=r*128-128;
+  /* readcom closes $$$.SUB with one record fewer; an R/O one fails there, in the BDOS, before the line runs */
+  if(!P.writeFile(n.name,[s.slice(0,r*128-128)],false)){submit=false;bdos('A','File R/O');return}
+  n.bin=true;n.size=r*128-128;
   P.typeLine('A>'+line);
   if(!line.trim()){P.queue(subNext);return}
   fromSub=true;
@@ -279,7 +281,7 @@ function toB(to,from,tail){ /* PIP B:[NAME]=NAME, or a name with * and ?, from d
     function copy(){
       if(free(K)+(o?Math.ceil((P.fsize(o)||1)/1024):0)<Math.ceil((P.fsize(n)||1)/1024)){P.typeLine(P.profile.diskFull||'DISK WRITE ERROR');P.cpmDisk.copied(done);P.typeLine('');return}
       var x={n:k,s:P.fsize(n)||0};
-      if(n.dri)x.d=n.dri;else if(b!==null)x.b=btoa(b);
+      if(n.dri)x.d=n.dri;else if(b!==null)x.b=btoa(b.replace(/[^\x00-\xff]/g,'?')); /* a disk holds bytes: a character typed beyond them is one it cannot keep */
       P.cpmDisk.copyIn(K,[x]);done.push(x);next(i+1);
     }
     if(o&&o.ro)key('DESTINATION IS R/O, DELETE (Y/N)?',function(y){

@@ -206,12 +206,13 @@ T.edit=function(spec,how,outSpec){
       if(ins){p=ins.p;n=at(ins.n,ins.p)?ins.n+ins.inc:ins.n;inc=ins.inc}else{var e=onPage(cur.p);p=cur.p;n=e.length?e[e.length-1].n+inc:V.start}
     }else{
       var q;
-      if(sc.eat('^')){q={n:0,p:cur.p,kind:'^'};if(sc.eat('/')){var pp=sc.num();if(pp===null)throw 'bad';q.p=pp}var f=onPage(q.p)[0];n=f?Math.floor(f.n/2):V.start;p=q.p;if(!n){oops('%Illegal replacement');return}}
+      if(sc.eat('^')){q={n:0,p:cur.p,kind:'^'};if(sc.eat('/')){var pp=sc.num();if(pp===null)throw 'bad';q.p=pp}if(q.p>pages()){oops('%No such page');return} /* I^/100000 (TOPS-20 6.1 under KLH10) */
+        var f=onPage(q.p)[0];n=f?Math.floor(f.n/2):V.start;p=q.p;if(!n){oops('%Illegal replacement');return}}
       else{
         q=pos(sc,null);if(!q)throw 'bad';
         if(q.kind==='page'){if(q.p===pages()+1)NP=q.p;else if(q.p>pages()){oops('%No such page');return} /* I/n: a page mark at the end of page n-1 */
           var lp=onPage(q.p);p=q.p;n=lp.length?lp[lp.length-1].n+V.increment:V.start;}
-        else{p=q.p;n=q.n;}
+        else{if(q.p>pages()){oops('%No such page');return}p=q.p;n=q.n;} /* I100/100000 (TOPS-20 6.1 under KLH10) */
       }
       if(sc.eat(','))inc=sc.num()||inc;
       else if(sc.eat('!')){cnt=sc.num();if(!cnt)throw 'bad'}
@@ -296,6 +297,7 @@ T.edit=function(spec,how,outSpec){
     if(sc.peek()==='=')throw 'bad'; /* C from another file is not here */
     var R=range(sc);if(!sc.end())throw 'bad';
     var X=lines(R);if(!X.length){oops('%No such line(s)');return}
+    if(d.p>pages()){oops('%No such page');return} /* as I gives it */
     if(move&&X.some(function(x){return x.p===d.p&&x.n===d.n})){oops('%Illegal command');return}
     var there=!!at(d.n,d.p),k=X.length+(there?1:0),base=d.n,nx=after(d.n,d.p);
     if(move)nx=L.filter(function(x){return X.indexOf(x)<0&&x.p===d.p&&x.n>d.n})[0]||null;
@@ -462,16 +464,20 @@ T.edit=function(spec,how,outSpec){
     if(/^(RONLY|READONLY|R)$/.test(k)){ro=true;return}
   }
   /* ---------- @file: EDIT commands from a file, as if typed ---------- */
+  var INDIR=false; /* a command from an indirect file is running: an @ in it is an illegal command (TOPS-20 6.1 under KLH10) */
   function indirect(f){
+    if(INDIR)throw 'bad';
     var r=T.find1(f,{ext:''});if(!r.e||r.e.node.prot||r.e.node.type==='d'){oops('%File not found');return}
     var C=P.text(r.e.node).map(function(s){return s.replace(/^\d{5}\t/,'')});
     pending=true;
     (function next(){
-      if(!C.length){pending=false;star();return}
-      var c=C.shift();say(['*'+c]);
-      try{command(c.replace(/\$/g,'\u001b'))}catch(e){if(e==='bad')oops('%Illegal command');else throw e}
-      if(pending&&C.length===0)return;
-      P.queue(next);
+      if(!C.length){pending=false;say(['%End of Indirect file.']);star();return} /* then * again (TOPS-20 6.1 under KLH10) */
+      var c=C.shift(),r;say(['*'+c]);
+      pending=false;
+      INDIR=true;try{r=command(c.replace(/\$/g,'\u001b'))}catch(e){if(e==='bad')oops('%Illegal command');else throw e}finally{INDIR=false}
+      if(r===false){pending=false;return} /* E or EQ: the editor is done */
+      if(pending&&C.length===0)return; /* the last command reads more, and gives the * itself */
+      pending=true;P.queue(next);
     })();
   }
   /* ---------- E, B and G: write the file (a new generation; EU without the numbers); EQ quits; B stays; G goes on to the

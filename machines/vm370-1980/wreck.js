@@ -172,6 +172,7 @@ function ddr(o){
     var I=io.I,O=io.O,ok=I&&O&&(f==='DUMP'?I.d.kind==='dasd'&&O.d.kind==='tape':f==='RESTORE'?I.d.kind==='tape'&&O.d.kind==='dasd':I.d.kind===O.d.kind);
     if(!ok){bad('INVALID INPUT OR OUTPUT DEFINITION');return} /* Release 6: DUMP ALL with no output, or a disk for output */
     checked={};
+    if(I.d.kind==='tape'&&!(I.d.drive&&I.d.drive.dump)){if(ready(I))bad('INVALID INPUT OR OUTPUT DEFINITION');return} /* no tape on the drive: not ready */
     var src=I.d.kind==='tape'?I.d.drive.dump:null;
     if(f==='RESTORE'&&O.d.type!==src.type||f==='COPY'&&O.d.type!==I.d.type){bad('INVALID INPUT OR OUTPUT DEFINITION');return} /* to a disk of the type dumped or copied: not seen */
     if(f==='RESTORE'||f==='COPY'&&I.d.kind==='tape'){if(!ready(I))return}
@@ -247,6 +248,7 @@ function ddr(o){
     var hex=opt.indexOf('HEX')>=0||opt.indexOf('H')>=0,gr=opt.indexOf('GRAPHIC')>=0||opt.indexOf('G')>=0,cnt=opt.indexOf('COUNT')>=0||opt.indexOf('C')>=0;
     if(!hex&&!gr){hex=gr=true}
     var t=w.indexOf('TO'),A=t<0?w:w.slice(0,t),B=t<0?null:w.slice(t+1);
+    if(I.d.kind==='tape'&&!(I.d.drive&&I.d.drive.dump)){if(ready(I))bad('INVALID INPUT OR OUTPUT DEFINITION');return} /* no tape on the drive: not ready */
     var tape=I.d.kind==='tape',S=tape?I.d.drive.dump:I.d,g=S.geo,last=tape?I.d.drive.dump.cyl-1:I.d.cyl-1,bd=null;
     if(!A.length||A.length>3||B&&(!B.length||B.length>3)){bad('OPERAND MISSING');return}
     var num=function(x,max){if(bd)return 0;if(!/^\d+$/.test(x)||+x>max){bd=x;return 0}return +x};

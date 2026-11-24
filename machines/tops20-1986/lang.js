@@ -363,6 +363,11 @@ function topEq(s){ /* the place of a = at the top level, and whether a top-level
   }
   return {at:at,comma:comma};
 }
+var WORDS=0o1000000; /* the PDP-10's address space, in words */
+function words(v){ /* the words a variable takes, when its bounds are constants */
+  var n=1;(v.dims||[]).forEach(function(d){n*=d[0].k==='c'&&d[1].k==='c'?Math.max(0,d[1].v-d[0].v+1):0});
+  return n*(v.ty==='D'?2:v.ty==='C'?Math.ceil(Math.max(0,v.len)/5):1);
+}
 function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
   var D=[],units=[],u=null,ST=fstmts(L,function(x){D.push(x)}),exec=false;
   function flushW(st){PENDW.forEach(function(w){D.push({line:st.line,raw:st.raw,code:w[0],msg:w[1],unit:u,lwarn:true})});PENDW=[]}
@@ -413,7 +418,12 @@ function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
       if(tg.ty==='C'&&e.ty!=='C')throw new Ferr('CTM','Character and numeric data cannot be mixed in an assignment');
       return;
     }
-    if(s==='END'){if(u.kind==='program')add({k:'stop',end:true},st);else add({k:'ret',end:true},st);u.ended=true;return}
+    if(s==='END'){if(u.kind==='program')add({k:'stop',end:true},st);else add({k:'ret',end:true},st);u.ended=true;
+      /* more than the 256K-word address space: CHARACTER*600000000 C gives ?FTNPTL, with the line of the last statement
+         before END, not shown (FORTRAN-20 V10 under KLH10) */
+      if(Object.keys(u.vars).reduce(function(t,n){var v=u.vars[n];return t+(v.dummy||v.sfarg||v.atl?0:words(v))},0)>=WORDS){
+        var ls=u.stmts[u.stmts.length-2]||st;D.push({line:ls.line,raw:ls.raw,code:'PTL',msg:'Program too large',unit:u,noEcho:true})}
+      return}
     if((m=s.match(/^PROGRAM([A-Z][A-Z0-9]*)$/))){if(u&&u.stmts.length===0&&u.name==='MAIN.'&&!u.ended)units.pop();newUnit('program',m[1].slice(0,6));return}
     if((m=s.match(/^BLOCKDATA([A-Z][A-Z0-9]*)?$/))){newUnit('blockdata',(m[1]||'.BLKD.').slice(0,6));return}
     if((m=s.match(/^SUBROUTINE([A-Z][A-Z0-9]*)(\((.*)\))?$/))){newUnit('subroutine',m[1]);u.args=m[3]?m[3].split(',').filter(Boolean):[];u.args.forEach(function(a){V(u,a).dummy=true});return}
@@ -521,7 +531,8 @@ function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
       if(!mm)throw new Ferr('FWE','Found "'+x.slice(0,8)+'" when expecting identifier');
       var v=V(u,mm[1]);
       if(ty){v.ty=ty;v.decl=true;v.len=ty==='C'?(mm[2]||mm[5]?(/\*/.test(mm[2]||mm[5])?-1:+(mm[2]||mm[5])):len):1}
-      if(mm[3]){v.dims=splitTop(mm[4]).map(function(d){var b=d.split(':');var lo=b.length>1?b[0]:'1',hi=b.length>1?b[1]:b[0];return [dimE(lo),hi==='*'?{k:'c',ty:'I',v:1e6}:dimE(hi)]})}
+      if(mm[3]){v.dims=splitTop(mm[4]).map(function(d){var b=d.split(':');var lo=b.length>1?b[0]:'1',hi=b.length>1?b[1]:b[0];return [dimE(lo),hi==='*'?{k:'c',ty:'I',v:1e6}:dimE(hi)]});
+        if(!v.dummy&&words(v)>=WORDS){v.atl=true;throw new Ferr('ATL','Array '+mm[1]+' too large')}} /* DIMENSION A(262144) (FORTRAN-20 V10 under KLH10) */
       if(mm[6])dataStmt(mm[1]+mm[6]);
     });
   }
@@ -645,11 +656,11 @@ function parseFormat(text){ /* the raw text, from its ( */
       var n=num();ws();c=s.charAt(i).toUpperCase();
       if(c==='H'&&n!==undefined){L.push({t:'lit',v:s.substr(i+1,n)});i+=1+n;continue}
       if(c==='P'){i++;L.push({t:'P',n:sign*(n||0)});continue}
-      if(c==='X'){i++;L.push({t:'X',n:n===undefined?1:n});continue}
+      if(c==='X'){i++;L.push({t:'X',n:n===undefined?1:n,at:i});continue}
       if(c==='('){i++;L.push({t:'g',rep:n===undefined?1:n,items:group(),top:true});continue}
       var two=s.substr(i,2).toUpperCase();
-      if(two==='TL'||two==='TR'){i+=2;var tn=num();L.push({t:two,n:tn||1});continue}
-      if(c==='T'){i++;L.push({t:'T',n:num()||1});continue}
+      if(two==='TL'||two==='TR'){i+=2;var tn=num();L.push({t:two,n:tn||1,at:i});continue}
+      if(c==='T'){i++;L.push({t:'T',n:num()||1,at:i});continue}
       if(two==='BN'||two==='BZ'||two==='SP'||two==='SS'){i+=2;continue}
       if(c==='S'){i++;continue}
       if(/[IFEDGLAOZ]/.test(c)){
@@ -664,7 +675,7 @@ function parseFormat(text){ /* the raw text, from its ( */
     }
   }
   ws();if(s.charAt(i)!=='(')throw new Ferr('FWE','Found statement end when expecting left parenthesis');i++;
-  return group();
+  var G=group();G.src=s;return G;
 }
 
 /* =================================================================================================================
@@ -818,9 +829,14 @@ Program.prototype.fchk=function(r,F){
 Program.prototype.pow=function(e,a,b,F){
   var ty=e.ty;
   if(e.b.ty==='I'){
-    if(ty==='I'){if(b<0)return a===1?1:a===-1?(b%2?-1:1):a===0?(this.ctx.trap('Integer divide check',F),IMAX):0;var r=1;for(var i=0;i<b;i++){r=this.arith('*','I',r,a,F)}return r}
+    if(ty==='I'){if(b<0)return a===1?1:a===-1?(b%2?-1:1):a===0?(this.ctx.trap('Integer divide check',F),IMAX):0;var r=1;
+      if(b>4096){ /* past 36 bits for any base but 0, 1 and -1: EXP1. gives the largest integer (I=3, I**3000000000: FORTRAN-20 V10 under KLH10) */
+        if(a===0||a===1)return a;if(a===-1)return b%2?-1:1;
+        this.ctx.mathErr('EXP1','Result overflow',F);return a<0&&b%2?-IMAX:IMAX;
+      }
+      for(var i=0;i<b&&r!==0;i++){r=this.arith('*','I',r,a,F)}return r}
     var neg=b<0,n=Math.abs(b),acc=ty==='D'?dpOf(1):1,x=a;
-    while(n){if(n&1)acc=ty==='D'?dpMul(acc,x):fr(acc*x);n>>=1;if(n)x=ty==='D'?dpMul(x,x):fr(x*x)}
+    while(n){if(n&1)acc=ty==='D'?dpMul(acc,x):fr(acc*x);n=Math.floor(n/2);if(n)x=ty==='D'?dpMul(x,x):fr(x*x)}
     if(neg)acc=ty==='D'?dpDiv(dpOf(1),acc):fr(1/acc);
     return ty==='D'?acc:this.fchk(acc,F);
   }
@@ -1079,9 +1095,16 @@ function listOut(vals){ /* records, each starting with its carriage-control blan
   return recs;
 }
 function formatOut(FM,vals,ctx,F,s,prog){
-  var recs=[],rec='',pos=0,k=0,scale=0,dollar=false,done=false,any=false;
-  function put(t){if(pos>rec.length)rec=rec+' '.repeat(pos-rec.length);rec=rec.slice(0,pos)+t+rec.slice(pos+t.length);pos+=t.length}
-  function end(){recs.push(rec);rec='';pos=0}
+  var recs=[],rec='',pos=0,k=0,scale=0,dollar=false,done=false,any=false,reps=0;
+  function put(t){if(pos>rec.length)rec=rec+' '.repeat(pos-rec.length);rec=pos===rec.length?rec+t:rec.slice(0,pos)+t+rec.slice(pos+t.length);pos+=t.length;if(pos>5*WORDS)full()}
+  function end(){recs.push(rec);rec='';pos=0;if(recs.length>WORDS)full()}
+  /* FOROTS builds a record in memory: 1000000000('AB') ends so (FORTRAN-20 V10 under KLH10); so too, here, a statement's
+     records past the address space */
+  function full(){throw new RunErr('fmt','Record too large - memory full',{op:'WRITE',unit:ctx.curUnit,types:'IS'})}
+  function far(it){ /* T600000000: the format shown, the place marked (FORTRAN-20 V10 under KLH10) */
+    if(it.n<WORDS)return;var f=FM.src||'';
+    throw new RunErr('fmt','Illegal field width',{op:'WRITE',unit:ctx.curUnit,types:'IS',line:f+' '.repeat((5-f.length%5)%5),col:it.at});
+  }
   var cv={conv:function(){ctx.convErr(F,s)}};
   function item(it){
     switch(it.t){
@@ -1089,12 +1112,12 @@ function formatOut(FM,vals,ctx,F,s,prog){
       case ':':if(k>=vals.length)throw done=true;return;
       case '$':dollar=true;return;
       case 'lit':put(it.v);return;
-      case 'X':pos+=it.n;return;
-      case 'T':pos=it.n-1;return;
+      case 'X':far(it);pos+=it.n;return;
+      case 'T':far(it);pos=it.n-1;return;
       case 'TL':pos=Math.max(0,pos-it.n);return;
-      case 'TR':pos+=it.n;return;
+      case 'TR':far(it);pos+=it.n;return;
       case 'P':scale=it.n;return;
-      case 'g':for(var r=0;r<it.rep;r++)it.items.forEach(item);return;
+      case 'g':for(var r=0;r<it.rep;r++){if(++reps>5*WORDS)full();it.items.forEach(item)}return;
     }
     if(k>=vals.length)throw done=true;
     any=true;
@@ -1170,7 +1193,7 @@ function ldTokens(l){ /* list-directed input: the values on a line; null for a n
     if(c==="'"){var v='';i++;for(;;){if(i>=l.length)break;if(l.charAt(i)==="'"){if(l.charAt(i+1)==="'"){v+="'";i+=2;continue}i++;break}v+=l.charAt(i++)}tok={s:v,str:true,col:col}}
     else{var m=l.slice(i).match(/^[^ ,\t\/]+/)[0];i+=m.length;tok={s:m,col:col}}
     var rm=!tok.str&&tok.s.match(/^(\d+)\*(.*)$/);
-    if(rm){for(var r=0;r<+rm[1];r++)out.push(rm[2]?{s:rm[2],col:col}:{nul:true,col:col})}
+    if(rm){for(var r=0;r<+rm[1]&&out.length<WORDS;r++)out.push(rm[2]?{s:rm[2],col:col}:{nul:true,col:col})}
     else out.push(tok);
     lastSep=false;
     while(i<l.length&&(l.charAt(i)===' '||l.charAt(i)==='\t'))i++;
@@ -1278,7 +1301,7 @@ Forots.prototype={
           case 'TL':pos=Math.max(0,pos-it.n);return;
           case 'TR':pos+=it.n;return;
           case 'P':scale=it.n;return;
-          case 'g':for(var r=0;r<it.rep;r++)for(var x of it.items)yield* item(x);return;
+          case 'g':for(var r=0;r<it.rep&&r<5*WORDS;r++)for(var x of it.items)yield* item(x);return; /* past that, nothing is left to read */
         }
         if(k2>=targets.length)throw true;
         var t=targets[k2++],w=it.w,f,col=pos;
@@ -1318,7 +1341,7 @@ function fname(u){return 'FOR'+String(Math.abs(u)).padStart(2,'0')+'.DAT'}
 function ftnCompile(L){ /* {lines, fatal, units, rel} */
   var res=compileFortran(L),out=[],fatal=0;
   var D=res.diags,shown={};
-  function echo(d){if(d.raw!==undefined&&!shown[d.line]){shown[d.line]=true;out.push(String(d.line).padStart(5,'0')+'\t'+d.raw)}}
+  function echo(d){if(d.raw!==undefined&&!d.noEcho&&!shown[d.line]){shown[d.line]=true;out.push(String(d.line).padStart(5,'0')+'\t'+d.raw)}}
   D.filter(function(d){return !d.unit}).forEach(function(d){echo(d);out.push('?FTN'+d.code+' Line:'+String(d.line).padStart(5,'0')+' '+d.msg)});
   res.units.forEach(function(u){
     var mine=D.filter(function(d){return d.unit===u}),f=0,w=0;
@@ -1521,7 +1544,7 @@ function macroAssemble(L){ /* {words:[{v, rel, ext}], size, start, title, errs:[
       case 'XWD':{var hw=splitTopM(rest,',');var a=expr(hw[0]||'',st),b=expr(hw[1]||'',st);return [val(XW(a.v,b.v),b.rel,a.ext||b.ext)]}
       case 'IOWD':{var io=splitTopM(rest,',');var n2=expr(io[0]||'',st),ad=expr(io[1]||'',st);return [val(XW(-n2.v,ad.v-1),ad.rel,ad.ext)]}
       case 'Z':return [instr(val(0),rest,st,true)];
-      case 'BLOCK':{var nb=expr(rest,st).v;var B=[];for(var k=0;k<nb;k++)B.push(val(0));return B}
+      case 'BLOCK':{var nb=expr(rest,st).v;if(nb<0||nb>0o777777){st.flags.A=true;return []} /* BLOCK 1000000000: A (TOPS-20 6.1 under KLH10) */var B=[];for(var k=0;k<nb;k++)B.push(val(0));return B}
       case 'POINT':{var pp=splitTopM(rest,',');var sz=expr(pp[0]||'',st).v,adr=pp[1]!==undefined?pp[1].trim():'',pos=pp[2]!==undefined?expr(pp[2],st).v:-1;
         var ind2=0;if(adr.charAt(0)==='@'){ind2=1;adr=adr.slice(1)}var a2=adr?expr(adr,st):val(0);var P1=35-pos;
         return [val(u36(((P1&63)*Math.pow(2,30))+(sz&63)*Math.pow(2,24)+ind2*Math.pow(2,22)+RH(u36(a2.v))),a2.rel,a2.ext)]}
@@ -1877,7 +1900,7 @@ function errBlock(job,e){
   if(x.op){
     ctx.say('?'+x.op+' unit '+(x.unit!==undefined?(x.name?x.unit+' '+x.name:x.unit+' '+ctx.unitName(x.unit)):'')+' at '+where(job.prog,F,s));
     ctx.say('?'+e.msg);
-    if(e.kind==='data'){ctx.say(x.line);ctx.say(' '.repeat(Math.max(0,x.col))+'^')}
+    if(e.kind==='data'||x.line!==undefined){ctx.say(x.line);ctx.say(' '.repeat(Math.max(0,x.col))+'^')}
     if(x.dlg){ctx.say('[Enter correct file specs]');return}
     ctx.say('');
     ctx.say('      Name (Loc)               <<--       Called From (Loc)          Args  Types');
@@ -1923,8 +1946,7 @@ function drive(job){ /* run the program in slices, reading the terminal when it 
             if(Date.now()-t>30)break;
           }
         }catch(e){
-          if(e instanceof Stop||e instanceof RunErr){finish(job,e);end();return}
-          throw e;
+          finish(job,e);end();return; /* finish() reports anything else as an illegal instruction */
         }
         job.ctx.flush();
         P.sleep(0).then(function(){if(job.intr){stopped(job);end();return}go()});
@@ -1999,7 +2021,7 @@ function runMacro(img,cont){
           }
         }catch(e){
           if(e instanceof Illegal){say(cpu2.take());if(cpu2.out){P.typeLine(cpu2.out);cpu2.out=''}err('?Illegal instruction '+e.w.toString(8)+' at '+e.pc.toString(8)+' (PC = '+e.pc.toString(8)+')');err('?'+e.why);job.dead=true;res2();return}
-          throw e;
+          res2();throw e;
         }
         say(cpu2.take());
         P.sleep(0).then(function(){if(job.intr){job.intr=false;res2();return}go()});

@@ -49,7 +49,19 @@ function entries(dir,all){ /* every generation: {key,name,ext,gen,node}, newest 
     return {key:k,name:dot<0?b:b.slice(0,dot),ext:dot<0?'':b.slice(dot+1),gen:m?+m[2]:1,node:n};
   }).sort(function(a,b){return a.name<b.name?-1:a.name>b.name?1:a.ext<b.ext?-1:a.ext>b.ext?1:b.gen-a.gen});
 }
-function wild(p){return new RegExp('^'+p.replace(/[.+?^${}()|\\\[\]]/g,'\\$&').replace(/\*/g,'.*').replace(/%/g,'.')+'$')}
+function glob(p,s){ /* * any characters, % one, the rest itself; by two pointers, so many stars cannot take long */
+  var i=0,j=0,star=-1,mark=0;
+  while(j<s.length){
+    var c=p.charAt(i);
+    if(i<p.length&&c!=='*'&&(c==='%'||c===s.charAt(j))){i++;j++}
+    else if(c==='*'){star=i++;mark=j}
+    else if(star>=0){i=star+1;j=++mark}
+    else return false;
+  }
+  while(p.charAt(i)==='*')i++;
+  return i===p.length;
+}
+function wild(p){return {test:function(s){return glob(p,String(s))}}}
 function matches(S,dir,all){ /* name and type as given (a missing type is any, for a wildcard, else none) */
   var name=wild(S.name||'*'),ext=S.ext!==null&&wild(S.ext);
   return entries(dir,all).filter(function(e){
@@ -126,8 +138,15 @@ BYNAME.DEFINE.run=function(a){
   JOBLOG[name]={dirs:dirs,text:up(def)};
 };
 /* TAKE (COMMANDS FROM) file: the commands in it, default type CMD, then " End of" its name */
-BYNAME.TAKE.run=function(a){
+BYNAME.TAKE.run=function(a,raw){
   if(!a[0])return; /* TAKE alone: input from the terminal, as it already is */
+  if(TAKES.length>=7){ /* an eighth: the command shown, the two innermost files given up, the rest end as usual (TOPS-20 6.1 under KLH10) */
+    var t=TAKES.length;P.typeLine('@'+String(raw||'TAKE '+a.join(' ')).trim());
+    TAKES[t-1].stop=true;P.typeLine('% Error while reading '+TAKES[t-1].shown+', file aborted.');
+    err('?TAKE commands nested too deeply');
+    TAKES[t-2].stop=true;P.typeLine('% Error while reading '+TAKES[t-2].shown+', file aborted.');
+    return;
+  }
   var r=find1(a[0],{ext:'cmd'});
   if(!r.e){err('?File not found - "'+said(parse(a[0],{ext:'cmd'}))+'"');return}
   if(r.e.node.prot||r.e.node.type==='d'){err('?Read access required - "'+dirName(r.abs)+show(r.e)+'"');return}
@@ -663,11 +682,14 @@ function afterLogin(){
   });
   P.queue(function(){if(S.on&&newMail())P.typeLine(' You have mail '+mailFrom())});
 }
+var TAKES=[]; /* the command files being read, innermost last: seven at most */
 function take(node,shown){ /* the lines of a command file, as if typed but not shown; TAKE alone ends it with no "End of" */
-  var L=P.text(node),stop=false,on=S.on;
+  var L=P.text(node),fr={stop:false,shown:shown,end:false},on=S.on;
   P.queue(function(){
-    L.forEach(function(l){P.queue(function(){if(stop)return;if(S.on!==on){stop=true;return} /* LOGOUT in it */if(/^\s*TAKE\s*$/i.test(l)){stop=true;return}parseLine(l)})});
-    P.queue(function(){if(!stop)P.typeLine(' End of '+shown)});
+    TAKES.push(fr);
+    L.forEach(function(l){P.queue(function(){if(fr.stop)return;if(S.on!==on){fr.stop=true;return} /* LOGOUT in it */if(/^\s*TAKE\s*$/i.test(l)){fr.stop=true;return}parseLine(l)})});
+    P.queue(function(){fr.end=true});
+    P.queue(function(){var i=TAKES.indexOf(fr);if(i>=0)TAKES.splice(i,1);if(fr.end&&!fr.stop)P.typeLine(' End of '+shown)},true); /* after a CTRL/C too, to close it */
   });
 }
 function jobLine(n){return [' Job '+JOB+' on TTY'+TTY+' '+dt(n)+', Last Login '+dt(S.last)]}
@@ -1112,7 +1134,7 @@ PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};
    mail.js): what they share with the EXEC ---------- */
 var T20=P.tops20={
   P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
-  up:up,say:say,err:err,dt:dt,day:day,tod:tod,me:me,parse:parse,folder:folder,entries:entries,matches:matches,
+  up:up,say:say,err:err,dt:dt,day:day,tod:tod,me:me,parse:parse,folder:folder,entries:entries,matches:matches,glob:glob,
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
   users:users,known:known,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
