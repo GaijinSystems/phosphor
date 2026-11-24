@@ -635,7 +635,7 @@ cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the 
   if(bad)P.status(1);
 });
 function envAll(){ /* the environment: what is set, less what export -n took out of it */
-  var E={HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user};
+  var E=Object.assign(Object.create(null),{HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user}); /* no prototype: any name, __proto__ too */
   Object.keys(P.env).forEach(function(k){E[k]=P.env[k]});
   Object.keys(E).forEach(function(k){if(exported()[k]===false)delete E[k]});
   return E;
@@ -906,15 +906,15 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   var no=un.filter(function(k){return !k||k.indexOf('=')>=0})[0]; /* unsetenv's EINVAL */
   if(no!==undefined){err("env: cannot unset '"+no+"': Invalid argument");P.queue(function(){P.status(125)});return}
   for(;i<W.length&&/^[^=]+=/.test(W[i]);i++)set.push(W[i]);
-  var E=clear?{}:envAll();
+  var E=clear?Object.create(null):envAll();
   if(!clear&&!P.bourne.dash())E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not */
   un.forEach(function(k){delete E[k]});
   set.forEach(function(x){var k=x.slice(0,x.indexOf('='));E[k]=x.slice(k.length+1)});
-  if(i>=W.length){var L=Object.assign({},E);if(!clear)P.fn.env().forEach(function(r){if(un.indexOf(r[0])<0&&!P.has(L,r[0]))L[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
+  if(i>=W.length){var L=Object.assign(Object.create(null),E);if(!clear)P.fn.env().forEach(function(r){if(un.indexOf(r[0])<0&&!P.has(L,r[0]))L[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
     lines(Object.keys(L).sort().map(function(k){return k+'='+L[k]}).join('\n').split('\n'));return}
   var c=W[i],at=c.indexOf('/')>=0?P.find(c):null;
   if(c.indexOf('/')>=0?!at||at.type==='d':!P.has(P.paths,c)){err("env: '"+c+"': No such file or directory");P.queue(function(){P.status(127)});return}
-  var keep=Object.assign({},P.env),pwd0=Object.getOwnPropertyDescriptor(P.env,'PWD'),q=function(s){return "'"+s.replace(/'/g,"'\\''")+"'"};
+  var keep=Object.assign(Object.create(null),P.env),pwd0=Object.getOwnPropertyDescriptor(P.env,'PWD'),q=function(s){return "'"+s.replace(/'/g,"'\\''")+"'"};
   Object.keys(P.env).forEach(function(k){if(!P.has(E,k))delete P.env[k]});
   Object.keys(E).forEach(function(k){P.env[k]=E[k]});
   var X=exported(),gone=['HOME','LOGNAME','USER'].filter(function(k){return !P.has(E,k)}),was=gone.map(function(k){return X[k]});
@@ -1465,6 +1465,7 @@ cmd('cat','/usr/bin','concatenate files and print on the standard output','cat [
       var n=P.unread(P.find(x));
       if(!n||n.prot||n.type==='d'){err('cat: '+x+': '+(!n&&P.shut(x)?'Permission denied':why(n)));bad=true;return}
       if(n.bin)P.typeLine('\u007fELF^B^A^A^@^@^@^@^@^@^@^@^@^C^@>^@^A^@^@^@','dim');
+      else if(P.zeroDev(n))P.zeroFlow(Infinity); /* /dev/zero: NUL bytes until it is stopped */
       else put(P.text(n));
     }
     if(x==='-'){P.input([],put);if(!P.stdin())kb=true;return}
