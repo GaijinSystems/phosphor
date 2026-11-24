@@ -280,6 +280,28 @@ var VERSION={
   "xargs":["xargs (GNU findutils) 4.10.0", "Copyright (C) 2024 Free Software Foundation, Inc.", "License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.", "This is free software: you are free to change and redistribute it.", "There is NO WARRANTY, to the extent permitted by law.", "", "Written by Eric B. Decker, James Youngman, and Kevin Dalley."]
 };
 ['ex','view'].forEach(function(k){VERSION[k]=VERSION.vi});['journalctl','hostnamectl','timedatectl','loginctl'].forEach(function(k){VERSION[k]=VERSION.systemctl}); /* the same program by other names */
+P.argv0=function(t,A){ /* Debian's programs name themselves by argv[0] (cp /bin/cat c; ./c nosuch): coreutils' error() by its last part, getopt's
+                           complaints and the usage lines by all of it; grep, sed, tar and find all of it in their errors, grep's usage lines by
+                           its last part (under trixie). A: the engine's {me, full, short} for the command running, which keeps the patterns made */
+  if(!A.re){var me=A.me.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    A.re=[new RegExp('^'+me+": (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))"),
+      new RegExp('^Usage: '+me+'(?= )'),new RegExp("'"+me+" --(help|usage)'",'g'),new RegExp('^'+me+': ')]}
+  var R=A.re,own=/^(grep|egrep|fgrep|sed|tar|find)$/.test(A.me),u=A.me==='grep'?A.short:A.full;
+  if(R[0].test(t))return A.full+t.slice(A.me.length);
+  t=t.replace(R[1],'Usage: '+u).replace(R[2],"'"+u+" --$1'");
+  return t.replace(R[3],(own?A.full:A.short)+': ');
+};
+P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its own words (coreutils 9.7, sed and bash 5.2 under trixie, on a full tmpfs);
+                               close_stdout's for the rest. No program: the engine's line */
+  var E='No space left on device';
+  if(!by)return;
+  if(/^(cp|mv|install)$/.test(by)&&nm)return by+": error writing '"+nm+"': "+E; /* copy.c */
+  if(by==='tee'&&nm)return 'tee: '+nm+': '+E;
+  if(by==='sort')return "sort: write failed: 'standard output': "+E+'\nsort: write error';
+  if(by==='head')return "head: error writing 'standard output': "+E;
+  if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return 'bash: '+by+': write error: '+E; /* a builtin's: the shell names itself first */
+  return by+': write error: '+E;
+};
 P.versionOf=function(name,args){ /* --version given to a program (not a builtin, and before any --): what it prints, and true; false for one that has none here */
   var at=args.indexOf('--version'),dd=args.indexOf('--');
   if(at<0||dd>=0&&dd<at||P.builtin(name))return false;

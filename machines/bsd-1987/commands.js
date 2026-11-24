@@ -3,6 +3,14 @@
    4.3BSD sources, copyright the Regents of the University of California. */
 (function(P){
 'use strict';
+P.diskFull=function(by,nm,path){ /* a write that did not fit: the kernel's own line on the terminal first (ufs_alloc.c: uprintf("\n%s: write failed,
+                                     file system is full\n")), then cp's perror of the file and cat's write error; the other programs (sort, tee,
+                                     the shells' echo) leave it at that (under simh) */
+  var E='No space left on device',k='\n'+(path&&/^\/usr\//.test(path)?'/usr':'/')+': write failed, file system is full';
+  if(by==='cp'&&nm)return k+'\ncp: '+nm+': '+E;
+  if(by==='cat')return k+'\ncat: write error: '+E;
+  return k;
+};
 var GAMES=['adventure','backgammon','boggle','canfield','chess','cribbage','fish','fortune','hangman','mille','monop','rogue','snake','trek','wump','zork'];
 P.command({names:['wargames'],path:'/usr/games',noHelpFlag:true,run:function(){
   P.ask('Would you like to play a game? ',function(l){
