@@ -1356,7 +1356,19 @@ cmd('cat','/usr/bin','concatenate files and print on the standard output','cat [
   '-A, --show-all   equivalent to -vET','-b, --number-nonblank   number nonempty output lines, overrides -n','-e   equivalent to -vE','-E, --show-ends   display $ at end of each line',
   '-n, --number   number all output lines','-s, --squeeze-blank   suppress repeated empty output lines','-t   equivalent to -vT','-T, --show-tabs   display TAB characters as ^I',
   '-v, --show-nonprinting   use ^ and M- notation, except for LFD and TAB'],function(a){
-  var o=opts(a),all=o.has('A','show-all'),nb=o.has('b','number-nonblank'),num=nb||o.has('n','number'),k=0,bad=false,cont=false,blank=false;
+  var o=opts(a);
+  /* cat.c's getopt_long: "benstuvAET", and its long options by a unique prefix; anything else is refused before any input is read */
+  var CL=['number-nonblank','number','squeeze-blank','show-nonprinting','show-ends','show-tabs','show-all','help','version'];
+  var badS=o.f.replace(/[benstuvAET]/g,'').charAt(0);
+  if(badS){P.tryHelp('cat',"invalid option -- '"+badS+"'",1);return}
+  for(var lk in o.L){
+    var hit=CL.filter(function(n){return n.indexOf(lk)===0});
+    if(CL.indexOf(lk)>=0)continue;
+    if(hit.length===1){o.L[hit[0]]=o.L[lk];delete o.L[lk];continue}
+    if(!hit.length){P.tryHelp('cat',"unrecognized option '--"+lk+"'",1);return}
+    P.tryHelp('cat',"option '--"+lk+"' is ambiguous; possibilities:"+hit.map(function(n){return " '--"+n+"'"}).join(''),1);return;
+  }
+  var all=o.has('A','show-all'),nb=o.has('b','number-nonblank'),num=nb||o.has('n','number'),k=0,bad=false,cont=false,blank=false;
   var V=all||o.has('v','show-nonprinting')||o.has('e')||o.has('t'),E=all||o.has('E','show-ends')||o.has('e'),T=all||o.has('T','show-tabs')||o.has('t'),sq=o.has('s','squeeze-blank');
   function vis(l){ /* cat.c's -v: each byte as ^X, ^? or M- before it. A line already of UTF-8 bytes (printf '\303\251') is its bytes; other text, its UTF-8 */
     if(!V&&!T)return l;
