@@ -3780,7 +3780,7 @@ P.setup(function(){
     var f=P.cmds[n];
     function w(a,raw,words){
       var w0=words&&words[0]||'',b=w0.replace(/^.*\//,'');
-      if(w0.indexOf('/')>=0&&b!==n&&P.has(P.cmds,b)&&P.cmds[b]!==w){P.cmds[b](a,raw,words);return}
+      if(w0.indexOf('/')>=0&&b!==n&&P.has(P.cmds,b)&&P.cmds[b]!==w&&!(P.find(w0)||{}).prog){P.cmds[b](a,raw,words);return} /* a copy (cp /bin/date dd) is the program it was copied from */
       if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
       f.apply(this,arguments);
       P.queue(function(){var g=P.cmds[n];if(g!==w){f=g;P.cmds[n]=w}}); /* a program that loads when first run is itself from then on: it is looked for the same way */
