@@ -26,35 +26,37 @@ var CTLS=['adds980','adm2','adm3a','ambassador','cdc713','concept100','delta4000
   'hazeltine1510','heath19','hp2645','ibm3101','infoton100','iq120','iriscope200','ktm2','mmind','owl1200','pe550','regent200','smarterm',
   'tdv2220','tek4023','tek4025','teleray1061','tvi912','tvi920','versaterm','vip7200','vip7201','vip7800','vis200','vistar','vt100','vt132','vt52'];
 var EQUIV={vt102:'vt100',h19:'heath19',adm3:'adm3a',concept:'concept100'};
-var pending=null,ED=null,inCmd=false; /* a QUIT editor, waiting for start; the editor of this process; a command line it runs */
+/* the editors left by a QUIT, each waiting at its command level for start (release drops it); the editor in use; a command
+   line it runs */
+var PEND=[],ED=null,inCmd=false;
 var R0=M.resume,D0=M.drop;
-M.resume=function(){if(pending){var p=pending;pending=null;p();return true}return R0()};
-M.drop=function(){pending=null;D0()};
+M.resume=function(){var p=PEND[PEND.length-1];if(p&&p.lvl===S.level+1){PEND.pop();p.go();return true}return R0()};
+M.drop=function(){PEND=PEND.filter(function(p){return p.lvl<=S.level});D0()};
 function known(t){t=String(t).toLowerCase();if(P.has(EQUIV,t))t=EQUIV[t];return CTLS.indexOf(t)>=0?t:null}
 
 M.emacs=function(a){
-  var paths=[],ttp=null,query=false;
+  var paths=[],ttp=null;
   for(var i=0;i<a.length;i++){
     var x=a[i];
     if(x==='-ttp'||x==='-terminal_type'){if(i+1>=a.length){M.err('emacs: Expected argument missing. '+x);return}ttp=a[++i];continue}
-    if(x==='-query'){query=true;continue}
-    if(x==='-reset'){S.emacsTtp=null;continue}
+    if(x==='-query'||x==='-reset')continue; /* (the question is asked anyway) */
     if(x.charAt(0)==='-'){M.err('emacs: Specified control argument is not implemented by this command. '+x);return}
     paths.push(x);
   }
-  /* a command line run from the editor (^X^M, ^X^E): emacs.pl1 pushes a new invocation, a new editor inside this one, whose
+  /* every emacs is a new invocation (emacs.pl1 allocates its emacs_data each time), whose terminal-type question is
+     asked again unless -ttp names the type, as MR12.8's emacs does at each command level.
+     A command line run from the editor (^X^M, ^X^E): emacs.pl1 pushes a new invocation, a new editor inside this one, whose
      terminal-type question is its own (as at every new invocation) and is read on the lines under the minibuffer; its
      ^X^C goes back to the editor it was run from */
   var up=inCmd?ED:null,fin=null,rd=up?up.read:P.ask;
   if(up){P.queue(function(){return new Promise(function(res){fin=res;start()})});return}
-  if(ED&&pending){pending=null;ED.enter(paths);return} /* the editor left by a QUIT: emacs goes back into it */
+  /* (an editor left by a QUIT stays there for start: this is a new one, as on MR12.8) */
   start();
   function start(){
     if(ttp!==null){
       if(!known(ttp)){M.out('Unknown terminal type.');ask(true);return}
-      S.emacsTtp=known(ttp);go();return;
+      go();return;
     }
-    if(S.emacsTtp&&!query&&!up){go();return}
     ask(false);
   }
   function go(){if(up){ED=Editor(up);ED.nest(paths,fin)}else{ED=Editor();ED.enter(paths)}}
@@ -80,7 +82,7 @@ M.emacs=function(a){
       if(w.toLowerCase()==='quit'){if(up)fin();return}
       var t=known(w);
       if(!t){M.out('Unknown terminal type.');ask(true);return}
-      S.emacsTtp=t;go();
+      go();
     },true);
   }
 };
@@ -391,11 +393,14 @@ function Editor(up){ /* up: the editor whose command line started this one */
   }
 
   /* ---------- quitting, buffers and windows ---------- */
-  function listRow(b,flag){var t=flag+(b.mod?'*':' ')+b.name;return (b.path?t.padEnd(27)+b.path:t)}
+  /* e_interact_'s local-display-buffer-info: > the current buffer, < the previous one, * modified, and the pathname after
+     the name padded to 25 columns (at least one space); a row too long for the screen goes on in the next, after \c */
+  function listRow(b){var t=(b===cur?'>':b.name===prevName?'<':' ')+(b.mod?'*':' ')+b.name;return b.path?t+' '.repeat(Math.max(25-b.name.length,1))+b.path:t}
+  function listRows(L){return [].concat.apply([],L.map(function(b){return rowsOf(listRow(b),W)}))}
   function quit(){
     var mods=B.filter(function(b){return b.mod&&!(b.L.length===1&&!b.L[0])});
     if(!mods.length){leave(false);return}
-    local=['Modified Buffers:',''].concat(mods.map(function(b){return listRow(b,b===cur?'>':' ')}),['-------------------------']);
+    local=['Modified Buffers:',''].concat(listRows(mods),['-------------------------']);
     (function again(){
       ask('Modified buffers exist.  Quit?  ',function(s){
         s=s.trim();
@@ -406,7 +411,7 @@ function Editor(up){ /* up: the editor whose command line started this one */
     })();
   }
   function listBuffers(){ /* the newest buffer first; > the current one, < the one ^XB offers */
-    local=['Listing of Current Buffers',''].concat(B.slice().reverse().map(function(b){return listRow(b,b===cur?'>':b.name===prevName?'<':' ')}),[LDEND]);
+    local=['Listing of Current Buffers',''].concat(listRows(B.slice().reverse()),[LDEND]);
   }
   function selectBuffer(){
     var d=prevName;
@@ -1605,9 +1610,9 @@ function Editor(up){ /* up: the editor whose command line started this one */
     }
     if(!gone)draw();
   }
-  function breakKey(){ /* QUIT: the editor waits at a new command level; start (or emacs) comes back to it */
+  function breakKey(){ /* QUIT: the editor waits at a new command level; start comes back to it */
     S.level++;S.quit=true;pre=null;prompt=null;qr=null;
-    pending=function(){mb=['',''];mbGone=-1;phys=null;model=null;remark('Restarting from QUIT...');show()}; /* the screen was cleared at the QUIT */
+    PEND.push({lvl:S.level,go:function(){ED=API;mb=['',''];mbGone=-1;phys=null;model=null;remark('Restarting from QUIT...');show()}}); /* the screen was cleared at the QUIT */
     if(up&&!Sx){gone=true;var d=done;done=null;up.quitUnder();if(d)d();return} /* on the screen of the editor it was run from: that one stops too */
     leave(true);
   }
@@ -1620,7 +1625,7 @@ function Editor(up){ /* up: the editor whose command line started this one */
       return;
     }
     if(Sx)Sx.close();
-    if(!suspend){ED=null;pending=null}
+    if(!suspend)ED=null;
     if(d)d();
   }
   function show(){

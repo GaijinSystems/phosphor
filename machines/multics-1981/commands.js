@@ -1577,8 +1577,8 @@ M.later=later;
 cmd(['emacs'],function(a){later('emacsdoc.js',function(){});later('emacs.js',function(){M.emacs(a)})});
 cmd(['calendar'],function(a){later('calendar.js',function(){M.calendar(a)})});
 
-/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables, the terminal type Emacs was told */
-function procReset(){S.refs={};S.emacsTtp=null;AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
+/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables */
+function procReset(){S.refs={};AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
 
 /* ---------- command levels: QUIT leaves one behind; release and start take it away ---------- */
 cmd(['release','rl'],function(a){
