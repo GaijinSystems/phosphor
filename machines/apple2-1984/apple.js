@@ -762,13 +762,12 @@ function amper(t){
   return false;
 }
 function welcome(){ /* the site's welcome, word-wrapped to the screen */
-  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],coarse()?['','(tap the screen for a keyboard.)']:[]);
+  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],P.coarse?['',P.tapHint]:[]);
   L.forEach(function(l){
     var t=String(Array.isArray(l)?l[0]:l).replace(/[\u0001-\u0004]/g,'');
     wrap(t,39).forEach(function(x){say(x);cr()});
   });
 }
-function coarse(){return window.matchMedia&&matchMedia('(pointer:coarse)').matches}
 function wrap(t,w){
   var o=[];
   while(t.length>w){var k=t.lastIndexOf(' ',w);if(k<=0)k=w;o.push(t.slice(0,k));t=t.slice(k).replace(/^ /,'')}
@@ -781,7 +780,7 @@ function terminal(w,args,then){ /* Zork, and the site's own text commands, on th
   if(!P.has(P.cmds,name)){bell();then();return}
   leave(function(){
     P.cmds[name](a,(name+' '+args).trim(),[name].concat(args.split(/\s+/).filter(Boolean)));
-  },then,true);
+  },then);
 }
 /* ---------- Zork on the Apple's own screen, as Infocom's Apple II interpreter (revisions F to M) played it ----------
    From Eric Smith's disassembly of that interpreter (github.com/brouhaha/a2zip, zip-late.asm), and as revision K
@@ -899,14 +898,12 @@ function zstop(words){ /* the interpreter stops and hangs: keys go nowhere, and 
   if(Z.col)znl();zput(words);
   zkey(function k(c){if(c!==3){waitKey(k);return}Z=null;col80=false;layout();boot()});
 }
-function leave(what,then,hint){ /* off the Apple's screen to the terminal's own, and back on a key */
+function leave(what,then){ /* off the Apple's screen to the terminal's own, and back on a key */
   var keep=mode;
   closeScreen();
   P.queue(what);
-  if(hint){
-    P.queue(function(){P.typeLine('(press any key to go back to the apple.)','dim')});
-    P.queue(function(){return P.readKey('',true)});
-  }
+  P.queue(function(){P.typeLine('(press any key to go back to the apple.)','dim')});
+  P.queue(function(){return P.readKey('',true)});
   P.queue(function(){openScreen(function(){mode=keep==='getln'?'busy':keep;then()})});
 }
 

@@ -23,6 +23,7 @@ login failed: User authorization failure
 closed door:  yes
 mail notice:  You have 1 new Mail message.
 offline:      %SYSTEM-F-UNREACHABLE, remote node is not currently reachable
+disk full:    %SYSTEM-F-EXDISKQUOTA, disk quota exceeded
 
 == banner ==
 PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07

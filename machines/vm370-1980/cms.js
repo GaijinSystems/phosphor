@@ -917,11 +917,9 @@ P.setup(function(){
   V.setupDirectory();
   V.setupDisks();
   P.setPrompt(function(){return ''}); /* a typewriter on CP and CMS: no prompt, whatever prompt: the site sets for the shells */
-  ['help','mail'].forEach(function(k){ /* words the engine knows: here CP and CMS take them, as any other line */
-    if(P.has(P.cmds,k))P.cmds[k]=function(a,raw,w,typed){V.input(asTyped(raw,typed))}; /* with its blanks, as the fallback's */
-  });
-  P.fallback=function(word,raw,args,typed){P.status(0);V.input(asTyped(raw,typed));return true};
-  function asTyped(raw,typed){return typeof typed==='string'?typed:raw} /* typed: the line with its blanks, where the engine gives it */
+  function toCP(a,raw,w,typed){V.input(typeof typed==='string'?typed:raw)} /* a line to CP or CMS; typed: the line with its blanks, where the engine gives it */
+  ['help','mail'].forEach(function(k){if(P.has(P.cmds,k))P.cmds[k]=toCP}); /* words the engine knows: here CP and CMS take them, as any other line */
+  P.fallback=function(word,raw,args,typed){P.status(0);toCP(args,raw,word,typed);return true};
   P.blank=function(){V.input('')}; /* an empty line: CMS answers it, and the first one after IPL runs the profile */
   /* HT: what is typed from here to the ready message is not, but for error messages (Command and Macro Reference, HT).
      While a CMS command runs (V.cap) its lines go through V.pend, a line at a time, as an EXEC's do (exec.js) */

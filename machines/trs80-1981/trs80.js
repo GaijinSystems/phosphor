@@ -702,13 +702,12 @@ function joke(u){
   return true;
 }
 function welcome(){
-  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],coarse()?['','(tap the screen for a keyboard.)']:[]);
+  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],P.coarse?['',P.tapHint]:[]);
   L.forEach(function(l){
     var t=String(Array.isArray(l)?l[0]:l).replace(/[\u0001-\u0004]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-');
     wrap(t,63).forEach(function(x){line(x.replace(/[^\x20-\x7e]/g,'?'))});
   });
 }
-function coarse(){return window.matchMedia&&matchMedia('(pointer:coarse)').matches}
 function wrap(t,w){
   var o=[];
   while(t.length>w){var k=t.lastIndexOf(' ',w);if(k<=0)k=w;o.push(t.slice(0,k));t=t.slice(k).replace(/^ /,'')}
@@ -720,7 +719,7 @@ function terminal(w,args,then){
   if(!P.has(P.cmds,name)){then();return}
   leave(function(){
     P.cmds[name](a,(name+' '+args).trim(),[name].concat(args.split(/\s+/).filter(Boolean)));
-  },then,true);
+  },then);
 }
 /* ---------- Zork on the Model III's own screen, as Infocom's TRS-80 interpreter played it ----------
    As Infocom's Model III interpreter of 1982 draws it (ZORK/CMD with Zork I release 25, on TRSDOS 1.3, run on an
@@ -804,13 +803,11 @@ function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game
     Z=null;cp=0;dosError(35);
   });
 }
-function leave(what,then,hint){ /* off the Model III's screen to the terminal's own, and back on a key */
+function leave(what,then){ /* off the Model III's screen to the terminal's own, and back on a key */
   closeScreen();
   P.queue(what);
-  if(hint){
-    P.queue(function(){P.typeLine('(press any key to go back to the trs-80.)','dim')});
-    P.queue(function(){return P.readKey('',true)});
-  }
+  P.queue(function(){P.typeLine('(press any key to go back to the trs-80.)','dim')});
+  P.queue(function(){return P.readKey('',true)});
   P.queue(function(){openScreen(function(){mode='busy';then()})});
 }
 

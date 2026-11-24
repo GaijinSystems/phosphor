@@ -29,9 +29,8 @@ Phosphor.setup(function(P){
 var MB=P.vmsMailbox,X=null;
 var MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 function up(s){return String(s).toUpperCase()}
-function p2(n){return String(n).padStart(2,'0')}
 function day(d){return String(d.getDate()).padStart(2)+'-'+MON[d.getMonth()]+'-'+d.getFullYear()} /* the date in DIRECTORY, the day padded with a blank:  4-NOV-1988 */
-function stamp(d){return day(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())} /* and in a message's heading, to the second */
+function stamp(d){return day(d)+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())} /* and in a message's heading, to the second */
 function tab(k,v){return (k+':').padEnd(8)+v} /* "From:" and a tab, as the glass shows it */
 function err(){X.err.apply(null,arguments)}
 function cli(kind,word){err(kind==='verb'?'%CLI-W-IVVERB, unrecognized command verb - check validity and spelling':'%CLI-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(word)+'\\')}
@@ -296,7 +295,7 @@ function spawn(cmd,then){
   (function sub(){
     P.ask('$ ',function(l){
       if(l===null||l===P.INT){sub();return}
-      if(/^\s*\$?\s*lo(g(o(u(t)?)?)?)?\b/i.test(l)){var d=P.now();P.typeLine('  Process '+name+' logged out at '+stamp(d)+'.'+p2(Math.floor(d.getMilliseconds()/10)));back();return}
+      if(/^\s*\$?\s*lo(g(o(u(t)?)?)?)?\b/i.test(l)){P.typeLine('  Process '+name+' logged out at '+P.vmsAbsTime(P.now()));back();return}
       P.exec(l);P.queue(sub);
     },true);
   })();

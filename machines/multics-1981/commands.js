@@ -303,7 +303,7 @@ function af(str){ /* an active function's value */
 M.af=af;
 function quote(s){return '"'+String(s).replace(/"/g,'""')+'"'}
 
-var CMD=Object.create(null),AF=Object.create(null),PRE=Object.create(null),TERM={};
+var CMD=Object.create(null),AF=Object.create(null),PRE=Object.create(null),TERM=Object.create(null);
 M.CMD=CMD;M.AF=AF;
 function cmd(names,run,o){names.forEach(function(n){CMD[n]=Object.assign({name:names[0],run:run},o||{})})}
 M.cmd=cmd;
@@ -341,7 +341,7 @@ function exec(W){
   var n=W[0],a=W.slice(1);
   charge();
   if(Array.isArray(n)){err('command_processor_: Parentheses do not balance.');return}
-  if(P.has(TERM,n)&&!P.has(CMD,n)){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
+  if(TERM[n]&&!CMD[n]){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
   /* the search rules: a name this process has already found (its initiated segments), then the working directory, then
      the libraries. So a program in the working directory runs in place of the command of the same name, unless the
      command was used first; it stays bound until terminate_refname or new_proc (MR12.8: who, then pl1 who, still the
@@ -2256,10 +2256,10 @@ function startUp(why,brief){ /* the start_up.ec in the home directory unless log
 }
 
 /* ---------- the site's own text commands ---------- */
+function toCP(a,raw){line(raw)}
 Phosphor.setup(function(Q){
-  Object.keys(Q.cmds).forEach(function(k){ /* the site's text commands; Multics's own help and mail win */
-    TERM[k]=Q.cmds[k];Q.cmds[k]=function(a,raw){line(raw)}; /* everything comes to the command processor */
-  });
+  Object.assign(TERM,Q.cmds); /* the site's text commands; Multics's own help and mail win */
+  Object.keys(TERM).forEach(function(k){Q.cmds[k]=toCP}); /* everything comes to the command processor */
   Q.fallback=function(word,raw){Q.status(0);line(raw);return true};
   Q.setPrompt(ready);
   GUEST.home=Q.st.home;

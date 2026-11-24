@@ -148,14 +148,14 @@ function lookup(word){ /* {c} or {amb} or {} */
 }
 
 /* ---------- running a program: the name at the prompt, R, RUN, or a device and name ---------- */
-var GAMEMAP={adventure:'adventure',dungeon:'dungeon'}; /* the <GAMES> that run, and the command behind each */
+var GAMES={adventure:1,dungeon:1}; /* the <GAMES> that run, each by the command of its name */
 var PROG={};
 function runFile(r,a){ /* r from find1: start what is behind it, with the rest of the line */
   var nm=r.e.name,path=(r.abs==='/'?'':r.abs)+'/'+r.e.key;
   if(r.e.node.bin&&P.saved('advent/'+P.fold(path))&&P.has(P.cmds,'adventure')){P.cmds.adventure([],'adventure',['adventure',path]);return} /* a SAVEd ADVENTURE core image */
   if(P.advent&&!(r.abs==='/games'&&nm==='adventure'))P.advent.core=null; /* another program replaces the stopped one */
   if(userExe(r)){later('lang.js',function(){if(!P.tops20.lang.runExe(r.e.node))err('?File is not in SAVE or EXE format')});return} /* one LINK saved */
-  if(r.abs==='/games'&&P.has(GAMEMAP,nm)&&P.has(P.cmds,GAMEMAP[nm])){P.cmds[GAMEMAP[nm]]([],GAMEMAP[nm],[GAMEMAP[nm]]);return}
+  if(r.abs==='/games'&&P.has(GAMES,nm)&&P.has(P.cmds,nm)){P.cmds[nm]([],nm,[nm]);return}
   if(r.abs==='/subsys'&&P.has(PROG,nm)){PROG[nm](a||[]);return}
   if(r.abs==='/games'&&r.e.ext==='exe'&&prime()){err('?Games may not be played during prime time');return} /* a game the site has switched off: the site's rule; after hours the EXEC's own answer below */
   if(r.e.ext!=='exe'||!r.e.node.bin){err('?File is not in SAVE or EXE format');return}
@@ -579,7 +579,6 @@ function info(a){
    header lines, a blank line, the text and a line of ========. The site's letter is the first message in the guest's,
    from the site's owner. RDMAIL and the EXEC's mail check read the file. ---------- */
 var MHOST='DEC20',ZONE=(function(){try{var z=new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(new Date()).filter(function(x){return x.type==='timeZoneName'})[0].value;return /^[A-Z]{3}$/.test(z)?z:'EST'}catch(e){return 'EST'}})();
-function mailSent(){return new Date(P.st.login.getTime()-36e5*3)}
 function mboxNode(home){var n=P.find((home==='/'?'':home)+'/mail.txt.1',true);return n&&n.type==='f'?n:null}
 function mstamp(d){var y=d.getFullYear();return String(d.getDate()).padStart(2)+'-'+MON3[d.getMonth()]+'-'+(y>=1900&&y<2000?String(y).slice(2):y)+' '+tod(d)+'-'+ZONE} /* the date on a message's first line: ODTIM's own form, with the zone (mailer.mac) */
 function mdate(d){return d.getDate()+' '+MON3[d.getMonth()]+' '+d.getFullYear()+' '+P.p2(d.getHours())+P.p2(d.getMinutes())+'-'+ZONE} /* its Date: header: ODTIM with OT%4YR, OT%SPA, OT%NCO, OT%NSC, OT%TMZ (mailer.mac) */
@@ -619,7 +618,7 @@ function mailWho(m){var f=(m.head.from||'').replace(/^.*<([^>]*)>.*$/,'$1');retu
 function myMail(){return mailbox(S.home)}
 function newMail(home){var n=mboxNode(home||S.home);return !!n&&!(n.readAt>=n.date)} /* MALCHK: written since it was last read (RDMAIL, or TYPE, reads it) */
 function mailFrom(){ /* MALCHK (execsu.mac): "from %2M at %3\%4E", who last wrote MAIL.TXT.1 and when, with the date too once that is a day ago */
-  var n=mboxNode(S.home),M=myMail(),m=M[M.length-1],d=n?n.date:mailSent();return 'from '+(m?mailWho(m):up(P.profile.owner))+' at '+(P.now()-d>=864e5?day(d)+' ':'')+tod(d);
+  var n=mboxNode(S.home),M=myMail(),m=M[M.length-1],d=n?n.date:P.mailSent();return 'from '+(m?mailWho(m):up(P.profile.owner))+' at '+(P.now()-d>=864e5?day(d)+' ':'')+tod(d);
 }
 /* OPERATOR has WHEEL and OPERATOR capabilities: ENABLE makes them work ($), DISABLE puts them away (@).
    Anyone may ENABLE, as in the real EXEC; for anyone else the $ is all it changes. */
@@ -908,7 +907,7 @@ INFO['ARCHIVE-STATUS'].run=function(){ /* the files here with archiving asked fo
 /* A program in this job (a fork): GET and MERGE load one, START runs it, SAVE writes it out; with none, the EXEC says
    "?No program" (execp.mac .START, .CONT5, .SAVE, .RESS1, $REENT) or, for the fork commands, "?No current fork" */
 function userExe(r){return r.e.node.bin&&r.e.node.type!=='d'&&/^EXE1 /.test(String(P.text(r.e.node)[0]||''))}
-function canRun(r){return userExe(r)||r.abs==='/games'&&P.has(GAMEMAP,r.e.name)&&P.has(P.cmds,GAMEMAP[r.e.name])||r.abs==='/subsys'&&P.has(PROG,r.e.name)}
+function canRun(r){return userExe(r)||r.abs==='/games'&&P.has(GAMES,r.e.name)&&P.has(P.cmds,r.e.name)||r.abs==='/subsys'&&P.has(PROG,r.e.name)}
 function getProg(a,raw){
   if(!a[0]){err('?Filename was not specified');return}
   var r=program(a[0],null);
@@ -1117,7 +1116,7 @@ var T20=P.tops20={
   newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
   writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
   users:users,known:known,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
-  bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,mailSent:mailSent,guest:function(){return GUEST},
+  bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,guest:function(){return GUEST},
   ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,newMail:newMail,mailMake:mailMake,mailWho:mailWho,mplain:mplain,mstamp:mstamp,mdate:mdate,MHOST:MHOST,
   fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
 };
@@ -1134,8 +1133,8 @@ Phosphor.setup(function(Q){
   S.last=new Date(Q.now().getTime()-(26*60+43)*6e4-17e3);WELCOME=Q.profile.welcome;
   Q.profile.mailNotice=''; /* the EXEC says it itself, after the LOGIN.CMD files */
   if(Q.profile.mail.length&&!mboxNode(GUEST.home)){ /* the site's letter, delivered to the guest's MAIL.TXT.1 three hours before this login */
-    mailWrite(GUEST.home,[mailMake(up(Q.profile.owner),up(GUEST.user),'','Welcome',Q.profile.mail.slice(),mailSent())],GUEST.user);
-    mboxNode(GUEST.home).date=mailSent();
+    mailWrite(GUEST.home,[mailMake(up(Q.profile.owner),up(GUEST.user),'','Welcome',Q.profile.mail.slice(),P.mailSent())],GUEST.user);
+    mboxNode(GUEST.home).date=P.mailSent();
   }
   Q.profile.welcome=[function(){Q.queue(function(){say(WELCOME);afterLogin()});return jobLine(Q.now())[0]}];
   var B=Q.profile.raw.boot||[],n=Q.now(),i; /* the CTY: the date the monitor has, and SYSJOB starting (KLH10's TOPS-20 boot) */
@@ -1146,8 +1145,7 @@ Phosphor.setup(function(Q){
   if(i>=0)B.splice(i+1,0,'','SYSJOB started at '+String(n.getDate()).padStart(2)+'-'+MON3[n.getMonth()]+'-'+n.getFullYear()+' '+P.p2(n.getHours())+P.p2(n.getMinutes())+' @300');
   hlpPut(Q);
 });
-P.command({names:['help'],noHelpFlag:true,terminal:true,run:function(a,raw){parseLine(raw)}}); /* HELP ? on one line lists the subjects */
-P.command({names:['mail'],noHelpFlag:true,terminal:true,run:function(a,raw){parseLine(raw)}});
+P.command({names:['help','mail'],noHelpFlag:true,run:function(a,raw){parseLine(raw)}}); /* the EXEC's own: HELP ? on one line lists the subjects */
 
 /* ---------- a line: the command, its guide words dropped, its fields; or a program in SYS: ---------- */
 function go(c,a,raw){

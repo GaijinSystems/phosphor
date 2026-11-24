@@ -1172,7 +1172,7 @@ P.onInterrupt=(function(was){return function(t){
 }})(P.onInterrupt);
 P.setup(function(){ /* the owner's letter, in GUEST's NEWMAIL: sent three hours before the login, as on SET-UP's MAIL page */
   if(!P.profile.mail.length)return;
-  var t=new Date((P.st.login||P.now()).getTime()-36e5*3);t.setMilliseconds(0);
+  var t=P.mailSent();t.setMilliseconds(0);
   var owner=up(P.st.owner||'operator'); /* a local sender is named without the node, as VAX/VMS V4.6 MAIL shows them */
   mailWrite('guest',[{f:'NEWMAIL',d:t.getTime(),from:owner,to:'GUEST',subj:'Welcome',isNew:true,body:['\u0002']}]);
   var n=P.find(mailPath('guest'),true);if(n)n.date=t;
@@ -1205,6 +1205,7 @@ verb('mail',3,mailRun,['subject','edit','self']);
    SYS$SYSROOT:[SYSMAINT] */
 var OUT=false; /* the visitor's line, TXA2:, has no one logged in since a LOGOUT */
 P.vmsOut=function(){return OUT};
+P.vmsAbsTime=absTime;
 var LAST={},FAILS={}; /* each user's last interactive login, and the wrong passwords typed for it since */
 var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 /* an idle terminal line: Username: comes only once RETURN (or CTRL/C) is pressed, after the boot, a LOGOUT or a failed login,
@@ -1252,7 +1253,7 @@ function helpLib(lib,files,then,keep){ /* the library's text, loading it (and HE
   });
 }
 P.helpLib=helpLib;
-P.command({names:['help'],noHelpFlag:true,terminal:true,run:function(a,raw,w){
+P.command({names:['help'],noHelpFlag:true,run:function(a,raw,w){
   var s=String(raw||'').replace(/^\s*\$?\s*/,''),v=String(w&&w[0]||'help'),noprompt=false,bad=null,m;
   if(s.toLowerCase().indexOf(v.toLowerCase())===0)s=s.slice(v.length);
   if(/\//.test(v))s=v.slice(v.indexOf('/'))+' '+s; /* the verb's own qualifiers, if the line came split there */

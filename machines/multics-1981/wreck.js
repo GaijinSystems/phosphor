@@ -115,8 +115,8 @@ function up(m){ /* Multics comes up as far as the answering service, which canno
   P.typeLine('');
 }
 function ready(){ /* setup.alm's ready message */
-  var n=P.now(),D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  P.typeLine('bos '+BOSV+' at '+n.getHours()+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+' '+M.zone()+' '+D[n.getDay()]+' '+(n.getMonth()+1)+'/'+n.getDate()+'/'+P.p2(n.getFullYear()%100));
+  var n=P.now();
+  P.typeLine('bos '+BOSV+' at '+n.getHours()+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+' '+M.zone()+' '+P.days[n.getDay()]+' '+(n.getMonth()+1)+'/'+n.getDate()+'/'+P.p2(n.getFullYear()%100));
 }
 function bos(){ready();ask()}
 function ask(){P.ask('',function(l){if(l===null||l===P.INT){ask();return}command(String(l).trim().toLowerCase())},true)}

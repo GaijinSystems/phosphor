@@ -15,6 +15,7 @@ unix:      no
 login:     no
 hostname:  apple
 offline:   no modem detected.
+disk full: Insufficient disk space
 destroy:   yes
 
 `);

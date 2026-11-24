@@ -373,10 +373,7 @@ function toVms(){ /* program I/O mode: the terminal is VMS's again, reading on w
 }
 
 /* ---------- stand-alone BACKUP ---------- */
-function stamp(){ /* $ASCTIM's absolute time: the day padded with a blank, hundredths of a second */
-  var d=P.now(),M=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-  return String(d.getDate()).padStart(2,' ')+'-'+M[d.getMonth()]+'-'+d.getFullYear()+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())+'.'+P.p2(Math.floor(d.getMilliseconds()/10));
-}
+function stamp(){return P.vmsAbsTime(P.now())} /* $ASCTIM's absolute time, now */
 function standalone(){ /* stand-alone BACKUP V4.6, as it starts (seen under SIMH from the V4.6 kit) */
   RESUME=null;
   P.typeLine('');P.typeLine('');

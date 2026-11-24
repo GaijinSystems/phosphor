@@ -97,9 +97,8 @@ function shown(k,n){return !n.hidden&&k.charAt(0)!=='.'}
 function rest(raw){return raw.replace(/^\s*\S+\s?/,'')} /* the line after the command word */
 function stampD(d){return String(d.getMonth()+1).padStart(2)+'-'+P.p2(d.getDate())+'-'+P.p2(d.getFullYear()%100)}
 function stampT(d){var h=d.getHours();return String(h%12||12).padStart(2)+':'+P.p2(d.getMinutes())+(h<12?'a':'p')}
-var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 var echoOn=true,promptStr='$P$G',VERSION='MS-DOS Version 3.30'; /* COMMAND.COM's "MS-DOS Version %1.%2" */
-function today(){var n=P.now();return DAYS[n.getDay()]+' '+P.p2(n.getMonth()+1)+'-'+P.p2(n.getDate())+'-'+n.getFullYear()}
+function today(){var n=P.now();return P.days[n.getDay()]+' '+P.p2(n.getMonth()+1)+'-'+P.p2(n.getDate())+'-'+n.getFullYear()}
 function clock(){ /* the time with its hundredths, as TIME and PROMPT $T show it */
   var n=P.now();
   return String(n.getHours()).padStart(2)+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+'.'+P.p2(Math.floor(new Date().getMilliseconds()/10));
@@ -612,13 +611,12 @@ function program(n,raw,a,w){ /* a file found as a program: a batch file read, a 
   later(['x86.js','debug.js'],function(){P.dos.exec(n,path,tail)});
   return true;
 }
-var MONS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 ext(['chkdsk'],'chkdsk.com',function(a,raw,w){
   var dr=(names(args(w))[0]||(onA()?'A:':'C:')).charAt(0).toUpperCase();
   if(floppy(dr+':'))return;
   if(dr==='C'&&cState()==='blank'){nonDos(/\/f/i.test(raw));return} /* /F, or C:/F as one word */
   var u=usage(dr),l=label(dr),L=[''];
-  if(l){var d=P.find(labelAt(dr),true).date;L=['Volume '+l.padEnd(11)+' created '+MONS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'']} /* the volume line in place of the first blank one */
+  if(l){var d=P.find(labelAt(dr),true).date;L=['Volume '+l.padEnd(11)+' created '+P.months[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+((d.getHours()%12)||12)+':'+P.p2(d.getMinutes())+(d.getHours()<12?'a':'p'),'']} /* the volume line in place of the first blank one */
   L.push(bytes(u.total,'total disk space'));
   [[u.hid,'hidden files'],[u.dirs,'directories'],[u.files,'user files']].forEach(function(x){if(x[0][0])L.push(bytes(x[0][1],'in '+x[0][0]+' '+x[1]))}); /* a kind there is none of is left out (CHKDSK's REPORT) */
   P.say(L.concat([bytes(u.free,'available on disk'),''],memory()));

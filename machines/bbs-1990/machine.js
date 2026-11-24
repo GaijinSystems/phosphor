@@ -15,6 +15,7 @@ shell:     dos
 unix:      no
 login:     no
 offline:   NO CARRIER
+disk full: Insufficient disk space
 
 == banner ==
 PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07

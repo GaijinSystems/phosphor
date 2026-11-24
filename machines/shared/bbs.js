@@ -119,7 +119,7 @@ function siteFiles(){ /* the home folder's files a caller could read: nothing hi
 }
 function firstText(L){for(var i=0;i<L.length;i++){var t=plainOf(P.lineOf(L[i])[0]).trim();if(t)return t}return ''}
 function bases(){
-  var C=S.C,sys=C.sysop,mailAt=P.st.login.getTime()-36e5*3,B=[],own=siteFiles();
+  var C=S.C,sys=C.sysop,mailAt=P.mailSent().getTime(),B=[],own=siteFiles();
   var gen={id:'general',name:'General',posts:[]},G=gone();
   if(G.msgs){ /* the message base deleted: the bases as the configuration names them, with nothing in them but what callers have posted since */
     B.push(gen);

@@ -17,6 +17,7 @@ unix:      no
 login:     no
 hostname:  pc
 not found: Bad command or file name
+disk full: Insufficient disk space
 offline:   no modem detected.
 destroy:   yes
 
