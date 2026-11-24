@@ -2,6 +2,7 @@
    2400 bps modem, which dials a bulletin board when it comes up (dialer.js); the board is in ../shared/bbs.js and
    the modem in ../shared/modem.js. At the modem's own prompt only AT commands do anything.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
+   A full disk is what a WWIV board of 1990 told a caller whose message would not fit (WWIV 4.12, MSGBASE.C, August 1990).
    Same text format as the site files; see README.md. Do not type a backtick or a dollar sign
    followed by { between the two backticks below. */
 Phosphor.content(String.raw`
@@ -15,7 +16,7 @@ shell:     dos
 unix:      no
 login:     no
 offline:   NO CARRIER
-disk full: Insufficient disk space
+disk full: Sorry, not enough disk space left.
 
 == banner ==
 PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07

@@ -2393,12 +2393,12 @@ P.onInterrupt=function(t){ /* t: at a read that takes ^C, which a program that c
 };
 P.bsdRun.c=runC;
 /* the a.out command: what csh does with a file a command's name finds (sh.exec.c): no file, Command not found.; no x in its
-   mode, Permission denied.; an object file whose header is a .o's, run as it is (it faults at once); a file of no known magic
+   mode (an s there is set-user-id with x: a setuid program runs, -rwsr-xr-x), Permission denied.; an object file whose header is a .o's, run as it is (it faults at once); a file of no known magic
    number is a shell script, run by sh (an empty one does nothing) */
 P.command({names:['a.out'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
   var word=w&&w[0]||'a.out',n=P.bsdAout.find(word);
   if(!n){P.typeLine(word+': Command not found.','err');P.status(1);return}
-  if(!/^...x/.test(P.modeOf(n))&&!(P.isRoot&&P.isRoot()&&/x/.test(P.modeOf(n)))){P.typeLine(word+': Permission denied.','err');P.status(1);return}
+  if(!/^...[xs]/.test(P.modeOf(n))&&!(P.isRoot&&P.isRoot()&&/[xst]/.test(P.modeOf(n)))){P.typeLine(word+': Permission denied.','err');P.status(1);return}
   var o=P.bsdAout.obj(n);
   if(!o){
     if(n.bin){P.typeLine(word+': Permission denied.','err');P.status(1);return}

@@ -2,6 +2,7 @@
    for Christmas 1980 and running TRSDOS 1.3 since that summer, on its 64 by 16 screen. The glass is the Model III's
    own screen here: trs80.js draws it.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
+   A full disk is TRSDOS 1.3's error 27, Disk Space Full (the Model III Disk System Owner's Manual's error codes; DOSERR in trs80.js).
    Same text format as the site files; see README.md. Do not type a backtick or a dollar sign
    followed by { between the two backticks below. */
 Phosphor.content(String.raw`
@@ -16,7 +17,7 @@ unix:      no
 login:     no
 hostname:  trs80
 offline:   no modem detected.
-disk full: Insufficient disk space
+disk full: Disk Space Full
 destroy:   yes
 
 `);
