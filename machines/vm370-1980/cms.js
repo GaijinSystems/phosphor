@@ -911,7 +911,7 @@ V.sort=function(a){
 /* ---------- start: the directory, the disks, the first logon ---------- */
 P.setup(function(){
   V.owner=up(P.profile.owner).replace(/[^A-Z0-9$#@]/g,'').slice(0,8)||'OPERATOR';
-  V.letter=P.profile.mail.slice();P.profile.mail=[]; /* the letter comes through the reader, not the terminal's notice */
+  V.letter=P.profile.mail.slice();P.profile.mailNotice=''; /* the letter comes through the reader, not the terminal's notice (SET-UP's MAIL page still shows it) */
   V.welcome=P.profile.welcome.slice();
   V.lmTime=new Date(P.now().getTime()-((P.now().getHours()+6)*36e5));V.lmTime.setHours(7,58,12);
   V.setupDirectory();
