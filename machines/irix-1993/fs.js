@@ -46,9 +46,8 @@ Phosphor.setup(function(P){
      letter with no To:, a blank line, the letter, a blank line; the dates with sendmail's numeric zone */
   (function(){
     var n=P.find('/usr/mail/'+ST.user,true),B=n&&P.body(n);if(!B||!B.length||!/^From /.test(P.lineOf(B[0])[0]))return;
-    var t=n.date,p2=P.p2,D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    var o=-t.getTimezoneOffset(),zone=(o<0?'-':'+')+p2(Math.floor(Math.abs(o)/60))+p2(Math.abs(o)%60);
-    var b=D[t.getDay()]+', '+t.getDate()+' '+M[t.getMonth()]+' '+p2(t.getFullYear()%100)+' '+p2(t.getHours())+':'+p2(t.getMinutes())+':'+p2(t.getSeconds())+' '+zone;
+    var t=n.date,p2=P.p2;
+    var b=P.days[t.getDay()]+', '+t.getDate()+' '+P.months[t.getMonth()]+' '+p2(t.getFullYear()%100)+' '+p2(t.getHours())+':'+p2(t.getMinutes())+':'+p2(t.getSeconds())+' '+P.zoneNum(t);
     var U=new Date(t.getTime()+t.getTimezoneOffset()*6e4),id='AA'+String(200+Math.floor(t.getTime()/1000)%700).padStart(5,'0');
     var host=ST.domain?ST.hostname+'.'+ST.domain:ST.hostname;
     n.body=['From '+OWNER+'  '+P.ctime(t)+' '+t.getFullYear(),'Received: by '+host+' (920330.SGI/920502.SGI)','\tfor '+ST.user+' id '+id+'; '+b,'Date: '+b,'From: '+OWNER,

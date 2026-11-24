@@ -440,12 +440,10 @@ var PAGES={"man1/adb.1":"\u0002\u0003ADB(1)              UNIX Programmer's Manua
 "man8/vipw.8":"\u0002\u0003VIPW(8)             UNIX Programmer's Manual              VIPW(8)\u0002\u0004NAME\n     vipw - edit the password file\u0002\u0002SYNOPSIS\n     vipw\u0002\u0002DESCRIPTION\n     Vipw edits the password file while setting the appropriate\n     locks, and does any necessary processing after the password\n     file is unlocked.  If the password file is already being\n     edited, then you will be told to try again later.  The vi\n     editor will be used unless the environment variable EDITOR\n     indicates an alternate editor. Vipw performs a number of\n     consistency checks on the password entry for root, and will\n     not allow a password file with a ``mangled'' root entry to\n     be installed.\u0002\u0002SEE ALSO\n     passwd(1), passwd(5), adduser(8), mkpasswd(8)\u0002\u0002FILES\n     /etc/ptmp\u0002\"\u0001\u001aMay 19, 1986                          1\n"};
 var LINKS={"man1/checkeq.1":"man1/eqn.1","man1/chfn.1":"man1/passwd.1","man1/chsh.1":"man1/passwd.1","man1/edit.1":"man1/ex.1","man1/egrep.1":"man1/grep.1","man1/enroll.1":"man1/xsend.1","man1/explain.1":"man1/diction.1","man1/fgrep.1":"man1/grep.1","man1/indxbib.1":"man1/lookbib.1","man1/neqn.1":"man1/eqn.1","man1/page.1":"man1/more.1","man1/reset.1":"man1/tset.1","man1/spellin.1":"man1/spell.1","man1/spellout.1":"man1/spell.1","man1/uncompress.1":"man1/compress.1","man1/unexpand.1":"man1/expand.1","man1/uudecode.1c":"man1/uuencode.1c","man1/xget.1":"man1/xsend.1","man1/zcat.1":"man1/compress.1","man6/cfscores.6":"man6/canfield.6","man6/snscore.6":"man6/snake.6","man8/accton.8":"man8/sa.8","man8/fasthalt.8":"man8/fastboot.8","man8/flcopy.8v":"man8/arff.8v","man8/quotaoff.8":"man8/quotaon.8","man8/umount.8":"man8/mount.8","man8/uucpd.8c":"man8/uucico.8c"}; /* the .so pages: man reads the page named */
 var MADE=Object.create(null); /* the pages formatted into /usr/man/catN since boot: the next man of one reads it from there */
-function page(k){
-  var d=P.now(),date='Printed '+(d.getMonth()+1)+'/'+d.getDate()+'/'+P.p2(d.getFullYear()%100); /* tmac.an: Printed \n(mo/\n(dy/\n(yr */
-  var L=PAGES[k].replace(/\u0002([\s\S])/g,function(m,n){return '\n'.repeat(n.charCodeAt(0))})
-    .replace(/\u0001([\s\S])([^\n]*)/g,function(m,c,rest){var col=c.charCodeAt(0);return (date.length<col?date.padEnd(col):date+' ')+rest}).split('\n');
-  if(L[L.length-1]==='')L.pop();
-  return L;
+function page(k){ /* ../shared/unix.js */
+  return P.manText(PAGES[k],function(t,date){
+    return t.replace(/\u0001([\s\S])([^\n]*)/g,function(m,c,rest){var col=c.charCodeAt(0);return (date.length<col?date.padEnd(col):date+' ')+rest});
+  });
 }
 var ORDER='1nl6823457po',SECT1='1nlo'; /* man.c: the sections looked through, in order; with section 1 only these */
 function find(sec,name,sub){
@@ -460,8 +458,7 @@ P.command({names:['man'],path:'/usr/ucb',noHelpFlag:true,help:'the manual',
   run:function(a){
     /* 4.3BSD's ucb/man.c: man [ - ] [ -t ] [ -M path ] [ section ] name ..., or -k (apropos) and -f (whatis). A page with no formatted copy
        in /usr/man/catN yet is formatted first ("Reformatting page.  Wait... done"); then it goes through more -s on a terminal, and
-       as it is down a pipe. A .so page is the page it names, its formatted copy that one's. The terminal's own commands keep the
-       terminal's pages */
+       as it is down a pipe. A .so page is the page it names, its formatted copy that one's */
     if(!a.length){P.typeLine('Usage: man [ section ] name ...','err');P.status(1);return}
     var A=a.slice(),nomore=false;
     while(A.length&&A[0].charAt(0)==='-'){
@@ -487,7 +484,6 @@ P.command({names:['man'],path:'/usr/ucb',noHelpFlag:true,help:'the manual',
       }
       var k=find(sec,x,sub);
       if(k){if(LINKS[k])k=LINKS[k];show(page(k),k);continue}
-      if(P.has(P.man,x)&&P.own(x)){out.push({L:P.manPage(x),plain:nomore,pct:true});continue}
       if(!sec)P.typeLine('No manual entry for '+x+'.');
       else P.typeLine('No entry for '+x+' in section '+sec+sub+' of the manual.');
     }

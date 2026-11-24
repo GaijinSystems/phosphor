@@ -7,10 +7,8 @@
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
 function st(n){P.queue(function(){P.status(n)})}
-function pwnam(u){return P.colonRows('/etc/passwd').filter(function(r){return r[0]===u})[0]||null}
-function myUid(){if(P.isRoot())return 0;var r=pwnam(P.st.user);return r?+r[2]:9}
+function myUid(){if(P.isRoot())return 0;var r=P.pwnam(P.st.user);return r?+r[2]:9}
 function core(size){if(P.writeFile('core',[],false)){var n=P.named('core');if(n){delete n.body;n.bin=true;n.size=size}}} /* a program that died left its core in the current folder */
-function sub(line,then){var back=P.keep();P.exec(line);P.queue(function(){var s=P.statusNow();back();then(s)},true)} /* a command run as a child process */
 /* who is on (/etc/utmp): the operator on the console, you on tty02 */
 function utmp(){return [{n:P.st.owner,l:'console'},{n:P.st.user,l:'tty02'}]}
 function ttyOk(t){return !!t&&(t.mode||'').charAt(5)==='w'} /* login.c leaves the terminal 0620, group tty: mesg is that group's write bit (020) */
@@ -46,7 +44,7 @@ cmd('write','/bin',function(a){
   (function more(){
     P.ask('',function(l){
       if(l===null||l===P.INT){there('EOF');P.status(0);return} /* eof(): end of file, or the interrupt sigs() sends there */
-      if(l.charAt(0)==='!'){sub(l.slice(1),function(){P.typeLine('!');more()});return}
+      if(l.charAt(0)==='!'){P.sub(l.slice(1),function(){P.typeLine('!');more()});return}
       there(l);more();
     },true);
   })();
@@ -66,7 +64,7 @@ cmd('passwd','/bin',function(a){
   }
   var uname=A[0];
   if(!uname){uname=P.st.user;P.typeLine('Changing '+(fn?'finger information':sh?'login shell':'password')+' for '+uname+'.')} /* getlogin() */
-  var pw=pwnam(uname),u=myUid();
+  var pw=P.pwnam(uname),u=myUid();
   if(!pw){err('passwd: '+uname+': unknown user.');P.status(1);return}
   if(u!==0&&u!==+pw[2]){P.typeLine('Permission denied.');P.status(1);return}
   function busy(){err('passwd: password file busy - try again.');P.status(1)}
@@ -127,83 +125,7 @@ cmd('diff','/bin',function(a,raw,words){
     if(!n||n.prot||n.type==='d'){err('diff: '+f+': '+(n&&n.type==='d'?'Is a directory':n?'Permission denied':P.why(f)));P.status(2);return}
     var T=P.text(n);then(T.open?T.slice(0,-1):T);
   }
-  lines(f1,function(L0){lines(f2,function(L1){diff(L0,L1)})});
-  function key(l){return bflag?l.replace(/[ \t]+$/,'').replace(/[ \t]+/g,' '):l}
-  function diff(L0,L1){
-    var ids=new Map(),F=[L0,L1].map(function(L){return [null].concat(L.map(function(l){var q=key(l);if(!ids.has(q))ids.set(q,ids.size+1);return ids.get(q)}))});
-    var len=[L0.length,L1.length],pref=0,suff=0,i,j;
-    while(pref<len[0]&&pref<len[1]&&F[0][pref+1]===F[1][pref+1])pref++;
-    while(suff<len[0]-pref&&suff<len[1]-pref&&F[0][len[0]-suff]===F[1][len[1]-suff])suff++;
-    var S=[0,1].map(function(j){var n=len[j]-pref-suff,s=[{serial:0,value:0}];for(var i=1;i<=n;i++)s.push({serial:i,value:F[j][pref+i]});return s}),sl=[S[0].length-1,S[1].length-1];
-    function cmp(x,y){return x.value-y.value||x.serial-y.serial}
-    var a0=S[0].slice(1).sort(cmp),b0=S[1].slice(1).sort(cmp),sa=[S[0][0]].concat(a0),sb=[S[1][0]].concat(b0);
-    /* equiv() */
-    var member=[],n=sl[0],m=sl[1];i=1;j=1;
-    while(i<=n&&j<=m){if(sa[i].value<sb[j].value)sa[i++].value=0;else if(sa[i].value===sb[j].value)sa[i++].value=j;else j++}
-    while(i<=n)sa[i++].value=0;
-    sb[m+1]={value:0,serial:0};
-    j=0;
-    while(++j<=m){member[j]=-sb[j].serial;while(sb[j+1].value===sb[j].value){j++;member[j]=sb[j].serial}}
-    member[j]=-1;
-    var cls=[];for(i=1;i<=n;i++)cls[sa[i].serial]=sa[i].value; /* unsort() */
-    /* stone() */
-    var clist=[],klist=[];
-    function newcand(x,y,pred){clist.push({x:x,y:y,pred:pred});return clist.length-1}
-    function search(c,k,y){
-      if(clist[c[k]].y<y)return k+1;
-      var lo=0,hi=k+1,l;
-      while((l=(lo+hi)>>1)>lo){var t=clist[c[l]].y;if(t>y)hi=l;else if(t<y)lo=l;else return l}
-      return l+1;
-    }
-    var K=0;klist[0]=newcand(0,0,0);
-    for(i=1;i<=n;i++){
-      j=cls[i];if(!j)continue;
-      var y=-member[j],oldl=0,oldc=klist[0];
-      do{
-        if(y<=clist[oldc].y)continue;
-        var l=search(klist,K,y);
-        if(l!==oldl+1)oldc=klist[l-1];
-        if(l<=K){if(clist[klist[l]].y<=y)continue;var tc=klist[l];klist[l]=newcand(i,y,oldc);oldc=tc;oldl=l}
-        else{klist[l]=newcand(i,y,oldc);K++;break}
-      }while((y=member[++j])>0);
-    }
-    /* unravel() */
-    var J=[];
-    for(i=0;i<=len[0];i++)J[i]=i<=pref?i:i>len[0]-suff?i+len[1]-len[0]:0;
-    for(var q=clist[klist[K]];q.y!==0;q=clist[q.pred])J[q.x+pref]=q.y+pref;
-    /* output() and change() */
-    var O=[],any=false;
-    function range(x,y,sep){return String(x>y?y:x)+(x<y?sep+y:'')}
-    function change(a1,b1,c1,d1){
-      if(a1>b1&&c1>d1)return;
-      any=true;
-      var ch=a1>b1?'a':c1>d1?'d':'c';
-      if(opt!==1)O.push(range(a1,b1,',')+ch+(opt!==-1?range(c1,d1,','):''));
-      else O.push(ch+range(a1,b1,' '));
-      if(opt===0){for(var x=a1;x<=b1;x++)O.push('< '+L0[x-1]);if(a1<=b1&&c1<=d1)O.push('---')}
-      for(var z=c1;z<=d1;z++)O.push((opt===0?'> ':'')+L1[z-1]);
-      if(opt!==0&&c1<=d1)O.push('.');
-    }
-    var mm=len[0],i0,i1,j0,j1;
-    J[0]=0;J[mm+1]=len[1]+1;
-    if(opt!==-1)for(i0=1;i0<=mm;i0=i1+1){
-      while(i0<=mm&&J[i0]===J[i0-1]+1)i0++;
-      j0=J[i0-1]+1;i1=i0-1;
-      while(i1<mm&&J[i1+1]===0)i1++;
-      j1=J[i1+1]-1;J[i1]=j1;
-      change(i0,i1,j0,j1);
-    }
-    else for(i0=mm;i0>=1;i0=i1-1){
-      while(i0>=1&&J[i0]===J[i0+1]-1&&J[i0]!==0)i0--;
-      j0=J[i0+1]-1;i1=i0+1;
-      while(i1>1&&J[i1-1]===0)i1--;
-      j1=J[i1-1]+1;J[i1]=j1;
-      change(i1,i0,j1,j0);
-    }
-    if(mm===0)change(1,0,1,len[1]);
-    P.say(O);
-    P.status(any?1:0);
-  }
+  lines(f1,function(L0){lines(f2,function(L1){var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0)})}); /* ../shared/unix.js */
 });
 
 /* ---------- od: bin/od.c. 16 bytes a line, each conversion asked for on a line of its own (the first after the address, in octal),
@@ -274,12 +196,12 @@ cmd('groups','/usr/ucb',function(a){
   function name(gid){var g=G.filter(function(r){return +r[2]===gid})[0];return g?g[0]:String(gid)}
   function member(r,u){return (r[3]||'').split(',').indexOf(u)>=0}
   if(a.length){
-    var pw=pwnam(a[0]);
+    var pw=P.pwnam(a[0]);
     if(!pw){err('No such user');P.status(1);return}
     P.typeLine(G.filter(function(r){return +r[2]===+pw[3]||member(r,a[0])}).map(function(r){return r[0]}).join(' '));
     return;
   }
-  var me=P.isRoot()?pwnam('root'):pwnam(P.st.user),L=[me?+me[3]:20];
+  var me=P.isRoot()?P.pwnam('root'):P.pwnam(P.st.user),L=[me?+me[3]:20];
   G.forEach(function(r){if(member(r,P.isRoot()?'root':P.st.user)&&L.indexOf(+r[2])<0)L.push(+r[2])});
   P.typeLine(L.map(name).join(' '));
 });
@@ -311,24 +233,7 @@ cmd('more','/usr/ucb',function(a){
   P.bsdMore(J.map(function(j){return {L:j[2]||F.length<2?j[0]:['::::::::::::::',j[1],'::::::::::::::'].concat(j[0]),pct:j[1]!==null,plain:!!j[2]}}));
 });
 P.bsdMore=function(J){ /* each {L: its lines, pct: its size is known, so the prompt says how far in; plain: a message, not paged} in turn; q ends them all */
-  var quit=false;
-  (function file(j){
-    if(quit||j>=J.length)return;
-    var L=J[j].L;
-    if(J[j].plain){P.say(L);file(j+1);return}
-    var total=L.reduce(function(t,l){return t+l.length+1},0),at=0,pos=0;
-    (function screen(n){
-      var S=L.slice(at,at+n);at+=S.length;S.forEach(function(l){pos+=l.length+1});
-      P.say(S);
-      if(at>=L.length){file(j+1);return}
-      var k;
-      P.queue(function(){return P.readKey('--More--'+(J[j].pct?'('+Math.floor(pos*100/total)+'%)':''),true).then(function(x){k=x})});
-      P.queue(function(){
-        if(k==='q'||k==='Q'||k==='C-c'){quit=true;return}
-        screen(k==='Enter'?1:k==='d'||k==='C-d'?11:22);
-      });
-    })(23);
-  })(0);
+  P.unixPager(J,function(j,pos,total){return '--More--'+(j.pct?'('+Math.floor(pos*100/total)+'%)':'')},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22});
 };
 
 
@@ -1812,12 +1717,10 @@ cmd('lptest','/usr/ucb',function(a){ /* lptest [length [count]]: the ripple patt
 
 /* ---------- more of /bin, /usr/bin and /usr/ucb, each as its 4.3BSD source does it ---------- */
 function rows(f){return P.colonRows(f)}
-function uidOf(n){var r=pwnam(n.owner);return r?+r[2]:/^\d+$/.test(n.owner)?+n.owner:0} /* a file's owner as a number */
-function gidOf(n){if(n.group!==undefined)return n.group;var r=pwnam(n.owner);return r?+r[3]:0} /* its group: chgrp's, else its owner's */
-function child(words,then){sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
+function gidOf(n){if(n.group!==undefined)return n.group;var r=P.pwnam(n.owner);return r?+r[3]:0} /* its group: chgrp's, else its owner's */
+function child(words,then){P.sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
 function readable(f){var n=P.find(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null} /* unread() gives a locked stand-in for a file its mode does not let you read */
 function cannot(f){return P.find(f)?'Permission denied':P.why(f)} /* perror() after readable() said no */
-function bytesOf(n){return n.type==='d'?'':P.joined(P.text(n))}
 /* the input files of a filter that takes them in turn (expand, fold, rev ...): each, else the standard input; then(stream) for each,
    bad(name) for one it cannot open (and it stops there unless bad says go on) */
 function eachFile(F,then,bad,end){
@@ -1827,7 +1730,7 @@ function eachFile(F,then,bad,end){
     if(i>=F.length){if(end)end();return}
     var f=F[i++],n=readable(f);
     if(!n){if(bad(f)===false){if(end)end();return}next();return}
-    then(bytesOf(n),f);next();
+    then(P.bsdBytes(n),f);next();
   })();
 }
 
@@ -1842,7 +1745,7 @@ cmd('cmp','/bin',function(a,raw,words){
     if(f==='-'){stdinStream(then);return}
     var n=readable(f);
     if(!n){if(lflg)err(f+': '+(P.find(f)?'Permission denied':P.why(f)));P.status(2);return}
-    then(bytesOf(n));
+    then(P.bsdBytes(n));
   }
   function otoi(s){var b=s.charAt(0)==='0'?8:10,v=0;for(var i=0;i<s.length&&/\d/.test(s.charAt(i));i++)v=v*b+(s.charCodeAt(i)-48);return v}
   open(A[0],function(s1){open(A[1],function(s2){
@@ -1870,7 +1773,7 @@ cmd('comm','/usr/bin',function(a,raw,words){
     for(var i=1;i<o.length;i++){var c=o.charAt(i);if(c==='1'){if(!one){one=true;ldr[1]='';ldr[2]='\t'}}else if(c==='2'){if(!two){two=true;ldr[2]=one?'':'\t'}}else if(c==='3')three=true;else{err('comm: illegal flag');P.status(1);return}}
   }
   if(A.length<2){err('comm: arg count');P.status(1);return}
-  function open(f,then){if(f==='-'){stdinStream(then);return}var n=readable(f);if(!n){err(f+': '+cannot(f));P.status(1);return}then(bytesOf(n))}
+  function open(f,then){if(f==='-'){stdinStream(then);return}var n=readable(f);if(!n){err(f+': '+cannot(f));P.status(1);return}then(P.bsdBytes(n))}
   open(A[0],function(s1){open(A[1],function(s2){
     function rd(s){var L=s.split('\n');L.pop();return L.map(function(l){return l.slice(0,254)})}
     var L1=rd(s1),L2=rd(s2),i=0,j=0,O=[];
@@ -1991,7 +1894,7 @@ cmd('sum','/usr/bin',function(a){
     O.push(String(sum).padStart(5,'0')+String(Math.ceil(s.length/1024)).padStart(6)+(a.length>1?' '+name:''));
   }
   if(!a.length){stdinStream(function(s){one(s);P.say(O)});return}
-  a.forEach(function(f){var n=readable(f);if(!n||n.type==='d'&&false){P.say(O);O=[];err("sum: Can't open "+f);errs+=10;return}one(bytesOf(n),f)});
+  a.forEach(function(f){var n=readable(f);if(!n||n.type==='d'&&false){P.say(O);O=[];err("sum: Can't open "+f);errs+=10;return}one(P.bsdBytes(n),f)});
   P.say(O);P.status(errs);
 });
 
@@ -2026,7 +1929,7 @@ cmd('strings','/usr/ucb',function(a){
     }
   }
   if(!A.length){stdinStream(function(s){scan(s);P.say(O)});return}
-  for(var j=0;j<A.length;j++){var n=readable(A[j]);if(!n){P.say(O);err(A[j]+': '+cannot(A[j]));P.status(1);return}if(!n.bin)scan(bytesOf(n))}
+  for(var j=0;j<A.length;j++){var n=readable(A[j]);if(!n){P.say(O);err(A[j]+': '+cannot(A[j]));P.status(1);return}if(!n.bin)scan(P.bsdBytes(n))}
   P.say(O);
 });
 
@@ -2093,7 +1996,7 @@ cmd('fmt','/usr/ucb',function(a){
     });
   }
   if(!F.length){stdinStream(function(s){run(s);oflush();P.say(O)});return}
-  F.forEach(function(f){var n=readable(f);if(!n){oflush();P.say(O);O=[];err(f+': '+cannot(f));errs++;return}run(bytesOf(n))});
+  F.forEach(function(f){var n=readable(f);if(!n){oflush();P.say(O);O=[];err(f+': '+cannot(f));errs++;return}run(P.bsdBytes(n))});
   oflush();P.say(O);P.status(errs);
 });
 
@@ -2109,7 +2012,7 @@ function grepish(who,fixed){return function(a,raw,words){
     err(who+': unknown flag');
   }
   if(!A.length){P.status(2);return}
-  if(f.f){var pf=readable(A[0]);if(!pf){err(who+": can't open "+A[0]);P.status(2);return}pat=bytesOf(pf).replace(/\n$/,'')}
+  if(f.f){var pf=readable(A[0]);if(!pf){err(who+": can't open "+A[0]);P.status(2);return}pat=P.bsdBytes(pf).replace(/\n$/,'')}
   else pat=A[0];
   A.shift();
   var re;
@@ -2152,7 +2055,7 @@ function grepish(who,fixed){return function(a,raw,words){
   }
   function flush(){if(open)O.open=true;P.say(O);O=[];open=false}
   if(!nfile){if(f.l){P.status(1);return}stdinStream(function(s){scan(s,'');flush();P.status(succ?0:1)});return}
-  A.forEach(function(x){var n=readable(x);if(!n){flush();err(who+": can't open "+x);ret=2;return}scan(bytesOf(n),x)});
+  A.forEach(function(x){var n=readable(x);if(!n){flush();err(who+": can't open "+x);ret=2;return}scan(P.bsdBytes(n),x)});
   flush();P.status(ret||(succ?0:1));
 }}
 cmd('egrep','/usr/bin',grepish('egrep',false));
@@ -2172,7 +2075,7 @@ cmd('split','/usr/bin',function(a){
   }
   if(inf===null||inf==='-'){stdinStream(go);return}
   var nd=readable(inf);if(!nd){err(inf+': '+cannot(inf));P.status(1);return}
-  go(bytesOf(nd));
+  go(P.bsdBytes(nd));
 });
 
 /* join: usr.bin/join.c. The lines of two sorted files that agree on a field (the first; -j1 n, -j2 n, -j n), the field then the rest of
@@ -2190,7 +2093,7 @@ cmd('join','/usr/bin',function(a,raw,words){
     else{usage();return}
   }
   if(A.length!==2){usage();return}
-  function open(f){if(f==='-')return null;var n=readable(f);if(!n){err('join: '+"can't open "+f);P.status(2);return false}return bytesOf(n)}
+  function open(f){if(f==='-')return null;var n=readable(f);if(!n){err('join: '+"can't open "+f);P.status(2);return false}return P.bsdBytes(n)}
   var s1=open(A[0]);if(s1===false)return;var s2=open(A[1]);if(s2===false)return;
   function rows(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();return L.map(function(l){return tab?l.split(tab):l.trim().split(/[ \t]+/).filter(Boolean)})}
   function go(R1,R2){
@@ -2250,7 +2153,7 @@ cmd('tsort','/usr/bin',function(a){
     }
     P.say(O);
   }
-  if(a.length){var n=readable(a[0]);if(!n){err('tsort: cannot open '+a[0]);P.status(1);return}go(bytesOf(n));return}
+  if(a.length){var n=readable(a[0]);if(!n){err('tsort: cannot open '+a[0]);P.status(1);return}go(P.bsdBytes(n));return}
   stdinStream(go);
 });
 
@@ -2304,7 +2207,7 @@ cmd('find','/usr/bin',function(a,raw,words){
     if(x==='-name')return {k:'name',p:b};
     if(/^-[mac]time$/.test(x))return {k:'time',n:num,s:s};
     if(x==='-user'||x==='-group'){
-      var r=rows(x==='-user'?'/etc/passwd':'/etc/group').filter(function(q){return q[0]===b})[0];
+      var r=(x==='-user'?P.pwnam:P.grnam)(b);
       if(!r){if(/^\d+$/.test(b))return {k:x.slice(1),n:num,s:s};fail('find: cannot find '+x+' name')}
       return {k:x.slice(1),n:+r[2],s:s};
     }
@@ -2326,15 +2229,15 @@ cmd('find','/usr/bin',function(a,raw,words){
       case 'not':ev(t.l,f,function(v){k(!v)});return;
       case 'print':out(f.path);k(true);return;
       case 'true':k(true);return;
-      case 'nouser':k(!pwuid(uidOf(f.n)));return;
+      case 'nouser':k(!pwuid(P.uidOf(f.n)));return;
       case 'nogroup':k(!rows('/etc/group').some(function(r){return +r[2]===gidOf(f.n)}));return;
       case 'ls': /* list(): ls -gilds's columns */
-        var pw=pwuid(uidOf(f.n)),gr=rows('/etc/group').filter(function(r){return +r[2]===gidOf(f.n)})[0],sz=f.n.type==='d'?512:P.fsize(f.n);
-        out(String(P.ino(f.name)).padStart(6)+' '+String(Math.ceil(sz/1024)).padStart(4)+' '+P.modeOf(f.n)+' '+String(P.links(f.n)).padStart(2)+' '+(pw?pw[0]:String(uidOf(f.n))).padEnd(8)+' '+(gr?gr[0]:String(gidOf(f.n))).padEnd(8)+' '+String(sz).padStart(8)+' '+P.short(f.n.date)+' '+f.path);
+        var pw=pwuid(P.uidOf(f.n)),gr=rows('/etc/group').filter(function(r){return +r[2]===gidOf(f.n)})[0],sz=f.n.type==='d'?512:P.fsize(f.n);
+        out(String(P.ino(f.name)).padStart(6)+' '+String(Math.ceil(sz/1024)).padStart(4)+' '+P.modeOf(f.n)+' '+String(P.links(f.n)).padStart(2)+' '+(pw?pw[0]:String(P.uidOf(f.n))).padEnd(8)+' '+(gr?gr[0]:String(gidOf(f.n))).padEnd(8)+' '+String(sz).padStart(8)+' '+P.short(f.n.date)+' '+f.path);
         k(true);return;
       case 'name':k(gmatch(f.name,t.p));return;
       case 'time':k(scomp(Math.floor((now-f.n.date)/DAY),t.n,t.s));return;
-      case 'user':k(scomp(uidOf(f.n),t.n,t.s));return;
+      case 'user':k(scomp(P.uidOf(f.n),t.n,t.s));return;
       case 'group':k(t.n===gidOf(f.n));return;
       case 'inum':k(scomp(P.ino(f.name),t.n,t.s));return;
       case 'size':k(scomp(Math.floor((P.fsize(f.n)+511)/512),t.n,t.s));return;
@@ -2383,73 +2286,8 @@ function fastfind(pat){ /* find name: the nightly list of every path (/usr/lib/f
   P.say(L.filter(function(q){return glob?amatch(q,0,pat,0):q.indexOf(pat)>=0}));
 }
 
-/* pr: bin/pr.c, V7's. 66-line pages: two blank lines, the heading (the file's date, its name or -h's, the page), two more, 56 lines
-   of text, five blank; -n columns side by side, -m the files side by side, -t no heading or trailer, -l and -w the length and width,
-   -s a separator, +n from page n */
-cmd('pr','/bin',function(a,raw,words){
-  var A=words.slice(1),ncol=1,header=null,ntflg=false,length=66,width=72,tabc='',mflg=false,fpage=0,files=[],O=[];
-  for(var i=0;i<A.length;i++){
-    var w=A[i];
-    if(w.charAt(0)==='-'){
-      var c=w.charAt(1);
-      if(c==='h'){if(i+1<A.length)header=A[++i];continue}
-      if(c==='t'){ntflg=true;continue}
-      if(c==='l'){length=parseInt(w.slice(2),10)||0;continue}
-      if(c==='w'){width=parseInt(w.slice(2),10)||0;continue}
-      if(c==='s'){tabc=w.charAt(2)||'\t';continue}
-      if(c==='m'){mflg=true;continue}
-      ncol=parseInt(w.slice(1),10)||0;continue;
-    }
-    if(w.charAt(0)==='+'){fpage=parseInt(w.slice(1),10)||0;continue}
-    files.push(w);
-    if(mflg)break;
-  }
-  function untab(l){return tabc?l:P.detab(l)}
-  function stamp(d){return P.short(d)+' '+d.getFullYear()} /* ctime's "Nov 19 12:00" and the year */
-  function print(L,name,date){
-    var margin=ntflg?0:10;
-    if(length<=margin)length=66;
-    if(width<=0)width=72;
-    var cols=mflg?L.length:ncol;
-    if(cols>72||cols>width){err('pr: No room for columns.');return false}
-    var colw=Math.floor(width/Math.max(cols,1)),per=length-margin,page=1,h=header===null?name:header;
-    var src=mflg?null:L.map(untab),at=0;
-    while(mflg?L.some(function(f){return f.at<f.L.length}):at<src.length){
-      var P2=[];
-      if(!ntflg)P2.push('','',stamp(date)+'  '+h+' Page '+page,'','');
-      for(var r=0;r<per;r++){
-        var line='';
-        if(mflg){
-          L.forEach(function(f,ci){var t=f.at<f.L.length?untab(f.L[f.at]):'';f.at++;if(ci<L.length-1){t=tabc?t+tabc:t.slice(0,colw).padEnd(colw)}line+=t});
-        }
-        else if(cols<=1){if(at<src.length)line=src[at++];else{P2.push('');continue}}
-        else for(var ci=0;ci<cols;ci++){
-          var k=at+ci*per+r,t=k<src.length?src[k]:'';
-          line+=ci<cols-1?(tabc?(k<src.length?t+tabc:''):t.slice(0,colw).padEnd(colw)):t;
-        }
-        P2.push(line.replace(/ +$/,''));
-      }
-      if(!mflg&&cols>1)at+=per*cols;
-      if(!ntflg)while(P2.length<length)P2.push('');
-      if(page>=fpage)O=O.concat(P2);
-      page++;
-      if(mflg&&!L.some(function(f){return f.at<f.L.length}))break;
-    }
-    return true;
-  }
-  if(mflg){
-    var M=[];files=A.slice(A.indexOf(files[0])).filter(function(x){return x.charAt(0)!=='-'&&x.charAt(0)!=='+'});
-    files.forEach(function(x){var n=P.unread(P.find(x));if(n&&!n.prot&&n.type!=='d')M.push({L:P.text(n),at:0})});
-    print(M,'',P.now());P.say(O);return;
-  }
-  if(!files.length){P.input([],function(L){print(L,'',P.now());P.say(O)});return}
-  for(var f=0;f<files.length;f++){
-    var n=P.unread(P.find(files[f]));
-    if(!n||n.prot||n.type==='d'){if(P.piped())err("pr: can't open "+files[f]);continue}
-    if(print(P.text(n),files[f],n.date)===false)break;
-  }
-  P.say(O);
-});
+/* pr: bin/pr.c, V7's, as ../shared/unix.js has it */
+cmd('pr','/bin',function(a,raw,words){P.unixPr(a,raw,words)}); /* ../shared/unix.js */
 
 
 /* ---------- programs whose first answer is all there is to them here: what each says when run as a visitor would first run it, as
@@ -2558,7 +2396,7 @@ cmd('apply','/usr/ucb',function(a,raw,words){
     if(n&&i+step>A.length){err("apply: expecting argument(s) after `"+A[A.length-1]+"'");P.status(1);return}
     var args=A.slice(i,i+(n?step:0)),line=uses?c.replace(new RegExp('\\'+ch+'(\\d)','g'),function(m,d){return args[d-1]||''}):c+(args.length?' '+args.join(' '):'');
     i+=n?step:1;
-    sub(line,next);
+    P.sub(line,next);
   })();
 });
 /* dbx: ucb/dbx, which wants an object file; there is none here */
@@ -2606,7 +2444,7 @@ cmd('dd','/bin',function(a){
       err(Math.floor(b/o.ibs)+'+'+(b%o.ibs?1:0)+' records in');err(Math.floor(b/o.obs)+'+'+(b%o.obs?1:0)+' records out');
       return;
     }
-    go(bytesOf(n));return;
+    go(P.bsdBytes(n));return;
   }
   stdinStream(go);
 });
@@ -2723,7 +2561,7 @@ cmd('calendar','/usr/bin',function(a){
   }
   var k=t.getDay()===5?3:t.getDay()===6?2:1;
   tp(t);for(var i=1;i<=k;i++)tp(new Date(t.getTime()+i*DAY));
-  var out=lines(bytesOf(n)).filter(function(l){return !/^\s*#/.test(l)&&R.some(function(r){return r.test(l)})});
+  var out=lines(P.bsdBytes(n)).filter(function(l){return !/^\s*#/.test(l)&&R.some(function(r){return r.test(l)})});
   P.say(out);P.status(out.length?0:1);
 });
 })(window.Phosphor);

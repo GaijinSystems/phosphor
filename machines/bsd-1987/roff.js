@@ -2150,11 +2150,10 @@ function st(n){P.queue(function(){P.status(n)})} /* the exit status, once what i
 function errOpen(t){P.typeLine(t,'err',null,{open:true})} /* a prompt left on its line */
 function node(f){var n=P.find(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null}
 function why(f){return P.find(f)?'Permission denied':P.why(f)} /* perror() after open() said no */
-function bytesOf(n){return n.type==='d'?'':P.joined(P.text(n))}
 /* a file as open() and read() give it, or null when open() would fail: the macro packages are the file system's (their text, as
    4.3BSD installs it, in libdata.js), so a changed or removed one counts; a terminal table is a binary with no data here, so its
    node says only that it can be opened, and its contents are the table of the same name in TERMS */
-function fileText(f){var n=node(f);return n?bytesOf(n):null}
+function fileText(f){var n=node(f);return n?P.bsdBytes(n):null}
 function stdin(then){P.input([],function(L){then(P.joined(L))})}
 /* what a glass terminal shows of a line: a backspace or carriage return lets the next character write over the one there, the
    Model 37's half-line and reverse line feeds (ESC 7, 8, 9) and its shifts (SO, SI) move nothing on it, other controls show nothing */
@@ -2218,7 +2217,7 @@ cmd('troff','/usr/bin',function(a,raw,words){
     var n=node(f);if(!n)return null;
     var b=f.slice(f.lastIndexOf('/')+1);
     if(FONTS[b]&&P.find('/usr/lib/font/'+b)===n){var s=atob(FONTS[b]),w=[];for(var i=0;i<s.length;i++)w.push(s.charCodeAt(i));return w}
-    var t=bytesOf(n),v=[];for(var j=32;j<t.length&&j<256;j++)v.push(t.charCodeAt(j)&0o377);return v;
+    var t=P.bsdBytes(n),v=[];for(var j=32;j<t.length&&j<256;j++)v.push(t.charCodeAt(j)&0o377);return v;
   }
   (function go(){
     var S=input==null?null:{text:input,pos:0},out=[];
@@ -2374,7 +2373,7 @@ cmd('colcrt','/usr/ucb',function(a,raw,words){
     pflush(outline);
   }
   if(!A.length){stdin(function(s){run(s);show([['o',o]]);st(0)});return}
-  A.forEach(function(f){var n=node(f);run(n?bytesOf(n):'')});
+  A.forEach(function(f){var n=node(f);run(n?P.bsdBytes(n):'')});
   show([['o',o]]);st(0);
 });
 
@@ -2512,7 +2511,7 @@ cmd('ul','/usr/ucb',function(a,raw,words){
   for(k=0;k<files.length;k++){
     var n=node(files[k]);
     if(!n){show([['o',o],['e',files[k]+': '+why(files[k])+'\n']]);st(1);return}
-    if(!filter(bytesOf(n)))return;
+    if(!filter(P.bsdBytes(n)))return;
   }
   show([['o',o]]);st(0);
 });
@@ -2542,7 +2541,7 @@ cmd('soelim','/usr/ucb',function(a,raw,words){
             if(!fname)o('.so');
             else{
               var n=node(fname);
-              if(process(fname,n?bytesOf(n):null)<0)o('.so '+fname+'\n');
+              if(process(fname,n?P.bsdBytes(n):null)<0)o('.so '+fname+'\n');
               continue;
             }
           }
@@ -2560,7 +2559,7 @@ cmd('soelim','/usr/ucb',function(a,raw,words){
     if(k>=A.length){done();return}
     var f=A[k++];
     if(f==='-'){stdin(function(s){process(f,s);next()});return}
-    var n=node(f);process(f,n?bytesOf(n):null);next();
+    var n=node(f);process(f,n?P.bsdBytes(n):null);next();
   })();
 });
 
@@ -2676,7 +2675,7 @@ cmd('checknr','/usr/ucb',function(a,raw,words){
   for(k=0;k<A.length;k++){
     cfilename=A[k];var nd=node(cfilename);
     if(!nd){res.push(['o',out]);out='';res.push(['e',cfilename+': '+why(cfilename)+'\n']);continue}
-    process(bytesOf(nd));
+    process(P.bsdBytes(nd));
   }
   res.push(['o',out]);show(res);st(0);
 });
@@ -2721,7 +2720,7 @@ cmd('checkeq','/usr/bin',function(a,raw,words){
   for(var k=0;k<A.length;k++){
     var n=node(A[k]);
     if(!n){show([['o',out],['e',A[k]+': '+why(A[k])+'\n']]);st(1);return}
-    pr(A[k]+':\n');check(bytesOf(n));
+    pr(A[k]+':\n');check(P.bsdBytes(n));
   }
   show([['o',out]]);st(0);
 });
@@ -2753,7 +2752,7 @@ cmd('deroff','/usr/bin',function(a,raw,words){
   function quit(code){flushO();show(out);st(code);throw DONE}
   if(errflg){out.push(['e','Deroff: usage: deroff [ -w ] [ -k] [ -m (a e m s l) ] [ file ] ... \n']);show(out);st(1);return}
   function stream(s){return {s:s,i:0,back:[]}}
-  function opn(f){var n=node(f);if(!n){flushO();out.push(['e','Deroff: '+f+': '+why(f)+'\n']);quit(1)}return stream(bytesOf(n))}
+  function opn(f){var n=node(f);if(!n){flushO();out.push(['e','Deroff: '+f+': '+why(f)+'\n']);quit(1)}return stream(P.bsdBytes(n))}
   function getc(f){if(f.back.length)return f.back.pop();return f.i<f.s.length?f.s.charCodeAt(f.i++)&0o377:-1}
   function ungetc(x,f){if(x>=0)f.back.push(x)}
   function putchar(x){o+=typeof x==='number'?String.fromCharCode(x&0o377):x}
@@ -3090,7 +3089,7 @@ cmd('tbl','/usr/bin',function(a,raw,words){
     if(si>=sargv.length)return 0;
     ifile=sargv[si];
     var n=node(ifile);
-    tabin=n?{s:bytesOf(n),i:0}:null;iline=1;
+    tabin=n?{s:P.bsdBytes(n),i:0}:null;iline=1;
     pr('.ds f. '+ifile+'\n');
     if(!tabin)error("Can't open file");
     si++;
@@ -4870,7 +4869,7 @@ function EQN(argv,NEQN,io){
     var input=null,shown=0;
     (function go(){
       var out=[],r;
-      try{r=EQN(words.slice(1),x[1],{out:out,open:function(f){var n=node(f);return n?bytesOf(n):null},
+      try{r=EQN(words.slice(1),x[1],{out:out,open:function(f){var n=node(f);return n?P.bsdBytes(n):null},
         stdin:function(){if(input==null)throw NEEDIN;return input}})}
       catch(e){if(e!==NEEDIN)throw e;show(out,shown);shown=out.length;stdin(function(s){input={s:s,i:0};go()});return}
       show(r.out,shown);st(r.status);

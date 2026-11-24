@@ -7,16 +7,14 @@
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
 function rows(f){return P.colonRows(f)}
-function pwnam(u){return rows('/etc/passwd').filter(function(r){return r[0]===u})[0]||null}
 function grgid(g){return rows('/etc/group').filter(function(r){return +r[2]===g})[0]||null}
 function me(){return P.isRoot()?'root':P.st.user}
-function uidOf(n){var r=pwnam(n.owner);return r?+r[2]:/^\d+$/.test(n.owner)?+n.owner:0}
-function gidOf(n){if(n.gid!==undefined)return +n.gid;var r=pwnam(n.owner);return r?+r[3]:0}
-function sub(words,then){var back=P.keep();P.exec(words.map(P.shQuote).join(' '));P.queue(function(){var s=P.statusNow();back();then(s)},true)} /* a child process */
+function gidOf(n){if(n.gid!==undefined)return +n.gid;var r=P.pwnam(n.owner);return r?+r[3]:0}
+function child(words,then){P.sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
 
 /* ---------- id: SVR3's id.c: uid=n(name) gid=n(name), and the effective ones when they differ (su leaves the real ones) ---------- */
 cmd('id','/usr/bin',function(){
-  var u=pwnam(me()),uid=u?+u[2]:1001,gid=u?+u[3]:20,g=grgid(gid);
+  var u=P.pwnam(me()),uid=u?+u[2]:1001,gid=u?+u[3]:20,g=grgid(gid);
   P.typeLine('uid='+uid+'('+me()+') gid='+gid+(g?'('+g[0]+')':''));
 });
 
@@ -70,28 +68,6 @@ cmd('netstat','/usr/etc',function(a){
 
 /* ---------- more: /usr/bsd/more, Berkeley's: 22 lines a screen after the first 23, then --More--(n%). space the next screen, return
    one more line, d or ^D 11 more, q quit. Several files: each after a :::::::::::::: heading. Into a pipe it just copies ---------- */
-function pager(J,prompt,keys,done){ /* each {L, pct} in turn; then done(), if given */
-  var quit=false;
-  (function file(j){
-    if(quit||j>=J.length){if(done)done(quit);return}
-    var L=J[j].L;
-    if(J[j].plain){P.say(L);file(j+1);return}
-    var total=L.reduce(function(t,l){return t+l.length+1},0),at=0,pos=0;
-    (function screen(n){
-      var S=L.slice(at,at+n);at+=S.length;S.forEach(function(l){pos+=l.length+1});
-      P.say(S);
-      var end=at>=L.length;
-      if(end&&!J[j].eof){file(j+1);return}
-      var k;
-      P.queue(function(){return P.readKey(prompt(J[j],pos,total,end),true).then(function(x){k=x})});
-      P.queue(function(){
-        if(k==='q'||k==='Q'||k==='C-c'){quit=true;if(done)done(quit);return}
-        if(end){file(j+1);return}
-        screen(keys(k));
-      });
-    })(23);
-  })(0);
-}
 function pages(F,bin,head){ /* the files' lines, or what is said instead */
   var J=[];
   F.forEach(function(f){
@@ -105,14 +81,14 @@ function pages(F,bin,head){ /* the files' lines, or what is said instead */
   return J;
 }
 /* more -s reading a pipe, as man's "ul | more -s -f" does: the prompt has no percentage */
-P.irixMore=function(L,done){pager([{L:L}],function(){return '--More--'},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22},done)};
+P.irixMore=function(L,done){P.unixPager([{L:L}],function(){return '--More--'},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22},done)};
 cmd('more','/usr/bsd',function(a){
   var F=a.filter(function(x){return x.charAt(0)!=='-'&&x.charAt(0)!=='+'}),I=P.stdin();
   if(!F.length&&!I){err('Usage: more [-dfln] [+linenum | +/pattern] name1 name2 ...');P.status(1);return}
   if(P.piped()){if(!F.length){P.say(I.splice(0));return}F.forEach(function(f){var n=P.unread(P.find(f));if(n&&n.type!=='d'&&!n.prot)P.say(P.text(n))});return}
   var J=F.length?pages(F,function(f){return ['','******** '+f+': Not a text file ********','']},{missing:function(f){return f+': No such file or directory'},
     dir:function(f){return ['','*** '+f+': directory ***','']},denied:function(f){return f+': Permission denied'},title:function(f){return ['::::::::::::::',f,'::::::::::::::']}}):[{L:I.splice(0)}];
-  pager(J,function(j,pos,total){return '--More--'+(j.pct?'('+Math.floor(pos*100/Math.max(1,total))+'%)':'')},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22});
+  P.unixPager(J,function(j,pos,total){return '--More--'+(j.pct?'('+Math.floor(pos*100/Math.max(1,total))+'%)':'')},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22});
 });
 
 /* ---------- pg: SVR3's pg: a screenful (23 lines) at a time, then its : prompt; return or space the next page, q quits. At a file's
@@ -120,10 +96,10 @@ cmd('more','/usr/bsd',function(a){
 cmd('pg','/usr/bin',function(a){
   var F=a.filter(function(x){return x.charAt(0)!=='-'&&x.charAt(0)!=='+'}),I=P.stdin();
   if(P.piped()){if(!F.length){if(I)P.say(I.splice(0));return}F.forEach(function(f){var n=P.unread(P.find(f));if(n&&n.type!=='d'&&!n.prot)P.say(P.text(n))});return}
-  if(!F.length&&!I){P.input([],function(L){pager([{L:L,eof:true}],function(j,p,t,end){return end?'(EOF):':':'},function(){return 23})});return}
+  if(!F.length&&!I){P.input([],function(L){P.unixPager([{L:L,eof:true}],function(j,p,t,end){return end?'(EOF):':':'},function(){return 23})});return}
   var J=F.length?pages(F,null,{missing:function(f){return 'pg: '+f+': No such file or directory'},dir:function(f){return ['pg: '+f+' is a directory']},denied:function(f){return 'pg: '+f+': Permission denied'}}):[{L:I.splice(0)}];
   J.forEach(function(j){j.eof=true});
-  pager(J,function(j,p,t,end){return end?'(EOF):':':'},function(){return 23});
+  P.unixPager(J,function(j,p,t,end){return end?'(EOF):':':'},function(){return 23});
 });
 
 /* ---------- find: SVR3's find.c. path-list, then predicate-list: -name -perm -type -links -user -group -size -inum -atime -mtime -ctime
@@ -153,7 +129,7 @@ cmd('find','/bin',function(a,raw,words){
     if(x==='-name')return {k:'name',p:b};
     if(/^-[mac]time$/.test(x))return {k:'time',n:num,s:s};
     if(x==='-user'||x==='-group'){
-      var r=rows(x==='-user'?'/etc/passwd':'/etc/group').filter(function(q){return q[0]===b})[0];
+      var r=(x==='-user'?P.pwnam:P.grnam)(b);
       if(!r){if(/^\d+$/.test(b))return {k:x.slice(1),n:num,s:s};fail('find: cannot find '+x+' name')}
       return {k:x.slice(1),n:+r[2],s:s};
     }
@@ -176,7 +152,7 @@ cmd('find','/bin',function(a,raw,words){
       case 'print':P.typeLine(f.path);k(true);return;
       case 'name':k(gmatch(f.name,t.p));return;
       case 'time':k(scomp(Math.floor((now-f.n.date)/DAY),t.n,t.s));return;
-      case 'user':k(scomp(uidOf(f.n),t.n,t.s));return;
+      case 'user':k(scomp(P.uidOf(f.n),t.n,t.s));return;
       case 'group':k(t.n===gidOf(f.n));return;
       case 'inum':k(scomp(P.ino(f.name),t.n,t.s));return;
       case 'size':k(scomp(Math.floor((P.fsize(f.n)+511)/512),t.n,t.s));return;
@@ -187,8 +163,8 @@ cmd('find','/bin',function(a,raw,words){
       case 'exec':case 'ok':
         var W=[];for(var i=t.at+1;i<A.length&&A[i]!==';';i++)W.push(A[i]==='{}'?f.path:A[i]);
         if(!W.length){k(false);return}
-        if(t.k==='exec'){sub(W,function(s){k(!s)});return}
-        P.ask('< '+A[t.at+1]+' ... '+f.path+' >?   ',function(l){if(l===null||l===P.INT){stop=true;return}if(l.charAt(0)==='y')sub(W,function(s){k(!s)});else k(false)});
+        if(t.k==='exec'){child(W,function(s){k(!s)});return}
+        P.ask('< '+A[t.at+1]+' ... '+f.path+' >?   ',function(l){if(l===null||l===P.INT){stop=true;return}if(l.charAt(0)==='y')child(W,function(s){k(!s)});else k(false)});
         return;
     }
     k(false);
@@ -236,80 +212,8 @@ cmd('diff','/bin',function(a,raw,words){
   }
   lines(f1,function(L0){lines(f2,function(L1){
     [[L0,f1],[L1,f2]].forEach(function(x){if(x[0].open)err('Warning: missing newline at end of file '+x[1])});
-    diff(L0.slice(),L1.slice());
+    var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0); /* ../shared/unix.js */
   })});
-  function key(l){return bflag?l.replace(/[ \t]+$/,'').replace(/[ \t]+/g,' '):l}
-  function diff(L0,L1){
-    var ids=new Map(),F=[L0,L1].map(function(L){return [null].concat(L.map(function(l){var q=key(l);if(!ids.has(q))ids.set(q,ids.size+1);return ids.get(q)}))});
-    var len=[L0.length,L1.length],pref=0,suff=0,i,j;
-    while(pref<len[0]&&pref<len[1]&&F[0][pref+1]===F[1][pref+1])pref++;
-    while(suff<len[0]-pref&&suff<len[1]-pref&&F[0][len[0]-suff]===F[1][len[1]-suff])suff++;
-    var S=[0,1].map(function(j){var n=len[j]-pref-suff,s=[{serial:0,value:0}];for(var i=1;i<=n;i++)s.push({serial:i,value:F[j][pref+i]});return s}),sl=[S[0].length-1,S[1].length-1];
-    function cmp(x,y){return x.value-y.value||x.serial-y.serial}
-    var sa=[S[0][0]].concat(S[0].slice(1).sort(cmp)),sb=[S[1][0]].concat(S[1].slice(1).sort(cmp));
-    var member=[],n=sl[0],m=sl[1];i=1;j=1;
-    while(i<=n&&j<=m){if(sa[i].value<sb[j].value)sa[i++].value=0;else if(sa[i].value===sb[j].value)sa[i++].value=j;else j++}
-    while(i<=n)sa[i++].value=0;
-    sb[m+1]={value:0,serial:0};
-    j=0;
-    while(++j<=m){member[j]=-sb[j].serial;while(sb[j+1].value===sb[j].value){j++;member[j]=sb[j].serial}}
-    member[j]=-1;
-    var cls=[];for(i=1;i<=n;i++)cls[sa[i].serial]=sa[i].value;
-    var clist=[],klist=[];
-    function newcand(x,y,pred){clist.push({x:x,y:y,pred:pred});return clist.length-1}
-    function search(c,k,y){
-      if(clist[c[k]].y<y)return k+1;
-      var lo=0,hi=k+1,l;
-      while((l=(lo+hi)>>1)>lo){var t=clist[c[l]].y;if(t>y)hi=l;else if(t<y)lo=l;else return l}
-      return l+1;
-    }
-    var K=0;klist[0]=newcand(0,0,0);
-    for(i=1;i<=n;i++){
-      j=cls[i];if(!j)continue;
-      var y=-member[j],oldl=0,oldc=klist[0];
-      do{
-        if(y<=clist[oldc].y)continue;
-        var l=search(klist,K,y);
-        if(l!==oldl+1)oldc=klist[l-1];
-        if(l<=K){if(clist[klist[l]].y<=y)continue;var tc=klist[l];klist[l]=newcand(i,y,oldc);oldc=tc;oldl=l}
-        else{klist[l]=newcand(i,y,oldc);K++;break}
-      }while((y=member[++j])>0);
-    }
-    var J=[];
-    for(i=0;i<=len[0];i++)J[i]=i<=pref?i:i>len[0]-suff?i+len[1]-len[0]:0;
-    for(var q=clist[klist[K]];q.y!==0;q=clist[q.pred])J[q.x+pref]=q.y+pref;
-    var O=[],any=false;
-    function range(x,y,sep){return String(x>y?y:x)+(x<y?sep+y:'')}
-    function change(a1,b1,c1,d1){
-      if(a1>b1&&c1>d1)return;
-      any=true;
-      var ch=a1>b1?'a':c1>d1?'d':'c';
-      if(opt!==1)O.push(range(a1,b1,',')+ch+(opt!==-1?range(c1,d1,','):''));
-      else O.push(ch+range(a1,b1,' '));
-      if(opt===0){for(var x=a1;x<=b1;x++)O.push('< '+L0[x-1]);if(a1<=b1&&c1<=d1)O.push('---')}
-      for(var z=c1;z<=d1;z++)O.push((opt===0?'> ':'')+L1[z-1]);
-      if(opt!==0&&c1<=d1)O.push('.');
-    }
-    var mm=len[0],i0,i1,j0,j1;
-    J[0]=0;J[mm+1]=len[1]+1;
-    if(opt!==-1)for(i0=1;i0<=mm;i0=i1+1){
-      while(i0<=mm&&J[i0]===J[i0-1]+1)i0++;
-      j0=J[i0-1]+1;i1=i0-1;
-      while(i1<mm&&J[i1+1]===0)i1++;
-      j1=J[i1+1]-1;J[i1]=j1;
-      change(i0,i1,j0,j1);
-    }
-    else for(i0=mm;i0>=1;i0=i1-1){
-      while(i0>=1&&J[i0]===J[i0+1]-1&&J[i0]!==0)i0--;
-      j0=J[i0+1]-1;i1=i0+1;
-      while(i1>1&&J[i1-1]===0)i1--;
-      j1=J[i1-1]+1;J[i1]=j1;
-      change(i1,i0,j1,j0);
-    }
-    if(mm===0)change(1,0,1,len[1]);
-    P.say(O);
-    P.status(any?1:0);
-  }
 });
 
 /* ---------- od: SVR3's od.c, a 16-bit word at a time, eight to a line, the MIPS way round (the first byte the high one): -o octal (the

@@ -73,7 +73,7 @@ function getty(){ /* /etc/gettydefs' prompt, and login */
     if(!name){getty();return}
     var v=vital();
     if(!v.login){getty();return}
-    var row=v.passwd?P.colonRows('/etc/passwd').filter(function(r){return r[0]===name})[0]:null;
+    var row=v.passwd?P.pwnam(name):null;
     function in_(){
       var sh=row[6]||'/bin/sh';
       if(!file(sh)){P.typeLine('No shell');getty();return} /* System V's login.c */

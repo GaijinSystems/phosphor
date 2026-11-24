@@ -144,7 +144,7 @@ function getty(){ /* getty's banner and login: on tty02; login.c */
     if(!name){getty();return}
     var v=vital();
     if(!v.login){getty();return} /* getty's exec of /bin/login fails: it starts again */
-    var row=v.passwd?P.colonRows('/etc/passwd').filter(function(r){return r[0]===name})[0]:null;
+    var row=v.passwd?P.pwnam(name):null;
     function in_(){
       P.say(P.profile.welcome); /* /etc/motd */
       if(name===P.st.user&&P.profile.mail.length)P.typeLine(P.profile.mailNotice);

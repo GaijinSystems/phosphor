@@ -93,9 +93,7 @@ function aoutObj(n){
 }
 function aoutFind(word){ /* the file the word names, as csh finds it: null when there is none */
   if(word.indexOf('/')>=0){var n=P.find(word,true);return n&&n.type==='f'?n:null}
-  var D=String(P.env.PATH==null?'':P.env.PATH).split(':');
-  for(var i=0;i<D.length;i++){var x=P.find((D[i]||'.')+'/'+word,true);if(x&&x.type==='f'&&(x.bin||/x/.test(P.modeOf(x))))return x}
-  return null;
+  var r=P.pathFind(word,P.execOk);return r?r.n:null;
 }
 function aoutKeep(n,obj){ /* n becomes the a.out holding obj */
   var j=JSON.stringify(obj),h=0;for(var i=0;i<j.length;i++)h=(h*31+j.charCodeAt(i))|0;
@@ -129,14 +127,11 @@ function sync(){ /* a command for the name of each a.out in the file system */
    empty entry), and when nothing ran pexerr prints that path and the error in place of "Command not found." */
 function denied(word){
   if(!word||word.indexOf('/')>=0)return null;
-  var D=String(P.env.PATH==null?'':P.env.PATH).split(':');
-  for(var i=0;i<D.length;i++){
-    var n=P.find((D[i]||'.')+'/'+word,true);
-    if(n&&(n.type==='d'||n.type==='f'&&!n.bin&&!/x/.test(P.modeOf(n))))return D[i]===''||D[i]==='.'?word:D[i]+'/'+word;
-  }
-  return null;
+  var r=P.pathFind(word,function(n){return n.type==='d'||n.type==='f'&&!P.execOk(n)});
+  return !r?null:r.dir==='.'?word:r.path;
 }
 P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync};
+P.bsdBytes=function(n){return n.type==='d'?'':P.bytes(n)}; /* a file's bytes as read(2) gives them (a folder's: none), for the programs of progs.js, roff.js and ucb.js */
 P.setup(function(){
   setTimeout(sync,0); /* once the visitor's own files are back */
   ['mv','cp','ln'].forEach(function(c){var f=P.cmds[c];if(f)P.cmds[c]=function(){var r=f.apply(this,arguments);P.queue(sync);return r}});

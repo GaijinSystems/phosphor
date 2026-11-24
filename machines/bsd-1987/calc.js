@@ -976,7 +976,6 @@ function output(){
   };
   return O;
 }
-function sub(line,then){var back=P.keep();P.exec(line);P.queue(function(){back();then()},true)} /* a command run as a child process */
 function open(f){
   var n=P.unread(P.find(f));
   if(!n||n.prot)return null;
@@ -998,7 +997,7 @@ function go(main,O,I,feed,pipe){
       v=undefined;
       if(r.done){O.flush(true);P.status(0);return}
       if(r.value==='tick'){O.flush();P.queue(function(){return P.sleep(0)});P.queue(step);return}
-      if(r.value.sh){O.flush();sub('sh -c '+P.shQuote(r.value.sh),step);return}
+      if(r.value.sh){O.flush();P.sub('sh -c '+P.shQuote(r.value.sh),step);return}
       if(r.value==='hang'){O.ask(function(l){if(l===P.INT)v=l;step()});return}
       if(feed&&!fed){ /* dc has read all bc has written: bc goes on */
         var f;

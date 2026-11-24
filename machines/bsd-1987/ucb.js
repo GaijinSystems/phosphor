@@ -38,16 +38,14 @@ POSSIBILITY OF SUCH DAMAGE.
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
 function open(t){return Object.assign([t],{open:true})} /* text with no newline after it: a prompt */
-function lines(s){var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;return R} /* a stream as lines for P.say */
 function readable(f){var n=P.named(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null} /* by its full name (P.find also takes photo01 for photo01.pic) */
 function cannot(f){return P.named(f)?'Permission denied':P.why(f)}
-function bytesOf(n){return n.type==='d'?'':P.bytes(n)}
 function stdinStream(then){P.input([],function(L){then(P.joined(L))})}
 function isRoot(){return P.isRoot()}
 function denied(w){err((w&&w[0]||'')+': Permission denied.');P.status(1)} /* csh, for a program its mode does not let you run */
 function chars(A){var r='';for(var i=0;i<A.length;i+=8192)r+=String.fromCharCode.apply(null,A.slice(i,i+8192));return r}
 function writeBytes(f,s){ /* a file holding the bytes s as they are (n.raw, which od, cmp and the rest read) */
-  if(!P.writeFile(f,lines(s),false))return false;
+  if(!P.writeFile(f,P.lines(s),false))return false;
   var n=P.named(f);if(n){n.raw=s;n.size=s.length}
   return true;
 }
@@ -150,9 +148,9 @@ function zprog(name){
     }
     if(!F.length){ /* the standard input to the standard output */
       stdinStream(function(s){
-        if(!decomp){var z=lzw(s,maxbits);P.say(lines(z.z));if(!quiet)err('Compression: '+prratio(z.inc-z.out,z.inc));P.status(z.out>z.inc?2:0);return}
+        if(!decomp){var z=lzw(s,maxbits);P.say(P.lines(z.z));if(!quiet)err('Compression: '+prratio(z.inc-z.out,z.inc));P.status(z.out>z.inc?2:0);return}
         var r=unz(s,'stdin');if(r===null){P.status(1);return}
-        P.say(lines(r));P.status(0);
+        P.say(P.lines(r));P.status(0);
       });
       return;
     }
@@ -163,11 +161,11 @@ function zprog(name){
       if(decomp&&f.slice(-2)!=='.Z')f+='.Z';
       if(!decomp&&f.slice(-2)==='.Z'){err(f+': already has .Z suffix -- no change');next(k+1);return}
       var n=readable(f);if(!n){err(f+': '+cannot(f));perm=1;next(k+1);return}
-      var of=decomp?f.slice(0,-2):f+'.Z',s=bytesOf(n),res,z;
+      var of=decomp?f.slice(0,-2):f+'.Z',s=P.bsdBytes(n),res,z;
       function go(){
         if(decomp){res=unz(s,f);if(res===null){st=1;next(k+1);return}}
         else{z=lzw(s,maxbits);res=z.z;if(z.out>z.inc)st=2}
-        if(zcat){P.say(lines(res));next(k+1);return}
+        if(zcat){P.say(P.lines(res));next(k+1);return}
         if(!writeBytes(of,res)){err(of+': Permission denied');perm=1;next(k+1);return}
         var line=quiet?'':f+': ',o=P.named(of);
         if(!decomp&&!quiet)line+='Compression: '+prratio(z.inc-z.out,z.inc);
@@ -216,7 +214,7 @@ cmd('crypt','/usr/bin',function(a){
         o.push((t2[(t3[(t1[(s.charCodeAt(j)+nr1)&255]+nr2)&255]-nr2)&255]-nr1)&255);
         if(++n1===256){n1=0;if(++n2===256)n2=0;if(sec)shuffle();else nr2=n2}
       }
-      P.say(lines(chars(o)));
+      P.say(P.lines(chars(o)));
     });
   }
   if(A.length!==1){P.ask('Enter key:',function(k){if(k===P.INT){P.status(1);return}go(k||'')},true,true);return} /* getpass(): the terminal, no echo */
@@ -321,7 +319,7 @@ cmd('units','/usr/bin',function(a){
   var A=a.slice(),dump=false,file=null;
   if(A.length&&A[0].charAt(0)==='-'){A.shift();dump=true}
   var src;
-  if(A.length){file=A[0];var n=readable(file);if(!n){P.typeLine('no table');P.status(1);return}src=bytesOf(n)}else src=UNITS;
+  if(A.length){file=A[0];var n=readable(file);if(!n){P.typeLine('no table');P.status(1);return}src=P.bsdBytes(n)}else src=UNITS;
   var NT=601,tab=[],unames=[],buf=src,at=0,peek=0,out=[],nbytes=0,count=10,i; /* the count goes on from the ten dimensions */
   for(i=0;i<NT;i++)tab.push({f:0,d:[0,0,0,0,0,0,0,0,0,0],name:null});
   function get(){if(peek){var c=peek;peek=0;return c}return at<buf.length?buf.charAt(at++):0}
@@ -513,7 +511,7 @@ cmd('unifdef','/usr/ucb',function(a){
     doif(-1,0,0,0);
     P.say(out);P.status(exit);
   }
-  if(F.length)go(bytesOf(readable(F[0])));else stdinStream(go);
+  if(F.length)go(P.bsdBytes(readable(F[0])));else stdinStream(go);
 });
 
 /* ---------- xstr: ucb/xstr.c. The strings of a C program go to the file strings (shared: a string that ends another is found in it),
@@ -530,7 +528,7 @@ cmd('xstr','/usr/ucb',function(a){
     for(var k=0;k<H.length;k++){var d=H[k].s.length-str.length;if(d>=0&&H[k].s.slice(d)===str)return H[k].pt+d}
     H.push({pt:mesgpt,s:str,nw:isnew});mesgpt+=str.length+1;return mesgpt-str.length-1;
   }
-  if(strings){var sn=readable(strings);if(sn){var old=bytesOf(sn).split('\u0000');old.pop();old.forEach(function(x){hashit(x,false)})}}
+  if(strings){var sn=readable(strings);if(sn){var old=P.bsdBytes(sn).split('\u0000');old.pop();old.forEach(function(x){hashit(x,false)})}}
   function process(src){
     var o='extern char\txstr[];\n',L=src.split(/(?<=\n)/),incomm=false;
     for(var li=0;li<L.length;li++){
@@ -575,17 +573,17 @@ cmd('xstr','/usr/ucb',function(a){
     if(!cflg){
       var x='char\txstr[] = {\n';
       for(var i=0;;i+=8){var r=all.slice(i,i+8);for(var k=0;k<r.length;k++)x+='0x'+('0'+r.charCodeAt(k).toString(16)).slice(-2)+',';x+='\n';if(r.length<8)break}
-      if(!P.writeFile('xs.c',lines(x+'};\n'),false)){err('xs.c: Permission denied');P.status(6);return}
+      if(!P.writeFile('xs.c',P.lines(x+'};\n'),false)){err('xs.c: Permission denied');P.status(6);return}
     }
     P.status(0);
   }
   (function next(){
     if(!readstd&&!A.length){finish();return}
     if(!P.writeFile('x.c',[],false)){err('x.c: Permission denied');P.status(1);return}
-    if(readstd){readstd=false;stdinStream(function(s){P.writeFile('x.c',lines(process(s)),false);next()});return}
+    if(readstd){readstd=false;stdinStream(function(s){P.writeFile('x.c',P.lines(process(s)),false);next()});return}
     var f=A.shift(),n=readable(f);
     if(!n){err(f+': '+cannot(f));P.status(2);return}
-    P.writeFile('x.c',lines(process(bytesOf(n))),false);next();
+    P.writeFile('x.c',P.lines(process(P.bsdBytes(n))),false);next();
   })();
 });
 
@@ -629,14 +627,14 @@ cmd('fsplit','/usr/ucb',function(a){
       if(name&&ex.length){var k=ex.indexOf(name.slice(0,-2));if(k>=0){found[k]=keep=true}}
       if(!keep)continue;
       if(name){
-        if(!P.named(name)){P.writeFile(name,lines(body.join('')),false);out.push(name)}
-        else if(name===x){P.writeFile(x,lines(body.join('')),false);out.push(x)}
-        else{P.writeFile(x,lines(body.join('')),false);out.push(name+' already exists, put in '+x)}
-      }else if(!ex.length){P.writeFile(x,lines(body.join('')),false);out.push(x)}
+        if(!P.named(name)){P.writeFile(name,P.lines(body.join('')),false);out.push(name)}
+        else if(name===x){P.writeFile(x,P.lines(body.join('')),false);out.push(x)}
+        else{P.writeFile(x,P.lines(body.join('')),false);out.push(name+' already exists, put in '+x)}
+      }else if(!ex.length){P.writeFile(x,P.lines(body.join('')),false);out.push(x)}
     }
     P.say(out);
   }
-  if(A.length)go(bytesOf(readable(A[0])));else stdinStream(go);
+  if(A.length)go(P.bsdBytes(readable(A[0])));else stdinStream(go);
 });
 
 /* ---------- what: ucb/what.c. Each file's name, then what follows each @(#) in it, up to a NUL, ", >, or newline. The programs here
@@ -823,7 +821,7 @@ var WHATF={
 function whatOf(n,path){
   var k=WHATF[path];
   if(k&&n.bin)return k.match(/../g).map(function(x){return '\t'+WHATD[parseInt(x,36)]});
-  var s=bytesOf(n),o=[],re=/@\(#\)([^\u0000">\n]*)/g,m;
+  var s=P.bsdBytes(n),o=[],re=/@\(#\)([^\u0000">\n]*)/g,m;
   while((m=re.exec(s)))o.push('\t'+m[1]);
   return o;
 }
@@ -852,13 +850,13 @@ cmd('ptx','/usr/bin',function(a){
     else if(o==='g'&&A.length)gap=parseInt(A.shift(),10)||0;
     else if(o==='i'){if(only){diag='Only file already given. ';break}if(A.length)ign=A.shift()}
     else if(o==='o'){if(ign){diag='Ignore file already given ';break}if(A.length)only=A.shift()}
-    else if(o==='b'&&A.length){var bn=readable(A[0]);if(!bn){diag='Cannot open break char file '+A[0];break}brk+=bytesOf(bn);A.shift()}
+    else if(o==='b'&&A.length){var bn=readable(A[0]);if(!bn){diag='Cannot open break char file '+A[0];break}brk+=P.bsdBytes(bn);A.shift()}
     else err('Illegal argument: -'+o);
   }
   if(diag){err(diag);P.status(1);return}
   if(A.length>2){err('Too many filenames ');P.status(1);return}
   var xf=only||ign,words;
-  if(xf){var xn=readable(xf);if(!xn){err('Cannot open  file '+xf);P.status(1);return}words=bytesOf(xn).toLowerCase().split(/[ \t\n]/)}else words=EIGN;
+  if(xf){var xn=readable(xf);if(!xn){err('Cannot open  file '+xf);P.status(1);return}words=P.bsdBytes(xn).toLowerCase().split(/[ \t\n]/)}else words=EIGN;
   var X=new Set(words),outf=A[1];
   if(A[0]!==undefined&&!readable(A[0])){err('Cannot open data:  '+A[0]);P.status(1);return}
   function isb(c){return brk.indexOf(c)>=0}
@@ -903,7 +901,7 @@ cmd('ptx','/usr/bin',function(a){
     if(outf!==undefined){if(!P.writeFile(outf,out,false)){err('Cannot open output file: '+outf);P.status(1)}return}
     P.say(out);
   }
-  if(A[0]!==undefined)go(bytesOf(readable(A[0])));else stdinStream(go);
+  if(A[0]!==undefined)go(P.bsdBytes(readable(A[0])));else stdinStream(go);
 });
 
 /* ---------- m4: usr.bin/m4 (m4.c, m4y.y), the macro processor. Quotes ` and ', # to the end of a line copied as it is (and lost
@@ -958,7 +956,7 @@ cmd('m4','/usr/bin',function(a){
     case 'dumpdef':(c>0?A.slice(1).map(look).filter(Boolean):[].concat.apply([],H.filter(Boolean))).forEach(function(x){err('`'+x.name+'\'\t`'+x.def+'\'')});break;
     case 'errprint':if(c>0)err(A[1]);break;
     case 'eval':if(c>0){var v=evalx(A[1]);if(v===null)err('m4: invalid expression in eval: '+A[1]);else pnum(v)}break;
-    case 'include':case 'sinclude':if(c>0&&A[1]){var n=readable(A[1]);if(n){lev.push({s:bytesOf(n),i:0,base:pb.length})}else if(e.bi==='include'){err('m4: file not found: '+A[1]);quit()}}break;
+    case 'include':case 'sinclude':if(c>0&&A[1]){var n=readable(A[1]);if(n){lev.push({s:P.bsdBytes(n),i:0,base:pb.length})}else if(e.bi==='include'){err('m4: file not found: '+A[1]);quit()}}break;
     case 'syscmd':break; /* system(): a shell of its own, its output not m4's */
     case 'maketemp':if(c>0)pbstr(A[1].replace(/X+$/,function(x){return String(10000+Math.floor(Math.random()*20000)).slice(-x.length).padStart(x.length,'0')}));break;
     case 'incr':if(c>=1)pnum(num(A[1])+1);break;
@@ -975,7 +973,7 @@ cmd('m4','/usr/bin',function(a){
   function run(stdin){
     lev=[{s:'',i:0,base:0}];
     var files=args.length?args:['-'],fi=0;
-    function next(){if(fi>=files.length)return false;var f=files[fi++];if(f==='-'){lev[0]={s:stdin||'',i:0,base:0};return true}var n=readable(f);if(!n){err('m4: file not found: '+f);quit();return false}lev[0]={s:bytesOf(n),i:0,base:0};return true}
+    function next(){if(fi>=files.length)return false;var f=files[fi++];if(f==='-'){lev[0]={s:stdin||'',i:0,base:0};return true}var n=readable(f);if(!n){err('m4: file not found: '+f);quit();return false}lev[0]={s:P.bsdBytes(n),i:0,base:0};return true}
     next();
     while(!dead){
       var t=getchr();
@@ -987,7 +985,7 @@ cmd('m4','/usr/bin',function(a){
         else put(tok);
         continue;
       }
-      if(t===lq){var lvl=1,q='';for(;;){t=getchr();if(t===rq){if(--lvl===0)break}else if(t===lq)lvl++;else if(t===-1){P.say(lines(D[0]));D[0]='';err('m4: EOF in string');quit();break}q+=t===rq?rq:t}if(dead)break;put(q);continue}
+      if(t===lq){var lvl=1,q='';for(;;){t=getchr();if(t===rq){if(--lvl===0)break}else if(t===lq)lvl++;else if(t===-1){P.say(P.lines(D[0]));D[0]='';err('m4: EOF in string');quit();break}q+=t===rq?rq:t}if(dead)break;put(q);continue}
       if(t==='#'){putbak(t);var cm='';while((t=getchr())!=='\n'&&t!==-1)cm+=t;if(!cp.length)put(cm);if(t!==-1)putbak(t);continue}
       if(!cp.length){put(t);continue}
       var f=cp[cp.length-1];
@@ -996,9 +994,9 @@ cmd('m4','/usr/bin',function(a){
       else if(t===','&&f.plev<=1){f.args.push('');while((t=getchr())===' '||t==='\t'||t==='\n');if(t!==-1)putbak(t)}
       else f.args[f.args.length-1]+=t;
     }
-    if(!dead&&cp.length){P.say(lines(D[0]));err('m4: unexpected EOF');P.status(1);return}
+    if(!dead&&cp.length){P.say(P.lines(D[0]));err('m4: unexpected EOF');P.status(1);return}
     if(!dead)for(var i=1;i<10;i++)D[0]+=D[i];
-    P.say(lines(D[0]));P.status(dead?1:0);
+    P.say(P.lines(D[0]));P.status(dead?1:0);
   }
   if(!args.length||args.indexOf('-')>=0)stdinStream(run);else run('');
 });
@@ -1149,7 +1147,7 @@ cmd('ftp','/usr/ucb',function(a){
     if(n==='hash'){S.hash=S.hash?0:1;P.say(['Hash mark printing '+onoff(S.hash)+(S.hash?' (1024 bytes/hash mark)':'')+'.']);then();return}
     if(n==='debug'){if(w[1]!==undefined){var v=parseInt(w[1],10);if(isNaN(v)){P.say([w[1]+': bad debugging value.']);then();return}S.debug=v}else S.debug=S.debug?0:1;P.say(['Debugging '+onoff(S.debug)+' (debug='+S.debug+').']);then();return}
     if(n==='lcd'){var d=w[1]||P.st.home,dn=P.named(d);if(!dn||dn.type!=='d'){err('local: '+d+': '+(dn?'Not a directory':'No such file or directory'));then();return}P.say(['Local directory now '+P.pathOf(dn)]);then();return} /* ftp's own directory, which goes with it */
-    if(n==='!'){if(w.length>1){var back=P.keep();P.exec(w.slice(1).join(' '));P.queue(function(){back();then()},true);return}then();return} /* a shell of its own: here only the command given runs */
+    if(n==='!'){if(w.length>1){P.sub(w.slice(1).join(' '),function(){then()});return}then();return} /* a shell of its own: here only the command given runs */
     if(n==='ntrans'){P.say(['Ntrans off.']);then();return}
     if(n==='nmap'){P.say(['Nmap off.']);then();return}
     if(n==='$'||n==='macdef'||n==='proxy'){if(n==='proxy'&&w.length<2){ask2(rd,'(command) ',w[0],function(){then()});return}if(n==='$'){P.say(['\''+(w[1]||'')+'\' macro not found.'])}then();return}
@@ -1545,7 +1543,7 @@ cmd('spell','/usr/bin',function(a){
       P.say(xo.concat(Array.from(new Set(bad)).sort(byf(function(z){return z}))));
       if(v)P.say(V.sort(byf(function(z){return z.slice(z.indexOf('\t')+1)})));
     };
-    if(F.length){var s='';for(var k=0;k<F.length;k++){var n=readable(F[k]);if(!n){err('deroff: cannot open '+F[k]);continue}s+=bytesOf(n)}go(s)}else stdinStream(go);
+    if(F.length){var s='';for(var k=0;k<F.length;k++){var n=readable(F[k]);if(!n){err('deroff: cannot open '+F[k]);continue}s+=P.bsdBytes(n)}go(s)}else stdinStream(go);
   });
 });
 
@@ -1554,7 +1552,7 @@ cmd('spell','/usr/bin',function(a){
    the real ones wrote it: the drawing itself is not done here ---------- */
 var PLOTS={aedplot:"\u001b\u001bG1HHHN[00LFFCFFMFFFFFFFFK0004C8C8C800007D7D00007D0000^15060ALQ00204\u0006",bgplot:"\u001b[H",crtplot:"",gigiplot:"\u001bPpS(I0 T0 [0,0])\u001b\\",graph:"s\u0000\u0000\u0000\u0000\u0000\u0010\u0000\u0010elH\u0000H\u0000 \u000fH\u0000n \u000f \u000fnH\u0000 \u000fnH\u0000H\u0000l~H\u0000~ \u000fl4\bH\u00004\b \u000flj\u000bH\u0000j\u000b \u000flH\u0000~ \u000f~lH\u00004\b \u000f4\blH\u0000j\u000b \u000fj\u000bmH\u0000\f\u0000t-1 -x- 1\nt  \nt-1 -y- 1\nfsolid\nfsolid\nm\u0001\u0000\u0001\u0000",hp7221plot:"~VR~W`2@_Pg[BV@~Sa0 \\HvA~*zv@}",hpplot:"\u001b*dc\u001b*piZ",implot:"M\u001dO\u0002]\u0002\u0001\u0000cour07\u0000P\u0000\u000fR\u0000\fh\u0002\u0007\u0000\u0000    \u0000\u0000[",t300:"\u001b\u0006",t300s:"\u001b\u0006\u001b\u0006",t4013:"\u001f",t450:"\u001b4",tc:"\u001d7l\u007f @\u001b;\u001f",tek:"\u001f",tk:"\u001b\f\u001b;\u001d7l\u007f!^\u001d ``^\u001f\u001b;\u001f",plot:"",dumbplot:(' '.repeat(79)+'\n').repeat(20)};
 ['aedplot','atoplot','bgplot','crtplot','dumbplot','gigiplot','graph','hp7221plot','hpplot','implot','plot','plottoa','t300','t300s','t4013','t450','tc','tek','tk'].forEach(function(n){
-  cmd(n,'/usr/bin',function(){stdinStream(function(){var s=PLOTS[n]||'';if(s)P.say(lines(s))})});
+  cmd(n,'/usr/bin',function(){stdinStream(function(){var s=PLOTS[n]||'';if(s)P.say(P.lines(s))})});
 });
 
 /* ---------- programs whose first answer is all there is to them here, as the real ones answered with no arguments (their usage,
@@ -1661,7 +1659,7 @@ cmd('cb','/usr/bin',function(a){
     }
     emit();P.say(out);
   }
-  if(a.length){var n=readable(a[0]);if(!n){err(a[0]+': '+cannot(a[0]));P.status(1);return}go(bytesOf(n))}else stdinStream(go);
+  if(a.length){var n=readable(a[0]);if(!n){err(a[0]+': '+cannot(a[0]));P.status(1);return}go(P.bsdBytes(n))}else stdinStream(go);
 });
 /* refer: usr.bin/refer. Text with no .[ citations in it comes out as it went in */
 cmd('refer','/usr/bin',function(a){
@@ -1753,10 +1751,10 @@ cmd('uudecode','/usr/bin',function(a){
     }
     if(!writeBytes(dest,chars(o))){err(dest+': Permission denied');P.status(4);return}
     var dn=P.named(dest),md=parseInt(m[1],8);
-    if(dn){var r='rwxrwxrwx',ms='-';for(var k=0;k<9;k++)ms+=md&(256>>k)?r.charAt(k):'-';dn.mode=ms}
+    if(dn)dn.mode=P.modeText(md&511);
     if(L[i+1]!=='end'){err('No end line');P.status(5);return}
   }
-  if(a.length){var n=readable(a[0]);if(!n){err(a[0]+': '+cannot(a[0]));P.status(1);return}go(bytesOf(n))}else stdinStream(go);
+  if(a.length){var n=readable(a[0]);if(!n){err(a[0]+': '+cannot(a[0]));P.status(1);return}go(P.bsdBytes(n))}else stdinStream(go);
 });
 
 /* ---------- fpr: ucb/fpr.c. Fortran carriage control: blank one line, 0 two, 1 a new page, + over the line before ---------- */
@@ -1771,7 +1769,7 @@ cmd('fpr','/usr/ucb',function(){
       o+=t;prev=t;
     });
     if(prev!==null)o+='\n';
-    P.say(lines(o));
+    P.say(P.lines(o));
   });
 });
 
@@ -1793,12 +1791,11 @@ var BUGF=['Subject: Short summary of the problem','Index:\t<source directory>/<s
 cmd('sendbug','/usr/ucb',function(){
   var t='/tmp/bug'+(1000+Math.floor(Math.random()*8000));
   if(!P.writeFile(t,BUGF.slice(),false)){P.status(1);return}
-  var back=P.keep();P.exec('vi '+t);
-  P.queue(function(){
-    back();var n=P.named(t),same=n&&P.text(n).join('\n')===BUGF.join('\n');
+  P.sub('vi '+t,function(){
+    var n=P.named(t),same=n&&P.text(n).join('\n')===BUGF.join('\n');
     if(same)P.say(['File not changed, no bug report submitted.']); /* else it goes to 4bsd-bugs@BERKELEY.EDU through sendmail, which queues it */
     try{P.unlink(t)}catch(e){}
-  },true);
+  });
 });
 
 /* ---------- /etc, for the super-user. The disk is hp0 here (a the root, g /usr), where the real machine's was ra0 ---------- */
@@ -1852,7 +1849,7 @@ cmd('renice','/etc',function(a){
   a.slice(1).forEach(function(x){
     if(x==='-g'||x==='-u'||x==='-p'){which=x.charAt(1);return}
     var who;
-    if(which==='u'){var r=P.colonRows('/etc/passwd').filter(function(r){return r[0]===x})[0];if(!r){err('renice: '+x+': unknown user');return}who=+r[2]}
+    if(which==='u'){var r=P.pwnam(x);if(!r){err('renice: '+x+': unknown user');return}who=+r[2]}
     else{who=parseInt(x,10)||0;if(who<0){err('renice: '+x+': bad value');return}}
     var me=+((P.colonRows('/etc/passwd').filter(function(r){return r[0]===P.st.user})[0]||[0,0,9])[2]); /* only whoever is logged in here has processes */
     var mine=which==='u'?who===me:procs.some(function(p){return p.pid===who&&(p.mine||isRoot())}),there=which==='u'?who===me||who===0:procs.some(function(p){return p.pid===who});
@@ -1867,7 +1864,7 @@ cmd('chown','/etc',function(a){
   var A=a.slice(),f=false,R=false;
   while(A.length&&A[0].charAt(0)==='-'){var o=A.shift();for(var i=1;i<o.length;i++){if(o[i]==='f')f=true;else if(o[i]==='R')R=true;else{err('chown: unknown option: '+o[i]);P.status(255);return}}}
   if(A.length<2){err('usage: chown [-fR] owner[.group] file ...');P.status(255);return}
-  var who=A[0].split('.'),grp=who[1],u=who[0],pw=P.colonRows('/etc/passwd').filter(function(r){return r[0]===u})[0];
+  var who=A[0].split('.'),grp=who[1],u=who[0],pw=P.pwnam(u);
   if(grp!==undefined&&!P.colonRows('/etc/group').some(function(r){return r[0]===grp})){err('chown: unknown group: '+grp);P.status(255);return}
   if(!pw&&!/^\d+$/.test(u)){err('chown: unknown user id: '+u);P.status(255);return}
   var st=0;
@@ -1893,9 +1890,8 @@ cmd('mkpasswd','/etc',function(a){
   P.say(o.concat([L.length+' password entries, maximum length '+max]));
 });
 cmd('mklost+found','/etc',function(){ /* etc/mklost+found.sh: mkdir lost+found, its slots made and taken away again, then ls -ld */
-  var back=P.keep();P.exec('mkdir lost+found');
-  P.queue(function(){back();var d=P.named('lost+found');if(d&&d.type==='d')d.size=8192; /* its slots made it 8192 bytes, as it stays */
-    P.say(['creating slots...','removing dummy files...','done']);var b2=P.keep();P.exec('ls -ld '+P.st.cwd.replace(/\/$/,'')+'/lost+found');P.queue(function(){b2()},true)},true);
+  P.sub('mkdir lost+found',function(){var d=P.named('lost+found');if(d&&d.type==='d')d.size=8192; /* its slots made it 8192 bytes, as it stays */
+    P.say(['creating slots...','removing dummy files...','done']);P.sub('ls -ld '+P.st.cwd.replace(/\/$/,'')+'/lost+found',function(){})});
 });
 /* reboot, fastboot (/fastboot, then reboot), fasthalt (/fastboot, then halt) and shutdown: etc/reboot.c, fastboot.sh, shutdown.c */
 function bootStop(how,a,w){
@@ -1924,15 +1920,14 @@ cmd('getty','/etc',function(){
 });
 cmd('vipw','/etc',function(){
   if(!isRoot()){err('vipw: /etc/ptmp: Permission denied');P.status(1);return}
-  var back=P.keep();P.exec('vi /etc/passwd');
-  P.queue(function(){back();P.exec('/etc/mkpasswd /etc/passwd')},true);
+  P.sub('vi /etc/passwd',function(){P.exec('/etc/mkpasswd /etc/passwd')});
 });
 cmd('edquota','/etc',function(a,raw,w){
   var A=a.filter(function(x){return x.charAt(0)!=='-'});
   if(!A.length){err('Usage: '+w[0]+' [-p username] username ...');P.status(1);return}
   if(!isRoot()){err('edquota: permission denied');P.status(1);return}
   var t='/tmp/EdP.a'+(10000+Math.floor(Math.random()*80000));P.writeFile(t,[],false);
-  var back=P.keep();P.exec('vi '+t);P.queue(function(){back();try{P.unlink(t)}catch(e){}},true);
+  P.sub('vi '+t,function(){try{P.unlink(t)}catch(e){}});
 });
 /* the daemons of inetd, run from a terminal: their standard input is not the socket they expect */
 ['comsat','fingerd','rexecd','rlogind','rshd','telnetd'].forEach(function(n){

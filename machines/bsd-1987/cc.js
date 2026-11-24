@@ -41,7 +41,6 @@ function suffix(f){var b=baseName(f);return b.length>2&&b.length<=255&&b.charAt(
 function setSuf(f,c){return baseName(f).slice(0,-1)+c} /* cc.c setsuf: in the current folder */
 function fileNode(f){var n=P.named(f);return n&&n.type==='f'?n:null}
 function readText(n){return P.bytes(P.unread(n))}
-function lines(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;return L} /* bytes as the file system's lines */
 function hashOf(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)+s.length.toString(36)}
 
 /* ---------- /usr/include: the headers a program finds there (4.3BSD's own text; sys/ and the files linked into it are not on this
@@ -1939,7 +1938,7 @@ function makeLib(R){
   }
   function close(fd){var d=R.fds[fd];if(!d)return errno(9);if(d.dirty)R.sync(d);R.fds[fd]=null;return 0}
   function lseek(fd,off,wh){var d=R.fds[fd];if(!d)return errno(9);if(d.kind!=='file')return errno(29);var p=wh===0?off:wh===1?d.pos+off:d.data.length+off;if(p<0)return errno(22);d.pos=p;return p}
-  R.sync=function(d){if(d.path&&d.dirty){P.writeFile(d.path,lines(d.data),false);d.dirty=false}};
+  R.sync=function(d){if(d.path&&d.dirty){P.writeFile(d.path,P.lines(d.data),false);d.dirty=false}};
   /* malloc: power-of-two buckets, as gen/malloc.c's */
   var nextf=[];
   function malloc(n){
@@ -2227,11 +2226,7 @@ function makeLib(R){
   L._iobAddr=iob;L.putc=putc;
   return L;
 }
-function ctimeOf(t){
-  var d=new Date(t*1000),W='Sun Mon Tue Wed Thu Fri Sat'.split(' '),Mo='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
-  function p2(n){return (n<10?'0':'')+n}
-  return W[d.getDay()]+' '+Mo[d.getMonth()]+' '+(d.getDate()<10?' ':'')+d.getDate()+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())+' '+d.getFullYear()+'\n';
-}
+function ctimeOf(t){return P.dateLine(new Date(t*1000))+'\n'} /* ctime(3) */
 /* which routines return a double (for a caller who thinks otherwise) */
 'sqrt sin cos tan asin acos atan atan2 exp log log10 pow floor ceil fabs sinh cosh tanh hypot cbrt rint asinh acosh atanh expm1 log1p copysign drem atof ldexp modf frexp'.split(' ').forEach(function(k){LIBRT[k]='d'});
 
@@ -3048,7 +3043,7 @@ cmd('cc','/bin',function(a,raw,w){
     if(c.nerrors){cflag++;eflag++;return}
     var asm=vaxAsm(c.unit,{p:!!proflag,g:!!gflag,name:f});
     if(oflag&&P.bsdC2){try{asm=P.bsdC2(asm)}catch(e){}} /* -O: the assembly language through /lib/c2 (c2.js); cc keeps the unoptimized code if c2 fails */
-    if(sflag){P.writeFile(nc===1&&outfile?outfile:setSuf(f,'s'),lines(asm),false);rememberAsm(asm,{name:f,src:src});return}
+    if(sflag){P.writeFile(nc===1&&outfile?outfile:setSuf(f,'s'),P.lines(asm),false);rememberAsm(asm,{name:f,src:src});return}
     var info=objInfo(c.unit,asm);
     var o={lang:'c',kind:'o',name:f,src:src,defs:info.defs,refs:info.refs,commons:info.commons,text:info.text,data:info.data,bss:info.bss,nsym:info.nsym,syms:info.nm};
     var on=cflag&&nc===1&&outfile?outfile:setSuf(f,'o');
@@ -3117,8 +3112,8 @@ cmd('c2','/lib',function(a,raw,w){
   var F=[];w.slice(1).forEach(function(x){if(x.charAt(0)!=='-'&&x.charAt(0)!=='+')F.push(x)});
   function go(text){
     var out=P.bsdC2?P.bsdC2(text):text;
-    if(F.length>1){if(!P.writeFile(F[1],lines(out),false)){err("C2: can't create "+F[1]);P.status(1);return}}
-    else P.say(lines(out));
+    if(F.length>1){if(!P.writeFile(F[1],P.lines(out),false)){err("C2: can't create "+F[1]);P.status(1);return}}
+    else P.say(P.lines(out));
     P.status(0);
   }
   if(!F.length){P.input([],function(L){go(P.joined(L))});return}
