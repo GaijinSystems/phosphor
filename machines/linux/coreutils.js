@@ -1291,6 +1291,7 @@ function linkTarget(abs,n){ /* where a name that is a link points: a symbolic li
   return null;
 }
 function resolve(path,mode,nosym){ /* realpath(3) over the simulated tree: {p} or {e: why}; mode: e all must exist, m none need */
+  if(path==='')return {e:'No such file or directory'}; /* an empty name is no file at all, -m or not */
   var abs=P.norm(path),parts=abs.split('/').filter(Boolean),cur=[],hops=0;
   for(var i=0;i<parts.length;i++){
     var p=parts[i];
@@ -1315,7 +1316,7 @@ core('realpath',function(W){
   if(!g.ops.length){P.tryHelp('realpath','missing operand',1);return}
   var mode=g.o.e||g.o['canonicalize-existing']?'e':g.o.m||g.o['canonicalize-missing']?'m':'',nos=g.o.s||g.o.strip||g.o['no-symlinks'],bad=false,rt=g.v['relative-to'];
   if(rt!==undefined){var r0=resolve(rt,mode,nos);if(r0.e){err('realpath: '+rt+': '+r0.e);st(1);return}rt=r0.p}
-  g.ops.forEach(function(x){var r=resolve(x,mode,nos);if(r.e){if(!(g.o.q||g.o.quiet))err('realpath: '+x+': '+r.e);bad=true;return}P.typeLine(rt!==undefined?relTo(r.p,rt):r.p)});
+  g.ops.forEach(function(x){var r=resolve(x,mode,nos);if(r.e){if(!(g.o.q||g.o.quiet))err('realpath: '+(x===''?"''":x)+': '+r.e);bad=true;return}P.typeLine(rt!==undefined?relTo(r.p,rt):r.p)});
   if(bad)st(1);
 });
 var RCH='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

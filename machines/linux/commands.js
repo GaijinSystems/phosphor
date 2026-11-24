@@ -389,6 +389,7 @@ var SHOPT={autocd:0,assoc_expand_once:0,cdable_vars:0,cdspell:0,checkhash:0,chec
   globasciiranges:1,globskipdots:1,globstar:0,gnu_errfmt:0,histappend:1,histreedit:0,histverify:0,hostcomplete:1,huponexit:0,inherit_errexit:0,interactive_comments:1,
   lastpipe:0,lithist:0,localvar_inherit:0,localvar_unset:0,login_shell:1,mailwarn:0,no_empty_cmd_completion:0,nocaseglob:0,nocasematch:0,noexpand_translation:0,
   nullglob:0,patsub_replacement:1,progcomp:1,progcomp_alias:0,promptvars:1,restricted_shell:0,shift_verbose:0,sourcepath:1,varredir_close:0,xpg_echo:0};
+Object.defineProperty(SETO,'xtrace',{enumerable:true,get:function(){return P.xtrace()?1:0},set:function(v){P.xtrace(!!v)}}); /* -x: the engine traces, for the shell reading now */
 function optRow(k,v){return (k.length<15?k.padEnd(15):k)+'\t'+(v?'on':'off')} /* "%-15s\t%s" */
 function setOList(plus){return Object.keys(SETO).map(function(k){return plus?'set '+(SETO[k]?'-':'+')+'o '+k:optRow(k,SETO[k])})}
 function setOpt(name,on){ /* set -o name, set +o name: false if there is no such */
@@ -511,6 +512,7 @@ cmd('cd','','change the shell working directory','cd [-L|[-P [-e]] [-@]] [dir]',
     if(!W.length&&h===null&&!P.bourne.dash()){err(P.bashAt()+'cd: HOME not set');return}
     if(!W.length&&!h)return;
     var t=W.length?W[0]:h,back=t==='-';
+    if(t==='')t='.'; /* cd "": bash and dash stay where they are, status 0, and set OLDPWD as for any cd */
     if(back){ /* cd -: $OLDPWD, as it is now (bash's cd.def, dash's cd.c bltinlookup). dash: unset or empty, it stays and says where it is; bash: empty, an empty line */
       var o=P.has(P.env,'OLDPWD')?String(P.env.OLDPWD):null,dash=P.bourne.dash();
       if(o===null&&!dash){err('bash: cd: OLDPWD not set');return}
@@ -1600,6 +1602,7 @@ cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['mak
   if(!o.ops.length){P.tryHelp('mkdir','missing operand',1,true);return}
   o.ops.forEach(function(x){
     var abs=P.norm(x),ex=P.find(abs,true);
+    if(x===''){err("mkdir: cannot create directory '': No such file or directory");P.status(1);return} /* mkdir(2) of an empty name: ENOENT, -p or not */
     if(ex){if(!par||ex.type!=='d'){err("mkdir: cannot create directory '"+x+"': File exists");P.status(1)}return}
     var up=abs,todo=[];
     while(!P.find(up,true)){todo.unshift(up);up=P.dirOf(up)}
@@ -1644,7 +1647,7 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
 }
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
 Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
-function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
+function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':x===''||!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
 function when(s){ /* touch -d: the dates GNU's parse_datetime takes that a visitor is likely to type; NaN if not one */
@@ -1789,6 +1792,7 @@ cmd('ln','/usr/bin','make links between files','ln [OPTION]... [-T] TARGET LINK_
       if(!n){err("ln: failed to access '"+src+"': "+P.why(src,true));return}
       if(n.type==='d'){err('ln: '+src+': hard link not allowed for directory');return}
     }
+    if(name===''){err('ln: failed to create '+kind+" ''"+(sym?'':" => '"+src+"'")+': No such file or directory');return} /* linkat(2) or symlinkat(2) to an empty name: ENOENT */
     if(ex&&!force){err("ln: failed to create "+kind+" '"+name+"': File exists");return}
     if(!sym&&ex===n){err("ln: '"+src+"' and '"+name+"' are the same file");return}
     if(!sym&&P.st.user!=='root'&&n.owner!==P.st.user&&!(n.type==='f'&&!n.dev&&!/s/.test(P.modeOf(n).charAt(3))&&P.modeOf(n).slice(7,9)==='rw')){P.notPermitted('ln',name,src);return} /* may_linkat: protected_hardlinks */
@@ -1810,6 +1814,7 @@ cmd('readlink','/usr/bin','print resolved symbolic links or canonical file names
   var canon=g.o.f||g.o.canonicalize||g.o.e||g.o['canonicalize-existing'],L=[],bad=false;
   g.ops.forEach(function(x){
     var abs=P.norm(x);
+    if(x===''){bad=true;return} /* an empty name: nothing to print, -f, -e or -m */
     if(canon){
       var n=P.find(abs,true,true),up=!n&&!(g.o.e||g.o['canonicalize-existing'])&&P.find(P.dirOf(abs),true,true);
       if(n)L.push(P.pathOf(n));else if(up&&up.type==='d')L.push((P.pathOf(up)+'/').replace(/\/+$/,'/')+abs.split('/').pop());else bad=true;
