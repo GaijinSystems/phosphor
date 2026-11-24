@@ -10,7 +10,7 @@ Five files of the Debian machine (`machines/linux`) are made from source instead
 | `machines/linux/manpages.js` | the manual pages of the 358 packages the machine has (1699 pages and 477 links in `/usr/share/man/man*`), with man-db 2.13.1's index of them, for `man`, `whatis` and `apropos` | `manpages/` |
 | `machines/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
 
-`main` does not track them (they are in `.gitignore`). The `gh-pages` build runs the build and adds them with
+`main` does not track them: don't commit them there. The `gh-pages` build runs the build and adds them with
 `git add -f`. A checkout that never ran the build still works: the groff programs give their first answers,
 `modinfo` answers that the module is not found, `zdump` uses the browser's own time zone data, `man`, `whatis` and `apropos`
 give short summaries of the commands, and `nethack` gets the message Debian's start-up script gives
@@ -85,7 +85,7 @@ fixes the clock at the time of the original build, 6 November 2026 00:34:09 UTC 
 | Path | What |
 | :--- | :--- |
 | `build.sh` | the one entry point |
-| `containers/` | the three Containerfiles |
+| `containers/` | the four Containerfiles |
 | `groff/groff-1.23.0/` | the groff 1.23.0 release, unpacked, unchanged (less the files listed below) |
 | `groff/debian/` | Debian's packaging for groff 1.23.0-9 (`groff_1.23.0-9.debian.tar.xz`), with its patches in `debian/patches/` |
 | `groff/patches/` | this project's patches to groff |

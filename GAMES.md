@@ -99,10 +99,11 @@ owner typed them in:
 **TRS-80 Model III**, on the disk (`DIR` lists it; `BASIC`, then `RUN"BULLSEYE/BAS"`, and `LIST` shows how it is
 made): `BULLSEYE` (darts for up to 20 players) and `BUZZWORD` (phrases for reports), David Ahl's programs from
 *BASIC Computer Games*, and `WORM` (steer a worm round the screen in block graphics with the arrow keys), written
-for this terminal; and `ZORK1` and `ZORK2` at `TRSDOS Ready`, the same story files as on DOS and CP/M.
+for this terminal; and `ZORK1` and `ZORK2` at `TRSDOS Ready`, Infocom's releases sold at the end of 1981 (Zork I release 15, Zork II release 7).
 
-**MS-DOS and CP/M**: Zork I and Zork II, Infocom's own story files on an interpreter written
-for this terminal, and on DOS Zork III as well. On DOS, `CD \ZORK` then `ZORK1`, `ZORK2` or `ZORK3`, or
+**MS-DOS and CP/M**: Zork I and Zork II, Infocom's own story files (on DOS the final releases, 119 and 63,
+with Zork III's 25; on CP/M the releases of 1982, 28 and 19) on an interpreter written for this terminal, and on DOS
+Zork III as well. On DOS, `CD \ZORK` then `ZORK1`, `ZORK2` or `ZORK3`, or
 `C:\ZORK\ZORK1` from anywhere. On CP/M, `ZORK1` from user area 0, and `USER 3` then `ZORK2`. Zork III came out in
 September 1982, after the TRS-80's year and after the CP/M machine was set up, so neither has it.
 
@@ -114,7 +115,7 @@ their players and best scores in the browser.
 **Apple IIe**, on the disk (`CATALOG` lists it; `RUN` and the name starts one, and `LIST` shows how it is made):
 `GUESS` (a number from 1 to 100), `BAGELS` (three digits, from clues), `LANDER` (bring a craft down on the Moon) and
 `KINGDOM` (ten years of land, grain and people), written for this terminal as type-in games of the time were; and
-`ZORK I`, `ZORK II` and `ZORK III`, the same story files as on DOS.
+`ZORK I`, `ZORK II` and `ZORK III`, Infocom's releases of 1984 (88, 48 and 17).
 
 **IRIX** has `flight`, `buttonfly`, `dog`, `ideas`, `arena`, `newave` and `insect`, which
 want a graphics display and say so.
