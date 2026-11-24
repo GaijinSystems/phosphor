@@ -72,6 +72,7 @@ P.setup(function(){
       var st=a[0]===undefined?P.lastStatus():parseInt(a[0],10)||0;
       if(nb)P.typeLine('exit');
       if(P.stoppedWarn())return; /* bash says exit first, then There are stopped jobs. (exit_builtin, exit_or_logout) */
+      P.status(st,false);if(P.exitTrap(function(){P.bourne.leave(st);P.loop('exit')}))return; /* its EXIT trap, after the exit */
       P.bourne.leave(st);P.loop('exit');return;
     }
     if(!P.subshell()&&!P.inScript()){
@@ -354,7 +355,7 @@ P.versionOf=function(name,args){ /* --version given to a program (not a builtin,
 };
 
 /* ---------- the shell ---------- */
-var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','true','type','typeset','ulimit','umask','unalias','unset','wait']);
+var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
 P.builtin=function(w){return BUILTIN.has(w)}; /* the shell's own commands: it forks for none of them */
 /* bash's own variables, worked out when they are read (variables.c): its version, where it is, the machine's name, who is running it and its
    parent. The login shell's parent is login (the serial getty's process); a shell started from another has that one as its parent. dash sets PPID only */
@@ -398,6 +399,78 @@ function setOpt(name,on){ /* set -o name, set +o name: false if there is no such
   if(on&&(name==='vi'||name==='emacs'))SETO[name==='vi'?'emacs':'vi']=0; /* one editing mode at a time */
   return true;
 }
+/* trap: bash 5.2's (trap.def, trap.c, sig.c) and dash 0.5.12's (trap.c), as trixie's run them. Signals by number (0 is EXIT) or name: Linux's
+   names (32 and 33 have none, and dash has none for 16 either); bash takes them with or without SIG, in any case, and has DEBUG, ERR and RETURN too;
+   dash takes only the bare name. The traps the shell has are listed as commands that would set them again */
+var SIGN=['HUP','INT','QUIT','ILL','TRAP','ABRT','BUS','FPE','KILL','USR1','SEGV','USR2','PIPE','ALRM','TERM','STKFLT','CHLD','CONT','STOP','TSTP','TTIN','TTOU','URG','XCPU','XFSZ','VTALRM','PROF','WINCH','IO','PWR','SYS'];
+function sigName(n,dash){
+  if(n>=1&&n<=31)return dash&&n===16?null:SIGN[n-1];
+  if(n<34||n>64)return null;
+  return n===34?'RTMIN':n<50?'RTMIN+'+(n-34):n===64?'RTMAX':'RTMAX-'+(64-n);
+}
+function trapSig(w,dash){ /* a signal's number (0 for EXIT), bash's 'DEBUG', 'ERR' or 'RETURN', or -1 */
+  if(/^\d+$/.test(w))return +w<65?+w:-1; /* NSIG is 65 */
+  var u=w.toUpperCase();
+  if(u==='EXIT')return 0;
+  if(!dash){if(u==='DEBUG'||u==='ERR'||u==='RETURN')return u;u=u.replace(/^SIG/,'')}
+  for(var n=1;n<65;n++)if(sigName(n,dash)===u)return n;
+  return -1;
+}
+var TRAPORD=['DEBUG','ERR','RETURN']; /* bash's after the signals */
+function trapRows(T,dash,only){ /* trap -- 'cmd' NAME, one for each trap set (only: those keys, in that order) */
+  var K=only||Object.keys(T).filter(function(k){return /^\d+$/.test(k)}).map(Number).sort(function(a,b){return a-b}).concat(dash?[]:TRAPORD.filter(function(k){return P.has(T,k)}));
+  return K.filter(function(k){return P.has(T,k)&&!(dash&&T.hard&&T.hard.has(String(k)))}).map(function(k){ /* dash does not list what was ignored as it started */
+    var c=T[k],q=dash?(c===''?"''":c.replace(/[^']+|'+/g,function(m){return m.charAt(0)==="'"?'"'+m+'"':"'"+m+"'"})):"'"+c.replace(/'/g,"'\\''")+"'"; /* dash's single_quote, bash's sh_single_quote */
+    var nm=k===0?'EXIT':typeof k==='string'?k:sigName(k,dash);
+    return 'trap -- '+q+' '+(nm===null?String(k):dash||typeof k==='string'||k===0?nm:'SIG'+nm);
+  });
+}
+cmd('trap','','trap signals and other events','trap [-lp] [[arg] signal_spec ...]',['defines and activates handlers to be run when the shell receives signals or other conditions. arg is a command to be read and executed when the shell receives the signal(s) signal_spec; if it is absent (and a single signal_spec is given) or -, each one is reset to its original value; if it is the null string, each one is ignored by the shell and by the commands it invokes. with no arguments, lists the commands associated with each trapped signal.','',
+  '-l   print a list of signal names and their corresponding numbers',
+  '-p   display the trap commands associated with each signal_spec, or all of them'],function(a,raw,w){
+  var T=P.traps(),W=w.slice(1),l=false,p=false,bad=false;
+  function st(n){P.queue(function(){P.status(n)})}
+  if(P.bourne.dash()){ /* trapcmd: nextopt() takes only --; no listing of one, no -l or -p; the first bad signal ends it, status 1 */
+    if(W.length&&/^-./.test(W[0])){if(W[0]!=='--'){P.failed(P.bashAt()+'trap: Illegal option '+W[0].slice(0,2),2);st(2);return}W.shift()}
+    if(!W.length){lines(trapRows(T,true));return}
+    var act=W.length>1&&!/^\d+$/.test(W[0])||W.length>1&&+W[0]>64?W.shift():null; /* decode_signum: only a number is a signal there */
+    for(var i=0;i<W.length;i++){
+      var d=trapSig(W[i],true);
+      if(d<0){err('trap: '+W[i]+': bad trap');st(1);return}
+      if(T.hard)T.hard.delete(String(d));
+      if(act===null||act==='-')delete T[d];else T[d]=act;
+    }
+    return;
+  }
+  if(!P.bashOpts('trap',W,'lp','trap [-lp] [[arg] signal_spec ...]',function(c){if(c==='l')l=true;else p=true}))return;
+  if(l){ /* display_signal_list: the numbers and names, five to a line, whatever else was asked */
+    var L=[],row='',k=0;
+    for(var n=1;n<65;n++){var nm=sigName(n,false);if(!nm)continue;row+=(n<10?' ':'')+n+') SIG'+nm;if(++k%5===0){L.push(row);row=''}else row+='\t'}
+    if(row)L.push(row);
+    lines(L);return;
+  }
+  if(!W.length||p){ /* the traps set, or those named; a name that is no signal is an error, and the rest are still shown */
+    if(!W.length){lines(trapRows(T,false));return}
+    W.forEach(function(x){var s=trapSig(x,false);if(s===-1){err(P.bashAt()+'trap: '+x+': invalid signal specification');bad=true}else lines(trapRows(T,false,[s]))});
+    if(bad)st(1);
+    return;
+  }
+  if(T.sub){Object.keys(T).forEach(function(k){if(T[k]!=='')delete T[k]});T.sub=false} /* in ( ): the parent's traps it showed go once it sets one */
+  var first=W[0],op='set';
+  if(/^\d+$/.test(first)&&trapSig(first,false)!==-1||(first.charAt(0)!=='-'||first.length>1)&&trapSig(first,false)!==-1&&W.length===1)op='reset'; /* trap 2 3, or trap INT: back to what they were */
+  else{
+    W.shift();
+    if(!W.length){err('trap: usage: trap [-lp] [[arg] signal_spec ...]');st(2);return}
+    if(first==='')op='ignore';else if(first==='-')op='reset';
+  }
+  W.forEach(function(x){
+    var s=trapSig(x,false);
+    if(s===-1){err(P.bashAt()+'trap: '+x+': invalid signal specification');bad=true;return}
+    if(T.hard&&T.hard.has(String(s)))return; /* ignored as the shell started: it stays so */
+    if(op==='reset')delete T[s];else T[s]=op==='ignore'?'':first;
+  });
+  if(bad)st(1);
+});
 cmd('shopt','','set and unset shell options','shopt [-pqsu] [-o] [optname ...]',['toggles the values of settings controlling optional shell behavior. with no options, or with -p, lists them all, or those named, and whether each is set.','',
   '-o   restrict OPTNAMEs to those defined for use with set -o',
   '-p   print each shell option with an indication of its status',
