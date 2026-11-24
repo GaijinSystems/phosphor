@@ -634,6 +634,8 @@ cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the 
   a.filter(function(x){return x.charAt(0)!=='-'}).forEach(function(x){var f=where(x);if(f)P.typeLine(f);else bad=true});
   if(bad)P.status(1);
 });
+var ENVRUN=[]; /* the shell depths env is running a program at: that program was started by env, not by a shell */
+function envChild(me){var t=ENVRUN[ENVRUN.length-1];return !!t&&t.d===P.bourne.depth()&&t.c===me} /* this program is the one env started (no shell between) */
 function envAll(){ /* the environment: what is set, less what export -n took out of it */
   var E=Object.assign(Object.create(null),{HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user}); /* no prototype: any name, __proto__ too */
   Object.keys(P.env).forEach(function(k){E[k]=P.env[k]});
@@ -907,7 +909,7 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   if(no!==undefined){err("env: cannot unset '"+no+"': Invalid argument");P.queue(function(){P.status(125)});return}
   for(;i<W.length&&/^[^=]+=/.test(W[i]);i++)set.push(W[i]);
   var E=clear?Object.create(null):envAll();
-  if(!clear&&!P.bourne.dash())E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not */
+  if(!clear&&!P.bourne.dash()&&!envChild('env'))E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not, nor env itself */
   un.forEach(function(k){delete E[k]});
   set.forEach(function(x){var k=x.slice(0,x.indexOf('='));E[k]=x.slice(k.length+1)});
   if(i>=W.length){var L=Object.assign(Object.create(null),E);if(!clear)P.fn.env().forEach(function(r){if(un.indexOf(r[0])<0&&!P.has(L,r[0]))L[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
@@ -921,9 +923,9 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   gone.forEach(function(k){X[k]=false}); /* those the session sets itself are left out of the program's environment as export -n leaves them out */
   var ek=Object.keys(E),wasE=ek.map(function(k){return X[k]});ek.forEach(function(k){X[k]=true}); /* and what it gives the program is in its environment: a shell it starts has them */
   var own=P.ownEnv(true); /* HOME, USER and LOGNAME too: a shell it runs expands what it got, not the session's own */
-  var d=P.bourne.depth();
+  var d=P.bourne.depth();ENVRUN.push({d:d,c:W[i].replace(/^.*\//,'')});
   P.exec(W.slice(i).map(q).join(' '));
-  P.queue(function(){
+  P.queue(function(){ENVRUN.pop();
     function back(){Object.keys(P.env).forEach(function(k){delete P.env[k]});if(pwd0)Object.defineProperty(P.env,'PWD',pwd0);Object.assign(P.env,keep);gone.forEach(function(k,j){X[k]=was[j]});ek.forEach(function(k,j){if(wasE[j]===undefined)delete X[k];else X[k]=wasE[j]});P.ownEnv(own)} /* the program's environment was its own */
     if(!P.bourne.later(d,keep,back))back(); /* a shell it started at the terminal has it until it ends */
   },true);
@@ -933,7 +935,7 @@ cmd('printenv','/usr/bin','print all or part of environment','printenv [OPTION].
   'exit status: 0 if all variables specified were found, 1 if at least one was not, 2 if a write error occurred.'],function(a,raw,w){
   var g=gopts('printenv',w.slice(1),'0',['null'],'');
   if(!g)return P.queue(function(){P.status(2)});
-  var E=envAll();if(!P.bourne.dash())E._='/usr/bin/printenv';P.fn.env().forEach(function(r){E[r[0]]=r[1]});
+  var E=envAll();if(!P.bourne.dash()&&!envChild('printenv'))E._='/usr/bin/printenv';P.fn.env().forEach(function(r){E[r[0]]=r[1]});
   var nul=g.o['0']||g.o['null'],L=g.ops.length?g.ops.filter(function(k){return k.indexOf('=')<0&&P.has(E,k)}).map(function(k){return E[k]}):Object.keys(E).sort().map(function(k){return k+'='+E[k]});
   if(L.length)nul?P.typeLine(L.join('')):lines(L.join('\n').split('\n')); /* NUL shows as nothing */
   if(L.length<g.ops.length)P.queue(function(){P.status(1)});
