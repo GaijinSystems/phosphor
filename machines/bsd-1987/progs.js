@@ -260,6 +260,7 @@ function outbuf(){
     pipe:function(c,T){flush();EV.push({p:c,T:T})},
     flushNow:function(){flush();show()},
     lines:function(){var i=ob.lastIndexOf('\n'),k=ob.slice(i+1);ob=ob.slice(0,i+1);flush();ob=k;show()}, /* what it has written in whole lines, out now */
+    blocks:function(){var i=P.bsdBlocks(ob),k=ob.slice(i);ob=ob.slice(0,i);flush();ob=k;show()}, /* into a file or a pipe: what fills whole blocks */
     done:function(st){flush();show();P.status(st)}
   };
 }
@@ -1302,9 +1303,10 @@ cmd('awk','/bin',function(a,raw,words){
     if(j)throw new Fatal('unexpected break, continue or next');
     return true;
   }
-  /* a part of the run at a time; then what it has written in whole lines goes out (stdio's line buffering on the terminal). ^C kills
-     it (it has no handler for SIGINT): the line it was writing is lost */
-  function run(g,then){P.bsdSliced(function(){var r;try{r=g.next()}catch(e){fatal(e);return true}if(r.done){if(then)then(r.value);return true}O.lines();return false},function(){return ''})}
+  /* a part of the run at a time; then what it has written in whole lines goes out (stdio's line buffering on the terminal), into a file
+     or a pipe what fills whole blocks. ^C kills it (it has no handler for SIGINT): what it had not sent is lost */
+  var piped=P.piped();
+  function run(g,then){P.bsdSliced(function(){var r;try{r=g.next()}catch(e){fatal(e);return true}if(r.done){if(then)then(r.value);return true}if(piped)O.blocks();else O.lines();return false},function(){return ''})}
   function* both(){try{if(yield* begin())yield* main()}catch(e){fatal(e)}}
   if(stdinWanted&&usesGetline(prog.begin)){P.input([],function(I){STDIN=I;run(both())});return}
   if(!stdinWanted){run(both());return}

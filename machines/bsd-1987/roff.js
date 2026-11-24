@@ -2192,8 +2192,10 @@ function show(out,skip){shower().feed(out,skip,true)}
    of it when end), rest() takes the line it has written part of */
 function shower(){
   var piped=P.piped(),ob='',eb='';
-  function so(end){
-    var L=ob.split('\n');ob=L.pop();
+  function so(end){ /* into a file or a pipe, what fills whole blocks of its obuf (OBUFSZ 8192, n2.c oput() and flusho()) */
+    var L;
+    if(piped&&!end){var i=P.bsdBlocks(ob);if(!i)return;L=ob.slice(0,i).split('\n');ob=ob.slice(i);if(L[L.length-1]==='')L.pop();else L.open=true}
+    else{L=ob.split('\n');ob=L.pop()}
     if(end&&ob){L.push(ob);ob='';L.open=true}
     if(!L.length)return;
     if(!piped){var op=L.open;L=L.map(crt);L.open=op}
@@ -2233,7 +2235,7 @@ function runRoff(args,io){
       }
       if(!r){fed=sh.feed(out,fed);return false}
       sh.feed(r.out,fed,true);st(r.status);return true;
-    },function(){R.intr();return sh.rest(out,fed)});
+    },function(){R.intr();return sh.rest(out,fed)},true);
   })();
 }
 cmd('nroff','/usr/bin',function(a,raw,words){

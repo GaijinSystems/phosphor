@@ -165,12 +165,13 @@ P.setup(function(){
 });
 /* A program that may compute for a long time (nroff and troff, awk, m4) runs in slices, with the page and the keyboard getting their
    turn between them, so that ^C reaches it as it reached the real one. slice() runs a part and says true once the program is done;
-   on ^C, intr() ends it as the program's own SIGINT handler does (nroff's catch, m4's catchsig) or as SIGINT kills it (awk), and
+   on ^C, intr() ends it as the program's own SIGINT handler does (nroff's catch, m4's catchsig: caught) or as SIGINT kills it (awk), and
    gives the text of a line it had written part of, which shows before the echoed ^C. csh then says nothing more, and leaves 1 in
-   $status, as after ^C stops any program */
+   $status, as after ^C stops any program; sh follows a child that died of it with a newline (service.c await()), and leaves 3 in $?.
+   Into a file or a pipe its output goes in blocks (P.bsdBlocks) */
 var SLICED=[];
-P.bsdSliced=function(slice,intr){
-  var me={intr:intr,over:false,bg:!!(P.asideNow&&P.asideNow()),piped:P.piped()};
+P.bsdSliced=function(slice,intr,caught){
+  var me={intr:intr,over:false,bg:!!(P.asideNow&&P.asideNow()),piped:P.piped(),caught:!!caught};
   function end(){me.over=true;var i=SLICED.indexOf(me);if(i>=0)SLICED.splice(i,1)}
   function step(){
     if(me.over)return;
@@ -186,14 +187,18 @@ P.bsdSliced=function(slice,intr){
   if(me.piped&&P.statusNow()===141)P.status(0); /* a SIGPIPE before it is not its own */
   SLICED.push(me);step();
 };
+/* stdio's full buffering into a file or a pipe (st_blksize, 8192 on 4.3BSD's file system; nroff's own OBUFSZ is 8192 too): of the text a
+   program has written and not yet sent, what fills whole blocks, to go now; the rest waits for more, or for the end. On ^C a program
+   that dies of it (awk), or throws its buffer away (nroff's done3), loses that rest: real 4.3BSD's files end at a multiple of 8192 then */
+P.bsdBlocks=function(t){return t.length-t.length%8192};
 var I0=P.onInterrupt;
 P.onInterrupt=function(t){
   var fg=SLICED.filter(function(s){return !s.bg});
   if(t||!fg.length)return I0?I0.apply(this,arguments):null;
-  var says='';
-  fg.forEach(function(s){s.over=true;SLICED.splice(SLICED.indexOf(s),1);var x=s.intr();if(x&&!s.piped)says+=x});
+  var says='',k=0;
+  fg.forEach(function(s){s.over=true;SLICED.splice(SLICED.indexOf(s),1);var x=s.intr();if(x&&!s.piped)says+=x;if(s.caught)k++});
   P.queue(function(){P.status(1)},true);
-  return {says:says+'^C',fresh:true};
+  return {says:says+'^C',fresh:true,caught:k};
 };
 /* /bin/sh is the Bourne shell (4.3BSD's sh is V7's): sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});

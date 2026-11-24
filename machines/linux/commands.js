@@ -130,9 +130,17 @@ P.setup(function(){
         unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
         level();pwd();return;
       }
-      var back=P.keep();level();pwd();P.bourne.bash(function(){sh(a,raw,w)});P.queue(back,true); /* bash -c and bash file: a process of its own */
+      var back=P.keep(),last=P.lastArg(),ec=envChild('bash');
+      if(a[0]==='-c'&&a.length>1){var t=execLast(a[1]);if(t!==null){a=a.slice();a[1]=t}}
+      level();pwd();P.lastArg(ec?ec.clear?w[0]:'/usr/bin/env':P.bourne.dash()?'/usr/bin/dash':'/usr/bin/bash'); /* its $_ starts as the _ its parent put in its environment (the program's path), or argv[0] when there is none */
+      P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true); /* bash -c and bash file: a process of its own */
     };
     P.bashLevel=level;
+    P.cmds[EXECD]=function(a,raw,w){ /* the program bash -c execs: the shell's level one less (adjust_shell_level(-1)), then the program in its place */
+      P.env.SHLVL=String((parseInt(P.env.SHLVL,10)||0)-1);
+      var T=P.prefixed();if(T.length)P.prefixed(T); /* X=1 cmd: X still in its temporary environment */
+      P.exec(w.slice(1).map(function(x){return "'"+x.replace(/'/g,"'\\''")+"'"}).join(' '));
+    };
     var dsh=P.cmds.sh;
     P.cmds.sh=function(a,raw,w){ /* dash started with no PATH sets its own default, a variable it does not export (dash's var.c: defpathvar); and PWD, exported */
       var path=!P.has(P.env,'PATH');
@@ -635,7 +643,77 @@ cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the 
   if(bad)P.status(1);
 });
 var ENVRUN=[]; /* the shell depths env is running a program at: that program was started by env, not by a shell */
-function envChild(me){var t=ENVRUN[ENVRUN.length-1];return !!t&&t.d===P.bourne.depth()&&t.c===me} /* this program is the one env started (no shell between) */
+function envChild(me){var t=ENVRUN[ENVRUN.length-1];return t&&t.d===P.bourne.depth()&&t.c===me?t:null} /* this program is the one env started (no shell between): env's entry, {clear: env -i} */
+/* bash -c (bash 5.2): the last command of the string, when it is a simple command that runs a program, is exec'd in place of the shell
+   (execute_cmd.c: CMD_NO_FORK, after adjust_shell_level(-1)), so it has the SHLVL the bash was given; the last one inside a ( ) too.
+   Not a pipeline, { }, !, a compound command, a command started with &, a builtin or a function. execLast(string): the string with
+   EXECD, a command name nobody can type, before that command's name; null when there is none */
+var EXECD='\uE0A1',KEYW=/^(if|then|else|elif|fi|while|until|for|do|done|case|esac|select|function|time|coproc|in|\{|\}|!|\[\[|\]\])$/;
+function execLast(s){
+  var seps=[],pipe=-1,depth=0,dq=false,i,c;
+  for(i=0;i<s.length;i++){
+    c=s.charAt(i);
+    if(c==='\\'){i++;continue}
+    if(c==="'"&&!dq){i=s.indexOf("'",i+1);if(i<0)return null;continue}
+    if(c==='"'){dq=!dq;continue}
+    if(c==='`'){for(i++;i<s.length&&s.charAt(i)!=='`';i++)if(s.charAt(i)==='\\')i++;continue}
+    if(c==='('){depth++;continue}
+    if(c===')'){depth--;continue}
+    if(dq||depth)continue;
+    if(c==='#'&&(!i||/[\s;&|(]/.test(s.charAt(i-1)))){var nl=s.indexOf('\n',i);if(nl<0)break;i=nl-1;continue}
+    if(c===';'||c==='\n')seps.push([i,i+1,c]);
+    else if(c==='&'&&s.charAt(i+1)==='&'||c==='|'&&s.charAt(i+1)==='|'){seps.push([i,i+2,c+c]);i++}
+    else if(c==='&'&&!/[<>]/.test(s.charAt(i-1))&&s.charAt(i+1)!=='>')seps.push([i,i+1,'&']);
+    else if(c==='|'&&s.charAt(i-1)!=='>')pipe=i;
+  }
+  if(dq||depth)return null;
+  var k=seps.length,from;
+  while(true){ /* the last command that is not empty: a ; or newline may end the string */
+    from=k?seps[k-1][1]:0;
+    var to=k<seps.length?seps[k][0]:s.length;
+    if(s.slice(from,to).trim())break;
+    if(!k||!/^[;\n]$/.test(seps[k-1][2]))return null;
+    k--;
+  }
+  if(k<seps.length&&seps[k][2]==='&'||pipe>=from)return null;
+  var seg=s.slice(from,k<seps.length?seps[k][0]:s.length),lead=seg.length-seg.replace(/^\s+/,'').length,body=seg.trim(),at=from+lead;
+  if(body.charAt(0)==='('){
+    if(body.charAt(1)==='('||body.charAt(body.length-1)!==')')return null;
+    var inner=execLast(body.slice(1,-1));
+    return inner===null?null:s.slice(0,at+1)+inner+s.slice(at+body.length-1);
+  }
+  var re=/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/g,m,word=null,skip=false;
+  while((m=re.exec(body))){
+    var x=m[0];
+    if(skip){skip=false;continue}
+    if(/^\d*(<|>|>>|<<|&>|>&|<&|<>|>\|)$/.test(x)){skip=true;continue} /* a redirection, its file the next word */
+    if(/^\d*(<|>|&>)/.test(x))continue;
+    if(word===null&&/^[A-Za-z_]\w*\+?=/.test(x))continue; /* NAME=value before it */
+    word=m;break;
+  }
+  if(!word)return null;
+  var name=word[0];
+  if(/['"\\$`]/.test(name)||KEYW.test(name)||BUILTIN.has(name)||name==='exec'||P.fn.has(name))return null;
+  if(name.indexOf('/')>=0?!P.find(name):!P.has(P.paths,name))return null;
+  var pos=at+word.index;
+  return s.slice(0,pos)+EXECD+' '+s.slice(pos);
+}
+/* the order a program gets its environment in, which env and printenv keep. bash builds it from its hash tables (variables.c
+   maybe_make_export_env; hashlib.c: FNV-1, the newest first in a bucket): the NAME=value words before the command (4 buckets), its
+   exported variables (1024), its exported functions (512), then _ (put_command_name_into_env). dash's (var.c hashvar): 39 buckets by
+   the first byte times 16 plus the sum of the name's bytes, a new one after the others in its bucket. A program env started gets env's
+   own order */
+function fnv(k){var v=2166136261;for(var i=0;i<k.length;i++){v=Math.imul(v,16777619)>>>0;v=(v^k.charCodeAt(i))>>>0}return v}
+function buckets(K,h,newest){return K.map(function(k,i){return [k,h(k),newest?-i:i]}).sort(function(x,y){return x[1]-y[1]||x[2]-y[2]}).map(function(x){return x[0]})}
+function envKeys(E,me){
+  var K=Object.keys(E),ec=envChild(me);
+  if(ec&&ec.order){var o=ec.order.filter(function(k){return P.has(E,k)});return o.concat(K.filter(function(k){return o.indexOf(k)<0}))}
+  if(P.bourne.dash())return buckets(K,function(k){var n=k.charCodeAt(0)<<4;for(var i=0;i<k.length;i++)n+=k.charCodeAt(i);return n%39},false);
+  var T=P.prefixed(),fn=function(k){return /^BASH_FUNC_.*%%$/.test(k)};
+  var tmp=K.filter(function(k){return T.indexOf(k)>=0}),vars=K.filter(function(k){return k!=='_'&&!fn(k)&&T.indexOf(k)<0});
+  return buckets(tmp,function(k){return fnv(k)&3},true).concat(buckets(vars,function(k){return fnv(k)&1023},true),
+    buckets(K.filter(fn),function(k){return fnv(k.slice(10,-2))&511},true),K.indexOf('_')>=0?['_']:[]);
+}
 function envAll(){ /* the environment: what is set, less what export -n took out of it */
   var E=Object.assign(Object.create(null),{HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user}); /* no prototype: any name, __proto__ too */
   Object.keys(P.env).forEach(function(k){E[k]=P.env[k]});
@@ -910,10 +988,12 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   for(;i<W.length&&/^[^=]+=/.test(W[i]);i++)set.push(W[i]);
   var E=clear?Object.create(null):envAll();
   if(!clear&&!P.bourne.dash()&&!envChild('env'))E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not, nor env itself */
-  un.forEach(function(k){delete E[k]});
-  set.forEach(function(x){var k=x.slice(0,x.indexOf('='));E[k]=x.slice(k.length+1)});
-  if(i>=W.length){var L=Object.assign(Object.create(null),E);if(!clear)P.fn.env().forEach(function(r){if(un.indexOf(r[0])<0&&!P.has(L,r[0]))L[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
-    lines(Object.keys(L).sort().map(function(k){return k+'='+L[k]}).join('\n').split('\n'));return}
+  if(!clear)P.fn.env().forEach(function(r){if(!P.has(E,r[0]))E[r[0]]=r[1]}); /* export -f's functions, BASH_FUNC_name%% */
+  var K=clear?[]:envKeys(E,'env'); /* the order it got them in; unsetenv takes one out, setenv changes one where it is or adds it at the end */
+  un.forEach(function(k){delete E[k];K=K.filter(function(x){return x!==k})});
+  set.forEach(function(x){var k=x.slice(0,x.indexOf('='));if(!P.has(E,k))K.push(k);E[k]=x.slice(k.length+1)});
+  if(i>=W.length){lines(K.map(function(k){return k+'='+E[k]}).join('\n').split('\n'));return}
+  P.fn.env().forEach(function(r){if(E[r[0]]===r[1])delete E[r[0]]}); /* the functions go to the program as the shell's own */
   var c=W[i],at=c.indexOf('/')>=0?P.find(c):null;
   if(c.indexOf('/')>=0?!at||at.type==='d':!P.has(P.paths,c)){err("env: '"+c+"': No such file or directory");P.queue(function(){P.status(127)});return}
   var keep=Object.assign(Object.create(null),P.env),pwd0=Object.getOwnPropertyDescriptor(P.env,'PWD'),q=function(s){return "'"+s.replace(/'/g,"'\\''")+"'"};
@@ -923,7 +1003,7 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
   gone.forEach(function(k){X[k]=false}); /* those the session sets itself are left out of the program's environment as export -n leaves them out */
   var ek=Object.keys(E),wasE=ek.map(function(k){return X[k]});ek.forEach(function(k){X[k]=true}); /* and what it gives the program is in its environment: a shell it starts has them */
   var own=P.ownEnv(true); /* HOME, USER and LOGNAME too: a shell it runs expands what it got, not the session's own */
-  var d=P.bourne.depth();ENVRUN.push({d:d,c:W[i].replace(/^.*\//,'')});
+  var d=P.bourne.depth();ENVRUN.push({d:d,c:W[i].replace(/^.*\//,''),clear:clear,order:K});
   P.exec(W.slice(i).map(q).join(' '));
   P.queue(function(){ENVRUN.pop();
     function back(){Object.keys(P.env).forEach(function(k){delete P.env[k]});if(pwd0)Object.defineProperty(P.env,'PWD',pwd0);Object.assign(P.env,keep);gone.forEach(function(k,j){X[k]=was[j]});ek.forEach(function(k,j){if(wasE[j]===undefined)delete X[k];else X[k]=wasE[j]});P.ownEnv(own)} /* the program's environment was its own */
@@ -936,7 +1016,7 @@ cmd('printenv','/usr/bin','print all or part of environment','printenv [OPTION].
   var g=gopts('printenv',w.slice(1),'0',['null'],'');
   if(!g)return P.queue(function(){P.status(2)});
   var E=envAll();if(!P.bourne.dash()&&!envChild('printenv'))E._='/usr/bin/printenv';P.fn.env().forEach(function(r){E[r[0]]=r[1]});
-  var nul=g.o['0']||g.o['null'],L=g.ops.length?g.ops.filter(function(k){return k.indexOf('=')<0&&P.has(E,k)}).map(function(k){return E[k]}):Object.keys(E).sort().map(function(k){return k+'='+E[k]});
+  var nul=g.o['0']||g.o['null'],L=g.ops.length?g.ops.filter(function(k){return k.indexOf('=')<0&&P.has(E,k)}).map(function(k){return E[k]}):envKeys(E,'printenv').map(function(k){return k+'='+E[k]});
   if(L.length)nul?P.typeLine(L.join('')):lines(L.join('\n').split('\n')); /* NUL shows as nothing */
   if(L.length<g.ops.length)P.queue(function(){P.status(1)});
 });

@@ -1001,12 +1001,14 @@ cmd('m4','/usr/bin',function(a){
       P.say(P.lines(D[0]));P.status(dead?1:0);
     }
     /* a slice at a time (P.bsdSliced), what it has written in whole lines out after each (stdio's line buffering on the terminal).
-       ^C: catchsig(), whose exit() writes out the rest of the line, and none of the diversions */
+       ^C: catchsig(), whose exit() writes out the rest of the line, and none of the diversions. Into a file or a pipe all it has
+       written goes out after each slice: that exit() flushes it all, part of a line too */
+    var piped=P.piped();
     P.bsdSliced(function(){
       for(var n=0;n<8192;n++)if(dead||!one()){end();return true}
-      var k=D[0].lastIndexOf('\n');if(k>=0){P.say(P.lines(D[0].slice(0,k+1)));D[0]=D[0].slice(k+1)}
+      var k=piped?D[0].length-1:D[0].lastIndexOf('\n');if(k>=0){P.say(P.lines(D[0].slice(0,k+1)));D[0]=D[0].slice(k+1)}
       return false;
-    },function(){var t=D[0];D[0]='';return t});
+    },function(){var t=D[0];D[0]='';return t},true);
   }
   if(!args.length||args.indexOf('-')>=0)stdinStream(run);else run('');
 });
