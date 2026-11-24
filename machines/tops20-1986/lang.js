@@ -714,8 +714,10 @@ function hasFn(e){
    subscripts times the bounds before them (B(I,J) of B(3,4): ASH 3,1, ADD 3,J, ADD 3,I; times 7 by IMULI), two words for each call, four for an I/O statement with a list (OUT. or IN.
    at the second, IOLST. at the fourth), three without one (FIN. at the third), J=J+5 as MOVEI and ADDB, a DO loop by the
    form its contents call for (AOBJN; HLREM around another loop or a call; MOVNI around I/O), a logical IF as a skip or
-   jump on the value where it is, a GOTO or RETURN to the next statement as nothing, the registers kept past the end of a
-   loop no GOTO goes to. Other optimized code (common subexpressions in general, the registers
+   jump on the value where it is (an IF..GOTO over one word as a skip; its compare loading the operand the next statement
+   uses), a GOTO or RETURN to the next statement as nothing, the registers kept past the end of a loop no GOTO goes to, a
+   loop variable passed to FLOAT or left by a GOTO kept in memory, times 3, 5 or 9 as a shift and an add, register 16
+   saved only by a subprogram that calls something. Other optimized code (common subexpressions in general, the registers
    chosen) is counted more roughly (listings of FORTRAN-20 V10 under KLH10). */
 var CONVFN={FLOAT:1,REAL:1,IFIX:1,INT:1,SNGL:1,DBLE:1,DFLOAT:1,IDINT:1};
 var INLINEFN={FLOAT:1,IFIX:1,INT:1,REAL:1,ABS:1,IABS:1,DBLE:1,SNGL:1,IDINT:1,DABS:1,ICHAR:1,CHAR:1,LEN:1,MOD:1,SIGN:1,ISIGN:1,MAX0:1,MIN0:1,AMAX1:1,AMIN1:1,MAX:1,MIN:1,DIM:1,IDIM:1,AINT:1,NINT:1,ANINT:1};
@@ -724,20 +726,23 @@ function layoutUnits(units){
   var at=0o140;
   units.forEach(function(u){
     var c=codeOf(u),low=1,cc=0;
-    Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;if(u.kind==='function'&&n===(u.fv||u.name))return;low+=v.dummy?(v.ty==='C'?2:1):words(v)+(v.ty==='C'?2:0)});
+    Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;low+=v.dummy?(v.ty==='C'?2:1):words(v)+(v.ty==='C'?2:0)});
     u.stmts.forEach(function(s){(s.raw||'').replace(/'((?:[^']|'')*)'/g,function(x,t){cc++;low+=Math.ceil(t.replace(/''/g,"'").length/5)+3})}); /* 'HELLO' at 10, 'AB' at 12 (FORTRAN-20 V10 under KLH10) */
-    low+=c.dos+(u.kind==='program'||u.kind==='blockdata'?0:1)+Math.max(cc?0:1,c.iofs+Math.max(c.lits,Object.keys(c.ext).length))+(u.fmtw||0);
+    low+=c.dos+(c.sv?1:0)+c.iofs+Math.max(c.lits,Object.keys(c.ext).length)+(u.fmtw||0); /* a function's own name has its word too (*F 1 in FUNCTION F); .A0016 only where register 16 is saved; nothing more in a unit with no I/O, literals or library calls (S1 after MAIN. and S0 at PC 163) */
     at+=low;if(u.kind!=='program')at++;
     u.base=at;at+=c.words+c.args;u.end=at;
   });
   return at;
 }
-function codeOf(u){
-  var off=u.kind==='program'?3:1+2*u.args.length,args=u.kind==='program'?2:0,ext={},dos=0,regs={},ends={},lits={},nolit=0,dstack=[],iofs={},vord=Object.keys(u.vars);
+function codeOf(u,sv){ /* sv: the unit saves register 16 (MOVEM 16,.A0016 first, MOVE 16,.A0016 before its POPJ), which a subprogram
+     does only when it calls something (a subroutine, a function, the I/O or other library routines): SUBROUTINE S1 with no arguments
+     and a CALL S0 saves it; FUNCTION G(X), calling nothing, starts at MOVE 0,@0(16) and ends at one POPJ (FORTRAN-20 V10 under KLH10) */
+  if(sv===undefined&&u.kind!=='program'){var c0=codeOf(u,false);return c0.calls?codeOf(u,true):c0}
+  var off=u.kind==='program'?3:(sv?1:0)+2*u.args.length,calls=false,zb=u.kind==='program',args=u.kind==='program'?2:0,ext={},dos=0,regs={},ends={},lits={},nolit=0,dstack=[],iofs={},vord=Object.keys(u.vars);
   function sig(e){return JSON.stringify(e,function(k,v){return typeof v==='bigint'?String(v):k==='hf'||k==='pc'||k==='same'?undefined:v})} /* DOUBLE PRECISION constants hold BigInts */
   function key(e){return e.k==='v'?'v:'+e.v:'c:'+e.ty+sig(e)}
   function leaf(e){return e.k==='v'||e.k==='c'||e.k==='cv'&&e.e.k==='c'||e.k==='neg'&&e.e.k==='c'}
-  function call(nargs){off+=2;args+=1+nargs;regs={}}
+  function call(nargs){off+=2;if(nargs)args+=1+nargs;else if(!zb){zb=true;args+=2}regs={}} /* a call without arguments: XMOVEI 16,1M, the one block 0,,0 and 1M: 0,,0 all such calls (and EXIT.) share */
   function drop(v){Object.keys(regs).forEach(function(k){if(k==='v:'+v||k.indexOf('"k":"el"')>=0&&k.indexOf('"v":"'+v+'"')>=0)delete regs[k]})} /* V changed: its value, and the elements it names or indexes, no longer in a register */
   function argl(x){if(x.k!=='v'&&x.k!=='el'&&rank(x.ty))lits[key(x)]=true} /* a constant passed to a subroutine or function of the program is a literal: CALL S(2.0) passes [202400000000] (one passed to a library function such as SQRT is not counted apart from the function) */
   function lit(e){ /* a constant that fits no immediate instruction (MOVEI, MOVNI, MOVSI, FADRI) is a literal */
@@ -762,11 +767,16 @@ function codeOf(u){
     });
     if(terms>1)off+=terms-1;
   }
+  function ixc(x){ /* a subscript: I+1 or I-1 as I, the constant going in the address (HRRZM 2,IA(2) for IA(I+1)=I) */
+    if(x.k==='ar'&&(x.op==='+'||x.op==='-')&&x.b.k==='c'&&x.b.ty==='I'&&x.a.k==='v')x=x.a;else if(x.k==='ar'&&x.op==='+'&&x.a.k==='c'&&x.a.ty==='I'&&x.b.k==='v')x=x.b;
+    if(!leaf(x))ex(x);
+    else if(x.k==='v'&&matv[x.v]&&!regs['v:'+x.v]){off++;regs['v:'+x.v]=true} /* MOVE 3,I, then MOVEM 4,A-1(3) */
+  }
   function ex(e){ /* the code that puts e in a register */
     if(!e)return;
     if(leaf(e)){if(!regs[key(e)]){off++;if(e.k!=='v')lit(e)}return}
     switch(e.k){
-      case 'el':if(regs[key(e)])return;e.ix.forEach(function(x){if(!leaf(x))ex(x)});subs(e);off++;return;
+      case 'el':if(regs[key(e)])return;e.ix.forEach(ixc);subs(e);off++;return;
       case 'cv':if(e.ty==='R'&&e.e.k==='v'&&e.e.ty==='I'&&!loopv[e.e.v]){off++;return} /* FLTR 2,S; the variable of an AOBJN loop: MOVEI 3,0(2) and FLTR 3,3 */
       case 'neg':case 'not':case 'nz':ex(e.e);off++;return;
       case 'ar':case 'rel':case 'log':
@@ -777,7 +787,9 @@ function codeOf(u){
         if(!leaf(B)&&B.k!=='el')ex(B);else if(leaf(B)&&B.k!=='v')lit(B);
         if(e.k==='ar'&&e.op==='-'&&A.k==='v'&&B.k==='v'&&vord.indexOf(B.v)<vord.indexOf(A.v))off++; /* J-I as -I+J: MOVN 2,I and ADD 2,J, J kept where it is; I-J: SUB 2,J */
         else{ex(A);if(e.k==='ar'&&leaf(A))delete regs[key(A)]} /* I*J with I in a register: IMUL 2,J, and I is no longer there */
-        e.pc=off;off++;if(e.k!=='ar')off++;return;
+        e.pc=off;off++;if(e.k!=='ar')off++;
+        if(e.k==='ar'&&e.op==='*'&&A.k==='v'&&B.k==='c'&&(B.ty==='I'||B.ty==='R')&&Number.isInteger(B.v)&&B.v>2&&mulw(B.v)===2)off++; /* J=I*3: ASH 2,1 and ADD 2,I; Y=X*5.0: FSC 3,2 and FADR 3,X; times 4: ASH or FSC alone; times 6: IMULI or FMPRI (FORTRAN-20 V10 under KLH10) */
+        return;
       case 'pow':
         if(e.b.k==='c'&&e.b.ty==='I'&&e.b.v>=0&&e.b.v<=4096){ex(e.a);e.pc=off;off+=e.b.v<2?(e.b.v?0:1):powChain(e.b.v).length;return}
         if(!leaf(e.a))ex(e.a),off++;if(!leaf(e.b))ex(e.b),off++;
@@ -800,6 +812,17 @@ function codeOf(u){
     }
     return o;
   }
+  function inMem(i,s){ /* a DO loop whose variable is wanted in memory: passed to FLOAT and the like (FLTR 4,I; A(I)=I is MOVEI 3,0(2)
+       and FLTR 3,3), or a GOTO out of it (FORTRAN-20 V10 under KLH10) */
+    var labs={},B=[],j,v=s.v.v;
+    function passed(x){if(!x||typeof x!=='object')return false;if((x.k==='in'||x.k==='fn')&&x.a.some(function(a){var b=a.k==='cv'?a.e:a;return b.k==='v'&&b.v===v}))return true;return Object.keys(x).some(function(k){return passed(x[k])})}
+    for(j=i+1;j<u.stmts.length;j++){B.push(u.stmts[j]);if(u.stmts[j].label)labs[u.stmts[j].label]=true;if(u.stmts[j].label===s.end)break}
+    return B.some(function(b){
+      if(passed(b))return true;
+      var g=b.k==='lif'?b.s:b;
+      return (g.k==='goto'?[g.l]:g.k==='cgoto'||g.k==='aif'?g.ls||g.l||[]:[]).some(function(l){return !labs[l]});
+    });
+  }
   function next(i,l){ /* nothing but GOTO l and CONTINUE between statement i and label l */
     for(var j=i+1;j<u.stmts.length;j++){var x=u.stmts[j];if(x.label===l)return true;if(x.label&&(jumps[x.label]||ends[x.label])||!(x.k==='cont'||x.k==='goto'&&x.l===l))return false}
     return false;
@@ -807,40 +830,52 @@ function codeOf(u){
   function lif(s,i){ /* IF (I.GT.0) GOTO 20 with I in 2: JUMPG 2,20P; with I in memory: SKIPLE 2,I and JRST 20P; IF (I.GT.J) GOTO 20: MOVE 2,I,
        CAMLE 2,J, JRST 20P; another statement is jumped around (JUMPLE 2,2M), or skipped when it is one word (SKIPL L and MOVEM 2,J); each
        half of .AND. or .OR. as MOVEI 2,0, CAML 2,I and JRST; a GOTO to the next statement leaves only the load (FORTRAN-20 V10 under KLH10) */
-    var c=s.c,t=s.s,go=t.k==='goto',jr=1,skip=true,before=Object.assign({},regs);
+    var c=s.c,t=s.s,go=t.k==='goto'||t.k==='ret'&&u.kind!=='program',jr=1,skip=true,before=Object.assign({},regs);
     function num(r){return r.k==='rel'&&!/^[CDL]$/.test(r.ct)?r:null}
     function lv(r){return r.ty==='L'&&(r.k==='v'||r.k==='not'&&r.e.k==='v')?(r.k==='v'?r:r.e):null}
-    function cmp(r){if(!leaf(r.b))ex(r.b);else if(r.b.k!=='v')lit(r.b);ex(r.a);off++;if(r.a.k==='v')regs[key(r.a)]=true}
+    var nxt=u.stmts[i+1];if(nxt)delete nxt.over;
+    var over=go&&t.k==='goto'&&nxt&&!nxt.label&&u.stmts[i+2]&&u.stmts[i+2].label===t.l,use=go?(nxt&&!nxt.label?nxt:null):t; /* IF (I.EQ.J) GOTO 10, K=0, 10 ...: a skip over the one word */
+    function uses(x,n){var re=new RegExp('"k":"v","ty":"\\w*","v":"'+n+'"');return (x.k==='set'?[x.e].concat(x.t.k==='el'?x.t.ix:[]):[x]).some(function(y){return re.test(sig(y))})}
+    function cmp(r){ /* the operand the statement goes on to use is the one loaded: IF (I.LT.J) K=J+1 as MOVE 2,J, CAMG 2,I, JRST, ADDI 2,1 */
+      var A=r.a,B=r.b;if(A.k==='v'&&B.k==='v'&&!regs[key(A)]&&!regs[key(B)]&&use&&uses(use,B.v)&&!uses(use,A.v)){A=r.b;B=r.a}
+      if(!leaf(B))ex(B);else if(B.k!=='v')lit(B);ex(A);off++;if(A.k==='v'&&!loopv[A.v])regs[key(A)]=true} /* the variable of an AOBJN loop, MOVEI 3,0(2), is not looked for there again: IA(I)=I+1 as MOVEI 3,1 and ADDI 3,0(2) */
     var R=num(c),L=lv(c);
-    if(go&&next(i,t.l)&&(R||L)){if(R)ex(R.a);t.loc=off;return}
+    if(t.k==='goto'&&next(i,t.l)&&(R||L)){if(R)ex(R.a);t.loc=off;return}
     if(R){if(isZ(R.b)&&R.a.k==='v'&&!regs[key(R.a)]){off++;regs[key(R.a)]=true;skip=false}else if(isZ(R.b)){ex(R.a);off++;jr=0}else cmp(R)} /* before one word, SKIPLE 2,I and JRST become MOVE 2,I and CAILE 2,0 */
     else if(L){off++;if(regs[key(L)])jr=0}
     else if(c.k==='log'&&(c.op==='.AND.'||c.op==='.OR.')&&(num(c.a)||lv(c.a))&&(num(c.b)||lv(c.b))){
       [c.a,c.b].forEach(function(x){var r=num(x);if(!r)off+=2;else if(isZ(r.b)&&r.a.k==='v'&&!regs[key(r.a)])off+=3;else{cmp(r);off++}});jr=0;skip=false;
     }
     else{ex(c);off++;st(t);return}
+    var e1=nxt&&nxt.label&&nxt.k==='cont'&&endv[nxt.label]&&endv[nxt.label].length===1&&matv[endv[nxt.label][0]]&&u.stmts[i+2]&&u.stmts[i+2].label===t.l;
+    if(t.k==='goto'&&e1)jr=0; /* IF (K.GT.20) GOTO 70 last in the loop, 70 just after it: CAIG 4,24 skips the AOBJN */
     off+=jr;
-    if(go){t.loc=off-1;return}
+    if(go){t.loc=off-1;if(over&&jr&&skip)nxt.over=true;return}
     var at=off;st(t);
     if(jr&&skip&&off-at===1){off--;shift(t,-1)}
     regs=before;if(t.k==='set')drop(t.t.v);else if(t.k!=='io')regs={};
   }
   function st(s,i){
-    s.loc=off;var nx=i===undefined?null:u.stmts[i+1];
+    s.loc=off;var nx=i===undefined?null:u.stmts[i+1],at0=off;
     switch(s.k){
       case 'set':
         if(s.t.ty==='C')args+=3; /* CASNN.'s argument block: its count, the two strings (FORTRAN-20 V10 under KLH10) */
         var o2=s.t.k==='v'&&s.e.k==='ar'&&(s.e.op==='+'||s.e.op==='*')?(s.e.a.k==='v'&&s.e.a.v===s.t.v?s.e.b:s.e.b.k==='v'&&s.e.b.v===s.t.v?s.e.a:null):null;
         if(o2&&!(o2.k==='v'&&o2.v===s.t.v)){ /* J=J+5: MOVEI 2,5 and ADDB 2,J; K=K+J with J in a register: ADDM 2,K; S=S+A(I): MOVE 3,A-1(2) and FADRM 3,S (FORTRAN-20 V10 under KLH10) */
           var kept=(leaf(o2)||o2.k==='el')&&regs[key(o2)];
-          if(!kept){if(leaf(o2)){off++;if(o2.k!=='v')lit(o2)}else ex(o2)}
+          var aos=s.e.op==='+'&&s.t.ty==='I'&&o2.k==='c'&&o2.ty==='I'&&o2.v===1; /* K=K+1: AOS 4,K, K left in 4 (FORTRAN-20 V10 under KLH10) */
+          if(!kept&&!aos){if(leaf(o2)){off++;if(o2.k!=='v')lit(o2)}else ex(o2)}
           s.e.pc=off;off++;drop(s.t.v);
           if(kept&&o2.k!=='el')delete regs['v:'+s.t.v];else{delete regs[key(o2)];regs['v:'+s.t.v]=true} /* IA(I)=I*I then S=S+IA(I): ADDB 3,S, S left in 3 */
           break;
         }
-        if(s.e.k==='c'&&(!s.e.v||s.e.ty==='L')&&s.t.k==='v'&&s.e.ty!=='C'&&s.e.ty!=='D'){off++;regs[key(s.e)]=true} /* SETZB 2,S; L=.TRUE.: SETOB 2,L */
-        else{if(s.t.k==='el')subs(s.t);ex(s.e);if(s.t.k==='el')s.t.ix.forEach(function(x){if(!leaf(x)&&x.k!=='v')ex(x)});off++;if(leaf(s.e))regs[key(s.e)]=true}
-        drop(s.t.v);if(s.t.k==='v'||s.t.k==='el'&&s.t.ty!=='C')regs[key(s.t)]=true; /* the value stored stays in its register: IA(I)=I*I leaves IA(I) in 3 */
+        var fnv=u.kind==='function'&&s.t.k==='v'&&s.t.v===(u.fv||u.name)&&nx&&nx.k==='ret'&&nx.end,la=u.args[u.args.length-1]; /* F=2.0 just before END: MOVSI 0,202400 and POPJ; G=X+1.0 first in FUNCTION G(X): FADRI 0,201400, X still in 0 from MOVE 0,@0(16) */
+        if(fnv&&i===0&&la&&u.vars[la]&&!u.vars[la].dims&&u.vars[la].ty!=='C')regs['v:'+la]=true;
+        var lv0=s.e.k==='v'&&loopv[s.e.v]; /* the variable of an AOBJN loop stored as it is: HRRZM 2,IA-1(2), HRRZM 2,K */
+        if(s.t.k==='el')subs(s.t);
+        if(s.e.k==='c'&&(!s.e.v||s.e.ty==='L')&&(s.t.k==='v'||s.t.k==='el')&&s.e.ty!=='C'&&s.e.ty!=='D'&&!(u.kind!=='program'&&off===off0)){if(s.t.k==='el')s.t.ix.forEach(ixc);off++;regs[key(s.e)]=true} /* SETZB 2,S; SETZB 3,IA-1(2); L=.TRUE.: SETOB 2,L; not at a subprogram's 3M, its first statement: MOVEI 2,0 and MOVEM 2,M */
+        else{if(s.t.k==='el')s.t.ix.forEach(ixc);if(!lv0)ex(s.e);off+=fnv?0:1;if(leaf(s.e)&&!lv0)regs[key(s.e)]=true}
+        drop(s.t.v);if(s.t.k==='v'||s.t.k==='el'&&s.t.ty!=='C'&&s.e.k!=='v')regs[key(s.t)]=true; /* the value stored stays in its register: IA(I)=I*I leaves IA(I) in 3; IA(I)=I leaves I there, and K=K+IA(I) loads the element again */
         break;
       case 'io':
         iofs[(s.kw==='TYPE'||s.kw==='ACCEPT'||s.kw==='PRINT'?s.kw:sig(s.unit))+'|'+(typeof s.fmt==='object'&&s.fmt?sig(s.fmt.e):s.fmt)]=true; /* a low-segment word for each unit and FORMAT pair */
@@ -850,9 +885,9 @@ function codeOf(u){
         if(s.list.length){s.lstAt=off+3;off+=4;args+=s.list.length+2}else{s.lstAt=off+2;off+=3}
         break;
       case 'call':s.a.forEach(function(x){if(!leaf(x)&&x.k!=='el')ex(x),off++;else argl(x)});s.callAt=off+1;call(s.a.length);break;
-      case 'pause':s.callAt=off+1;off+=2;break;
-      case 'stop':off+=2;break;
-      case 'ret':off+=s.end?2:nx&&nx.k==='ret'&&nx.end?0:1;break; /* RETURN just before END: no code */
+      case 'pause':s.callAt=off+1;off+=2;calls=true;break;
+      case 'stop':off+=2;calls=true;break;
+      case 'ret':off+=s.end?(sv?2:1):nx&&nx.k==='ret'&&nx.end?0:1;break; /* RETURN just before END: no code; END: MOVE 16,.A0016 if it was saved, and POPJ */
       case 'goto':if(i===undefined||!next(i,s.l))off++;break; /* GOTO 20 to the next statement: no code */
       case 'cgoto':ex(s.e);off+=2;break;
       case 'aif':ex(s.e);off+=3;break;
@@ -866,7 +901,7 @@ function codeOf(u){
           var b=body(i,s),one=!s.e3||s.e3.v===1;
           if(one&&b.sub){off+=3;tail=3;lits['do:'+s.e1.v+','+s.e2.v+',1']=true} /* around another loop or a call: MOVE 2,[777775000001], HLREM 2,.S0000, HRRZM 2,I; at its end AOS 2,I, AOSGE .S0000, JRST */
           else if(one&&b.io){off+=2;tail=3;rin=true} /* around I/O: MOVNI 3,3, MOVEI 2,1; at its end ADDI 2,1, AOJL 3, MOVEM 2,I */
-          else{off++;lits['do:'+s.e1.v+','+s.e2.v+','+(s.e3?s.e3.v:1)]=true;if(one&&s.v)loopv[s.v.v]=true} /* AOBJN 2 and HRRZM 2,I at its end */
+          else{off++;lits['do:'+s.e1.v+','+s.e2.v+','+(s.e3?s.e3.v:1)]=true;if(one&&s.v){if(s.end&&inMem(i,s)){off++;tail=1;matv[s.v.v]=true}else loopv[s.v.v]=true}} /* AOBJN 2 and HRRZM 2,I at its end; with I wanted in memory, HRRZM 2,I at its top and AOBJN alone at its end */
         }
         else if(s.e1.k==='c'&&s.e1.v===1&&!s.e3&&s.e2.k==='v'){if(body(i,s).sub){off+=5;tail=4}else{off+=3;tail=3;rin=true}nolit++} /* DO 20 I=1,N: MOVN 3,N, MOVEI 2,1, MOVEM 3,.S0000, JUMPGE, MOVEM 2,I; at its end AOS 2,I, AOSGE .S0000, JRST, MOVEM 2,I; with no loop or call inside, in registers: MOVN 3,N, MOVEI 2,1, JUMPGE; ADDI 2,1, AOJL 3, MOVEM 2,I (FORTRAN-20 V10 under KLH10) */
         else{[s.e1,s.e2,s.e3].forEach(function(x){if(x&&x.k!=='c')ex(x),off++});off++;nolit++}
@@ -877,12 +912,13 @@ function codeOf(u){
       case 'cont':break;
       default:off++;
     }
-    if(s.label&&ends[s.label]){off+=ends[s.label];endv[s.label].forEach(function(v){drop(v);delete loopv[v]})} /* the loop's end: AOBJN and the variable's last value; the rest stays in the registers (S after ADDB 3,S) */
+    if(s.over&&off-at0===1){off--;shift(s,-1)} /* the IF before it skips it: no JRST */
+    if(s.label&&ends[s.label]){off+=ends[s.label];endv[s.label].forEach(function(v){drop(v);delete loopv[v];delete matv[v]})} /* the loop's end: AOBJN and the variable's last value; the rest stays in the registers (S after ADDB 3,S) */
   }
-  var jumps={},endv={},loopv={};
+  var jumps={},endv={},loopv={},matv={},off0=off;
   u.stmts.forEach(function f(x){if(x.k==='goto')jumps[x.l]=true;else if(x.k==='cgoto'||x.k==='aif')(x.ls||x.l).forEach(function(l){jumps[l]=true});else if(x.k==='lif')f(x.s);else if(x.k!=='do')['end','err'].forEach(function(k){if(typeof x[k]==='string')jumps[x[k]]=true})});
   u.stmts.forEach(function(s,i){if(s.label&&(jumps[s.label]||!ends[s.label]))regs={};st(s,i)}); /* a label jumped to: nothing known in the registers there */
-  return {words:off,args:args,ext:ext,dos:dos,lits:Object.keys(lits).length+nolit,iofs:Object.keys(iofs).length};
+  return {words:off,args:args,ext:ext,dos:dos,lits:Object.keys(lits).length+nolit,iofs:Object.keys(iofs).length,calls:calls||args>0,sv:!!sv};
 }
 function Program(units,ctx){
   var self=this;
