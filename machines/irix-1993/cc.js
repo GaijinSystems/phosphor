@@ -1224,12 +1224,12 @@ lib('putchar','i',function(a,X){X.out(1,String.fromCharCode(V(a,0)&255));return 
 lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255))?V(a,0)&255:-1});
 lib('getchar','i',function*(a,X){return yield* X.getc(X.iob(0))},true);
 lib('getc fgetc','i',function*(a,X){return yield* X.getc(V(a,0))},true);
-lib('ungetc','i',function(a,X){var f=X.file(V(a,0));if(!f||V(a,0)===-1)return -1;f.buf=String.fromCharCode(V(a,0)&255)+f.buf;f.eof=false;return V(a,0)&255});
+lib('ungetc','i',function(a,X){var f=X.file(V(a,1));if(!f||(V(a,0)|0)===-1)return -1;f.buf=String.fromCharCode(V(a,0)&255)+f.buf;f.eof=false;return V(a,0)&255});
 lib('gets','p',function*(a,X){var s='',c;for(;;){c=yield* X.getc(X.iob(0));if(c<0||c===10)break;s+=String.fromCharCode(c)}if(c<0&&!s)return 0;X.M.put(V(a,0),s);return V(a,0)},true);
 lib('fgets','p',function*(a,X){var s='',n=V(a,1),c=0;while(s.length<n-1){c=yield* X.getc(V(a,2));if(c<0)break;s+=String.fromCharCode(c);if(c===10)break}if(!s)return 0;X.M.put(V(a,0),s);return V(a,0)},true);
 lib('scanf','i',function*(a,X){return yield* X.scan(X.iob(0),X.M.str(V(a,0)),fw(a))},true);
 lib('fscanf','i',function*(a,X){return yield* X.scan(V(a,0),X.M.str(V(a,1)),fw(a,1))},true);
-lib('sscanf','i',function*(a,X){var f={buf:X.M.str(V(a,0)),str:true};return yield* X.scan(f,X.M.str(V(a,1)),fw(a,1))},true);
+lib('sscanf','i',function*(a,X){var f={buf:X.M.str(V(a,0)),str:true,rd:true};return yield* X.scan(f,X.M.str(V(a,1)),fw(a,1))},true);
 lib('fopen','p',function(a,X){return X.fopen(X.M.str(V(a,0)),X.M.str(V(a,1)))});
 lib('fclose','i',function(a,X){return X.fclose(V(a,0))});
 lib('fflush','i',function(a,X){X.flushAll(V(a,0));return 0});
@@ -1388,7 +1388,20 @@ function build(units,X){
     }};
   }
   X.callPtr=function*(fa,vals){var f=FADDR[fa];if(!f)throw new Sig(11,fa);if(f.lib){var L=libFn(f.lib);return L.g?yield* L.f(vals,X):L.f(vals,X)}return yield* invoke(f,vals.map(function(x){return x.v}),vals.map(function(x){return x.t}))};
-  var DEPTH=0;
+  function calls(g){ /* the program's calls on a stack of their own, not JavaScript's: a call yields {run}, its body runs here, and
+                       what it returns or throws goes back to its caller */
+    var S=[g];
+    function step(m,v){
+      for(;;){
+        var r;
+        try{r=S[S.length-1][m](v)}catch(e){S.pop();if(!S.length)throw e;m='throw';v=e;continue}
+        if(r.done){S.pop();if(!S.length)return r;m='next';v=r.value;continue}
+        if(r.value&&r.value.run){S.push(r.value.run());m='next';v=undefined;continue}
+        return r;
+      }
+    }
+    return {next:function(v){return step('next',v)}};
+  }
   function* invoke(F,vals,types){
     if(!F.run)prepare(F);
     var oFP=FP,oSP=SP,lay=null,extra=0;
@@ -1416,9 +1429,8 @@ function build(units,X){
     }
     if(lay)for(var j=F.params.length;j<vals.length;j++)raw((types&&types[j])||T.int,lay[j],vals[j]);
     if(++TICK>=4000){TICK=0;yield 0}
-    if(++DEPTH>20000)throw new Sig(11,SP);
     var r;
-    try{r=yield* F.run()}finally{DEPTH--;FP=oFP;SP=oSP}
+    try{r=yield {run:F.run}}finally{FP=oFP;SP=oSP} /* the body runs on the call stack below (calls), as deep as the stack it has */
     if(r&&r.ret!==undefined){
       if(F.type.ret.k==='s'){M.copy(F.retbuf,r.ret,F.type.ret.sz);return F.retbuf}
       if(F.type.ret.k!=='f')LAST=typeof r.ret==='bigint'?Number(BigInt.asIntN(32,r.ret)):r.ret|0;
@@ -1569,7 +1581,8 @@ function build(units,X){
     });
   });
   var main=FUN.main;
-  return function*(argv){
+  return function(argv){return calls(start(argv))};
+  function* start(argv){
     for(var i=0;i<inits.length;i++)yield* inits[i]();
     /* argc, argv and the environment, at the top of the stack */
     var env=Object.keys(P.env).map(function(k){return k+'='+P.env[k]}),strs=argv.concat(env),at=STOP-16,ptrs=[];
@@ -1582,7 +1595,7 @@ function build(units,X){
     M.st(T.uint)(vec+4*argv.length,0);
     var envp=vec+4*(argv.length+1);
     return yield* invoke(main,[argv.length,vec,envp],[T.int,ptr(ptr(T.char)),ptr(ptr(T.char))]);
-  };
+  }
 }
 
 /* ---------- running a.out ---------- */
@@ -1618,6 +1631,7 @@ function run(prog,words,node){
     if(!f)throw new Sig(11,a);
     if(!f.wr)return false;
     if(f.fd===1||f.fd===2){X.out(f.fd,s);return true}
+    if(f.ov){var p=f.text.length-f.buf.length;f.text=f.text.slice(0,p)+s+f.text.slice(p+s.length);f.buf=f.text.slice(p+s.length);return true} /* r+: over the file from where it has been read to */
     f.text+=s;return true;
   };
   X.getc=function*(a){
@@ -1687,7 +1701,7 @@ function run(prog,words,node){
     }
     var a=X.iob(nextFile++);
     if(nextFile>20){X.errno=24;return 0}
-    X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:mode.charAt(0)==='a'?text+(text?'\n':''):'',eof:false};
+    X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
     return a;
   };
   function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}

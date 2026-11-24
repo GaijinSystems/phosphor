@@ -648,6 +648,9 @@ function popi(){
   return p.pch;
 }
 function pushi(newip){
+  /* each frame (struct s, 40 bytes, and the macro's arguments after it) is more core from setbrk; past the 6 MB data limit (DFLDSIZ)
+     sbrk fails: about 150000 frames deep, less what nroff and its arguments already hold */
+  if(frame.depth>=150000){prstrfl('Core limit reached.\n');edone(0o100)}
   var p=nxf;
   p.pframe=frame;p.pip=ip;p.pnchar=nchar;p.prchar=rchar;p.ppendt=pendt;p.pap=apA;p.papI=apI;p.pcp=cpA;p.pcpI=cpI;p.pch0=ch0;p.pch=ch;
   cpA=apA=null;nchar=rchar=pendt=ch0=ch=0;

@@ -2300,11 +2300,11 @@ P.bsdPcc=function(H){
     if(it.cls==='typedef'||s.cls==='typedef'||s.cls==='x')return;
     if(H.isFn(s.t)){if(it.first)getlab();return}
     if(!it.init){
-      if(!it.first){if(it.cls===''&&s.cls==='common')put('\t.comm\t_'+s.name+','+Math.max(H.tsize(s.t),1)+'\n');return}
+      if(!it.first){if(it.cls===''&&s.cls==='common')put('\t.comm\t_'+s.name+','+(Math.max(H.tsize(s.t),1)*8|0)/8+'\n');return}
       getlab();
       if(it.cls==='extern')return;
       if(it.cls==='static'){var sz=Math.max(H.tsize(s.t),1);if(sz%4)sz+=4-sz%4;put('\t.lcomm\t_'+s.name+','+sz+'\n');return}
-      put('\t.comm\t_'+s.name+','+Math.max(H.tsize(s.t),1)+'\n');
+      put('\t.comm\t_'+s.name+','+(Math.max(H.tsize(s.t),1)*8|0)/8+'\n'); /* the size in bits, an int: it wraps past 2^28 bytes */
       return;
     }
     if(it.first)getlab();

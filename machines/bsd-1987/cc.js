@@ -218,6 +218,7 @@ function cpp(o){
       var t=rest.trim(),nm2=null,sys=false,mm;
       if((mm=t.match(/^"([^"]*)"/)))nm2=mm[1];else if((mm=t.match(/^<([^>]*)>/))){nm2=mm[1];sys=true}
       if(nm2===null){perr('bad include syntax');return ['']}
+      if(frames.length>=10){perr('Unreasonable include nesting',ln+1);return ['']} /* MAXINC 10: the files open at once */
       var f=findInclude(nm2,sys);
       if(!f){perr("Can't find include file "+nm2,ln+1);return ['']}
       return {inc:f};
@@ -2252,6 +2253,15 @@ function runC(obj,w,node){
   var libNames=(LIBC_NAMES+LIBM_NAMES).trim().split(/\s+/).map(function(x){return x.slice(1)});
   libNames.forEach(function(n,i){if(LIBADDR[n]===undefined)LIBADDR[n]=ta+16*i});
   var G=genProgram(units,{fnAddr:fnAddr,textSize:textSize});
+  /* ccom sizes a variable in bits, in an int: one of 2^28 bytes or more wraps (char a[2000000000]: .comm _a,-147483648), ld then
+     leaves the bss empty, and the program faults at once (Segmentation fault, status 139, on 4.3BSD) */
+  if(units.some(function(u){return u.globals.some(function(s){return !isFn(s.t)&&s.cls!=='extern'&&s.cls!=='typedef'&&tsize(s.t)*8>0x7fffffff})})){
+    var cored=P.writeFile('core',[],false);
+    if(cored){var cn=P.named('core');if(cn){delete cn.body;cn.bin=true;cn.size=4096;cn.mode='-rw-r--r--'}}
+    P.typeLine('Segmentation fault'+(cored?' (core dumped)':''),'err');P.queue(function(){P.status(139)});return;
+  }
+  /* exec's chksize: data and bss over the data limit (datasize 6144 kbytes) fail with ENOMEM, and csh's texec says so (Perror) */
+  if(Math.ceil((G.bssEnd-G.dataStart)/1024)*1024>6*1024*1024){P.typeLine(w[0]+': Not enough memory','err');P.status(1);return}
   var M=Mem(G.dataStart,G.bssEnd),R={M:M,fds:[],wq:[],sigs:{},fid:0,live:{},vt:0,away:0,randx:1,pid:100+(P.hash?P.hash(String(Date.now()),900):Math.floor(Math.random()*900)),r0:128,libData:G.libData,tk:0};
   var mk;
   try{mk=new Function('M','L','R',G.src)}catch(e){console.error(e,G.src);P.typeLine('Illegal instruction (core dumped)','err');P.status(132);return}
@@ -2434,7 +2444,7 @@ function vaxAsm(unit,opt){ /* opt.p: cc -p, each function counting its calls thr
     if(isFn(s.t)||s.cls==='typedef'||s.cls==='x')return;
     if(s.cls==='extern'){if(!s.implicit&&s.lev===0)gl();return} /* pcc numbers a declared extern too (an unused extern int errno; moves the labels after it on by one) */
     if(s.lev>0)return;
-    if(s.cls==='common'){gl();I('.comm',sname(s)+','+Math.max(tsize(s.t),1));return}
+    if(s.cls==='common'){gl();I('.comm',sname(s)+','+(Math.max(tsize(s.t),1)*8|0)/8);return} /* the size in bits, an int, wraps past 2^28 bytes */
     if(s.cls==='static'){gl();if(!s.init)gl()} /* and an uninitialized static twice */
     if(s.init){
       var al=talign(s.t)>=4?2:talign(s.t)===2?1:0;
@@ -3062,7 +3072,7 @@ cmd('cc','/bin',function(a,raw,w){
     var out=[],r2=ld(la,out);
     if(out.length)P.say(out);
     if(r2.fail)eflag=eflag||1;
-    if(nc===1&&nxo===1&&!eflag){var on=setSuf(clist[0],'o'),nd=P.named(on);if(nd)P.unlink(P.norm(on))}
+    if(nc===1&&nxo===1&&!eflag){var on=setSuf(clist[0],'o'),nd=P.named(on);if(nd){P.unlink(P.norm(on));P.bsdAout.tidy()}}
   }
   P.queue(function(){P.status(eflag)});
 });
@@ -3073,7 +3083,7 @@ P.bsdCcS=function(name,text,opt){ /* cc -S of a source given as text (no #includ
   var c=ccom(cppText(r),{name:name});if(c.nerrors)return null;
   return vaxAsm(c.unit,{p:!!(opt&&opt.p),g:!!(opt&&opt.g),name:name});
 };
-function rememberAsm(asm,info){P.save(ASMKEY+hashOf(asm),info)}
+function rememberAsm(asm,info){P.save(ASMKEY+hashOf(asm),info);P.bsdAout.tidy()}
 function asObject(text,name){
   var a=vaxAs(text,name),obj={lang:'c',kind:'o',name:name,asm:true,text:a.text,data:a.data,bss:a.bss,nsym:a.syms.length,syms:a.nm};
   var known=P.saved(ASMKEY+hashOf(text));

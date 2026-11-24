@@ -9,7 +9,7 @@
    the dc code it writes to dc through a pipe, as bc.y's main() does. */
 (function(P){
 'use strict';
-var EOF=-1,NEED=-2,INTR={},EXIT={},ABORT={},SEGV={};
+var EOF=-1,NEED=-2,INTR={},EXIT={},ABORT={},SEGV={},BUS={};
 function sc(c){return c<<24>>24} /* a C char */
 function idiv(a,b){return Math.trunc(a/b)}
 /* ---------- input: a file's bytes, the terminal (a line as it is typed; ^D gives one EOF) or a pipe ---------- */
@@ -228,14 +228,15 @@ function DC(pr,I,file){
     return scale(p,dpct);
   }
   /* registers: each a stack of values (S and L) from a table of 256 entries. An array's value has w, its words: pointers
-     to values, or null */
+     to values, or null. A register that : took with the stack then empty holds null, the 0 pointer dc.c leaves in its val:
+     l and : read through it (Segmentation fault), s and L release or push it (Bus error), ; gives a null word */
   function top(c){var s=stable[c];return s&&s.length?s:null}
   function take(c){if(--sfree===0){sfree++;pr('symbol table overflow\n');return false}(stable[c]=stable[c]||[]).push(null);return true}
   function* load(){
     var c=(yield* RC())&255,s=top(c),p;
     if(!s){pushp(num(0));return}
     p=s[s.length-1];
-    if(p.bad)throw SEGV;
+    if(!p||p.bad)throw SEGV;
     if(c>=ARRAYST&&p.w){var q=copy(p);q.w=p.w.map(function(e){return e?copy(e):null});pushp(q)}else pushp(copy(p));
   }
   function* cond(c){
@@ -450,6 +451,7 @@ function DC(pr,I,file){
       case 115:
         if(!stack.length){pr('save:args\n');continue}
         c=(yield* RC())&255;
+        if(top(c)&&!top(c)[top(c).length-1])throw BUS;
         if(top(c)&&top(c)[top(c).length-1].bad)throw SEGV;
         if(!top(c)&&!take(c))continue;
         stable[c][stable[c].length-1]=pop();continue;
@@ -457,6 +459,7 @@ function DC(pr,I,file){
       case 76:
         c=(yield* RC())&255;
         if(!top(c)){pr('L?\n');continue}
+        if(!top(c)[top(c).length-1])throw BUS;
         if(top(c)[top(c).length-1].bad)throw SEGV;
         sfree++;pushp(stable[c].pop());continue;
       case 58:
@@ -464,7 +467,7 @@ function DC(pr,I,file){
         if((c=index(p))<0)continue;
         n=(yield* RC())&255;
         if(!top(n)){if(!take(n))continue;p={a:[],rd:0,wt:0,w:[]}}
-        else{p=stable[n][stable[n].length-1];if(!p.w)p={a:[],rd:0,wt:0,w:[]}}
+        else{p=stable[n][stable[n].length-1];if(!p)throw SEGV;if(!p.w)p={a:[],rd:0,wt:0,w:[]}}
         s=pop();if(stkerr){empty();continue}
         while(p.w.length<c)p.w.push(null);
         p.w[c]=s;stable[n][stable[n].length-1]=p;continue;
@@ -472,7 +475,7 @@ function DC(pr,I,file){
         p=pop();if(stkerr){empty();continue}
         if((c=index(p))<0)continue;
         n=(yield* RC())&255;
-        if(top(n)){p=stable[n][stable[n].length-1];if(p.w&&c<p.w.length&&p.w[c]){pushp(copy(p.w[c]));continue}}
+        if(top(n)){p=stable[n][stable[n].length-1];if(p&&p.w&&c<p.w.length&&p.w[c]){pushp(copy(p.w[c]));continue}}
         pushp(num(0,0,0,0));continue; /* a null pointer's four bytes */
       case 120:execute();continue;
       case 63:
@@ -991,7 +994,7 @@ function go(main,O,I,feed,pipe){
     for(;;){
       var r;
       try{r=main.next(v)}catch(e){
-        if(e===ABORT||e===SEGV){O.flush(true);P.typeLine(e===ABORT?'Illegal instruction (core dumped)':'Segmentation fault (core dumped)','err');P.status(e===ABORT?132:139);return}
+        if(e===ABORT||e===SEGV||e===BUS){O.flush(true);P.typeLine((e===ABORT?'Illegal instruction':e===BUS?'Bus error':'Segmentation fault')+' (core dumped)','err');P.status(e===ABORT?132:e===BUS?138:139);return}
         if(e!==EXIT)throw e;r={done:true};
       }
       v=undefined;

@@ -100,7 +100,26 @@ function aoutKeep(n,obj){ /* n becomes the a.out holding obj */
   var k=AKEY+(h>>>0).toString(36)+j.length.toString(36);
   AOUT[k]=obj;P.save(k,obj);
   n.body=null;n.bin=true;n.store=k;delete n.raw;delete n.unstripped;
-  sync();
+  tidy();sync();
+}
+function tidy(){ /* a.outs and objects no file holds any more are not kept, nor what cc -S noted of assembly language no file holds
+                    (ASKEY and the text's hash, as cc.js's rememberAsm keeps it: the text starts as cc's does, LL0: or cc -g's .stabs) */
+  var ASKEY='bsd-asm/',used={},list=P.saved(AKEY+'list')||[];
+  walk(function(n){
+    if(n.bin){if(typeof n.store==='string'&&n.store.indexOf(AKEY)===0)used[n.store]=1;return}
+    var L=n.body;
+    if(Array.isArray(L)&&L.length&&(L[0]==='LL0:'||/^\t\.stabs\t/.test(L[0]))){var t=P.bytes(n),h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;used[ASKEY+(h>>>0).toString(36)+t.length.toString(36)]=1}
+  });
+  var keep=[];
+  list.concat(Object.keys(used)).forEach(function(k){if(keep.indexOf(k)>=0)return;if(used[k])keep.push(k);else{P.save(k,null);delete AOUT[k]}});
+  P.save(AKEY+'list',keep);
+}
+function walk(f){
+  var seen=new Set();
+  (function w(d,depth){
+    if(depth>40||seen.has(d))return;seen.add(d);
+    Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'&&n.kids&&n!==d)w(n,depth+1);else if(n.type==='f')f(n)});
+  })(P.root,0);
 }
 function aoutWrap(name){
   if(WRAPPED[name]&&P.cmds[name]===WRAPPED[name])return;
@@ -130,7 +149,7 @@ function denied(word){
   var r=P.pathFind(word,function(n){return n.type==='d'||n.type==='f'&&!P.execOk(n)});
   return !r?null:r.dir==='.'?word:r.path;
 }
-P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync};
+P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync,tidy:tidy};
 P.bsdBytes=function(n){return n.type==='d'?'':P.bytes(n)}; /* a file's bytes as read(2) gives them (a folder's: none), for the programs of progs.js, roff.js and ucb.js */
 P.setup(function(){
   setTimeout(sync,0); /* once the visitor's own files are back */
