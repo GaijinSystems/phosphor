@@ -656,7 +656,7 @@ function parseFormat(text){ /* the raw text, from its ( */
       var n=num();ws();c=s.charAt(i).toUpperCase();
       if(c==='H'&&n!==undefined){L.push({t:'lit',v:s.substr(i+1,n)});i+=1+n;continue}
       if(c==='P'){i++;L.push({t:'P',n:sign*(n||0)});continue}
-      if(c==='X'){i++;L.push({t:'X',n:n===undefined?1:n,at:i});continue}
+      if(c==='X'){L.push({t:'X',n:n===undefined?1:n,at:i});i++;continue} /* at: the X itself, where FOROTS marks a bad count (1X,600000000X: FORTRAN-20 V10 under KLH10) */
       if(c==='('){i++;L.push({t:'g',rep:n===undefined?1:n,items:group(),top:true});continue}
       var two=s.substr(i,2).toUpperCase();
       if(two==='TL'||two==='TR'){i+=2;var tn=num();L.push({t:two,n:tn||1,at:i});continue}
@@ -700,41 +700,56 @@ function hasFn(e){
   e.hf=r;return r;
 }
 /* Where FORTRAN-20 V10 puts a program, for the places its messages give (MAIN.+17, PC 177): from 140 on, each unit's
-   low segment (a word, the variables, a word for each FORMAT and each library function called, at least one, then the
-   FORMATs, their length and text), a subprogram's name word, then its code and argument blocks. The code is counted
-   the way the compiler writes it for plain statements: MAIN.'s three words at the start, a value kept in a register
-   from one statement to the next, a power to a constant by squaring and multiplying, two words for each call, four
-   for an I/O statement with a list (OUT. or IN. at the second, IOLST. at the fourth), three without one (FIN. at the
-   third). Optimized code (loops, common subexpressions in general) is counted more roughly (listings of FORTRAN-20
-   V10 under KLH10). */
+   low segment (a word; the variables; a word for each FORMAT, for each literal the code or an I/O list uses (MOVE
+   2,[777766000001] for a DO loop, [202622077174] for 3.14159, [1] for WRITE(5,10) 1; not those passed to calls) and for
+   each DO loop without one, or for each library function called if there are more of those (SQRT), at least
+   one such word unless CHARACTER constants follow; each CHARACTER constant the statements use, a word for its
+   text and one more; the FORMATs, their length and text; two words describing each CHARACTER constant and variable), a
+   subprogram's name word, then its code and argument blocks. The code is counted the way the compiler writes it for
+   plain statements: MAIN.'s three words at the start, a value kept in a register from one statement to the next, a power
+   to a constant by squaring and multiplying, two words for each call, four for an I/O statement with a list (OUT. or IN.
+   at the second, IOLST. at the fourth), three without one (FIN. at the third), J=J+5 as MOVEI and ADDB, a DO loop to a
+   variable as five words and four at its end. Other optimized code (common subexpressions in general, registers given
+   up) is counted more roughly (listings of FORTRAN-20 V10 under KLH10). */
 var INLINEFN={FLOAT:1,IFIX:1,INT:1,REAL:1,ABS:1,IABS:1,DBLE:1,SNGL:1,IDINT:1,DABS:1,ICHAR:1,CHAR:1,LEN:1,MOD:1,SIGN:1,ISIGN:1,MAX0:1,MIN0:1,AMAX1:1,AMIN1:1,MAX:1,MIN:1,DIM:1,IDIM:1,AINT:1,NINT:1,ANINT:1};
 function powChain(n){var o=[],b=n.toString(2);for(var i=1;i<b.length;i++){o.push('s');if(b.charAt(i)==='1')o.push('m')}return o} /* x**100: square, times x, square, ... */
 function layoutUnits(units){
   var at=0o140;
   units.forEach(function(u){
-    var c=codeOf(u),low=1;
-    Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;if(u.kind==='function'&&n===(u.fv||u.name))return;low+=v.dummy?1:words(v)});
-    low+=c.dos+(u.kind==='program'||u.kind==='blockdata'?0:1)+Math.max(1,Object.keys(u.formats).length+Object.keys(c.ext).length)+(u.fmtw||0);
+    var c=codeOf(u),low=1,cc=0;
+    Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;if(u.kind==='function'&&n===(u.fv||u.name))return;low+=v.dummy?(v.ty==='C'?2:1):words(v)+(v.ty==='C'?2:0)});
+    u.stmts.forEach(function(s){(s.raw||'').replace(/'((?:[^']|'')*)'/g,function(x,t){cc++;low+=Math.ceil(t.replace(/''/g,"'").length/5)+3})}); /* 'HELLO' at 10, 'AB' at 12 (FORTRAN-20 V10 under KLH10) */
+    low+=c.dos+(u.kind==='program'||u.kind==='blockdata'?0:1)+Math.max(cc?0:1,Object.keys(u.formats).length+Math.max(c.lits,Object.keys(c.ext).length))+(u.fmtw||0);
     at+=low;if(u.kind!=='program')at++;
     u.base=at;at+=c.words+c.args;u.end=at;
   });
   return at;
 }
 function codeOf(u){
-  var off=u.kind==='program'?3:1+2*u.args.length,args=u.kind==='program'?2:0,ext={},dos=0,regs={},ends={};
+  var off=u.kind==='program'?3:1+2*u.args.length,args=u.kind==='program'?2:0,ext={},dos=0,regs={},ends={},lits={},nolit=0,dstack=[];
   function sig(e){return JSON.stringify(e,function(k,v){return typeof v==='bigint'?String(v):k==='hf'||k==='pc'||k==='same'?undefined:v})} /* DOUBLE PRECISION constants hold BigInts */
   function key(e){return e.k==='v'?'v:'+e.v:'c:'+e.ty+sig(e)}
   function leaf(e){return e.k==='v'||e.k==='c'||e.k==='cv'&&e.e.k==='c'||e.k==='neg'&&e.e.k==='c'}
   function call(nargs){off+=2;args+=1+nargs;regs={}}
+  function lit(e){ /* a constant that fits no immediate instruction (MOVEI, MOVNI, MOVSI, FADRI) is a literal */
+    var c=e.k==='c'?e:e.e,v=c.v;
+    if(e.k==='cv')v=convV(c.v,c.ty,e.ty);
+    var ty=e.k==='cv'?e.ty:c.ty,big;
+    if(ty==='I')big=Math.abs(v)>=0o1000000&&v%0o1000000!==0;
+    else if(ty==='R'){var a=Math.abs(v);big=a!==0&&!Number.isInteger(a*Math.pow(2,8-frexp(a)))}
+    else big=ty==='D'&&v.m!==B0;
+    if(big)lits[key(e)]=true;
+  }
   function ex(e){ /* the code that puts e in a register */
     if(!e)return;
-    if(leaf(e)){if(!regs[key(e)])off++;return}
+    if(leaf(e)){if(!regs[key(e)]){off++;if(e.k!=='v')lit(e)}return}
     switch(e.k){
       case 'el':e.ix.forEach(function(x){if(!leaf(x))ex(x)});off++;return;
       case 'cv':case 'neg':case 'not':case 'nz':ex(e.e);off++;return;
       case 'ar':case 'rel':case 'log':
         if(sig(e.a)===sig(e.b)&&!leaf(e.a)&&!hasFn(e.a)){e.same=true;ex(e.a);e.pc=off+1;off+=2;return} /* the same thing twice: worked out once */
-        if(!leaf(e.b)&&e.b.k!=='el')ex(e.b);
+        if(e.k==='rel'&&e.a.ty==='C')args+=3; /* LEQ. and the like */
+        if(!leaf(e.b)&&e.b.k!=='el')ex(e.b);else if(leaf(e.b)&&e.b.k!=='v')lit(e.b);
         ex(e.a);e.pc=off;off++;if(e.k!=='ar')off++;return;
       case 'pow':
         if(e.b.k==='c'&&e.b.ty==='I'&&e.b.v>=0&&e.b.v<=4096){ex(e.a);e.pc=off;off+=e.b.v<2?(e.b.v?0:1):powChain(e.b.v).length;return}
@@ -751,12 +766,21 @@ function codeOf(u){
     s.loc=off;
     switch(s.k){
       case 'set':
+        if(s.t.ty==='C')args+=3; /* CASNN.'s argument block: its count, the two strings (FORTRAN-20 V10 under KLH10) */
+        var o2=s.t.k==='v'&&s.e.k==='ar'&&(s.e.op==='+'||s.e.op==='*')?(s.e.a.k==='v'&&s.e.a.v===s.t.v?s.e.b:s.e.b.k==='v'&&s.e.b.v===s.t.v?s.e.a:null):null;
+        if(o2&&!(o2.k==='v'&&o2.v===s.t.v)){ /* J=J+5: MOVEI 2,5 and ADDB 2,J; K=K+J with J in a register: ADDM 2,K; S=S+A(I): MOVE 3,A-1(2) and FADRM 3,S (FORTRAN-20 V10 under KLH10) */
+          var kept=leaf(o2)&&regs[key(o2)];
+          if(!kept){if(leaf(o2)){off++;if(o2.k!=='v')lit(o2)}else ex(o2)}
+          s.e.pc=off;off++;
+          if(kept)delete regs['v:'+s.t.v];else regs['v:'+s.t.v]=true;
+          break;
+        }
         if(s.e.k==='c'&&!s.e.v&&s.t.k==='v'&&s.e.ty!=='C'&&s.e.ty!=='D'){off++;regs[key(s.e)]=true}
         else{ex(s.e);if(s.t.k==='el')s.t.ix.forEach(function(x){if(!leaf(x)&&x.k!=='v')ex(x)});off++;if(leaf(s.e))regs[key(s.e)]=true}
         if(s.t.k==='v')regs['v:'+s.t.v]=true;
         break;
       case 'io':
-        s.list.forEach(function(x){if(x.k==='ido'){off+=4;return}if(s.op==='w'&&!leaf(x)&&x.k!=='el')ex(x),off++});
+        s.list.forEach(function(x){if(x.k==='ido'){off+=4;return}if(leaf(x)&&x.k!=='v'&&rank(x.ty))lits[key(x)]=true;if(s.op==='w'&&!leaf(x)&&x.k!=='el')ex(x),off++}); /* a constant in the list: 401100,,[1] */
         if(s.unit&&!leaf(s.unit))ex(s.unit),off++;
         s.ioAt=off+1;args+=3;
         if(s.list.length){s.lstAt=off+3;off+=4;args+=s.list.length+2}else{s.lstAt=off+2;off+=3}
@@ -772,17 +796,21 @@ function codeOf(u){
       case 'bif':case 'elseif':ex(s.c);off++;break;
       case 'else':off++;break;
       case 'do': /* MOVE 2,[-n,,1] for constant bounds */
-        dos++;if(s.wh){ex(s.wh);off++}else if([s.e1,s.e2,s.e3].every(function(x){return !x||x.k==='c'}))off++;else{[s.e1,s.e2,s.e3].forEach(function(x){if(x&&x.k!=='c')ex(x),off++});off++}
-        regs={};if(s.end)ends[s.end]=(ends[s.end]||0)+1;break;
-      case 'enddo':off+=2;break;
+        dos++;var tail=2;
+        if(s.wh){ex(s.wh);off++;nolit++}
+        else if([s.e1,s.e2,s.e3].every(function(x){return !x||x.k==='c'})){off++;lits['do:'+s.e1.v+','+s.e2.v+','+(s.e3?s.e3.v:1)]=true}
+        else if(s.e1.k==='c'&&s.e1.v===1&&!s.e3&&s.e2.k==='v'){off+=5;tail=4;nolit++} /* DO 20 I=1,N: MOVN 3,N, MOVEI 2,1, MOVEM 3,.S0000, JUMPGE, MOVEM 2,I; at its end AOS 2,I, AOSGE .S0000, JRST, MOVEM 2,I (FORTRAN-20 V10 under KLH10) */
+        else{[s.e1,s.e2,s.e3].forEach(function(x){if(x&&x.k!=='c')ex(x),off++});off++;nolit++}
+        regs={};if(s.end)ends[s.end]=(ends[s.end]||0)+tail;else dstack.push(tail);break;
+      case 'enddo':off+=dstack.pop()||2;break;
       case 'pos':case 'open':case 'close':off+=2;args+=3;break;
       case 'cont':break;
       default:off++;
     }
-    if(s.label&&ends[s.label]){off+=2*ends[s.label];regs={}} /* the loop's end: AOBJN and the variable's last value */
+    if(s.label&&ends[s.label]){off+=ends[s.label];regs={}} /* the loop's end: AOBJN and the variable's last value */
   }
   u.stmts.forEach(function(s){if(s.label)regs={};st(s)});
-  return {words:off,args:args,ext:ext,dos:dos};
+  return {words:off,args:args,ext:ext,dos:dos,lits:Object.keys(lits).length+nolit};
 }
 function Program(units,ctx){
   var self=this;
@@ -1193,9 +1221,9 @@ function formatOut(FM,vals,ctx,F,s,prog){
   /* FOROTS builds a record in memory: 1000000000('AB') ends so (FORTRAN-20 V10 under KLH10); so too, here, a statement's
      records past the address space */
   function full(){throw new RunErr('fmt','Record too large - memory full',{op:'WRITE',unit:ctx.curUnit,types:'IS'})}
-  function far(it){ /* T600000000: the format shown, the place marked (FORTRAN-20 V10 under KLH10) */
+  function far(it,m){ /* T600000000: the format shown, the place marked (FORTRAN-20 V10 under KLH10) */
     if(it.n<WORDS)return;var f=FM.src||'';
-    throw new RunErr('fmt','Illegal field width',{op:'WRITE',unit:ctx.curUnit,types:'IS',line:f+' '.repeat((5-f.length%5)%5),col:it.at});
+    throw new RunErr('fmt',m||'Illegal field width',{op:'WRITE',unit:ctx.curUnit,types:'IS',line:f+' '.repeat((5-f.length%5)%5),col:it.at});
   }
   var cv={conv:function(){ctx.convErr(F,s)}};
   function item(it){
@@ -1204,7 +1232,7 @@ function formatOut(FM,vals,ctx,F,s,prog){
       case ':':if(k>=vals.length)throw done=true;return;
       case '$':dollar=true;return;
       case 'lit':put(it.v);return;
-      case 'X':far(it);pos+=it.n;return;
+      case 'X':far(it,'Illegal repeat count');pos+=it.n;return; /* 600000000X (FORTRAN-20 V10 under KLH10) */
       case 'T':far(it);pos=it.n-1;return;
       case 'TL':pos=Math.max(0,pos-it.n);return;
       case 'TR':far(it);pos+=it.n;return;

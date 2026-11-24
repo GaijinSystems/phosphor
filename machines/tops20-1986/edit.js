@@ -318,6 +318,7 @@ T.edit=function(spec,how,outSpec){
   }
   function cmdX(sc){ /* X: ALTER at the end of each line, inserting: ESCAPE ends the insertion, RETURN the line */
     if(!need())return;
+    if(INDIR&&sc.end())throw 'bad'; /* X alone in an indirect file (TOPS-20 6.1 under KLH10) */
     var R=sc.end()?{a:cur,b:cur}:range(sc),o=opts(sc);if(!sc.end())throw 'bad';
     var X=lines(R);if(!X.length){oops('%No such line(s)');return}
     var go=later(),i=0;
@@ -465,16 +466,26 @@ T.edit=function(spec,how,outSpec){
   }
   /* ---------- @file: EDIT commands from a file, as if typed ---------- */
   var INDIR=false,INDN=0; /* a command from an indirect file is running, and its number: an @ in it is an illegal command (TOPS-20 6.1 under KLH10) */
+  function lineFeed(){var x=after(cur.n,cur.p);if(!x){oops('%No such line(s)');return}cur={n:x.n,p:x.p};say([line(x)])} /* LF: the next line (TOPS-20 6.1 under KLH10) */
   function indirect(f){
     if(INDIR)throw 'bad';
-    var r=T.find1(f,{ext:''});if(!r.e||r.e.node.prot||r.e.node.type==='d'){oops('%File not found');return}
+    var r=T.find1(f,{ext:''});if(!r.e||r.e.node.prot||r.e.node.type==='d'){oops('?File not found');return} /* @X (TOPS-20 6.1 under KLH10) */
     var C=P.text(r.e.node).map(function(s){return s.replace(/^\d{5}\t/,'')}),n=0;
     pending=true;
     (function next(){
       if(!C.length){pending=false;say(['%End of Indirect file.']);star();return} /* then * again (TOPS-20 6.1 under KLH10) */
-      var c=C.shift(),r;INDN=++n; /* the commands are not shown, only what they do (TOPS-20 6.1 under KLH10) */
+      var c=C.shift().replace(/\$/g,'\u001b'),r; /* the commands are not shown, only what they do (TOPS-20 6.1 under KLH10) */
       pending=false;
-      INDIR=true;try{r=command(c.replace(/\$/g,'\u001b'))}catch(e){if(e==='bad')oops('%Illegal command');else throw e}finally{INDIR=false}
+      INDIR=true;
+      try{
+        if(!c.trim())INDN=++n;
+        /* the file is read a character at a time: a character that starts no command (QQ, ZZZZ, @, Q Q) is an illegal
+           command of its own, and the next one starts the next command; a command whose rest is bad (PQ, K.CMD) is
+           skipped to the end of its line, and the line feed left there is a command too, the next line shown
+           (TOPS-20 6.1 under KLH10) */
+        for(;;){c=c.replace(/^[ \t]+/,'');if(!c||/^[A-NPRSTX.=\/;?\u001b]/i.test(c))break;INDN=++n;oops('%Illegal command');c=c.slice(1)}
+        if(c){INDN=++n;try{r=command(c)}catch(e){if(e!=='bad')throw e;oops('%Illegal command');if(c.slice(1).trim()){INDN=++n;lineFeed()}}}
+      }finally{INDIR=false}
       if(r===false){pending=false;return} /* E or EQ: the editor is done */
       if(pending&&C.length===0)return; /* the last command reads more, and gives the * itself */
       pending=true;P.queue(next);
