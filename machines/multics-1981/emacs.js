@@ -5,7 +5,8 @@
    ^O ^T ^Q ^L, ESC-D, ESC-rubout, ESC-U ESC-L ESC-C, ESC-T, ESC-S, ESC-\ ESC-^ ESC-M, ^X^O, ESC-[ ESC-] ESC-A ESC-E
    ESC-K, ESC-Q (filling the paragraph), ^XF, ESC-~, ESC-R, ESC-G, ^U and ESC-digits, ^X^F ^X^S ^X^W ^X^R ^XI, ^XB
    ^X^B ^XK, windows (^X2 ^X3 ^X4 ^XO ^X1 ^X0 ESC-^V), ESC-X with its completion (ESC-SPACE), ESC-^Y, ^X^M and ^X^E
-   (Multics command lines), the minibuffer's own editing, ^G, ^X^C, and ^Z^Z or the BREAK key (^C here) for QUIT,
+   (Multics command lines, where emacs starts a new editor inside this one), the minibuffer's own editing, ^G, ^X^C,
+   and ^Z^Z or the BREAK key (^C here) for QUIT,
    after which start comes back. Text mode, with filling, for a segment named .text or .runoff. The help: ESC-? and
    ^_ (with its H ? A C D L), ESC-X describe and apropos, with each command's documentation from emacsdoc.js. ESC-/
    and ESC-X reverse-regexp-search, regular expressions as qedx writes them; set-search-mode, for incremental,
@@ -41,20 +42,28 @@ M.emacs=function(a){
     if(x.charAt(0)==='-'){M.err('emacs: Specified control argument is not implemented by this command. '+x);return}
     paths.push(x);
   }
-  if(inCmd){M.err('emacs: Emacs is already active.');return} /* a command line run from the editor: not a second editor */
+  /* a command line run from the editor (^X^M, ^X^E): emacs.pl1 pushes a new invocation, a new editor inside this one, whose
+     terminal-type question is its own (as at every new invocation) and is read on the lines under the minibuffer; its
+     ^X^C goes back to the editor it was run from */
+  var up=inCmd?ED:null,fin=null,rd=up?up.read:P.ask;
+  if(up){P.queue(function(){return new Promise(function(res){fin=res;start()})});return}
   if(ED&&pending){pending=null;ED.enter(paths);return} /* the editor left by a QUIT: emacs goes back into it */
-  if(ttp!==null){
-    if(!known(ttp)){M.out('Unknown terminal type.');ask(true);return}
-    S.emacsTtp=known(ttp);go();return;
+  start();
+  function start(){
+    if(ttp!==null){
+      if(!known(ttp)){M.out('Unknown terminal type.');ask(true);return}
+      S.emacsTtp=known(ttp);go();return;
+    }
+    if(S.emacsTtp&&!query&&!up){go();return}
+    ask(false);
   }
-  if(S.emacsTtp&&!query){go();return}
-  ask(false);
-  function go(){ED=Editor();ED.enter(paths)}
+  function go(){if(up){ED=Editor(up);ED.nest(paths,fin)}else{ED=Editor();ED.enter(paths)}}
+  function stop(l){if(up)fin();else M.quitHere(l)} /* (a BREAK at the inner editor's question: the outer one has QUIT) */
   function ask(bother){ /* e_listen_interface_'s eli:query */
     M.out('');
     if(bother){
-      P.ask('Do you want a list of known types? ',function(l){
-        if(l===P.INT){M.quitHere(l);return}
+      rd('Do you want a list of known types? ',function(l){
+        if(l===P.INT){stop(l);return}
         if(/^[yY]/.test(String(l||'')))listCtls();
         M.out('Type "quit" to abort.');
         what('What type of terminal do you have? ');
@@ -64,11 +73,11 @@ M.emacs=function(a){
     what('What type of terminal do you have? ');
   }
   function what(p){
-    P.ask(p,function(l){
-      if(l===null||l===P.INT){M.quitHere(l);return}
+    rd(p,function(l){
+      if(l===null||l===P.INT){stop(l);return}
       var w=String(l).trim().split(/\s+/)[0]||'';
       if(!w||/^[?%*]$/.test(w)||/^[-+\d.]+$/.test(w)){M.out('');what('Do not understand.  Try again: ');return}
-      if(w.toLowerCase()==='quit')return;
+      if(w.toLowerCase()==='quit'){if(up)fin();return}
       var t=known(w);
       if(!t){M.out('Unknown terminal type.');ask(true);return}
       S.emacsTtp=t;go();
@@ -84,7 +93,7 @@ function listCtls(){ /* list_emacs_ctls: where the controllers are, and three to
 }
 
 
-function Editor(){
+function Editor(up){ /* up: the editor whose command line started this one */
   var B=[],cur=null,KR={R:[],c:0},lastKill=false,thisKill=false,arg=null,argNeg=false,pre=null,mb=['',''],mbLast=0,mbGone=-1,
     prompt=null,local=null,lastSearch='',scr=null,done=null,Sx=null,gone=false,goalCol=null,thisGoal=false,
     FILL=78,TAB=10,ROWS=24,COLS=80,MAIN=20,LDEND='-- * * * * * * * * * * * * --',prevName='main',yankMark=null,thisYank=false,
@@ -96,6 +105,7 @@ function Editor(){
   cur=make('main');
   /* the windows, top to bottom; each has its buffer, its height and, when it is not the one selected, its own place */
   var WIN=[{b:cur,h:MAIN,top:0,r:0,c:0}],sel=0,LRU=[WIN[0]];
+  var wiped=false; /* an editor run from a command line here has cleared the screen */
 
   /* ---------- the minibuffer: two lines, each new message or prompt in the other ---------- */
   /* a message goes on the line e_redisplay_'s rdis-choose-echo-linex favours: the line a passing remark left, else a
@@ -469,10 +479,10 @@ function Editor(){
   /* ---------- Multics command lines from the editor: ^X^M types the output on the terminal, ^X^E puts it in the
      buffer file_output. The output is what the commands type (P.typeLine and P.say, caught while they run) ---------- */
   function multics(line,then){
-    var got=[],T0=P.typeLine,S0=P.say,A0=P.ask,asked=0,over=false;
-    function add(t){got.push(String(typeof t==='function'?t():t))}
-    function restore(){over=true;P.typeLine=T0;P.say=S0;P.ask=A0;inCmd=false}
-    hold={wait:true,restore:restore};
+    var got=[],seen=[],T0=P.typeLine,S0=P.say,A0=P.ask,C0=inCmd,asked=0,over=false;
+    function add(t){t=String(typeof t==='function'?t():t);got.push(t);seen.push(t)}
+    function restore(){over=true;P.typeLine=T0;P.say=S0;P.ask=A0;inCmd=C0}
+    hold={wait:true,restore:restore,seen:seen};wiped=false;
     P.aside(function(){
       P.typeLine=function(t,cls,cb){add(t);if(cb)cb();return Promise.resolve()};
       P.say=function(L){(L||[]).forEach(add);return Promise.resolve()};
@@ -481,12 +491,37 @@ function Editor(){
       P.ask=function(p,cb){if(++asked<=20)P.queue(function(){return cb(null)})};
       inCmd=true;
       try{M.line(line,true)}catch(e){restore();throw e}
-      P.queue(function(){if(over)return;restore();hold=null;if(!gone){then(got);draw()}}); /* (over: a QUIT came first) */
+      P.queue(function(){if(over)return;restore();hold=null;if(!gone){then(got,wiped);draw()}wiped=false}); /* (over: a QUIT came first) */
     });
+  }
+  /* a question the command line asks (a new editor's terminal-type question): on the lines under the minibuffer, after
+     what the command line has typed, from the end of the prompt's line; the keys are echoed there until the newline */
+  function cmdRead(p,cb){
+    if(!hold||!hold.wait){cb(null);return}
+    if(!hold.base){draw();hold.base=(phys||model).slice()}
+    hold.q={p:p,t:'',cb:cb};live();
+    var A=hold.ahead||[];hold.ahead=null;
+    while(A.length&&hold&&hold.q)lineKey(A.shift());
+    if(A.length&&ED!==API)A.forEach(function(k){ED.key(k)}); /* what follows the answer goes to the editor it started */
+  }
+  function live(){
+    var rows=hold.base.slice(),r=MAIN+2,c=(rows[r]||'').length;
+    function put(x){var o=rows[r]||'';rows[r]=o.padEnd(c).slice(0,c)+x+o.slice(c+x.length);c+=x.length}
+    hold.seen.forEach(function(x){put(x);if(r<ROWS-1)r++;else{rows.shift();rows.push('')}c=0});
+    put(hold.q.p+hold.q.t);
+    phys=rows;scr.draw(rows,r,Math.min(c,W));
+  }
+  function lineKey(k){
+    var q=hold.q;
+    if(k==='C-m'||k==='C-j'){hold.seen.push(q.p+q.t);hold.q=null;q.cb(q.t);return}
+    if(k==='DEL'||k==='C-h')q.t=q.t.slice(0,-1);
+    else if(k.length===1)q.t+=k;
+    live();
   }
   function evalMultics(){
     ask('Multics: ',function(s){
-      multics(s,function(L){
+      multics(s,function(L,wipedOut){
+        if(wipedOut)return; /* an editor run from here cleared the screen as it left: this one puts back only what it changes */
         draw();
         var rows=(phys||model).slice(); /* the output after the prompt, the screen going up as it does */
         var r=MAIN+2;
@@ -1488,8 +1523,10 @@ function Editor(){
   }
   function feed(k0,fromMacro){
     if(gone)return;
-    if(hold&&hold.wait){ /* a command line is running: only the BREAK key, a QUIT */
-      if(!fromMacro&&norm(k0)==='C-c'){hold.restore();hold=null;breakKey()}
+    if(hold&&hold.wait){ /* a command line is running: only the BREAK key, a QUIT, and the line of a question it asks */
+      if(fromMacro)return;
+      if(norm(k0)==='C-c'){var q=hold.q;hold.restore();hold=null;breakKey();if(q)q.cb(P.INT);return}
+      if(hold.q)lineKey(norm(k0));else(hold.ahead=hold.ahead||[]).push(norm(k0)); /* typed ahead, for a question to come */
       return;
     }
     var k=fromMacro?k0:norm(k0);
@@ -1571,11 +1608,17 @@ function Editor(){
   function breakKey(){ /* QUIT: the editor waits at a new command level; start (or emacs) comes back to it */
     S.level++;S.quit=true;pre=null;prompt=null;qr=null;
     pending=function(){mb=['',''];mbGone=-1;phys=null;model=null;remark('Restarting from QUIT...');show()}; /* the screen was cleared at the QUIT */
+    if(up&&!Sx){gone=true;var d=done;done=null;up.quitUnder();if(d)d();return} /* on the screen of the editor it was run from: that one stops too */
     leave(true);
   }
   function leave(suspend){
     gone=true;
     var d=done;done=null;
+    if(up&&!suspend){ /* back to the editor it was run from, which finds the screen cleared */
+      ED=up;
+      if(Sx)up.adopt(Sx,d);else{up.back();if(d)d()}
+      return;
+    }
     if(Sx)Sx.close();
     if(!suspend){ED=null;pending=null}
     if(d)d();
@@ -1584,17 +1627,25 @@ function Editor(){
     P.program(function(Scr,res){
       scr=Scr;Sx=Scr;done=res;gone=false;
       draw();
-      return {feed:feed,draw:draw};
+      return {feed:function(k){if(ED&&ED!==API)ED.key(k);else feed(k)},draw:function(){if(ED&&ED!==API)ED.redraw();else redraw()}}; /* the keys go to the editor in use */
     },{fit:[80,24]});
   }
-  return {
-    enter:function(paths){
-      if(paths.length){ /* a pathname on the command line: its buffer is the first, and there is no main */
-        var m0=cur;
-        try{findFile(paths[0]);if(cur!==m0&&!m0.mod&&!m0.path){B.splice(B.indexOf(m0),1);WIN[0].b=cur}}catch(e){if(!(e instanceof E))throw e;mbSay(e.m)}
-      }
-      show();
+  function openPaths(paths){
+    if(paths.length){ /* a pathname on the command line: its buffer is the first, and there is no main */
+      var m0=cur;
+      try{findFile(paths[0]);if(cur!==m0&&!m0.mod&&!m0.path){B.splice(B.indexOf(m0),1);WIN[0].b=cur}}catch(e){if(!(e instanceof E))throw e;mbSay(e.m)}
     }
+  }
+  function redraw(){if(hold&&hold.q)live();else draw()} /* (a resize while a question is on the terminal) */
+  function cleared(){phys=[];for(var i=0;i<ROWS;i++)phys.push('');if(!model)model=phys.slice()}
+  var API={
+    enter:function(paths){openPaths(paths);show()},
+    nest:function(paths,fin){scr=up.screen();done=fin;gone=false;openPaths(paths);draw()}, /* on the screen of the editor it was run from */
+    key:function(k){feed(k)},redraw:redraw,read:cmdRead,screen:function(){return scr},
+    back:function(){cleared();wiped=true},
+    adopt:function(X,d){scr=X;Sx=X;done=d;gone=false;hold=null;cleared();draw()}, /* the screen of the editor it ran, started again after a QUIT */
+    quitUnder:function(){if(hold&&hold.restore)hold.restore();hold=null;gone=true;var d=done;done=null;if(Sx)Sx.close();if(d)d()}
   };
+  return API;
 }
 });
