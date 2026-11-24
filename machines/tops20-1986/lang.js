@@ -396,7 +396,7 @@ function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
   function defl(l,st){if(P.has(u.lline,l))throw new Ferr('LAD','Label '+l.padStart(5,'0')+' already defined at line: '+String(u.lline[l]).padStart(5,'0'));u.lline[l]=st.line}
   function statement(st,s){
     var m,X;
-    if(st.label&&/^FORMAT\(/.test(s)){var fl=String(+st.label);defl(fl,st);u.formats[fl]=parseFormat(st.text.replace(/^\s*FORMAT\s*/i,''));return}
+    if(st.label&&/^FORMAT\(/.test(s)){var fl=String(+st.label);defl(fl,st);var ftx=st.text.replace(/^\s*FORMAT\s*/i,'');u.formats[fl]=parseFormat(ftx);u.fmtw=(u.fmtw||0)+1+Math.ceil(ftx.replace(/('[^']*')|\s+/g,function(x,q){return q||''}).length/5);return} /* in the low segment: its length, then its text, five characters a word */
     if(u&&u.ended&&!/^(PROGRAM|SUBROUTINE|FUNCTION|BLOCKDATA)/.test(s)&&!/FUNCTION[A-Z]/.test(s))newUnit('program','MAIN.');
     var te=topEq(s);
     if(te.at>0&&!te.comma&&/^[A-Z$][A-Z0-9$_]*(\(.*\))*$/.test(s.slice(0,te.at))&&!/^(IF|ELSEIF)\(/.test(s)){
@@ -549,7 +549,7 @@ function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
     if(!any)throw new Ferr('FWE','Found statement end when expecting slash');
   }
   function ioStmt(kw,rest){
-    var X=new Toks(lex(rest)),o={k:'io',op:kw==='ACCEPT'||kw==='READ'||kw==='REREAD'?'r':'w',unit:null,fmt:null,list:[]};
+    var X=new Toks(lex(rest)),o={k:'io',kw:kw,op:kw==='ACCEPT'||kw==='READ'||kw==='REREAD'?'r':'w',unit:null,fmt:null,list:[]};
     if(kw==='TYPE'||kw==='ACCEPT')o.unit={k:'c',ty:'I',v:-4};
     if(kw==='PRINT')o.unit={k:'c',ty:'I',v:-3};
     if((kw==='READ'||kw==='WRITE')&&X.is('(')){
@@ -699,11 +699,96 @@ function hasFn(e){
   if(!r)['a','b','e','ix'].some(function(k){var x=e[k];if(Array.isArray(x))return r=x.some(hasFn);return r=hasFn(x)});
   e.hf=r;return r;
 }
+/* Where FORTRAN-20 V10 puts a program, for the places its messages give (MAIN.+17, PC 177): from 140 on, each unit's
+   low segment (a word, the variables, a word for each FORMAT and each library function called, at least one, then the
+   FORMATs, their length and text), a subprogram's name word, then its code and argument blocks. The code is counted
+   the way the compiler writes it for plain statements: MAIN.'s three words at the start, a value kept in a register
+   from one statement to the next, a power to a constant by squaring and multiplying, two words for each call, four
+   for an I/O statement with a list (OUT. or IN. at the second, IOLST. at the fourth), three without one (FIN. at the
+   third). Optimized code (loops, common subexpressions in general) is counted more roughly (listings of FORTRAN-20
+   V10 under KLH10). */
+var INLINEFN={FLOAT:1,IFIX:1,INT:1,REAL:1,ABS:1,IABS:1,DBLE:1,SNGL:1,IDINT:1,DABS:1,ICHAR:1,CHAR:1,LEN:1,MOD:1,SIGN:1,ISIGN:1,MAX0:1,MIN0:1,AMAX1:1,AMIN1:1,MAX:1,MIN:1,DIM:1,IDIM:1,AINT:1,NINT:1,ANINT:1};
+function powChain(n){var o=[],b=n.toString(2);for(var i=1;i<b.length;i++){o.push('s');if(b.charAt(i)==='1')o.push('m')}return o} /* x**100: square, times x, square, ... */
+function layoutUnits(units){
+  var at=0o140;
+  units.forEach(function(u){
+    var c=codeOf(u),low=1;
+    Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;if(u.kind==='function'&&n===(u.fv||u.name))return;low+=v.dummy?1:words(v)});
+    low+=c.dos+(u.kind==='program'||u.kind==='blockdata'?0:1)+Math.max(1,Object.keys(u.formats).length+Object.keys(c.ext).length)+(u.fmtw||0);
+    at+=low;if(u.kind!=='program')at++;
+    u.base=at;at+=c.words+c.args;u.end=at;
+  });
+  return at;
+}
+function codeOf(u){
+  var off=u.kind==='program'?3:1+2*u.args.length,args=u.kind==='program'?2:0,ext={},dos=0,regs={},ends={};
+  function sig(e){return JSON.stringify(e,function(k,v){return typeof v==='bigint'?String(v):k==='hf'||k==='pc'||k==='same'?undefined:v})} /* DOUBLE PRECISION constants hold BigInts */
+  function key(e){return e.k==='v'?'v:'+e.v:'c:'+e.ty+sig(e)}
+  function leaf(e){return e.k==='v'||e.k==='c'||e.k==='cv'&&e.e.k==='c'||e.k==='neg'&&e.e.k==='c'}
+  function call(nargs){off+=2;args+=1+nargs;regs={}}
+  function ex(e){ /* the code that puts e in a register */
+    if(!e)return;
+    if(leaf(e)){if(!regs[key(e)])off++;return}
+    switch(e.k){
+      case 'el':e.ix.forEach(function(x){if(!leaf(x))ex(x)});off++;return;
+      case 'cv':case 'neg':case 'not':case 'nz':ex(e.e);off++;return;
+      case 'ar':case 'rel':case 'log':
+        if(sig(e.a)===sig(e.b)&&!leaf(e.a)&&!hasFn(e.a)){e.same=true;ex(e.a);e.pc=off+1;off+=2;return} /* the same thing twice: worked out once */
+        if(!leaf(e.b)&&e.b.k!=='el')ex(e.b);
+        ex(e.a);e.pc=off;off++;if(e.k!=='ar')off++;return;
+      case 'pow':
+        if(e.b.k==='c'&&e.b.ty==='I'&&e.b.v>=0&&e.b.v<=4096){ex(e.a);e.pc=off;off+=e.b.v<2?(e.b.v?0:1):powChain(e.b.v).length;return}
+        if(!leaf(e.a))ex(e.a),off++;if(!leaf(e.b))ex(e.b),off++;
+        e.pc=off+1;off+=2;args+=3;return; /* EXP1., EXP2. or EXP3. */
+      case 'in':
+        if(INLINEFN[e.n]){e.a.forEach(function(x){ex(x)});e.pc=off;off++;return}
+        e.a.forEach(function(x){if(!leaf(x))ex(x),off++});ext[e.n]=true;e.pc=off+1;call(e.a.length);return;
+      case 'fn':e.a.forEach(function(x){if(!leaf(x))ex(x),off++});e.pc=off+1;call(e.a.length);return;
+      default:(e.a&&e.a.k?[e.a,e.b]:[]).forEach(function(x){if(x&&x.k)ex(x)});off+=2;return;
+    }
+  }
+  function st(s){
+    s.loc=off;
+    switch(s.k){
+      case 'set':
+        if(s.e.k==='c'&&!s.e.v&&s.t.k==='v'&&s.e.ty!=='C'&&s.e.ty!=='D'){off++;regs[key(s.e)]=true}
+        else{ex(s.e);if(s.t.k==='el')s.t.ix.forEach(function(x){if(!leaf(x)&&x.k!=='v')ex(x)});off++;if(leaf(s.e))regs[key(s.e)]=true}
+        if(s.t.k==='v')regs['v:'+s.t.v]=true;
+        break;
+      case 'io':
+        s.list.forEach(function(x){if(x.k==='ido'){off+=4;return}if(s.op==='w'&&!leaf(x)&&x.k!=='el')ex(x),off++});
+        if(s.unit&&!leaf(s.unit))ex(s.unit),off++;
+        s.ioAt=off+1;args+=3;
+        if(s.list.length){s.lstAt=off+3;off+=4;args+=s.list.length+2}else{s.lstAt=off+2;off+=3}
+        break;
+      case 'call':s.a.forEach(function(x){if(!leaf(x)&&x.k!=='el')ex(x),off++});s.callAt=off+1;call(s.a.length);break;
+      case 'pause':s.callAt=off+1;off+=2;break;
+      case 'stop':off+=2;break;
+      case 'ret':off+=s.end?2:1;break;
+      case 'goto':off++;break;
+      case 'cgoto':ex(s.e);off+=2;break;
+      case 'aif':ex(s.e);off+=3;break;
+      case 'lif':ex(s.c);off++;st(s.s);break;
+      case 'bif':case 'elseif':ex(s.c);off++;break;
+      case 'else':off++;break;
+      case 'do': /* MOVE 2,[-n,,1] for constant bounds */
+        dos++;if(s.wh){ex(s.wh);off++}else if([s.e1,s.e2,s.e3].every(function(x){return !x||x.k==='c'}))off++;else{[s.e1,s.e2,s.e3].forEach(function(x){if(x&&x.k!=='c')ex(x),off++});off++}
+        regs={};if(s.end)ends[s.end]=(ends[s.end]||0)+1;break;
+      case 'enddo':off+=2;break;
+      case 'pos':case 'open':case 'close':off+=2;args+=3;break;
+      case 'cont':break;
+      default:off++;
+    }
+    if(s.label&&ends[s.label]){off+=2*ends[s.label];regs={}} /* the loop's end: AOBJN and the variable's last value */
+  }
+  u.stmts.forEach(function(s){if(s.label)regs={};st(s)});
+  return {words:off,args:args,ext:ext,dos:dos};
+}
 function Program(units,ctx){
   var self=this;
   this.units={};this.order=units;this.commons={};this.ctx=ctx;
-  var base=0o147;
-  units.forEach(function(u){self.units[u.name==='MAIN.'?'MAIN.':u.name]=u;u.base=base;base+=u.loc+0o20;u.st=null});
+  this.end=layoutUnits(units);
+  units.forEach(function(u){self.units[u.name==='MAIN.'?'MAIN.':u.name]=u;u.st=null});
   this.main=units.filter(function(u){return u.kind==='program'})[0];
 }
 Program.prototype.storage=function(u){ /* the unit's variables, made once */
@@ -779,9 +864,9 @@ Program.prototype.ev=function(e,F){ /* an expression with no user function in it
       else c=a<b?-1:a>b?1:0;
       return {'.EQ.':c===0,'.NE.':c!==0,'.LT.':c<0,'.LE.':c<=0,'.GT.':c>0,'.GE.':c>=0}[e.op];
     }
-    case 'ar':return this.arith(e.op,e.ty,this.ev(e.a,F),this.ev(e.b,F),F);
+    case 'ar':a=this.ev(e.a,F);b=e.same?a:this.ev(e.b,F);ctx.pcAt=e.pc;return this.arith(e.op,e.ty,a,b,F);
     case 'pow':return this.pow(e,this.ev(e.a,F),this.ev(e.b,F),F);
-    case 'in':return this.intr(e,e.a.map(function(x){return self.ev(x,F)}),F);
+    case 'in':a=e.a.map(function(x){return self.ev(x,F)});ctx.pcAt=e.pc;return this.intr(e,a,F);
     case 'sf':{
       var sf=F.u.sf[e.n],ov={},F2={u:F.u,st:F.st,ov:ov};
       sf.args.forEach(function(nm,i){var x=e.a[i];var val=self.ev(x,F);var want=F.u.vars[nm]&&F.u.vars[nm].decl?F.u.vars[nm].ty:implicitType(F.u,nm).t;ov[nm]=x.ty!==want&&rank(x.ty)&&rank(want)?convV(val,x.ty,want):val});
@@ -832,9 +917,14 @@ Program.prototype.pow=function(e,a,b,F){
     if(ty==='I'){if(b<0)return a===1?1:a===-1?(b%2?-1:1):a===0?(this.ctx.trap('Integer divide check',F),IMAX):0;var r=1;
       if(b>4096){ /* past 36 bits for any base but 0, 1 and -1: EXP1. gives the largest integer (I=3, I**3000000000: FORTRAN-20 V10 under KLH10) */
         if(a===0||a===1)return a;if(a===-1)return b%2?-1:1;
-        this.ctx.mathErr('EXP1','Result overflow',F);return a<0&&b%2?-IMAX:IMAX;
+        this.ctx.pcAt=e.pc;this.ctx.mathErr('EXP1','Result overflow',F);return a<0&&b%2?-IMAX:IMAX;
       }
-      for(var i=0;i<b&&r!==0;i++){r=this.arith('*','I',r,a,F)}return r}
+      /* a power to a constant: squarings and multiplications, each IMUL that overflows a trap at its own place (K=2,
+         K**100: x**50 squared overflows, once; FORTRAN-20 V10 under KLH10); to a variable, EXP1. the same way */
+      var ch=powChain(b),cst=e.b.k==='c';r=a;
+      for(var i=0;i<ch.length;i++){var bp=BigInt(r)*BigInt(ch[i]==='s'?r:a);r=Number(BigInt.asIntN(36,bp));
+        if(bp>=BigInt(TWO35)||bp< -BigInt(TWO35)){this.ctx.pcAt=(e.pc||0)+(cst?i:0);this.ctx.trap('Integer overflow',F)}}
+      return b?r:1}
     var neg=b<0,n=Math.abs(b),acc=ty==='D'?dpOf(1):1,x=a;
     while(n){if(n&1)acc=ty==='D'?dpMul(acc,x):fr(acc*x);n=Math.floor(n/2);if(n)x=ty==='D'?dpMul(x,x):fr(x*x)}
     if(neg)acc=ty==='D'?dpDiv(dpOf(1),acc):fr(1/acc);
@@ -943,8 +1033,10 @@ Program.prototype.call=function*(name,args,F,isFn,node){ /* CALL, or a function 
   });
   u.args.forEach(function(a){if(u.vars[a].dims)self.dims(F2,a)});
   if(isFn){var fv=u.vars[u.fv||u.name];if(!st[u.fv||u.name])st[u.fv||u.name]=new Cell(zero(fv.ty,fv.len))}
-  this.ctx.depth++;
-  try{yield* this.exec(u,F2)}finally{this.ctx.depth--}
+  var ctx=this.ctx,fr={u:u,F:F,s:ctx.at,o:isFn?node&&node.pc:ctx.at&&ctx.at.callAt,n:args.length,ty:args.map(function(x){return {I:'I',R:'F',D:'D',L:'L',C:'C'}[x.ty]||'I'}).join('')};
+  ctx.depth++;(ctx.frames=ctx.frames||[]).push(fr); /* for the traceback: each subprogram, and where it was called from */
+  yield* this.exec(u,F2); /* an error in it leaves them as they are, for its message */
+  ctx.depth--;ctx.frames.pop();ctx.at=fr.s;ctx.F=F;
   if(isFn){var res=rget(st[u.fv||u.name]),rty=u.vars[u.fv||u.name].ty;return node&&node.ty!==rty&&rank(node.ty)&&rank(rty)?convV(res,rty,node.ty):res}
 };
 function Ret(){}
@@ -987,7 +1079,7 @@ Program.prototype.exec=function*(u,F){ /* the statements of a unit, from the top
 Program.prototype.cond=function*(e,F){return hasFn(e)?yield* this.evG(e,F):this.ev(e,F)};
 Program.prototype.stmt=function*(s,F,u){
   var self=this,ctx=this.ctx;
-  ctx.at=s;ctx.F=F;
+  ctx.at=s;ctx.F=F;ctx.pcAt=null;
   switch(s.k){
     case 'set':{var val=hasFn(s.e)?yield* this.evG(s.e,F):this.ev(s.e,F);this.assign(F,s.t,val,s.e.ty);return}
     case 'lif':if(yield* this.cond(s.c,F))return yield* this.stmt(s.s,F,u);return;
@@ -1150,8 +1242,8 @@ function formatOut(FM,vals,ctx,F,s,prog){
     }
   }
   function mismatch(fatal){
-    if(fatal)throw new RunErr('fmt','Format and variable type do not match',{op:'WRITE',unit:ctx.curUnit,types:'CI'});
-    ctx.count('I/O warning');ctx.say('%WRITE unit '+ctx.curUnit+' '+ctx.unitName(ctx.curUnit)+' at '+ctx.where(F,s));ctx.say('%Format and variable type do not match');
+    if(fatal)throw new RunErr('fmt','Format and variable type do not match',{op:'WRITE',unit:ctx.curUnit,types:'CI',lst:true});
+    ctx.count('I/O warning');ctx.warn('%'+ctx.ioAt(F,s));ctx.warn('%Format and variable type do not match');
     ctx.convAt=ctx.recNo; /* one message a record: an overflow after it says only its own line */
     ctx.mmAt=ctx.recNo;
   }
@@ -1216,12 +1308,16 @@ function Forots(prog,run){
 var COUNTNAMES=['Integer overflow','Integer divide check','Floating divide check','Library routine error','Output conversion error','I/O warning'];
 Forots.prototype={
   say:function(l){if(this.pend!==null){this.out.push(this.pend);this.pend=null}this.out.push(l)},
+  warn:function(l){this.say(l);this.since=true}, /* a % message: the terminal's next record comes after a blank line, once one has been typed (TOPS-20 6.1 under KLH10) */
   flush:function(){if(this.out.length){P.say(this.out);this.out=[]}},
   where:function(F,s){return this.prog.where(F||this.F,s||this.at)},
   count:function(k){this.counts[k]=(this.counts[k]||0)+1;return this.counts[k]},
-  trap:function(kind,F){if(/^Floating (over|under)flow/.test(kind))return;if(this.count(kind)<=2)this.say('%'+kind+' at '+this.where(F))}, /* overflow and underflow go by in silence (TOPS-20 7.1 under KLH10) */
-  convErr:function(F,s){this.count('Output conversion error');if(this.mmAt===this.recNo){this.say('%Output field width too small');this.mmAt=-1;return}if(this.convAt===this.recNo)return;this.convAt=this.recNo;if(this.counts['Output conversion error']>2&&false)return;this.say('%WRITE unit '+this.curUnit+' '+this.unitName(this.curUnit)+' at '+this.where(F,s));this.say('%Output field width too small')},
-  mathErr:function(code,msg,F,fn){if(this.count('Library routine error')<=2)this.say('%'+(LIBMSG[code+':'+msg]||code+': '+msg)+' at '+this.where(F))},
+  trap:function(kind,F){if(/^Floating (over|under)flow/.test(kind))return;if(this.count(kind)<=2)this.warn('%'+kind+' at '+this.where(F))}, /* overflow and underflow go by in silence (TOPS-20 7.1 under KLH10) */
+  convErr:function(F,s){this.count('Output conversion error');if(this.mmAt===this.recNo){this.warn('%Output field width too small');this.mmAt=-1;return}if(this.convAt===this.recNo)return;this.convAt=this.recNo;if(this.counts['Output conversion error']>2&&false)return;this.warn('%'+this.ioAt(F,s));this.warn('%Output field width too small')},
+  ioAt:function(F,s){ /* %TYPE TTY: at MAIN.+47, the IOLST. call (FOROTS V10 under TOPS-20 6.1, KLH10) */
+    s=s||this.at;var io=s&&s.k==='io',d=this.unitName(this.curUnit);
+    return (io&&/^(TYPE|ACCEPT|PRINT)$/.test(s.kw)?s.kw+' '+d:'WRITE unit '+this.curUnit+' '+d)+' at '+this.prog.where(F||this.F,s,io?s.lstAt:undefined)},
+  mathErr:function(code,msg,F,fn){if(this.count('Library routine error')<=2)this.warn('%'+(LIBMSG[code+':'+msg]||code+': '+msg)+' at '+this.where(F))},
   unitName:function(u){var d=this.dev(u);return d==='tty'?'TTY:':d==='dsk'?'PS:':d.toUpperCase()+':'},
   dev:function(u){var o=this.units[u];if(o&&o.file)return 'dsk';return UNITDEV[u]||'dsk'},
   open:function(u,sp){
@@ -1247,12 +1343,15 @@ Forots.prototype={
   rewind:function(u,op){var o=this.units[u];if(!o)return;if(o.wr){this.close(u);this.file(u,false)}else if(op==='REWIND')o.rd=0;else if(op==='BACKSPACE')o.rd=Math.max(0,o.rd-1)},
   write:function(u,recs,s,F,ld){
     var d=this.dev(u);this.curUnit=u;
+    if(this.memFull)throw new RunErr('io','Memory full',{op:'WRITE',unit:u,nodev:true,floc:this.prog.order[0].base+0o16316}); /* no room left for the terminal's buffers; OUT. 16316 past MAIN. (TOPS-20 6.1 under KLH10) */
     if(d==='cdr')throw new RunErr('io','/ACCESS:SEQOUT illegal for this device',{op:'WRITE',unit:u,dlg:true,name:'CDR:FOR'+String(u).padStart(2,'0')+'.DAT.0'});
     if(d==='lpt'||d==='ptp'||d==='reread')return; /* to the printer's queue */
     if(d==='dsk'){var o=this.file(u,true);recs.forEach(function(r){o.wr.push(r)});if(recs.dollar)o.wr.dollar=true;return}
     var self=this;
     recs.forEach(function(r,i){
       var last=i===recs.length-1&&recs.dollar,cc=r.charAt(0),t=r.slice(1);
+      if(self.since&&self.typed&&self.pend===null)self.out.push('');
+      self.since=false;self.typed=true;
       if(cc==='0'){self.say('')}
       if(self.pend!==null){t=self.pend+t;self.pend=null}
       if(last)self.pend=t;else self.out.push(t);
@@ -1260,6 +1359,7 @@ Forots.prototype={
   },
   read:function*(u,FM,targets,s,F,prog){
     var self=this,d=this.dev(u),lines=[],first=true,curLine='';
+    if(this.memFull)throw new RunErr('io','Memory full',{op:'READ',unit:u,nodev:true,floc:this.prog.order[0].base+0o16316});
     var getLine=function*(){
       if(d==='tty'){
         self.flush();
@@ -1589,15 +1689,18 @@ function macroAssemble(L){ /* {words:[{v, rel, ext}], size, start, title, errs:[
   stmts.forEach(function(st){if(st.words)st.words.forEach(function(x){code.push(x)});(st.glob||[]).forEach(function(g){if(g[0]==='EXTERN')gl.EXTERN.push(g[1]);else gl.ENTRY.push(g[1])})});
   lits.forEach(function(l){l.words.forEach(function(x){code.push(x)})});
   /* the listing of the lines with errors */
-  var lst=[],nerr=0,firstErr=true,lastLab='';
+  var lst=[],nerr=0,firstErr=true,lastLab='',labLine=0;
   stmts.forEach(function(st){
-    if(st.label)lastLab=st.label;
+    if(st.label){lastLab=st.label;labLine=st.line}
     var f=Object.keys(st.flags||{}).filter(function(k){return st.flags[k]}).sort().join('');
     if(!f)return;
     nerr++;
-    var where=lastLab?lastLab+'+'+(st.loc-sym[lastLab].v).toString(8):(st.loc).toString(8);
-    lst.push(where+'\t'+(firstErr?title.padEnd(7)+'PAGE 1':''));firstErr=false;
+    /* the last label and the lines since it, in decimal (or + the lines since the first), the title's place left
+       blank: START+10, then PAGE 1 (MACRO under TOPS-20 6.1, KLH10) */
+    var where=lastLab?lastLab+'+'+(st.line-labLine):'+'+(st.line-1);
+    lst.push(where+'\t'+(firstErr?'       PAGE 1':''));firstErr=false;
     var x=st.words&&st.words[0],word;
+    if(!x){lst.push(f+'\t\t\t\t\t'+st.raw);return} /* BLOCK 1000000000: no place and no word */
     if(!x)word='';
     else if(x.data)word=oct(x.v,12)+'#\t';
     else if(x.unknown)word=oct(LH(x.v),6)+'\t'+oct(RH(x.v),6)+(x.ext?'*':x.rel?"'":'')+'\t';
@@ -1848,6 +1951,32 @@ function ugsLines(img){
   return ['?LNKUGS\t'+img.ugs.length+' undefined global symbol'+(img.ugs.length>1?'s':'')].concat(img.ugs.map(function(x){return '\t'+x[0]+'\t'+x[1].toString(8)}));
 }
 
+/* LINK's room: FORLIB is loaded after the program, and all of it must fit below 1000000. What happens, by the program's
+   size: the lowest size each outcome was seen at, as a DIMENSION A(n) program ending 120 words past A (TOPS-20 6.1 under
+   KLH10; between the sizes tried, where one outcome gives way to the next is not known closer than the steps here) */
+var LNKROOM=[[-Infinity,'run'],[233000,'tymem'],[233500,'issmem'],[242250,'issill'],[242500,'ptl','POWTAB'],[243000,'ptl','HEXIO'],
+  [243250,'ptl','INTEG'],[243500,'ptl','FLIRT'],[243750,'ptl','MTHTRP'],[245000,'ptl','FORXIT'],[246000,'ptl','FORNML'],[247000,'ptl','ALPHA'],
+  [248000,'ptl','FORMSG'],[249000,'ptl','FORERR'],[251000,'ptl','FORFMT'],[252000,'ptl','FORIO'],[255000,'pel','FOROPN'],[256000,'ptl','FOROPN'],
+  [260000,'ptl','FORMEM'],[260500,'pel','FOROTS'],[261500,'pel','FORINI'],[261800,'hsl']];
+var LNKTEXT={ptl:['        Your program extends beyond location 777777, which is  the','        highest location that LINK is capable of loading.  You may',
+  '        be able to make your program fit by moving psect  origins,','        lowering  the  high  segment origin, loading into a single',
+  '        segment, reducing the size of arrays in your  program,  or','        using the overlay facility.'],
+  hsl:['        You have set the high-segment counter to a page containing','        low-segment code.  Reload, using the /SET:.HIGH.:n switch,',
+  '        or (for MACRO programs)  reassemble  after  changing  your','        TWOSEG pseudo-op.']};
+function linkRoom(img){ /* LINK's messages for a program too big for its room; false: it stops there */
+  var at=0o140,ftn=null;
+  img.mods.forEach(function(m){if(m.rel.lang==='F'){if(!ftn)ftn=m;at+=layoutUnits(unitsOf(m.rel))-0o140}else at+=m.rel.size||0});
+  img.room=null;if(!ftn)return true;
+  var n=at-120,r=LNKROOM.filter(function(x){return n>=x[0]}).pop(),k=r[1];
+  if(k==='run')return true;
+  var lib='\tDetected in module '+r[2]+' from file <SUBSYS>FORLIB.REL.1',iss='%LNKISS\tInsufficient space for symbol table after psect .LOW. -- table truncated';
+  function stop(k,L){say(L.concat(['[\tType CONTINUE for more information]']));T.fork({kind:'link',resume:function(){T.fork(null);say([''].concat(LNKTEXT[k],['','EXIT']))}});return false}
+  if(k==='ptl')return stop(k,['?LNKPTL\tProgram too long',lib]);
+  if(k==='hsl')return stop(k,['?LNKHSL\tAttempt to set high segment origin too low','\tDetected in module MAIN. from file '+ftn.file+'.REL.1']);
+  if(k==='pel')say(['%LNKPEL\tPSECT .LOW. exceeded limit of  1000000',lib,'?LNKCFS\tChained fixups have been suppressed']);
+  if(k!=='tymem')say([iss]);
+  img.room=k;return true;
+}
 /* ---------- running a loaded program ---------- */
 var RUN=null; /* the program running now, which a ^C stops */
 var I0=P.onInterrupt;
@@ -1872,6 +2001,9 @@ function startImage(img,how){ /* run the program; how: 'exec' after LNKXCT, 'run
   var ctx={},prog=new Program(units,null);
   ctx=new Forots(prog);prog.ctx=ctx;
   var mu=mainU[mainU.length-1];
+  if(img.room==='issmem'){say(['?Memory full at MAIN.-'+mu.base.toString(8)+' (PC 0)','CPU time 0.00   Elapsed time 0.00']);return} /* past LINK's room (see LNKROOM) */
+  if(img.room==='issill'||img.room==='pel'){say(['?Illegal instruction 0 at 0','?Undefined operation code']);img.cont=['?Illegal instruction 762175 at 1','?Undefined operation code'];return}
+  ctx.memFull=img.room==='tymem';
   var gen=(function*(){var st=prog.storage(mu);yield* prog.exec(mu,{u:mu,st:st})})();
   var job={gen:gen,ctx:ctx,prog:prog,img:img,input:undefined,debug:how==='debug'};
   img.job=job;
@@ -1896,31 +2028,48 @@ function finish(job,e){ /* the program's end: what it says, the times, and the c
 }
 function errBlock(job,e){
   var ctx=job.ctx,x=e.extra||{},F=ctx.F,s=ctx.at;
-  var loc=F?F.u.name+'+'+(s&&s.loc||0).toString(8)+' ('+(F.u.base+(s&&s.loc||0)).toString(8)+')':'MAIN.+0 (147)';
   if(x.op){
-    ctx.say('?'+x.op+' unit '+(x.unit!==undefined?(x.name?x.unit+' '+x.name:x.unit+' '+ctx.unitName(x.unit)):'')+' at '+where(job.prog,F,s));
+    /* the routine the error came from: IOLST. for the data, else IN. or OUT., called at the statement's second word or
+       its fourth (FOROTS V10 under TOPS-20 6.1, KLH10) */
+    var lst=e.kind==='data'||x.lst,io=s&&s.k==='io',off=io?(lst?s.lstAt:s.ioAt):undefined;
+    var op=io&&/^(TYPE|ACCEPT|PRINT)$/.test(s.kw)?s.kw+(x.nodev?'':' '+ctx.unitName(x.unit)):x.op+' unit '+(x.unit!==undefined?(x.name?x.unit+' '+x.name:x.unit+(x.nodev?'':' '+ctx.unitName(x.unit))):'');
+    ctx.say('?'+op+' at '+where(job.prog,F,s,off));
     ctx.say('?'+e.msg);
     if(e.kind==='data'||x.line!==undefined){ctx.say(x.line);ctx.say(' '.repeat(Math.max(0,x.col))+'^')}
     if(x.dlg){ctx.say('[Enter correct file specs]');return}
-    ctx.say('');
-    ctx.say('      Name (Loc)               <<--       Called From (Loc)          Args  Types');
-    var who=e.kind==='fmt'?'IOLST. (2474)':e.kind==='data'&&x.fmt?'IOLST. (1741)':'IN. (2040)';
-    ctx.say(who.padEnd(31)+'<<-- '+loc.padEnd(35)+'2   '+(x.types||'II'));
-    ctx.say('');
+    var who=lst?'IOLST.':/^(READ|ACCEPT|REREAD)$/.test(io?s.kw:x.op)?'IN.':'OUT.';
+    traceback(job,[[who,x.floc||job.prog.end+FOROTSAT[who],F,s,off,2,x.types||(lst?'II':'IS')]]);
     return;
   }
   ctx.say('?'+e.msg+' at '+where(job.prog,F,s));
 }
-function where(prog,F,s){ /* the place, by the nearest label above it: 99P+15 in MAIN. */
+/* FOROTS's places, past the end of the program it is loaded after (OUT. and IN. at 1652 for a program ending at 164 or
+   166, PAUS. at 3065 for one ending at 172: FOROTS V10 under TOPS-20 6.1, KLH10) */
+var FOROTSAT={'OUT.':0o1466,'IN.':0o1464,'IOLST.':0o1504,'TRACE.':0o1526,'PAUS.':0o2673};
+function traceback(job,rows){ /* rows: [routine, its place, the caller's frame and statement, the word, args, types] */
+  var ctx=job.ctx,prog=job.prog;
+  function col(t,n){return t.length<n?t.padEnd(n):t+' '}
+  (ctx.frames||[]).slice().reverse().forEach(function(fr){rows.push([fr.u.name,fr.u.base,fr.F,fr.s,fr.o,fr.n,fr.ty])});
+  ctx.say('');
+  ctx.say('Name   (Loc)      <<---  Caller     (Loc)        Args  Types');
+  rows.forEach(function(r){
+    var c=r[2]?where(prog,r[2],r[3],r[4]).split(' in ')[0]:'MAIN.+0',u=r[2]?r[2].u:null,o=r[4]!==undefined?r[4]:r[3]?r[3].loc:0;
+    var at=typeof r[3]==='string'?r[3]:u?u.name+'+'+o.toString(8):'MAIN.+0',sym=typeof r[3]==='string'?r[4]:c;
+    ctx.say(col(r[0],7)+col('('+r[1].toString(8)+')',11)+'<<---  '+col(at,11)+col('('+sym+')',14)+col(String(r[5]),6)+r[6]);
+  });
+  ctx.say('');
+}
+function where(prog,F,s,o){ /* the place, by the nearest label above it: 99P+15 in MAIN. */
   if(!F)return 'MAIN.+0 in MAIN. (PC 147)';
-  var u=F.u,i=u.stmts.indexOf(s),lab=null;
+  var u=F.u,i=u.stmts.indexOf(s),lab=null,ctx=prog.ctx;
+  if(o===undefined)o=ctx&&ctx.pcAt!==null&&ctx.pcAt!==undefined&&ctx.at===s?ctx.pcAt:s?s.loc:0;
   for(var k=i;k>=0;k--)if(u.stmts[k].label){lab=u.stmts[k];break}
-  var off=s?s.loc:0,pc=(u.base+off).toString(8);
-  if(lab&&lab!==s)return lab.label+'P+'+(off-lab.loc).toString(8)+' in '+u.name+' (PC '+pc+')';
+  var off=o,pc=(u.base+off).toString(8);
+  if(lab&&off>lab.loc)return lab.label+'P+'+(off-lab.loc).toString(8)+' in '+u.name+' (PC '+pc+')';
   if(lab)return lab.label+'P in '+u.name+' (PC '+pc+')';
   return u.name+'+'+off.toString(8)+' in '+u.name+' (PC '+pc+')';
 }
-Program.prototype.where=function(F,s){return where(this,F,s)};
+Program.prototype.where=function(F,s,o){return where(this,F,s,o)};
 function drive(job){ /* run the program in slices, reading the terminal when it asks */
   RUN=job;job.intr=false;
   P.queue(function(){
@@ -1970,13 +2119,19 @@ function pause(job,msg){
       if(l===P.INT){job.cont=true;T.fork(job.img);return}
       if(l===null){finish(job,new Stop(null));return}
       var w=up(String(l).trim()).charAt(0);
-      if(w==='G'||w==='T'){drive(job);return}
+      if(w==='G'){drive(job);return}
+      if(w==='T'){ /* the trace, and the question again (FOROTS V10 under TOPS-20 6.1, KLH10) */
+        var s=ctx.at,end=job.prog.end;
+        traceback(job,[['TRACE.',end+FOROTSAT['TRACE.'],null,'PAUS.+143','PAUSE7+6',1,'I'],['PAUS.',end+FOROTSAT['PAUS.'],ctx.F,s,s&&s.callAt,msg!==null&&msg!==undefined?1:0,msg!==null&&msg!==undefined?'H':'']]);
+        ctx.flush();P.typeLine('Type G to Continue, X to Exit, T To Trace.');ask();return;
+      }
       if(w==='X'){finish(job,new Stop(null));return}
       P.typeLine('Type G to Continue, X to Exit, T To Trace.');ask();
     },true);
   })();
 }
 function contImage(img){ /* CONTINUE */
+  if(img.cont){say(img.cont);return}
   var job=img.job;
   if(!job||job.done){if(img.mods&&img.mods[img.start]&&img.mods[img.start].rel.lang==='M'&&img.cpuJob&&!img.cpuJob.dead){runMacro(img,true);return}return}
   if(job.cpu){runMacro(img,true);return}
@@ -2133,21 +2288,22 @@ function compileCmd(a,raw,mode){
   if(!specs.length){if(!LAST){err('?No saved arguments');return}specs=LAST.specs;sw=LAST.sw.concat(sw)}
   else LAST={specs:specs,sw:sw};
   var force=sw.indexOf('/COMPILE')>=0,list=sw.some(function(x){return /^\/(LIST|CREF)/.test(x)});
-  var mods=[],fatal=0;
+  var mods=[],fatal=0,macErr=false;
   for(var i=0;i<specs.length;i++){
     var f=findSrc(specs[i]);
     if(!f){err('?No such filename');return}
     var useRel=f.rel&&(!f.src||!force&&!newer(f.src,f.rel));
     if(useRel){var rl=relOf(f.rel.e.node);if(!rl){err('?File is not a REL file - '+T.show(f.rel.e));return}mods.push({file:up(f.rel.e.name),rel:rl});continue}
     var c=compileOne(f.src,f.lang,{list:list,cref:sw.indexOf('/CREF')>=0});
-    if(c.fatal)fatal+=c.fatal;
+    if(c.fatal){fatal+=c.fatal;if(f.lang!=='F')macErr=true}
     if(c.mod)mods.push(c.mod);
   }
-  if(mode==='compile')return;
+  if(mode==='compile'){if(macErr)say(['','EXIT']);return} /* MACRO with errors stops there: EXIT (TOPS-20 6.1 under KLH10); FORTRAN-20 does not */
   if(fatal){say(['LINK:','?LNKSUP Loading suppressed','','EXIT']);return}
   P.typeLine('LINK:\tLoading');
   var img=link(mods);
   say(ugsLines(img));
+  if(!img.ugs.length&&!linkRoom(img))return;
   if(img.start<0)P.typeLine('[LNKNSA\tNo start address]');
   T.fork(img);
   if(mode==='load')return;

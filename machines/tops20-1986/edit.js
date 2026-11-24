@@ -44,7 +44,7 @@ T.edit=function(spec,how,outSpec){
 
   /* ---------- errors: on a line of their own; a command ended by RETURN leaves a blank line first ---------- */
   var ESCD=false;
-  function oops(m){lastErr=m;say(ESCD?[m]:['',m]);P.status(1)}
+  function oops(m){lastErr=m;say(ESCD?[m]:['',m]);if(INDIR)say(['COMMAND # '+String(INDN).padStart(5,'0')]);P.status(1)} /* in an indirect file, the command's number in it follows (TOPS-20 6.1 under KLH10) */
 
   /* ---------- positions and ranges: line[/page], line a number, ^ . or *, with + or - n; range pos:pos or pos!n ---------- */
   function Scan(s){this.s=s;this.i=0}
@@ -464,15 +464,15 @@ T.edit=function(spec,how,outSpec){
     if(/^(RONLY|READONLY|R)$/.test(k)){ro=true;return}
   }
   /* ---------- @file: EDIT commands from a file, as if typed ---------- */
-  var INDIR=false; /* a command from an indirect file is running: an @ in it is an illegal command (TOPS-20 6.1 under KLH10) */
+  var INDIR=false,INDN=0; /* a command from an indirect file is running, and its number: an @ in it is an illegal command (TOPS-20 6.1 under KLH10) */
   function indirect(f){
     if(INDIR)throw 'bad';
     var r=T.find1(f,{ext:''});if(!r.e||r.e.node.prot||r.e.node.type==='d'){oops('%File not found');return}
-    var C=P.text(r.e.node).map(function(s){return s.replace(/^\d{5}\t/,'')});
+    var C=P.text(r.e.node).map(function(s){return s.replace(/^\d{5}\t/,'')}),n=0;
     pending=true;
     (function next(){
       if(!C.length){pending=false;say(['%End of Indirect file.']);star();return} /* then * again (TOPS-20 6.1 under KLH10) */
-      var c=C.shift(),r;say(['*'+c]);
+      var c=C.shift(),r;INDN=++n; /* the commands are not shown, only what they do (TOPS-20 6.1 under KLH10) */
       pending=false;
       INDIR=true;try{r=command(c.replace(/\$/g,'\u001b'))}catch(e){if(e==='bad')oops('%Illegal command');else throw e}finally{INDIR=false}
       if(r===false){pending=false;return} /* E or EQ: the editor is done */
