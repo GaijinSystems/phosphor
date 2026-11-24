@@ -1236,7 +1236,7 @@ lib('fflush','i',function(a,X){X.flushAll(V(a,0));return 0});
 lib('feof','i',function(a,X){var f=X.file(V(a,0));return f&&f.eof?1:0});
 lib('ferror','i',function(){return 0});
 lib('clearerr','v',function(a,X){var f=X.file(V(a,0));if(f)f.eof=false});
-lib('rewind','v',function(a,X){var f=X.file(V(a,0));if(f&&f.all!==undefined){f.buf=f.all;f.eof=false}});
+lib('rewind','v',function(a,X){var f=X.file(V(a,0));if(f&&f.all!==undefined){f.buf=f.ov?f.text:f.all;f.eof=false}}); /* r+: back to the start of the file as it is now, with what has been written over it */
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
 lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
 lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));X.fout(V(a,3),s);return V(a,2)});

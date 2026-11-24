@@ -114,12 +114,12 @@ function tidy(){ /* a.outs and objects no file holds any more are not kept, nor 
   list.concat(Object.keys(used)).forEach(function(k){if(keep.indexOf(k)>=0)return;if(used[k])keep.push(k);else{P.save(k,null);delete AOUT[k]}});
   P.save(AKEY+'list',keep);
 }
-function walk(f){
-  var seen=new Set();
-  (function w(d,depth){
-    if(depth>40||seen.has(d))return;seen.add(d);
-    Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'&&n.kids&&n!==d)w(n,depth+1);else if(n.type==='f')f(n)});
-  })(P.root,0);
+function walk(f){ /* every file, however deep its directory (a list, not recursion: no depth is too deep); seen stops a loop */
+  var seen=new Set(),todo=[P.root];
+  while(todo.length){
+    var d=todo.pop();if(seen.has(d))continue;seen.add(d);
+    Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'&&n.kids&&n!==d)todo.push(n);else if(n.type==='f')f(n)});
+  }
 }
 function aoutWrap(name){
   if(WRAPPED[name]&&P.cmds[name]===WRAPPED[name])return;
@@ -187,6 +187,13 @@ P.bsdSliced=function(slice,intr,caught){
   if(me.piped&&P.statusNow()===141)P.status(0); /* a SIGPIPE before it is not its own */
   SLICED.push(me);step();
 };
+/* ^Z stops the program running in the foreground: from then on it is a job, stopped or (after bg) running in the background, and a
+   ^C typed later is not its (after fg, csh gives the ^C to the job itself). Where ^Z stops nothing (sh has no job control) it stays */
+window.addEventListener('keydown',function(e){
+  if(!e.ctrlKey||(e.key||'').toLowerCase()!=='z'||!SLICED.length)return;
+  var fg=SLICED.filter(function(s){return !s.bg}),stopped=function(){return P.jobs().filter(function(r){return r.stopped}).map(function(r){return r.pid}).join()},was=stopped();
+  setTimeout(function(){if(stopped()!==was)fg.forEach(function(s){s.bg=true})},0); /* once the shell has made it a stopped job */
+},true);
 /* stdio's full buffering into a file or a pipe (st_blksize, 8192 on 4.3BSD's file system; nroff's own OBUFSZ is 8192 too): of the text a
    program has written and not yet sent, what fills whole blocks, to go now; the rest waits for more, or for the end. On ^C a program
    that dies of it (awk), or throws its buffer away (nroff's done3), loses that rest: real 4.3BSD's files end at a multiple of 8192 then */
@@ -194,7 +201,7 @@ P.bsdBlocks=function(t){return t.length-t.length%8192};
 var I0=P.onInterrupt;
 P.onInterrupt=function(t){
   var fg=SLICED.filter(function(s){return !s.bg});
-  if(t||!fg.length)return I0?I0.apply(this,arguments):null;
+  if(t||!fg.length||P.atPrompt())return I0?I0.apply(this,arguments):null; /* at the prompt no program is running: nothing to end */
   var says='',k=0;
   fg.forEach(function(s){s.over=true;SLICED.splice(SLICED.indexOf(s),1);var x=s.intr();if(x&&!s.piped)says+=x;if(s.caught)k++});
   P.queue(function(){P.status(1)},true);
