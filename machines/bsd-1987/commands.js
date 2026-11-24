@@ -198,10 +198,17 @@ window.addEventListener('keydown',function(e){
    program has written and not yet sent, what fills whole blocks, to go now; the rest waits for more, or for the end. On ^C a program
    that dies of it (awk), or throws its buffer away (nroff's done3), loses that rest: real 4.3BSD's files end at a multiple of 8192 then */
 P.bsdBlocks=function(t){return t.length-t.length%8192};
+/* csh after any program the ^C ends (one it ran, or a job fg brought back): the tty's ^C at the start of the line after the program's
+   last whole line, or after what was typed to it, and the prompt straight after it in that line, with 1 in $status (the real one:
+   "sleep 30" / "^Cmyname# ", "cat" / "ab^Cmyname# ", and after fg the same under the job's name) */
+function cshInt(){P.queue(function(){P.status(1)},true);return {says:'^C',fresh:true,same:true}}
 var I0=P.onInterrupt;
 P.onInterrupt=function(t){
   var fg=SLICED.filter(function(s){return !s.bg});
-  if(t||!fg.length||P.atPrompt())return I0?I0.apply(this,arguments):null; /* at the prompt no program is running: nothing to end */
+  if(t||!fg.length||P.atPrompt()){ /* at the prompt no program is running: nothing to end */
+    var r=I0?I0.apply(this,arguments):null;
+    return r==null&&!t&&!P.atPrompt()&&!P.bourne.v7sh()&&!document.getElementById('full')?cshInt():r;
+  }
   var says='',k=0;
   fg.forEach(function(s){s.over=true;SLICED.splice(SLICED.indexOf(s),1);var x=s.intr();if(x&&!s.piped)says+=x;if(s.caught)k++});
   P.queue(function(){P.status(1)},true);

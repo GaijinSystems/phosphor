@@ -2386,7 +2386,7 @@ P.onInterrupt=function(t){ /* t: at a read that takes ^C, which a program that c
     var h=RUNNING.sigs[2]>>>0;
     if(h){if(h!==1)RUNNING.pend=2;return {says:'^C',fresh:true,take:true}} /* caught while it computes: the handler runs where the program is, and it goes on (ignored: only the echo); the real 4.3BSD shows ^Ccaught on one line */
     RUNNING.intr=true;RUNNING=null;P.queue(function(){P.status(1)},true);
-    return {says:'^C',fresh:true}; /* the echo at the start of a line after a whole one, and csh's prompt straight after it: ^C% */
+    return {says:'^C',fresh:true,same:!P.bourne.v7sh()}; /* the echo at the start of a line after a whole one, and csh's prompt straight after it: ^C% (at a read too, after what was typed) */
   }
   if(RUNNING&&!(t&&(RUNNING.sigs[2]>>>0)!==0)){RUNNING.intr=true;RUNNING=null;P.queue(function(){P.status(1)},true)}
   return I0?I0(t):null;
