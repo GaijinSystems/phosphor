@@ -77,7 +77,7 @@ function list(n,ind,o){ /* "Additional information available:" and the names */
 function matches(word,ents){ /* a name, a part of one, or one with * and % in it; all that match */
   var W=up(word);
   if(/[*%]/.test(W)){
-    var re=new RegExp('^'+W.replace(/[.+?^${}()|[\]\\\/]/g,'\\$&').replace(/\*/g,'.*').replace(/%/g,'.')+'$');
+    var re=P.vmsWild(W); /* DCL's own matcher (commands.js) */
     return ents.filter(function(e){return re.test(up(e.n.name))});
   }
   return ents.filter(function(e){return up(e.n.name).indexOf(W)===0});

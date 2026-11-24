@@ -88,6 +88,7 @@ P.dos.debug=function(N,raw,EX){
     say(a);say(b+'   '+flags());
     var I=c.decodeAt(S[1],c.ip),t=X.text(I),L=line(S[1],c.ip,I,t),mo=I.o.filter(function(o){return o.k==='m'})[0];
     if(mo){ /* the memory operand, and what is there now: DS:0000=CD */
+      c.seg=-1; /* the instruction just run's segment override is not the next one's */
       var e=c.ea(mo),wd=mo.w;
       L=L.padEnd(32+35)+['ES','CS','SS','DS'][e.sn]+':'+hx(e.o)+'='+(wd?hx(c.rw(e.s,e.o)):hx(c.rb(e.s,e.o),2));
     }
@@ -374,7 +375,7 @@ P.dos.debug=function(N,raw,EX){
       for(var i=0;i<budget;i++){
         if(!o.trace||target){
           var here=c.lin(S[1],c.ip);
-          if(target!==null&&here===target){target=null;left--;stopShow();if(left>0){target=o.over?over():null;return tick()}return finish()}
+          if(target!==null&&here===target){target=null;left--;stopShow();if(left>0){target=o.over?over():null;return P.queue(tick,true)}return finish()}
           if(o.bps&&o.bps.indexOf(here)>=0){stopShow();return finish()}
         }
         var r=c.step();me.quiet++;
@@ -495,7 +496,7 @@ P.dos.debug=function(N,raw,EX){
       }};
     }
     case 0x0B:if(me.brk)return breakIn();R[0]&=0xFF00;return back();
-    case 0x0C:R[0]=R[0]&0xFF00|al;R[0]=al<<8|al;return service('dos');
+    case 0x0C:if([1,6,7,8,10].indexOf(al)<0){R[0]&=0xFF00;return back()}R[0]=al<<8|al;return service('dos'); /* $STD_CON_INPUT_FLUSH goes on only to 01h, 06h, 07h, 08h or 0Ah; else AL=0 */
     case 0x0D:return back();
     case 0x0E:R[0]=R[0]&0xFF00|5;return back();
     case 0x19:R[0]=R[0]&0xFF00|P.dos.drive();return back(); /* A: 0, C: 2 */

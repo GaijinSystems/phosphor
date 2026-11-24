@@ -190,11 +190,13 @@ function words(s){return (s.match(/"(?:[^"]|"")*"|[^\s,]+/g)||[])}
 var QRE=/\/([a-z_]+)(=("(?:[^"]|"")*"|[^\s\/]+))?/gi; /* a qualifier, and its value, which may be quoted */
 function quals(s){var q=[];s.replace(QRE,function(m,k,v,x){q.push([k.toLowerCase(),x||''])});return q}
 
+var ILLFOL='%MAIL-E-ILLFOLNAM, illegal folder name';
 function folderTo(name,copy,then){ /* FILE, MOVE, COPY: the message into folder name, made if asked */
   var m=current();
   if(!m){err('%MAIL-E-NOTREADIN, you aren\'t reading a message');then();return}
   if(!name){P.ask('_Folder: ',function(l){if(l===null||l===P.INT||!l.trim()){then();return}folderTo(l.trim(),copy,then)},true);return}
   name=up(name);
+  if(name.length>39){err(ILLFOL);then();return} /* a folder name is 1 to 39 characters (MAILHELP) */
   function go(){
     if(copy)S.all.push(Object.assign({},m,{f:name,body:m.body.slice(),isNew:false}));
     else{m.f=name;m.isNew=false;S.sel.gone.push(m)}
@@ -221,7 +223,9 @@ function extract(spec,q,then){ /* EXTRACT [/ALL /APPEND /NOHEADER] file: the mes
     L=L.concat(has('noheader')?[]:head(m),text(m).map(function(l){return P.lineOf(l)[0]}));
   });
   if(all)S.cur=null;
-  if(has('append')&&X.append(S0,['','',''].concat(L))){then();return} /* /APPEND: after what the file has, and nothing said */
+  var a=has('append')&&X.append(S0,['','',''].concat(L));
+  if(a===true){then();return} /* /APPEND: after what the file has, and nothing said */
+  if(a){err('%MAIL-E-OPENOUT, error opening '+a+' as output','-RMS-E-PRV, insufficient privilege or file protection violation');then();return} /* a file the user may not write: as DCL's APPEND */
   var v=X.writeNew(S0,L);
   if(v)P.typeLine('%MAIL-I-CREATED, '+X.fullSpec(Object.assign({},S0,{ver:String(v)}))+' created');
   then();
@@ -247,6 +251,7 @@ function setShow(isSet,rest,then){
   if(is('wastebasket_name',3)){
     if(!isSet){P.typeLine('The wastebasket folder name is '+s.wb+'.');then();return}
     if(!v){P.ask('_Folder: ',function(l){if(l===null||l===P.INT||!l.trim()){then();return}setShow(true,'WASTEBASKET_NAME '+l,then)},true);return}
+    if(v.length>39){err(ILLFOL);then();return}
     var old=s.wb;s.wb=up(v);S.all.forEach(function(m){if(m.f===old)m.f=s.wb});save();done();return;
   }
   if(is('copy_self',3)){
@@ -321,7 +326,7 @@ function command(line,then){
   function edits(c){var e=q.filter(function(x){return x[0].length>=2&&/^(no)?edit/.test(x[0])})[0];return e?!/^no/.test(e[0]):S.edit.indexOf(c)>=0} /* /EDIT, or MAIL/EDIT's default */
   switch(v){
     case 'read':
-      if(/^\d+$/.test(arg)){if(noFolder()){then();return}show(Math.min(+arg,S.sel.list.length)-1,then);return}
+      if(/^\d+$/.test(arg)){if(noFolder()){then();return}if(+arg<1){err('%MAIL-E-NOTEXIST, message number '+(+arg)+' does not exist');then();return}show(Math.min(+arg,S.sel.list.length)-1,then);return} /* a number past the last reads the last (V4.6) */
       if(arg){if(!select(arg,true)){err('%MAIL-E-NOTEXIST, folder '+up(arg)+' does not exist');then();return}}
       readNext(then);return;
     case 'next':readNext(then);return;

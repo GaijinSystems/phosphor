@@ -82,7 +82,21 @@ function entries(dir){ /* every version of every file: {key,name,typ,ver,node} *
     return a.name<b.name?-1:a.name>b.name?1:a.typ<b.typ?-1:a.typ>b.typ?1:b.ver-a.ver;
   });
 }
-function wild(p){return new RegExp('^'+p.replace(/[.+?^${}()|\\\[\]]/g,'\\$&').replace(/\*/g,'.*').replace(/%/g,'.')+'$')}
+function wild(p){ /* a name with * (any run of characters) and % (any one) in it: test(name) says if it matches. One pass with a
+  step back to the last *, so a long pattern against a long name costs their lengths multiplied, never more */
+  return {test:function(t){
+    var i=0,j=0,si=-1,sj=0;
+    while(j<t.length){
+      if(i<p.length&&(p.charAt(i)==='%'||p.charAt(i)===t.charAt(j))){i++;j++}
+      else if(i<p.length&&p.charAt(i)==='*'){si=i++;sj=j}
+      else if(si>=0){i=si+1;j=++sj}
+      else return false;
+    }
+    while(p.charAt(i)==='*')i++;
+    return i===p.length;
+  }};
+}
+P.vmsWild=wild;
 function matches(S,dir,anyType){ /* with no type given, DIR means any type; the others mean none */
   var name=wild(S.name||'*'),typ=S.dot&&wild(S.typ);
   return entries(dir).filter(function(e){
@@ -279,7 +293,7 @@ function typeMail(L){
     var k=quad(m.d),text=k.concat([0,4],new Array(42).fill(0)),body=m.body[0]==='\u0002'?P.profile.mail:m.body;
     body.forEach(function(l){var t=bytes(P.lineOf(l)[0]).slice(0,255);text=text.concat([t.length,0],t)});
     R.push(text.concat([0xc0,0xc6]));
-    R.push(k.concat([0,m.f.length],bytes(m.f),new Array(39-m.f.length).fill(0),[1,0,0,0,0,0,0,0],k,[0,4,0,0,0,10,10,10,10]));
+    R.push(k.concat([0,m.f.length],bytes(m.f),new Array(Math.max(0,39-m.f.length)).fill(0),[1,0,0,0,0,0,0,0],k,[0,4,0,0,0,10,10,10,10]));
     R.push([0].concat(bytes(String(m.from).padEnd(12)),[1,0,m.to.length,0],bytes(m.to),[2,0,m.subj.length,0],bytes(m.subj),[5,0,4,0,2,0,0,0]));
   });
   var i=0;
@@ -476,8 +490,12 @@ function protMerge(was,code){ /* a protection, (S:RWED,O:RWED,G:RE,W:), with cod
   String(code).replace(/[()\s]/g,'').split(',').forEach(function(x){var m=/^([SOGW])[A-Z]*(?:[:=]([RWED]*))?$/i.exec(x);if(m)M[up(m[1])]='RWED'.split('').filter(function(c){return up(m[2]||'').indexOf(c)>=0}).join('')});
   return '('+K.split('').map(function(k){return k+':'+(M[k]||'')}).join(',')+')';
 }
+function protCode(code){ /* (S:RWED,O:RWED,G:RE,W): each category with its rights if any, between commas (one may end it), the parentheses optional */
+  var C=String(code).replace(/^\(/,'').replace(/\)$/,''),I=C.split(',');
+  return !C.trim()||I.every(function(x,k){return /^\s*[sogw][a-z]*(\s*[:=]\s*[rwed]*)?\s*$/i.test(x)||k&&k===I.length-1&&!x.trim()});
+}
 function setProtection(code,files,q,raw){
-  if(!code||!/^\(?\s*([sogw][a-z]*(\s*[:=]\s*[rwed]*)?\s*,?\s*)*\)?$/i.test(code)){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(code||'')+'\\');return}
+  if(!code||!protCode(code)){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(code||'')+'\\');return}
   if(has(q,'default')){DEFPROT=up(code);return}
   if(!files.length){need(raw,'_File: ');return}
   list(files).forEach(function(spec){
@@ -929,13 +947,23 @@ function phone(hook,size,scroll,first){
   },{fit:[80,24]});
 }
 function diffSections(X,Y){ /* the runs where the files differ, by their longest common run of records */
-  var n=X.length,m=Y.length,T=[],i,j;
-  for(i=n;i>=0;i--){T[i]=[];for(j=m;j>=0;j--)T[i][j]=i===n||j===m?0:X[i]===Y[j]?T[i+1][j+1]+1:Math.max(T[i+1][j],T[i][j+1])}
-  var out=[],cur=null;i=0;j=0;
+  var p=0,n=X.length,m=Y.length,i,j;
+  while(p<n&&p<m&&X[p]===Y[p])p++; /* the records both begin and end with are the same in any case */
+  while(n>p&&m>p&&X[n-1]===Y[m-1]){n--;m--}
+  var w=m-p+1,big=(n-p+1)*w>4e6,T=big?null:new Uint32Array((n-p+1)*w);
+  function t(i,j){return T[(i-p)*w+j-p]}
+  if(!big)for(i=n-1;i>=p;i--)for(j=m-1;j>=p;j--)T[(i-p)*w+j-p]=X[i]===Y[j]?t(i+1,j+1)+1:Math.max(t(i+1,j),t(i,j+1));
+  var out=[],cur=null;i=p;j=p;
   while(i<n||j<m){
     if(i<n&&j<m&&X[i]===Y[j]){if(cur){out.push(cur);cur=null}i++;j++;continue}
     if(!cur)cur={a0:i,a1:i,b0:j,b1:j};
-    if(j>=m||i<n&&T[i+1][j]>=T[i][j+1]){i++;cur.a1=i}else{j++;cur.b1=j}
+    if(big){ /* too long to weigh every pairing: the nearest place, within a hundred records, where the two agree again */
+      var a=0,b=0,d,hit=false;
+      for(d=1;d<=200&&!hit;d++)for(a=Math.max(0,d-100);a<=Math.min(d,100);a++){b=d-a;if(i+a<n&&j+b<m&&X[i+a]===Y[j+b]){hit=true;break}}
+      if(!hit){a=Math.min(100,n-i);b=Math.min(100,m-j)}
+      i+=a;j+=b;cur.a1=i;cur.b1=j;continue;
+    }
+    if(j>=m||i<n&&t(i+1,j)>=t(i,j+1)){i++;cur.a1=i}else{j++;cur.b1=j}
   }
   if(cur)out.push(cur);
   return out;
@@ -1194,7 +1222,10 @@ function mailRun(a,q,raw){
     if(!ok||!P.vmsMail){err('%DCL-W-ACTIMAGE, error activating image MAIL','-CLI-E-IMAGEFNF, image file not found SYS$SYSROOT:[SYSEXE]MAIL.EXE;');return}
     P.vmsMail(a,q,raw,{pick:pick,parse:parse,fullSpec:fullSpec,writeNew:writeNew,edit:V.edit.run,helpLib:helpLib,print:queuePrint,node:nodeName,err:err,dirOf:function(){return dirName(P.st.home,DEFDEV)},pid:function(){return pid(tt()).slice(4)},
       keepOld:function(){var n=P.find(mailPath(P.st.user)||'',true);if(n)P.put(P.st.home+'/mail.old;1','f',{owner:P.st.user,date:now(),bin:true,body:(P.body(n)||[]).slice(),size:n.size})},
-      append:function(S,L){var r=pick(fullSpec(S));if(!r.e||r.e.node.type!=='f'||r.e.node.prot)return false;var n=r.e.node;n.body=(P.body(n)||[]).concat(L);n.size=0;n.date=now();delete n.raw;return true}});
+      append:function(S,L){ /* true once written after the file's records; false with no such file; else the file, which may not be written (as DCL's APPEND) */
+        var r=pick(fullSpec(S));if(!r.e||r.e.node.type!=='f')return false;
+        return !r.e.node.prot&&P.writeFile(P.pathOf(r.e.node),L,true)||dirName(r.S.abs,r.S.dev)+show(r.e);
+      }});
   });
 }
 verb('mail',3,mailRun,['subject','edit','self']);
