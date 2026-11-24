@@ -163,6 +163,38 @@ P.setup(function(){
     return false;
   };
 });
+/* A program that may compute for a long time (nroff and troff, awk, m4) runs in slices, with the page and the keyboard getting their
+   turn between them, so that ^C reaches it as it reached the real one. slice() runs a part and says true once the program is done;
+   on ^C, intr() ends it as the program's own SIGINT handler does (nroff's catch, m4's catchsig) or as SIGINT kills it (awk), and
+   gives the text of a line it had written part of, which shows before the echoed ^C. csh then says nothing more, and leaves 1 in
+   $status, as after ^C stops any program */
+var SLICED=[];
+P.bsdSliced=function(slice,intr){
+  var me={intr:intr,over:false,bg:!!(P.asideNow&&P.asideNow()),piped:P.piped()};
+  function end(){me.over=true;var i=SLICED.indexOf(me);if(i>=0)SLICED.splice(i,1)}
+  function step(){
+    if(me.over)return;
+    if(me.piped&&P.statusNow()===141){end();return} /* a write met a reader that has gone: SIGPIPE ends it (nroff's catch too) */
+    var t0=Date.now(),k=0,done;
+    try{do done=slice();while(!done&&Date.now()-t0<30&&++k<64)}
+    catch(e){end();throw e}
+    if(done){end();return}
+    var ran=false;
+    P.queue(function(){return P.sleep(4)});
+    P.queue(function(){ran=true;return step()}).then(function(){if(!ran)end()}); /* not run: the pipeline it was in has ended */
+  }
+  if(me.piped&&P.statusNow()===141)P.status(0); /* a SIGPIPE before it is not its own */
+  SLICED.push(me);step();
+};
+var I0=P.onInterrupt;
+P.onInterrupt=function(t){
+  var fg=SLICED.filter(function(s){return !s.bg});
+  if(t||!fg.length)return I0?I0.apply(this,arguments):null;
+  var says='';
+  fg.forEach(function(s){s.over=true;SLICED.splice(SLICED.indexOf(s),1);var x=s.intr();if(x&&!s.piped)says+=x});
+  P.queue(function(){P.status(1)},true);
+  return {says:says+'^C',fresh:true};
+};
 /* /bin/sh is the Bourne shell (4.3BSD's sh is V7's): sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it */
 P.setup(function(){P.bourne.wrapSh()});
 })(window.Phosphor);

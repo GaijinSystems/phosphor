@@ -259,6 +259,7 @@ function outbuf(){
     err:function(t){var i=ob.lastIndexOf('\n');if(i>=0){var k=ob.slice(i+1);ob=ob.slice(0,i+1);flush();ob=k}EV.push({e:t})},
     pipe:function(c,T){flush();EV.push({p:c,T:T})},
     flushNow:function(){flush();show()},
+    lines:function(){var i=ob.lastIndexOf('\n'),k=ob.slice(i+1);ob=ob.slice(0,i+1);flush();ob=k;show()}, /* what it has written in whole lines, out now */
     done:function(st){flush();show();P.status(st)}
   };
 }
@@ -1218,11 +1219,14 @@ cmd('awk','/bin',function(a,raw,words){
     }
     F.buf+=s;
   }
-  function exec(L){ /* a list of statements: a jump, or nothing */
-    for(var i=0;i<L.length;i++){var j=stat(L[i]);if(j)return j}
+  /* the statements run as generators: a loop stops for a moment now and then (every 4096 rounds), so that the program runs a slice at a time
+     (P.bsdSliced) and ^C can reach it */
+  var ROUNDS=0;
+  function* exec(L){ /* a list of statements: a jump, or nothing */
+    for(var i=0;i<L.length;i++){var j=yield* stat(L[i]);if(j)return j}
     return null;
   }
-  function stat(s){
+  function* stat(s){
     var j;
     switch(s.k){
     case 'print':
@@ -1231,18 +1235,18 @@ cmd('awk','/bin',function(a,raw,words){
     case 'printf':emit(format(s.L),s.r,s.to);return null;
     case 'expr':if(/^(var|num|str|field)$/.test(s.e.k))throw new Fatal('illegal statement 216120');ev(s.e);return null; /* execute(): a bare value is no statement; its address is the number */
     case 'null':return null;
-    case 'block':return exec(s.L);
-    case 'if':if(truth(s.c))return stat(s.s);return s.el?stat(s.el):null;
-    case 'while':for(;;){if(!truth(s.c))return null;j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
+    case 'block':return yield* exec(s.L);
+    case 'if':if(truth(s.c))return yield* stat(s.s);if(s.el)return yield* stat(s.el);return null;
+    case 'while':for(;;){if(++ROUNDS>=4096){ROUNDS=0;yield 0}if(!truth(s.c))return null;j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
     case 'for':
-      stat(s.a);
-      for(;;){if(s.c&&!truth(s.c))return null;j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j;stat(s.b)}
+      yield* stat(s.a);
+      for(;;){if(++ROUNDS>=4096){ROUNDS=0;yield 0}if(s.c&&!truth(s.c))return null;j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j;yield* stat(s.b)}
     case 'forin':
       var ac=sym(s.arr);if(!ac.arr)throw new Fatal(s.arr+' is not an array');
       var keys=Array.from(ac.arr.keys()),B=[];for(var b=0;b<50;b++)B.push([]);
       keys.forEach(function(k){B[hash(k)].unshift(k)});
       var vc=sym(s.v);
-      for(b=0;b<50;b++)for(var q=0;q<B[b].length;q++){setsval(vc,B[b][q]);j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
+      for(b=0;b<50;b++)for(var q=0;q<B[b].length;q++){setsval(vc,B[b][q]);j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
       return null;
     case 'next':return JNEXT;
     case 'break':return JBREAK;
@@ -1251,13 +1255,13 @@ cmd('awk','/bin',function(a,raw,words){
     }
     return null;
   }
-  function rule(r){
+  function* rule(r){
     if(!r.pat2){
       if(r.pat&&!truth(r.pat))return null;
-      return r.body?exec(r.body):stat({k:'print',L:[]});
+      return r.body?yield* exec(r.body):yield* stat({k:'print',L:[]});
     }
     if(!r.on){if(truth(r.pat))r.on=true}
-    if(r.on){if(truth(r.pat2))r.on=false;return r.body?exec(r.body):stat({k:'print',L:[]})}
+    if(r.on){if(truth(r.pat2))r.on=false;return r.body?yield* exec(r.body):yield* stat({k:'print',L:[]})}
     return null;
   }
   function usesGetline(L){return JSON.stringify(L||[]).indexOf('"getline"')>=0}
@@ -1278,31 +1282,33 @@ cmd('awk','/bin',function(a,raw,words){
     if(getfval(NRc)>0)O.err(' record number '+fmtG(getfval(NRc),6));
     O.done(2);
   }
-  function main(){
+  function* main(){
     try{
       for(;;){
+        if(++ROUNDS>=4096){ROUNDS=0;yield 0}
         if(!getrec())break;
         var stop=false;
-        for(var i=0;i<prog.rules.length;i++){var j=rule(prog.rules[i]);if(j===JNEXT)break;if(j===JEXIT){stop=true;break}}
+        for(var i=0;i<prog.rules.length;i++){var j=yield* rule(prog.rules[i]);if(j===JNEXT)break;if(j===JEXIT){stop=true;break}}
         if(stop)break;
       }
-      if(prog.end){var je=exec(prog.end);if(je===JBREAK||je===JNEXT||je===JCONT)throw new Fatal('unexpected break, continue or next')}
+      if(prog.end){var je=yield* exec(prog.end);if(je===JBREAK||je===JNEXT||je===JCONT)throw new Fatal('unexpected break, continue or next')}
       finish();O.done(exitCode);
     }catch(e){fatal(e)}
   }
-  function begin(){ /* BEGIN; true if the input is still to be read */
+  function* begin(){ /* BEGIN; true if the input is still to be read */
     if(!prog.begin)return true;
-    var j=exec(prog.begin);
+    var j=yield* exec(prog.begin);
     if(j===JEXIT){finish();O.done(exitCode);return false}
     if(j)throw new Fatal('unexpected break, continue or next');
     return true;
   }
-  try{
-    if(stdinWanted&&usesGetline(prog.begin)){P.input([],function(I){STDIN=I;try{if(begin())main()}catch(e){fatal(e)}});return}
-    if(!begin())return;
-  }catch(e){fatal(e);return}
-  if(stdinWanted){O.flushNow();P.input([],function(I){STDIN=I;main()});return}
-  main();
+  /* a part of the run at a time; then what it has written in whole lines goes out (stdio's line buffering on the terminal). ^C kills
+     it (it has no handler for SIGINT): the line it was writing is lost */
+  function run(g,then){P.bsdSliced(function(){var r;try{r=g.next()}catch(e){fatal(e);return true}if(r.done){if(then)then(r.value);return true}O.lines();return false},function(){return ''})}
+  function* both(){try{if(yield* begin())yield* main()}catch(e){fatal(e)}}
+  if(stdinWanted&&usesGetline(prog.begin)){P.input([],function(I){STDIN=I;run(both())});return}
+  if(!stdinWanted){run(both());return}
+  run((function*(){try{return yield* begin()}catch(e){fatal(e);return false}})(),function(go){if(!go)return;O.flushNow();P.input([],function(I){STDIN=I;run(main())})});
 });
 
 /* ---------- the stream of a file: its text with each newline, or null after saying why it cannot be read (perror, as most of

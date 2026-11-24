@@ -201,10 +201,6 @@ function main(){
   }
   argp=A.slice(ai);rargc=argp.length;argp.i=0;
   init2();
-  for(;;){
-    try{for(;;)loop()}
-    catch(e){if(e!==JMP)throw e}
-  }
 }
 function loop(){
   var i,j;
@@ -2141,8 +2137,22 @@ if(TR){width=Twidth;setch=Tsetch;mchbits=Tmchbits;setps=Tsetps;setfont=Tsetfont;
  ['uf',caseuf],['pc',casepc],['ht',caseht],['fz',casefz],['cf',casecf]].filter(function(x){return TR?x[0]!=='pi':x[0]!=='fz'}).forEach(function(x){contab.push({rq:PAIR(x[0].charCodeAt(0),x[0].charCodeAt(1)),f:x[1],mx:0})});
 while(contab.length<NM)contab.push({rq:0,f:null,mx:0});
 
-try{main()}catch(e){if(e!==EXIT)throw e}
-return {out:OUT,status:error&0o377};
+/* main() and then its loop, run to the end; or, with io.sliced, a part at a time: run(n) goes n rounds of loop() on, and gives null
+   while there is more to do, else what it wrote and its status. intr(): ^C, which n1.c's catch() takes: done3(01), which throws away
+   what is in the output buffer, ends the terminal's modes (twdone) and exits with 1 */
+var begun=false;
+function run(n){
+  try{
+    if(!begun){begun=true;main()}
+    for(;;){
+      try{for(;;){loop();if(--n<=0)return null}}
+      catch(e){if(e!==JMP)throw e}
+    }
+  }catch(e){if(e!==EXIT)throw e}
+  return {out:OUT,status:error&0o377};
+}
+function intr(){try{done3(1)}catch(e){if(e!==EXIT)throw e}return {out:OUT,status:error&0o377}}
+return io.sliced?{run:run,intr:intr}:run(Infinity);
 }
 
 
@@ -2177,7 +2187,10 @@ function crt(l){
 }
 /* a program's output as it wrote it: [['o',text] or ['e',text] ...], the standard output and its errors in turn. To the glass it is
    shown as crt() has it; to a pipe or a file byte for byte */
-function show(out,skip){
+function show(out,skip){shower().feed(out,skip,true)}
+/* show() a piece at a time, for a program that writes as it goes: feed() shows the whole lines of what it wrote since last time (all
+   of it when end), rest() takes the line it has written part of */
+function shower(){
   var piped=P.piped(),ob='',eb='';
   function so(end){
     var L=ob.split('\n');ob=L.pop();
@@ -2187,54 +2200,57 @@ function show(out,skip){
     P.say(L);
   }
   function se(end){var L=eb.split('\n');eb=L.pop();L.forEach(function(l){err(l)});if(end&&eb){errOpen(eb);eb=''}}
-  out.forEach(function(x,i){if(i<(skip||0))return;if(x[0]==='o'){if(eb)se(true);ob+=x[1]}else{so();eb+=x[1]}});
-  so(true);se(true);
+  return {
+    feed:function(out,skip,end){
+      out.forEach(function(x,i){if(i<(skip||0))return;if(x[0]==='o'){if(eb)se(true);ob+=x[1]}else{so();eb+=x[1]}});
+      if(end){so(true);se(true)}else if(!eb)so();
+      return out.length;
+    },
+    rest:function(out,skip){ /* on ^C: what it wrote since, put after that line and not shown here */
+      out.forEach(function(x,i){if(i>=skip&&x[0]==='o')ob+=x[1]});
+      var t=eb?'':crt(ob);if(!eb)ob='';return t;
+    }
+  };
 }
 
-/* ---------- nroff: NROFF() above, run to the end of its input. When it needs its standard input (no file named, "-", or a .rd
-   request) it waits for that, showing what it has said till then, and runs again with it ---------- */
+/* ---------- nroff: NROFF() above, run to the end of its input a slice at a time (P.bsdSliced), what it writes shown as it goes. When it
+   needs its standard input (no file named, "-", or a .rd request) it waits for that, showing what it has said till then, and runs
+   again with it ---------- */
 var NEEDIN={};
-cmd('nroff','/usr/bin',function(a,raw,words){
-  var args=words.slice(1),input=null,shown=0;
+function runRoff(args,io){
+  var input=null,shown=0,sh=shower();
   (function go(){
-    var S=input==null?null:{text:input,pos:0},out=[];
-    try{
-      var r=NROFF(args,{out:out,open:fileText,exists:function(f){return fileText(f)!=null},now:P.now(),stdinTty:!P.stdin(),
-        ttyIn:function(){if(!S)throw NEEDIN;return S}});
-    }catch(e){
-      if(e!==NEEDIN)throw e;
-      show(out,shown);shown=out.length;
-      stdin(function(s){input=s;go()});
-      return;
-    }
-    show(r.out,shown);st(r.status);
+    var S=input==null?null:{text:input,pos:0},out=[],fed=shown;
+    var R=NROFF(args,Object.assign({sliced:true,out:out,now:P.now(),stdinTty:!P.stdin(),ttyIn:function(){if(!S)throw NEEDIN;return S}},io));
+    P.bsdSliced(function(){
+      var r;
+      try{r=R.run(2000)}
+      catch(e){
+        if(e!==NEEDIN)throw e;
+        sh.feed(out,fed,true);shown=out.length;
+        stdin(function(s){input=s;go()});
+        return true;
+      }
+      if(!r){fed=sh.feed(out,fed);return false}
+      sh.feed(r.out,fed,true);st(r.status);return true;
+    },function(){R.intr();return sh.rest(out,fed)});
   })();
+}
+cmd('nroff','/usr/bin',function(a,raw,words){
+  runRoff(words.slice(1),{open:fileText,exists:function(f){return fileText(f)!=null}});
 });
 
 /* troff: NROFF() built for the phototypesetter (TR). There is no /dev/cat here, so it says "Typesetter busy." unless -t sends the
    C/A/T's codes to its standard output, or -a its ASCII approximation; -b asks after the typesetter. .fp mounts a font of
    /usr/lib/font, its widths in FONTS */
 cmd('troff','/usr/bin',function(a,raw,words){
-  var args=words.slice(1),input=null,shown=0;
   function font(f){
     var n=node(f);if(!n)return null;
     var b=f.slice(f.lastIndexOf('/')+1);
     if(FONTS[b]&&P.find('/usr/lib/font/'+b)===n){var s=atob(FONTS[b]),w=[];for(var i=0;i<s.length;i++)w.push(s.charCodeAt(i));return w}
     var t=P.bsdBytes(n),v=[];for(var j=32;j<t.length&&j<256;j++)v.push(t.charCodeAt(j)&0o377);return v;
   }
-  (function go(){
-    var S=input==null?null:{text:input,pos:0},out=[];
-    try{
-      var r=NROFF(args,{troff:true,out:out,open:fileText,exists:function(f){return fileText(f)!=null},font:font,now:P.now(),stdinTty:!P.stdin(),
-        ttyIn:function(){if(!S)throw NEEDIN;return S}});
-    }catch(e){
-      if(e!==NEEDIN)throw e;
-      show(out,shown);shown=out.length;
-      stdin(function(s){input=s;go()});
-      return;
-    }
-    show(r.out,shown);st(r.status);
-  })();
+  runRoff(words.slice(1),{troff:true,open:fileText,exists:function(f){return fileText(f)!=null},font:font});
 });
 
 /* ---------- col: usr.bin/col.c. Reverse and half-line motions (ESC 7, 8, 9, VT) are done by keeping the last 256 half-lines and

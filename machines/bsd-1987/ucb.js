@@ -975,28 +975,38 @@ cmd('m4','/usr/bin',function(a){
     var files=args.length?args:['-'],fi=0;
     function next(){if(fi>=files.length)return false;var f=files[fi++];if(f==='-'){lev[0]={s:stdin||'',i:0,base:0};return true}var n=readable(f);if(!n){err('m4: file not found: '+f);quit();return false}lev[0]={s:P.bsdBytes(n),i:0,base:0};return true}
     next();
-    while(!dead){
+    function one(){ /* a token of the input: false at its end */
       var t=getchr();
-      if(t===-1||t==='\u0000'){if(lev.length>1){lev.pop();continue}if(!next())break;continue}
+      if(t===-1||t==='\u0000'){if(lev.length>1){lev.pop();return true}return next()}
       if(/[A-Za-z_]/.test(t)){
         var tok=t,u;while((u=getchr())!==-1&&/[A-Za-z_0-9]/.test(u))tok+=u;if(u!==-1)putbak(u);
         var e=look(tok);
         if(e){var fr={e:e,args:[tok],plev:0};cp.push(fr);u=getchr();if(u!==-1)putbak(u);if(u!=='('){putbak(')');putbak('(')}else fr.args.push('')} /* name(...) has at least one argument, name alone none */
         else put(tok);
-        continue;
+        return true;
       }
-      if(t===lq){var lvl=1,q='';for(;;){t=getchr();if(t===rq){if(--lvl===0)break}else if(t===lq)lvl++;else if(t===-1){P.say(P.lines(D[0]));D[0]='';err('m4: EOF in string');quit();break}q+=t===rq?rq:t}if(dead)break;put(q);continue}
-      if(t==='#'){putbak(t);var cm='';while((t=getchr())!=='\n'&&t!==-1)cm+=t;if(!cp.length)put(cm);if(t!==-1)putbak(t);continue}
-      if(!cp.length){put(t);continue}
+      if(t===lq){var lvl=1,q='';for(;;){t=getchr();if(t===rq){if(--lvl===0)break}else if(t===lq)lvl++;else if(t===-1){P.say(P.lines(D[0]));D[0]='';err('m4: EOF in string');quit();break}q+=t===rq?rq:t}if(dead)return false;put(q);return true}
+      if(t==='#'){putbak(t);var cm='';while((t=getchr())!=='\n'&&t!==-1)cm+=t;if(!cp.length)put(cm);if(t!==-1)putbak(t);return true}
+      if(!cp.length){put(t);return true}
       var f=cp[cp.length-1];
       if(t==='('){if(f.plev)f.args[f.args.length-1]+=t;f.plev++;while((t=getchr())===' '||t==='\t'||t==='\n');if(t!==-1)putbak(t)}
       else if(t===')'){f.plev--;if(f.plev===0){cp.pop();expand(f)}else f.args[f.args.length-1]+=t}
       else if(t===','&&f.plev<=1){f.args.push('');while((t=getchr())===' '||t==='\t'||t==='\n');if(t!==-1)putbak(t)}
       else f.args[f.args.length-1]+=t;
+      return true;
     }
-    if(!dead&&cp.length){P.say(P.lines(D[0]));err('m4: unexpected EOF');P.status(1);return}
-    if(!dead)for(var i=1;i<10;i++)D[0]+=D[i];
-    P.say(P.lines(D[0]));P.status(dead?1:0);
+    function end(){
+      if(!dead&&cp.length){P.say(P.lines(D[0]));err('m4: unexpected EOF');P.status(1);return}
+      if(!dead)for(var i=1;i<10;i++)D[0]+=D[i];
+      P.say(P.lines(D[0]));P.status(dead?1:0);
+    }
+    /* a slice at a time (P.bsdSliced), what it has written in whole lines out after each (stdio's line buffering on the terminal).
+       ^C: catchsig(), whose exit() writes out the rest of the line, and none of the diversions */
+    P.bsdSliced(function(){
+      for(var n=0;n<8192;n++)if(dead||!one()){end();return true}
+      var k=D[0].lastIndexOf('\n');if(k>=0){P.say(P.lines(D[0].slice(0,k+1)));D[0]=D[0].slice(k+1)}
+      return false;
+    },function(){var t=D[0];D[0]='';return t});
   }
   if(!args.length||args.indexOf('-')>=0)stdinStream(run);else run('');
 });
