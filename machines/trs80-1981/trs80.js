@@ -725,7 +725,9 @@ function terminal(w,args,then){
    As Infocom's Model III interpreter of 1982 draws it (ZORK/CMD with Zork I release 25, on TRSDOS 1.3, run on an
    emulated Model III): the status line on the top row, on a bar of graphics blocks (143, the top two thirds of the
    cell lit), Room: at column 7 with the room after it, Score: at column 36 and Moves: at column 48 (or Time: at
-   column 37), each value on the bar's blocks, drawn when the game next asks for a line; the story below it; --More--
+   column 37), each value on the bar's blocks, drawn when the game next asks for a line; the story below it, its words
+   kept to 61 columns (the longest line it prints is 61 long: "...west of a white house, with" and then "a boarded
+   front door." on the next line, where 64 columns would have taken the "a"); --More--
    in the middle of a bottom row of the same blocks when a screenful has gone by, and a key for the rest. SAVE and
    RESTORE ask for a TRSDOS file, the game's /SAV file unless another is typed, then for the data disk again; a save is
    a file on the disk, and the game itself is kept in this browser. The games are the releases Infocom sold at the end
@@ -797,7 +799,7 @@ function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game
   P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
     cls();
     Z={game:game,row:1,col:0,said:'',file:game.replace(/-r\d+$/,'').toUpperCase()+'/SAV'};zat();
-    if(ok&&P.zmachine.onScreen(game,{cols:64,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
+    if(ok&&P.zmachine.onScreen(game,{cols:61,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
       end:function(){if(Z.col)znl();Z=null;dosReady()},
       crash:function(e){if(Z.col)znl();Z=null;dosError(35)}}))return;
     Z=null;cp=0;dosError(35);
