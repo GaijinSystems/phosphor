@@ -40,6 +40,7 @@ machines/             the imaginary computers: machines.js lists them, one folde
 engine/               the terminal itself; you should not need to touch it
   phosphor.css
   phosphor.js
+  export.js           SET-UP's FILES key: the visitor's files, downloaded
   commands/           the built-in commands, a few per file
 ```
 
@@ -274,13 +275,27 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
 | f6 | your own `== command: ==` pages, every one, each titled with its name: the first; with several, once one is showing f6 reads MORE and steps to the next |
-| f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore, CONSOLE on VMS (DISKS and CONSOLE only while `destroy:` is on). With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
+| f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore, CONSOLE on VMS (DISKS and CONSOLE only while `destroy:` is on); and first, the terminal's own FILES, below. With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
 | f8 DEFAULTS | the settings back to the site's own, after a Y/N question |
 
 F1 to F8 press the keys while SET-UP is up (and only then: otherwise they are the machine's, as on the C128), and so does
 a click or tap. Escape goes back from a page to the settings, and from the settings closes SET-UP, as the SET-UP button
 does again. While SET-UP is up the machine gets no keys at all and nothing is typed into it; whatever it was doing goes on
 underneath, and it is where it was once SET-UP closes. Screen readers hear SET-UP and each page as they open.
+
+**FILES** (f7, before the machine's own keys) downloads the visitor's own files on this machine: the ones the browser
+keeps for them, which they made or changed (not `/tmp`). The page lists them, with "all of them" first: one tar file
+named after the machine and the day, `phosphor-v7-1979-files-2026-11-25.tar`. Up and Down choose, and Enter or a click
+downloads the one chosen; a single file comes under its own name. The tar file is POSIX ustar, which any tar reads:
+paths from the machine's root (`usr/guest/hello.c`), each with its mode, owner, size and modification time as the
+machine has them, the visitor's own folders, symbolic links, and a second name for a file as a hard link. Programs are
+their bytes exactly: a V7 `a.out` is the PDP-11 a.out its `cc` made, and runs on a real V7. Text is its lines, each
+ending in a newline (LF), in UTF-8, on every machine: on MS-DOS, CP/M, VMS and TOPS-20 too, the text is as the terminal
+keeps it, not as their disks held it (CR LF, records). A program whose bytes the machine does not keep, only its size (a
+copy of one of the system's own programs, a 4.3BSD `a.out`), is left out, and the page says so; with no files of the
+visitor's, the page says that instead. The file is made in the page and handed to the browser's own download: nothing
+is sent anywhere. The machines that keep their files their own way (the TRS-80, the Apple, the Commodore, VM/370,
+Multics and the bulletin board) have no FILES key, nor has any machine when the site sets `persist: no`.
 
 What CONNECT offers can be changed by a machine or site file, before or after the terminal starts:
 
