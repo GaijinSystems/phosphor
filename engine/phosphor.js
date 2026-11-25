@@ -2459,8 +2459,11 @@ function unaliased(seg,run){ /* seg's aliases expanded, and run(x) for each comm
   segs.forEach(function(x){if(x.trim())run(x)});
   if(used.length)queue(function(){used.forEach(function(k){if(!--ABUSY[k])delete ABUSY[k]})},2);
 }
+function aliasing(){return !!PROFILE.bash||CSH} /* the shell reading has aliases: csh, bash and dash do; the Bourne shell (V7, 4.3BSD's and IRIX's sh), DOS, CP/M,
+                                                 TOPS-20, CMS, VMS, Multics (its abbrev is its own command processor) and the BASICs have none: their site aliases wait for one that has */
 function aliasOf(cmd){
   var parts=cmd.trim().split(/\s+/),low=parts.map(PROFILE.fold),best=null;
+  if(!aliasing())return cmd.trim();
   PH.aliases.forEach(function(x){
     if(x.from.length>low.length||ABUSY[x.from.join(' ')])return;
     for(var i=0;i<x.from.length;i++)if(x.from[i]!==low[i])return;
@@ -6353,7 +6356,7 @@ function complete(){
   if(!q&&(!pre.trim()||/[;|&]\s*$/.test(pre))&&k<0){ /* a command: what has a program file, what help lists, and the aliases */
     var C={};
     Object.keys(PATHS).concat(HELP.map(function(h){return h[0]})).forEach(function(n){if(has(CMDS,n))C[n]=1});
-    PH.aliases.forEach(function(a){C[a.from[0]]=1});
+    if(aliasing())PH.aliases.forEach(function(a){C[a.from[0]]=1});
     L=Object.keys(C).filter(function(n){return n.indexOf(w)===0}).sort().map(function(n){return [n,' ']});
   }else{
     if(k>=0){dir=w.slice(0,k+1);base=w.slice(k+1)}
