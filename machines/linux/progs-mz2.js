@@ -1064,7 +1064,7 @@ function emit(b){
 
 /* ---------- ncurses 6.5's tic: terminal descriptions compiled into the terminfo database (the guest's: ~/.terminfo), or translated to
    termcap or terminfo source; the compiler is progs-full-d2.js's, which captoinfo and infotocap share ---------- */
-prog('tic',function(W){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg('tic',W)})});
+prog('tic',function(W,n,w){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg('tic',W,w&&w[0])})});
 
 /* ---------- newt 0.52.25's whiptail: dialog boxes drawn as newt draws them on a VT220 (no colours: the entry fields as
    underscores, the shadow unseen), the answer on the standard error (or --output-fd) ---------- */
@@ -1317,14 +1317,23 @@ function cgRender(units,args,self){
     out.push(pre+(last?'└─':'├─')+c.t+(id?' (#'+id+')':''));
     if(want.x&&/\.(slice|service)$/.test(n)&&n!=='system.slice'&&D.invocation){out.push(cp+'→ user.invocation_id: '+D.invocation(n));if(/^(user@\d+|systemd-udevd)\.service$/.test(n))out.push(cp+'→ user.delegate: 1')}
     lines(c,cp,out,c.t.replace(/ …$/,''))});return out}
-  var out=[],ops=args.filter(function(x){return !/^-/.test(x)});
-  if(!ops.length)ops=['/'];
-  var bad=false;
+  /* each operand as cg_split_spec takes it: an absolute, normalized path; or a controller name (letters, digits and _, not first; name=
+     before it allowed), with :path after it or not, which shows the tree from / (the controllers are one hierarchy here). One it cannot
+     split is said at once; one with no such group shows its header; the first failure is told at the end. Only with no operand at
+     all is -.slice shown (trixie, as the guest, booted and in a container) */
+  function split(s){var p=s,i=s.indexOf(':');
+    if(s.charAt(0)!=='/'){var c=(i<0?s:s.slice(0,i)).replace(/^name=/,'');
+      if(c!=='_systemd'&&!/^[A-Za-z0-9][A-Za-z0-9_]{0,254}$/.test(c))return null;p=i<0||i===s.length-1?'/':s.slice(i+1);if(p.charAt(0)!=='/')return null}
+    return /\/\/|\/\.\.?(\/|$)/.test(p)?null:p}
+  var out=[],ops=args.filter(function(x){return !/^-/.test(x)}),none=!ops.length;
+  if(none)ops=['/'];
+  var bad=null;
   ops.forEach(function(p0){
-    var path=p0.replace(/^\/+|\/+$/g,'').split('/').filter(Boolean),node=path.length?find(tree,path):tree;
-    if(!node){err('Failed to list cgroup tree: No such file or directory');bad=true;return}
+    var sp=split(p0);if(sp===null){err('Failed to split argument '+p0+': Invalid argument');bad=bad||'Invalid argument';return}
+    var path=sp.split('/').filter(Boolean),node=path.length?find(tree,path):tree;
     out.push('CGroup /'+path.join('/')+':');
-    if(!path.length)out.push('-.slice');
+    if(!node){bad=bad||'No such file or directory';return}
+    if(none)out.push('-.slice');
     lines(node,'',out,path.length?path[path.length-1]:'-.slice');
   });
   return {L:out,bad:bad};
@@ -1340,7 +1349,7 @@ HOOK['systemd-cgls']=function(a,w){
   if(a.some(function(x){var m=/^--(xattr|cgroup-id)=(.*)$/.exec(x);return m&&!/^(1|yes|y|true|t|on|0|no|n|false|f|off)$/.test(m[2])}))return false; /* a word that is no boolean: as the server answers */
   if(a.some(function(x){return /^-(h|-help|-version|M|-machine.*|-[a-z-]*=.*bogus)$/.test(x)||/^-/.test(x)&&!/^(-[alkxcu]+|--(all|full|no-pager|xattr=.*|cgroup-id=.*|user-unit|unit|kernel-threads))$/.test(x)}))return false; /* the rest: as the server answered them */
   var self=[P.pidNow&&P.pidNow()||(P.newPid?P.newPid():9999),w.join(' ')];
-  cgTree(function(U){var r=cgRender(U,a,self);P.say(r.L);if(r.bad)P.status(1);else P.status(0)});
+  cgTree(function(U){var r=cgRender(U,a,self);P.say(r.L);if(r.bad){err('Failed to list cgroup tree: '+r.bad);P.status(1)}else P.status(0)});
   return true;
 };
 
@@ -1455,7 +1464,7 @@ HOOK.unshare=function(a,w){
     if(/^(user|map-|mount-binfmt|load-interp)/.test(x))ns.user=true;
     if(/^(mount-binfmt|load-interp)$/.test(x))ns.binfmt=true;
     if(/^(map-users|map-auto|map-subids)$/.test(x))ns.newmap='newuidmap';else if(x==='map-groups'&&!ns.newmap)ns.newmap='newgidmap';
-    if(/^(mount|uts|ipc|net|pid|user|cgroup|time)$/.test(x)&&v!==null)ns.file=true; /* a namespace kept on a file (--user=f) */
+    if(/^(mount|uts|ipc|net|pid|user|cgroup|time)$/.test(x)&&v!==null)(ns.file=ns.file||{})[x]=v; /* a namespace kept on a file (--user=f): the last one named */
     if(x==='map-root-user')m.u=m.g='0';
     if(x==='map-current-user')m.u=m.g='current';
     if(x==='map-user'||x==='map-group'){if(x==='map-user')m.u=v;else m.g=v;
@@ -1495,7 +1504,17 @@ HOOK.unshare=function(a,w){
   if(ns.other&&!ns.user)return fail('unshare failed: Operation not permitted'); /* a namespace other than the user's needs one of the user's */
   if(ns.binfmt)return fail('mount /proc failed: Operation not permitted');
   if(ns.newmap){err('unshare: failed to execute '+ns.newmap+': No such file or directory');st(127);return true} /* newuidmap is not installed */
-  if(ns.file)return answer(a); /* as the server says */
+  var force=0;
+  if(ns.file){ /* each namespace to keep is bind-mounted on its file once it is made, in the order unshare.c lists them; the guest may
+    mount nothing, so the first of them ends it (an existing file: EPERM). With --fork the command was started first and runs anyway (in
+    the namespace, as the guest is mapped there), but not with --kill-child (it dies with unshare) nor in a new pid namespace; unshare's
+    status is still 1 (trixie, as the guest: f9-debb real u.out, u2.out) */
+    var NSF=[['user','user'],['cgroup','cgroup'],['ipc','ipc'],['uts','uts'],['net','net'],['pid','pid_for_children'],['mount','mnt'],['time','time_for_children']];
+    var k=NSF.filter(function(n){return P.has(ns.file,n[0])})[0],f=ns.file[k[0]],fn=f===''?null:findExact(f);
+    err('unshare: mount /proc/'+(P.pidNow&&P.pidNow()||(P.newPid?P.newPid():1500))+'/ns/'+k[1]+' on '+f+' failed: '+(fn?'Operation not permitted':f!==''&&P.shut&&P.shut(f)?'Permission denied':'No such file or directory'));
+    if(O.indexOf('fork')<0||O.indexOf('kill-child')>=0||O.indexOf('pid')>=0||!C.length){st(1);return true}
+    force=1;
+  }
   if(!ns.user){ /* no namespace at all (-f, --kill-child, --keep-caps, --propagation, or none): the command runs as it is, the guest */
     if(ns.setgroups)return fail('cannot open /proc/self/setgroups: Permission denied');
     if(ns.root!==undefined)return fail("cannot change root directory to '"+ns.root+"': "+(dirWhy(ns.root)||'Operation not permitted'));
@@ -1506,13 +1525,14 @@ HOOK.unshare=function(a,w){
     if(ns.setgid!==undefined)return fail('setgroups failed: Operation not permitted');
     if(ns.setuid!==undefined&&+ns.setuid!==myUid())return fail('setuid() failed: Operation not permitted');
   }
-  if(C.length&&!cmdExists(C[0])){err('unshare: failed to execute '+C[0]+': No such file or directory');st(127);return true}
+  if(C.length&&!cmdExists(C[0])){err('unshare: failed to execute '+C[0]+': No such file or directory');st(force||127);return true}
   var dp=P.bourne.depth(),was=D.ns;if(ns.user)D.ns=nsMaps(m);
   var line=C.length?C.map(function(x){return P.shQuote(x)}).join(' '):P.shQuote(P.env.SHELL||'/bin/sh');
   if(wd===null)P.exec(line);
   else if(C.length)P.exec('( cd -- '+P.shQuote(wd)+' && '+line+' )'); /* -w: the command starts there */
   else{P.exec(line);P.queue(function(){P.st.cwd=P.norm(wd);P.env.PWD=P.st.cwd})} /* and the shell: its folder, until it exits */
   if(ns.user)P.queue(function(){function back(){D.ns=was}if(!P.bourne.later(dp,null,back))back()},true); /* a shell at the terminal: until it exits */
+  if(force)P.queue(function(){P.status(force)});
   return true;
 };
 /* systemd-cat: the command's output goes to the journal, which the guest does not see here; without one, what it reads goes there */

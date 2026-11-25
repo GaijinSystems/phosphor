@@ -15,7 +15,8 @@ function st(n){P.queue(function(){P.status(n)})}
 var ANS={};
 /* the data of a file: {T: [texts], P: {program: {args: text index}}}. A text is [status, lines]: a line that the program wrote on its
    standard error starts with \u0002; \u0001H is the home directory, \u0001C the working one, \u0001U bashbug's "uname output:" line (this
-   machine's uname -a, cut as nano shows a long line in 80 columns: 79 characters and >); status -1: it waits, for input or for ever, until ^C */
+   machine's uname -a, cut as nano shows a long line in 80 columns: 79 characters and >), \u0001T and the others clock() fills: the time it ran;
+   status -1: it waits, for input or for ever, until ^C */
 D.answers=function(X){if(X)(D.ansQ=D.ansQ||[]).push(X);while(D.ansQ&&D.ansQ.length)take(D.ansQ.shift())}; /* the data files may run before this one */
 if(D.ansQ)D.answers();
 P.setup(function(){}); /* says it has run: the terminal takes a file that defines nothing as one that failed */
@@ -143,11 +144,34 @@ function other(K,a){ /* a in the form the captured lines use, or null: a long op
 var WHOLE=/^(badblocks|e2fsck|fsck\.ext[234]|debugfs|dumpe2fs|e2freefrag|e2image|e2label|e2mmpstatus|e2undo|e4crypt|e4defrag)$/; /* e2fsprogs: every message by argv[0] */
 var ARGV0=null; /* the program's name as it was typed (/usr/sbin/cron): glibc's getopt names it so */
 function unameLine(){var u='uname output: Linux '+P.st.hostname+' '+D.krel+' '+D.kbuild+' x86_64 GNU/Linux';return u.length>80?u.slice(0,79)+'>':u}
+/* the time a program wrote, as this machine's clock (the visitor's) has it when it runs: \u0001T a log stamp (2026-11-25 00:27:28: exim's),
+   \u0001M one with milliseconds (Python logging's ,mmm: debianbts), \u0001N to the minute and \u0001D the day (logrotate -d's "Now:", and the
+   midnight a new state starts from), \u0001R as RFC 5322 has it (exim's SMTP greeting), \u0001I an exim message id of that moment (base 62:
+   the second, the process, the microsecond), \u0001S systemctl's "since" of a unit that started with the machine (when, and how long ago) */
+var B62='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+function b62(v,w){var s='';for(var i=0;i<w;i++){s=B62.charAt(v%62)+s;v=Math.floor(v/62)}return s}
+function p2(v){return String(v).padStart(2,'0')}
+function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function hms(d){return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())}
+function ago(ms){var s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60),h=Math.floor(m/60),d=Math.floor(h/24); /* as systemd writes a time span */
+  return d?d+' day'+(d>1?'s':'')+' '+h%24+'h ago':h?h+'h '+m%60+'min ago':m?m+'min '+s%60+'s ago':s+'s ago'}
+function clock(l,c){
+  if(l.indexOf('\u0001')<0)return l;
+  if(!c.d){c.d=new Date(P.now());c.pid=P.newPid?P.newPid():1500}
+  var d=c.d,o=-d.getTimezoneOffset(),boot=new Date(P.st.login.getTime()-52e3),z=P.tz&&P.tz();
+  return l.replace(/\u0001([TMNDRIS])/g,function(m,k){switch(k){
+    case 'T':return ymd(d)+' '+hms(d);
+    case 'M':return ymd(d)+' '+hms(d)+','+String(d.getMilliseconds()).padStart(3,'0');
+    case 'N':return ymd(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes());
+    case 'D':return ymd(d);
+    case 'R':return P.days[d.getDay()]+', '+p2(d.getDate())+' '+'JanFebMarAprMayJunJulAugSepOctNovDec'.substr(d.getMonth()*3,3)+' '+d.getFullYear()+' '+hms(d)+' '+(o<0?'-':'+')+p2(Math.floor(Math.abs(o)/60))+p2(Math.abs(o)%60);
+    case 'I':return b62(Math.floor(d.getTime()/1000),6)+'-'+b62(c.pid,11)+'-'+b62(d.getMilliseconds()*1000+Math.floor(Math.random()*1000),4);
+    case 'S':return P.days[boot.getDay()]+' '+ymd(boot)+' '+hms(boot)+(z?' '+z:'')+'; '+ago(d-boot)}})}
 function show(t,pairs){
-  var rc=t[0],home=P.st.home,me=CUR;
+  var rc=t[0],home=P.st.home,me=CUR,now={};
   t[1].forEach(function(l){
     var e=l.charAt(0)==='\u0002';if(e)l=l.slice(1);
-    l=subst(l.replace(/\u0001C/g,function(){return P.st.cwd}).replace(/\u0001H/g,function(){return home}),pairs).replace(/\u0001U/g,unameLine); /* as functions: a $& in a folder's name stays as it is */
+    l=clock(subst(l.replace(/\u0001C/g,function(){return P.st.cwd}).replace(/\u0001H/g,function(){return home}),pairs).replace(/\u0001U/g,unameLine),now); /* as functions: a $& in a folder's name stays as it is */
     if(ARGV0&&WHOLE.test(me))l=l.replace(new RegExp('^(Usage: )?'+esc(me)+'(?=[: ])'),function(m,u){return (u||'')+ARGV0});
     else if(ARGV0&&l.indexOf(me+': ')===0&&/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/.test(l))l=ARGV0+l.slice(me.length);
     P.typeLine(l,e?'err':undefined);

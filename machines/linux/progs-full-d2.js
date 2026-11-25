@@ -1135,19 +1135,20 @@ var OPTS=['Options:','  -0         format translation output all capabilities on
   '  -r         force resolution of all use entries in source translation','  -s         print summary statistics','  -T         remove size-restrictions on compiled description',
   '  -t         suppress commented-out capabilities','  -U         suppress post-processing of entries','  -V         print version','  -W         wrap long strings according to -w[n] option',
   '  -v[n]      set verbosity level','  -w[n]      set format width for translation output','  -x         treat unknown capabilities as user-defined','','Parameters:','  <file>     file to translate or compile',''].join('\n');
-function getopt(argv,optstring,prog,io){ /* GNU getopt: options anywhere before --, operands kept in order */
+function getopt(argv,optstring,prog,io){ /* glibc's getopt (no long options): options anywhere before --, operands kept in order; a word
+    starting with -- is one more run of letters (--bogus: '-' first). It is named by argv[0] as typed (prog), and tic's usage() ends it
+    at the first error, so nothing after that is looked at */
   var opts=[],ops=[],i=0;
   while(i<argv.length){var a=argv[i];
     if(a==='--'){ops=ops.concat(argv.slice(i+1));break}
     if(a.charAt(0)!=='-'||a==='-'){ops.push(a);i++;continue}
-    if(a.slice(0,2)==='--'){io.err(prog+": unrecognized option '"+a+"'\n");opts.push({c:'?'});i++;continue}
     for(var j=1;j<a.length;j++){var c=a.charAt(j),k=optstring.indexOf(c);
-      if(k<0||c===':'){io.err(prog+": invalid option -- '"+c+"'\n");opts.push({c:'?'});continue}
-      if(optstring.charAt(k+1)===':'){var v=a.slice(j+1);if(v===''){i++;if(i>=argv.length){io.err(prog+": option requires an argument -- '"+c+"'\n");opts.push({c:'?'});break}v=argv[i]}opts.push({c:c,v:v});break}
+      if(k<0||c===':'){io.err(prog+": invalid option -- '"+c+"'\n");opts.push({c:'?'});return {opts:opts,ops:ops}}
+      if(optstring.charAt(k+1)===':'){var v=a.slice(j+1);if(v===''){i++;if(i>=argv.length){io.err(prog+": option requires an argument -- '"+c+"'\n");opts.push({c:'?'});return {opts:opts,ops:ops}}v=argv[i]}opts.push({c:c,v:v});break}
       opts.push({c:c})}
     i++}
   return {opts:opts,ops:ops}}
-function runTic(prog,argv,io){
+function runTic(prog,argv,io,argv0){
   var nc=new Compiler(io),G=nc.G,status=0;
   function out(s){io.out(s)} function err(s){io.err(s)}
   try{
@@ -1155,7 +1156,7 @@ function runTic(prog,argv,io){
       sortmode=capdump?nc.SM.TERMCAP:nc.SM.TERMINFO,width=60,height=65535,formatted=false,literal=false,numbers=0,forceresolve=false,limited=true,tversion=null,
       outdir=null,check_only=false,suppress_untranslatable=false,quickdump=0,quiet=false,wrap_strings=false,showsummary=false,namelst=null,using_extensions=false,last_opt='?';
     G.user_definable=false;G.strict_bsd=0;
-    var go=getopt(argv,'0123456789CDIKLNQR:TUVWace:fGgo:qrstvwx',prog,io);
+    var go=getopt(argv,'0123456789CDIKLNQR:TUVWace:fGgo:qrstvwx',argv0||prog,io);
     function usage(){err('Usage: '+prog+' '+USAGE+'\n'+OPTS);throw new nc.Abort(1)}
     function make_namelist(src){
       var dst=[];
@@ -1278,7 +1279,7 @@ function sysText(name){ /* the system's description of that name (or alias), as 
   return key===null?null:T[key][1]+(NC.EXT[key]?'\t'+NC.EXT[key]+'\n':'')}
 function stripExt(t){t.Booleans.length=t.num_Booleans=t.num_Booleans-t.ext_Booleans;t.Numbers.length=t.num_Numbers=t.num_Numbers-t.ext_Numbers;t.Strings.length=t.num_Strings=t.num_Strings-t.ext_Strings;
   t.ext_Booleans=t.ext_Numbers=t.ext_Strings=0;t.ext_Names=[]}
-D.ncRun=function(prog,W,stdinText){
+D.ncRun=function(prog,W,stdinText,argv0){
   var E=D.envAll(),home=E.HOME;
   function isDir(n){return n&&n.type==='d'}
   function find(p){return P.find(p,true,true)}
@@ -1327,14 +1328,14 @@ D.ncRun=function(prog,W,stdinText){
         if(P.find(ln,true,false,true))P.unlink(ln);
         P.symlink(ln,first.charAt(0)===a.charAt(0)?first:'../'+fn,'lrwxrwxrwx')});
       return true}};
-  return NC.runTic(prog,W,io);
+  return NC.runTic(prog,W,io,argv0);
 };
 /* run as a program: the system's descriptions loaded, the standard input read first where the source is - or /dev/stdin */
-D.ncProg=function(prog,W){
+D.ncProg=function(prog,W,argv0){ /* argv0: the word it was run by (/usr/bin/tic), which getopt's messages name */
   var st=0,txt=null,needIn=W.some(function(x){return x==='-'||x==='/dev/stdin'});
   P.queue(function(){if(!D.terminfo)return P.load(['terminfo.js'])});
   if(needIn)P.queue(function(){var L=P.stdin();if(L){txt=latin(D.bytesOf(L));return}return new Promise(function(r){P.input([],function(L2){txt=latin(D.bytesOf(L2||[]));r()})})});
-  P.queue(function(){st=D.ncRun(prog,W,txt)});
+  P.queue(function(){st=D.ncRun(prog,W,txt,argv0)});
   P.queue(function(){P.status(st)});
 };
 })(window.Phosphor);

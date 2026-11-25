@@ -12,7 +12,7 @@ function say(L){if(L.length)P.say(L)}
 function st(n){P.queue(function(){P.status(n)})}
 
 /* ---------- ncurses' captoinfo and infotocap: tic -I and tic -C, by the names they are run as ---------- */
-['captoinfo','infotocap'].forEach(function(n){F[n]=function(a){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg(n,a)})}});
+['captoinfo','infotocap'].forEach(function(n){F[n]=function(a,raw,w){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg(n,a,w&&w[0])})}});
 
 /* ---------- X.509 for openssl's hashes: DER read, a name's canonical form (x509_name_canon, asn1_string_canon of OpenSSL 3.5's
    crypto/x509/x_name.c), SHA-1 and MD5 (as coreutils.js has them) ---------- */
@@ -405,44 +405,89 @@ function lsfdRows(){
     if(/bash$/.test(exe))fd(255,{FLAGS:'rdwr,cloexec'});
   });
   return rows}
-/* libsmartcols' filter: expressions of columns, numbers, strings, true/false; and/or/not, the comparisons, =~ and !~ */
-function lsfdFilter(expr,colnames){
-  var T=[],i=0,s=expr,m;
-  function err(msg){throw {filter:msg}}
-  while(i<s.length){var c=s.charAt(i);
-    if(/\s/.test(c)){i++;continue}
-    if(c==='('||c===')'){T.push({t:c});i++;continue}
-    m=/^(and|AND|&&|or|OR|\|\||not|NOT|!=|!~|!|eq|EQ|==|ne|NE|le|LE|<=|lt|LT|<|ge|GE|>=|gt|GT|>|=~|false|FALSE|true|TRUE)(?![A-Za-z0-9_.:-])/.exec(s.slice(i))||/^(&&|\|\||!=|!~|==|<=|>=|=~|!|<|>)/.exec(s.slice(i));
-    if(m){var w=m[1].toLowerCase(),map={'&&':'and','||':'or','!':'not','==':'eq','!=':'ne','<=':'le','<':'lt','>=':'ge','>':'gt','=~':'reg','!~':'nreg'};T.push({t:map[w]||w});i+=m[1].length;continue}
-    if((m=/^\d+\.\d+/.exec(s.slice(i)))){T.push({t:'num',v:parseFloat(m[0])});i+=m[0].length;continue}
-    if((m=/^\d+/.exec(s.slice(i)))){T.push({t:'num',v:+m[0]});i+=m[0].length;continue}
-    if((m=/^[A-Za-z_][A-Za-z0-9_.:-]*/.exec(s.slice(i)))){T.push({t:'col',v:m[0]});i+=m[0].length;continue}
-    if((m=/^"((?:\\.|[^"\\])*)"|^'((?:\\.|[^'\\])*)'/.exec(s.slice(i)))){T.push({t:'str',v:(m[1]!==undefined?m[1]:m[2]).replace(/\\(.)/g,'$1')});i+=m[0].length;continue}
-    err('syntax error, invalid character')}
-  var k=0,NM={num:'NUMBER',str:'STRING',col:'HOLDER',and:'AND',or:'OR',not:'NEG',eq:'EQ',ne:'NE',le:'LE',lt:'LT',ge:'GE',gt:'GT',reg:'REG',nreg:'NREG',true:'TRUE',false:'FALSE'};
-  function un(){var t=T[k];err('syntax error, unexpected '+(t?(t.t==='('||t.t===')'?"'"+t.t+"'":NM[t.t]):'end of file'))}
-  function prim(){var t=T[k];if(!t)un();
-    if(t.t==='('){k++;var e=bin(0);if(!T[k]||T[k].t!==')')un();k++;return e}
-    if(t.t==='not'){k++;return {op:'not',a:prim2()}}
-    if(t.t==='num'||t.t==='str'||t.t==='true'||t.t==='false'){k++;return {lit:t.t==='true'?true:t.t==='false'?false:t.v,kind:t.t}}
-    if(t.t==='col'){k++;var up=t.v.toUpperCase();if(colnames.indexOf(up)<0)throw {unknown:t.v};return {col:up}}
-    un()}
-  function prim2(){var a=prim();while(T[k]&&/^(eq|ne|le|lt|ge|gt|reg|nreg)$/.test(T[k].t)){var op=T[k++].t;a={op:op,a:a,b:prim()}}return a}
-  function bin(){var a=prim2();while(T[k]&&(T[k].t==='and'||T[k].t==='or')){var op=T[k++].t;a={op:op,a:a,b:prim2()}}return a}
-  var tree=bin();if(k<T.length)un();
-  return tree}
-function lsfdEval(n,row,types){
+/* libsmartcols 2.41's filter: its flex scanner and its bison grammar (filter-scanner.l, filter-parser.y), parsed as the LALR parser does,
+   on a stack, not by recursion: expr is a param, ( expr ), not expr, or expr op expr, with and/or below the comparisons and not, each
+   level left-associative. The parser's stack holds 10000 states (YYMAXDEPTH): a filter nested deeper is "memory exhausted"; a long
+   chain is not (it is reduced as it goes). Its messages are bison's verbose ones ("T_" taken off the first token name): where an expression
+   must start, or after one inside ( ), only "unexpected X"; after the whole one, "expecting end of file". A character no rule takes is
+   echoed to the standard output (flex's default), as are what follows. Columns are looked up once it parses, each unknown one told */
+var LSFD_KW={and:'and',AND:'and',or:'or',OR:'or',not:'not',NOT:'not',eq:'eq',EQ:'eq',ne:'ne',NE:'ne',le:'le',LE:'le',lt:'lt',LT:'lt',ge:'ge',GE:'ge',gt:'gt',GT:'gt',
+  false:'false',FALSE:'false',true:'true',TRUE:'true'};
+var LSFD_TN={num:'NUMBER',float:'FLOAT',str:'STRING',col:'HOLDER',and:'AND',or:'OR',not:'NEG',eq:'EQ',ne:'NE',le:'LE',lt:'LT',ge:'GE',gt:'GT',reg:'REG',nreg:'NREG',
+  true:'TRUE',false:'FALSE',badnum:'INVALID_NUMBER',"'":'invalid token','(':"'('",')':"')'",end:'end of file'};
+function lsfdFilter(s,colnames){
+  var i=0,junk='',pending=null,m,stack=[],unknown=[];
+  function fail(msg){throw {filter:msg,junk:junk}}
+  var RX={id:/[a-zA-Z][a-zA-Z_.%:\/\-0-9]*/y,fl:/\d+\.\d+/y,sz:/(\d+)([KMGTPEZY])(iB)?/y,int:/\d+/y,str:/"[^"\n]*"|'[^'\n]*'/y,op:/&&|\|\||!=|!~|==|<=|>=|=~|!|<|>|\(|\)|'/y};
+  function at(k){var r=RX[k];r.lastIndex=i;m=r.exec(s);if(m)i+=m[0].length;return m}
+  function lex(){ /* the next token, as flex matches them: the longest match, the first rule on a tie */
+    for(;;){
+      if(i>=s.length)return {t:'end'};
+      var c=s.charAt(i);
+      if(c===' '||c==='\t'||c==='\n'){i++;continue}
+      if(at('id'))return P.has(LSFD_KW,m[0])?{t:LSFD_KW[m[0]]}:{t:'col',v:m[0]};
+      if(at('fl'))return {t:'float',v:parseFloat(m[0])};
+      if(at('sz')){var v=BigInt(m[1])*(1n<<BigInt(10*('KMGTPEZY'.indexOf(m[2])+1))); /* strtosize: K, M, G ... as powers of 1024 */
+        if(v>18446744073709551615n){pending='"'+m[0]+'" number too large';return {t:'badnum'}}return {t:'num',v:Number(v)}}
+      if(at('int'))return {t:'num',v:Number(m[0])};
+      if(at('str'))return {t:'str',v:m[0].slice(1,-1)};
+      if(at('op')){var map={'&&':'and','||':'or','!':'not','==':'eq','!=':'ne','<=':'le','<':'lt','>=':'ge','>':'gt','=~':'reg','!~':'nreg'};return {t:map[m[0]]||m[0]}}
+      junk+=c;i++}}
+  function unexpected(t,top){fail('syntax error, unexpected '+LSFD_TN[t.t]+(top?', expecting end of file':''))}
+  function push(x){stack.push(x);if(stack.length+1>=10000)fail('memory exhausted')}
+  var PREC={and:1,or:1,eq:2,ne:2,le:2,lt:2,ge:2,gt:2,reg:2,nreg:2},la=lex();
+  for(;;){
+    var n=stack.length,top=stack[n-1];
+    if(!n||!top.e){ /* an expression must start here */
+      if(la.t==='('||la.t==='not'){push(la);la=lex();continue}
+      if(/^(num|float|str|col|true|false)$/.test(la.t)){push(la);var p;
+        if(la.t==='col'){var up=la.v.toUpperCase();if(colnames.indexOf(up)<0)unknown.push(la.v);p={col:up}}
+        else p={lit:la.t==='true'?true:la.t==='false'?false:la.v,kind:la.t==='float'?'num':la.t};
+        stack[stack.length-1]={e:p};la=lex();continue}
+      if(la.t==='badnum'){push(la);fail(pending)}
+      unexpected(la,false)}
+    var below=stack[n-2];
+    if(below&&below.t==='not'){stack.splice(n-2,2,{e:{op:'not',a:top.e}});continue}
+    if(below&&P.has(PREC,below.t)&&!(P.has(PREC,la.t)&&PREC[la.t]>PREC[below.t])){stack.splice(n-3,3,{e:{op:below.t,a:stack[n-3].e,b:top.e}});continue}
+    if(P.has(PREC,la.t)){push(la);la=lex();continue}
+    if(below&&below.t==='('){if(la.t!==')')unexpected(la,false);push(la);stack.splice(n-2,3,top);la=lex();continue}
+    if(la.t==='end')break;
+    unexpected(la,true)}
+  if(unknown.length)throw {unknown:unknown,junk:junk};
+  return {tree:stack[0].e,junk:junk}}
+/* the filter for one row: and and or as far as they need, not; a comparison casts both sides to one type (an expression is a boolean),
+   as filter-expr.c guesses it. Walked on a stack of its own */
+function lsfdEval(root,row,types){
   function val(x){if(x.col){var v=row[x.col];return {v:v==null?'':v,t:types[x.col]}}return {v:x.lit,t:x.kind==='num'?'NUMBER':x.kind==='str'?'STRING':'BOOLEAN'}}
-  function truth(x){if(x.op)return lsfdEval(x,row,types);var a=val(x);if(a.t==='BOOLEAN')return a.v===true||a.v==='1'||a.v===1;return a.v!==''&&a.v!=null}
-  switch(n.op){
-  case 'and':return truth(n.a)&&truth(n.b);case 'or':return truth(n.a)||truth(n.b);case 'not':return !truth(n.a);
-  case 'reg':case 'nreg':var s=String(val(n.a).v),src=String(val(n.b).v),re; /* each pattern made once for the whole filter */
-    if(!n.rx||n.rx.src!==src){n.rx={src:src,re:null};try{n.rx.re=D.safeRe(src)}catch(e){}}re=n.rx.re;if(!re)return false;return n.op==='reg'?re.test(s):!re.test(s);
-  default:
-    if(!n.op)return truth(n);
-    var A=val(n.a),B=val(n.b),num=A.t==='NUMBER'||B.t==='NUMBER'||A.t==='FLOAT'||B.t==='FLOAT',x=A.v,y=B.v;
-    if(num){if(x===''||y==='')return false;x=+x;y=+y}else{x=String(x);y=String(y)}
-    return n.op==='eq'?x===y:n.op==='ne'?x!==y:n.op==='lt'?x<y:n.op==='le'?x<=y:n.op==='gt'?x>y:x>=y}}
+  function truth(x){var a=val(x);if(a.t==='BOOLEAN')return a.v===true||a.v==='1'||a.v===1;return a.v!==''&&a.v!=null}
+  function cast(v,from,to){
+    if(to==='BOOLEAN')return from==='BOOLEAN'?v===true||v==='1'||v===1:from==='STRING'?v!==''&&/^(1|true|y.*)$/i.test(String(v)):+v>0;
+    if(to==='STRING')return from==='BOOLEAN'?(v===true||v==='1'||v===1?'true':'false'):String(v);
+    return from==='BOOLEAN'?(v===true||v==='1'||v===1?1:0):v===''?null:+v}
+  function cmp(n,va,vb){
+    var A,B,x,y;
+    if(!n.a.op&&!n.b.op){A=val(n.a);B=val(n.b);
+      if(n.op==='reg'||n.op==='nreg'){var s=String(A.v),src=String(B.v),re; /* each pattern made once for the whole filter */
+        if(!n.rx||n.rx.src!==src){n.rx={src:src,re:null};try{n.rx.re=D.safeRe(src)}catch(e){}}re=n.rx.re;if(!re)return false;return n.op==='reg'?re.test(s):!re.test(s)}
+      var num=A.t==='NUMBER'||B.t==='NUMBER'||A.t==='FLOAT'||B.t==='FLOAT';x=A.v;y=B.v;
+      if(num){if(x===''||y==='')return false;x=+x;y=+y}else{x=String(x);y=String(y)}}
+    else{A=n.a.op?{v:va,t:'BOOLEAN'}:val(n.a);B=n.b.op?{v:vb,t:'BOOLEAN'}:val(n.b);
+      var t=A.t===B.t?A.t:n.a.col&&!n.b.col?B.t:A.t;if(t==='NUMBER'&&(A.t==='FLOAT'||B.t==='FLOAT'))t='FLOAT';
+      x=cast(A.v,A.t,t);y=cast(B.v,B.t,t);if(x===null||y===null)return false;
+      if(t==='BOOLEAN'){x=x?1:0;y=y?1:0}
+      if(n.op==='reg'||n.op==='nreg'){var r2=null;try{r2=D.safeRe(String(y))}catch(e){}if(!r2)return false;return n.op==='reg'?r2.test(String(x)):!r2.test(String(x))}}
+    return n.op==='eq'?x===y:n.op==='ne'?x!==y:n.op==='lt'?x<y:n.op==='le'?x<=y:n.op==='gt'?x>y:x>=y}
+  var S=[{n:root,k:0}],ret=false;
+  while(S.length){var f=S[S.length-1],n=f.n;
+    if(!n.op){ret=truth(n);S.pop();continue}
+    if(n.op==='not'){if(!f.k){f.k=1;S.push({n:n.a,k:0});continue}ret=!ret;S.pop();continue}
+    if(n.op==='and'||n.op==='or'){if(!f.k){f.k=1;S.push({n:n.a,k:0});continue}
+      if(f.k===1&&(n.op==='and'?ret:!ret)){f.k=2;S.push({n:n.b,k:0});continue}S.pop();continue}
+    if(!f.k){f.k=1;if(n.a.op){S.push({n:n.a,k:0});continue}}
+    if(f.k===1){if(n.a.op)f.va=ret;f.k=2;if(n.b.op){S.push({n:n.b,k:0});continue}}
+    if(n.b.op)f.vb=ret;
+    ret=cmp(n,f.va,f.vb);S.pop()}
+  return ret}
 var LSFD_COUNTERS=[['processes',"ASSOC == 'cwd'"],['root owned processes',"(ASSOC == 'cwd') && (UID == 0)"],['kernel threads',"(ASSOC == 'cwd') && KTHREAD"],['open files','FD >= 0'],
   ['RO open files',"(FD >= 0) and (MODE == 'r--')"],['WO open files',"(FD >= 0) and (MODE == '-w-')"],['shared mappings',"ASSOC == 'shm'"],['RO shared mappings',"(ASSOC == 'shm') and (MODE == 'r--')"],
   ['WO shared mappings',"(ASSOC == 'shm') and (MODE == '-w-')"],['regular files',"(FD >= 0) && (STTYPE == 'REG')"],['directories',"(FD >= 0) && (STTYPE == 'DIR')"],['sockets',"(FD >= 0) && (STTYPE == 'SOCK')"],
@@ -486,8 +531,14 @@ F.lsfd=function(a){
     var cn=(o.l?LSFD.thr:LSFD.def).map(function(n){return n==='MNT_ID'?'MNTID':n}),names=COLS.map(function(c){return c[0]});
     if(outarg!=null){var lst=outarg;if(lst.charAt(0)==='+')lst=lst.slice(1);else cn=[];lst.split(',').forEach(function(n){if(n==='')return;var up=n.toUpperCase();if(!byName[up])bad('unknown column: '+n);cn.push(up)})}
     var types={};COLS.forEach(function(c){types[c[0]]=c[3]});
-    function compile(e){try{return lsfdFilter(e,names)}catch(x){if(x.unknown)bad('unknown column: '+x.unknown);if(x.filter)bad('failed to parse "'+e+'": '+x.filter);throw x}}
-    var flt=filters.length?compile(filters.length===1?filters[0]:filters.map(function(f){return '('+f+')'}).join(' and ')):null;
+    var junk=''; /* what the scanner echoed, on the standard output when lsfd ends */
+    function compile(e){if(e==='')return null; /* an empty filter is none */
+      try{var r=lsfdFilter(e,names);junk+=r.junk;return r.tree}
+      catch(x){if(x.junk)junk+=x.junk;function end(){if(junk){var J=[junk];J.open=true;say(J)}st(1);throw 0}
+        if(x.unknown){x.unknown.forEach(function(u){err('lsfd: unknown column: '+u)});end()}
+        if(x.filter){err('lsfd: failed to parse "'+e+'": '+x.filter);end()}throw x}}
+    var fe=null;filters.forEach(function(f){fe=fe===null?f:'('+fe+')and('+f+')'}); /* -Q and -i, joined as append_filter_expr does */
+    var flt=fe===null?null:compile(fe);
     if(dump){var sp=counters.length?counters:LSFD_COUNTERS;say([counters.length?'custom counter specs:':'default counter specs:'].concat(sp.map(function(s){return '\t'+s[0]+':'+s[1]})));st(0);throw 0}
     var ctr=(summary&&summary!=='never')?(counters.length?counters:LSFD_COUNTERS).map(function(s){return [s[0],compile(s[1]),0]}):null;
     var rows=lsfdRows();
@@ -495,12 +546,14 @@ F.lsfd=function(a){
     if(flt)rows=rows.filter(function(r){return lsfdEval(flt,r,types)});
     if(ctr)rows.forEach(function(r){ctr.forEach(function(c){if(lsfdEval(c[1],r,types))c[2]++})});
     var tw=P.piped&&P.piped()?0:(+E.COLUMNS||(D.TT&&D.TT.cols)||80);
-    function emit(cols,R,name){if(o.J)return say(scolsJson(cols,R,{name:name}));if(o.r)return say(scolsRaw(cols,R,{noheadings:o.n}));if(R.length)say(scolsTable(cols,R,{termwidth:tw,noheadings:o.n}))}
+    function out(L){if(junk&&L.length){L[0]=junk+L[0];junk=''}say(L)}
+    function emit(cols,R,name){if(o.J)return out(scolsJson(cols,R,{name:name}));if(o.r)return out(scolsRaw(cols,R,{noheadings:o.n}));if(R.length)out(scolsTable(cols,R,{termwidth:tw,noheadings:o.n}))}
     if(summary!=='only'||!ctr){
       var cols=cn.map(function(n){var c=byName[n];return {name:n,whint:c[1],right:c[2].indexOf('RIGHT')>=0,trunc:c[2].indexOf('TRUNC')>=0&&!o.u,json:c[3]}});
       emit(cols,rows.map(function(r){var a2=cn.map(function(n){var v=r[n];if(c0(n)==='BOOLEAN'&&!o.J)return v==null?'':v==='1'?'1':'0';return v});return a2}),'lsfd')}
     function c0(n){return types[n]}
     if(ctr){var sc=[{name:'VALUE',whint:0,right:true,json:'NUMBER'},{name:'COUNTER',whint:0,right:false,json:'STRING'}];emit(sc,ctr.map(function(c){return [c[2],c[0]]}),'lsfd-summary')}
+    if(junk){var J=[junk];J.open=true;say(J)}
     st(0);
   }catch(e){if(e!==0)throw e}
 };
