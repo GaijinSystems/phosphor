@@ -190,13 +190,17 @@ function words(s){return (s.match(/"(?:[^"]|"")*"|[^\s,]+/g)||[])}
 var QRE=/\/([a-z_]+)(=("(?:[^"]|"")*"|[^\s\/]+))?/gi; /* a qualifier, and its value, which may be quoted */
 function quals(s){var q=[];s.replace(QRE,function(m,k,v,x){q.push([k.toLowerCase(),x||''])});return q}
 
-var ILLFOL='%MAIL-E-ILLFOLNAM, illegal folder name';
+/* a folder name is 1 to 39 characters (MAILHELP); a longer one is refused as a value MAIL's commands do not take, before
+   anything else is looked at (VAX/VMS V4.6: SELECT, READ, DIRECTORY, FILE, COPY and MOVE). Quotes round a name go: SELECT
+   "A B" is folder A B */
+function unquote(a){return /^".*"$/.test(a)?a.slice(1,-1).replace(/""/g,'"'):a}
+function badValue(name){if(unquote(name).length<=39)return false;err('%MAIL-E-BADVALUE, \''+up(unquote(name))+'\' is an invalid keyword value');return true}
 function folderTo(name,copy,then){ /* FILE, MOVE, COPY: the message into folder name, made if asked */
   var m=current();
   if(!m){err('%MAIL-E-NOTREADIN, you aren\'t reading a message');then();return}
   if(!name){P.ask('_Folder: ',function(l){if(l===null||l===P.INT||!l.trim()){then();return}folderTo(l.trim(),copy,then)},true);return}
-  name=up(name);
-  if(name.length>39){err(ILLFOL);then();return} /* a folder name is 1 to 39 characters (MAILHELP) */
+  if(badValue(name)){then();return}
+  name=up(unquote(name));
   function go(){
     if(copy)S.all.push(Object.assign({},m,{f:name,body:m.body.slice(),isNew:false}));
     else{m.f=name;m.isNew=false;S.sel.gone.push(m)}
@@ -217,6 +221,11 @@ function extract(spec,q,then){ /* EXTRACT [/ALL /APPEND /NOHEADER] file: the mes
   if(all&&!M.length){err('%MAIL-E-NOTEXIST, folder '+S.sel.name+' does not exist');then();return}
   if(!spec){P.ask('_File: ',function(l){if(l===null||l===P.INT){then();return}extract(l.trim(),q,then)},true);return} /* asked again till it is given */
   var S0=X.parse(spec);if(!S0.dot){S0.typ='txt';S0.dot=true}
+  /* a file it may not make or write: OPENOUT with the spec as RMS has it, its version left off (VAX/VMS V4.6: EXTRACT,
+     /APPEND and /ALL into a directory the guest may not write, a directory not there, a file there with /APPEND) */
+  function openout(){err.apply(null,['%MAIL-E-OPENOUT, error opening '+X.fullSpec(S0)+' as output'].concat([].slice.call(arguments)));then()}
+  var D=X.pick(X.fullSpec(S0)).dir;
+  if(!D){openout('-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');return}
   var L=[];
   M.forEach(function(m,i){
     if(i)L.push('','','');
@@ -225,7 +234,7 @@ function extract(spec,q,then){ /* EXTRACT [/ALL /APPEND /NOHEADER] file: the mes
   if(all)S.cur=null;
   var a=has('append')&&X.append(S0,['','',''].concat(L));
   if(a===true){then();return} /* /APPEND: after what the file has, and nothing said */
-  if(a){err('%MAIL-E-OPENOUT, error opening '+a+' as output','-RMS-E-PRV, insufficient privilege or file protection violation');then();return} /* a file the user may not write: as DCL's APPEND */
+  if(a||!P.mayPut(D)){openout('-RMS-E-PRV, insufficient privilege or file protection violation');return}
   var v=X.writeNew(S0,L);
   if(v)P.typeLine('%MAIL-I-CREATED, '+X.fullSpec(Object.assign({},S0,{ver:String(v)}))+' created');
   then();
@@ -251,7 +260,7 @@ function setShow(isSet,rest,then){
   if(is('wastebasket_name',3)){
     if(!isSet){P.typeLine('The wastebasket folder name is '+s.wb+'.');then();return}
     if(!v){P.ask('_Folder: ',function(l){if(l===null||l===P.INT||!l.trim()){then();return}setShow(true,'WASTEBASKET_NAME '+l,then)},true);return}
-    if(v.length>39){err(ILLFOL);then();return}
+    if(badValue(v)){then();return} /* as SELECT's (unverified for SET WASTEBASKET_NAME) */
     var old=s.wb;s.wb=up(v);S.all.forEach(function(m){if(m.f===old)m.f=s.wb});save();done();return;
   }
   if(is('copy_self',3)){
@@ -315,6 +324,7 @@ function command(line,then){
   var t=line.trim();
   if(!t){if(S.back&&S.cur&&S.sel.list.indexOf(S.cur)>=0){S.back=false;show(S.sel.list.indexOf(S.cur),then);return}if(S.more)page(then);else readNext(then);return}
   S.more=null;S.back=false;
+  if(/^\d+$/.test(t))t='READ '+t; /* a number alone reads that message, as READ n */
   var m=t.match(/^([a-z_]+)([\s\S]*)$/i);
   if(!m){cli('verb',t.split(/[\s\/]/)[0]);then();return}
   var v=verb(m[1]),rest=m[2],q=quals(rest),arg=rest.replace(QRE,'').trim();
@@ -324,9 +334,15 @@ function command(line,then){
   if(badq){err('%CLI-W-IVQUAL, unrecognized qualifier - check validity, spelling, and placement',' \\'+up(badq[0])+'\\');then();return}
   function has(name){return q.some(function(x){return x[0].length>=2&&name.indexOf(x[0])===0})}
   function edits(c){var e=q.filter(function(x){return x[0].length>=2&&/^(no)?edit/.test(x[0])})[0];return e?!/^no/.test(e[0]):S.edit.indexOf(c)>=0} /* /EDIT, or MAIL/EDIT's default */
+  if(/^(read|directory|select|file|move|copy)$/.test(v)&&!/^-?\d+$/.test(arg)&&badValue(arg)){then();return}
+  if(/^(read|directory|select)$/.test(v))arg=unquote(arg);
   switch(v){
     case 'read':
-      if(/^\d+$/.test(arg)){if(noFolder()){then();return}if(+arg<1){err('%MAIL-E-NOTEXIST, message number '+(+arg)+' does not exist');then();return}show(Math.min(+arg,S.sel.list.length)-1,then);return} /* a number past the last reads the last (V4.6) */
+      if(/^-?\d+$/.test(arg)){ /* READ n (VAX/VMS V4.6): a number past the last, or below 0, reads the last; 0 is no number, the next */
+        if(noFolder()){then();return}
+        if(+arg===0){readNext(then);return}
+        show(+arg<0?S.sel.list.length-1:Math.min(+arg,S.sel.list.length)-1,then);return;
+      }
       if(arg){if(!select(arg,true)){err('%MAIL-E-NOTEXIST, folder '+up(arg)+' does not exist');then();return}}
       readNext(then);return;
     case 'next':readNext(then);return;

@@ -32,6 +32,7 @@ LNM.system=sysLogicals();
 function tt(){return P.vmsTT||'TXA2'} /* the terminal this process has: the visitor's own line, or the console, OPA0: (wreck.js) */
 function newProcess(){ /* a login: the process's and the job's own names, and the default device */
   var home=dirName(P.st.home,DEFDEV),dev=home.replace(/\[.*$/,''),t=tt();
+  WHO=null;
   LNM.process={'SYS$COMMAND':'_'+t+':','SYS$DISK':DEFDEV,'SYS$ERROR':'_'+t+':','SYS$INPUT':'_'+t+':','SYS$OUTPUT':'_'+t+':','TT':t+':'};
   LNM.job={'SYS$LOGIN':home,'SYS$LOGIN_DEVICE':dev,'SYS$SCRATCH':home};
 }
@@ -368,7 +369,7 @@ verb('initialize',3,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_Label: ':'_Device: ');return}
   var d=devName(a[0]);
   if(d==='DUA0:'||d==='DUA1:'&&!DUA1OFF){err('%INIT-F-DEVMOUNT, device is already mounted');return}
-  if(d==='DUA1:'){if(!bypass())err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return} /* dismounted: SYSTEM may write a new volume on it (the guest's words unverified) */
+  if(d==='DUA1:'){if(!bypass())err('%INIT-F-NOPRIV, no privilege for attempted operation');return} /* dismounted: SYSTEM may write a new volume on it, the guest may not (VAX/VMS V4.6) */
   if(d==='MUA0:'){err('%INIT-F-VOLINV, volume is not software enabled');return} /* no tape on the drive */
   err('%INIT-F-NOSUCHDEV, no such device available');
 },['access','accessed','cluster_size','data_check','density','directories','erase','extension','file_protection','groups','headers','highwater','index','label','maximum_files','overhead','override','owner_uic','protection','share','structure','system','user_name','verified','windows']);
@@ -559,7 +560,7 @@ var SHOWK=[
         return pid(u.tt)+' '+up(u.user).slice(0,15).padEnd(16)+'LEF      4       27   0 00:00:00.84       388    181'}))); /* the other one waits for its terminal */
   }],
   ['process',1,['accounting','all','continuous','identification','memory','output','privileges','quotas','subprocesses'],function(me){
-    say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+me,'Pid: '+pid(tt())+'   Proc. name: '+me.slice(0,15).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: '+tt()+':']);
+    say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+(WHO?WHO.user:me),'Pid: '+pid(tt())+'   Proc. name: '+(WHO?WHO.proc:me.slice(0,15)).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: '+tt()+':']);
   }],
   /* SHOW MEMORY and SHOW DEVICES in VAX/VMS V4.6's layouts: each count right-aligned in a column of twelve; the devices
      by class, disks, tapes, terminals, printers, each class under its own heading */
@@ -689,7 +690,7 @@ verb('write',2,function(a,q,raw){
 verb('exit',3,function(){if(P.inScript())P.loop('exit')}); /* the end of a command procedure; at the prompt, nothing */
 verb('logout',2,function(a,q){
   if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
-  P.say(['  '+up(P.st.user).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
+  P.say(['  '+(WHO?WHO.user:up(P.st.user)).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
   SYM={local:{},global:{}}; /* the process's symbols go with it, and its prompt, and its logical names */
   promptBack();
   LNM.process={};LNM.job={};
@@ -971,9 +972,13 @@ function diffSections(X,Y){ /* the runs where the files differ, by their longest
 /* symbols: NAME = expression and NAME := string define a local one, == and :== a global one; SHOW SYMBOL shows them.
    An expression here is integers, "strings" and symbols, with + - * / and parentheses */
 var SYM={local:{},global:{}};
+/* WHO: a process LOGINOUT let in on the console with no SYSUAF.DAT to check it against: the user name as typed and the
+   process name _OPA0:, though its UIC and privileges are SYSTEM's (wreck.js); null for any other */
+var WHO=null;
+P.vmsWho=function(w){WHO=w};
 P.vmsProcess=function(s){ /* what a process has of its own, to put aside while the visitor is at the other terminal (wreck.js), and to give back */
-  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt]};
-  SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
+  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO};
+  SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;WHO=s.who||null;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
 };
 P.vmsNewProcess=function(){SYM={local:{},global:{}};promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
 function symErr(name){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling',' \\'+up(name)+'\\')}

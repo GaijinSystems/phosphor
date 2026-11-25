@@ -39,12 +39,12 @@ function newest(p){ /* the newest version of the file p names, or null */
    (S,O,G,W): on SYS$LIBRARY:DCLTABLES.EXE, a login without access fails at once ("Error activating command interpreter
    tables DCLTABLES"); on LOGINOUT.EXE, the image installed at the start serves until the next one, after which a process
    without access cannot run it to log out; on SYSUAF.DAT nothing changes, as LOGINOUT reads it with its own privileges.
-   Which of R and E the tables need is not known here: E is taken (unverified) */
-function lacks(code,user,bit){
+   The tables need R or E: the world's R alone, or E alone, lets the guest in, and neither does not (V4.6, under SIMH) */
+function lacks(code,user,bits){ /* the user has none of bits */
   if(!code||user===P.profile.rootName)return false;
   var cats=user===P.profile.alsoRoot?'SGW':'W',m,got='';
   for(var i=0;i<cats.length;i++){m=new RegExp(cats.charAt(i)+':([RWED]*)').exec(code);if(m)got+=m[1]}
-  return got.indexOf(bit)<0;
+  return !bits.split('').some(function(b){return got.indexOf(b)>=0});
 }
 function there(k){return !!newest(F[k])} /* the file is there */
 function stage(){ /* where the start stops: null when it comes up whole */
@@ -72,7 +72,7 @@ P.vmsProtected=function(n){ /* SET PROTECTION on a file: kept with the damage, s
   o[p]=n.vprot;W.mark({prot:o});
 };
 P.vmsLogoutShut=function(user){return lacks(LOGOUT,user,'E')}; /* LOGINOUT.EXE as it was installed at this start */
-P.vmsTablesShut=function(user){var n=newest(F.dcltables);return !!W&&W.on&&!!n&&lacks(n.vprot,user,'E')}; /* DCLTABLES, at a login */
+P.vmsTablesShut=function(user){var n=newest(F.dcltables);return !!W&&W.on&&!!n&&lacks(n.vprot,user,'RE')}; /* DCLTABLES, at a login */
 var DROP=null; /* the prompts the site set, while a failed login has the line */
 P.vmsLineDrop=function(){ /* the login failed once LOGINOUT had the line: DCL never starts, and Username: is asked again (the RETURN
   VAX/VMS V4.6 waits for first is not waited for here) */
@@ -106,6 +106,7 @@ function start(){
 function upTo(re){var seen=false;W.bootLines(function(t){if(seen)return null;if(re.test(t))seen=true;return true})} /* the boot lines, to the one re matches */
 function before(re){W.bootLines(function(t){return re.test(t)?null:true})} /* the boot lines before the one re matches */
 function halted(){MODE=null;HALTED=DEAD=true;RESUME=null;dim('(the VAX has halted. ^P gets the console.)')}
+var AGAIN=[]; /* what CONTINUE runs into next, after a failed start's halt */
 function hung(){MODE=null;RESUME=function(){MODE=null};dim('(nothing more comes. ^P gets the console.)')}
 function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, and the STARTUP process */
   var g=stage();
@@ -115,8 +116,14 @@ function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, a
     (function date(quiet){RESUME=function(){date(true)};ask('date',quiet?'':'Please enter the date and time (DD-MMM-YYYY HH:MM): ',function(){W.reinstall()})})();
     return;
   }
+  AGAIN=[];
   if(g==='vmb'){before(/^SYSBOOT>/);P.typeLine('%BOOT-F-Unable to locate BOOT file');halted();return} /* VMB, with no SYSBOOT.EXE (VAX/VMS V4.6) */
-  if(g==='sysboot'){before(/^%%/);P.typeLine('');P.typeLine('%SYSBOOT-F-Unable to locate SYS.EXE');halted();return} /* SYSBOOT, with no SYS.EXE */
+  if(g==='sysboot'){ /* SYSBOOT, with no SYS.EXE; CONTINUE from its halt goes on to its next error and halts again, twice
+    (VAX/VMS V4.6, under SIMH) */
+    before(/^%%/);P.typeLine('');P.typeLine('%SYSBOOT-F-Unable to locate SYS.EXE');
+    AGAIN=['%SYSBOOT-E-End of file error reading SYS.EXE','%SYSBOOT-F-Unexpected Exception'];
+    halted();return;
+  }
   if(g==='startup'||g==='nostartup'){ /* the STARTUP process: with no LOGINOUT, DCL or DCLTABLES it never runs, and with no STARTUP.COM
     LOGINOUT cannot open its input; either way no OPCOM, no SET LOGINS, and no logins (VAX/VMS V4.6) */
     upTo(BANNER);P.typeLine('');P.typeLine('');
@@ -256,7 +263,7 @@ function opaUser(quiet){
   ask('o-user',quiet?'':P.profile.loginPrompt,function(name){
     var n=name.trim().toLowerCase(),R=P.profile;
     if(!n){opaUser();return}
-    if(WHERE==='OPA0'&&P.vmsUafGone&&P.vmsUafGone()){uafLogin(0);return}
+    if(WHERE==='OPA0'&&P.vmsUafGone&&P.vmsUafGone()){uafLogin(0,false,name.trim());return}
     if(n===R.user){logIn(n);return} /* the guest, with no password */
     opaWord(n,n===R.rootName?R.rootPassword:n===R.alsoRoot?R.alsoRootWord:null);
   });
@@ -270,14 +277,16 @@ function opaWord(n,w,quiet){
     opaIdle();
   },true);
 }
-/* With SYSUAF.DAT gone, LOGINOUT lets the console in: it asks the password twice, and DCL's prompt follows, with no welcome
-   (VAX/VMS V4.6, under SIMH, Username: SYSTEM on OPA0:). The process is taken as SYSTEM's whatever the name: unverified */
-function uafLogin(k,quiet){
-  RESUME=function(){uafLogin(k,true)};
+/* With SYSUAF.DAT gone, LOGINOUT lets the console in, whatever the name: it asks the password twice, and DCL's prompt
+   follows, with no welcome. The process has the name typed as its user name, _OPA0: as its process name, SYSTEM's UIC and
+   every privilege, and SYS$SYSROOT:[SYSEXE] as its default (VAX/VMS V4.6, under SIMH: FOO, GUEST and SYSTEM on OPA0:) */
+function uafLogin(k,quiet,name){
+  RESUME=function(){uafLogin(k,true,name)};
   ask('o-word',quiet?'':'Password: ',function(){
-    if(!k){uafLogin(1);return}
-    become({user:P.profile.rootName,home:'/sys0/sysmgr',cwd:'/sys0/sysmgr',login:P.now()});
-    P.vmsNewProcess();OPA0IN=true;dcl();
+    if(!k){uafLogin(1,false,name);return}
+    become({user:P.profile.rootName,home:'/sys0/sysexe',cwd:'/sys0/sysexe',login:P.now()});
+    P.vmsNewProcess();if(P.vmsWho)P.vmsWho({user:name.toUpperCase(),proc:'_OPA0:'});
+    OPA0IN=true;dcl();
   },true);
 }
 function logIn(n){
@@ -354,7 +363,8 @@ function consoleAsk(){
     if(/^SE(T)? T(E(R(M(I(N(A(L)?)?)?)?)?)?)? PR(O(G(R(A(M)?)?)?)?)?$/.test(l)){toVms();return}
     if(/^C(O(N(T(I(N(U(E)?)?)?)?)?)?)?$/.test(l)){
       if(!HALTED){P.typeLine('?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED');consoleAsk();return}
-      if(DEAD){consoleAsk();return} /* a start that failed halts again where it did: unverified */
+      if(DEAD&&AGAIN.length){CIO=false;P.typeLine('');P.typeLine(AGAIN.shift());halted();return}
+      if(DEAD){consoleAsk();return} /* VMB's halt, or SYSBOOT's last: what CONTINUE does there is not known here (unverified) */
       HALTED=false;toVms();return;
     }
     if(/^(I(N(I(T(I(A(L(I(Z(E)?)?)?)?)?)?)?)?)?|U(N(J(AM?)?)?)?)$/.test(l)){consoleAsk();return}
@@ -391,36 +401,41 @@ function sa(quiet){
   });
 }
 /* its one command, BACKUP: input, output, with the qualifiers. Anything else is not a verb it knows; the kit's REQUIRED save
-   set on the tape on MUA0: restored onto DUA0: brings the system back. (Seen under SIMH: %CLI-W-IVVERB for another verb, the
-   devices with their SABKUP$ names, and BACKUP-I-PROCDONE and the questions after a restore. What it says of a save set the
-   tape does not hold, or of a command left short, is not known here: unverified wording) */
+   set on the tape on MUA0: restored onto DUA0: brings the system back. A fatal error ends the operation as a restore does:
+   the question whether to do another, asked again whole for any answer but YES. (Seen under SIMH: %CLI-W-IVVERB for
+   another verb, and $ again; BACKUP-I-PROCDONE and the question after a restore; a save set not on the volume, from the
+   kit's disk: "%BACKUP-F-OPENIN, error opening DUA3:[000000]NOSUCH.BCK; as input", NOSUCHFILE and the question. The tape's
+   own form of that spec, the other errors' words, and a command left short are not known here: unverified) */
 function backup(l){
   var w=l.toUpperCase().replace(/\s*\/\s*/g,'/').split(/\s+/),v=w[0].split('/'),q=v.slice(1);
   if(!/^BAC(K(U(P)?)?)?$/.test(v[0])){P.typeLine('%CLI-W-IVVERB, unrecognized command verb - check validity and spelling');P.typeLine(' \\'+v[0]+'\\');sa();return}
   var a=w.slice(1).map(function(x){var p=x.split('/');q=q.concat(p.slice(1));return p[0]}).filter(Boolean);
   if(a.length<2){P.typeLine('%CLI-W-INSFPRM, missing command parameters - supply all required parameters');sa();return}
   var from=a[0].replace(/^_/,'').replace(/^SABKUP\$/,''),to=a[1].replace(/^_/,'').replace(/^SABKUP\$/,''),m=/^MUA0:(.*)$/.exec(from);
-  if(!m||!q.some(function(x){return /^SAV/.test(x)})){P.typeLine('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');sa();return}
+  if(!m||!q.some(function(x){return /^SAV/.test(x)})){P.typeLine('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');another();return}
   var set=m[1].replace(/;\d*$/,'').replace(/\.$/,'');
-  if(set!=='REQUIRED'){P.typeLine('%BACKUP-F-OPENIN, error opening _SABKUP$MUA0:'+m[1]+' as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');sa();return}
-  if(!/^DUA0:?$/.test(to)){P.typeLine('%BACKUP-F-OPENOUT, error opening _SABKUP$'+to+' as output');P.typeLine('-SYSTEM-W-NOSUCHDEV, no such device available');sa();return}
+  if(set!=='REQUIRED'){ /* the save set's spec as RMS has it: the volume's [000000], type BCK if none, no version */
+    var nm=set.replace(/^\[[^\]]*\]/,''),dot=nm.indexOf('.')>=0;
+    P.typeLine('%BACKUP-F-OPENIN, error opening MUA0:[000000]'+nm+(dot?'':'.BCK')+'; as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');another();return;
+  }
+  if(!/^DUA0:?$/.test(to)){P.typeLine('%BACKUP-F-OPENOUT, error opening _SABKUP$'+to+' as output');P.typeLine('-SYSTEM-W-NOSUCHDEV, no such device available');another();return}
   P.pause(8000);
   P.queue(function(){
     if(q.some(function(x){return /^VE/.test(x)})){P.typeLine('%BACKUP-I-STARTVERIFY, starting verification pass');P.pause(3000)}
     P.queue(function(){
       W.mark({disk:'restored'});
       P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());
-      P.say(['If you do not want to perform another standalone BACKUP operation,','use the console to halt the system.','',
-        'If you do want to perform another standalone BACKUP operation, ','ensure the standalone application volume is online and ready.']);
-      again();
+      another();
     });
   });
 }
-function again(quiet){
-  RESUME=function(){again(true)};
+function another(quiet){ /* the question after an operation, and again whole after any answer but YES */
+  RESUME=function(){another(true)};
+  if(!quiet)P.say(['If you do not want to perform another standalone BACKUP operation,','use the console to halt the system.','',
+    'If you do want to perform another standalone BACKUP operation, ','ensure the standalone application volume is online and ready.']);
   ask('backup',quiet?'':'Enter "YES" to continue: ',function(l){
     if(/^Y(E(S)?)?$/i.test(l.trim())){standalone();return}
-    again();
+    another();
   });
 }
 })(window.Phosphor);
