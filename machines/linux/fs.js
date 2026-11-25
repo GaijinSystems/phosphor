@@ -254,6 +254,10 @@ Phosphor.setup(function(P){
    'modprobe.d','modules-load.d','network','opt','perl','python3','python3.13','rc0.d','rc1.d','rc2.d','rc3.d','rc4.d','rc5.d','rc6.d','rcS.d','selinux','ssl','sysctl.d','systemd','terminfo',
    'tmpfiles.d','udev','X11','xdg','cron.hourly','cron.weekly','cron.monthly','cron.yearly','nethack'].forEach(function(d){if(!P.find('/etc/'+d,true))sys('/etc/'+d,'d')});
   sys('/etc/mtab','s',{sym:'../proc/self/mounts',size:19,mode:'lrwxrwxrwx'});
+  /* base-files' /usr/local: man is a link to share/man; libc6's dynamic loader, which /usr/lib64 links to (as ls -l shows them on trixie) */
+  sys('/usr/local/share/man','d');sys('/usr/local/man','s',{sym:'share/man',size:9,mode:'lrwxrwxrwx'});
+  sys('/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2','f',{bin:true,size:225672,mode:'-rwxr-xr-x',date:new Date(2026,5,29,21,37)});
+  sys('/usr/lib64/ld-linux-x86-64.so.2','s',{sym:'../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2',size:44,mode:'lrwxrwxrwx',date:new Date(2026,5,29,21,37)});
   sys('/etc/default/locale','s',{sym:'../locale.conf',size:14,mode:'lrwxrwxrwx'});
   sys('/etc/locale.conf','f',{body:['LANG=C.UTF-8']});
   sys('/etc/shadow','f',{prot:true,mode:'-rw-r-----',group:'shadow',size:1021});
@@ -291,6 +295,8 @@ Phosphor.setup(function(P){
   function since(){return (P.now()-ST.login)/1000+52}
   var M=D.mem;
   sys('/proc/version','f',{body:['Linux version '+D.krel+' (debian-kernel@lists.debian.org) (x86_64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) '+D.kbuild]});
+  sys('/proc/self/mounts','f',{mode:'-r--r--r--',body:function(){return D.mounts()}}); /* what is mounted (mount's list) */
+  sys('/proc/mounts','s',{sym:'self/mounts',size:11,mode:'lrwxrwxrwx'});
   sys('/proc/uptime','f',{body:function(){var s=since();return [s.toFixed(2)+' '+(s*1.96).toFixed(2)]}});
   sys('/proc/loadavg','f',{body:function(){return [D.loads().join(' ')+' 1/97 '+(700+Math.floor(since()/60))]}});
   /* the modules loaded: this server's kernel booted on its virtual hardware (a trixie system with the machine's packages, booted in QEMU as

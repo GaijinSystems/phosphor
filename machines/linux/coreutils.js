@@ -1646,10 +1646,21 @@ core('timeout',function(W){
   if(d===undefined){P.tryHelp('timeout','missing operand',125);return}
   var t=secs(d);if(isNaN(t)){P.tryHelp('timeout','invalid time interval '+q(d),125);return}
   if(!cmdW.length){P.tryHelp('timeout','missing operand',125);return}
-  if(cmdW[0]==='sleep'&&cmdW.length===2&&!isNaN(secs(cmdW[1]))&&t>0&&secs(cmdW[1])>t){ /* the command outlives its time: it is sent the signal, and timeout says so with 124 */
-    P.queue(function(){return P.sleep(t*1000)});P.queue(function(){P.status(keep?(sig==='KILL'||sig==='9'?137:143):124)});return;
-  }
-  runCmd('timeout',cmdW);
+  var sn=String(sig).replace(/^SIG/i,'').toUpperCase(),num=/^\d+$/.test(sn)?+sn:{HUP:1,INT:2,QUIT:3,KILL:9,USR1:10,USR2:12,ALRM:14,TERM:15,CONT:18,STOP:19}[sn];
+  if(!num){err('timeout: '+q(sig)+': invalid signal');err("Try 'timeout --help' for more information.");st(125);return}
+  if(t<=0){runCmd('timeout',cmdW);return}
+  var c=cmdW[0],at=c.indexOf('/')>=0?P.find(c):null;
+  if(c.indexOf('/')>=0?!at||at.type==='d':!P.has(P.paths,c)&&!(P.has(P.cmds,c)&&!P.builtin(c))){err('timeout: failed to run command '+qa(c)+': No such file or directory');st(127);return}
+  var verb=W.slice(0,i).some(function(x){return x==='-v'||x==='--verbose'}),name=P.nameOf(c)||c,sigName={1:'HUP',2:'INT',3:'QUIT',9:'KILL',10:'USR1',12:'USR2',14:'ALRM',15:'TERM',18:'CONT',19:'STOP'}[num]||String(num);
+  var done=P.deadline?P.deadline(t*1000,function(){ /* the time is up: the signal goes to the command (timeout.c), which dies of it */
+    if(verb)err('timeout: sending signal '+sigName+' to command '+q(name));
+    P.queue(function(){
+      if(num===9){P.typeLine('Killed');P.queue(function(){P.status(137,true)});return} /* KILL goes to timeout's own process group: it dies too, and the shell says so */
+      P.status(keep?128+num:124,keep);
+    });
+  }):null;
+  P.exec(cmdW.map(P.shQuote).join(' '));
+  if(done)done();
 });
 core('stdbuf',function(W){
   var i=0;while(i<W.length&&/^-([ioe].*|-(input|output|error)=.*)$/.test(W[i])){if(/^-[ioe]$/.test(W[i]))i++;i++}

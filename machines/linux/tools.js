@@ -24,7 +24,7 @@ function putFile(path,u,o){ /* write the bytes to path; o: date, mode of the fil
   var L=asLines(u);
   if(!P.writeFile(path,L,false))return false;
   var n=P.find(path,true);
-  if(n){n.bin=!isText(u);if(o&&o.date)n.date=o.date;if(o&&o.mode&&n.owner===P.st.user)n.mode=o.mode}
+  if(n){n.bin=!isText(u)&&u[0]===127&&u[1]===69&&u[2]===76&&u[3]===70;if(o&&o.date)n.date=o.date;if(o&&o.mode&&n.owner===P.st.user)n.mode=o.mode}
   return true;
 }
 function emit(u){say(asLines(u))} /* bytes to the standard output */
@@ -742,11 +742,12 @@ function gzipMain(me,a,raw,w){
           dest=x+suffix;u=nodeBytes(n);
         }
       }
-      return (dec||test?KIND.gzip.unpack(u):gzipOf(u,x==='-'||nameOpt==='n'?'':P.nameOf(x),x==='-'?0:src.date.getTime(),lv).then(function(d){return {data:d}})).then(function(r){res=r});
+      return (dec||test?KIND.gzip.unpack(u):gzipOf(u,x==='-'||nameOpt==='n'?'':P.nameOf(x),x==='-'||nameOpt==='n'?0:src.date.getTime(),lv).then(function(d){return {data:d}})).then(function(r){res=r});
     });
     P.queue(function(){
       if(!res)return;
-      if(res.bad){err('gzip: '+(x==='-'?'stdin':x)+': '+(res.bad==='magic'?'not in gzip format':'invalid compressed data--crc error'));rc=1;return}
+      if(res.bad==='magic'&&dec&&!test&&force&&(out||x==='-')){emit(u);return} /* -f to standard output: what is not gzip's is copied as it is (gzip.c get_method) */
+      if(res.bad){err('');err('gzip: '+(x==='-'?'stdin':x)+': ' /* gzip.c's messages about the data start with a newline */+(res.bad==='magic'?'not in gzip format':'invalid compressed data--crc error'));rc=1;return}
       if(test){if(verbose)err(x+':\t OK');return}
       if(out||x==='-'){
         if(!dec&&!P.piped()&&!force&&x!=='-'){err('gzip: compressed data not written to a terminal. Use -f to force compression.');err('For help, type: gzip -h');rc=1;return}
@@ -780,7 +781,7 @@ function gzList(ops){
       var n=P.unread(P.find(x));
       if(!n||n.type==='d'||n.prot){err('gzip: '+x+': '+(!n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'));return}
       var u=rawBytes(n),h=gzHead(u);
-      if(!h){err('gzip: '+x+': not in gzip format');return}
+      if(!h){err('');err('gzip: '+x+': not in gzip format');return} /* gzip.c: "\n%s: %s: not in gzip format\n" */
       rows.push([u.length,h.size,pct(u.length-h.at-8,h.size),unSuffix('gzip',x)||x]);T[0]+=u.length;T[1]+=h.size;T.last=h.at+8;
     });
   });
@@ -877,6 +878,8 @@ function packMain(kind,me,a,raw,w){
     });
     P.queue(function(){
       if(skip||!res)return;
+      if(res.bad==='magic'&&dec&&!test&&force&&(kind==='bzip2'||(kind==='xz'&&(out||x==='-'))))res={data:u}; /* -f: what is not theirs is copied as it is
+        (bzip2.c uncompressStream with forceOverwrite, to a file too; xz only to standard output, xz(1) --force) */
       if(res.bad){
         var nm=x==='-'?'(stdin)':x;
         if(kind==='bzip2')err(res.bad==='magic'?me+': '+nm+' is not a bzip2 file.':me+': Data integrity error when decompressing.');
@@ -960,10 +963,16 @@ cmd(['zstd','unzstd','zstdcat','zstdmt'],function(a,raw,w){packMain('zstd',w[0].
 /* the scripts that run the programs above with another */
 function viaPipe(dec,tool){return function(a,raw,w){
   var o=[],f=[];w.slice(1).forEach(function(x){(x.charAt(0)==='-'&&x.length>1&&!f.length?o:f).push(x)});
+  if(tool==='grep'){var k=/egrep$/.test(w[0])?'-E':/fgrep$/.test(w[0])?'-F':'';if(k)o.unshift(k)} /* the egrep and fgrep names are grep -E and grep -F (xzgrep, zgrep) */
   if(!f.length){P.exec(dec+' | '+tool+' '+o.map(shq).join(' '));return}
   if(tool==='grep'&&!o.some(function(x){return /^-[a-zA-Z]*e$/.test(x)})){o.push(shq(f.shift()))}
-  if(tool!=='grep'||f.length<2){P.exec(f.map(function(x){return dec+' -- '+shq(x)}).join('; ')+' | '+tool+' '+o.join(' '));return}
-  f.forEach(function(x){P.exec(dec+' -- '+shq(x)+' | '+tool+' '+o.join(' ')+' | sed '+shq('s|^|'+x.replace(/[|&\\]/g,'\\$&')+':|'))});
+  function has(c,long){return o.some(function(x){return x==='--'+long||/^-[a-zA-Z]+$/.test(x)&&x.indexOf(c)>0})}
+  var l=tool==='grep'&&(has('l','files-with-matches')||has('L','files-without-match'));
+  if(tool!=='grep'||f.length<2&&!l||has('h','no-filename')&&!l){P.exec((f.length>1?'(':'')+f.map(function(x){return dec+' -- '+shq(x)}).join('; ')+(f.length>1?')':'')+' | '+tool+' '+o.join(' '));return}
+  f.forEach(function(x){ /* each file's lines with its name before them; -l and -L: its name, by grep's answer */
+    if(l)P.exec(dec+' -- '+shq(x)+' | '+tool+' -q '+o.filter(function(y){return !/^(-[lL]|--files-with(out)?-match(es)?)$/.test(y)}).join(' ')+(has('L','files-without-match')?' || ':' && ')+'echo '+shq(x));
+    else P.exec(dec+' -- '+shq(x)+' | '+tool+' '+o.join(' ')+' | sed '+shq('s|^|'+x.replace(/[|&\\]/g,'\\$&')+':|'));
+  });
 }}
 cmd(['zgrep','zegrep','zfgrep'],viaPipe('gzip -cdfq','grep'));
 cmd(['zless','zmore'],viaPipe('gzip -cdfq','less'));
@@ -1649,11 +1658,48 @@ cmd(['nc','netcat'],function(a,raw,w){
   var W=w.slice(1),v=W.some(function(x){return /^-[a-z]*v/.test(x)}),f=W.filter(function(x,i){return x.charAt(0)!=='-'&&!/^-[pswiq]$/.test(W[i-1]||'')});
   if(W.indexOf('-h')>=0||!f.length&&!W.some(function(x){return /l/.test(x)&&x.charAt(0)==='-'})){err('[v1.10-50]\nconnect to somewhere:\tnc [-options] hostname port[s] [ports] ... \nlisten for inbound:\tnc -l -p port [-options] [hostname] [port]\noptions:\n\t-c shell commands\tas `-e\'; use /bin/sh to exec [dangerous!!]\n\t-e filename\t\tprogram to exec after connect [dangerous!!]\n\t-b\t\t\tallow broadcasts\n\t-g gateway\t\tsource-routing hop point[s], up to 8\n\t-G num\t\t\tsource-routing pointer: 4, 8, 12, ...\n\t-h\t\t\tthis cruft\n\t-i secs\t\t\tdelay interval for lines sent, ports scanned\n\t-k                      set keepalive option on socket\n\t-l\t\t\tlisten mode, for inbound connects\n\t-n\t\t\tnumeric-only IP addresses, no DNS\n\t-o file\t\t\thex dump of traffic\n\t-p port\t\t\tlocal port number\n\t-r\t\t\trandomize local and remote ports\n\t-q secs\t\t\tquit after EOF on stdin and delay of secs\n\t-s addr\t\t\tlocal source address\n\t-T type\t\t\tset TOS flag\n\t-t\t\t\tanswer TELNET negotiation\n\t-u\t\t\tUDP mode\n\t-v\t\t\tverbose [use twice to be more verbose]\n\t-w secs\t\t\ttimeout for connects and final net reads\n\t-C\t\t\tSend CRLF as line-ending\n\t-z\t\t\tzero-I/O mode [used for scanning]\nport numbers can be individual or ranges: lo-hi [inclusive];\nhyphens in port names must be backslash escaped (e.g. \'ftp\\-data\').');st(1);return}
   if(W.some(function(x){return x.charAt(0)==='-'&&/l/.test(x)})){P.input([],function(){});return} /* listening: nobody comes */
-  var h=f[0],port=f[1]||'';
-  if(!port){err('no port[s] to connect to');st(1);return}
-  if(isIp(h)){if(v)err(h+': inverse host lookup failed: Host name lookup failure');if(v)err('(UNKNOWN) ['+h+'] '+port+' ('+({'80':'http','22':'ssh','443':'https','25':'smtp'}[port]||'?')+') : '+(local(h)?'Connection refused':'Network is unreachable'));st(1);return}
-  if(local(h)){if(v)err('localhost [127.0.0.1] '+port+' ('+({'80':'http','22':'ssh','443':'https','25':'smtp'}[port]||'?')+') : Connection refused');st(1);return}
-  err(h+': forward host lookup failed: Host name lookup failure : Resource temporarily unavailable');st(1);
+  /* netcat-traditional 1.10-50's connect: the host by /etc/hosts (no name server answers), each port in turn, high to low in a range;
+     what each attempt says, as the guest sees it: the name it was given or looked up (-v), or (UNKNOWN), the address, the port and its
+     /etc/services name. One port: status 1; several: 0, and only -v says why each failed (none for a refused one) */
+  var opt=W.filter(function(x){return /^-[a-z]+$/i.test(x)}).join(''),u=/u/.test(opt),nn=/n/.test(opt),z=/z/.test(opt);
+  var h=f[0],ports=f.slice(1);
+  if(!ports.length){err('no port[s] to connect to');st(1);return}
+  var sv=P.find('/etc/services');
+  if(sv&&sv.later){P.queue(function(){return P.load(sv.later).then(function(ok){if(ok)delete sv.later})});P.queue(go);return} /* its text, first */
+  go();
+  function go(){
+  var hosts=(P.text(P.find('/etc/hosts'))||[]).map(function(l){return l.replace(/#.*/,'').trim().split(/\s+/)}).filter(function(r){return r.length>1});
+  var svc=(P.text(P.find('/etc/services'))||[]).map(function(l){return l.replace(/#.*/,'').trim().split(/\s+/)}).filter(function(r){return r.length>1}).map(function(r){var m=/^(\d+)\/(\w+)$/.exec(r[1]);return m&&{name:r[0],alias:r.slice(2),port:+m[1],proto:m[2]}}).filter(Boolean);
+  var proto=u?'udp':'tcp';
+  function portOf(x){
+    if(/^\d+$/.test(x)){var pv=(+x)&65535;return pv||null}
+    var r=svc.filter(function(e){return e.proto===proto&&(e.name===x||e.alias.indexOf(x)>=0)})[0];return r?r.port:null;
+  }
+  function nameOf(pn){var r=svc.filter(function(e){return e.proto===proto&&e.port===pn})[0];return r?r.name:'?'}
+  var ip=null,label=null;
+  if(isIp(h)){
+    ip=h;
+    if(v&&!nn){var r0=hosts.filter(function(r){return r[0]===h})[0];if(r0)label=r0[1];else err(h+': inverse host lookup failed: Host name lookup failure')}
+  }else{
+    if(nn){err("Can't parse "+h+' as an IP address');st(1);return}
+    var r1=hosts.filter(function(r){return r.slice(1).indexOf(h)>=0&&/^\d+\.\d+\.\d+\.\d+$/.test(r[0])})[0];
+    if(!r1&&h!==P.st.hostname){err(h+': forward host lookup failed: Host name lookup failure : Resource temporarily unavailable');st(1);return}
+    ip=r1?r1[0]:'127.0.1.1';label=h;
+  }
+  var list=[];
+  for(var k=0;k<ports.length;k++){
+    var pr=ports[k],m=/^([^-]+)-(.+)$/.exec(pr);
+    if(m){var lo=portOf(m[1]),hi=portOf(m[2]);if(!lo){err('invalid port '+m[1]);st(1);return}if(!hi){err('invalid port '+m[2]);st(1);return}
+      if(hi<lo)list.push(lo);else for(var q=hi;q>=lo;q--)list.push(q);continue}
+    var pn=portOf(pr);if(!pn){err('invalid port '+pr);st(1);return}
+    list.push(pn);
+  }
+  var one=list.length===1,refused=local(ip)||ip===P.debian.ip4;
+  list.forEach(function(pn){
+    if(one?(v||!z):v&&!refused)err((label||'(UNKNOWN)')+' ['+ip+'] '+pn+' ('+nameOf(pn)+') : '+(refused?'Connection refused':'Network is unreachable'));
+  });
+  st(one?1:0);
+  }
 });
 function timedOut(){var L=[],N=nsList();N.concat(N.slice(0,1)).slice(0,3).forEach(function(n){L.push(';; communications error to '+n+'#53: timed out')});return L}
 cmd('dig',function(a,raw,w){

@@ -355,7 +355,7 @@ P.versionOf=function(name,args){ /* --version given to a program (not a builtin,
 };
 
 /* ---------- the shell ---------- */
-var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
+var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','eval','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
 P.builtin=function(w){return BUILTIN.has(w)}; /* the shell's own commands: it forks for none of them */
 /* bash's own variables, worked out when they are read (variables.c): its version, where it is, the machine's name, who is running it and its
    parent. The login shell's parent is login (the serial getty's process); a shell started from another has that one as its parent. dash sets PPID only */
@@ -385,6 +385,7 @@ var SETO={allexport:0,braceexpand:1,emacs:1,errexit:0,errtrace:0,functrace:0,has
   noclobber:0,noexec:0,noglob:0,nolog:0,notify:0,nounset:0,onecmd:0,physical:0,pipefail:0,posix:0,privileged:0,verbose:0,vi:0,xtrace:0};
 var SETF={a:'allexport',B:'braceexpand',e:'errexit',E:'errtrace',T:'functrace',h:'hashall',H:'histexpand',k:'keyword',m:'monitor',C:'noclobber',n:'noexec',f:'noglob',
   b:'notify',u:'nounset',t:'onecmd',P:'physical',p:'privileged',v:'verbose',x:'xtrace'};
+P.monitorOff=function(){return !SETO.monitor}; /* set +m: the engine says nothing of how the jobs ended */
 var SHOPT={autocd:0,assoc_expand_once:0,cdable_vars:0,cdspell:0,checkhash:0,checkjobs:0,checkwinsize:1,cmdhist:1,compat31:0,compat32:0,compat40:0,compat41:0,compat42:0,
   compat43:0,compat44:0,complete_fullquote:1,direxpand:0,dirspell:0,dotglob:0,execfail:0,expand_aliases:1,extdebug:0,extglob:0,extquote:1,failglob:0,force_fignore:1,
   globasciiranges:1,globskipdots:1,globstar:0,gnu_errfmt:0,histappend:1,histreedit:0,histverify:0,hostcomplete:1,huponexit:0,inherit_errexit:0,interactive_comments:1,
@@ -1556,7 +1557,7 @@ cmd('cmp','/usr/bin','compare two files byte by byte','cmp [OPTION]... FILE1 [FI
       if(X[k]===Y[k])continue;
       diff=true;
       if(quiet)break;
-      if(!verb){P.typeLine(F[0]+' '+F[1]+' differ: '+(pb?'byte':'char')+' '+(k+1)+', line '+lineAt(X,k)+(pb?' is '+X[k].toString(8).padStart(3)+' '+ch(X[k])+' '+Y[k].toString(8).padStart(3)+' '+ch(Y[k]):''));break}
+      if(!verb){P.typeLine(F[0]+' '+F[1]+' differ: byte '+(k+1)+', line '+lineAt(X,k)+(pb?' is '+X[k].toString(8).padStart(3)+' '+ch(X[k])+' '+Y[k].toString(8).padStart(3)+' '+ch(Y[k]):''));break}
       R.push(String(k+1).padStart(wd)+' '+X[k].toString(8).padStart(3)+' '+(pb?ch(X[k]).padEnd(4)+' ':'')+Y[k].toString(8).padStart(3)+(pb?' '+ch(Y[k]):''));
     }
     if(R.length)lines(R);
@@ -1670,22 +1671,44 @@ P.setup(function(){
   }
 });
 cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['makes each directory named. -p makes any parents that are missing too, and does not mind if it is there already.','',
-  '-p, --parents   no error if existing, make parent directories as needed'],function(a){
-  var o=opts(a),par=o.has('p','parents');
+  '-m, --mode=MODE   set file mode (as in chmod), not a=rwx - umask',
+  '-p, --parents   no error if existing, make parent directories as needed',
+  '-v, --verbose   print a message for each created directory'],function(a){
+  var g=gopts('mkdir',a,'mpvZ',['mode=','parents','verbose','context'],'m');if(!g)return;
+  var o={ops:g.ops},par=!!(g.o.p||g.o.parents),verb=!!(g.o.v||g.o.verbose),ms=g.v.mode!==undefined?g.v.mode:g.v.m,mode=null;
+  if(ms!==undefined){mode=mkMode(ms);if(mode===null){err('mkdir: invalid mode '+lq(ms));P.status(1);return}}
   if(!o.ops.length){P.tryHelp('mkdir','missing operand',1,true);return}
   o.ops.forEach(function(x){
     var abs=P.norm(x),ex=P.find(abs,true);
-    if(x===''){err("mkdir: cannot create directory '': No such file or directory");P.status(1);return} /* mkdir(2) of an empty name: ENOENT, -p or not */
-    if(ex){if(!par||ex.type!=='d'){err("mkdir: cannot create directory '"+x+"': File exists");P.status(1)}return}
+    if(x===''){err('mkdir: cannot create directory '+lq('')+': No such file or directory');P.status(1);return} /* mkdir(2) of an empty name: ENOENT, -p or not */
+    if(ex){if(!par||ex.type!=='d'){err('mkdir: cannot create directory '+lq(x)+': File exists');P.status(1)}return}
     var up=abs,todo=[];
     while(!P.find(up,true)){todo.unshift(up);up=P.dirOf(up)}
     var top=P.find(up,true);
     if(todo.length>1&&!par||top.type!=='d'){err("mkdir: cannot create directory '"+x+"': "+(top.type!=='d'?'Not a directory':'No such file or directory'));P.status(1);return}
     if(P.immutable(todo[0])){P.notPermitted('mkdir',x);P.status(1);return}
     if(!P.canWrite(todo[0])){err("mkdir: cannot create directory '"+x+"': Permission denied");P.status(1);return}
-    todo.forEach(function(d){P.put(d,'d',{owner:P.st.user,date:P.now(),mode:P.newMode('d')})});
+    todo.forEach(function(d,i){
+      var last=i===todo.length-1;
+      P.put(d,'d',{owner:P.st.user,date:P.now(),mode:last&&mode!==null?P.modeText(mode,'d'):P.newMode('d')}); /* -p's parents: the umask's, and u+wx */
+      if(verb){var parts=x.replace(/\/+$/,'').split('/');P.typeLine("mkdir: created directory '"+parts.slice(0,parts.length-(todo.length-1-i)).join('/').replace(/'/g,"'\\''")+"'")}
+    });
   });
 });
+function mkMode(spec){ /* mkdir -m: modechange.c on a=rwx, the umask only where no who is given; octal as it is, set-id and sticky bits too */
+  if(/^[0-7]+$/.test(spec))return parseInt(spec,8)>4095?null:parseInt(spec,8);
+  var m=511,ok=true,um=P.umask();
+  spec.split(',').forEach(function(c){
+    var x=/^([ugoa]*)((?:[-+=][rwxXst]*)+)$/.exec(c);if(!x){ok=false;return}
+    var who=x[1],mask=0;if(!who||/[ua]/.test(who))mask|=2496;if(!who||/[ga]/.test(who))mask|=1080;if(!who||/[oa]/.test(who))mask|=519;
+    x[2].replace(/([-+=])([rwxXst]*)/g,function(_,op,ps){
+      var perm=0;ps.split('').forEach(function(p){if(p==='r')perm|=292;else if(p==='w')perm|=146;else if(p==='x'||p==='X')perm|=73;else if(p==='s')perm|=3072;else if(p==='t')perm|=512});
+      perm&=mask;if(!who)perm&=~um;
+      if(op==='+')m|=perm;else if(op==='-')m&=~perm;else m=(m&~mask)|perm;
+    });
+  });
+  return ok?m:null;
+}
 
 /* ---------- coreutils 9.7's touch, rmdir, ln and readlink, and the options of cp and mv; the copying and moving is the engine's ---------- */
 function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: {o: letters and long names given, v: their arguments, ops}, or null after
@@ -2237,7 +2260,7 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
     var sz=link?link.length:sizeOf(n),m=link?'lrwxrwxrwx':P.modeOf(n),oct=link?'777':P.octMode?P.octMode(n):'644',own=link?'root':n.owner,grp=link?'root':group(n),ino=P.ino(abs),nl=n.type==='d'?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
     var dev=/^\/(dev)(\/|$)/.test(abs)?'0,6':/^\/(proc)(\/|$)/.test(abs)?'0,22':/^\/(sys)(\/|$)/.test(abs)?'0,21':/^\/(tmp|run)(\/|$)/.test(abs)?'0,30':/^\/boot\/efi(\/|$)/.test(abs)?'254,15':'254,1';
     var blocks=n.type==='d'?8:Math.ceil(sz/4096)*8,o=('000'+oct).slice(-4);
-    var V={n:x,N:(/[^\w.\/+@%:,-]/.test(x)?"'"+x+"'":x)+(link?' -> '+link:''),s:String(sz),b:String(blocks),B:'512',o:'4096',a:String(parseInt(oct,8).toString(8)),A:m,F:ftype(n,link),i:String(ino),h:String(nl),u:String(uidName(own)),U:own,g:String(gidOf(grp)),G:grp,
+    var V={n:x,N:"'"+x.replace(/'/g,"'\\''")+"'"+(link?" -> '"+link.replace(/'/g,"'\\''")+"'":''),s:String(sz),b:String(blocks),B:'512',o:'4096',a:String(parseInt(oct,8).toString(8)),A:m,F:ftype(n,link),i:String(ino),h:String(nl),u:String(uidName(own)),U:own,g:String(gidOf(grp)),G:grp,
       y:statT(n.date),Y:String(Math.floor(n.date/1000)),x:statT(n.date),X:String(Math.floor(n.date/1000)),z:statT(n.date),Z:String(Math.floor(n.date/1000)),w:statT(n.date),W:String(Math.floor(n.date/1000)),d:dev==='254,1'?'65025':'0',D:dev,'%':'%'};
     if(fmt!==null||terse){
       var f=fmt!==null?fmt:'%n %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o\n';
@@ -2247,7 +2270,7 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
       lines(L);return;
     }
     var D=n.dev?'Device: '+dev+'\tInode: '+String(ino).padEnd(11)+' Links: '+String(nl).padEnd(5)+' Device type: '+n.dev[0]+','+n.dev[1]:'Device: '+dev+'\tInode: '+String(ino).padEnd(11)+' Links: '+nl;
-    lines(['  File: '+V.N,'  Size: '+String(sz).padEnd(10)+'\tBlocks: '+String(blocks).padEnd(10)+' IO Block: 4096   '+V.F,D,
+    lines(['  File: '+(/[^\w.\/+@%:,-]/.test(x)?"'"+x+"'":x)+(link?' -> '+link:''),'  Size: '+String(sz).padEnd(10)+'\tBlocks: '+String(blocks).padEnd(10)+' IO Block: 4096   '+V.F,D,
       'Access: ('+o+'/'+m+')  Uid: ('+String(uidName(own)).padStart(5)+'/'+own.padStart(8)+')   Gid: ('+String(gidOf(grp)).padStart(5)+'/'+grp.padStart(8)+')',
       'Access: '+V.x,'Modify: '+V.y,'Change: '+V.z,' Birth: '+V.w]);
   });
@@ -2347,8 +2370,7 @@ function apropos(a){
 }
 cmd('apropos','/usr/bin','search the manual page names and descriptions','apropos [-dalv?V] [-e|-w|-r] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] keyword ...',['lists the manual pages whose name or one-line description matches each keyword, a regular expression.','',
   '-e, --exact   search each keyword for exact match'],function(a,raw,w){realMan('apropos',a,raw,w,apropos)},{noHelpFlag:true});
-cmd('mount','/usr/bin','mount a filesystem','mount [-lhV] or mount -a [options] or mount [options] [--source] <source> | [--target] <directory>',['with no arguments, lists what is mounted. only root may mount anything.'],function(a){
-  if(!a.length||a[0]==='-l'){lines(['sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime)','proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)',
+var MOUNTED=['sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime)','proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)',
     'udev on /dev type devtmpfs (rw,nosuid,relatime,size=977320k,nr_inodes=244330,mode=755,inode64)','devpts on /dev/pts type devpts (rw,nosuid,noexec,relatime,gid=5,mode=600,ptmxmode=000)',
     'tmpfs on /run type tmpfs (rw,nosuid,nodev,noexec,relatime,size=201496k,mode=755,inode64)','/dev/vda1 on / type ext4 (rw,relatime,errors=remount-ro)',
     'securityfs on /sys/kernel/security type securityfs (rw,nosuid,nodev,noexec,relatime)','tmpfs on /dev/shm type tmpfs (rw,nosuid,nodev,inode64)',
@@ -2361,7 +2383,10 @@ cmd('mount','/usr/bin','mount a filesystem','mount [-lhV] or mount -a [options] 
     'fusectl on /sys/fs/fuse/connections type fusectl (rw,nosuid,nodev,noexec,relatime)','configfs on /sys/kernel/config type configfs (rw,nosuid,nodev,noexec,relatime)',
     'tmpfs on /tmp type tmpfs (rw,nosuid,nodev,size=1007488k,nr_inodes=1048576,inode64)','/dev/vda15 on /boot/efi type vfat (rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro)',
     'tmpfs on /run/credentials/serial-getty@ttyS0.service type tmpfs (ro,nosuid,nodev,noexec,relatime,nosymfollow,size=1024k,nr_inodes=1024,mode=700,inode64,noswap)',
-    'tmpfs on /run/user/1001 type tmpfs (rw,nosuid,nodev,relatime,size=201496k,nr_inodes=50374,mode=700,uid=1001,gid=1001,inode64)']);return}
+    'tmpfs on /run/user/1001 type tmpfs (rw,nosuid,nodev,relatime,size=201496k,nr_inodes=50374,mode=700,uid=1001,gid=1001,inode64)']; /* what is mounted, in the kernel's order (/proc/self/mounts) */
+D.mounts=function(){return MOUNTED.map(function(l){var m=/^(\S+) on (\S+) type (\S+) \((.*)\)$/.exec(l);return m[1]+' '+m[2]+' '+m[3]+' '+m[4]+' 0 0'})}; /* as /proc/self/mounts has them */
+cmd('mount','/usr/bin','mount a filesystem','mount [-lhV] or mount -a [options] or mount [options] [--source] <source> | [--target] <directory>',['with no arguments, lists what is mounted. only root may mount anything.'],function(a){
+  if(!a.length||a[0]==='-l'){lines(MOUNTED);return}
   if(P.st.user!=='root'){err('mount: '+(a[0]==='-a'?'only root can use "--all" option':'only root can do that'));P.status(1);return}
   if(a[0]==='-a')return; /* everything in fstab is mounted already */
   var t=a.filter(function(x){return x.charAt(0)!=='-'});
@@ -2784,7 +2809,7 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
     [P.st.user,848,844,21308,3428,'?','S',l,'0:00','(sd-pam)'],[P.st.user,868,553,8084,4864,'ttyS0','S',l,'0:00','-bash']];
   return R;
 }
-P.procs=function(){return procs().map(function(r){return {pid:r[1],mine:r[0]===P.st.user,cmd:r[9]}})}; /* for kill and $$ */
+P.procs=function(){return procs().map(function(r){return {pid:r[1],mine:r[0]===P.st.user,cmd:r[9],rss:r[4]}})}; /* for kill and $$ (and choom: rss in kB) */
 D.procRows=function(){ /* for lsof: [user, pid, command, its directory, its program] */
   return procs().concat(shRows(),bgRows(),[self('lsof')]).map(function(r){var c=comm(r[9]),mine=r[0]===P.st.user;
     return [r[0],r[1],c,mine&&r[5]==='ttyS0'?P.st.cwd:'/',c==='bash'||c==='sh'?'/usr/bin/'+(c==='sh'?'dash':c):r[9].charAt(0)==='/'?r[9].split(' ')[0]:'/usr/bin/'+c]});
@@ -4028,7 +4053,13 @@ P.setup(function(){
 });
 /* the packages' /etc/init.d scripts, run by their path or with sh: what lsb-base's 40-systemd hook makes of them under systemd (progargs.js) */
 P.scriptFile=function(n,w){
-  var b=String(w[0]||'').replace(/^.*\//,'');
+  var b=String(w[0]||'').replace(/^.*\//,''),t=P.text(n),z=/^skip=(49|23)$/.exec(t[1]||'');
+  if(t[0]==='#!/bin/sh'&&z&&(z[1]==='49'?t[8]==='umask=`umask`':t[2]==='set -C')){ /* a program gzexe or bzexe packed: its script unpacks it into /tmp and runs it there with the words
+                                                                                   (dash reads such a script a line at a time and exits before the packed data) */
+    var tmp='/tmp/'+(z[1]==='49'?'gztmp':'bzexe.')+String(Math.floor(Math.random()*1e6)).padStart(6,'0');
+    P.exec('( tail -n +'+z[1]+' '+P.shQuote(w[0])+' | '+(z[1]==='49'?'gzip':'bzip2')+' -cd > '+tmp+' && chmod 700 '+tmp+' && '+tmp+' '+w.slice(1).map(P.shQuote).join(' ')+'; r=$?; rm -f '+tmp+'; exit $r )');
+    return true;
+  }
   if(!/^(apparmor|console-setup\.sh|cron|dbus|exim4|keyboard-setup\.sh|nethack-common|networking|procps|ssh|sudo|unattended-upgrades|wtmpdb-update-boot)$/.test(b)||P.find('/etc/init.d/'+b,true)!==n)return false;
   P.queue(function(){if(!D.progArgs||!D.initScript)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.initScript(b,w.slice(1))});
   return true;
