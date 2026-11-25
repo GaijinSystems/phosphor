@@ -1305,8 +1305,8 @@ prog('sudoedit',function(W){
 /* ---------- ncurses 6.5's tabs, tset and reset, util-linux's setterm, on the terminal TERM names (vt220 at this console),
    with the strings of its terminfo description. The serial line knows no size: tset sets its tabs as for 132 columns ---------- */
 function termOf(W){var t=env('TERM')||'vt220';return t}
-prog('tabs',function(W){
-  var term=termOf(),stops=null,dbg=false,bad=null;
+prog('tabs',function(W,n,w){
+  var me=(w&&w[0]||'tabs').replace(/^.*\//,''),term=termOf(),stops=null,dbg=false,bad=null; /* me: _nc_progname, the last part of argv[0] */
   for(var i=0;i<W.length;i++){var x=W[i],m;
     if(x==='-d'){dbg=true;continue}
     if(x==='-n'){continue}
@@ -1316,13 +1316,16 @@ prog('tabs',function(W){
     if(/^-[aAcCfpsu]2?$/.test(x)){var T={a:[1,10,16,36,72],a2:[1,10,16,40,72],c:[1,8,12,16,20,55],c2:[1,6,10,14,49],c3:[1,6,10,14,18,22,26,30,34,38,42,46,50,54,58,62,67],f:[1,7,11,15,19,23],p:[1,5,9,13,17,21,25,29,33,37,41,45,49,53,57,61],s:[1,10,55],u:[1,12,20,44]};stops=T[x.slice(1)]||null;continue}
     if(/^[\d,+ ]+$/.test(x)){var pv=0;stops=x.split(/[, ]+/).filter(Boolean).map(function(s){var v=/^\+/.test(s)?pv+(+s.slice(1)):+s;pv=v;return v});continue}
     if(/^\+m/.test(x))continue;
-    first('tabs',[x]);return;
+    if(x==='-')continue;
+    if(x.charAt(0)==='-'){err(D.usageOf('tabs').join('\n').replace(/^Usage: tabs/,'Usage: '+me));st(1);return} /* usage(): what is not an option it knows */
+    if(bad===null)bad=(/[^\d,+\s]/.exec(x)||[null])[0]; /* legal_tab_list(), once the terminal is known: the first character that is not a digit, comma or + */
   }
   if(!stops){stops=[];for(var c2=1;c2<=88;c2+=8)stops.push(c2)}
   withTerminfo(function(){
     var ti=tiFind(term);
     if(!ti){err("'"+term+"': unknown terminal type.");st(1);return}
-    if(!ti.str.tbc||!ti.str.hts){err("tabs: terminal type '"+term+"' cannot reset tabs");st(1);return}
+    if(!ti.str.tbc||!ti.str.hts){err(me+": terminal type '"+term+"' cannot reset tabs");st(1);return}
+    if(bad){err(me+": unexpected character found '"+bad+"'");st(1);return}
     var s=ti.str.tbc+'\r',col=1;
     stops.forEach(function(c){if(c>80){if(col<80)s+=' '.repeat(80-col);col=80;return}if(c>=col){s+=' '.repeat(c-col)+ti.str.hts;col=c}}); /* hts leaves the cursor where it is */
     s+='\r';
@@ -1334,7 +1337,8 @@ prog('tabs',function(W){
     var L2=[s];L2.open=true;P.say(L2);
   });
 });
-function tsetRun(me,W){
+function tsetRun(me,W,z){ /* z: the word it was run by, which getopt's complaint names; me: its last part (_nc_progname), by which it is
+                              reset or tset, whatever file it is (ln -s /usr/bin/tset e/reset; ./e/reset --bogus: "./e/reset: invalid option") */
   var q=false,show=false,s=false,init=me==='reset',noinit=false,term=null,erase=null;
   for(var i=0;i<W.length;i++){var x=W[i];
     if(x==='-'){show=true;continue}if(x==='-q'){q=true;continue}if(x==='-s'){s=true;continue}if(x==='-I'){noinit=true;continue}
@@ -1342,7 +1346,7 @@ function tsetRun(me,W){
     if(x==='-V'){P.typeLine('ncurses 6.5.20250216');return}
     if(x==='-e'||x==='-i'||x==='-k'||x==='-m'){if(x==='-e')erase=W[i+1];i++;continue}
     if(/^-[eik]./.test(x)){if(/^-e/.test(x))erase=x.slice(2);continue}
-    if(/^-/.test(x)){var L=[me+": invalid option -- '"+x.charAt(1)+"'"].concat(R.tset?[]:[]);err(L.join('\n'));err(TSETUSE.replace(/tset/g,me));st(1);return}
+    if(/^-/.test(x)){var L=[(z||me)+": invalid option -- '"+x.charAt(1)+"'"].concat(R.tset?[]:[]);err(L.join('\n'));err(TSETUSE.replace(/tset/g,me));st(1);return}
     term=x;
   }
   term=term||termOf();
@@ -1362,8 +1366,7 @@ function tsetRun(me,W){
   });
 }
 var TSETUSE='Usage: tset [options] [terminal]\n\nOptions:\n  -c          set control characters\n  -e ch       erase character\n  -I          no initialization strings\n  -i ch       interrupt character\n  -k ch       kill character\n  -m mapping  map identifier to type\n  -Q          do not output control key settings\n  -q          display term only, do no changes\n  -r          display term on stderr\n  -s          output TERM set command\n  -V          print curses-version\n  -w          set window-size\n\nIf neither -c/-w are given, both are assumed.';
-prog('tset',function(W){tsetRun('tset',W)});
-prog('reset',function(W){tsetRun('reset',W)});
+prog(['tset','reset'],function(W,n,w){var z=w&&w[0]||n;tsetRun(z.replace(/^.*\//,''),W,z)});
 /* util-linux 2.41's setterm: what it writes is the terminal's strings; the console's own settings are the console's */
 prog('setterm',function(W){
   if(!W.length){first('setterm',[]);return}
@@ -1553,80 +1556,18 @@ prog('savelog',function(W,n,w){
   P.queue(function(){P.status(rc)});
 });
 
-/* psmisc 23.7's pstree.x11: pstree under that name. This machine's tree, drawn as pstree draws it here (itself as pstree.x11); then it
-   says how to close it (on the standard error) and waits for a line before it ends: at a terminal the tree comes first, into a pipe the
-   tree waits in its buffer until then. getopt_long's complaints name it pstree.x11; a wrong value (-C, -N, -H), a second operand or a pid
-   with more after it get the usage alone; -V answers where it comes; a user with no processes: "No processes found." (trixie, as the guest) */
-var PSX_LONG=[['arguments',0,'a'],['ascii',0,'A'],['compact-not',0,'c'],['color',1,'C'],['vt100',0,'G'],['highlight-all',0,'h'],['highlight-pid',1,'H'],
-  ['long',0,'l'],['numeric-sort',0,'n'],['ns-sort',1,'N'],['show-pids',0,'p'],['show-pgids',0,'g'],['show-parents',0,'s'],['ns-changes',0,'S'],
-  ['thread-names',0,'t'],['hide-threads',0,'T'],['uid-changes',0,'u'],['unicode',0,'U'],['version',0,'V'],['security-context',0,'Z']];
-var PSX_PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',844:'systemd',848:'(sd-pam)'};
-var PSX_OWN={418:'systemd-timesync',497:'messagebus',820:'Debian-exim'}; /* the system users ps shows; the guest's own; root's the rest */
+/* psmisc 23.7's pstree.x11: pstree under that name (coreutils.js's D.pstree: its options, complaints and tree, itself as pstree.x11); then
+   it says how to close it (on the standard error) and waits for a line before it ends: at a terminal the tree comes first, into a pipe
+   the tree waits in its buffer until then (trixie, as the guest) */
 prog('pstree.x11',function(W,n,w){
-  var z=w&&w[0]||'pstree.x11',o={},ops=[],i,x;
-  function usage(t){if(t)err(z+': '+t);err(R['pstree.x11'][3]['-v'][1].replace(/^.*\n/,'').replace(/\n+$/,''));st(1);return true}
-  function opt(c,v){ /* one option, as pstree's switch takes it */
-    if(c==='V'){first('pstree.x11',['-V']);return true}
-    if(c==='C'&&v!=='age')return usage();
-    if(c==='N'&&!/^(cgroup|ipc|mnt|net|pid|time|user|uts)$/.test(v))return usage();
-    if(c==='H'&&!(parseInt(v,10)>0))return usage();
-    o[c]=v===undefined?true:v;return false}
-  for(i=0;i<W.length;i++){x=W[i];
-    if(x==='--'){ops=ops.concat(W.slice(i+1));break}
-    if(x.charAt(0)!=='-'||x==='-'){ops.push(x);continue}
-    if(x.slice(0,2)==='--'){
-      var eq=x.indexOf('='),nm=x.slice(2,eq<0?x.length:eq),val=eq<0?undefined:x.slice(eq+1),L=null,hits=[];
-      PSX_LONG.forEach(function(l){if(l[0]===nm)L=l;else if(l[0].indexOf(nm)===0)hits.push(l)});
-      if(!L&&hits.length===1)L=hits[0];
-      if(!L&&hits.length>1)return usage("option '"+x+"' is ambiguous; possibilities:"+hits.map(function(l){return " '--"+l[0]+"'"}).join(''));
-      if(!L)return usage("unrecognized option '"+x+"'");
-      if(!L[1]&&val!==undefined)return usage("option '--"+L[0]+"' doesn't allow an argument");
-      if(L[1]&&val===undefined){if(i+1>=W.length)return usage("option '--"+L[0]+"' requires an argument");val=W[++i]}
-      if(opt(L[2],val))return;continue}
-    for(var j=1;j<x.length;j++){var c=x.charAt(j),k='aAcC:gGhH:nN:lpsStTuUVZ'.indexOf(c),v;
-      if(k<0||c===':')return usage("invalid option -- '"+c+"'");
-      if('aAcC:gGhH:nN:lpsStTuUVZ'.charAt(k+1)===':'){v=x.slice(j+1);if(v===''){if(i+1>=W.length)return usage("option requires an argument -- '"+c+"'");v=W[++i]}
-        if(opt(c,v))return;break}
-      if(opt(c))return}
-  }
-  if(ops.length>1)return usage();
-  var root=1,user=null;
-  if(ops.length&&/^\d/.test(ops[0])){if(!/^\d+$/.test(ops[0]))return usage();root=+ops[0]}
-  else if(ops.length){user=ops[0];if(!P.colonRows('/etc/passwd').some(function(r){return r[0]===user})){err('No such user name: '+user);st(1);return}}
-  if(D.procList)draw();else{P.queue(function(){return P.load(['coreutils.js'])});P.queue(draw)} /* the process table, as ps and pstree read it */
+  var z=w&&w[0]||'pstree.x11';
+  if(D.pstree)draw();else{P.queue(function(){return P.load(['coreutils.js'])});P.queue(draw)}
   function draw(){
-  var Lp=D.procList().filter(function(p){return p.ppid!==2&&p.pid!==2});
-  Lp.forEach(function(p){if(PSX_PST[p.pid])p.comm=PSX_PST[p.pid];p.user=p.mine?P.st.user:PSX_OWN[p.pid]||'root'});
-  var sh=Lp.filter(function(p){return p.mine&&(p.comm==='bash'||p.comm==='sh')}).reduce(function(m,p){return Math.max(m,p.pid)},868);
-  Lp.push({pid:P.newPid?P.newPid():99999,ppid:sh,comm:'pstree.x11',cmd:'pstree.x11'+W.map(function(x){return ' '+x}).join(''),mine:true,user:P.st.user});
-  var ascii=o.A&&!o.U&&!o.G?true:o.U||o.G?false:!/UTF-?8/i.test(P.env.LANG||P.env.LC_ALL||''),pids=o.p,args=o.a,compact=!o.c&&!o.p&&!o.g&&!o.a;
-  var H=ascii?{h:'-',v:'|',t:'+',l:'`',b:'-+-',b2:'---'}:{h:'─',v:'│',t:'├',l:'└',b:'─┬─',b2:'───'},byPid={};Lp.forEach(function(p){byPid[p.pid]=p});
-  function label(p){var par=byPid[p.ppid],uc=o.u&&!p.kid&&par&&par.user!==p.user,
-    s=(args?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm),in_=[];if(pids&&!p.kid)in_.push(p.pid);if(uc)in_.push(p.user);return s+(in_.length?'('+in_.join(',')+')':'')}
-  function kids(p){return Lp.filter(function(c){return c.ppid===p.pid}).sort(function(x,y){return o.n?x.pid-y.pid:x.comm<y.comm?-1:x.comm>y.comm?1:x.pid-y.pid})}
-  function tree(p){
-    var me=label(p),K=kids(p);
-    if(p.pid===418&&!o.T&&!pids)K=K.concat([{pid:-1,comm:'{systemd-timesyn}',cmd:'{systemd-timesyn}',kid:true}]);
-    if(!K.length)return [me];
-    if(compact){var G=[];K.forEach(function(k){var s=tree(k).join('\n'),last=G[G.length-1];if(last&&last.s===s&&s.indexOf('\n')<0)last.n++;else G.push({s:s,n:1})});
-      K=G.map(function(gr){return {lines:gr.n>1?[gr.n+'*['+gr.s+']']:gr.s.split('\n')}})}
-    else K=K.map(function(k){return {lines:tree(k)}});
-    var pad=' '.repeat(Array.from(me).length),Rl=[];
-    K.forEach(function(k,ix){var only=K.length===1,fst=ix===0,last=ix===K.length-1;
-      k.lines.forEach(function(l,j){var pre;
-        if(j===0)pre=fst?(only?H.b2:H.b):pad+' '+(last?H.l:H.t)+H.h;else pre=pad+(only?'   ':' '+(last?' ':H.v)+' ');
-        Rl.push((fst&&j===0?me:'')+pre+l)})});
-    return Rl}
-  var out=[];
-  if(user!==null){var top=[];(function walk(p){if(p.user===user){top.push(p);return}kids(p).forEach(walk)})(byPid[1]);
-    if(!top.length){err('No processes found.');st(1);return}
-    top.forEach(function(p){out=out.concat(tree(p))})}
-  else if(byPid[root])out=tree(byPid[root]);
-  var piped=P.piped&&P.piped();
-  function wait(){P.queue(function(){if(P.stdin())return;return P.readLine('').then(function(){})})}
-  if(piped){P.typeLine('Press return to close','err');wait();P.queue(function(){say(out)})}
-  else{say(out);P.queue(function(){P.typeLine('Press return to close','err')});wait()}
-  st(0);
+    var out=D.pstree(z,W,'pstree.x11');if(!out)return;
+    function wait(){P.queue(function(){if(P.stdin())return;return P.readLine('').then(function(){})})}
+    if(P.piped&&P.piped()){P.typeLine('Press return to close','err');wait();P.queue(function(){say(out)})}
+    else{say(out);P.queue(function(){P.typeLine('Press return to close','err')});wait()}
+    st(0);
   }
 });
 })(window.Phosphor);
