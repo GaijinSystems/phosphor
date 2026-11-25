@@ -334,6 +334,10 @@ P.argv0=function(t,A){ /* Debian's programs name themselves by argv[0] (cp /bin/
   var R=A.re,own=/^(grep|egrep|fgrep|sed|tar|find)$/.test(A.me),u=A.me==='grep'?A.short:A.full;
   if(R[0].test(t))return A.full+t.slice(A.me.length);
   if(own||BINS.coreutils.indexOf('/usr/bin/'+A.me)>=0||A.me==='chroot')t=t.replace(R[1],'Usage: '+u).replace(R[2],"'"+u+" --$1'");
+  if(/^(tic|captoinfo|infotocap|infocmp|toe|tput|tset|reset|tabs|clear)$/.test(A.me)){ /* ncurses' programs: _nc_progname, the last part of argv[0], in their usage
+    lines too (tic by another name is tic, named so: ln -s /usr/bin/tic foo; ./foo, "Usage: foo [-e names] ...", "foo: File name needed.  Usage:") */
+    if(!A.nc)A.nc=new RegExp('^(Usage: |usage: |\\t)'+A.me.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?= )','gm');
+    t=t.replace(A.nc,'$1'+A.short.replace(/\$/g,'$$$$'))}
   return t.replace(R[3],(own?A.full:A.short)+': ');
 };
 P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its own words (coreutils 9.7, sed and bash 5.2 under trixie, on a full tmpfs);

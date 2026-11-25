@@ -2019,45 +2019,124 @@ cmd('killall',function(a,raw,w){
   });
   P.queue(function(){P.status(fail?1:0)},true);
 });
+/* psmisc 23.7's pstree, as its pstree.c draws this machine's processes: getopt_long's complaints by the name it was run by, then the
+   usage (on the standard error, status 1); -V on the standard error wherever it comes; one PID or USER operand ("No such user name: x",
+   "No processes found.", a second operand or a pid with more after it: the usage; a pid with no process: nothing); identical subtrees
+   compacted as n*[...] unless -c, -p or -a; -n sorts by pid, -u shows where the user changes, -g process groups, -s a pid's parents,
+   -T hides the threads, -a the arguments; lines cut at the width (COLUMNS, the terminal's, else 132) with + unless -l. UTF-8 lines only
+   at a terminal in a UTF-8 locale (or -U), ASCII otherwise. -h, -H and -C age highlight nothing here, -N, -S and -Z add nothing, and
+   -G draws as -U. pstree.x11 is the same program (trixie: psmisc 23.7's pstree.c; real runs in a trixie container) */
 var PST={1:'systemd',236:'systemd-journal',268:'systemd-udevd',418:'systemd-timesyn',497:'dbus-daemon',498:'cron',503:'systemd-logind',541:'sshd',552:'agetty',553:'login',844:'systemd',848:'(sd-pam)'};
-cmd('pstree',function(a,raw,w){
-  var W=w.slice(1),pids=false,args=false,ascii=!/UTF-?8/i.test(P.env.LANG||P.env.LC_ALL||''),root=1,user=null;
-  for(var i=0;i<W.length;i++){var x=W[i];
-    if(x==='-V'||x==='--version'){P.say(['pstree (PSmisc) 23.7','Copyright (C) 1993-2024 Werner Almesberger and Craig Small','','PSmisc comes with ABSOLUTELY NO WARRANTY.','This is free software, and you are welcome to redistribute it under','the terms of the GNU General Public License.','For more information about these matters, see the files named COPYING.']);return}
-    if(/^-[pacAUlnhTS]+$/.test(x)){if(/p/.test(x))pids=true;if(/a/.test(x))args=true;if(/A/.test(x))ascii=true;if(/U/.test(x))ascii=false;continue}
-    if(/^\d+$/.test(x)){root=+x;continue}
-    if(x.charAt(0)!=='-'){user=x;continue}
+var PST_OWN={418:'systemd-timesync',497:'messagebus',820:'Debian-exim'}; /* the system users ps shows; the guest's own; root's the rest */
+var PST_TID=443; /* systemd-timesyncd's one other thread */
+var PST_LONG=[['arguments',0,'a'],['ascii',0,'A'],['compact-not',0,'c'],['color',1,'C'],['vt100',0,'G'],['highlight-all',0,'h'],['highlight-pid',1,'H'],
+  ['long',0,'l'],['numeric-sort',0,'n'],['ns-sort',1,'N'],['show-pids',0,'p'],['show-pgids',0,'g'],['show-parents',0,'s'],['ns-changes',0,'S'],
+  ['thread-names',0,'t'],['hide-threads',0,'T'],['uid-changes',0,'u'],['unicode',0,'U'],['version',0,'V'],['security-context',0,'Z']];
+var PST_USAGE=["Usage: pstree [-acglpsStTuZ] [ -h | -H PID ] [ -n | -N type ]", "              [ -A | -G | -U ] [ PID | USER ]", "   or: pstree -V", "", "Display a tree of processes.", "", "  -a, --arguments     show command line arguments", "  -A, --ascii         use ASCII line drawing characters", "  -c, --compact-not   don't compact identical subtrees", "  -C, --color=TYPE    color process by attribute", "                      (age)", "  -g, --show-pgids    show process group ids; implies -c", "  -G, --vt100         use VT100 line drawing characters", "  -h, --highlight-all highlight current process and its ancestors", "  -H PID, --highlight-pid=PID", "                      highlight this process and its ancestors", "  -l, --long          don't truncate long lines", "  -n, --numeric-sort  sort output by PID", "  -N TYPE, --ns-sort=TYPE", "                      sort output by this namespace type", "                              (cgroup, ipc, mnt, net, pid, time, user, uts)", "  -p, --show-pids     show PIDs; implies -c", "  -s, --show-parents  show parents of the selected process", "  -S, --ns-changes    show namespace transitions", "  -t, --thread-names  show full thread names", "  -T, --hide-threads  hide threads, show only processes", "  -u, --uid-changes   show uid transitions", "  -U, --unicode       use UTF-8 (Unicode) line drawing characters", "  -V, --version       display version information", "  -Z, --security-context", "                      show security attributes", "", "  PID    start at this PID; default is 1 (init)", "  USER   show only trees rooted at processes of this user", ""];
+var PST_VER=['pstree (PSmisc) 23.7','Copyright (C) 1993-2024 Werner Almesberger and Craig Small','','PSmisc comes with ABSOLUTELY NO WARRANTY.','This is free software, and you are welcome to redistribute it under','the terms of the GNU General Public License.','For more information about these matters, see the files named COPYING.'];
+/* D.pstree(argv0, words, its own name): the tree's lines to write, or null when it has ended (its complaint said, its status set) */
+D.pstree=function(z,W,self){
+  var o={},ops=[],hl=0,i,x,E=D.envAll();
+  function usage(t){if(t)err(z+': '+t);PST_USAGE.forEach(function(l){err(l)});st(1);return true}
+  function opt(c,v){ /* one option, as main()'s switch takes it */
+    if(c==='V'){PST_VER.forEach(function(l){err(l)});st(0);return true}
+    if(c==='C'&&String(v).toLowerCase()!=='age')return usage();
+    if(c==='N'&&!/^(cgroup|ipc|mnt|net|pid|time|user|uts)$/.test(v))return usage();
+    if(c==='h'){if(hl)return usage();if(E.TERM)hl=-1}
+    if(c==='H'){if(hl)return usage();if(!E.TERM){err('TERM is not set');st(1);return true}if(!(hl=parseInt(v,10)||0))return usage()}
+    if(/[AGU]/.test(c))o.sym=c; /* the last of -A, -G and -U decides */
+    o[c]=v===undefined?true:v;return false}
+  for(i=0;i<W.length;i++){x=W[i];
+    if(x==='--'){ops=ops.concat(W.slice(i+1));break}
+    if(x.charAt(0)!=='-'||x==='-'){ops.push(x);continue}
+    if(x.slice(0,2)==='--'){
+      var eq=x.indexOf('='),nm=x.slice(2,eq<0?x.length:eq),val=eq<0?undefined:x.slice(eq+1),L=null,hits=[];
+      PST_LONG.forEach(function(l){if(l[0]===nm)L=l;else if(l[0].indexOf(nm)===0)hits.push(l)});
+      if(!L&&hits.length===1)L=hits[0];
+      if(!L&&hits.length>1)return usage("option '"+x+"' is ambiguous; possibilities:"+hits.map(function(l){return " '--"+l[0]+"'"}).join('')),null;
+      if(!L)return usage("unrecognized option '"+x+"'"),null;
+      if(!L[1]&&val!==undefined)return usage("option '--"+L[0]+"' doesn't allow an argument"),null;
+      if(L[1]&&val===undefined){if(i+1>=W.length)return usage("option '--"+L[0]+"' requires an argument"),null;val=W[++i]}
+      if(opt(L[2],val))return null;continue}
+    for(var j=1;j<x.length;j++){var c=x.charAt(j),k='aAcC:GhH:nN:pglsStTuUVZ'.indexOf(c),v;
+      if(k<0||c===':')return usage("invalid option -- '"+c+"'"),null;
+      if('aAcC:GhH:nN:pglsStTuUVZ'.charAt(k+1)===':'){v=x.slice(j+1);if(v===''){if(i+1>=W.length)return usage("option requires an argument -- '"+c+"'"),null;v=W[++i]}
+        if(opt(c,v))return null;break}
+      if(opt(c))return null}
   }
-  var L=procList().filter(function(p){return p.ppid!==2&&p.pid!==2});
-  L.forEach(function(p){if(PST[p.pid])p.comm=PST[p.pid]});
-  var me=P.newPid?P.newPid():99999;L.push({pid:me,ppid:L.filter(function(p){return p.mine&&(p.comm==='bash'||p.comm==='sh')}).reduce(function(m,p){return Math.max(m,p.pid)},868),comm:'pstree',cmd:'pstree '+W.join(' ')});
-  if(!L.some(function(p){return p.pid===root})){st(1);return}
-  var H=ascii?{h:'-',v:'|',t:'+',l:'`',b:'-+-',b2:'---'}:{h:'─',v:'│',t:'├',l:'└',b:'─┬─',b2:'───'};
-  function label(p){return (args?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm)+(pids?'('+p.pid+')':'')}
-  function kids(p){return L.filter(function(c){return c.ppid===p.pid}).sort(function(x,y){return x.comm<y.comm?-1:x.comm>y.comm?1:x.pid-y.pid})}
-  function tree(p){ /* lines of p's subtree */
-    var me=label(p),K=kids(p);
-    if(p.pid===418)K=K.concat([{pid:-1,comm:'{systemd-timesyn}',cmd:'{systemd-timesyn}',kid:true}]);
-    if(!K.length)return [me];
-    if(!pids&&!args){ /* the same leaf more than once: n*[name] */
-      var G=[];K.forEach(function(k){var s=tree(k).join('\n'),last=G[G.length-1];if(last&&last.s===s&&s.indexOf('\n')<0)last.n++;else G.push({s:s,n:1,k:k})});
-      K=G.map(function(gr){return gr.n>1?{lines:[gr.n+'*['+gr.s+']']}:{lines:gr.s.split('\n')}});
-    }else K=K.map(function(k){return {lines:tree(k)}});
-    var pad=' '.repeat(vw(me)),R=[];
-    K.forEach(function(k,i){
-      var only=K.length===1,first=i===0,last=i===K.length-1;
-      k.lines.forEach(function(l,j){
-        var pre;
-        if(j===0)pre=first?(only?H.b2:H.b):pad+' '+(last?H.l:H.t)+H.h;
-        else pre=pad+(only?'   ':' '+(last?' ':H.v)+' ');
-        R.push((first&&j===0?me:'')+pre+l);
-      });
-    });
-    return R;
+  var root=1,pidSet=false,user=null;
+  if(ops.length===1){
+    if(/^\d/.test(ops[0])){if(!/^\d+$/.test(ops[0]))return usage(),null;root=parseInt(ops[0],10);pidSet=true}
+    else{user=ops[0];if(!P.colonRows('/etc/passwd').some(function(r){return r[0]===user})){err('No such user name: '+user);st(1);return null}}
+  }else if(ops.length)return usage(),null;
+  /* the process table, as read_proc() reads /proc: each process's name, parent, group, owner and command line, and the threads */
+  var utf=o.sym?o.sym!=='A':!P.piped()&&/UTF-?8/i.test(E.LC_ALL||E.LC_CTYPE||E.LANG||''),pids=!!o.p,pgids=!!o.g,args=!!o.a,uc=!!o.u,byPid=!!o.n,trunc=!o.l,compact=!o.c&&!o.p;
+  var Wd=/^(0x[0-9a-f]+|0[0-7]*|[1-9]\d*)$/i.test(E.COLUMNS||'')&&+E.COLUMNS>0?+E.COLUMNS:!P.piped()&&P.columns()||132;
+  var S=utf?{e2:'  ',b2:'├─',v2:'│ ',l2:'└─',s3:'───',f3:'─┬─'}:{e2:'  ',b2:'|-',v2:'| ',l2:'`-',s3:'---',f3:'-+-'};
+  var T={},list=[];
+  function proc(pid){if(!T[pid]){T[pid]={pid:pid,comm:'?',kids:[],argv:[],user:'root',pgid:0};list.push(T[pid])}return T[pid]}
+  function cmdline(s){ /* set_args(): the words after the first, as the kernel gives them (at most the width's worth) */
+    var n=s.length;if(n>=Wd+1){s=s.slice(0,Wd);n=Wd}s=s.slice(0,n)+'\0';n++;
+    var c=0;for(var q=0;q<n-1;q++)if(s.charAt(q)==='\0'){c++;while(s.charAt(q)==='\0'&&q<n-1)q++}
+    if(!c)return [];return s.slice(s.indexOf('\0')+1).split('\0').slice(0,c)}
+  var Lp=procList(),sh=Lp.filter(function(p){return p.mine&&(p.comm==='bash'||p.comm==='sh')}).reduce(function(m,p){return Math.max(m,p.pid)},868);
+  Lp.push({pid:P.newPid?P.newPid():99999,ppid:sh,mine:true,comm:self.slice(0,15),cmd:[self].concat(W).join(' '),argv:[z].concat(W)});
+  Lp.sort(function(a,b){return a.pid-b.pid});
+  Lp.forEach(function(p){
+    var me=proc(p.pid),kt=/^\[(.*)\]$/.exec(p.cmd);me.comm=PST[p.pid]||(kt?kt[1].slice(0,/^kworker\//.test(kt[1])?64:15):p.comm);me.user=p.mine?P.st.user:PST_OWN[p.pid]||'root';me.pgid=p.pid===848?844:p.pid;
+    me.argv=/^\[/.test(p.cmd)?null:/^sshd:|^\(|^login -- /.test(p.cmd)?['']:cmdline((p.argv||p.cmd.split(' ')).join('\0')+'\0');me.ppid=p.pid===p.ppid?0:p.ppid;
+    if(p.pid===418&&!o.T)[PST_TID].forEach(function(t){var th=proc(t);th.comm='{systemd-timesyn}';th.user=me.user;th.pgid=418;th.argv=[];th.thread=true;th.ppid=418});
+  });
+  function add(par,ch){ /* add_child(): by name (then as read), or by pid */
+    var K=par.kids,at=0;while(at<K.length&&(byPid?K[at].pid<ch.pid:K[at].comm<=ch.comm))at++;K.splice(at,0,ch);ch.parent=par}
+  list.slice().sort(function(a,b){return a.pid-b.pid}).forEach(function(p){if(p.ppid!==undefined&&p.pid!==0)add(proc(p.ppid),p)});
+  function equal(a,b){if(a.comm!==b.comm||uc&&a.user!==b.user||a.kids.length!==b.kids.length)return false;for(var q=0;q<a.kids.length;q++)if(!equal(a.kids[q],b.kids[q]))return false;return true}
+  /* dump_tree(), a character at a time: cur_x counts them, and past the width one + ends the line */
+  var out=[],line='',cx=1,width=[],more=[],dumped=false;
+  function ch(c){cx++;if(!trunc||cx<=Wd)line+=c;else if(cx===Wd+1)line+='+'}
+  function str(s){for(var q=0;q<s.length;q++)ch(s.charAt(q))}
+  function nl(){out.push(line);line='';cx=1}
+  function oargs(s){var n=0,B=TE.encode(s);for(var q=0;q<B.length;q++){var b=B[q];if(b===92){str('\\\\');n+=2}else if(b>=32&&b<=126){ch(String.fromCharCode(b));n++}else{str('\\'+('00'+b.toString(8)).slice(-3));n+=4}}return n}
+  function dump(cur,level,rep,leaf,last,prevUser,closing){
+    if(!cur)return;
+    var lvl,add=0,info=args?1:0,swapped=info,cl,off,K,q,next,cnt;
+    if(!leaf)for(lvl=0;lvl<level;lvl++){str(' '.repeat(width[lvl]+1));str(lvl===level-1?(last?S.l2:S.b2):more[lvl+1]?S.v2:S.e2)}
+    if(rep>=2){add=String(rep).length+2;str(rep+'*[')}
+    if(swapped&&cur.argv===null)ch('(');
+    cl=oargs(cur.comm);off=cx;
+    if(pids){ch(info++?',':'(');str(String(cur.pid))}
+    if(pgids){ch(info++?',':'(');str(String(cur.pgid))}
+    if(uc&&prevUser!==cur.user){ch(info++?',':'(');str(cur.user)}
+    if(swapped&&cur.argv===null||!swapped&&info)ch(')');
+    if(args&&cur.argv)for(q=0;q<cur.argv.length;q++){
+      if(q<cur.argv.length-1)ch(' ');
+      var len=Array.from(TE.encode(cur.argv[q])).reduce(function(m,b){return m+(b>=32&&b<=126?1:4)},0);
+      if(cx+len<=Wd-(q===cur.argv.length-1?0:4)||!trunc)oargs(cur.argv[q]);else{str('...');break}}
+    if(args||!cur.kids.length){while(closing-->0)ch(']');nl()}
+    more[level]=!last;
+    K=cur.kids.slice();
+    if(args){
+      width[level]=swapped+(cl>1?0:-1);
+      for(q=0;q<K.length;q++){var kid=K[q];cnt=0;
+        if(compact&&kid.thread){for(var r=q+1;r<K.length;)if(equal(kid,K[r])){K.splice(r,1);cnt++}else r++;
+          dump(kid,level+1,cnt+1,false,q===K.length-1,cur.user,closing+(cnt?2:1))}
+        else dump(kid,level+1,1,false,q===K.length-1,cur.user,0)}
+      return}
+    width[level]=cl+cx-off+add;
+    if(cx>=Wd&&trunc){str(S.f3);str('+');nl();return}
+    for(q=0;q<K.length;q++){cnt=0;
+      if(compact)for(var r2=q+1;r2<K.length;)if(equal(K[q],K[r2])){K.splice(r2,1);cnt++}else r2++;
+      if(q===0)str(K.length>1?S.f3:S.s3);
+      dump(K[q],level+1,cnt+1,q===0,q===K.length-1,cur.user,closing+(cnt?1:0))}
   }
-  var start=L.filter(function(p){return p.pid===root})[0];
-  P.say(tree(start));
-});
+  if(o.s&&pidSet){var cp=T[root];if(!cp){err('Process '+root+' not found.');st(1);return null}
+    (function trim(c){var par=c.parent;if(!par)return;par.kids=[c];trim(par)})(cp);root=1}
+  if(user!==null){(function byUser(c){if(c.user===user){if(dumped)out.push('');dump(c,0,1,true,true,user,0);dumped=true;return}c.kids.slice().forEach(byUser)})(T[1]);
+    if(!dumped){err('No processes found.');st(1);return null}}
+  else dump(T[root],0,1,true,true,'root',0);
+  st(0);return out;
+};
+cmd('pstree',function(a,raw,w){var L=D.pstree(w&&w[0]||'pstree',w.slice(1),'pstree');if(L)P.say(L)});
 cmd('fuser',function(a,raw,w){
   var W=w.slice(1),names=[],verbose=false,kill=false,mount=false;
   for(var i=0;i<W.length;i++){var x=W[i];
