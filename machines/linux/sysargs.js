@@ -964,6 +964,15 @@ function tzZone(name,Z){ /* localtime for a zone: Z, its file (tzFile), or else 
     return type(ti[hi-1]);
   };
 }
+D.tzLocal=function(TZ,name){ /* localtime under TZ=name, as glibc 2.41's tzset finds it for date: an empty TZ is "Universal"; a zone
+  file (:name too, or its full path), else a POSIX TZ string; what is neither is UT, under the name it begins with (TZ=Foo/Bar: Foo;
+  EST and Universal are only in tzdata-legacy, which trixie does not install). localtime is /etc/localtime, the visitor's zone here. A
+  function of the time (seconds, a BigInt) to {off,isdst,abbr} */
+  var nm=name===''?'Universal':name.charAt(0)===':'?name.slice(1):name;
+  if(nm.indexOf('/usr/share/zoneinfo/')===0)nm=nm.slice(20);
+  if(nm==='localtime'||nm==='/etc/localtime')nm=D.zone();
+  return tzZone(nm,tzFile(TZ,nm,{dstoff:0}));
+};
 function tzNext(name,Z,t){ /* the first time after t at which the zone may change, or null: its next transition or rule change */
   var R=Z?(Z.footer?tzParse(Z.footer):null):tzParse(name.charAt(0)===':'?name.slice(1):name),tn=Number(t);
   if(Z&&Z.tt.length&&tn<Z.tt[Z.tt.length-1]){var tt=Z.tt,lo=-1,hi=tt.length-1;while(lo+1<hi){var mid=(lo+hi)>>1;if(tt[mid]>tn)hi=mid;else lo=mid}return BigInt(tt[hi])}

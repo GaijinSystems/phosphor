@@ -859,7 +859,7 @@ D.progArgs.ldconfig=function(a){
    its fields and the VmFlags, -d the offset and device with a summary, -p the file's path, -q leaves out the header and footer */
 var PMKEY=[[/^\/sbin\/init$/,'/sbin/init'],[/^\/usr\/lib\/systemd\/systemd-journald/,'/usr/lib/systemd/systemd-journald'],[/^\/usr\/lib\/systemd\/systemd-udevd/,'/usr/lib/systemd/systemd-udevd'],
   [/^\/usr\/lib\/systemd\/systemd-timesyncd/,'/usr/lib/systemd/systemd-timesyncd'],[/^\/usr\/bin\/dbus-daemon/,'/usr/bin/dbus-daemon'],[/^\/usr\/sbin\/cron/,'/usr/sbin/cron -f'],
-  [/^\/usr\/lib\/systemd\/systemd-logind/,'/usr/lib/systemd/systemd-logind'],[/^sshd:/,'sshd:'],[/^\/sbin\/agetty/,'/sbin/agetty'],[/^\/bin\/login/,'/bin/login -p --'],
+  [/^\/usr\/lib\/systemd\/systemd-logind/,'/usr/lib/systemd/systemd-logind'],[/^sshd:/,'sshd:'],[/^\/sbin\/agetty/,'/sbin/agetty'],[/^(\/bin\/)?login\b/,'/bin/login -p --'],
   [/^\/usr\/sbin\/exim4/,'/usr/sbin/exim4'],[/^\/usr\/lib\/systemd\/systemd --user/,'/usr/lib/systemd/systemd --user'],[/^\(sd-pam\)/,'(sd-pam)'],[/^-?(ba)?sh$/,'bash']];
 function pmapsOf(key){ /* the compact table decoded: [start, perm, offset, device, inode, file, Size, Rss, Pss, Pss_Dirty, Referenced, Anonymous, dirty, THPeligible] */
   var e=D.pmaps[key],F=e[0].split('|').map(function(x){var i=x.lastIndexOf(' ');return [x.slice(0,i),x.slice(i+1)]}),end=0,foff={},XX=e[2].split(';'),VF=e[3].split('|');

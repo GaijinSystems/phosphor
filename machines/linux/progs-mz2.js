@@ -678,11 +678,18 @@ function getEnc(name){ /* Encode->getEncoding: the canonical name, or null */
   var o=findAlias(name);if(o)return o;if(lc!==name){o=findAlias(lc);if(o)return o}
   return null;
 }
-/* the browser's decoders for the multibyte sets (the closest it has, where it has not the set itself), and how their bytes are laid out */
-var MBW={shiftjis:'shift_jis',cp932:'shift_jis',MacJapanese:'shift_jis','euc-jp':'euc-jp','jis0208-raw':'euc-jp','jis0212-raw':'euc-jp','euc-kr':'euc-kr',cp949:'euc-kr',johab:'euc-kr',MacKorean:'euc-kr','ksc5601-raw':'euc-kr','iso-2022-kr':'euc-kr',
-  cp936:'gbk','euc-cn':'gbk',MacChineseSimp:'gbk','iso-ir-165':'gbk','gb2312-raw':'gbk','gb12345-raw':'gbk',hz:'gbk','big5-eten':'big5',cp950:'big5',MacChineseTrad:'big5','big5-hkscs':'big5',
+/* the browser's decoders for the multibyte sets it has (the closest it has, for the iso-2022-jp family) */
+var MBW={shiftjis:'shift_jis',cp932:'shift_jis','euc-jp':'euc-jp','euc-kr':'euc-kr',cp949:'euc-kr',
+  cp936:'gbk','euc-cn':'gbk','big5-eten':'big5',cp950:'big5','big5-hkscs':'big5',
   'iso-2022-jp':'iso-2022-jp','iso-2022-jp-1':'iso-2022-jp','7bit-jis':'iso-2022-jp'};
-var RAW={'jis0208-raw':1,'gb2312-raw':1,'gb12345-raw':1,'ksc5601-raw':1,'jis0212-raw':2};
+/* the sets Encode has tables of its own for, which the browser has not (johab, the Mac CJK sets, iso-ir-165, the raw sets): their
+   tables in progs-mz4.js, loaded when one is wanted; hz and iso-2022-kr are made of them, as Encode makes them, and so are the
+   MIME encodings' words */
+var TBN={johab:1,MacChineseSimp:1,MacChineseTrad:1,MacJapanese:1,MacKorean:1,'iso-ir-165':1,'gb2312-raw':1,'ksc5601-raw':1,'gb12345-raw':1,'jis0208-raw':1,'jis0212-raw':1};
+function needTB(e){return !!e&&(P.has(TBN,e)||e==='hz'||e==='iso-2022-kr'||/^MIME-/.test(e))}
+function TBX(){return D.piconvTB}
+function asc(s){return Array.from(s,function(c){return c.charCodeAt(0)})} /* a string of bytes (each character one byte) as bytes */
+function bstr(u){var s='';for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return s}
 var REV={};
 function mbRev(w){ /* code point -> bytes, for a browser decoder: its one and two byte sequences */
   if(REV[w])return REV[w];
@@ -722,16 +729,14 @@ function encDecode(e,u){ /* the line's bytes as code points, or {die: message} *
   }
   if(e==='null')return [];
   if(e==='UTF-7')return utf7Dec(u);
-  if(/^MIME-/.test(e))return mimeDec(TD.decode(u));
+  if(/^MIME-/.test(e))return [...mimeDec(e,bstr(u))].map(function(c){return c.codePointAt(0)});
+  if(e==='hz')return hzDec(u);
+  if(e==='iso-2022-kr')return krDec(u);
+  if(P.has(TBN,e))return TBX().decode(e,u);
   if(P.has(ENC_SB,e)){var T=sbTab(e);for(i=0;i<u.length;i++)out.push(T[u[i]]<0?0xFFFD:T[u[i]]);return out}
   if(e==='gsm0338'){return Array.from(u).map(function(b){return b<0x80?b:0xFFFD})}
   if(MBW[e]){
-    var v2=Array.from(u);
-    if(RAW[e])v2=[].concat.apply([],v2.map(function(b){return b===10?[b]:[b|0x80]})).filter(function(){return true});
-    if(RAW[e]===2){var t=[];for(i=0;i+1<v2.length;i+=2)t.push(0x8F,v2[i],v2[i+1]);v2=t}
-    if(e==='hz'){var s=String.fromCharCode.apply(null,v2),o=[],gb=false;for(i=0;i<s.length;i++){var ch=s.charCodeAt(i);if(ch===0x7E&&s.charAt(i+1)==='{'){gb=true;i++;continue}if(ch===0x7E&&s.charAt(i+1)==='}'){gb=false;i++;continue}if(ch===0x7E&&s.charAt(i+1)==='~'){o.push(0x7E);i++;continue}o.push(gb&&ch!==10?ch|0x80:ch)}v2=o}
-    if(e==='iso-2022-kr'){var o2=[],so=false,s2=String.fromCharCode.apply(null,v2).replace(/\u001b\$\)C/g,'');for(i=0;i<s2.length;i++){var c4=s2.charCodeAt(i);if(c4===14){so=true;continue}if(c4===15){so=false;continue}o2.push(so&&c4>0x20?c4|0x80:c4)}v2=o2}
-    return [...new TextDecoder(MBW[e]).decode(new Uint8Array(v2))].map(function(c){return c.codePointAt(0)});
+    return [...new TextDecoder(MBW[e]).decode(u instanceof Uint8Array?u:new Uint8Array(u))].map(function(c){return c.codePointAt(0)});
   }
   return utf8Dec(u,true);
 }
@@ -747,31 +752,80 @@ function encOne(e,cp){ /* the bytes of one character, or null where the set has 
   if(e==='null')return [];
   if(P.has(ENC_SB,e)){var b=sbRev(e).get(cp);return b===undefined?null:[b]}
   if(e==='gsm0338')return cp<0x80?[cp]:null;
-  if(MBW[e]){
-    var r=mbRev(MBW[e]).get(cp);if(!r)return null;r=r.slice();
-    if(RAW[e]){if(r.length===1)return cp<0x80?null:null;if(RAW[e]===2){if(r[0]!==0x8F)return null;r=r.slice(1)}else if(r[0]===0x8F)return null;return r.map(function(x){return x&0x7F})}
-    if(e==='hz'&&r.length>1)return [0x7E,0x7B,r[0]&0x7F,r[1]&0x7F,0x7E,0x7D];
-    if(e==='iso-2022-kr'&&r.length>1)return [14,r[0]&0x7F,r[1]&0x7F,15];
-    return r;
-  }
+  if(P.has(TBN,e))return TBX().encOne(e,cp);
+  if(MBW[e]){var r=mbRev(MBW[e]).get(cp);return r?r.slice():null}
   return null;
 }
 function hex4(cp){return cp.toString(16).padStart(4,'0')}
 function encEncode(e,cps,check,line,who){ /* {bytes, die: message} as Encode's encode with that check */
   var out=[],bom=e==='UTF-16'?[0xFE,0xFF]:e==='UTF-32'?[0,0,0xFE,0xFF]:[];out.push.apply(out,bom);
   if(e==='UTF-7')return {bytes:utf7Enc(cps)};
-  if(/^MIME-/.test(e))return {bytes:Array.from(TE.encode(mimeEnc(e,cps)))};
+  if(e==='MIME-Header-ISO_2022_JP'){var jp=mimeJpEnc(cps); /* a line of nothing but blanks has no word, and perl says so */
+    if(jp.undef)err('Use of uninitialized value $word in pattern match (m//) at /usr/lib/x86_64-linux-gnu/perl/5.40/Encode/MIME/Header/ISO_2022_JP.pm line 63, '+who+'.');
+    return {bytes:asc(jp.s)}}
+  if(/^MIME-/.test(e))return {bytes:asc(mimeEnc(e,cps))};
+  if(e==='hz')return hzEnc(cps,check,line,who);
+  if(e==='iso-2022-kr')return {bytes:krEnc(cps)};
+  var tb=P.has(TBN,e); /* Encode's own tables: what stands for a missing character goes in as it is, not through the set */
   for(var i=0;i<cps.length;i++){var cp=cps[i],b=encOne(e,cp);
     if(b){out.push.apply(out,b);continue}
     var msg='"\\x{'+hex4(cp)+'}" does not map to '+e;
     if(check&1)return {bytes:out,die:msg};
     if(check&2)err(msg+' at /usr/bin/piconv line '+line+', '+who+'.');
     if(check&4)return {bytes:out};
-    var sub=check&0x100?'\\x{'+hex4(cp)+'}':check&0x200?'&#'+cp+';':check&0x400?'&#x'+cp.toString(16)+';':null;
-    if(sub!==null){for(var k=0;k<sub.length;k++)out.push.apply(out,encOne(e,sub.charCodeAt(k))||[0x3F])}
+    var sub=qqSub(check,cp);
+    if(tb)out.push.apply(out,asc(sub!==null?sub:TBX().sub(e)));
+    else if(sub!==null){for(var k=0;k<sub.length;k++)out.push.apply(out,encOne(e,sub.charCodeAt(k))||[0x3F])}
     else out.push.apply(out,encOne(e,0x3F)||[0x3F]);
   }
   return {bytes:out};
+}
+function qqSub(check,cp){return check&0x100?'\\x{'+hex4(cp)+'}':check&0x200?'&#'+cp+';':check&0x400?'&#x'+cp.toString(16)+';':null}
+/* Encode::CN::HZ 2.10: GB 2312 (gb2312-raw) between ~{ and ~}, ~~ a tilde, ~ and a newline nothing; each line begins in ASCII. Reading
+   stops at what is none of these (a byte of 0x80 or more, a bad escape, a newline inside ~{ }) */
+function hzDec(u){
+  var out=[],i=0,n=u.length,a=true;
+  while(i<n){var c=u[i],c2=u[i+1];
+    if(a){
+      if(c<0x80&&c!==0x7E){out.push(c);i++;continue}
+      if(c===0x7E&&c2===0x7E){out.push(0x7E);i+=2;continue}
+      if(c===0x7E&&c2===0x0A){i+=2;continue}
+      if(c===0x7E&&c2===0x7B){a=false;i+=2;continue}
+      break;
+    }
+    var j=i;while(j+1<n&&u[j]>=0x21&&u[j]<=0x77&&u[j+1]>=0x21&&u[j+1]<=0x7E)j+=2;
+    if(j>i){out.push.apply(out,TBX().decode('gb2312-raw',u.slice(i,j)));i=j;continue}
+    if(c===0x7E&&c2===0x7D){a=true;i+=2;continue}
+    break;
+  }
+  return out;
+}
+function hzEnc(cps,check,line,who){
+  var out=[],a=true,i=0,at='/usr/lib/x86_64-linux-gnu/perl/5.40/Encode/CN/HZ.pm line 159';
+  while(i<cps.length){
+    if(cps[i]<0x80){if(!a){out.push(0x7E,0x7D);a=true}while(i<cps.length&&cps[i]<0x80){if(cps[i]===0x7E)out.push(0x7E);out.push(cps[i++])}continue}
+    var cp=cps[i++],t=TBX().encOne('gb2312-raw',cp);
+    if(!t){var msg='"\\x{'+hex4(cp)+'}" does not map to gb2312-raw';
+      if(check&1)return {bytes:out,die:msg,at:at};
+      if(check&2)err(msg+' at '+at+', '+who+'.');
+      if(check&4)continue;
+      var sub=qqSub(check,cp);t=asc(sub!==null?sub:TBX().sub('gb2312-raw'))}
+    if(t.length===2){if(a){out.push(0x7E,0x7B);a=false}out.push.apply(out,t)}
+    else if(t.length){if(!a){out.push(0x7E,0x7D);a=true}out.push.apply(out,t)}
+  }
+  if(!a)out.push(0x7E,0x7D);
+  return {bytes:out};
+}
+/* Encode::KR::2022_KR 2.4: euc-kr with the designator at the head of each line and KS X 1001 between SO and SI; reading takes the
+   designators out, brings what is between SO and SI up, drops all from an ESC on, and reads euc-kr with \xHH for a bad byte */
+function krDec(u){
+  var s=bstr(u).replace(/\x1b\$\)C/g,'').replace(/\x0e([^\x0f]*)\x0f/g,function(m,x){return x.replace(/[\x21-\x7e]/g,function(c){return String.fromCharCode(c.charCodeAt(0)|0x80)})});
+  s=s.replace(/\x1b[\s\S]*$/,'');
+  return TBX().decode('euc-kr',new Uint8Array(asc(s)),true);
+}
+function krEnc(cps){
+  var s=cps.map(function(cp){var b=TBX().encOne('euc-kr',cp);return b?bstr(b):'\\x{'+hex4(cp)+'}'}).join('');
+  return asc('\x1b$)C'+s.replace(/(?:[\xa1-\xfe][\xa1-\xfe])+/g,function(r){return '\x0e'+r.replace(/[\s\S]/g,function(c){return String.fromCharCode(c.charCodeAt(0)&0x7F)})+'\x0f'}));
 }
 function utf7Dec(u){ /* RFC 2152 */
   var s=String.fromCharCode.apply(null,Array.from(u)),out=[],i=0;
@@ -797,16 +851,108 @@ function utf7Enc(cps){
   }
   return Array.from(o).map(function(ch){return ch.charCodeAt(0)});
 }
-function mimeDec(s){ /* encoded words in UTF-8 (or a set Encode knows) decoded; the rest as it is */
-  return [...s.replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g,function(w,cs,k,t){
-    var bytes;if(/b/i.test(k)){try{var b=atob(t);bytes=Uint8Array.from(b,function(c){return c.charCodeAt(0)})}catch(e){return w}}
-    else{var a=[];t.replace(/_/g,' ').replace(/=([0-9A-Fa-f]{2})|[\s\S]/g,function(m,h){a.push(h?parseInt(h,16):m.charCodeAt(0));return ''});bytes=new Uint8Array(a)}
-    var e=getEnc(cs)||'utf-8-strict',cp=encDecode(e,bytes);return Array.isArray(cp)?String.fromCodePoint.apply(null,cp):w})].map(function(c){return c.codePointAt(0)});
+/* Encode::MIME::Header 2.29 (MIME-Header, MIME-B, MIME-Q): reading takes each encoded word (those next to each other with the same
+   charset and encoding joined into one first, the missing = of a B word added) and decodes it in its charset; the rest stays as the
+   bytes were. Writing makes UTF-8 words of at most 75 characters, B or Q, folded with CRLF and a space */
+var MW_CS="[!\"#$%&'+\\-0-9A-Z\\\\^_`a-z{|}~]+",MW_LANG='[A-Za-z]{1,8}(?:-[0-9A-Za-z]{1,8})*',MW_WORD='=\\?'+MW_CS+'(?:\\*'+MW_LANG+')?\\?[QqBb]\\?[^?]*\\?=';
+function b64dec(t){ /* MIME::Base64::decode: other characters skipped, an = ends it, a group cut short gives what it holds */
+  var A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',o='',i=0,n=t.length;
+  while(i<n){var c=[],k=0,end=false;
+    do{var ch=t.charAt(i++),v=ch==='='?64:A.indexOf(ch);if(v>=0)c[k++]=v;
+      if(i>=n){if(k<4){if(k<2)return o;if(k===2)c[2]=64;c[3]=64}break}}while(k<4);
+    if(c[0]===64||c[1]===64)break;
+    o+=String.fromCharCode(c[0]<<2|(c[1]&0x30)>>4);if(c[2]===64)break;
+    o+=String.fromCharCode((c[1]&0x0F)<<4|(c[2]&0x3C)>>2);if(c[3]===64)break;
+    o+=String.fromCharCode((c[2]&0x03)<<6|c[3]);}
+  return o;
 }
-function mimeEnc(e,cps){ /* the line, its newline too, as one encoded word */
-  var u=Array.from(TE.encode(String.fromCodePoint.apply(null,cps)));
-  if(e==='MIME-Q')return '=?UTF-8?Q?'+u.map(function(b){return /[A-Za-z0-9!*+\-\/]/.test(String.fromCharCode(b))?String.fromCharCode(b):b===32?'_':'='+b.toString(16).toUpperCase().padStart(2,'0')}).join('')+'?=';
-  return '=?UTF-8?B?'+btoa(String.fromCharCode.apply(null,u))+'?=';
+function mimeDec(e,str){ /* the bytes (as a string of them) -> the text */
+  var db=e!=='MIME-Q',dq=e!=='MIME-B',output='',stop=false,
+    reMatch=new RegExp('^([\\s\\S]*?)((?:'+MW_WORD+'\\s*)*'+MW_WORD+')'),reCap=new RegExp('^([\\s\\S]*?)(=\\?('+MW_CS+')((?:\\*'+MW_LANG+')?)\\?([QqBb]\\?[^?]*)\\?=(?:\\s*)?)'),
+    rePad=new RegExp('(=\\?'+MW_CS+'(?:\\*'+MW_LANG+')?\\?[Bb]\\?)((?:[^?]{4})*[^?]{1,3})(\\?=)'),
+    reJoin=new RegExp('=\\?('+MW_CS+')((?:\\*'+MW_LANG+')?)\\?([QqBb])\\?([^?]*)\\?=\\s*=\\?\\1\\2\\?\\3\\?([^?]*)\\?=');
+  function word(cs,mt,text){ /* the decoded word, or null if it stays as it was */
+    var enc=getEnc(cs.toLowerCase()==='utf8'?'UTF-8':cs);if(!enc)return null;
+    var oct;if(/b/i.test(mt)&&db)oct=text.split(/(?<==)(?=[^=])/).map(b64dec).join('');
+    else if(/q/i.test(mt)&&dq)oct=text.replace(/_/g,' ').replace(/=([0-9A-Fa-f]{2})/g,function(m,h){return String.fromCharCode(parseInt(h,16))});
+    else return null;
+    var cp=encDecode(enc,new Uint8Array(asc(oct)));return Array.isArray(cp)?String.fromCodePoint.apply(null,cp):oct;
+  }
+  while(!stop){
+    var m=/^((?:[^\r\n]*(?:(?:\r\n|[\r\n])[ \t])?)*)(\r\n|[\r\n])?/.exec(str),line=m[1],sep=m[2]||'';str=str.slice(m[0].length);
+    if(!line.length&&!sep.length)stop=true;
+    var r;while((r=rePad.exec(line)))line=line.slice(0,r.index)+r[1]+r[2]+'='.repeat(4-r[2].length%4)+r[3]+line.slice(r.index+r[0].length);
+    while((r=reJoin.exec(line)))line=line.slice(0,r.index)+'=?'+r[1]+r[2]+'?'+r[3]+'?'+r[4]+r[5]+'?='+line.slice(r.index+r[0].length);
+    while((r=reMatch.exec(line))){
+      output+=r[1].replace(/[\r\n]/g,'');var words=r[2];line=line.slice(r[0].length);
+      var w;while((w=reCap.exec(words))){
+        output+=w[1];words=words.slice(w[0].length);
+        var p=w[5].split('?'),d=word(w[3],p[0],p[1].replace(/[\r\n]/g,''));
+        if(d===null)output+=(/(?:^|[ \t])\n?$/.test(output)?'':' ')+w[2];else output+=d;
+      }
+      output+=words;
+    }
+    output+=line.replace(/[\r\n]/g,'')+sep;
+  }
+  return output;
+}
+function mimeEnc(e,cps){ /* the line, its newline too, as words of UTF-8 */
+  var Q=e==='MIME-Q',words=[],oct=[];
+  function bad(b){return !/[0-9A-Za-z !*+\-\/]/.test(String.fromCharCode(b))}
+  function len(o){if(!Q)return 12+(o.length+2)/3*4;var n=o.filter(bad).length;return 12+n*3+o.length-n} /* as Encode counts them: B's not rounded */
+  function word(o){return '=?UTF-8?'+(Q?'Q':'B')+'?'+(Q?o.map(function(b){return b===32?'_':bad(b)?'='+b.toString(16).toUpperCase().padStart(2,'0'):String.fromCharCode(b)}).join(''):btoa(bstr(o)))+'?='}
+  cps.forEach(function(cp){var q=Array.from(TE.encode(String.fromCodePoint(cp)));if(len(oct.concat(q))>75){words.push(word(oct));oct=[]}oct=oct.concat(q)});
+  if(oct.length)words.push(word(oct));
+  var line=words.join(' '),o='',m;
+  while(line.length){
+    if((m=/^([^\n]{0,75})(\s|$)/.exec(line))){o+=m[1];line=line.slice(m[0].length);if(line.length)o+='\r\n'+m[2]}
+    else if((m=/(\s)([^\n]*)$/.exec(line))){o+=line.slice(0,m.index);line=m[2];if(line.length)o+='\r\n'+m[1]}
+    else{o+=line;break}
+  }
+  return o;
+}
+/* Encode::MIME::Header::ISO_2022_JP 1.9: the line in EUC-JP, its words of other than ASCII as ISO-2022-JP B words, lines kept
+   to 76 (counting as it does: a word's room is measured against all of the header so far) */
+var EJ_CHAR=/(\x8f[\xa1-\xfe][\xa1-\xfe]|\x8e[\xa1-\xdf]|[\xa1-\xfe][\xa1-\xfe]|[\x00-\x7f])$/;
+function ejEnc(cps){return cps.map(function(cp){var b=TBX().encOne('euc-jp',cp);return b?bstr(b):'?'}).join('')}
+function eucJis(s){ /* Encode::JP::JIS7 2.8's euc_jis for iso-2022-jp: JIS X 0212 has no place there, its bytes go as ? */
+  s=s.replace(/(?:[\xa1-\xfe][\xa1-\xfe])+|(?:\x8e[\xa1-\xdf])+|(?:\x8f[\xa1-\xfe][\xa1-\xfe])+/g,function(c){
+    var esc=c.indexOf('\x8e')>=0?'\x1b(I':c.indexOf('\x8f')>=0?'\x1b$(D':'\x1b$B',t=c.replace(/[\x8e\x8f]/g,'');
+    t=t.replace(/[\xa1-\xfe]/g,function(x){return esc==='\x1b$(D'?'?':String.fromCharCode(x.charCodeAt(0)-0x80)});return esc+t+'\x1b(B'});
+  return s.replace(/\x1b\(B(\x1b\(I|\x1b\$\(D|\x1b\$B)/g,'$1');
+}
+function mimeJpEnc(cps){
+  var str=ejEnc(cps),bpl=76,trail=nlEnd(str)!==null;
+  function lastLine(h){var i=h.lastIndexOf('\n');return h.slice(i+1)}
+  function addWord(s,line){
+    var result='';
+    while(s.length){var target=s;s='';
+      if(line.length+22+(/^(?:\x8f[\xa1-\xfe][\xa1-\xfe]|[\xa1-\xfe][\xa1-\xfe])/.test(target)?8:0)>bpl){line=line.replace(/[ \t\n\r]*$/,'\n');result+=line;line=' '}
+      for(;;){var iso=eucJis(TBX().h2z(ejEnc(TBX().decode('euc-jp',new Uint8Array(asc(target))))));
+        var enc='=?ISO-2022-JP?B?'+btoa(iso)+'?=';
+        if(enc.length+line.length>bpl){var m=EJ_CHAR.exec(target);if(!m)break;target=target.slice(0,m.index);s=m[1]+s}
+        else{line+=enc;break}}
+    }
+    return result+line;
+  }
+  var crlf=/\n\n?$/.test(str),old=str.replace(/\s+$/,''),tmp=old.split(/\s+/),words=[],i,header='';
+  if(old==='')tmp=[];
+  for(i=0;i<tmp.length-1;i++){if(!/^[\x21-\x7E]+$/.test(tmp[i])&&!/^[\x21-\x7E]+$/.test(tmp[i+1]))tmp[i+1]=tmp[i]+' '+tmp[i+1];else words.push(tmp[i])}
+  words.push(tmp.length?tmp[tmp.length-1]:'');
+  words.forEach(function(w){
+    if(/^[\x21-\x7E]+$/.test(w)){if(lastLine(header).length+w.length>bpl)header+='\n '+w;else header+=w}
+    else header=addWord(w,header);
+    header+=lastLine(header).length===bpl?'\n ':' ';
+  });
+  header=header.replace(/\n? (?=\n|$)/g,'');
+  str=crlf?header+'\n':header;
+  var r=trail?null:nlEnd(str);if(r)str=str.slice(0,r[0])+str.slice(r[0]+r[1]);
+  return {s:str,undef:old===''};
+}
+function nlEnd(s){ /* where perl's /(\n|\r|\x0d\x0a)$/ matches (its $ also before a newline at the very end): [at, length], or null */
+  for(var i=0;i<s.length;i++){var c=s.charAt(i),L=c==='\n'?[1]:c==='\r'?[1,2]:[];
+    for(var k=0;k<L.length;k++){var j=i+L[k];if(L[k]===2&&s.charAt(i+1)!=='\n')continue;if(j===s.length||j===s.length-1&&s.charAt(j)==='\n')return [i,L[k]]}}
+  return null;
 }
 var PICONV_USAGE=['@N@ [-f from_encoding] [-t to_encoding]','      [-p|--perlqq|--htmlcref|--xmlcref] [-C N|-c] [-D] [-S scheme]','      [-s string|file...]','@N@ -l','@N@ -r encoding_alias','@N@ -h','Common options:',
   '  -l,--list','     lists all available encodings','  -r,--resolve encoding_alias','    resolve encoding to its (Encode) canonical name','  -f,--from from_encoding  ','     when omitted, the current locale will be used',
@@ -842,11 +988,14 @@ prog('piconv',function(W,n,w){
   var from=O.from||locale,to=O.to||locale;
   if(!from){help('from_encoding unspecified');return}
   if(!to){help('to_encoding unspecified');return}
+  if((needTB(getEnc(from))||needTB(getEnc(to)))&&!TBX()){P.queue(function(){return P.load(['progs-mz4.js'])});P.queue(function(){if(TBX())convert();else{err(name+': cannot load its tables');P.status(1)}});return}
+  convert();
+  function convert(){
   if(O.string){
     var ef=getEnc(from),et=getEnc(to);
     if(!ef){err("Unknown encoding '"+from+"' at /usr/bin/piconv line 46.");st(255);return}
     if(!et){err("Unknown encoding '"+to+"' at /usr/bin/piconv line 46.");st(255);return}
-    var cp0=encDecode(ef,TE.encode(O.string));var r0=encEncode(et,Array.isArray(cp0)?cp0:[],0,46,'');if(r0.bytes.length)emit(r0.bytes);return;
+    var sL=[O.string];sL.open=true;var cp0=encDecode(ef,D.bytesOf(sL));var r0=encEncode(et,Array.isArray(cp0)?cp0:[],0,46,'');if(r0.bytes.length)emit(r0.bytes);return;
   }
   var scheme='from_to';
   if(O.scheme!==undefined){if(/^(from_to|decode_encode|perlio)$/.test(O.scheme))scheme=O.scheme;else err("Unknown scheme '"+O.scheme+"', fallback to 'from_to'.")}
@@ -865,179 +1014,21 @@ prog('piconv',function(W,n,w){
       if(!Array.isArray(cps)){flush();err(cps.die+' at /usr/bin/piconv line 101, '+who+' line '+lineNo+'.');st(ops.length?25:255);return}
       if(scheme==='decode_encode'&&check&1){var bad1=cps.indexOf(0xFFFD);if(bad1>=0&&efrom!=='utf8'&&efrom!=='utf-8-strict'||bad1>=0&&!/�/.test(TD.decode(line))){flush();err(efrom+' "\\x'+line[0].toString(16).toUpperCase()+'" does not map to Unicode at /usr/bin/piconv line 115, '+who+' line '+lineNo+'.');st(255);return}}
       var r2=encEncode(eto,cps,scheme==='decode_encode'?0:scheme==='perlio'?0x100:check,101,who+' line '+lineNo);
-      if(r2.die){flush();err(r2.die+' at /usr/bin/piconv line 101, '+who+' line '+lineNo+'.');st(ops.length?25:255);return}
+      if(r2.die){flush();err(r2.die+' at '+(r2.at||'/usr/bin/piconv line 101')+', '+who+' line '+lineNo+'.');st(ops.length?25:255);return}
       outB.push.apply(outB,r2.bytes);
     }
   }
   flush();st(0);
+  }
 });
 /* bytes to the standard output: text as text, anything else as the bytes are kept; open: no newline of its own at the end */
 function emit(b){
   var u=b instanceof Uint8Array?b:new Uint8Array(b),bin=!D.isText(u),L=P.lines(bin?D.toBin(u):TD.decode(u));if(bin)L.raw=true;P.say(L);
 }
 
-/* ---------- ncurses 6.5's tic: terminal descriptions compiled into the terminfo database (the guest's: ~/.terminfo) ---------- */
-/* the capabilities in terminfo order, as ncurses' include/Caps lists them, and their termcap names */
-var TI_B="bw am xsb xhp xenl eo gn hc km hs in da db mir msgr os eslok xt hz ul xon nxon mc5i chts nrrmc npc ndscr ccc bce hls xhpa crxm daisy xvpa sam cpix lpix OTbs OTns OTnc OTMT OTNL OTpt OTxr",TI_N="cols it lines lm xmc pb vt wsl nlab lh lw ma wnum colors pairs ncv bufsz spinv spinh maddr mjump mcs mls npins orc orl orhi orvi cps widcs btns bitwin bitype OTug OTdC OTdN OTdB OTdT OTkn",TI_S="cbt bel cr csr tbc clear el ed hpa cmdch cup cud1 home civis cub1 mrcup cnorm cuf1 ll cuu1 cvvis dch1 dl1 dsl hd smacs blink bold smcup smdc dim smir invis prot rev smso smul ech rmacs sgr0 rmcup rmdc rmir rmso rmul flash ff fsl is1 is2 is3 if ich1 il1 ip kbs ktbc kclr kctab kdch1 kdl1 kcud1 krmir kel ked kf0 kf1 kf10 kf2 kf3 kf4 kf5 kf6 kf7 kf8 kf9 khome kich1 kil1 kcub1 kll knp kpp kcuf1 kind kri khts kcuu1 rmkx smkx lf0 lf1 lf10 lf2 lf3 lf4 lf5 lf6 lf7 lf8 lf9 rmm smm nel pad dch dl cud ich indn il cub cuf rin cuu pfkey pfloc pfx mc0 mc4 mc5 rep rs1 rs2 rs3 rf rc vpa sc ind ri sgr hts wind ht tsl uc hu iprog ka1 ka3 kb2 kc1 kc3 mc5p rmp acsc pln kcbt smxon rmxon smam rmam xonc xoffc enacs smln rmln kbeg kcan kclo kcmd kcpy kcrt kend kent kext kfnd khlp kmrk kmsg kmov knxt kopn kopt kprv kprt krdo kref krfr krpl krst kres ksav kspd kund kBEG kCAN kCMD kCPY kCRT kDC kDL kslt kEND kEOL kEXT kFND kHLP kHOM kIC kLFT kMSG kMOV kNXT kOPT kPRV kPRT kRDO kRPL kRIT kRES kSAV kSPD kUND rfi kf11 kf12 kf13 kf14 kf15 kf16 kf17 kf18 kf19 kf20 kf21 kf22 kf23 kf24 kf25 kf26 kf27 kf28 kf29 kf30 kf31 kf32 kf33 kf34 kf35 kf36 kf37 kf38 kf39 kf40 kf41 kf42 kf43 kf44 kf45 kf46 kf47 kf48 kf49 kf50 kf51 kf52 kf53 kf54 kf55 kf56 kf57 kf58 kf59 kf60 kf61 kf62 kf63 el1 mgc smgl smgr fln sclk dclk rmclk cwin wingo hup dial qdial tone pulse hook pause wait u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 op oc initc initp scp setf setb cpi lpi chr cvr defc swidm sdrfq sitm slm smicm snlq snrmq sshm ssubm ssupm sum rwidm ritm rlm rmicm rshm rsubm rsupm rum mhpa mcud1 mcub1 mcuf1 mvpa mcuu1 porder mcud mcub mcuf mcuu scs smgb smgbp smglp smgrp smgt smgtp sbim scsd rbim rcsd subcs supcs docr zerom csnm kmous minfo reqmp getm setaf setab pfxl devt csin s0ds s1ds s2ds s3ds smglr smgtb birep binel bicr colornm defbi endbi setcolor slines dispc smpch rmpch smsc rmsc pctrm scesc scesa ehhlm elhlm elohlm erhlm ethlm evhlm sgr1 slength OTi2 OTrs OTnl OTbc OTko OTma OTG2 OTG3 OTG1 OTG4 OTGR OTGL OTGU OTGD OTGH OTGV OTGC meml memu box1",TI_TC={"bw":"bw","am":"am","xsb":"xb","xhp":"xs","xenl":"xn","eo":"eo","gn":"gn","hc":"hc","km":"km","hs":"hs","in":"in","da":"da","db":"db","mir":"mi","msgr":"ms","os":"os","eslok":"es","xt":"xt","hz":"hz","ul":"ul","xon":"xo","nxon":"nx","mc5i":"5i","chts":"HC","nrrmc":"NR","npc":"NP","ndscr":"ND","ccc":"cc","bce":"ut","hls":"hl","xhpa":"YA","crxm":"YB","daisy":"YC","xvpa":"YD","sam":"YE","cpix":"YF","lpix":"YG","cols":"co","it":"it","lines":"li","lm":"lm","xmc":"sg","pb":"pb","vt":"vt","wsl":"ws","nlab":"Nl","lh":"lh","lw":"lw","ma":"ma","wnum":"MW","colors":"Co","pairs":"pa","ncv":"NC","bufsz":"Ya","spinv":"Yb","spinh":"Yc","maddr":"Yd","mjump":"Ye","mcs":"Yf","mls":"Yg","npins":"Yh","orc":"Yi","orl":"Yj","orhi":"Yk","orvi":"Yl","cps":"Ym","widcs":"Yn","btns":"BT","bitwin":"Yo","bitype":"Yp","cbt":"bt","bel":"bl","cr":"cr","csr":"cs","tbc":"ct","clear":"cl","el":"ce","ed":"cd","hpa":"ch","cmdch":"CC","cup":"cm","cud1":"do","home":"ho","civis":"vi","cub1":"le","mrcup":"CM","cnorm":"ve","cuf1":"nd","ll":"ll","cuu1":"up","cvvis":"vs","dch1":"dc","dl1":"dl","dsl":"ds","hd":"hd","smacs":"as","blink":"mb","bold":"md","smcup":"ti","smdc":"dm","dim":"mh","smir":"im","invis":"mk","prot":"mp","rev":"mr","smso":"so","smul":"us","ech":"ec","rmacs":"ae","sgr0":"me","rmcup":"te","rmdc":"ed","rmir":"ei","rmso":"se","rmul":"ue","flash":"vb","ff":"ff","fsl":"fs","is1":"i1","is2":"is","is3":"i3","if":"if","ich1":"ic","il1":"al","ip":"ip","kbs":"kb","ktbc":"ka","kclr":"kC","kctab":"kt","kdch1":"kD","kdl1":"kL","kcud1":"kd","krmir":"kM","kel":"kE","ked":"kS","kf0":"k0","kf1":"k1","kf10":"k;","kf2":"k2","kf3":"k3","kf4":"k4","kf5":"k5","kf6":"k6","kf7":"k7","kf8":"k8","kf9":"k9","khome":"kh","kich1":"kI","kil1":"kA","kcub1":"kl","kll":"kH","knp":"kN","kpp":"kP","kcuf1":"kr","kind":"kF","kri":"kR","khts":"kT","kcuu1":"ku","rmkx":"ke","smkx":"ks","lf0":"l0","lf1":"l1","lf10":"la","lf2":"l2","lf3":"l3","lf4":"l4","lf5":"l5","lf6":"l6","lf7":"l7","lf8":"l8","lf9":"l9","rmm":"mo","smm":"mm","nel":"nw","pad":"pc","dch":"DC","dl":"DL","cud":"DO","ich":"IC","indn":"SF","il":"AL","cub":"LE","cuf":"RI","rin":"SR","cuu":"UP","pfkey":"pk","pfloc":"pl","pfx":"px","mc0":"ps","mc4":"pf","mc5":"po","rep":"rp","rs1":"r1","rs2":"r2","rs3":"r3","rf":"rf","rc":"rc","vpa":"cv","sc":"sc","ind":"sf","ri":"sr","sgr":"sa","hts":"st","wind":"wi","ht":"ta","tsl":"ts","uc":"uc","hu":"hu","iprog":"iP","ka1":"K1","ka3":"K3","kb2":"K2","kc1":"K4","kc3":"K5","mc5p":"pO","rmp":"rP","acsc":"ac","pln":"pn","kcbt":"kB","smxon":"SX","rmxon":"RX","smam":"SA","rmam":"RA","xonc":"XN","xoffc":"XF","enacs":"eA","smln":"LO","rmln":"LF","kbeg":"@1","kcan":"@2","kclo":"@3","kcmd":"@4","kcpy":"@5","kcrt":"@6","kend":"@7","kent":"@8","kext":"@9","kfnd":"@0","khlp":"%1","kmrk":"%2","kmsg":"%3","kmov":"%4","knxt":"%5","kopn":"%6","kopt":"%7","kprv":"%8","kprt":"%9","krdo":"%0","kref":"&1","krfr":"&2","krpl":"&3","krst":"&4","kres":"&5","ksav":"&6","kspd":"&7","kund":"&8","kBEG":"&9","kCAN":"&0","kCMD":"*1","kCPY":"*2","kCRT":"*3","kDC":"*4","kDL":"*5","kslt":"*6","kEND":"*7","kEOL":"*8","kEXT":"*9","kFND":"*0","kHLP":"#1","kHOM":"#2","kIC":"#3","kLFT":"#4","kMSG":"%a","kMOV":"%b","kNXT":"%c","kOPT":"%d","kPRV":"%e","kPRT":"%f","kRDO":"%g","kRPL":"%h","kRIT":"%i","kRES":"%j","kSAV":"!1","kSPD":"!2","kUND":"!3","rfi":"RF","kf11":"F1","kf12":"F2","kf13":"F3","kf14":"F4","kf15":"F5","kf16":"F6","kf17":"F7","kf18":"F8","kf19":"F9","kf20":"FA","kf21":"FB","kf22":"FC","kf23":"FD","kf24":"FE","kf25":"FF","kf26":"FG","kf27":"FH","kf28":"FI","kf29":"FJ","kf30":"FK","kf31":"FL","kf32":"FM","kf33":"FN","kf34":"FO","kf35":"FP","kf36":"FQ","kf37":"FR","kf38":"FS","kf39":"FT","kf40":"FU","kf41":"FV","kf42":"FW","kf43":"FX","kf44":"FY","kf45":"FZ","kf46":"Fa","kf47":"Fb","kf48":"Fc","kf49":"Fd","kf50":"Fe","kf51":"Ff","kf52":"Fg","kf53":"Fh","kf54":"Fi","kf55":"Fj","kf56":"Fk","kf57":"Fl","kf58":"Fm","kf59":"Fn","kf60":"Fo","kf61":"Fp","kf62":"Fq","kf63":"Fr","el1":"cb","mgc":"MC","smgl":"ML","smgr":"MR","fln":"Lf","sclk":"SC","dclk":"DK","rmclk":"RC","cwin":"CW","wingo":"WG","hup":"HU","dial":"DI","qdial":"QD","tone":"TO","pulse":"PU","hook":"fh","pause":"PA","wait":"WA","u0":"u0","u1":"u1","u2":"u2","u3":"u3","u4":"u4","u5":"u5","u6":"u6","u7":"u7","u8":"u8","u9":"u9","op":"op","oc":"oc","initc":"Ic","initp":"Ip","scp":"sp","setf":"Sf","setb":"Sb","cpi":"ZA","lpi":"ZB","chr":"ZC","cvr":"ZD","defc":"ZE","swidm":"ZF","sdrfq":"ZG","sitm":"ZH","slm":"ZI","smicm":"ZJ","snlq":"ZK","snrmq":"ZL","sshm":"ZM","ssubm":"ZN","ssupm":"ZO","sum":"ZP","rwidm":"ZQ","ritm":"ZR","rlm":"ZS","rmicm":"ZT","rshm":"ZU","rsubm":"ZV","rsupm":"ZW","rum":"ZX","mhpa":"ZY","mcud1":"ZZ","mcub1":"Za","mcuf1":"Zb","mvpa":"Zc","mcuu1":"Zd","porder":"Ze","mcud":"Zf","mcub":"Zg","mcuf":"Zh","mcuu":"Zi","scs":"Zj","smgb":"Zk","smgbp":"Zl","smglp":"Zm","smgrp":"Zn","smgt":"Zo","smgtp":"Zp","sbim":"Zq","scsd":"Zr","rbim":"Zs","rcsd":"Zt","subcs":"Zu","supcs":"Zv","docr":"Zw","zerom":"Zx","csnm":"Zy","kmous":"Km","minfo":"Mi","reqmp":"RQ","getm":"Gm","setaf":"AF","setab":"AB","pfxl":"xl","devt":"dv","csin":"ci","s0ds":"s0","s1ds":"s1","s2ds":"s2","s3ds":"s3","smglr":"ML","smgtb":"MT","birep":"Xy","binel":"Zz","bicr":"Yv","colornm":"Yw","defbi":"Yx","endbi":"Yy","setcolor":"Yz","slines":"YZ","dispc":"S1","smpch":"S2","rmpch":"S3","smsc":"S4","rmsc":"S5","pctrm":"S6","scesc":"S7","scesa":"S8","ehhlm":"Xh","elhlm":"Xl","elohlm":"Xo","erhlm":"Xr","ethlm":"Xt","evhlm":"Xv","sgr1":"sA","slength":"YI","OTi2":"i2","OTrs":"rs","OTug":"ug","OTbs":"bs","OTns":"ns","OTnc":"nc","OTdC":"dC","OTdN":"dN","OTnl":"nl","OTbc":"bc","OTMT":"MT","OTNL":"NL","OTdB":"dB","OTdT":"dT","OTkn":"kn","OTko":"ko","OTma":"ma","OTpt":"pt","OTxr":"xr","OTG2":"G2","OTG3":"G3","OTG1":"G1","OTG4":"G4","OTGR":"GR","OTGL":"GL","OTGU":"GU","OTGD":"GD","OTGH":"GH","OTGV":"GV","OTGC":"GC","meml":"ml","memu":"mu","box1":"bx"};
-var TIB=TI_B.split(' '),TIN=TI_N.split(' '),TIS=TI_S.split(' '),TIK={};
-TIB.forEach(function(c,i){TIK[c]=['b',i]});TIN.forEach(function(c,i){TIK[c]=['n',i]});TIS.forEach(function(c,i){TIK[c]=['s',i]});
-/* a source file's entries: [{names, line, caps: [{n, t: b|n|s|@|use, v, line, col}], warn: [[line, col, message]]}] */
-function tcol(t){var c=0;for(var i=0;i<t.length;i++)c=t.charAt(i)==='\t'?(c>>3<<3)+8:c+1;return c} /* the column after t, tabs to each eighth */
-function tiParse(text){
-  var E=[],cur=null,line=0,L=text.split('\n');
-  function warn(l,c,m){(cur?cur.warn:E.warn=E.warn||[]).push([l,c,m])}
-  for(var i=0;i<L.length;i++){var s=L[i];line=i+1;
-    if(/^#/.test(s)||/^\s*$/.test(s))continue;
-    if(!/^\s/.test(s)){ /* a new entry: its names up to the first comma, then capabilities */
-      var k=s.indexOf(','),nm=k<0?s:s.slice(0,k);
-      cur={names:nm,line:line,caps:[],warn:[]};E.push(cur);
-      var f=nm.split('|');if(f.length===2&&!/\s/.test(f[1]))cur.warn.push([line,tcol(nm)+2,'older tic versions may treat the description field as an alias']);
-      if(k<0)continue;s=s.slice(k+1);var base=k+1;
-    }else var base=0;
-    if(!cur)continue;
-    var re=/\s*((?:\\.|\^.|[^,\\^])*)(,?)/g,m,pos=0;
-    while(pos<s.length&&(re.lastIndex=pos,m=re.exec(s))&&m[0].length){
-      var item=m[1],col=tcol(L[i].slice(0,base+m.index+m[0].length));pos=re.lastIndex;
-      if(!item&&!m[2])break;
-      if(!item)continue;
-      var mm=/^([^=#@]+)(?:(=)([\s\S]*)|(#)(.*)|(@))?$/.exec(item);if(!mm)continue;
-      var c={n:mm[1],line:line,col:col};
-      if(mm[2]){c.t='s';c.v=mm[3]}else if(mm[4]){c.t='n';c.v=mm[5]}else if(mm[6])c.t='@';else c.t='b';
-      if(c.n==='use'&&c.t==='s')c.t='use';
-      c.sep=!!m[2];
-      cur.caps.push(c);
-    }
-  }
-  return E;
-}
-function tiUnesc(v){ /* a string capability's text as the bytes it stands for */
-  var o=[],i=0;
-  while(i<v.length){var c=v.charAt(i);
-    if(c==='\\'){var d=v.charAt(i+1);i+=2;
-      if(/[0-7]/.test(d)){var oc=d;while(oc.length<3&&/[0-7]/.test(v.charAt(i))){oc+=v.charAt(i);i++}var n=parseInt(oc,8);o.push(n===0?0x80:n);continue}
-      var map={E:27,e:27,n:10,l:10,r:13,t:9,b:8,f:12,s:32,':':58,'^':94,'\\':92,',':44,a:7};o.push(P.has(map,d)?map[d]:d.charCodeAt(0));continue}
-    if(c==='^'){var x=v.charAt(i+1);i+=2;o.push(x==='?'?127:x.charCodeAt(0)&31);continue}
-    var b=TE.encode(c);for(var j=0;j<b.length;j++)o.push(b[j]);i++;
-  }
-  return o;
-}
-function tiExpand(v){ /* a string's bytes written back as infocmp writes them */
-  var b=tiUnesc(v),o='',bytes=[];
-  for(var i=0;i<b.length;i++){var c=b[i];
-    if(c===27)o+='\\E';else if(c===10)o+='\\n';else if(c===13)o+='\\r';else if(c===92)o+='\\\\';else if(c===94)o+='\\^';else if(c===44)o+='\\,';
-    else if(c===32&&i===0)o+='\\s';else if(c===0x80)o+='\\200';else if(c<32)o+='^'+String.fromCharCode(c+64);else if(c===127)o+='^?';
-    else if(c>127){var k=i,u=[];while(k<b.length&&b[k]>127)u.push(b[k++]);try{o+=new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(u));i=k-1}catch(e){o+='\\'+c.toString(8)}}
-    else o+=String.fromCharCode(c);
-  }
-  return o;
-}
-function tiFormat(e,width,one,tc){ /* tic -I (and -1, -C): the entry as infocmp writes it, its capabilities in alphabetical order within each kind */
-  var lines=[e.names+(tc?':\\':',')],buf='\t',col=8,sep=tc?':':', ';
-  function kind(c){var k=TIK[c.n];return k?k[0]:null}
-  function add(s){if(buf!=='\t'&&(one||col>8&&col+sep.length+s.length>width)){lines.push(buf.replace(/ +$/,''));buf='\t';col=8}buf+=(tc&&buf==='\t'?':':'')+s+sep;col+=s.length}
-  ['b','n','s'].forEach(function(g){
-    var items=e.caps.filter(function(c){return c.t!=='use'&&kind(c)===g&&(!tc||TI_TC[c.n])});
-    items.sort(function(a,b){var x=tc?TI_TC[a.n]:a.n,y=tc?TI_TC[b.n]:b.n;return x<y?-1:x>y?1:0});
-    if(!items.length)return;
-    if(buf!=='\t'){lines.push(buf.replace(/ +$/,''));buf='\t';col=8}
-    items.forEach(function(c){var nm=tc?TI_TC[c.n]:c.n;add(c.t==='b'?nm:c.t==='n'?nm+'#'+c.v:c.t==='@'?nm+'@':nm+'='+(tc?tcStr(tiExpand(c.v)):tiExpand(c.v)))});
-  });
-  e.caps.filter(function(c){return c.t==='use'}).forEach(function(c){add((tc?'tc=':'use=')+c.v)});
-  if(buf!=='\t')lines.push(buf.replace(/ +$/,''));
-  if(tc)lines=lines.map(function(l,i){return i<lines.length-1&&i>0?l+'\\':l});
-  return lines;
-}
-function tcStr(v){ /* terminfo's % codes as termcap has them, where it has them */
-  return v.replace(/%i/g,'%i').replace(/%p[12]%d/g,'%d').replace(/%p[12]%2d/g,'%2').replace(/%p[12]%3d/g,'%3').replace(/%p[12]%c/g,'%.').replace(/%p[12]%'(.)'%\+%c/g,'%+$1');
-}
-function tiBinary(names,caps){ /* the compiled entry: ncurses' legacy format (32-bit numbers when one needs it) */
-  var B=[],N=[],S=[],nb=0,nn=0,ns=0,big=false;
-  caps.forEach(function(c){var k=TIK[c.n];if(!k)return;
-    if(k[0]==='b'){B[k[1]]=c.t==='@'?0:1;nb=Math.max(nb,k[1]+1)}
-    else if(k[0]==='n'){var v=c.t==='@'?-2:parseInt(c.v,c.v&&/^0/.test(c.v)&&c.v.length>1?8:10);N[k[1]]=v;if(v>32767)big=true;nn=Math.max(nn,k[1]+1)}
-    else{S[k[1]]=c.t==='@'?null:tiUnesc(c.v);ns=Math.max(ns,k[1]+1)}});
-  var nameB=Array.from(TE.encode(names)).concat([0]),tab=[],offs=[];
-  for(var i=0;i<ns;i++){if(S[i]===undefined)offs.push(-1);else if(S[i]===null)offs.push(-2);else{offs.push(tab.length);tab.push.apply(tab,S[i]);tab.push(0)}}
-  var o=[],w16=function(v){o.push(v&255,v>>8&255)},w32=function(v){o.push(v&255,v>>8&255,v>>16&255,v>>>24&255)};
-  w16(big?0x021e:0x011a);w16(nameB.length);w16(nb);w16(nn);w16(ns);w16(tab.length);
-  o.push.apply(o,nameB);for(i=0;i<nb;i++)o.push(B[i]||0);if(o.length%2)o.push(0);
-  for(i=0;i<nn;i++){var x=N[i]===undefined?-1:N[i];if(big)w32(x);else w16(x)}
-  offs.forEach(function(v){w16(v)});o.push.apply(o,tab);
-  return new Uint8Array(o);
-}
-prog('tic',function(W,n,w){
-  var z='tic',o={},v={},ops=[];
-  for(var i=0;i<W.length;i++){var x=W[i];
-    if(x.charAt(0)!=='-'||x==='-'){ops.push(x);continue}
-    for(var j=1;j<x.length;j++){var c=x.charAt(j);
-      if('01aCcDfGgIKLNqrsTtUVx'.indexOf(c)>=0){o[c]=1;continue}
-      if(c==='v'||c==='w'){o[c]=1;v[c]=x.slice(j+1);break}
-      if('eoQR'.indexOf(c)>=0){var y=x.slice(j+1)||W[++i];if(y===undefined){first('tic',['-Z']);return}o[c]=1;v[c]=y;break}
-      first('tic',['--help']);return;
-    }
-  }
-  if(o.V){P.typeLine('ncurses 6.5.20250216');return}
-  var home=P.st.home,dbdir=v.o!==undefined?v.o:(P.env.TERMINFO||home+'/.terminfo');
-  if(o.D){P.say([home+'/.terminfo','/etc/terminfo','/lib/terminfo','/usr/share/terminfo']);return}
-  if(!ops.length){first('tic',[]);return}
-  if(ops.length>1){err(z+': Too many file names.  Usage:');err('\ttic [-e names] [-o dir] [-R name] [-v[n]] [-V] [-w[n]] [-1aCDcfGgIKLNrsTtUx] source-file');st(1);return}
-  var f=ops[0],r=readOr(f);
-  if(r.why){err(z+": cannot open '"+f+"': "+r.why);st(1);return}
-  var E=tiParse(TD.decode(r.u)),only=v.e!==undefined?v.e.split(','):null,width=+(v.w||60)||60,bad=false,warns=[];
-  if(only)E=E.filter(function(e){return e.names.split('|').some(function(x){return only.indexOf(x)>=0})});
-  function msg(e,l,c,t){warns.push('"'+f+'", line '+l+(c?', col '+c:'')+", terminal '"+e.names.split('|')[0]+"': "+t)}
-  var T=null;
-  P.queue(function(){if(!D.terminfo)return P.load(['terminfo.js'])});
-  P.queue(function(){T=D.terminfo||{};
-    E.forEach(function(e){
-      e.warn.forEach(function(x){msg(e,x[0],x[1],x[2])});
-      e.caps.forEach(function(c){
-        if(c.t==='use')return;
-        var k=TIK[c.n];
-        if(!k){if(!o.x)msg(e,c.line,c.col,"unknown capability '"+c.n+"'");c.unknown=true;return}
-        if(k[0]==='n'&&c.t==='n'&&!/^(0x[0-9a-f]+|\d+)$/i.test(c.v)){msg(e,c.line,c.col,'no value given for `'+c.n+"'");msg(e,c.line,c.col,'Missing separator for `'+c.n+"'");c.unknown=true;return}
-        if(k[0]==='n'&&c.t!=='n'&&c.t!=='@'||k[0]==='s'&&c.t!=='s'&&c.t!=='@'||k[0]==='b'&&c.t!=='b'&&c.t!=='@'){msg(e,c.line,c.col,'wrong type used for '+(k[0]==='b'?'boolean':k[0]==='n'?'numeric':'string')+" capability '"+c.n+"'");c.unknown=true}
-      });
-    });
-    if(o.I||o.C||o.L){ /* translated, not compiled */
-      warns.forEach(function(x){err(x)});
-      E.forEach(function(e){say(tiFormat({names:e.names,caps:e.caps.filter(function(c){return !c.unknown})},width,!!o['1'],!!o.C))});return;
-    }
-    /* use= resolved: the entries of the file first, then the system's descriptions */
-    function srcOf(name){
-      var e=E.filter(function(x){return x.names.split('|').indexOf(name)>=0})[0];if(e)return e.caps;
-      var t=P.has(T,name)?T[name]:null;if(!t)for(var k in T)if(T[k][1].split('\n')[0].split(',')[0].split('|').indexOf(name)>=0){t=T[k];break}
-      if(!t)return null;var p=tiParse(t[1]);return p.length?p[0].caps:null;
-    }
-    function merged(e,depth){
-      var have={},out=[];
-      e.caps.forEach(function(c){if(c.unknown||c.t==='use')return;if(!have[c.n]){have[c.n]=1;out.push(c)}}); /* its own first: they win over what use= brings */
-      e.caps.forEach(function(c){if(c.unknown)return;
-        if(c.t==='use'){if(depth>16)return;var s=srcOf(c.v);if(!s){msg(e,c.line,0,'resolution of use='+c.v+' failed');e.failed=true;return}
-          merged({caps:s,names:e.names},depth+1).forEach(function(u){if(!have[u.n]){have[u.n]=1;out.push(u)}});return}
-        if(!have[c.n]){have[c.n]=1;out.push(c)}});
-      return out;
-    }
-    var made=[];
-    E.forEach(function(e){var caps=merged(e,0);if(e.failed){bad=true;return}made.push([e,caps])});
-    warns.forEach(function(x){err(x)});
-    if(o.c){st(0);return}
-    if(bad){st(1);return}
-    var written=0;
-    made.forEach(function(m){
-      var e=m[0],nms=e.names.split('|');if(nms.length>1)nms=nms.slice(0,-1);
-      var bin=tiBinary(e.names,m[1].filter(function(c){return c.t!=='@'||true}));
-      nms.forEach(function(nm){
-        var d=dbdir+'/'+nm.charAt(0),t=d+'/'+nm;
-        if(!P.find(dbdir,true))P.exec('mkdir -p '+P.shQuote(dbdir));
-        P.queue(function(){if(!P.find(d,true))P.exec('mkdir -p '+P.shQuote(d))});
-        P.queue(function(){if(!putBytes(t,bin)){err(z+': cannot open '+t+'/'+nm+' for writing');P.status(1)}});
-      });
-      written++;
-    });
-    P.queue(function(){if(o.s)P.typeLine(written+' entries written to '+P.norm(dbdir));P.status(0)});
-  });
-});
+/* ---------- ncurses 6.5's tic: terminal descriptions compiled into the terminfo database (the guest's: ~/.terminfo), or translated to
+   termcap or terminfo source; the compiler is progs-full-d2.js's, which captoinfo and infotocap share ---------- */
+prog('tic',function(W){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg('tic',W)})});
 
 /* ---------- newt 0.52.25's whiptail: dialog boxes drawn as newt draws them on a VT220 (no colours: the entry fields as
    underscores, the shadow unseen), the answer on the standard error (or --output-fd) ---------- */
@@ -1088,6 +1079,7 @@ prog('whiptail',function(W,n,w){
   var gaugeIn=mode==='gauge'?(P.stdin()||[]).slice():null,init=mode==='gauge'?parseInt(rest[0],10)||0:null;
   if(mode==='gauge'&&(!rest.length||!/^\d+$/.test(rest[0]))){usage(true);return}
   var fullB=!!(o.fb||o.fullbuttons),bh=fullB?3:1,last=[],result=null,rc=0;
+  if(!document.getElementById('p9-rb')){var css=document.createElement('style');css.id='p9-rb';css.textContent='.line .k3{font-weight:bold;background:var(--phos);color:#020603;text-shadow:none}';document.head.appendChild(css)} /* reverse and bold at once */
   P.program(function(S,done){
     var R=S.rows,C=S.cols,h=H,wd=Wd,lh=LH;
     if(h<=0||wd<=0||lh<=0){ /* whiptail's guessSize: the text's lines (and their overflow) and widest line, the title, the buttons, the list */
@@ -1107,8 +1099,13 @@ prog('whiptail',function(W,n,w){
       wd=Math.min(Math.max(wd,gw),C);h=Math.max(h,gh);
     }
     var iw2=wd-2,ih=h-2,left=o.topleft?1:Math.floor((C-iw2)/2),top=o.topleft?1:Math.floor((R-ih)/2);
-    var G=[];for(var r=0;r<R;r++)G.push(new Array(C).fill(' '));
+    var G=[],A=[];for(var r=0;r<R;r++){G.push(new Array(C).fill(' '));A.push(new Array(C).fill(''))}
     function put(y,x,s){y+=top;x+=left;[...s].forEach(function(ch,k){if(y>=0&&y<R&&x+k>=0&&x+k<C)G[y][x+k]=ch})}
+    /* newt's colours on a terminal with none: the focused button's label (and the menu's current item) in reverse video, bold too
+       while the menu has the focus; a checklist's mark at the cursor reversed; the gauge's filled part reversed, the rest underlined */
+    function att(y,x,n,a){y+=top;x+=left;for(var k=0;k<n;k++)if(y>=0&&y<R&&x+k>=0&&x+k<C)A[y][x+k]=a}
+    function row(y){var o='',cur='';for(var x=0;x<C;x++){var a=A[y][x];if(a!==cur){o+='\u0005'+(a||'-');cur=a}o+=G[y][x]}
+      return o.replace(/(\u0005-)?\s+$/,'').replace(/\u0005-$/,'')}
     function putAbs(y,x,s){[...s].forEach(function(ch,k){if(y>=0&&y<R&&x+k>=0&&x+k<C)G[y][x+k]=ch})}
     if(o.backtitle)putAbs(0,0,o.backtitle);
     /* the window: its border round the inside, the title centred in the top */
@@ -1148,14 +1145,16 @@ prog('whiptail',function(W,n,w){
     function scroll(c){var sx=c.x+c.w,y0=c.y,n2=c.rows.length;put(y0,sx,'↑');put(y0+c.h-1,sx,'↓');for(var k=1;k<c.h-1;k++)put(y0+k,sx,'▒');
       var pos=c.h>2?1+Math.floor(c.cur*(c.h-3)/Math.max(1,n2-1)):0;if(c.h>2)put(y0+pos,sx,'▮')}
     function drawComp(c){
-      if(c.k==='btn'){if(fullB){var L=wtWidth(c.label);put(c.y,c.x,'┌'+'─'.repeat(L+2)+'┐');put(c.y+1,c.x,'│ '+c.label+' │');put(c.y+2,c.x,'└'+'─'.repeat(L+2)+'┘')}else put(c.y,c.x+1,'<'+c.label+'>')} /* a compact button: one blank, then <label> */
+      var on=c===comps[focus];
+      if(c.k==='btn'){if(fullB){var L=wtWidth(c.label);put(c.y,c.x,'┌'+'─'.repeat(L+2)+'┐');put(c.y+1,c.x,'│ '+c.label+' │');put(c.y+2,c.x,'└'+'─'.repeat(L+2)+'┘');att(c.y+1,c.x+1,L+2,on?'2':'')}
+        else{put(c.y,c.x+1,'<'+c.label+'>');att(c.y,c.x+1,wtWidth(c.label)+2,on?'2':'')}} /* a compact button: one blank, then <label> */
       else if(c.k==='entry'){var shown=c.pw?'*'.repeat([...c.v].length):c.v,sv=[...shown];var off=Math.max(0,sv.length-(c.w-1));put(c.y,c.x,(sv.slice(off).join('')+'_'.repeat(c.w)).slice(0,c.w))}
-      else if(c.k==='list'){for(var k=0;k<c.h;k++){var t=c.rows[c.first+k];put(c.y+k,c.x,(t===undefined?'':t).padEnd(c.w-(c.sc?2:0)))}if(c.sc){c.w=c.w;scroll({x:c.x,w:c.w,y:c.y,h:c.h,cur:c.cur,rows:c.rows})}}
-      else if(c.k==='checks'){for(var k2=0;k2<c.h;k2++){var i2=c.first+k2,t2=c.rows[i2];if(t2===undefined)continue;var on2=items[i2].on;put(c.y+k2,c.x,(c.radio?(on2?'(*) ':'( ) '):(on2?'[*] ':'[ ] '))+t2)}
+      else if(c.k==='list'){for(var k=0;k<c.h;k++){var t=c.rows[c.first+k];put(c.y+k,c.x,(t===undefined?'':t).padEnd(c.w-(c.sc?2:0)));att(c.y+k,c.x,c.w-(c.sc?2:0),c.first+k===c.cur?(on?'3':'2'):'')}if(c.sc){c.w=c.w;scroll({x:c.x,w:c.w,y:c.y,h:c.h,cur:c.cur,rows:c.rows})}}
+      else if(c.k==='checks'){for(var k2=0;k2<c.h;k2++){var i2=c.first+k2,t2=c.rows[i2];if(t2===undefined)continue;var on2=items[i2].on;put(c.y+k2,c.x,(c.radio?(on2?'(*) ':'( ) '):(on2?'[*] ':'[ ] '))+t2);att(c.y+k2,c.x+1,1,on&&i2===c.cur?'2':'')}
         if(c.sb)scroll({x:iw2-4-1,w:1,y:c.y,h:c.h,cur:c.cur,rows:c.rows})}
-      else if(c.k==='scale'){var pct=Math.max(0,Math.min(100,c.v)),lab=pct+'%',fill=Math.floor(c.w*pct/100),bar=' '.repeat(c.w);var st0=Math.floor((c.w-lab.length)/2)+1;bar=bar.slice(0,st0)+lab+bar.slice(st0+lab.length);put(c.y,c.x,bar)}
+      else if(c.k==='scale'){var pct=Math.max(0,Math.min(100,c.v)),lab=pct+'%',fill=Math.floor(c.w*pct/100),bar=' '.repeat(c.w);var st0=Math.floor((c.w-lab.length)/2)+1;bar=bar.slice(0,st0)+lab+bar.slice(st0+lab.length);put(c.y,c.x,bar);att(c.y,c.x,fill,'2');att(c.y,c.x+fill,c.w-fill,'4')}
     }
-    function paint(){comps.forEach(drawComp);last=G.map(function(r){return r.join('').replace(/\s+$/,'')});var f=comps[focus];
+    function paint(){comps.forEach(drawComp);last=G.map(function(r,y){return row(y)});var f=comps[focus];
       var cy=0,cx=0;if(f){cy=top+f.y+(f.k==='list'||f.k==='checks'?f.cur-f.first:0);cx=left+f.x+(f.k==='btn'?(fullB?2:2):f.k==='entry'?Math.min([...f.v].length,f.w-1):f.k==='checks'?1:0)}
       S.draw(last,cy,cx)}
     var focusable=comps.filter(function(c){return c.k!=='scale'});
@@ -1239,7 +1238,7 @@ function cgTree(then){
 }
 function cgRender(units,args,self){
   var sess=[],procs=P.procs(),byPid={};procs.forEach(function(p){byPid[p.pid]=p.cmd});
-  var login=procs.filter(function(p){return /^\/bin\/login/.test(p.cmd)})[0];
+  var login=procs.filter(function(p){return /^(\/bin\/)?login\b/.test(p.cmd)})[0]; /* login, in the session's scope since pam_systemd moved it there */
   if(login)sess.push([login.pid,login.cmd]);
   sess.push([868,'-bash']);
   (P.bourne&&P.bourne.shells?P.bourne.shells():[]).forEach(function(t){sess.push([t.pid,t.bash?'bash':'sh'])});
@@ -1261,7 +1260,22 @@ function cgRender(units,args,self){
     sys.push({t:u,k:procLines(p)});
   });
   function find(node,path){if(!path.length)return node;var nx=(node.k||[]).filter(function(c){return c.t.replace(/ …$/,'')===path[0]})[0];return nx?find(nx,path.slice(1)):null}
-  function lines(node,pre,out){(node.k||[]).forEach(function(c,i,A){var last=i===A.length-1;out.push(pre+(last?'└─':'├─')+c.t);lines(c,pre+(last?'  ':'│ '),out)});return out}
+  /* -c (--cgroup-id): each control group's id after its name; -x (--xattr): its extended attributes below it, as the guest may read
+     them: the system manager's units and slices (not system.slice, nor the scopes) carry user.invocation_id (systemctl status's
+     Invocation), the delegated ones user.delegate too. The ids are those of a booted trixie server's */
+  var CGID={'user.slice':243,'user-1001.slice':2454,'user@1001.service':2595,'user@1001.service/init.scope':2643,'session-1.scope':2868,'init.scope':28,'system.slice':71,
+    'systemd-udevd.service':1490,'systemd-udevd.service/udev':1533,'cron.service':2024,'systemd-journald.service':845,'ssh.service':2282,'exim4.service':2239,'dbus.service':2067,
+    'systemd-timesyncd.service':1361,'system-getty.slice':114,'getty@tty1.service':2368,'systemd-logind.service':2153};
+  var want={id:false,x:false};args.forEach(function(x){var m;
+    if(/^-[a-zA-Z]+$/.test(x)){if(x.indexOf('c')>0)want.id=true;if(x.indexOf('x')>0)want.x=true}
+    if((m=/^--(cgroup-id|xattr)(?:=(.*))?$/.exec(x)))want[m[1]==='xattr'?'x':'id']=m[2]===undefined||/^(1|yes|y|true|t|on)$/.test(m[2])});
+  function nm(c,par){var n=c.t.replace(/ …$/,'');return /^(init\.scope|udev)$/.test(n)&&par&&par!=='-.slice'?par+'/'+n:n}
+  function lines(node,pre,out,par){(node.k||[]).forEach(function(c,i,A){var last=i===A.length-1,cp=pre+(last?'  ':'│ ');
+    if(/^\d/.test(c.t.trim())){out.push(pre+(last?'└─':'├─')+c.t);return}
+    var n=nm(c,par),id=want.id?CGID[n]||(1000+(D.invocation?parseInt(D.invocation(n).slice(0,4),16)%2000:0)):0;
+    out.push(pre+(last?'└─':'├─')+c.t+(id?' (#'+id+')':''));
+    if(want.x&&/\.(slice|service)$/.test(n)&&n!=='system.slice'&&D.invocation){out.push(cp+'→ user.invocation_id: '+D.invocation(n));if(/^(user@\d+|systemd-udevd)\.service$/.test(n))out.push(cp+'→ user.delegate: 1')}
+    lines(c,cp,out,c.t.replace(/ …$/,''))});return out}
   var out=[],ops=args.filter(function(x){return !/^-/.test(x)});
   if(!ops.length)ops=['/'];
   var bad=false;
@@ -1270,17 +1284,19 @@ function cgRender(units,args,self){
     if(!node){err('Failed to list cgroup tree: No such file or directory');bad=true;return}
     out.push('CGroup /'+path.join('/')+':');
     if(!path.length)out.push('-.slice');
-    lines(node,'',out);
+    lines(node,'',out,path.length?path[path.length-1]:'-.slice');
   });
   return {L:out,bad:bad};
 }
 HOOK['systemd-cgls']=function(a,w){
-  var um=a.length===2&&/^(-u|--unit)$/.test(a[0])?a[1]:a.length===1&&/^--unit=/.test(a[0])?a[0].slice(7):null;
+  var au=a.filter(function(x){return !/^(-[xc]+|--(xattr|cgroup-id)(=(1|yes|y|true|t|on|0|no|n|false|f|off))?|--no-pager)$/.test(x)}); /* a unit's processes: no ids, no attributes */
+  var um=au.length===2&&/^(-u|--unit)$/.test(au[0])?au[1]:au.length===1&&/^--unit=/.test(au[0])?au[0].slice(7):null;
   if(um!==null){var un=/\.\w+$/.test(um)?um:um+'.service';
     cgTree(function(U){var p=U[un];if(!p){err('Failed to get unit path for '+un+': Unit '+un+' not loaded.');P.status(1);return}
       var wd=0;p.forEach(function(x){wd=Math.max(wd,String(x[0]).length)});
       P.say(['Unit '+un+' (/system.slice/'+un+'):'].concat(p.map(function(x,i){return (i===p.length-1?'└─':'├─')+String(x[0]).padStart(wd)+' '+x[1]})));P.status(0)});
     return true}
+  if(a.some(function(x){var m=/^--(xattr|cgroup-id)=(.*)$/.exec(x);return m&&!/^(1|yes|y|true|t|on|0|no|n|false|f|off)$/.test(m[2])}))return false; /* a word that is no boolean: as the server answers */
   if(a.some(function(x){return /^-(h|-help|-version|M|-machine.*|-[a-z-]*=.*bogus)$/.test(x)||/^-/.test(x)&&!/^(-[alkxcu]+|--(all|full|no-pager|xattr=.*|cgroup-id=.*|user-unit|unit|kernel-threads))$/.test(x)}))return false; /* the rest: as the server answered them */
   var self=[P.pidNow&&P.pidNow()||(P.newPid?P.newPid():9999),w.join(' ')];
   cgTree(function(U){var r=cgRender(U,a,self);P.say(r.L);if(r.bad)P.status(1);else P.status(0)});
@@ -1340,19 +1356,50 @@ HOOK.uclampset=function(a){
   var d=bdef('uclampset');if(!d)return false;
   d.run(s.o.some(function(x){return /^-[mM]/.test(x)})?['-m','10','true']:['true'],'',['uclampset']);return true;
 };
-/* nsenter: the guest may enter no other namespace; unshare: a namespace of its own needs a user one (-r, -U, -c), and the command
-   runs (as the same user here: inside, root's mapping is not kept) */
+/* nsenter: the guest may enter no other namespace */
 HOOK.nsenter=function(a){var d=bdef('nsenter');if(!d)return false;var s=splitCmd(a,['-t','--target','-S','--setuid','-G','--setgid','-w','--wd','-r','--root']);
   if(s.c.length&&s.o.some(function(x){return /^-([mutinpUCa]|-(mount|uts|ipc|net|pid|user|cgroup|time|all))/.test(x)})){d.run(['-t','1','-m','true'],'',['nsenter']);return true}return false};
+/* unshare: a namespace of its own needs a user one (-r, -U, -c, --map-user, --map-group), and the command runs in it (a shell at the
+   terminal, until it exits): the guest stays the guest to every file (what root may do inside is only what the guest may), but sees
+   itself and the owners as the kernel shows them through the namespace's one-line maps: its own uid and gid as those it is mapped to,
+   every other as 65534 (nobody, nogroup), its other groups too; id, whoami, groups, logname, ls -l, stat and the prompt show that,
+   and chown and chgrp to an owner with no place in the maps fail with EINVAL (D.ns, which those programs read) */
+function nsMaps(o){
+  var me=P.st.user,pw=P.colonRows('/etc/passwd'),gr=P.colonRows('/etc/group'),mine=pw.filter(function(r){return r[0]===me})[0],uid=mine?+mine[2]:1001,gid=mine?+mine[3]:1001;
+  function uname(n){var r=pw.filter(function(x){return +x[2]===n})[0];return r?r[0]:String(n)}
+  function gname(n){var r=gr.filter(function(x){return +x[2]===n})[0];return r?r[0]:String(n)}
+  function num(v,rows){if(/^\d+$/.test(v))return +v;var r=rows.filter(function(x){return x[0]===v})[0];return r?+r[2]:NaN}
+  var mu=o.u===undefined?undefined:num(o.u,pw),mg=o.g===undefined?undefined:num(o.g,gr);
+  if(o.u==='current')mu=uid;if(o.g==='current')mg=gid;
+  var U=mu===undefined?65534:mu,G=mg===undefined?65534:mg,own=gname(gid),L=[G];
+  gr.forEach(function(r){if(+r[2]!==gid&&(r[3]||'').split(',').indexOf(me)>=0&&L.indexOf(65534)<0)L.push(65534)});
+  return {who:uname(U),
+    id:'uid='+U+'('+uname(U)+') gid='+G+'('+gname(G)+') groups='+L.map(function(g){return g+'('+gname(g)+')'}).join(','),
+    groups:L.map(gname).join(' '),login:mu===uid,
+    user:function(n){return n===me&&mu!==undefined?uname(mu):'nobody'},
+    group:function(g){return g===own&&mg!==undefined?gname(mg):'nogroup'},
+    chown:function(u,g){ /* the owner and group to give the file outside, or {bad} for one the maps have no place for */
+      var r={user:u,grp:g};
+      if(u!==null){var n=num(u,pw);if(mu===undefined||n!==mu)return {bad:true};r.user=me}
+      if(g!==null){var k=num(g,gr);if(mg===undefined||k!==mg)return {bad:true};r.grp=own}
+      return r}};
+}
 HOOK.unshare=function(a){
   var s=splitCmd(a,['--propagation','--setgroups','-S','--setuid','-G','--setgid','-R','--root','-w','--wd','--map-user','--map-group','--map-users','--map-groups','--monotonic','--boottime']);
   if(s.o.some(function(x){return /^-(h|V|-help|-version)$/.test(x)}))return false;
-  var flags=s.o.join(' '),user=/(^| )-[a-zA-Z]*[rUc]|--map-root-user|--map-current-user|--user|--map-auto/.test(flags),other=/(^| )-[a-zA-Z]*[mnpiuCT]|--(mount|net|pid|ipc|uts|cgroup|time)/.test(flags);
+  var flags=s.o.join(' '),user=/(^| )-[a-zA-Z]*[rUc]|--map-root-user|--map-current-user|--user|--map-auto|--map-user|--map-group/.test(flags),other=/(^| )-[a-zA-Z]*[mnpiuCT]|--(mount|net|pid|ipc|uts|cgroup|time)/.test(flags);
   if(other&&!user)return false; /* not permitted: as the server says */
-  if(!s.c.length){P.exec(P.shQuote(P.env.SHELL||'/bin/sh'));return true}
-  if(s.c.length===1&&/^(id|whoami)$/.test(s.c[0]))return false; /* who it is inside: as the server says */
-  if(!cmdExists(s.c[0])){err('unshare: failed to execute '+s.c[0]+': No such file or directory');st(127);return true}
-  runWords(s.c);return true;
+  if(/--map-(auto|users|groups)/.test(flags))return false; /* newuidmap is not there; a range given wrong: as the server says */
+  var m={};
+  s.o.forEach(function(x,i){var v=x.indexOf('=')>=0?x.slice(x.indexOf('=')+1):s.o[i+1];
+    if(/^-[a-zA-Z]+$/.test(x)){if(x.indexOf('r')>0)m.u=m.g='0';if(x.indexOf('c')>0)m.u=m.g='current'}
+    if(x==='--map-root-user')m.u=m.g='0';if(x==='--map-current-user')m.u=m.g='current';
+    if(/^--map-user\b/.test(x))m.u=v;if(/^--map-group\b/.test(x))m.g=v});
+  if(s.c.length&&!cmdExists(s.c[0])){err('unshare: failed to execute '+s.c[0]+': No such file or directory');st(127);return true}
+  var d=P.bourne.depth(),was=D.ns;D.ns=nsMaps(m);
+  if(!s.c.length)P.exec(P.shQuote(P.env.SHELL||'/bin/sh'));else runWords(s.c);
+  P.queue(function(){function back(){D.ns=was}if(!P.bourne.later(d,null,back))back()},true); /* a shell at the terminal: until it exits */
+  return true;
 };
 /* systemd-cat: the command's output goes to the journal, which the guest does not see here; without one, what it reads goes there */
 HOOK['systemd-cat']=function(a){
@@ -1364,15 +1411,19 @@ HOOK['systemd-cat']=function(a){
 /* wtmpdb last is this machine's last */
 HOOK.wtmpdb=function(a){if(a[0]==='last'&&a.length>1&&!a.some(function(x){return /^-(f|-database|h|-help)/.test(x)})){P.exec('last '+a.slice(1).map(function(x){return P.shQuote(x)}).join(' '));return true}if(a[0]==='last'&&a.length===1){P.exec('last');return true}return false};
 
-/* systemd-ask-password at the terminal: the question (🔐 and the message), the answer read without echo, written out with a newline
-   (-n: without; --no-output: not at all). With no terminal to ask at (a pipe), or --no-tty, it would ask the agents, which the
-   guest may not reach: the server's answer */
+/* systemd-ask-password at the terminal, as systemd 257 asks there: the question in bold (🔐 before it, unless the answer is echoed),
+   and the answer read a key at a time. Masked (the default): a grey "(press TAB for no echo) " until the first key, then • for each
+   character; TAB, or BACKSPACE as the very first key, turns the echo off ("(no echo) " in place of the dots); --echo shows the
+   characters, --echo=no nothing. BACKSPACE takes a character back (rings with none left), ^U all of them, ^D gives up ("(skipped)").
+   The answer is written out with a newline (-n: without; --no-output: not at all). With no terminal to ask at (a pipe), or
+   --no-tty, it would ask the agents, which the guest may not reach: the server's answer */
 HOOK['systemd-ask-password']=function(a){
-  var o={echo:false,nl:true,out:true,emoji:true,msg:[]},i;
+  var o={mode:'masked',nl:true,out:true,emoji:true,msg:[]},i;
   for(i=0;i<a.length;i++){var x=a[i];
     if(x==='--'){o.msg=o.msg.concat(a.slice(i+1));break}
-    if(/^-(e|-echo|-echo=yes)$/.test(x)){o.echo=true;continue}
-    if(/^--echo=(no|masked)$/.test(x))continue;
+    if(/^-(e|-echo|-echo=yes)$/.test(x)){o.mode='yes';continue}
+    if(x==='--echo=no'){o.mode='no';continue}
+    if(x==='--echo=masked'){o.mode='masked';continue}
     if(x==='-n'){o.nl=false;continue}
     if(x==='--no-output'){o.out=false;continue}
     if(/^--emoji=(no|false|0)$/.test(x)){o.emoji=false;continue}
@@ -1381,14 +1432,25 @@ HOOK['systemd-ask-password']=function(a){
     o.msg.push(x);
   }
   if(P.stdin()||a.indexOf('--no-tty')>=0)return false;
-  var q=(o.emoji?'🔐 ':'')+(o.msg.length?o.msg.join(' '):'Password:')+' ';
-  var got;
-  P.queue(function(){return P.readLine(q,false,!o.echo).then(function(v){got=v})});
-  P.queue(function(){
-    if(got===null){err('Failed to query password: Operation canceled');P.status(1);return}
-    if(o.out){if(o.nl)P.typeLine(got);else P.typeLine(got,undefined,undefined,{open:true})}
-    P.status(0);
-  });
+  var base=(o.emoji&&o.mode!=='yes'?'🔐 ':'')+(o.msg.length?o.msg.join(' '):'Password:')+' ';
+  var pw=[],shown='',hint=o.mode==='masked',silent=o.mode==='no',dirty=false,k;
+  function text(){return base+(hint?'(press TAB for no echo) ':'')+shown}
+  function wipe(){var ob=document.getElementById('out'),l=ob&&ob.lastElementChild;if(l)ob.removeChild(l)} /* the line written again, as the program's backspaces leave it */
+  function chr(k){if(k.length===1)return k;if(k==='Tab')return '\t';if(k==='Escape')return '\u001b';var m=/^C-([a-z])$/.exec(k);return m?String.fromCharCode(m[1].charCodeAt(0)-96):null}
+  (function next(){
+    P.queue(function(){return P.readKey(text(),false,true,{all:true}).then(function(v){k=v})});
+    P.queue(function(){
+      if(k==null||k==='C-c')return; /* ^C: it is killed */
+      wipe();hint=false;
+      if(k==='Enter'){P.typeLine(text());if(o.out){var got=pw.join('');if(o.nl)P.typeLine(got);else P.typeLine(got,undefined,undefined,{open:true})}P.status(0);return}
+      if(k==='C-d'){P.typeLine(text()+'(skipped)');err('Failed to query password: Operation canceled');P.status(1);return}
+      if(k==='C-u'){pw=[];if(!silent)shown=''}
+      else if(k==='Backspace'||k==='C-h'){if(pw.length){pw.pop();if(!silent)shown=[...shown].slice(0,-1).join('')}else if(!dirty&&!silent){silent=true;shown='(no echo) '}}
+      else if(k==='Tab'&&!silent){silent=true;shown='(no echo) '}
+      else{var c=chr(k);if(c!==null){pw.push(c);dirty=true;if(!silent)shown+=o.mode==='yes'?c:'•'}}
+      next();
+    });
+  })();
   return true;
 };
 

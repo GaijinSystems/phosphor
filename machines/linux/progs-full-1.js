@@ -530,7 +530,8 @@ F.lsipc=function(a){
   var g=false,R={};
   for(var i=0;i<a.length;i++){var x=a[i];
     if(x==='-g'||x==='--global'){g=true;continue}
-    if(x==='-m'||x==='--shmems'){R.m=1;continue}if(x==='-q'||x==='--queues'){R.q=1;continue}if(x==='-s'||x==='--semaphores'){R.s=1;continue}
+    var r1=x==='-m'||x==='--shmems'?'m':x==='-q'||x==='--queues'?'q':x==='-s'||x==='--semaphores'?'s':null;
+    if(r1){if(Object.keys(R).some(function(k){return k!==r1})){err('lsipc: mutually exclusive arguments: --posix-shmems --posix-mqueues --posix-semaphores --shmems --queues --semaphores');st(1);return}R[r1]=(R[r1]||0)+1;continue}
     if(x==='-V'||x==='--version'){P.typeLine('lsipc from util-linux 2.41.5');return}
     if(/^--/.test(x)){P.tryHelp('lsipc',"unrecognized option '"+x+"'",1);return}
     if(/^-./.test(x)&&'hMQSiNbceJnloPrty'.indexOf(x.charAt(1))<0){P.tryHelp('lsipc',"invalid option -- '"+x.charAt(1)+"'",1);return}
@@ -540,7 +541,7 @@ F.lsipc=function(a){
   var rows={q:[['MSGMNI','Number of System V message queues','32000',String(IPC.msg.length),pct(IPC.msg.length,32000)],['MSGMAX','Max size of System V message (bytes)','8K','-','-'],
       ['MSGMNB','Default max size of System V queue (bytes)','16K','-','-'],['MQUMNI','Number of POSIX message queues','256',String(pq),pct(pq,256)],['MQUMAX','Max size of POSIX message (bytes)','8K','-','-'],
       ['MQUMNB','Number of messages in POSIX message queue','10','-','-']],
-    m:[['SHMMNI','Shared memory segments','4096',String(IPC.shm.length),pct(IPC.shm.length,4096)],['SHMALL','Shared memory pages','18446744073692774399',String(pages),'0.00%'],
+    m:[['SHMMNI','Shared memory segments','4096',String(IPC.shm.length),pct(IPC.shm.length,4096)],['SHMALL','Shared memory pages','18446744073692774399','0','0.00%'],
       ['SHMMAX','Max size of shared memory segment (bytes)','16E','-','-'],['SHMMIN','Min size of shared memory segment (bytes)','1B','-','-']],
     s:[['SEMMNI','Number of semaphore identifiers','32000',String(IPC.sem.length),pct(IPC.sem.length,32000)],['SEMMNS','Total number of semaphores','1024000000',String(nsem),pct(nsem,1024000000)],
       ['SEMMSL','Max semaphores per semaphore set.','32000','-','-'],['SEMOPM','Max number of operations per semop(2)','500','-','-'],['SEMVMX','Semaphore max value','32767','-','-']]};
@@ -551,10 +552,12 @@ F.lsipc=function(a){
       O.push(k==='m'?b+' '+human(r.size).padStart(4)+'      0        '+hm2(r.ctime)+' '+String(r.cpid)+'    0 ':k==='q'?b+'        0B 0        0     0':b+' '+String(r.nsems).padStart(5))});say(O)});
     return;
   }
-  var L=[];(K.length?['q','m','s'].filter(function(k){return R[k]}):['q','m','s']).forEach(function(k){L=L.concat(rows[k])});
+  var L=[];(K.length?['q','m','s'].filter(function(k){return R[k]}):['q','m','s']).forEach(function(k){L=L.concat(K.length&&k==='q'?rows.q.slice(0,3):rows[k])}); /* -q: System V's queues alone */
   var w=[8,0,0,0,0];L.forEach(function(r){for(var c=1;c<5;c++)w[c]=Math.max(w[c],r[c].length)});w[1]=Math.max(w[1],11);w[2]=Math.max(w[2],5);w[3]=Math.max(w[3],4);w[4]=Math.max(w[4],4);
-  say(['RESOURCE '+'DESCRIPTION'.padEnd(w[1])+' '+'LIMIT'.padStart(w[2])+' '+'USED'.padStart(w[3])+' '+'USE%'.padStart(w[4])]
-    .concat(L.map(function(r){return r[0].padEnd(8)+' '+r[1].padEnd(w[1])+' '+r[2].padStart(w[2])+' '+r[3].padStart(w[3])+' '+r[4].padStart(w[4])})));
+  /* -g with -m, -q or -s: one table, the resource's own columns (empty: -g lists no resource) before the limits' */
+  var pre=K.length?{m:'KEY ID PERMS OWNER SIZE NATTCH STATUS CTIME CPID LPID COMMAND ',q:'KEY ID PERMS OWNER USEDBYTES MSGS LSPID LRPID ',s:'KEY ID PERMS OWNER NSEMS '}[K[0]].repeat(R[K[0]]):'',pad=' '.repeat(pre.length); /* given twice, its columns are there twice */
+  say([pre+'RESOURCE '+'DESCRIPTION'.padEnd(w[1])+' '+'LIMIT'.padStart(w[2])+' '+'USED'.padStart(w[3])+' '+'USE%'.padStart(w[4])]
+    .concat(L.map(function(r){return pad+r[0].padEnd(8)+' '+r[1].padEnd(w[1])+' '+r[2].padStart(w[2])+' '+r[3].padStart(w[3])+' '+r[4].padStart(w[4])})));
 };
 function modeStrIpc(m){var R='rwxrwxrwx',s='';for(var i=0;i<9;i++)s+=m&(256>>i)?R.charAt(i):'-';return s}
 function hm2(t){var d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -772,11 +775,19 @@ function zdiff(me,a){ /* bzdiff's script: options before the files go to diff (o
   }
   if(!files.length||files.length>2){err('/usr/bin/'+me+": Invalid number of operands; try '"+me+" --help' for help");st(2);return}
   for(var j=0;j<files.length;j++)if(!P.find(files[j])){err('/usr/bin/'+me+': 66: cannot open '+files[j]+': No such file');st(2);return}
-  var g1=files[0],g2=files[1];
-  if(!g2){g2=g1.replace(/\.(xz|lzma|txz|tlz)$/,'');P.exec(dec+' '+P.shQuote(g1)+' | '+tool+' '+ops.join(' ')+' - '+P.shQuote(g2));return}
-  if(/\.(xz|lzma|txz|tlz)$/.test(g2)){var t2='/tmp/xzdiff.'+(rnd8()+rnd8()).slice(0,10); /* unverified: xzdiff names the second /dev/fd/5 */
-    P.exec('('+dec+' '+P.shQuote(g2)+' > '+t2+'; '+dec+' '+P.shQuote(g1)+' | '+tool+' '+ops.join(' ')+' - '+t2+'; r=$?; rm -f '+t2+'; exit $r)');return}
-  P.exec(dec+' '+P.shQuote(g1)+' | '+tool+' '+ops.join(' ')+' - '+P.shQuote(g2));
+  /* xzdiff 5.8.1: a compressed file (or -) is read through its decompressor and given to diff or cmp as -; of two compressed files the
+     first comes in on descriptor 5 (named /dev/fd/5) and the second on the standard input. This shell has no /dev/fd: the first is
+     decompressed into a file of its own, and what diff or cmp say of that file is said of /dev/fd/5 */
+  var g1=files[0],g2=files[1],o=ops.length?ops.join(' ')+' ':'',q=P.shQuote;
+  var COMP=/(?:[-.](?:[zZ]|[gx]z|bz2|lzma|lz|lzo|zst|lz4)|_z|\.t[abglx]z|\.tbz2|\.tzo|\.tzst)$/;
+  function dz(f){return (/(?:[-.]bz2|\.tbz2?)$/.test(f)?'bzip2':/(?:[-.][zZ]|_z|[-.]gz|\.t[ag]z)$/.test(f)?'gzip':'xz')+' -cdfq '+q(f)}
+  if(!g2){g2=g1.replace(/\.t[abglx]z$|\.tbz2$|\.tzo$|\.tzst$/,function(x){return x.slice(0,2)+'ar'}).replace(/[-.][abglmostxzZ24]*$/,'');P.exec(dz(g1)+' | '+tool+' '+o+'- '+q(g2));return}
+  var c1=COMP.test(g1)||g1==='-',c2=COMP.test(g2)||g2==='-';
+  if(c1&&c2){var t='/tmp/xzdiff.'+(rnd8()+rnd8()).slice(0,10),fix=" | sed 's|"+t+"|/dev/fd/5|'";
+    P.exec('('+dz(g1)+' > '+t+'; '+dz(g2)+' | '+tool+' '+o+'-- '+t+' - > '+t+'.o 2> '+t+'.e; r=$?; cat '+t+'.o'+fix+'; cat '+t+'.e'+fix+' >&2; rm -f '+t+' '+t+'.o '+t+'.e; exit $r)');return}
+  if(c1){P.exec(dz(g1)+' | '+tool+' '+o+'-- - '+q(g2));return}
+  if(c2){P.exec(dz(g2)+' | '+tool+' '+o+'-- '+q(g1)+' -');return}
+  P.exec(tool+' '+o+'-- '+q(g1)+' '+q(g2));
 }
 ['bzdiff','bzcmp','lzdiff','lzcmp'].forEach(function(n){F[n]=function(a){zdiff(n,a)}});
 

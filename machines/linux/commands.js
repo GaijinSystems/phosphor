@@ -59,7 +59,8 @@ P.setup(function(){
     if(S.user==='root'&&S.home==='/'){S.home='/root';if(S.cwd==='/')S.cwd='/root'} /* root logged in at the console: root's home */
     var w=S.cwd===S.home?'~':S.cwd.indexOf(S.home+'/')===0?'~'+S.cwd.slice(S.home.length):S.cwd;
     pkgSync(); /* what root removed, before a reload too */
-    return S.user+'@'+S.hostname+':'+w+(S.user==='root'?'# ':'$ ');
+    var who=D.ns?D.ns.who:S.user; /* in a user namespace (unshare): who it is there */
+    return who+'@'+S.hostname+':'+w+(who==='root'?'# ':'$ ');
   }
   P.setPrompt(ps1);
   Object.defineProperty(P.profile,'rootPrompt',{get:ps1,configurable:true}); /* root's prompt is the same PS1, ending in # */
@@ -100,7 +101,7 @@ P.setup(function(){
       return;
     }
     if(!W.length){shown(a,raw,w);return}
-    if(!P.bourne.dash()&&(W[0]==='-o'||W[0]==='+o')&&W.length===1){lines(setOList(W[0]==='+o'));return} /* the options, as a table or as the commands that set them */
+    if((W[0]==='-o'||W[0]==='+o')&&W.length===1){lines(P.bourne.dash()?dashOList(W[0]==='+o'):setOList(W[0]==='+o'));return} /* the options, as a table or as the commands that set them */
     for(;i<W.length;i++){
       var x=W[i];
       if(x==='--'){pos=W.slice(i+1);break}
@@ -112,9 +113,10 @@ P.setup(function(){
       x.slice(1).split('').forEach(function(c){if(P.has(SETF,c))SETO[SETF[c]]=on?1:0});
       if(/o/.test(x)&&i+1<W.length){ /* -o name */
         i++;
-        if(!P.bourne.dash()&&!setOpt(W[i],on)){err(P.bashAt()+'set: '+W[i]+': invalid option name');P.queue(function(){P.status(2)});return}
+        if(P.bourne.dash()){if(!dashOpt(W[i],on)){P.failed(P.bashAt()+'set: Illegal option -o '+W[i],2);P.queue(function(){P.status(2)});return}}
+        else if(!setOpt(W[i],on)){err(P.bashAt()+'set: '+W[i]+': invalid option name');P.queue(function(){P.status(2)});return}
       }
-      else if(/o/.test(x)&&!P.bourne.dash()){lines(setOList(!on));return}
+      else if(/o/.test(x)){lines(P.bourne.dash()?dashOList(!on):setOList(!on));return}
     }
     if(pos)P.args([P.args()[0]||''].concat(pos));
   };
@@ -127,14 +129,14 @@ P.setup(function(){
     P.cmds.bash=function(a,raw,w){
       if(!a.length&&!P.stdin()){ /* bash on its own, at the terminal: a new one, a child process, until its exit or ^D */
         if(P.subshell()||P.inScript())return;
-        P.bourne.start(true);
+        var d=P.bourne.depth(),pf=childStart();P.bourne.start(true);pf(d);
         unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
         level();pwd();return;
       }
       var back=P.keep(),last=P.lastArg(),ec=envChild('bash');
       if(a[0]==='-c'&&a.length>1){var t=execLast(a[1]);if(t!==null){a=a.slice();a[1]=t}}
       level();pwd();P.lastArg(ec?ec.clear?w[0]:'/usr/bin/env':P.bourne.dash()?'/usr/bin/dash':'/usr/bin/bash'); /* its $_ starts as the _ its parent put in its environment (the program's path), or argv[0] when there is none */
-      P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true); /* bash -c and bash file: a process of its own */
+      var pf=childStart();P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true);pf(P.bourne.depth()); /* bash -c and bash file: a process of its own */
     };
     P.bashLevel=level;
     P.cmds[EXECD]=function(a,raw,w){ /* the program bash -c execs: the shell's level one less (adjust_shell_level(-1)), then the program in its place */
@@ -146,7 +148,7 @@ P.setup(function(){
     P.cmds.sh=function(a,raw,w){ /* dash started with no PATH sets its own default, a variable it does not export (dash's var.c: defpathvar); and PWD, exported */
       var path=!P.has(P.env,'PATH');
       var X=exported(),was=X.PATH,d=P.bourne.depth(),had=!path&&P.has(P.env,'PWD');
-      dsh(a,raw,w);
+      var pf=childStart();dsh(a,raw,w);pf(d);
       if(P.bourne.depth()>d&&P.bourne.top()==='sh')unexported(Object.keys(P.env)).forEach(function(k){delete P.env[k]}); /* a dash at the terminal has only what was exported */
       if(had)return;
       pwd();
@@ -399,6 +401,33 @@ function setOpt(name,on){ /* set -o name, set +o name: false if there is no such
   SETO[name]=on?1:0;
   if(on&&(name==='vi'||name==='emacs'))SETO[name==='vi'?'emacs':'vi']=0; /* one editing mode at a time */
   return true;
+}
+P.pipefail=function(){return !!SETO.pipefail}; /* set -o pipefail: a pipeline's status is the last command's that is not 0 (the engine's pipeStatus) */
+/* dash 0.5.12-12's set -o, as trixie has it (Debian's dash has pipefail too): its own options in its own order, "%-16s%s" under its heading;
+   set +o as the commands that would set them; a name it does not have: Illegal option, status 2, which ends a script. The flags bash has
+   too are the same here; interactive and stdin are on in a dash at the terminal, and vi, emacs and debug are dash's own (off) */
+var DOPT=['errexit','noglob','ignoreeof','interactive','monitor','noexec','stdin','xtrace','verbose','vi','emacs','noclobber','allexport','notify','nounset','privileged','nolog','pipefail','debug'],
+  DOWN={vi:0,emacs:0,debug:0};
+function dashVal(k){if(k==='interactive'||k==='stdin')return !P.inScript();if(k==='monitor')return !P.inScript()&&!!SETO.monitor;return P.has(DOWN,k)?DOWN[k]:SETO[k]}
+function dashOList(plus){var L=DOPT.map(function(k){var v=dashVal(k);return plus?'set '+(v?'-':'+')+'o '+k:k.padEnd(16)+(v?'on':'off')});return plus?L:['Current option settings'].concat(L)}
+function dashOpt(name,on){
+  if(DOPT.indexOf(name)<0)return false;
+  if(P.has(DOWN,name)){DOWN[name]=on?1:0;if(on&&name!=='debug')DOWN[name==='vi'?'emacs':'vi']=0}
+  else if(name!=='interactive'&&name!=='stdin')SETO[name]=on?1:0;
+  return true;
+}
+var SETO0=Object.create(null),DOWN0=Object.assign({},DOWN); /* the options a shell starts with (-x is the engine's) */
+Object.keys(SETO).forEach(function(k){if(k!=='xtrace')SETO0[k]=SETO[k]});
+function childStart(){ /* a bash or dash starting has its own options, as a shell starts (pipefail off), and what NAME=value put before it is
+  in its environment, so exported in it; done(d), once it has started from depth d: its parent's come back when it ends (at the terminal:
+  when it exits) */
+  var O=Object.keys(SETO0),was0=O.map(function(k){return SETO[k]}),dw=Object.assign({},DOWN),
+    X=exported(),K=P.prefixed().filter(function(k){return X[k]!==true}),was=K.map(function(k){return X[k]});
+  O.forEach(function(k){SETO[k]=SETO0[k]});Object.assign(DOWN,DOWN0);K.forEach(function(k){X[k]=true});
+  return function(d){
+    function back(){O.forEach(function(k,j){SETO[k]=was0[j]});Object.assign(DOWN,dw);K.forEach(function(k,j){if(was[j]===undefined)delete X[k];else X[k]=was[j]})}
+    if(!(P.bourne.depth()>d&&P.bourne.later(d,null,back)))P.queue(back,true);
+  };
 }
 /* trap: bash 5.2's (trap.def, trap.c, sig.c) and dash 0.5.12's (trap.c), as trixie's run them. Signals by number (0 is EXIT) or name: Linux's
    names (32 and 33 have none, and dash has none for 16 either); bash takes them with or without SIG, in any case, and has DEBUG, ERR and RETURN too;
@@ -1398,6 +1427,7 @@ function idOf(u){ /* what id and groups read for the user u: the numbers in /etc
   return r;
 }
 cmd('id','/usr/bin','print real and effective user and group IDs','id [OPTION]... [USER]','prints who you are to the system, or who USER is: the user and group numbers, and the groups.',function(a,raw,w){
+  if(w.length===1&&D.ns){P.typeLine(D.ns.id);return} /* in a user namespace (unshare): as its maps show it */
   var u=w[1]!==undefined?w[1]:P.st.user,r=idOf(u);
   if(w.length>2){P.tryHelp('id',"extra operand '"+w[2]+"'");return}
   if(!r){err("id: '"+u+"': no such user");return}
@@ -1405,6 +1435,7 @@ cmd('id','/usr/bin','print real and effective user and group IDs','id [OPTION]..
 });
 cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USERNAME]...','prints the groups you are in, or those of each user named, after the name and a colon.',function(a,raw,w){
   var U=w.slice(1);
+  if(!U.length&&D.ns){P.typeLine(D.ns.groups);return} /* in a user namespace (unshare) */
   if(!U.length){P.typeLine((idOf(P.st.user)||{G:[]}).G.map(function(g){return g[1]}).join(' '));return}
   U.forEach(function(u){var r=idOf(u);if(!r)err("groups: '"+u+"': no such user");else P.typeLine(u+' : '+r.G.map(function(g){return g[1]}).join(' '))});
 });
@@ -2092,6 +2123,8 @@ cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['s
   flush();P.status(rc);
 },{noHelpFlag:true});
 function group(n){return n.group||(n.owner==='root'||n.owner==='bin'?'root':n.owner)}
+function nsU(u){return D.ns?D.ns.user(u):u} /* an owner as a user namespace (unshare) shows it */
+function nsG(g){return D.ns?D.ns.group(g):g}
 function linkOf(path,n){ /* a name that is really somewhere else: the merged /usr, os-release, cowthink; and a symbolic link the visitor made */
   if(n&&n.type==='s')return n.sym;
   if(P.has(D.links,path))return D.links[path];
@@ -2185,7 +2218,7 @@ cmd('ls','/usr/bin','list directory contents','ls [OPTION]... [FILE]...',[
       var n=e.n,m=e.link?'lrwxrwxrwx':P.modeOf(n),sz=e.link?e.link.length:sizeOf(n);
       var nl=e.link?1:n.type!=='d'?1:2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'&&n.kids[k].parent===n}).length;
       var lo=e.link&&n.type!=='s'; /* the system's own links are root's; one the visitor made, theirs */
-      return {c:[m,String(nl),lo?'root':n.owner,lo?'root':group(n),n.dev?n.dev[0]+', '+n.dev[1]:hum?human(sz):String(sz),lsDate(n.date)],
+      return {c:[m,String(nl),nsU(lo?'root':n.owner),nsG(lo?'root':group(n)),n.dev?n.dev[0]+', '+n.dev[1]:hum?human(sz):String(sz),lsDate(n.date)],
         name:hue(e,e.name)+(e.link?' -> '+e.link:tag(e)),dim:n.prot&&!e.link,ino:inode?e.ino:''};
     });
     var W=[0,0,0,0,0];
@@ -2257,7 +2290,7 @@ cmd('stat','/usr/bin','display file or file system status','stat [OPTION]... FIL
   g.ops.forEach(function(x){
     var abs=P.norm(x),l=P.find(abs,true,true,true),n=deref?P.find(x):l&&l.type==='s'?l:P.find(x),link=!deref&&n?linkOf(abs,n):null;
     if(!n){err("stat: cannot statx '"+x+"': "+P.why(x,true));bad=true;return}
-    var sz=link?link.length:sizeOf(n),m=link?'lrwxrwxrwx':P.modeOf(n),oct=link?'777':P.octMode?P.octMode(n):'644',own=link?'root':n.owner,grp=link?'root':group(n),ino=P.ino(abs),nl=n.type==='d'?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
+    var sz=link?link.length:sizeOf(n),m=link?'lrwxrwxrwx':P.modeOf(n),oct=link?'777':P.octMode?P.octMode(n):'644',own=nsU(link?'root':n.owner),grp=nsG(link?'root':group(n)),ino=P.ino(abs),nl=n.type==='d'?2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length:1;
     var dev=/^\/(dev)(\/|$)/.test(abs)?'0,6':/^\/(proc)(\/|$)/.test(abs)?'0,22':/^\/(sys)(\/|$)/.test(abs)?'0,21':/^\/(tmp|run)(\/|$)/.test(abs)?'0,30':/^\/boot\/efi(\/|$)/.test(abs)?'254,15':'254,1';
     var blocks=n.type==='d'?8:Math.ceil(sz/4096)*8,o=('000'+oct).slice(-4);
     var V={n:x,N:"'"+x.replace(/'/g,"'\\''")+"'"+(link?" -> '"+link.replace(/'/g,"'\\''")+"'":''),s:String(sz),b:String(blocks),B:'512',o:'4096',a:String(parseInt(oct,8).toString(8)),A:m,F:ftype(n,link),i:String(ino),h:String(nl),u:String(uidName(own)),U:own,g:String(gidOf(grp)),G:grp,
@@ -2454,6 +2487,7 @@ cmd('loginctl','/usr/bin','Control the systemd login manager','loginctl [OPTIONS
   if(v==='list-sessions'){lines(['SESSION  UID USER  SEAT LEADER CLASS   TTY   IDLE SINCE','      1 1001 '+g.padEnd(5)+' -    553    user    ttyS0 no   -','      2 1001 '+g.padEnd(5)+' -    844    manager -     no   -','','2 sessions listed.']);return} /* systemd 257: the user's service manager has a session of its own, of class manager (checked on trixie) */
   if(v==='list-users'){lines([' UID USER  LINGER STATE','1001 '+g.padEnd(5)+' no     active','','1 users listed.']);return}
   if(v==='list-seats'){lines(['SEAT','seat0','','1 seats listed.']);return}
+  if(/^(session|user)-status$/.test(v)){P.queue(function(){return D.loginStatus?0:P.load(['progs-mz4s.js'])});P.queue(function(){if(D.loginStatus)D.loginStatus(v,a)});return} /* the session's processes, as systemd-logind shows them */
   if(/^(terminate|kill|lock|unlock|enable-linger|disable-linger)/.test(v)&&P.st.user!=='root'){err('Could not '+v.replace(/-.*/,'')+' session: Interactive authentication required.');P.status(1);return}
   unknownVerb(v,VERBS.loginctl);
 });
@@ -2642,6 +2676,19 @@ cmd('date','/usr/bin','print or set the system date and time','date [OPTION]... 
   var z=zoneOf(t,utc),shown=utc?new Date(t.getTime()+t.getTimezoneOffset()*6e4):t;shown.yoff=t.yoff;shown.secs=t.secs;
   var F=fmt!==null?fmt:iso==='R'?'%a, %d %b %Y %H:%M:%S %z':iso==='date'?'%Y-%m-%d':iso==='hours'?'%Y-%m-%dT%H%:z':iso==='minutes'?'%Y-%m-%dT%H:%M%:z':iso==='seconds'?'%Y-%m-%dT%H:%M:%S%:z':
     iso==='ns'?'%Y-%m-%dT%H:%M:%S,%N%:z':iso==='3339date'?'%Y-%m-%d':iso==='3339seconds'?'%Y-%m-%d %H:%M:%S%:z':iso==='3339ns'?'%Y-%m-%d %H:%M:%S.%N%:z':'%a %b %e %H:%M:%S %Z %Y';
+  var E=envAll(),TZV=!utc&&P.has(E,'TZ')&&(exported().TZ===true||P.prefixed().indexOf('TZ')>=0)&&t.yoff===undefined?E.TZ:null; /* a TZ that is set but not exported is the shell's own */
+  if(TZV!==null){ /* TZ in its environment: the time as localtime shows it in that zone (glibc's tzset, over the machine's tzdata) */
+    var TZD=null;
+    P.queue(function(){if(!D.tzLocal||!D.tzdata)return P.load(['progargs.js','sysargs.js','tzdata.js'])});
+    P.queue(function(){if(D.tzdata)return D.tzdata().then(function(T){TZD=T})});
+    P.queue(function(){
+      var secs=Math.floor(t.getTime()/1000),zi=D.tzLocal(TZD||new Map(),TZV)(BigInt(secs))||{off:0,abbr:'UTC'},u=new Date((secs+zi.off)*1000);
+      var wall={getFullYear:function(){return u.getUTCFullYear()},getMonth:function(){return u.getUTCMonth()},getDate:function(){return u.getUTCDate()},getDay:function(){return u.getUTCDay()},
+        getHours:function(){return u.getUTCHours()},getMinutes:function(){return u.getUTCMinutes()},getSeconds:function(){return u.getUTCSeconds()},secs:t.secs!==undefined?t.secs:String(secs)};
+      lines(strf(F,wall,{off:Math.round(zi.off/60),name:zi.abbr},ns).split('\n'));
+    });
+    return;
+  }
   var o=strf(F,shown,z,ns).split('\n');
   lines(o);
 });
@@ -2805,7 +2852,7 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
     ['message+',497,1,8740,4992,'?','Ss',b,'0:00','/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only'],
     ['root',498,1,6696,2816,'?','Ss',b,'0:00','/usr/sbin/cron -f'],['root',503,1,18292,8576,'?','Ss',b,'0:00','/usr/lib/systemd/systemd-logind'],
     ['root',541,1,11788,7552,'?','Ss',b,'0:00','sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups'],['root',552,1,5872,1920,'tty1','Ss+',b,'0:00','/sbin/agetty -o -- \\u --noreset --noclear - linux'],
-    ['root',553,1,7004,3712,'ttyS0','Ss',b,'0:00','/bin/login -p --'],['Debian-+',820,1,40380,24052,'?','Ss',b,'0:00','/usr/sbin/exim4 -bdf -q30m'],[P.st.user,844,1,19648,10752,'?','Ss',l,'0:00','/usr/lib/systemd/systemd --user'],
+    ['root',553,1,10480,6584,'?','Ss',b,'0:00','login -- '+P.profile.user] /* login, once the session is open: the title it gives itself, the terminal left to the shell (as a booted trixie shows it) */,['Debian-+',820,1,40380,24052,'?','Ss',b,'0:00','/usr/sbin/exim4 -bdf -q30m'],[P.st.user,844,1,19648,10752,'?','Ss',l,'0:00','/usr/lib/systemd/systemd --user'],
     [P.st.user,848,844,21308,3428,'?','S',l,'0:00','(sd-pam)'],[P.st.user,868,553,8084,4864,'ttyS0','S',l,'0:00','-bash']];
   return R;
 }
@@ -2888,7 +2935,7 @@ var UNITS=[ /* name, description, pid, command, memory, docs, [6] see below, its
      [6] = the processes that ran, and whether the unit file is static (no [Install]) */
   ['ifup@ens3.service','ifup for ens3',0,'','','',{run:[[389,'/usr/sbin/ifup --allow=hotplug ens3']],fixed:true}],
   ['networking.service','Raise network interfaces',0,'','','man:interfaces(5)',{run:[[391,'/usr/sbin/ifup -a --read-environment'],[402,"/bin/sh -c 'if [ -f /run/network/restart-hotplug ]; then /usr/sbin/ifup -a --read-environment --allow=hotplug; fi'"]]}],
-  ['serial-getty@ttyS0.service','Serial Getty on ttyS0',553,'/bin/login -p --','2.4M','man:agetty(8) man:systemd-getty-generator(8)',null,'3M'],
+  ['serial-getty@ttyS0.service','Serial Getty on ttyS0',553,'"login -- @U@"','2.5M','man:agetty(8) man:systemd-getty-generator(8) https://0pointer.de/blog/projects/serial-console.html',null,'2.9M'], /* its login has moved into the session's scope */
   ['ssh.service','OpenBSD Secure Shell server',541,'"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"','2.2M','man:sshd(8) man:sshd_config(5)',null,'3M'],
   ['systemd-journald.service','Journal Service',236,'/usr/lib/systemd/systemd-journald','9.8M','man:systemd-journald.service(8) man:journald.conf(5)',null,'11.7M'],
   ['systemd-logind.service','User Login Management',503,'/usr/lib/systemd/systemd-logind','1.9M','man:sd-login(3) man:systemd-logind.service(8) man:logind.conf(5)',null,'2.3M'],
@@ -2898,6 +2945,7 @@ var UNITS=[ /* name, description, pid, command, memory, docs, [6] see below, its
 /* systemd 257's status of a running unit (trixie, booted): its invocation's id (a random 128-bit one, the same for the boot here), each
    of its Docs on a line of its own, exim4's ExecStartPre (update-exim4.conf, which ran before the daemon's long-lived process, early in
    its start), and its memory with the peak it reached */
+D.invocation=function(n){return invocation(n)};D.sdStamp=function(d){return stamp(d)};D.sdAgo=function(ms){return ago(ms)}; /* for systemd-cgls -x and loginctl's status (progs-mz2.js, progs-mz4s.js) */
 function invocation(n){var h=2166136261,o='';for(var r=0;r<4;r++){for(var i=0;i<n.length;i++){h^=n.charCodeAt(i)+r;h=Math.imul(h,16777619)>>>0}o+=('0000000'+h.toString(16)).slice(-8)}return o}
 function docs(d){return d?d.split(' ').map(function(x,i){return (i?'             ':'       Docs: ')+x}):[]}
 function unit(x){
@@ -2920,8 +2968,8 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     var st=stamp(BOOT);
     lines(['● '+P.st.hostname,'    State: running','    Units: 241 loaded (incl. loaded aliases)','     Jobs: 0 queued','   Failed: 0 units','    Since: '+st+'; '+ago(since()),'  systemd: '+D.systemd,'   CGroup: /',
       '           ├─init.scope','           │ └─1 /sbin/init','           ├─system.slice'].concat(
-      UNITS.filter(function(u){return u[2]}).map(function(u,i,A){var last=i===A.length-1;return ['           │ '+(last?'└':'├')+'─'+u[0],'           │ '+(last?' ':'│')+' └─'+u[2]+' '+u[3].replace(/"/g,'')]}).reduce(function(x,y){return x.concat(y)},[]),
-      ['           └─user.slice','             └─user-1001.slice','               ├─session-1.scope','               │ └─868 -bash','               └─user@1001.service','                 └─init.scope','                   ├─844 /usr/lib/systemd/systemd --user','                   └─848 "(sd-pam)"']));
+      UNITS.filter(function(u){return u[2]&&u[0]!=='serial-getty@ttyS0.service'}).map(function(u,i,A){var last=i===A.length-1;return ['           │ '+(last?'└':'├')+'─'+u[0],'           │ '+(last?' ':'│')+' └─'+u[2]+' '+u[3].replace(/"/g,'')]}).reduce(function(x,y){return x.concat(y)},[]),
+      ['           └─user.slice','             └─user-1001.slice','               ├─session-1.scope','               │ ├─553 "login -- '+P.profile.user+'"','               │ └─868 -bash','               └─user@1001.service','                 └─init.scope','                   ├─844 /usr/lib/systemd/systemd --user','                   └─848 "(sd-pam)"']));
     return;
   }
   if(verb==='status'||verb==='is-active'||verb==='show'){
@@ -2939,7 +2987,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
         return;
       }
       lines([(on?'● ':'○ ')+u[0]+' - '+u[1],'     Loaded: loaded (/usr/lib/systemd/system/'+u[0].replace(/@\w+/,'@')+'; enabled; preset: enabled)',
-        '     Active: '+(on?'active (running) since '+t+'; '+ago(since()):'inactive (dead)')].concat(on?[' Invocation: '+invocation(u[0])]:[],docs(u[5]),on?(u[0]==='exim4.service'?['    Process: 533 ExecStartPre=/usr/sbin/update-exim4.conf $UPEX4OPTS (code=exited, status=0/SUCCESS)']:[]).concat(['   Main PID: '+u[2]+' ('+u[3].replace(/^"?(sshd).*|^(\S+).*/,function(m,s,c){return s||c.replace(/^.*\//,'').slice(0,15)})+')','      Tasks: 1 (limit: 2315)','     Memory: '+u[4]+(u[7]?' (peak: '+u[7]+')':''),'        CPU: '+(20+u[2]%70)+'ms','     CGroup: /system.slice/'+u[0],'             └─'+u[2]+' '+u[3]]):[]));
+        '     Active: '+(on?'active (running) since '+t+'; '+ago(since()):'inactive (dead)')].concat(on?[' Invocation: '+invocation(u[0])]:[],docs(u[5]),on?(u[0]==='exim4.service'?['    Process: 533 ExecStartPre=/usr/sbin/update-exim4.conf $UPEX4OPTS (code=exited, status=0/SUCCESS)']:[]).concat(['   Main PID: '+u[2]+' ('+u[3].replace(/^"?(sshd|login).*|^(\S+).*/,function(m,s,c){return s||c.replace(/^.*\//,'').slice(0,15)})+')','      Tasks: '+(u[2]===553?0:1)+' (limit: 2315)','     Memory: '+u[4]+(u[7]?' (peak: '+u[7]+')':''),'        CPU: '+(20+u[2]%70)+'ms'].concat(u[2]===553?['     CGroup: /system.slice/system-serial\\x2dgetty.slice/'+u[0],'             ‣ '+u[2]+' '+u[3].replace('@U@',P.profile.user)]:['     CGroup: /system.slice/'+u[0],'             └─'+u[2]+' '+u[3]])):[]));
     });
     return;
   }

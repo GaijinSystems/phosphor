@@ -1455,6 +1455,9 @@ function chOwn(me,W){
     if(m[2]===''&&m[1]){var gr=P.colonRows('/etc/group').filter(function(r){return r[2]===uidRow(m[1])[3]})[0];grp=gr?gr[0]:null}}
   if(user!==null&&!/^\d+$/.test(user)&&!P.colonRows('/etc/passwd').some(function(r){return r[0]===user})){err(me+': invalid user: '+q(spec));st(1);return}
   if(grp!==null&&!/^\d+$/.test(grp)&&!P.colonRows('/etc/group').some(function(r){return r[0]===grp})){err(me+': invalid group: '+q(me==='chgrp'?grp:spec));st(1);return}
+  if(D.ns&&g.v.reference===undefined&&(user!==null||grp!==null)){var tr=D.ns.chown(user,grp); /* in a user namespace (unshare): an owner its maps have no place for is EINVAL */
+    if(tr.bad){ops.forEach(function(x){if(!P.find(x))err(me+': cannot access '+qa(x)+': No such file or directory');else err(me+': changing '+(me==='chown'?'ownership':'group')+' of '+qa(x)+': Invalid argument')});st(1);return}
+    user=tr.user;grp=tr.grp}
   var bad=false,v=g.o.v||g.o.verbose,quiet=g.o.f||g.o.silent||g.o.quiet;
   function one(x,n){
     var cg=n.group||(n.owner==='root'?'root':n.owner),nu=user===null?n.owner:user,ng=grp===null?cg:grp;
@@ -1545,8 +1548,8 @@ core('dd',function(W){
 
 /* ---------- who is here, and the machine: logname, whoami, users, pinky, arch, hostid ---------- */
 function loginName(){return P.profile.user} /* the name the console session logged in with, whatever su made of it since */
-core('logname',function(W){var g=gopts('logname',W,'',[],'');if(!g)return;if(g.ops.length){P.tryHelp('logname','extra operand '+q(g.ops[0]),1);return}P.typeLine(loginName())});
-core('whoami',function(W){var g=gopts('whoami',W,'',[],'');if(!g)return;if(g.ops.length){P.tryHelp('whoami','extra operand '+q(g.ops[0]),1);return}P.typeLine(P.st.user)});
+core('logname',function(W){var g=gopts('logname',W,'',[],'');if(!g)return;if(g.ops.length){P.tryHelp('logname','extra operand '+q(g.ops[0]),1);return}if(D.ns&&!D.ns.login){err('logname: no login name');st(1);return}P.typeLine(loginName())});
+core('whoami',function(W){var g=gopts('whoami',W,'',[],'');if(!g)return;if(g.ops.length){P.tryHelp('whoami','extra operand '+q(g.ops[0]),1);return}P.typeLine(D.ns?D.ns.who:P.st.user)}); /* D.ns: in a user namespace (unshare) */
 core('users',function(W){var g=gopts('users',W,'',[],'');if(!g)return;if(g.ops.length>1){P.tryHelp('users','extra operand '+q(g.ops[1]),1);return}P.typeLine(loginName())});
 function gecos(u){var r=uidRow(u);return (r[4]||'').split(',')[0]}
 core('pinky',function(W){
