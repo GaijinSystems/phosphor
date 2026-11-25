@@ -36,6 +36,7 @@ function newProcess(){ /* a login: the process's and the job's own names, and th
   WHO=null;
   LNM.process={'SYS$COMMAND':'_'+t+':','SYS$DISK':DEFDEV,'SYS$ERROR':'_'+t+':','SYS$INPUT':'_'+t+':','SYS$OUTPUT':'_'+t+':','TT':t+':'};
   LNM.job={'SYS$LOGIN':home,'SYS$LOGIN_DEVICE':dev,'SYS$SCRATCH':home};
+  ST={v:null,cur:null,msgs:null};
 }
 function lnm(name){ /* the translation, or null */
   var n=up(name).replace(/:$/,'');
@@ -235,7 +236,7 @@ verb('directory',3,function(a,q){
     if(!g)return;
     var out=['','Directory '+dirName(g.abs,g.dev),''],row=[],used=0;
     g.L.forEach(function(e){
-      var blocks=Math.ceil(P.fsize(e.node)/512)||1,name=show(e);
+      var blocks=Math.ceil(P.fsize(e.node)/512),name=show(e); /* an empty file is 0 blocks (VAX/VMS V4.6: E.TXT;1 0, BACKUP.SYS;1 0) */
       used+=blocks;
       if(size||date){
         out.push(name.padEnd(20)+(size?String(blocks).padStart(7)+'  ':' ')+(date?stamp(e.node.date).padStart(17):'')); /* /DATE alone: the date a column further in (VAX/VMS V4.6) */
@@ -374,7 +375,7 @@ verb('copy',2,function(a,q,raw){
     return;
   }
   if(r.S.bad){err('%COPY-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; (VAX/VMS V4.6) */
-  if(!r.e){err('%COPY-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);return}
+  if(!r.e){err(/[*%]/.test(a[0])?'%COPY-E-SEARCHFAIL, error searching for '+fullSpec(r.S):'%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);return} /* a file named outright: OPENIN (VAX/VMS V4.6) */
   if(r.e.node.prot){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return}
   if(O.nl||O.kind==='lp')return; /* COPY to NL:, or to the printer, says nothing (VAX/VMS V4.6) */
   if(O.kind==='tt'){say(P.text(r.e.node));return} /* to the terminal: typed (VAX/VMS V4.6) */
@@ -468,6 +469,7 @@ verb('purge',2,function(a){ /* keep only the newest of each */
   if(mfdShut(S,true)){err('%PURGE-W-SEARCHFAIL, error searching for '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),PRV);return}
   if(!dir)return;
   var keep={},L=matches(S,dir);
+  if(!L.length){err('%PURGE-W-SEARCHFAIL, error searching for '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),FNF);return} /* PURGE NOSUCH.TXT: NOSUCH.TXT;* (VAX/VMS V4.6) */
   latest(L).forEach(function(e){keep[e.key]=true});
   L.forEach(function(e){if(!keep[e.key]&&e.node.type!=='d'&&!e.node.prot&&P.canWrite(P.pathOf(e.node))){gone(e.node);delete dir.kids[e.key]}});
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','erase','keep','log']);
@@ -496,6 +498,17 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
   if(none&&r.S.kind==='lp')say(['Error reading from input file','File name:'+recSpec(r.S),QIO[0].replace(/^-/,'%'),QIO[1]]);
   if(r.S&&r.S.bad&&!none){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6: NOSUCHDEV:[GUEST]X.TXT; */
   if(r.e&&r.e.node.prot){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return} /* EDT does not start (VAX/VMS V4.6) */
+  /* the journal: NAME.JOU, the input file's name, a new version in the default directory, each line typed recorded in it.
+     EXIT and QUIT delete it; CTRL/Y leaves it there. A directory the visitor cannot write in: EDT does not start (VAX/VMS V4.6:
+     J.JOU;1 1 block after INSERT and a line, LOGIN.JOU;1 0 with nothing typed; from DUA0:[000000], %EDT-F-OPENOUT) */
+  var J=[],jdir=!buf&&r.S&&r.S.name&&folder(P.st.cwd),jkey=null;
+  if(jdir){
+    var JS={abs:P.st.cwd,dev:DEFDEV,name:r.S.name,typ:'jou',dot:true},jv=nextVersion(jdir,JS);
+    if(!P.writeFile((P.st.cwd==='/'?'':P.st.cwd)+'/'+r.S.name+'.jou;'+jv,[],false)){err('%EDT-F-OPENOUT, error opening '+fullSpec(JS)+' as output',PRV);return}
+    jkey=r.S.name+'.jou;'+jv;
+  }
+  function jrec(l){if(jkey&&jdir.kids[jkey]){J.push(l);P.writeFile((P.st.cwd==='/'?'':P.st.cwd)+'/'+jkey,J,false)}} /* (the default directory is the same as long as EDT runs) */
+  function jend(){if(jkey)delete jdir.kids[jkey]}
   /* line mode, as VAX/VMS V4.6's EDT gives it: an existing file's first line is typed, with its line number; a new file
      is "Input file does not exist" and [EOB]. Each line's number is right-aligned in five columns, the text in column 13.
      INSERT puts lines before the current one, each read at column 13, numbered between its neighbours (1.1, 1.2 ...) or
@@ -527,6 +540,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
     var lo=cur?B[cur-1].n:0,hi=cur<B.length?B[cur].n:null,add=[];
     (function more(){
       P.ask('            ',function(l){
+        if(typeof l==='string'&&l!==P.INT)jrec(l);
         if(l===null){
           var k=add.length,step=hi===null?U:[U/10,U/100,U/1000,1].filter(function(s){return lo+s*k<hi})[0]||1;
           add.forEach(function(t,j){B.splice(cur+j,0,{n:lo+step*(j+1),t:t})});
@@ -539,7 +553,9 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
   function loop(){
     P.ask('*',function(text){
       if(text===null)return loop();
+      if(typeof text==='string'&&text!==P.INT)jrec(text);
       var c=up(text.trim()),m;
+      if(/^(EXIT|EX|QUIT|QUI)$/.test(c))jend();
       if(buf&&(c==='EXIT'||c==='EX'||c==='QUIT'||c==='QUI')){buf.done(c.charAt(0)==='E'?B.map(function(x){return x.t}):null);return}
       if((c==='EXIT'||c==='EX')&&none&&!tty){P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'));return} /* the null device or the printer: written there, NL:[]A.TXT; 1 line (VAX/VMS V4.6) */
       if((c==='EXIT'||c==='EX')&&tty){
@@ -615,7 +631,7 @@ function setProtection(code,files,q,raw){
   list(files).forEach(function(spec){
     var S=parse(spec),dir=folder(S.abs),L=dir?versions(matches(S,dir),S):[];
     if(mfdShut(S)){err('%SET-E-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
-    if(!L.length){err('%SET-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
+    if(!L.length){err('%SET-E-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return} /* an error (VAX/VMS V4.6) */
     L.forEach(function(e){
       if(!rootish()&&(e.node.prot||!P.canWrite(P.pathOf(e.node)))){err('%SET-E-PRONOTCHG, protection on '+dirName(S.abs,S.dev)+show(e)+' not changed','-SYSTEM-F-NOPRIV, no privilege for attempted operation');return} /* the words VAX/VMS V4.6 gives; SYSTEM (BYPASS) and FIELD (in the system group) may change any file's */
       e.node.vprot=protMerge(e.node.vprot||'(S:RWED,O:RWED,G:RWED,W:RE)',code); /* the categories given change; the others stay (SYS$SYSTEM's files are (RWED,RWED,RWED,RE) on V4.6) */
@@ -802,7 +818,13 @@ verb('write',2,function(a,q,raw){
   for(var i=0;i<items.length;i++){var v=evaluate(items[i]);if(v===undefined)return;o+=v}
   P.typeLine(o);
 },function(){return null}); /* WRITEQ, checked above */
-verb('exit',3,function(){if(P.inScript())P.loop('exit')}); /* the end of a command procedure; at the prompt, nothing */
+verb('exit',3,function(a){ /* the end of a command procedure; at the prompt, nothing but $STATUS: EXIT n makes it n, and says what a failure
+                              that has not been said is (44 %SYSTEM-F-ABORT; 2 %NONAME-E-NOMSG); EXIT alone, the last one's, as said (VAX/VMS V4.6) */
+  var n=a.length?num(String(evaluate(a[0].replace(/^%X([0-9A-F]+)$/i,'"%X$1"'))||0)):((ST.v===null?1:ST.v)|0x10000000);
+  if(a.length&&!(n&1)&&!(n&0x10000000)){if(n===44)err('%SYSTEM-F-ABORT, abort');else if((n>>>0)<8)err('%NONAME-'+'WSEIF'.charAt(n&7)+'-NOMSG, Message number '+stHex(n).slice(2))}
+  ST.msgs=[];stOk(n>>>0);
+  if(P.inScript())P.loop('exit');
+});
 verb('logout',2,function(a,q){
   if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
   P.say(['  '+(WHO?WHO.user:up(P.st.user)).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
@@ -905,6 +927,7 @@ verb('search',3,function(a,q,raw){
   });
   if(!files.length&&!nul)err('%SEARCH-E-NOFILE, no file found'); /* none of the files was there */
   else if(!any)P.typeLine('%SEARCH-I-NOMATCHES, no strings matched');
+  stOk(any?1:!files.length&&!nul?0x08D7804A:0x08D78053,'lock'); /* SEARCH's own value: a line found is a success, a file not opened or not (VAX/VMS V4.6) */
 },['exact','exclude','format','heading','highlight','log','match','numbers','output','remaining','statistics','window','backup','before','by_owner','created','expired','modified','since']);
 /* APPEND input[,...] output: onto the end of the output file's newest version; with none there, the error (or a new file,
    with /NEW_VERSION) */
@@ -917,7 +940,7 @@ verb('append',2,function(a,q,raw,typed){ /* typed: lines read from the terminal 
     if(r.S.kind==='tt'){tty=true;return} /* the lines typed, until CTRL/Z (VAX/VMS V4.6) */
     if(r.S.kind==='lp'){err.apply(null,['%APPEND-E-READERR, error reading _'+r.S.dev+'[].;'].concat(QIO,['%APPEND-W-NOTCMPLT, _'+r.S.dev+'[].; not completely copied']));bad=true;return} /* VAX/VMS V4.6 */
     if(r.S.bad){err('%APPEND-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);bad=true;return} /* VAX/VMS V4.6 */
-    if(!r.e||r.e.node.type==='d'){err('%APPEND-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);bad=true;return}
+    if(!r.e||r.e.node.type==='d'){err(/[*%]/.test(spec)?'%APPEND-E-SEARCHFAIL, error searching for '+fullSpec(r.S):'%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);bad=true;return} /* a file named outright: OPENIN (VAX/VMS V4.6) */
     if(r.e.node.prot){err('%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);bad=true;return}
     add=add.concat(P.text(r.e.node));
   });
@@ -997,6 +1020,7 @@ function diffReport(X,Y,nA,nB){
     recs+=Math.max(d.a1-d.a0,d.b1-d.b0);
   });
   if(secs.length)L.push('************','');
+  stOk(secs.length?0x006C8013:0x006C8009,'lock'); /* DIFF's own success, differences or none (VAX/VMS V4.6) */
   L.push('Number of difference sections found: '+secs.length,'Number of difference records found: '+recs,'','DIFFERENCES /IGNORE=()/MERGED=1-','    '+nA+'-','    '+nB);
   say(L);
 }
@@ -1153,13 +1177,56 @@ var SYM={local:{},global:{}};
 var WHO=null;
 P.vmsWho=function(w){WHO=w};
 P.vmsProcess=function(s){ /* what a process has of its own, to put aside while the visitor is at the other terminal (wreck.js), and to give back */
-  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO};
+  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO,st:ST};
+  if(s.st)ST=s.st;
   SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;WHO=s.who||null;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
 };
 P.vmsNewProcess=function(){SYM={local:{},global:{}};promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
+/* $STATUS and $SEVERITY: the condition value the last command left, and its low three bits; "" in a new process until a command
+   has run (VAX/VMS V4.6: SHOW SYMBOL/GLOBAL/ALL lists $RESTART == "FALSE", $SEVERITY == "", $STATUS == ""). A command's value is
+   its verb's success (okFor), or what its messages say it failed with (stFrom); SHOW SYMBOL, and a command CTRL/Y stops, leave it as
+   it was, and neither can be assigned to (the assignment is done, and is a success). The values are VAX/VMS V4.6's, seen after
+   each command with WRITE SYS$OUTPUT $STATUS (r7-vms/vax/f11a.txt, f11b.txt) and F$MESSAGE */
+var ST={v:null,cur:null,msgs:null,lock:false}; /* v: $STATUS (null: ""); cur: the running command's success; msgs: its messages, or null to keep v; lock: cur, whatever is said */
+function stStart(){if(ST.msgs&&ST.cur!==null)ST.v=stFrom(ST.msgs,ST.cur);ST.cur=0x30001;ST.msgs=[];ST.lock=false} /* a command begins: the last one's value is $STATUS */
+function stOk(v,mode){ST.cur=v;if(mode==='keep')ST.msgs=null;if(mode==='lock'&&ST.msgs){ST.msgs=[];ST.lock=true}} /* the command's success; keep: $STATUS stays as it was (SHOW SYMBOL); lock: v, the messages left out (SEARCH, MAIL) */
+function stHex(v){return '%X'+(v>>>0).toString(16).toUpperCase().padStart(8,'0')}
+function stSee(t){ /* a line typed: a message's first line (%FAC-S-IDENT,) or one after it (-FAC-S-IDENT,) */
+  var m=ST.msgs&&!ST.lock&&/^([%-])([A-Z$]+)-([SIWEF])-([A-Z0-9$_]+),/.exec(String(t));
+  if(m)ST.msgs.push({p:m[1]==='%',f:m[2],s:'WSEIF'.indexOf(m[3]),id:m[2]+'-'+m[4]});
+}
+P.setup(function(){ /* (the engine's own are in place by now) */
+  if(P.typeLine.st)return;
+  P.typeLine=(function(was){var f=function(t){stSee(t);return was.apply(this,arguments)};f.st=true;return f})(P.typeLine);
+  P.say=(function(was){return function(L){if(ST.msgs)[].concat(L).forEach(stSee);return was.apply(this,arguments)}})(P.say);
+});
+/* the message numbers, as F$MESSAGE gives them on VAX/VMS V4.6 (severity 0): DCL's (the CLI facility, 3), the system's (0), RMS's (1);
+   the shared messages a utility gives in its own facility's number, and those facilities' numbers. PURGE's are DELETE's, as
+   its image is. A message's value is the number with its severity, and %X10000000 (STS$M_INHIB_MSG) when the utility has said it */
+var CLI={ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVKEYW:0x38060,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,UNDSYM:0x38140,IVQUAL:0x38240,IMGNAME:0x388A8,IMAGEFNF:0x388B0,NOTDISCON:0x38928},
+  SS={DEVNOTMOUNT:0x78,ILLIOFUNC:0xF0,NOLOGNAM:0x1B8,EXDISKQUOTA:0x3E8,NONEXPR:0x8E8,NOSUCHDEV:0x908,UNREACHABLE:0x2090,NOSYSNAM:0x2810,NOPRIV:0x20},
+  RMS={DNR:0x18270,FNF:0x18290,PRV:0x18298,DEV:0x184C0,DIR:0x184C8,FNM:0x18528,IOP:0x18570,WLD:0x18740,MKD:0x1C030,DNF:0x1C048,SYS:0x1C108},
+  SHR={DEVMOUNT:0x68,NOPRIV:0x20,VOLINV:0x250,NOSUCHDEV:0x908,OPENIN:0x1098,OPENOUT:0x10A0,READERR:0x10B0,NOTCOPIED:0x11B8,NOTCMPLT:0x11C0,FILNOTDEL:0x11F0,DELVER:0x1208,SEARCHFAIL:0x1238,DIRNOTCRE:0x12C0},
+  FAC={COPY:0x67,DIFF:0x6C,APPEND:0x71,INIT:0x75,HELP:0x76,SET:0x77,SHOW:0x78,EDT:0x85,RENAME:0x90,CREATE:0x91,DELETE:0x93,PURGE:0x93,TYPE:0x95,PRINT:0xBF,SEARCH:0xD7},
+  /* as seen after the command: DIRECTORY's NOFILES is RMS's FNF as a warning; SHOW DEVICES says NOSUCHDEV itself */
+  STV={'DIRECT-NOFILES':0x10018290,'SHOW-NOTRAN':0x10788019,'SET-PRONOTCHG':0x10778062,'RENAME-NOTRENAMED':0x1090800A,'SYSTEM-NOSUCHDEV':0x10000908},
+  STSEC={'DIRECT-OPENIN':1,'DCL-OPENIN':1,'DCL-ACTIMAGE':1}; /* the value is the message after it: RMS's, or the CLI's (DIRECTORY [NOSUCH]: %X1001C04A, RUN NOSUCH: %X100388B2) */
+function stFrom(M,ok){ /* the first message the command gave: its value (COPY's OPENOUT, not the NOTCOPIED after it) */
+  var i=0;while(i<M.length&&!M[i].p)i++;
+  if(i>=M.length)return ok;
+  var m=M[i],sec=M[i+1]&&!M[i+1].p?M[i+1]:null,id=m.id.replace(/^[A-Z$]+-/,''),k=m.f+'-'+id;
+  if(STV[k]!==undefined)return STV[k];
+  if(STSEC[k]){if(!sec)return ok;var sid=sec.id.replace(/^[A-Z$]+-/,''),b=sec.f==='RMS'?RMS[sid]:sec.f==='CLI'?CLI[sid]:undefined;return b===undefined?ok:(0x10000000|b|sec.s)>>>0}
+  if(m.f==='DCL'||m.f==='CLI')return m.s===3?0x30001:CLI[id]===undefined?ok:CLI[id]|m.s; /* DCL's own information (SUPERSEDE, INVDEF): CLI$_NORMAL (DEFINE's success is SS$_NORMAL without it) */
+  if(m.f==='SYSTEM')return SS[id]===undefined?ok:SS[id]|m.s;
+  if(m.f==='RMS')return RMS[id]===undefined?ok:RMS[id]|m.s;
+  if(FAC[m.f]!==undefined&&SHR[id]!==undefined)return (0x10000000|FAC[m.f]<<16|SHR[id]|m.s)>>>0; /* a shared message (OPENIN, SEARCHFAIL ...) in the facility's number */
+  return ok; /* a message not seen on the real system: the command's success */
+}
 function symErr(name){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling',' \\'+up(name)+'\\')}
 function lookupSym(name,which){
   var n=up(name);
+  if(n==='$STATUS'||n==='$SEVERITY')return which==='local'?null:{v:ST.v===null?'':n==='$STATUS'?stHex(ST.v):String(ST.v&7),g:true};
   if(which!=='global'&&P.has(SYM.local,n))return {v:SYM.local[n],g:false};
   if(which!=='local'&&P.has(SYM.global,n))return {v:SYM.global[n],g:true};
   return null;
@@ -1167,6 +1234,7 @@ function lookupSym(name,which){
 function num(v){ /* a string where a number is wanted: its digits, or true (T or Y) or false */
   if(typeof v==='number')return v;
   var t=v.trim();
+  if(/^%X[0-9A-F]+$/i.test(t))return parseInt(t.slice(2),16)|0; /* "%X00030001", as $STATUS holds it: WRITE SYS$OUTPUT $STATUS + 1 is 196610 (VAX/VMS V4.6) */
   return /^[-+]?\d+$/.test(t)?parseInt(t,10)|0:/^[TY]/i.test(t)?1:0;
 }
 function evaluate(src){ /* the value, or undefined after saying why */
@@ -1232,6 +1300,7 @@ function assign(raw){ /* true if raw defines a symbol */
   var m=raw.match(/^\$?\s*([A-Za-z_$][\w$]*)\s*(:==|:=|==|=)\s*([\s\S]*)$/);
   if(!m)return false;
   var v=m[2].charAt(0)===':'?literal(m[3]):evaluate(m[3]);
+  if(/^\$(STATUS|SEVERITY)$/i.test(m[1]))return true; /* DCL's own: not changed ($STATUS = 5 leaves it, VAX/VMS V4.6) */
   if(v!==undefined)SYM[/==$/.test(m[2])?'global':'local'][up(m[1])]=v;
   return true;
 }
@@ -1255,6 +1324,7 @@ function substitute(s){
 }
 var DONE='\uE0F5'; /* at the start of a line its 'NAME's have been put in: when it runs (queued) they are not put in again */
 P.symbols=function(line){ /* the engine gives a line here first: MORIA :== RUN MORIA defines a symbol, though MORIA is a command. True: done; a string: the line to run */
+  if(line.charAt(0)!==DONE&&!/^\s*\$?\s*(!.*)?$/.test(line))stStart(); /* an empty line, or a comment, is no command */
   if(line.charAt(0)===DONE){line=line.slice(1);return assign(line.trim())||verbSym(line)||line}
   if(line.indexOf("'")>=0){
     var s=substitute(line);
@@ -1290,8 +1360,8 @@ function symLine(name,y){
   return '  '+up(name)+' '+(y.g?'==':'=')+' '+(typeof v==='number'?v+'   Hex = '+n.toString(16).toUpperCase().padStart(8,'0')+'  Octal = '+n.toString(8).padStart(11,'0'):'"'+v+'"'); /* a quote in it shown as it is: TEST = "this is a "test" string" (VMS 5.0 DCL Dictionary, :=) */
 }
 function showSymbol(name,q,raw){
-  var which=has(q,'global')?'global':has(q,'local')?'local':null;
-  if(has(q,'all')){var T=SYM[which||'local'];say(Object.keys(T).sort().map(function(k){return symLine(k,{v:T[k],g:which==='global'})}));return}
+  var which=has(q,'global')?'global':has(q,'local')?'local':null;stOk(0,'keep'); /* $STATUS as it was, found or not (VAX/VMS V4.6) */
+  if(has(q,'all')){var T=SYM[which||'local'];if(which==='global')T=Object.assign({$RESTART:'FALSE',$SEVERITY:lookupSym('$SEVERITY').v,$STATUS:lookupSym('$STATUS').v},T);say(Object.keys(T).sort().map(function(k){return symLine(k,{v:T[k],g:which==='global'})}));return}
   if(!name){need(raw,'_Symbol: ');return}
   var y=lookupSym(name,which);
   if(!y){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling');return} /* SHOW SYMBOL names no symbol after it, as VAX/VMS V4.6 does */
@@ -1311,11 +1381,12 @@ P.fallback=function(word,raw){
   if(!W.length||/^!/.test(W[0]))return true;
   if(W[0].charAt(0)==='@'){
     var r=pick(W[0].slice(1)+(W[0].indexOf('.')<0?'.com':''));
-    if(r.S.kind==='nl')return true; /* the null device: at its end at once, no commands (VAX/VMS V4.6) */
+    if(r.S.kind==='nl'){stOk(0,'keep');return true} /* the null device: at its end at once, no commands; $STATUS as it was (VAX/VMS V4.6) */
     if(r.S.kind==='tt'){(function more(){P.ask('_$ ',function(l){if(l===null||l===P.INT)return;P.runScript([l]);P.queue(more)})})();return true} /* commands from the terminal, at _$, until CTRL/Z (VAX/VMS V4.6) */
     if(r.S.kind==='lp'){err('%SYSTEM-F-ILLIOFUNC, illegal I/O function code');return true} /* the printer cannot be read (VAX/VMS V4.6) */
     if(r.S.dirx){err('%DCL-E-OPENIN, error opening '+up(W[0].slice(1))+' as input',r.S.bad);return true} /* as typed, COM not put in: @BAZ:X (VAX/VMS V4.6) */
     if(!r.e||r.e.node.prot){err('%DCL-E-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad||(r.e?PRV:FNF));return true} /* @NOSUCHDEV:X: -RMS-F-DEV (VAX/VMS V4.6) */
+    stOk(0,'keep'); /* $STATUS: the procedure's last command's */
     P.runScript(P.text(r.e.node));
     return true;
   }
@@ -1331,9 +1402,18 @@ P.fallback=function(word,raw){
   parts.a=parts.a.join(' ').replace(/\s*([,+])\s*/g,'$1').split(' ').filter(Boolean); /* A.TXT, B.TXT is one parameter, a list */
   if(v.max!==undefined&&parts.a.length>v.max){err('%DCL-W-MAXPARM, too many parameters - reenter command with fewer parameters',' \\'+up(parts.a[v.max])+'\\');return true}
   P.status(0);
+  stOk(okFor(v,parts.a));
   v.run(parts.a,parts.q,raw);
   return true;
 };
+function okFor(v,a){ /* a verb's success, as $STATUS has it after it on VAX/VMS V4.6: DCL's own work %X00030001 (SET DEFAULT, SET PROMPT,
+                         SHOW DEFAULT, SHOW TIME), WRITE's and SHOW STATUS's RMS$_NORMAL; TYPE, DELETE, PURGE, SET's and SHOW's images and MAIL
+                         %X10000001; DIRECTORY, COPY, RENAME, APPEND, CREATE, EDIT, DEFINE and DEASSIGN SS$_NORMAL, as the others are taken to be */
+  var n=Object.keys(V).filter(function(k){return V[k]===v})[0],w=(a[0]||'').toLowerCase().split('=')[0];
+  if(n==='show'){var k=showKey(w);k=k&&typeof k!=='string'?k[0]:'';return /^(default|time)$/.test(k)?0x30001:k==='status'?0x10001:0x10000001}
+  if(n==='set')return abbr(w,'default',3)||abbr(w,'prompt',3)?0x30001:0x10000001;
+  return n==='write'?0x10001:/^(type|delete|purge|mail)$/.test(n)?0x10000001:1;
+}
 /* how many parameters each verb takes (the VMS 5.0 DCL Dictionary's formats); more is %DCL-W-MAXPARM */
 [['directory',1],['type',1],['copy',2],['rename',2],['delete',1],['purge',1],['create',1],['edit',1],['run',1],['exit',1],['logout',0],['initialize',2],['dismount',1]].forEach(function(x){V[x[0]].max=x[1]});
 /* MAIL's files: each user's SYS$LOGIN:MAIL.MAI, which holds every folder's messages (VAX/VMS V4.6 MAIL keeps them in one
@@ -1381,6 +1461,7 @@ P.onEof=function(k){return k==='z'?{says:' Exit ',rev:true}:null};
 P.onInterrupt=(function(was){return function(t){
   var q=was?was(t):null;if(q!=null)return q;
   if(t&&P.vmsCtrlcAst)return P.vmsCtrlcAst==='line'?{says:' Cancel ',rev:true,nl:true,blank:true}:{says:' Cancel ',rev:true,cr:true}; /* 'line': TYPE TT:'s read (readTT) */
+  if(!P.atPrompt())stOk(0,'keep'); /* the command CTRL/Y stops leaves $STATUS as it was (VAX/VMS V4.6: EDIT, HELP) */
   return {says:' Interrupt ',rev:true,nl:true,blank:true};
 }})(P.onInterrupt);
 P.setup(function(){ /* the owner's letter, in GUEST's NEWMAIL: sent three hours before the login, as on SET-UP's MAIL page */
@@ -1413,7 +1494,7 @@ function mailRun(a,q,raw){
       }});
   });
 }
-verb('mail',3,mailRun,['subject','edit','self']);
+verb('mail',3,function(){stOk(0x10000001,'lock');return mailRun.apply(this,arguments)},['subject','edit','self']); /* MAIL's own messages are not its value (VAX/VMS V4.6: %X10000001 after EXIT) */
 
 /* logging in: LOGINOUT prints the system's welcome (SYS$WELCOME) and the last login, then the new-mail notice, and then
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").

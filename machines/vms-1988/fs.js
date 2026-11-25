@@ -8,10 +8,10 @@ Phosphor.setup(function(P){
   function exe(p,size,date){P.put(p,'f',{owner:'system',date:date||SD,bin:true,size:size})}
   /* an ODS-2 volume's master file directory holds the reserved files, itself (000000.DIR) among them; the system root
      [SYS0] holds the system directories. SYSTEM's and FIELD's default directories are [SYSMGR] and [SYSMAINT] in it */
-  [['000000.dir',1],['backup.sys',1],['badblk.sys',1],['badlog.sys',1],['bitmap.sys',63],['contin.sys',1],['corimg.sys',1],['indexf.sys',2468],['volset.sys',1]].forEach(function(r){
-    exe('/'+r[0]+';1',r[1]*512);
+  [['000000.dir',1],['backup.sys',0],['badblk.sys',2],['badlog.sys',0],['bitmap.sys',150],['contin.sys',0],['corimg.sys',0],['indexf.sys',1360],['volset.sys',0]].forEach(function(r){
+    exe('/'+r[0]+';1',r[1]*512,new Date(1987,5,15,11,54)); /* in blocks, and dated, as DIRECTORY/SIZE/DATE DUA0:[000000] lists them on the V4.6 kit's system disk */
   });
-  ['syscbi','syserr','sysexe','syshlp','syslib','sysmaint','sysmgr','sysmsg','systest','sysupd'].forEach(function(n){d('/sys0/'+n)});
+  ['mom$system','syscbi','syserr','sysexe','syshlp','syslib','sysmaint','sysmgr','sysmsg','systest','sysupd'].forEach(function(n){d('/sys0/'+n)});
   /* the volume's own [SYSEXE] and [SYSMAINT], beside [SYS0], as the V4.6 kit's system disk has them: SYSBOOT.EXE in the one (seen
      with DIRECTORY/SIZE/DATE DUA0:[SYSEXE] on VAX/VMS V4.6 under SIMH), nothing in the other */
   exe('/sysexe/sysboot.exe;1',91*512,new Date(1987,5,15,11,54));d('/sysmaint');
