@@ -131,8 +131,8 @@ function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, a
     AGAIN=function(){return '%BOOT-F-Unable to locate BOOT file'};
     halted();return;
   }
-  if(g==='sysboot'){ /* SYSBOOT, with no SYS.EXE; CONTINUE from its halt goes on to its next error and halts again, twice
-    (VAX/VMS V4.6, under SIMH) */
+  if(g==='sysboot'){ /* SYSBOOT, with no SYS.EXE; CONTINUE from its halt goes on to its next error and halts again, twice;
+    after that each CONTINUE halts again at once, saying nothing (VAX/VMS V4.6, under SIMH) */
     before(/^%%/);P.typeLine('');P.typeLine('%SYSBOOT-F-Unable to locate SYS.EXE');
     AGAIN=['%SYSBOOT-E-End of file error reading SYS.EXE','%SYSBOOT-F-Unexpected Exception'];
     halted();return;
@@ -378,7 +378,7 @@ function consoleAsk(){
       if(!HALTED){P.typeLine('?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED');consoleAsk();return}
       if(DEAD&&typeof AGAIN==='function'){CIO=false;P.typeLine(AGAIN());halted();return}
       if(DEAD&&AGAIN.length){CIO=false;P.typeLine('');P.typeLine(AGAIN.shift());halted();return}
-      if(DEAD){consoleAsk();return} /* SYSBOOT's last halt: what CONTINUE does there is not known here (unverified) */
+      if(DEAD){CIO=false;halted();return} /* past SYSBOOT's last error: the next instruction is a HALT too, and nothing is typed */
       HALTED=false;toVms();return;
     }
     if(/^(I(N(I(T(I(A(L(I(Z(E)?)?)?)?)?)?)?)?)?|U(N(J(AM?)?)?)?)$/.test(l)){consoleAsk();return}
@@ -416,22 +416,42 @@ function sa(quiet){
 }
 /* its one command, BACKUP: input, output, with the qualifiers. Anything else is not a verb it knows; the kit's REQUIRED save
    set on the tape on MUA0: restored onto DUA0: brings the system back. A fatal error ends the operation as a restore does:
-   the question whether to do another, asked again whole for any answer but YES. (Seen under SIMH: %CLI-W-IVVERB for
-   another verb, and $ again; BACKUP-I-PROCDONE and the question after a restore; a save set not on the volume, from the
-   kit's disk: "%BACKUP-F-OPENIN, error opening DUA3:[000000]NOSUCH.BCK; as input", NOSUCHFILE and the question. The tape's
-   own form of that spec, the other errors' words, and a command left short are not known here: unverified) */
+   the question whether to do another, asked again whole for any answer but YES (or Y). As seen under SIMH, with the V4.6
+   kit and a TU81 as MUA0: %CLI-W-IVVERB for another verb, INSFPRM for a parameter left off, MAXPARM for one too many and
+   IVQUAL for a qualifier BACKUP has not, each with $ again; /LIST with no save set is LISINPSAV, and /LIST of one types
+   "Listing of save set(s)" first; a save set not on the tape is OPENIN with RMS's spec, MUA0:[000000]NOSUCH.; (the type
+   and version as typed, none added), a device not there is PARSE with the spec filled in from [SYSEXE], then CHN and
+   NOSUCHDEV; BACKUP-I-PROCDONE and the question after a restore. ^Z at either prompt is *EXIT* and the prompt again */
+var BQ=['before','block_size','brief','buffer_count','by_owner','comment','compare','confirm','crc','created','delete','density','exclude',
+  'expired','fast','full','group_size','ignore','image','incremental','initialize','interchange','journal','label','list','log','modified',
+  'new_version','owner_uic','physical','protection','record','replace','rewind','save_set','select','since','truncate','verify','volume'];
+var SADEV=/^(DUA[01]|MUA0|CSA1)$/; /* the devices stand-alone BACKUP finds here: the disks, the tape drive, the console floppy */
+function bspec(t,dir){ /* a spec as RMS gives it back: device, directory ([000000] on a volume, [SYSEXE] where the parse stopped), NAME.TYP;VER */
+  var m=/^(?:SABKUP\$)?([A-Z0-9$_]+):(\[[^\]]*\])?([^;]*)(;\d*)?$/.exec(t.replace(/^_/,''))||[null,'',null,t,null],n=m[3],dot=n.indexOf('.');
+  return {dev:m[1],s:m[1]+':'+(m[2]&&dir!=='[SYSEXE]'?m[2]:dir)+(dot<0?n+'.':n)+(m[4]||';'),name:n.replace(/\.$/,'')}; /* name: REQUIRED, or REQUIRED. */
+}
+(function(was){P.onEof=function(k,r){return k==='z'&&MODE==='backup'?{says:'*EXIT*'}:was?was(k,r):null}})(P.onEof); /* stand-alone BACKUP's ^Z */
+function bfail(){P.say([].slice.call(arguments));another()}
 function backup(l){
   var w=l.toUpperCase().replace(/\s*\/\s*/g,'/').split(/\s+/),v=w[0].split('/'),q=v.slice(1);
   if(!/^BAC(K(U(P)?)?)?$/.test(v[0])){P.typeLine('%CLI-W-IVVERB, unrecognized command verb - check validity and spelling');P.typeLine(' \\'+v[0]+'\\');sa();return}
   var a=w.slice(1).map(function(x){var p=x.split('/');q=q.concat(p.slice(1));return p[0]}).filter(Boolean);
-  if(a.length<2){P.typeLine('%CLI-W-INSFPRM, missing command parameters - supply all required parameters');sa();return}
-  var from=a[0].replace(/^_/,'').replace(/^SABKUP\$/,''),to=a[1].replace(/^_/,'').replace(/^SABKUP\$/,''),m=/^MUA0:(.*)$/.exec(from);
-  if(!m||!q.some(function(x){return /^SAV/.test(x)})){P.typeLine('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');another();return}
-  var set=m[1].replace(/;\d*$/,'').replace(/\.$/,'');
-  if(set!=='REQUIRED'){ /* the save set's spec as RMS has it: the volume's [000000], type BCK if none, no version */
-    var nm=set.replace(/^\[[^\]]*\]/,''),dot=nm.indexOf('.')>=0;
-    P.typeLine('%BACKUP-F-OPENIN, error opening MUA0:[000000]'+nm+(dot?'':'.BCK')+'; as input');P.typeLine('-SYSTEM-W-NOSUCHFILE, no such file');another();return;
+  var bad=q.filter(function(x){var k=x.split('=')[0].toLowerCase().replace(/^no/,'');return !k||!BQ.some(function(b){return b.indexOf(k)===0})})[0];
+  if(bad!==undefined){P.typeLine('%CLI-W-IVQUAL, unrecognized qualifier - check validity, spelling, and placement');P.typeLine(' \\'+bad.split('=')[0]+'\\');sa();return}
+  if(a.length>2){P.typeLine('%CLI-W-MAXPARM, too many parameters - reenter command with fewer parameters');P.typeLine(' \\'+a[2]+'\\');sa();return}
+  var list=q.some(function(x){return /^LI/.test(x)}),save=q.some(function(x){return /^SA/.test(x)});
+  if(list&&!save){bfail('%BACKUP-F-LISINPSAV, /LIST requires save set as input');return}
+  if(!a.length||a.length<2&&!list){P.typeLine('%CLI-W-INSFPRM, missing command parameters - supply all required parameters');sa();return}
+  var I=bspec(a[0],'[SYSEXE]'),O=a[1]?bspec(a[1],'[SYSEXE]'):null,chn='-RMS-F-CHN, assign channel system service request failed',nodev='-SYSTEM-W-NOSUCHDEV, no such device available';
+  if(I.dev&&!SADEV.test(I.dev.replace(/^SABKUP\$/,''))){bfail('%BACKUP-F-PARSE, error opening '+I.s,chn,nodev);return}
+  if(O&&O.dev&&!SADEV.test(O.dev)&&!/^(OPA0|LPA0|TXA\d)$/.test(O.dev)){bfail('%BACKUP-F-PARSE, error opening '+O.s,chn,nodev);return}
+  var from=a[0].replace(/^_/,'').replace(/^SABKUP\$/,''),to=(a[1]||'').replace(/^_/,'').replace(/^SABKUP\$/,''),onTape=I.dev==='MUA0';
+  if(list)P.say(['Listing of save set(s)','']);
+  if(onTape&&(!save||I.name!=='REQUIRED')||save&&/^DUA[01]$/.test(I.dev)){ /* not on the volume: RMS's spec, in its [000000] */
+    bfail('%BACKUP-F-OPENIN, error opening '+bspec(a[0],'[000000]').s.replace(/:\[[^\]]*\]/,':[000000]')+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return;
   }
+  if(!onTape||!save){bfail('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return} /* unverified */
+  if(list){P.pause(3000);P.queue(function(){P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());another()});return} /* the kit's listing itself is not given here */
   if(!/^DUA0:?$/.test(to)){P.typeLine('%BACKUP-F-OPENOUT, error opening _SABKUP$'+to+' as output');P.typeLine('-SYSTEM-W-NOSUCHDEV, no such device available');another();return}
   P.pause(8000);
   P.queue(function(){

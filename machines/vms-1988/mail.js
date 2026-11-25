@@ -224,6 +224,8 @@ function extract(spec,q,then){ /* EXTRACT [/ALL /APPEND /NOHEADER] file: the mes
   /* a file it may not make or write: OPENOUT with the spec as RMS has it, its version left off (VAX/VMS V4.6: EXTRACT,
      /APPEND and /ALL into a directory the guest may not write, a directory not there, a file there with /APPEND) */
   function openout(){err.apply(null,['%MAIL-E-OPENOUT, error opening '+X.fullSpec(S0)+' as output'].concat([].slice.call(arguments)));then()}
+  if(S0.nl){if(all)S.cur=null;P.typeLine('%MAIL-I-CREATED, '+S0.dev+'[]'+(S0.name+'.'+S0.typ).toUpperCase()+'; created');then();return} /* the null device takes it all (VAX/VMS V4.6: NL:[].TXT;) */
+  if(S0.bad){openout(S0.bad);return} /* -RMS-F-DEV for a device not there: NOSUCHDEV:[GUEST]E.TXT; (VAX/VMS V4.6) */
   var D=X.pick(X.fullSpec(S0)).dir;
   if(!D){openout('-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');return}
   var L=[];
@@ -259,8 +261,11 @@ function setShow(isSet,rest,then){
   }
   if(is('wastebasket_name',3)){
     if(!isSet){P.typeLine('The wastebasket folder name is '+s.wb+'.');then();return}
-    if(!v){P.ask('_Folder: ',function(l){if(l===null||l===P.INT||!l.trim()){then();return}setShow(true,'WASTEBASKET_NAME '+l,then)},true);return}
-    if(badValue(v)){then();return} /* as SELECT's (unverified for SET WASTEBASKET_NAME) */
+    /* VAX/VMS V4.6: asked for until given (RETURN asks again); one name, quoted if it has a blank ("A B"), any characters
+       (A.B, *), up to 39 of them; a second word is CLI-W-MAXPARM, a longer name BADVALUE, and the name stays as it was */
+    if(!v){(function again(){P.ask('_Folder: ',function(l){if(l===null||l===P.INT){then();return}if(!l.trim()){again();return}setShow(true,'WASTEBASKET_NAME '+l,then)},true)})();return}
+    if(w.length>2){err('%CLI-W-MAXPARM, too many parameters - reenter command with fewer parameters',' \\'+up(unquote(w[2]))+'\\');then();return}
+    if(badValue(v)){then();return}
     var old=s.wb;s.wb=up(v);S.all.forEach(function(m){if(m.f===old)m.f=s.wb});save();done();return;
   }
   if(is('copy_self',3)){
@@ -396,7 +401,7 @@ function command(line,then){
       var sq=q.filter(function(x){return x[0].length>=2&&'subject'.indexOf(x[0])===0})[0],sf=null;
       if(arg){
         var fr=X.pick(/\./.test(arg.replace(/^.*[\]:]/,''))?arg:arg+'.txt');
-        if(!fr.e||fr.e.node.type==='d'){err('%MAIL-E-OPENIN, error opening '+X.fullSpec(fr.S)+' as input','-RMS-E-FNF, file not found');then();return}
+        if(!fr.e||fr.e.node.type==='d'){err('%MAIL-E-OPENIN, error opening '+X.fullSpec(fr.S)+' as input',fr.S.bad||'-RMS-E-FNF, file not found');then();return} /* NOSUCHDEV:: -RMS-F-DEV (VAX/VMS V4.6) */
         sf=P.text(fr.e.node);
       }
       compose({self:S.set.send||has('self'),subj:sq?sq[1].replace(/^"|"$/g,''):'',given:!!sq,body:sf,edit:edits('send')},then);return;
@@ -468,7 +473,7 @@ P.vmsMail=function(a,q,raw,helpers){
   var C=scan(raw);
   if(!C.a.length){var e=qual(C.q,'edit',2);session(e===null?[]:e?e.replace(/[()]/g,'').toLowerCase().split(',').map(function(x){return x.split('=')[0].trim()}):['send','reply']);return} /* MAIL/EDIT: SEND and REPLY edit, or those named */
   var r=X.pick(/\./.test(C.a[0].replace(/^.*[\]:]/,''))?C.a[0]:C.a[0]+'.txt');
-  if(!r.e||r.e.node.type==='d'){X.err('%MAIL-E-OPENIN, error opening '+X.fullSpec(r.S)+' as input','-RMS-E-FNF, file not found');return}
+  if(!r.e||r.e.node.type==='d'){X.err('%MAIL-E-OPENIN, error opening '+X.fullSpec(r.S)+' as input',r.S.bad||'-RMS-E-FNF, file not found');return} /* NOSUCHDEV:: -RMS-F-DEV (VAX/VMS V4.6) */
   var me=String(P.st.user).toLowerCase(),subj=qual(C.q,'subject',2)||'',self=qual(C.q,'self',2)!==null,body=P.text(r.e.node);
   function go(line){
     var to=names(line),bad=unknown(to);
