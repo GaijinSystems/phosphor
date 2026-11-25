@@ -982,7 +982,8 @@ cmd('printf','','formats and prints ARGUMENTS under control of the FORMAT','prin
     }
     function flush(){ /* what it has made so far goes out before an error: bash writes as it goes */
       if(to!==null||!out)return;
-      var bin=/[\uF780-\uF7FF]/.test(out),o2=pfOut(out,P.piped());
+      var bin=/[\uF780-\uF7FF\u0001-\u0005]/.test(out),o2=pfOut(out,P.piped()); /* \001 to \005 are bytes it wrote, not the glass's marks: down a pipe as they are; a terminal shows nothing for them */
+      if(!P.piped())o2=o2.replace(/[\u0001-\u0005]/g,'');
       var L=o2.split('\n'),last=L.pop();if(last)L.push(last);L.open=!!last;if(bin&&P.piped())L.raw=true;lines(L);out='';
     }
     function pad(s,fl,wd){if(wd===null||s.length>=wd)return s;return fl.indexOf('-')>=0?s+' '.repeat(wd-s.length):' '.repeat(wd-s.length)+s}
@@ -1593,13 +1594,15 @@ cmd('cmp','/usr/bin','compare two files byte by byte','cmp [OPTION]... FILE1 [FI
   if(!ops.length){trouble("missing operand after 'cmp'");return}
   if(ops.length>4){trouble("extra operand '"+ops[4]+"'");return}
   for(var q=2;q<ops.length;q++){var sk=num(ops[q]);if(sk===null){trouble("invalid --ignore-initial value '"+ops[q]+"'");return}skip[q-2]=sk}
-  var F=[ops[0],ops[1]===undefined?'-':ops[1]],B=[null,null];
+  var F=[ops[0],ops[1]===undefined?'-':ops[1]],B=[null,null],inFile=!!(P.stdin()&&P.stdin().from); /* inFile: standard input is a file (< f), not a pipe */
   for(var f=0;f<2;f++){if(F[f]==='-')continue;var n=openOr('cmp',F[f]);if(!n){P.queue(function(){P.status(2)});return}B[f]=bytesOf(P.text(n))}
   function run(){
     var X=B[0].subarray(Math.min(skip[0],B[0].length)),Y=B[1].subarray(Math.min(skip[1],B[1].length)),len=Math.min(X.length,Y.length,limit),diff=false,R=[];
     function lineAt(Z,k){for(var l=1,i=0;i<k;i++)if(Z[i]===10)l++;return l} /* the line the byte at k is on */
     function ch(c){return c>=128?'M-'+ch(c-128):c<32?'^'+String.fromCharCode(c+64):c===127?'^?':String.fromCharCode(c)} /* sprintc */
-    var wd=String(Math.min(X.length,Y.length,limit)).length;
+    var mx=Math.min(limit,9223372036854775807); /* cmp.c's offset_width: the digits of the most bytes it could compare, from the files whose size it knows (not a pipe) */
+    for(var f=0;f<2;f++)if(F[f]!=='-'||inFile)mx=Math.min(mx,B[f].length-skip[f]);
+    var wd=mx<10?1:String(mx).length;
     for(var k=0;k<len;k++){
       if(X[k]===Y[k])continue;
       diff=true;
@@ -1662,7 +1665,7 @@ cmd('cat','/usr/bin','concatenate files and print on the standard output','cat [
       if(num&&!first&&!(nb&&l===''))x=String(++k).padStart(6)+'\t'+x;
       R.push(x);
     });
-    R.open=L.open;if(L.length)cont=!!L.open;P.say(R)}
+    R.open=L.open;if(L.raw)R.raw=true;if(L.length)cont=!!L.open;P.say(R)} /* raw: a file of bytes goes on down a pipe as its bytes */
   if(!o.ops.length){P.input([],put);return}
   var kb=false; /* once - has read the keyboard, the rest waits for it */
   o.ops.forEach(function(x){
