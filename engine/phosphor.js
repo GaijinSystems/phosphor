@@ -1454,17 +1454,14 @@ function norm(p){ /* absolute path; handles ~, . and .. */
 }
 function pathOf(n){var s=[];while(n!==ROOT){s.unshift(n.name);n=n.parent}return '/'+s.join('/')}
 function find(p,exact,locks,nofollow,hops){ /* node or null; nobody gets through a locked folder, nor one whose mode keeps them from searching it.
-                           exact (for building the tree): full names only, locks ignored, unless locks. A symbolic link on the way is
+                           exact (for building the tree): locks ignored, unless locks. A name is only that name: cat photo01 does not
+                           find photo01.pic (the machines with default extensions, DOS, CP/M, VMS, TOPS-20, add them themselves). A symbolic link on the way is
                            followed (namei), from the folder it is in; the last name's too, unless nofollow (lstat). Too many: ELOOP */
   if(p===''&&PH.debian)return null; /* Linux: an empty name is no file at all (ENOENT); elsewhere it stays the directory one is in */
   var s=parts(norm(p)),n=ROOT;
   for(var i=0;i<s.length;i++){
     if(n.type!=='d'||((n.prot||!may(n,'x'))&&(!exact||locks)))return null;
     var k=has(n.kids,s[i])?n.kids[s[i]]:null;
-    if(!k&&!exact&&i===s.length-1){ /* cat photo01 finds photo01.pic */
-      var like=Object.keys(n.kids).sort().filter(function(x){return x.charAt(0)!=='.'&&x.split('.')[0]===s[i]})[0];
-      if(like!==undefined)k=n.kids[like];
-    }
     if(!k)return null;
     if(k.type==='s'&&(i<s.length-1||!nofollow)){
       if((hops||0)>=(PROFILE.bash?40:8))return null; /* Linux's MAXSYMLINKS 40, 4.3BSD's 8 */
@@ -4206,8 +4203,11 @@ function pipeStatus(codes,own){ /* the status a pipeline leaves, from each comma
                                    first, then the others in turn (simh: (exit 3) | (exit 5) gives 5, (exit 5) | (exit 3) | true 5, false | true 1).
                                    IRIX's System V sh (await): the first that is not 0 as they ended, up to the last. csh (pjwait): the
                                    last that is not 0, in the pipeline's order; a builtin of its own as the last command (own), run by the
-                                   shell itself, leaves its own (4.3BSD: false | echo x gives 0) */
+                                   shell itself, leaves its own (4.3BSD: false | echo x gives 0). bash's and
+                                   Debian dash's set -o pipefail (PH.pipefail): the last that is not 0, or 0 (trixie's bash 5.2.37 and dash
+                                   0.5.12-12: (exit 3) | (exit 5) | true gives 5, ! false | true 0) */
   var n=codes.length,rc=0,k;
+  if(PROFILE.bash&&!CSH&&PH.pipefail&&PH.pipefail()){for(k=n-1;k>=0;k--)if(codes[k])return codes[k];return 0}
   if(PROFILE.bash||PROFILE.dos||PROFILE.noUnix||own)return codes[n-1];
   if(CSH){for(k=0;k<n;k++)if(codes[k])rc=codes[k];return rc}
   if(!SV&&codes[n-1])return codes[n-1];
