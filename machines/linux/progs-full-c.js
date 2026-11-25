@@ -170,6 +170,7 @@ F.exch=function(a){
   var A=g.ops[0],B=g.ops[1],pa=P.norm(A),pb=P.norm(B),na=P.find(pa,true),nb=P.find(pb,true);
   function no(m){err('exch: failed to exchange "'+A+'" and "'+B+'": '+m);st(1)}
   if(!na||!nb){no('No such file or directory');return}
+  if(pb.indexOf(pa+'/')===0||pa.indexOf(pb+'/')===0){no('Invalid argument');return} /* renameat2's RENAME_EXCHANGE: a folder and one inside it (lock_rename's trap) */
   var da=P.find(P.dirOf(pa),true),db=P.find(P.dirOf(pb),true);
   if(!P.mayPut(da)||!P.mayPut(db)||na.prot&&false){no('Permission denied');return}
   if(na===nb)return;

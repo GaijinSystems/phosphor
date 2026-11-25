@@ -174,7 +174,9 @@ prog('tload',function(W,n,w){
     }
     if(c==='V'){P.typeLine('tload from procps-ng 4.0.4');return}
     if(c==='h'){first('tload',['--help']);return}
-    if(c==='s'){var f=/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(v)?parseFloat(v):NaN;if(isNaN(f)){err(z+": failed to parse argument: '"+v+"'");st(1);return}if(f<0){err(z+': scale cannot be negative');st(1);return}max=f}
+    if(c==='s'){var f=/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(v)?parseFloat(v):NaN;if(isNaN(f)){err(z+": failed to parse argument: '"+v+"'");st(1);return}
+      if(!isFinite(f)||f===0&&/[1-9]/.test(v.replace(/e.*$/i,''))){err(z+": failed to parse argument: '"+v+"': Numerical result out of range");st(1);return} /* strtod's ERANGE: too big, or too small to be anything but 0 */
+      if(f<0){err(z+': scale cannot be negative');st(1);return}max=f}
     if(c==='d'){if(!/^\s*[-+]?\d+$/.test(v)){err(z+": failed to parse argument: '"+v+"'");st(1);return}var d=parseInt(v,10);if(d<1){err(z+': delay must be positive integer');st(1);return}if(d>4294967295){err(z+': too large delay value');st(1);return}dly=d}
   }
   var toFile=null;
@@ -201,9 +203,15 @@ prog('tload',function(W,n,w){
   }
   function init(rows,cols){var scr=new Array(rows*cols).fill(' ');scr[rows*cols-2]='\u0000';return {scr:scr,col:0,sf:max||rows}}
   if(toFile||P.piped()){ /* not a terminal: 25 rows of 80, written out once a delay, until it is stopped */
-    var s0=init(25,80),L0=frame(25,80,s0),txt='\u001b[H'+L0.join('').slice(0,25*80-1).replace(/ $/,'\u0000');
-    if(toFile){P.writeFile(toFile,[txt],false);var fn=P.find(toFile,true);if(fn){var l=P.text(fn);l.open=true}}else P.typeLine(txt);
-    P.input([],function(){});return;
+    var s0=init(25,80);
+    function txt(){return '\u001b[H'+frame(25,80,s0).join('').slice(0,25*80-1).replace(/ $/,'\u0000')}
+    if(toFile){P.writeFile(toFile,[txt()],false);var fn=P.find(toFile,true);if(fn){var l=P.text(fn);l.open=true}P.input([],function(){});return}
+    (function more(){ /* into a pipe: a screen each delay, with no newline; once its reader has gone, the next write kills it (SIGPIPE) */
+      var L=[txt()];L.open=true;P.say(L);
+      P.queue(function(){return P.sleep(dly*1000)});
+      P.queue(function(){if(P.statusNow()!==141)more()});
+    })();
+    return;
   }
   var last=[];
   P.program(function(S,done){
@@ -1065,7 +1073,7 @@ prog('whiptail',function(W,n,w){
   if(o.version){P.typeLine('whiptail (newt): 0.52.25');return}
   if(bad){err(bad[0]+': '+bad[1]);st(1);return} /* popt's own words, with no program name */
   if(!mode||args.length<3){usage(true);return}
-  var text=args[0],num=function(s){return /^\d+$/.test(s)?parseInt(s,10):NaN},H=num(args[1]),Wd=num(args[2]),LH=1,rest=args.slice(3);
+  var text=args[0],num=function(s){if(!/^\d+$/.test(s))return NaN;var b=BigInt(s),M=(1n<<63n)-1n;return Number(BigInt.asIntN(32,b>M?M:b))},H=num(args[1]),Wd=num(args[2]),LH=1,rest=args.slice(3);
   if(isNaN(H)||isNaN(Wd)){usage(true);return}
   if(/^(menu|checklist|radiolist)$/.test(mode)){if(!rest.length||isNaN(num(rest[0]))){usage(true);return}LH=num(rest.shift())}
   if(mode==='textbox'){var r=readOr(text);if(r.why){err(text+': '+r.why);st(255);return}text=TD.decode(r.u)}
@@ -1079,6 +1087,7 @@ prog('whiptail',function(W,n,w){
   var gaugeIn=mode==='gauge'?(P.stdin()||[]).slice():null,init=mode==='gauge'?parseInt(rest[0],10)||0:null;
   if(mode==='gauge'&&(!rest.length||!/^\d+$/.test(rest[0]))){usage(true);return}
   var fullB=!!(o.fb||o.fullbuttons),bh=fullB?3:1,last=[],result=null,rc=0;
+  if(H>0&&Wd>0&&(Wd+5)*(H+3)>6e8){err('Segmentation fault');st(139);return} /* newt saves the screen under a window that size and has no memory for it (trixie: 10 by 50000000 and 25000000 by 20 crash, 10 by 40000000 and 20000000 by 20 do not) */
   if(!document.getElementById('p9-rb')){var css=document.createElement('style');css.id='p9-rb';css.textContent='.line .k3{font-weight:bold;background:var(--phos);color:#020603;text-shadow:none}';document.head.appendChild(css)} /* reverse and bold at once */
   P.program(function(S,done){
     var R=S.rows,C=S.cols,h=H,wd=Wd,lh=LH;
@@ -1098,6 +1107,9 @@ prog('whiptail',function(W,n,w){
       gw+=2;gh+=2;if(gh>R-1){gh=R-1;gw+=2}
       wd=Math.min(Math.max(wd,gw),C);h=Math.max(h,gh);
     }
+    /* a window bigger than the screen is drawn where it would be, its edges off the screen; one more than ten screens (and its text)
+       across or down is drawn as one that size: the same on the screen, all but where a gauge's filled part ends */
+    var big=[...text].length+items.length+40;wd=Math.min(wd,10*C+2*big);h=Math.min(h,10*R+2*big);lh=Math.min(lh,10*R+2*big);
     var iw2=wd-2,ih=h-2,left=o.topleft?1:Math.floor((C-iw2)/2),top=o.topleft?1:Math.floor((R-ih)/2);
     var G=[],A=[];for(var r=0;r<R;r++){G.push(new Array(C).fill(' '));A.push(new Array(C).fill(''))}
     function put(y,x,s){y+=top;x+=left;[...s].forEach(function(ch,k){if(y>=0&&y<R&&x+k>=0&&x+k<C)G[y][x+k]=ch})}
@@ -1373,7 +1385,7 @@ function nsMaps(o){
   if(o.u==='current')mu=uid;if(o.g==='current')mg=gid;
   var U=mu===undefined?65534:mu,G=mg===undefined?65534:mg,own=gname(gid),L=[G];
   gr.forEach(function(r){if(+r[2]!==gid&&(r[3]||'').split(',').indexOf(me)>=0&&L.indexOf(65534)<0)L.push(65534)});
-  return {who:uname(U),
+  return {who:uname(U),uid:U,G:L.map(function(g){return [g,gname(g)]}), /* id -u, -g, -G: the numbers (and names) it shows */
     id:'uid='+U+'('+uname(U)+') gid='+G+'('+gname(G)+') groups='+L.map(function(g){return g+'('+gname(g)+')'}).join(','),
     groups:L.map(gname).join(' '),login:mu===uid,
     user:function(n){return n===me&&mu!==undefined?uname(mu):'nobody'},
@@ -1390,11 +1402,14 @@ HOOK.unshare=function(a){
   var flags=s.o.join(' '),user=/(^| )-[a-zA-Z]*[rUc]|--map-root-user|--map-current-user|--user|--map-auto|--map-user|--map-group/.test(flags),other=/(^| )-[a-zA-Z]*[mnpiuCT]|--(mount|net|pid|ipc|uts|cgroup|time)/.test(flags);
   if(other&&!user)return false; /* not permitted: as the server says */
   if(/--map-(auto|users|groups)/.test(flags))return false; /* newuidmap is not there; a range given wrong: as the server says */
-  var m={};
+  var m={},bad=null;
   s.o.forEach(function(x,i){var v=x.indexOf('=')>=0?x.slice(x.indexOf('=')+1):s.o[i+1];
     if(/^-[a-zA-Z]+$/.test(x)){if(x.indexOf('r')>0)m.u=m.g='0';if(x.indexOf('c')>0)m.u=m.g='current'}
     if(x==='--map-root-user')m.u=m.g='0';if(x==='--map-current-user')m.u=m.g='current';
-    if(/^--map-user\b/.test(x))m.u=v;if(/^--map-group\b/.test(x))m.g=v});
+    if(/^--map-user\b/.test(x))m.u=v;if(/^--map-group\b/.test(x))m.g=v;
+    if(!bad&&v!==undefined&&/^--map-(user|group)\b/.test(x)&&!/^\d+$/.test(v)&&!P.colonRows(x[6]==='u'?'/etc/passwd':'/etc/group').some(function(r){return r[0]===v})) /* a number, or a name it has */
+      bad='unshare: failed to parse '+(x[6]==='u'?'uid':'gid')+": '"+v+"'"+(/^-\d+$/.test(v)?': Numerical result out of range':'')});
+  if(bad){err(bad);st(1);return true}
   if(s.c.length&&!cmdExists(s.c[0])){err('unshare: failed to execute '+s.c[0]+': No such file or directory');st(127);return true}
   var d=P.bourne.depth(),was=D.ns;D.ns=nsMaps(m);
   if(!s.c.length)P.exec(P.shQuote(P.env.SHELL||'/bin/sh'));else runWords(s.c);

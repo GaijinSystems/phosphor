@@ -247,7 +247,7 @@ function corelist(argv){
       if(/=/.test(ARGV[0])){var sp=ARGV.shift().split('=');mod=sp[0];ver=sp[1]}else{mod=ARGV.shift();ver=ARGV.length&&/^\d/.test(ARGV[0])?ARGV.shift():''}
       var rm2=/^\/(.*)\/([imosx]*)$/.exec(mod);
       if(!rm2){module_version(mod,ver);continue}
-      var re;try{var src=rm2[1],fl=rm2[2];if(/x/.test(fl))src=src.replace(/\\#/g,'\0').replace(/#.*$/gm,'').replace(/\s+/g,'').replace(/\0/g,'\\#');re=new RegExp(src,fl.replace(/[ox]/g,''))}
+      var re;try{var src=rm2[1],fl=rm2[2];if(/x/.test(fl))src=src.replace(/\\#/g,'\0').replace(/#.*$/gm,'').replace(/\s+/g,'').replace(/\0/g,'\\#');re=D.safeRe(src,fl.replace(/[ox]/g,''))}
       catch(e){var em=/Unterminated group|Invalid regular expression: .*: Unterminated group/.test(e.message)?'Unmatched ( in regex':/Unmatched '\)'/.test(e.message)?'Unmatched ) in regex':/Nothing to repeat/.test(e.message)?'Quantifier follows nothing in regex':/Unterminated character class/.test(e.message)?'Unmatched [ in regex':e.message;
         warn('\n'+mod+'  is a bad regex: '+em+'\n');continue}
       var found=Object.create(null);Object.keys(V).forEach(function(k){Object.keys(V[k]).forEach(function(n){if(re.test(n))found[n]=1})});
@@ -413,7 +413,8 @@ function lsfdEval(n,row,types){
   function truth(x){if(x.op)return lsfdEval(x,row,types);var a=val(x);if(a.t==='BOOLEAN')return a.v===true||a.v==='1'||a.v===1;return a.v!==''&&a.v!=null}
   switch(n.op){
   case 'and':return truth(n.a)&&truth(n.b);case 'or':return truth(n.a)||truth(n.b);case 'not':return !truth(n.a);
-  case 'reg':case 'nreg':var s=String(val(n.a).v),re;try{re=new RegExp(String(val(n.b).v))}catch(e){return false}return n.op==='reg'?re.test(s):!re.test(s);
+  case 'reg':case 'nreg':var s=String(val(n.a).v),src=String(val(n.b).v),re; /* each pattern made once for the whole filter */
+    if(!n.rx||n.rx.src!==src){n.rx={src:src,re:null};try{n.rx.re=D.safeRe(src)}catch(e){}}re=n.rx.re;if(!re)return false;return n.op==='reg'?re.test(s):!re.test(s);
   default:
     if(!n.op)return truth(n);
     var A=val(n.a),B=val(n.b),num=A.t==='NUMBER'||B.t==='NUMBER'||A.t==='FLOAT'||B.t==='FLOAT',x=A.v,y=B.v;

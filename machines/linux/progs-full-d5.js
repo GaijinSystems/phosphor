@@ -390,7 +390,7 @@ function first(argv,S){
   }
   if(!(path_h.length||T(n)))usage('Must supply header file or module name\n');
   var fmask=null;
-  function rx(src,line){try{return new RegExp(src)}catch(er){
+  function rx(src,line){try{return D.safeRe(src)}catch(er){
     var dep=[],i,cl=-1;for(i=0;i<src.length;i++){var ch=src.charAt(i);if(ch==='\\'){i++;continue}if(ch==='(')dep.push(i);else if(ch===')'){if(dep.length)dep.pop();else{cl=i;break}}}
     var at=cl>=0?cl+1:dep.length?dep[0]+1:src.length;
     die('Unmatched '+(cl>=0?')':'(')+' in regex; marked by <-- HERE in m/'+src.slice(0,at)+' <-- HERE '+src.slice(at)+'/ at /usr/bin/h2xs line '+line+'.\n',255)}}

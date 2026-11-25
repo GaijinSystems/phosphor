@@ -968,7 +968,7 @@ D.tzLocal=function(TZ,name){ /* localtime under TZ=name, as glibc 2.41's tzset f
   file (:name too, or its full path), else a POSIX TZ string; what is neither is UT, under the name it begins with (TZ=Foo/Bar: Foo;
   EST and Universal are only in tzdata-legacy, which trixie does not install). localtime is /etc/localtime, the visitor's zone here. A
   function of the time (seconds, a BigInt) to {off,isdst,abbr} */
-  var nm=name===''?'Universal':name.charAt(0)===':'?name.slice(1):name;
+  var nm=name===''?'Universal':name===':'?'UTC':name.charAt(0)===':'?name.slice(1):name; /* ":" alone: the empty file name, which glibc takes as UTC */
   if(nm.indexOf('/usr/share/zoneinfo/')===0)nm=nm.slice(20);
   if(nm==='localtime'||nm==='/etc/localtime')nm=D.zone();
   return tzZone(nm,tzFile(TZ,nm,{dstoff:0}));

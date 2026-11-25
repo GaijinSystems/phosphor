@@ -123,7 +123,9 @@ function Compiler(io){
   function end_of_stream(){return Sc.feof&&(Sc.buf===null||Sc.bp>=Sc.buf.length)}
   function eat_escaped_newline(ch){if(ch==='\\'){while((ch=next_char())==='\n'||iswhite(ch));}return ch}
   function last_char(from_end){var b=Sc.buf.slice(Sc.bp),len=b.length;while(len--){if(!isspace(b.charAt(len))){if(from_end<=len)return b.charAt(len-from_end);break}}return ''}
-  function get_token(silent){
+  var AGAIN={};
+  function get_token(silent){var t;while((t=token1(silent))===AGAIN);return t} /* a commented-out (dotted) one: the next, as often as they come */
+  function token1(silent){
     var ch,tok='',dot_flag=false,type;
     if(Sc.pushtype!==-1){var rv=Sc.pushtype;set_type(Sc.pushname);Sc.pushtype=-1;Sc.pushname='';return rv}
     if(end_of_stream()){return EOF}
@@ -200,7 +202,7 @@ function Compiler(io){
       }
       break;
     }
-    if(dot_flag===true)type=get_token(silent);
+    if(dot_flag===true)return AGAIN;
     return type}
   function trans_string(){
     var o='',count=0,c,last_ch='',ignored=false,long_warning=false;

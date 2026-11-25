@@ -536,8 +536,8 @@ function ptxIndex(texts,names,o){
   var fast=null,wre=null,cre=null;
   try{
     var cs=o.ctx!==undefined?(o.ctx===''?null:o.ctx):o.gnu&&!o.inRef?'[.?!][]"\')}]*\\($\\|\t\\|  \\)[ \t\n]*':'\n';
-    if(cs!==null)cre=new RegExp(emacsRe(cs),'gm'+(o.ic?'i':''));
-    if(o.word!==undefined)wre=new RegExp(emacsRe(o.word),'gm'+(o.ic?'i':''));
+    if(cs!==null)cre=D.safeRe(emacsRe(cs),'gm'+(o.ic?'i':''));
+    if(o.word!==undefined)wre=D.safeRe(emacsRe(o.word),'gm'+(o.ic?'i':''));
   }catch(e){return {err:'Invalid regular expression'}}
   if(!wre){
     fast=new Array(256);
@@ -887,7 +887,7 @@ prog('pidwait',function(W){
   if(g.ops.length>1){err('pidwait: only one pattern can be provided');P.typeLine("Try `pidwait --help' for more information.",'err');st(2);return}
   var users=g.v.u||g.v.U||g.v.euid||g.v.uid,tty=g.v.t||g.v.terminal,par=g.v.P||g.v.parent;
   if(!g.ops.length&&!users&&!tty&&!par){err('pidwait: no matching criteria specified');P.typeLine("Try `pidwait --help' for more information.",'err');st(2);return}
-  var re;try{re=g.ops.length?new RegExp(g.o.x||g.o.exact?'^(?:'+g.ops[0]+')$':g.ops[0],g.o.i||g.o['ignore-case']?'i':''):null}catch(e){err('pidwait: Invalid preceding regular expression');st(2);return}
+  var re;try{re=g.ops.length?D.safeRe(g.o.x||g.o.exact?'^(?:'+g.ops[0]+')$':g.ops[0],g.o.i||g.o['ignore-case']?'i':''):null}catch(e){err('pidwait: Invalid preceding regular expression');st(2);return}
   function match(){return procs2().filter(function(p){
     var hit=!re||re.test(g.o.f||g.o.full?p.cmd:p.comm);
     if(users)hit=hit&&users.split(',').some(function(u){return u===p.user||/^\d+$/.test(u)&&(u==='0'&&p.user==='root'||p.mine&&u===String(D.uid?D.uid():1001))});

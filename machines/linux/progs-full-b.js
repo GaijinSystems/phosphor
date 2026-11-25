@@ -14,14 +14,15 @@ function err(s){P.typeLine(s,'err')}
 function st(n){P.queue(function(){P.status(n)})}
 var ANS={};
 /* the data of a file: {T: [texts], P: {program: {args: text index}}}. A text is [status, lines]: a line that the program wrote on its
-   standard error starts with \u0002; \u0001H is the home directory, \u0001C the working one; status -1: it waits, for input or for ever, until ^C */
+   standard error starts with \u0002; \u0001H is the home directory, \u0001C the working one, \u0001U bashbug's "uname output:" line (this
+   machine's uname -a, cut as nano shows a long line in 80 columns: 79 characters and >); status -1: it waits, for input or for ever, until ^C */
 D.answers=function(X){if(X)(D.ansQ=D.ansQ||[]).push(X);while(D.ansQ&&D.ansQ.length)take(D.ansQ.shift())}; /* the data files may run before this one */
 if(D.ansQ)D.answers();
 P.setup(function(){}); /* says it has run: the terminal takes a file that defines nothing as one that failed */
 function take(X){Object.keys(X.P).forEach(function(n){var C=X.P[n],K={};Object.keys(C).forEach(function(k){K[k]=X.T[C[k]]});ANS[n]=K;
   P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
     var w0=w&&w[0]||'';
-    if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!D.inPath(n)){err(P.profile.notFound.replace('%s',w0));st(127);return}
+    if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!D.inPath(n)){err(P.profile.notFound.replace('%s',function(){return w0}));st(127);return}
     if(P.has(HOOK,n)&&HOOK[n](a))return;
     ARGV0=w0&&w0!==n?w0:null;
     answer(n,a);
@@ -34,7 +35,9 @@ var CAPS=['cap_chown','cap_dac_override','cap_dac_read_search','cap_fowner','cap
 var HOOK={kmod:function(a){if(a.length===1&&a[0]==='list'){P.exec('lsmod');return true}}, /* kmod list is this machine's lsmod */
   capsh:function(a){ /* what capsh works out: a mask decoded, a capability looked up; the guest has none of them */
     if(a.length!==1)return false;var m=/^--(decode|supports|has-p|has-i|has-a|has-b)=(.*)$/.exec(a[0]);if(!m)return false;
-    if(m[1]==='decode'){var v=BigInt(/^0x/i.test(m[2])?m[2]:/^\d+$/.test(m[2])?m[2]:'0'),L=[];CAPS.forEach(function(c,i){if(v>>BigInt(i)&1n)L.push(c)});
+    if(m[1]==='decode'){ /* strtoull(arg, NULL, 16): hex digits, after an optional sign and 0x, as far as they go; too big is all ones, a minus counts back from 2^64 */
+      var h=/^\s*([+-]?)(?:0x(?=[0-9a-f]))?([0-9a-f]*)/i.exec(m[2]),v=BigInt('0x0'+h[2]),T=1n<<64n,L=[];if(v>=T)v=T-1n;else if(h[1]==='-'&&v)v=T-v;
+      for(var i=0;i<64;i++)if(v>>BigInt(i)&1n)L.push(CAPS[i]||String(i));
       P.typeLine('0x'+v.toString(16).padStart(16,'0')+'='+L.join(','));return true}
     var c=m[2].toLowerCase();if(CAPS.indexOf(c)<0){P.typeLine('cap['+m[2]+'] not recognized by library','err');P.queue(function(){P.status(1)});return true}
     if(m[1]==='supports'||m[1]==='has-b')return true;
@@ -127,11 +130,12 @@ function other(K,a){ /* a in the form the captured lines use, or null: a long op
 }
 var WHOLE=/^(badblocks|e2fsck|fsck\.ext[234]|debugfs|dumpe2fs|e2freefrag|e2image|e2label|e2mmpstatus|e2undo|e4crypt|e4defrag)$/; /* e2fsprogs: every message by argv[0] */
 var ARGV0=null; /* the program's name as it was typed (/usr/sbin/cron): glibc's getopt names it so */
+function unameLine(){var u='uname output: Linux '+P.st.hostname+' '+D.krel+' '+D.kbuild+' x86_64 GNU/Linux';return u.length>80?u.slice(0,79)+'>':u}
 function show(t,pairs){
   var rc=t[0],home=P.st.home,me=CUR;
   t[1].forEach(function(l){
     var e=l.charAt(0)==='\u0002';if(e)l=l.slice(1);
-    l=subst(l.replace(/\u0001C/g,P.st.cwd).replace(/\u0001H/g,home),pairs);
+    l=subst(l.replace(/\u0001C/g,function(){return P.st.cwd}).replace(/\u0001H/g,function(){return home}),pairs).replace(/\u0001U/g,unameLine); /* as functions: a $& in a folder's name stays as it is */
     if(ARGV0&&WHOLE.test(me))l=l.replace(new RegExp('^(Usage: )?'+esc(me)+'(?=[: ])'),function(m,u){return (u||'')+ARGV0});
     else if(ARGV0&&l.indexOf(me+': ')===0&&/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/.test(l))l=ARGV0+l.slice(me.length);
     P.typeLine(l,e?'err':undefined);

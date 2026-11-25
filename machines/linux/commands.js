@@ -1426,12 +1426,28 @@ function idOf(u){ /* what id and groups read for the user u: the numbers in /etc
   L.forEach(function(f){if(+f[2]!==r.gid&&(f[3]||'').split(',').indexOf(u)>=0)r.G.push([+f[2],f[0]])});
   return r;
 }
-cmd('id','/usr/bin','print real and effective user and group IDs','id [OPTION]... [USER]','prints who you are to the system, or who USER is: the user and group numbers, and the groups.',function(a,raw,w){
-  if(w.length===1&&D.ns){P.typeLine(D.ns.id);return} /* in a user namespace (unshare): as its maps show it */
-  var u=w[1]!==undefined?w[1]:P.st.user,r=idOf(u);
-  if(w.length>2){P.tryHelp('id',"extra operand '"+w[2]+"'");return}
-  if(!r){err("id: '"+u+"': no such user");return}
-  P.typeLine('uid='+r.uid+'('+u+') gid='+r.G[0][0]+'('+r.G[0][1]+') groups='+r.G.map(function(g){return g[0]+'('+g[1]+')'}).join(','));
+cmd('id','/usr/bin','print real and effective user and group IDs','id [OPTION]... [USER]...','prints who you are to the system, or who USER is: the user and group numbers, and the groups.',function(a,raw,w){
+  /* coreutils 9.7: -u, -g or -G alone (with -n names, -r the real ids, the same here; -z each ended by a NUL), each USER in turn */
+  function die(t){err('id: '+t);P.queue(function(){P.status(1)});return false}
+  var g=gopts('id',w.slice(1),'aZgGnruz',['context','group','groups','name','real','user','zero'],'',function(k){
+    return k==='Z'||k==='context'?die('--context (-Z) works only on an SELinux-enabled kernel'):true});if(!g)return;
+  var O=g.o,ju=O.u||O.user,jg=O.g||O.group,jG=O.G||O.groups,nm=O.n||O.name,z=O.z||O.zero,dflt=!(ju||jg||jG);
+  if((ju?1:0)+(jg?1:0)+(jG?1:0)>1){die('cannot print "only" of more than one choice');return}
+  if(dflt&&(nm||O.r||O.real)){die('printing only names or real IDs requires -u, -g, or -G');return}
+  if(dflt&&z){die('option --zero not permitted in default format');return}
+  var U=g.ops.length?g.ops:[null],bad=false;
+  function out(l){var L=[l];if(z)L.open=true;P.say(L)}
+  U.forEach(function(u){
+    var r,who;
+    if(u===null&&D.ns){if(dflt){out(D.ns.id);return}r={uid:D.ns.uid,G:D.ns.G};who=D.ns.who} /* in a user namespace (unshare): as its maps show it */
+    else{who=u===null?P.st.user:u;r=idOf(who);
+      if(!r&&/^\+?\d+$/.test(who)){var pw=P.colonRows('/etc/passwd').filter(function(f){return +f[2]===+who})[0];if(pw){who=pw[0];r=idOf(who)}} /* a number: the user with that uid */
+      if(!r){err("id: '"+who+"': no such user");bad=true;return}}
+    if(dflt){out('uid='+r.uid+'('+who+') gid='+r.G[0][0]+'('+r.G[0][1]+') groups='+r.G.map(function(x){return x[0]+'('+x[1]+')'}).join(','));return}
+    var L=ju?[nm?who:String(r.uid)]:jg?[String(r.G[0][nm?1:0])]:r.G.map(function(x){return String(x[nm?1:0])});
+    out(z?L.join('\0')+'\0':L.join(' '));
+  });
+  if(bad)P.queue(function(){P.status(1)});
 });
 cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USERNAME]...','prints the groups you are in, or those of each user named, after the name and a colon.',function(a,raw,w){
   var U=w.slice(1);
