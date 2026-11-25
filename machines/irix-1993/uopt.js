@@ -17,10 +17,14 @@
    - with -O3, the result of a function umerge put in its caller is in the result register: what is copied from it there is taken
      from it only in the same block, and the register is kept until a call;
    - an expression worked out twice is kept from the first time (a constant, or a variable in memory, from where its block starts);
+     a load through a pointer that a loop's first test and the test at its foot both make is kept from them for the loop;
+   - a local array or structure whose address is never taken is, at each place it is reached at, a variable of its own; an
+     address in a local array kept in a register is kept from the frame's top, the array's place going into the loads and stores;
    - the variables, the parameters and the kept expressions are given registers by what each saves, counted in the blocks where it is
      live (eight times as much a loop deeper): $2 and $3, the argument registers the parameters leave free, then the rest of the
      caller-saved ones, never $2 for a parameter nor in a block that sets the value returned (unless the value is a call's result),
-     each the lowest one free in all its blocks; one live across calls gets a callee-saved register, or a register in each piece
+     each the lowest one free in all its blocks (those given callee-saved registers by what they save per block); one live across
+     calls (or set at a loop's foot and passed to the loop's call) gets a callee-saved register, or a register in each piece
      between the calls with a store before and a load after, or stays in memory, whichever saves more. A global in a register is
      loaded where the function starts and stored where its range ends, or along the jump that leaves it.
    ugen then works out what is left in the registers uopt leaves it. (From the real compiler's output, uopt -O2 of IRIX 4.0.5F under
@@ -64,7 +68,7 @@ function key(e){ /* the same key for the same computation */
     case 'lda':return 'A'+e.s.key+':'+(e.off||0);
     case 'ldstr':return 'S'+e.id+':'+(e.off||0);
     case 'fnaddr':return 'N'+e.name;
-    case 'lod':{var x=e.x;if(x.t==='var')return 'V'+x.s.key+':'+x.off+':'+tsig(e.ty);if(x.t==='str')return 'L'+x.id+':'+x.off+':'+tsig(e.ty);return '['+key(x.a)+']'+x.off+':'+tsig(e.ty)+(x.bits?'b'+x.bits.sh+'.'+x.bits.w:'')}
+    case 'lod':{var x=e.x;if(x.t==='var')return 'V'+x.s.key+':'+x.off+':'+tsig(e.ty);if(x.t==='str')return 'L'+x.id+':'+x.off+':'+tsig(e.ty);return '['+key(x.a)+']'+x.off+':'+tsig(e.ty)+(x.bits?'b'+x.bits.sh+'.'+x.bits.w:'')+(x.rel?'@'+x.rel.key:'')}
     case 'op':return '('+e.op+tsig(e.ty)+(e.exact?'x':'')+' '+key(e.a)+' '+key(e.b)+')';
     case 'cmp':return '(cmp'+e.op+tsig(e.ty)+' '+key(e.a)+' '+key(e.b)+')';
     case 'neg':case 'bnot':case 'lnot':return '('+e.t+tsig(e.ty)+' '+key(e.a)+')';
@@ -79,7 +83,7 @@ function hasRes(e){var c=false;walk(e,function(x){if(x.t==='call'||x.t==='cres')
 function hasInd(e){var c=false;walk(e,function(x){if(x.t==='lod'&&x.x.t==='ind')c=true});return c}
 
 function U(IR,X){
-  var cand=new Map(),tsyms=new Map(),ord=0;
+  var cand=new Map(),tsyms=new Map(),ord=0,VFP={key:'VFP',where:'l',top:0,vfp:true,ty:{k:'p',sz:4}}; /* the frame's top */
   /* ---------- accom's temporaries are variables like the others ---------- */
   function tsym(t,ty){var k=t.c+t.i;if(!tsyms.has(k))tsyms.set(k,{key:'T'+k,where:'t',ty:t.c==='f'?ty:INT,tmp:true});return tsyms.get(k)}
   function tvar(t,ty){var s=tsym(t,ty);return {t:'var',s:s,off:0,ty:s.ty}}
@@ -105,6 +109,15 @@ function U(IR,X){
     stExprs(y).forEach(function(e){tag(e,L.length)});y.ix=L.length;
     L.push(y);
   });
+
+  /* ---------- a case's label with another just after it, as accom left them: one label (the case's) ---------- */
+  var caseL=new Set();L.forEach(function(x){if(x.k==='switch')(x.cl||[]).concat([x.def]).forEach(function(c){if(c)caseL.add(c)})});
+  for(var li=0;li+1<L.length;li++){
+    var la=L[li],lb=L[li+1];if(la.k!=='lab'||lb.k!=='lab'||!caseL.has(la.l)||la.l===X.exitL||lb.l===X.exitL)continue;
+    var A0=la.l,B0=lb.l;
+    L.forEach(function(x){if(x.l===B0&&x.k!=='lab')x.l=A0;if(x.def===B0)x.def=A0;if(x.brk===B0)x.brk=A0;if(x.cl)x.cl=x.cl.map(function(c){return c===B0?A0:c})});
+    A0.refs=(A0.refs||0)+(B0.refs||0);L.splice(li+1,1);li--;
+  }
 
   /* ---------- g = f(); ... g ...: the reads that follow take the value stored, from where the call left it ---------- */
   (function(){
@@ -143,6 +156,28 @@ function U(IR,X){
       var call=x.e,cr={t:'cres',call:call,ty:call.ty};stMap(y,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===T)return cr})});
       L[i]={k:'callpart',e:call,cr:cr}; /* the call ends its block; what follows takes its result */
     }
+  })();
+
+  /* ---------- a local array or structure whose address is never taken, reached only at places known when compiling: each
+     place it is reached at is a variable of its own (in its place in the array when it is not given a register) ---------- */
+  (function(){
+    var A=new Map();
+    function agg(s){return !!s&&s.where==='l'&&!s.tmp&&!!s.sym&&!!s.sym.type&&!scalar(s.sym.type)}
+    function no(s){A.set(s,null)}
+    function note(v,ty){if(v.t!=='var'||!agg(v.s)||A.get(v.s)===null)return;if(v.bits||v.whole||!ty||!scalar(ty)||v.off==null){no(v.s);return}
+      if(!A.has(v.s))A.set(v.s,new Map());A.get(v.s).set(v.off+':'+tsig(ty),{off:v.off,ty:ty})}
+    function scan(e){walk(e,function(n){if(n.t==='lda')no(n.s);else if(n.t==='lod'&&n.x.t==='var')note(n.x,n.ty)})}
+    L.forEach(function(x){stExprs(x).forEach(scan);if(x.k==='str'&&x.d.t==='var')note(x.d,x.d.ty);
+      if(x.k==='narrow'||x.k==='switch')[x.s,x.t&&x.t.s].forEach(function(s){if(s&&A.has(s))no(s)})});
+    var E=new Map();
+    A.forEach(function(m,s){if(!m)return;var r=Array.from(m.values()).sort(function(a,b){return a.off-b.off});
+      for(var i=1;i<r.length;i++)if(r[i].off<r[i-1].off+r[i-1].ty.sz){s.ovl=true;return} /* places that overlap (a union): the whole stays in memory */
+      r.forEach(function(p){E.set(s.key+':'+p.off+':'+tsig(p.ty),{key:s.key+'@'+p.off+':'+tsig(p.ty),where:'l',sym:{type:p.ty,name:(s.sym.name||'')+'@'+p.off},elem:{s:s,off:p.off,ty:p.ty}})});
+    });
+    if(!E.size)return;
+    function el(v,ty){return v.t==='var'&&ty?E.get(v.s.key+':'+v.off+':'+tsig(ty)):null}
+    function sub(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'){var q=el(n.x,n.ty);if(q)return Object.assign({},n,{x:Object.assign({},n.x,{s:q,off:0})})}})}
+    L.forEach(function(x){stMap(x,sub);if(x.k==='str'&&x.d.t==='var'){var q=el(x.d,x.d.ty);if(q)x.d=Object.assign({},x.d,{s:q,off:0})}});
   })();
 
   /* ---------- which variables may live in registers: scalars whose address is not taken, always used whole ---------- */
@@ -282,7 +317,7 @@ function U(IR,X){
           if(n.t==='lod'&&n.x.t==='var'&&!n.held){var c=cv(n.x),f=c&&valid.get(c);if(f&&f.b!==b&&blockOnly(f))f=null;
             if(f&&copyPhase===2&&x.k==='cjp'&&labB.get(x.l)&&labB.get(x.l).id<=b.id)f=null; /* not into the test at a loop's foot */
             if(f&&deferLatch&&f.st.e.t==='c'&&x.k==='cjp'&&labB.get(x.l)&&labB.get(x.l).id<=b.id){n.defer=asType(f.st.e,c.ty);return} /* a constant reaches the test at a loop's foot only after the loops are done */
-            if(f){did=true;return asType(f.st.e,c.ty)}}
+            if(f){did=true;var pr=asType(f.st.e,c.ty);return pr.t==='c'&&!c.s.tmp&&!c.rv?Object.assign({},pr,{pv:true}):pr}} /* (a declared variable's constant is marked) */
         })}
         stMap(x,function(e){return simp(sub(e))});
         if(x.k==='switch'&&!x.table){var c=cv(x.tv),f=c&&valid.get(c);if(f&&f.st.e.t==='lod'&&cv(f.st.e.x)){x.tv=f.st.e.x;did=true}} /* a table is reached from the switch's own copy */
@@ -337,7 +372,7 @@ function U(IR,X){
        before a loop's first time round (late) a constant is only brought to the right */
     var a=e.a,b=e.b,op=e.op,u=!!e.ty&&(!!e.ty.u||e.ty.k==='p');
     if(a.t==='c'&&b.t!=='c'){var t=a;a=b;b=t;op=MIR[op]}
-    if(b.t==='c'&&(op==='<='||op==='>')){if(late)return a===e.a?e:Object.assign({},e,{a:a,b:b,op:op});
+    if(b.t==='c'&&(op==='<='||op==='>')){if(late&&!b.pv)return a===e.a?e:Object.assign({},e,{a:a,b:b,op:op}); /* (a constant a declared variable held, as the counter set before the loop, is brought to less-than too) */
       var v=i32(b.v),lim=u?-1:0x7FFFFFFF;
       if(v!==lim){b={t:'c',v:(v+1)|0,ty:b.ty,was:op};op=op==='<='?'<':'>='}
     }else if(b.t!=='c'&&(op==='<='||op==='>')){var t2=a;a=b;b=t2;op=MIR[op]}
@@ -396,7 +431,7 @@ function U(IR,X){
     return did;
   }
 
-  var simpFull=true;B.forEach(function(b){b.S.forEach(function(x){simpFull=!x.guard;stMap(x,simp)})});simpFull=false; /* a loop's first test is not brought to less-than */
+  var simpFull=true;B.forEach(function(b){b.S.forEach(function(x){stMap(x,simp)})});simpFull=false; /* later, a constant is only brought to the right (but see cmpNorm) */
   var deferLatch=true;
   for(var round=0;round<8;round++){var a1=propagate(),a2=deadStores();if(!a1&&!a2)break}
   deferLatch=false;
@@ -420,7 +455,7 @@ function U(IR,X){
     var occ=[],adr=new Set(); /* a pointer plus a constant, as an address, is left to the load's offset */
     B.forEach(function(b){b.S.forEach(function(x){if(x.k==='str'&&x.d.t==='ind')adr.add(x.d.a);stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind')adr.add(n.x.a)})})})});
     function offAddr(n){return adr.has(n)&&n.t==='op'&&(n.op==='add'||n.op==='sub')&&n.b.t==='c'&&leaf(n.a)}
-    B.forEach(function(b){b.S.forEach(function(x,j){if(x.sr)return;stExprs(x).forEach(function(e,k){walk(e,function(n){if(offAddr(n))return;
+    B.forEach(function(b){b.S.forEach(function(x,j){stExprs(x).forEach(function(e,k){walk(e,function(n){if(offAddr(n))return;if(x.sr&&!(x.srInit&&n.t==='op'&&n.op==='mul'))return; /* (of the reduced counters' settings, the counter's products in their first values only) */
       if(cseable(n))occ.push({b:b,j:j,x:x,n:n,k:key(n),r:reads(n),br:x.k==='cjp'&&n===x.e&&n.t==='cmp'});
       if(n.t==='cmp'&&(n.op==='=='||n.op==='!=')&&!isF(n.ty))[n.a,n.b].forEach(function(c){if(c.t==='c'&&i32(c.v)!==0)occ.push({b:b,j:j,x:x,n:c,k:'K'+i32(c.v),r:reads(c)})}); /* beq and bne take no constant: one used twice is kept */
       if(n.t==='op'&&n.op==='add'&&adr.has(n))[n.a,n.b].forEach(function(c,i){var o2=i?n.a:n.b;if(c.t==='lda'&&c.s.where==='g'&&o2.t!=='c')occ.push({b:b,j:j,x:x,n:c,k:key(c),r:reads(c),ladr:true})}); /* a global array indexed twice in a block: its address is kept */
@@ -602,8 +637,20 @@ function U(IR,X){
              not a constant for the copies after it, as uopt folds it only later); the counter's own setting is made its value after the copies */
           var known=new Map(),gone=new Set();
           for(var j2=pb.S.length-1;j2>=0;j2--){var z2=pb.S[j2],w2=stWrites(z2);if(w2.all)break;var dc=w2.def;if(!dc||gone.has(dc))continue;gone.add(dc);if(dc!==c&&z2.k==='str'&&z2.e.t==='c')known.set(dc,z2.e)}
-          for(var r=0;r<rem;r++)body.forEach(function(x){var y2=copyAt(x,0,i0+r);
+          /* an element a pointer variable's counter indexes is reached in these copies through a copy of the pointer, set before them */
+          var bases=new Map(),hasI=function(e){var h=false;walk(e,function(n){if(isI(n))h=true});return h};
+          function mark(x){var x2=Object.assign({},x);stMap(x2,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&hasI(n.x.a))return Object.assign({},n,{x:Object.assign({},n.x,{ivb:true})})})});
+            if(x2.k==='str'&&x2.d.t==='ind'&&hasI(x2.d.a))x2.d=Object.assign({},x2.d,{ivb:true});return x2}
+          function rebase(a){
+            var b=a.t==='op'&&a.op==='add'&&a.b.t==='c'?a.a:a,bc=b.t==='lod'&&b.x.t==='var'&&cv(b.x);
+            if(!bc||bc.glob||bc.cse||b.ty&&b.ty.k!=='p')return a;
+            if(!bases.has(bc)){var q=newTemp({k:'p',sz:4});q.first=2.5e6+bases.size;bases.set(bc,q);pre.unshift({k:'str',d:{t:'var',s:q.s,off:0,ty:q.ty},e:b})}
+            var lq=lodv(bases.get(bc));return b===a?lq:Object.assign({},a,{a:lq});
+          }
+          for(var r=0;r<rem;r++)body.forEach(function(x){var y2=copyAt(mark(x),0,i0+r);
             stMap(y2,function(e){return simp(map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&known.has(cv(n.x)))return known.get(cv(n.x))}))});
+            stMap(y2,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&n.x.ivb)return Object.assign({},n,{x:Object.assign({},n.x,{a:rebase(n.x.a)})})})});
+            if(y2.k==='str'&&y2.d.ivb)y2.d=Object.assign({},y2.d,{a:rebase(y2.d.a)});
             var wd=stWrites(y2).def;if(wd)known.delete(wd);pre.push(y2)});
           if(rem){pre.push({k:'str',d:y.d,e:{t:'c',v:i0+rem,ty:INT}});pb.S.splice(pb.S.indexOf(i0st),1)}
         }else{
@@ -691,13 +738,16 @@ function U(IR,X){
           tops.forEach(function(T){
             if(T.sym){var ks=key(T.n);if(!found.has(ks))found.set(ks,{n:T.n,sym:T.sym,occ:new Map(),all:[]});found.get(ks).occ.set(T.n,0);return}
             var L1=lin(T.n);if(!L1)return;
+            if(T.adr)L1.rest.forEach(function(q,qi){var a=q.e;if(!L1.vf&&q.sg>0&&a.t==='lda'&&a.s.where==='l'&&!a.s.tmp&&!a.s.vfp){ /* a local array: from the frame's top, its place in each load and store */
+              var r2=L1.rest.slice();r2[qi]={e:{t:'lda',s:VFP,off:0,ty:a.ty},sg:1};L1={k:L1.k,rest:r2,k0:L1.k0,mul:L1.mul,vf:{s:a.s,off:a.off||0}}}});
             var k=T.adr?'A'+L1.k+'|'+L1.rest.map(function(q){return q.sg+key(q.e)}).join(','):key(T.n); /* addresses on the same base share one counter, their difference an offset */
-            if(!found.has(k))found.set(k,{n:T.n,L:L1,occ:new Map(),adr:T.adr,all:[]});var F0=found.get(k);F0.all.push({n:T.n,L:L1});if(L1.k0<F0.L.k0){F0.n=T.n;F0.L=L1}});
+            if(!found.has(k))found.set(k,{n:T.n,L:L1,occ:new Map(),adr:T.adr,all:[],vf:!!L1.vf});var F0=found.get(k);F0.all.push({n:T.n,L:L1});if(L1.k0<F0.L.k0){F0.n=T.n;F0.L=L1}});
         })});
         /* only the largest: a product inside an address that is reduced goes with it */
         found.forEach(function(F,k){found.forEach(function(G){if(G!==F&&G.adr&&!F.adr){var inside=false;walk(G.n,function(n){if(n===F.n||key(n)===k)inside=true});if(inside)found.delete(k)}})});
         if(!found.size)return;
-        found.forEach(function(F){F.all.forEach(function(o){F.occ.set(o.n,o.L.k0-F.L.k0)})}); /* the one with the smallest constant is the counter */
+        found.forEach(function(F){if(F.vf){F.L={k:F.L.k,rest:F.L.rest,k0:0,mul:F.L.mul};F.rel=new Map();F.all.forEach(function(o){F.occ.set(o.n,o.L.k0+o.L.vf.off);F.rel.set(o.n,o.L.vf.s)});return} /* from the frame's top: every constant goes into the loads and stores */
+          F.all.forEach(function(o){F.occ.set(o.n,o.L.k0-F.L.k0)})}); /* the one with the smallest constant is the counter */
         found.forEach(function(F){if(!F.sym)return;F.L={k:0,rest:[],k0:0};}); 
         var v0=null;
         (function(){ /* the counter's value as the loop is entered, if a constant set just before it */
@@ -706,7 +756,7 @@ function U(IR,X){
         })();
         var after=IV.b.S.indexOf(IV.y)+1,steps=[],repl=new Map();
         found.forEach(function(F){
-          var t=newTemp(F.adr?{k:'p',sz:4}:F.n.ty);t.sr=++srn;if(dl.call)t.first=-1e6+srn; /* in a loop that calls, a reduced counter is given its register first */
+          var t=newTemp(F.adr?{k:'p',sz:4}:F.n.ty);t.sr=++srn;if(dl.call||F.vf)t.first=-1e6+srn; /* in a loop that calls, a reduced counter is given its register first (and one from the frame's top) */
           function rest(){var e=null;F.L.rest.forEach(function(q){e=!e?(q.sg>0?q.e:{t:'neg',a:q.e,ty:INT}):{t:'op',op:q.sg>0?'add':'sub',a:e,b:q.e,ty:F.n.ty}});return e}
           var cv0=v0!=null?F.L.k*v0+F.L.k0:null,init;
           if(F.sym){ /* times a value: set to it times the counter, stepped by it times the step, worked out before the loop */
@@ -718,11 +768,12 @@ function U(IR,X){
             steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:lodv(stT),ty:t.ty},sr:true});
           }else{
           if(cv0!=null){var r=rest();init=r?simp(cv0?{t:'op',op:'add',a:r,b:{t:'c',v:cv0,ty:INT},ty:F.n.ty}:r):{t:'c',v:cv0,ty:INT}}
+          else if(F.vf)init={t:'op',op:'add',a:F.L.k===1?lodv(c):{t:'op',op:'mul',a:lodv(c),b:{t:'c',v:F.L.k,ty:INT},ty:INT},b:F.L.rest[0].e,ty:F.L.rest[0].e.ty};
           else init=F.n.t==='op'&&F.n.op==='add'&&F.n.a.t==='lda'&&F.n.b.t!=='c'?Object.assign({},F.n,{a:F.n.b,b:F.n.a}):F.n; /* an array's address after what is added to it */
-          pre.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:init,sr:true});
+          pre.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:init,sr:true,srInit:true});
           steps.push({k:'str',d:{t:'var',s:t.s,off:0,ty:t.ty},e:{t:'op',op:'add',a:lodv(t),b:{t:'c',v:F.L.k*IV.st,ty:INT},ty:t.ty},sr:true});
           }
-          F.occ.forEach(function(d,n){repl.set(n,{t:t,d:d})});
+          F.occ.forEach(function(d,n){repl.set(n,{t:t,d:d,rel:F.rel&&F.rel.get(n)})});
           F.t=t;
           var base=null;F.L.rest.forEach(function(q){if(q.e.t==='lda'&&q.sg>0)base=q.e.s.where==='g'?'$sp':'$gp'});
           if(base){l.alias=l.alias||[];l.alias.push({c:t,base:base})}
@@ -730,8 +781,8 @@ function U(IR,X){
         /* every place at once: each reduced expression by its counter (an address by the counter and an offset) */
         function rp(n){var R0=repl.get(n);return R0.d?{t:'op',op:'add',a:lodv(R0.t),b:{t:'c',v:R0.d,ty:INT},ty:R0.t.ty}:lodv(R0.t)}
         l.body.forEach(function(b){b.S.forEach(function(x){
-          stMap(x,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&repl.has(n.x.a)){var R1=repl.get(n.x.a);return Object.assign({},n,{x:Object.assign({},n.x,{a:lodv(R1.t),off:n.x.off+R1.d})})}if(repl.has(n))return rp(n)})});
-          if(x.k==='str'&&x.d.t==='ind'&&repl.has(x.d.a)){var R2=repl.get(x.d.a);x.d=Object.assign({},x.d,{a:lodv(R2.t),off:x.d.off+R2.d})}})});
+          if(x.k==='str'&&x.d.t==='ind'&&repl.has(x.d.a)){var R2=repl.get(x.d.a);x.d=Object.assign({},x.d,{a:lodv(R2.t),off:x.d.off+R2.d,rel:R2.rel})}
+          stMap(x,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&repl.has(n.x.a)){var R1=repl.get(n.x.a);return Object.assign({},n,{x:Object.assign({},n.x,{a:lodv(R1.t),off:n.x.off+R1.d,rel:R1.rel})})}if(repl.has(n))return rp(n)})});})});
         IV.b.S.splice.apply(IV.b.S,[after,0].concat(steps));
         /* the counter kept only for the test against a constant: the test is made on a reduced counter */
         var S=l.latch.S,tt=null;for(var j=S.length-1;j>=0;j--)if(S[j].k!=='loc'&&S[j].k!=='lab'){tt=S[j];break}
@@ -740,7 +791,8 @@ function U(IR,X){
         var liveAfter=cl&&l.body.size&&B.some(function(b){return !l.body.has(b)&&b.pred.some(function(p){return l.body.has(p)})&&cl.In[b.id].has(c)});
         if(tt&&tt.k==='cjp'&&tt.e.lftr&&!other&&!liveAfter){
           var bnd=tt.e.a.t==='lod'&&cv(tt.e.a.x)===c?tt.e.b:tt.e.b.t==='lod'&&cv(tt.e.b.x)===c?tt.e.a:null,F1=null;
-          found.forEach(function(F){if(!F1&&F.adr)F1=F});if(!F1)found.forEach(function(F){if(!F1)F1=F});
+          found.forEach(function(F){if(!F.adr&&!F.sym&&(!F1||F.L.k0>=F1.L.k0))F1=F}); /* a multiple of the counter (the last made, when the loop was made longer), else an address */
+          if(!F1)found.forEach(function(F){if(!F1&&F.adr)F1=F});if(!F1)found.forEach(function(F){if(!F1)F1=F});
           if(bnd&&F1&&F1.L.rest.every(function(q){return q.e.t==='lda'})&&(bnd.t==='c'||F1.L.rest.length&&!dl.call&&invariant(bnd,dl))){ /* not when the end would be worked out from a pointer in a variable, nor from a variable in a loop that calls */
             var r2=null;F1.L.rest.forEach(function(q){r2=!r2?q.e:{t:'op',op:q.sg>0?'add':'sub',a:r2,b:q.e,ty:F1.n.ty}});
             var kv=bnd.t==='c'?F1.L.k*i32(bnd.v)+F1.L.k0:0,be=r2?simp(kv?{t:'op',op:'add',a:r2,b:{t:'c',v:kv,ty:INT},ty:F1.n.ty}:r2):{t:'c',v:kv,ty:INT};
@@ -796,8 +848,20 @@ function U(IR,X){
       });
       if(!found.size)return;
       var first=l.h.S[0];if(!ins.has(first))ins.set(first,[]);
+      var G=before(l.h),gl=null;if(G)for(var gi=G.S.length-1;gi>=0;gi--)if(G.S[gi].k!=='loc'&&G.S[gi].k!=='lab'){gl=G.S[gi];break}
+      if(!gl||gl.k!=='cjp'||!gl.guard)G=null; /* the block that makes the loop's first test */
+      function kOcc(x,v){var r=[];stExprs(x).forEach(function(e){walk(e,function(n){
+        if(n.t==='cmp'&&(n.op==='=='||n.op==='!=')&&!isF(n.ty)||(n.t==='op'||n.t==='cmp')&&!isF(n.ty))[n.a,n.b].forEach(function(k){if(k.t==='c'&&i32(k.v)===v&&v!==0&&(n.t==='cmp'&&(n.op==='=='||n.op==='!=')||wide(n,k)))r.push(k)})})});return r}
       found.forEach(function(F){
         var c=newTemp(F.n.ty);c.hoist=++nh;c.first=1e6+nh;
+        if(F.n.t==='c'&&G){ /* a constant the first test needs too is set where that block starts, and used there */
+          var gs=new Set();G.S.forEach(function(x){kOcc(x,i32(F.n.v)).forEach(function(k){gs.add(k)})});
+          if(gs.size){G.S.forEach(function(x){stMap(x,function(e){return map(e,function(n){if(gs.has(n))return lodv(c)})})});
+            var occ0=new Set(F.occ);l.body.forEach(function(b){b.S.forEach(function(x){stMap(x,function(e){return map(e,function(n){if(occ0.has(n))return lodv(c)})})})});
+            var gi2=0;while(gi2<G.S.length&&G.S[gi2].k==='lab')gi2++;
+            G.S.splice(gi2,0,{k:'str',d:{t:'var',s:c.s,off:0,ty:c.ty},e:F.n,cse:true,hoist:true,ix:G.S[gi2]?G.S[gi2].ix:first.ix});return}
+        }
+        if(F.n.t==='lda'&&F.n.s.where==='g'&&F.occ.every(function(o){return Array.from(adrs).some(function(a){var f=false;walk(a,function(z){if(z===o)f=true});return f})})){c.ladr='$sp';l.alias=l.alias||[];l.alias.push({c:c,base:'$sp'})} /* a global array's address, kept for the loop: ugen is told it does not reach the stack */
         var occ=new Set(F.occ);
         l.body.forEach(function(b){b.S.forEach(function(x){stMap(x,function(e){return map(e,function(n){if(occ.has(n))return lodv(c)})})})});
         ins.get(first).push({k:'str',d:{t:'var',s:c.s,off:0,ty:c.ty},e:F.n,cse:true,hoist:true,ix:first.ix});
@@ -823,6 +887,34 @@ function U(IR,X){
       L2.forEach(function(y){flat.splice(at++,0,y)})});
     build(flat);
   })();
+  /* ---------- a load through a pointer that both a loop's first test and the test at its foot make, and the loop then makes
+     again before anything changes it, is kept from the test ---------- */
+  (function(){
+    var Dm=dominators();
+    function last(b){for(var j=b.S.length-1;j>=0;j--)if(b.S[j].k!=='loc'&&b.S[j].k!=='lab')return b.S[j];return null}
+    function loads(e){var L2=[];walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind'&&!n.x.bits&&!hasRes(n)){var r=reads(n.x.a);if(!r.mem&&!r.glob&&!r.call)L2.push(n)}});return L2}
+    B.forEach(function(lt){
+      var t=last(lt);if(!t||t.k!=='cjp'||!t.sense||hasCall(t.e))return;var h=labB.get(t.l);if(!h||h.id>lt.id||!Dm[lt.id].has(h))return;
+      var outs=h.pred.filter(function(p){return p!==lt&&!Dm[p.id].has(h)});if(outs.length!==1)return;
+      var g=outs[0],gt=last(g);
+      while(g&&(!gt||gt.k!=='cjp')&&g.pred.length===1&&g.S.every(function(x){return x.k==='lab'||x.k==='loc'||x.k==='str'&&cv(x.d)&&cv(x.d).s.tmp&&!hasCall(x.e)})){g=g.pred[0];gt=last(g)}
+      if(!g||!gt||gt.k!=='cjp'||!gt.guard||hasCall(gt.e))return;
+      var mid=[];for(var k=g.id+1;k<h.id;k++)B[k].S.forEach(function(x){mid.push(x)}); /* between the first test and the loop */
+      var lk=new Map();loads(t.e).forEach(function(n){lk.set(key(n),n)});
+      loads(gt.e).forEach(function(n){
+        var k=key(n);if(!lk.has(k))return;var rv=reads(n.x.a).v;
+        function kills(x){var w=stWrites(x);return w.all||w.some||w.def&&rv.has(w.def)||stReads(x).call}
+        if(mid.some(kills))return;
+        var uses=[],stop=false;h.S.forEach(function(x){if(stop)return;stExprs(x).forEach(function(e){walk(e,function(m){if(m.t==='lod'&&m.x.t==='ind'&&key(m)===k)uses.push({x:x,m:m})})});if(kills(x))stop=true});
+        if(!uses.length)return;
+        var T=newTemp(n.ty);T.first=n.pos!=null?n.pos*4+1:null;
+        function put(b,x){var i=b.S.indexOf(x);b.S.splice(i,0,{k:'str',d:{t:'var',s:T.s,off:0,ty:T.ty},e:n,cse:true,ix:x.ix})}
+        function sub(x){stMap(x,function(e){return map(e,function(m){if(m.t==='lod'&&m.x.t==='ind'&&key(m)===k)return lodv(T)})})}
+        put(g,gt);put(lt,t);sub(gt);sub(t);var done=new Set();uses.forEach(function(u){if(!done.has(u.x)){done.add(u.x);sub(u.x)}});
+      });
+    });
+    function lodv(c){return {t:'lod',x:{t:'var',s:c.s,off:0,ty:c.ty},ty:c.ty}}
+  })();
   idom=dominators();
   for(var cn=0;cn<50&&cse();cn++);
   (function(){ /* a kept value copied into another set once: the copy is the same register */
@@ -833,6 +925,65 @@ function U(IR,X){
       B.forEach(function(b2){b2.S.forEach(function(y){stMap(y,function(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s===t.s)return {t:'lod',x:{t:'var',s:u.s,off:0,ty:u.ty},ty:n.ty}})})})});
       b.S.splice(j,1);j--;
     }});
+  })();
+
+  var frameRel=0;
+  /* ---------- an address in a local array kept in a register: it is kept as the frame's top plus what is added to the
+     array's address, the array's place below the top going into each load and store made through it ---------- */
+  (function(){
+    var Rel=new Map(),defs=new Map();
+    function isLoc(n){return n.t==='lda'&&n.s.where==='l'&&!n.s.vfp&&!n.s.tmp}
+    function relOf(e){ /* the local array an address is worked out from, through what is added to it */
+      if(isLoc(e))return e.s;
+      if(e.t==='lod'&&e.x.t==='var'){var c=cv(e.x);return c&&Rel.get(c)||null}
+      if(e.t==='op'&&e.op==='add'&&!isF(e.ty)){var a=relOf(e.a),b=relOf(e.b);return a&&b?'x':a||b}
+      if(e.t==='op'&&e.op==='sub'&&!isF(e.ty)){var a2=relOf(e.a);return relOf(e.b)?'x':a2}
+      return null;
+    }
+    function path(e,f){ /* the nodes along which the array's address is added in */
+      f(e);if(e.t==='op'&&(e.op==='add'||e.op==='sub')){if(relOf(e.a))path(e.a,f);else if(e.op==='add'&&relOf(e.b))path(e.b,f)}
+    }
+    B.forEach(function(b){b.S.forEach(function(x){var c=x.k==='str'&&cv(x.d);if(c&&c.s.tmp&&!c.glob){if(!defs.has(c))defs.set(c,[]);defs.get(c).push(x)}})});
+    defs.forEach(function(L2,c){var s=null;L2.forEach(function(x){walk(x.e,function(n){if(isLoc(n))s=n.s})});if(s)Rel.set(c,s)});
+    if(!Rel.size)return;
+    for(var round=0;round<20;round++){
+      var bad=new Set();
+      Rel.forEach(function(s,c){defs.get(c).forEach(function(x){if(relOf(x.e)!==s)bad.add(c)})});
+      if(!bad.size){ /* each read of such a register: in an address, in the setting of another, or compared with the same array's */
+        var ok=new Set(),all=[];
+        function mark(e){path(e,function(n){if(n.t==='lod'&&n.x.t==='var')ok.add(n)})}
+        B.forEach(function(b){b.S.forEach(function(x){
+          var c=x.k==='str'&&cv(x.d);if(c&&Rel.has(c))mark(x.e);
+          if(x.k==='str'&&x.d.t==='ind'&&typeof relOf(x.d.a)==='object'&&relOf(x.d.a))mark(x.d.a);
+          stExprs(x).forEach(function(e){walk(e,function(n){
+            if(n.t==='lod'&&n.x.t==='ind'){var r=relOf(n.x.a);if(r&&r!=='x')mark(n.x.a)}
+            if(n.t==='cmp'){var ra=relOf(n.a),rb=relOf(n.b);if(ra&&ra!=='x'&&ra===rb){mark(n.a);mark(n.b)}}
+            if(n.t==='lod'&&n.x.t==='var'&&Rel.has(cv(n.x)))all.push(n);
+          })});
+        })});
+        all.forEach(function(n){if(!ok.has(n))bad.add(cv(n.x))});
+      }
+      if(!bad.size)break;
+      bad.forEach(function(c){Rel.delete(c)});if(!Rel.size)return;
+    }
+    if(!Rel.size)return;
+    function toV(e){return map(e,function(n){if(isLoc(n))return {t:'lda',s:VFP,off:n.off||0,ty:n.ty}})}
+    function viaT(e){var t=false,d=false;path(e,function(n){if(isLoc(n))d=true;if(n.t==='lod'&&n.x.t==='var'&&Rel.has(cv(n.x)))t=true});return t&&!d} /* through a register, not the array's own address */
+    B.forEach(function(b){b.S.forEach(function(x){
+      var c=x.k==='str'&&cv(x.d);if(c&&Rel.has(c))x.e=toV(x.e);
+      function fix(n){
+        if(n.t==='lod'&&n.x.t==='ind'){var r=relOf(n.x.a);if(r&&r!=='x'&&viaT(n.x.a))return Object.assign({},n,{x:Object.assign({},n.x,{a:map(n.x.a,fix),rel:r})})}
+        if(n.t==='cmp'){var ra=relOf(n.a),rb=relOf(n.b);if(ra&&ra!=='x'&&ra===rb)return Object.assign({},n,{a:toV(n.a),b:toV(n.b)})}
+      }
+      if(x.k==='str'&&x.d.t==='ind'){var r=relOf(x.d.a);if(r&&r!=='x'&&viaT(x.d.a))x.d=Object.assign({},x.d,{rel:r})}
+      stMap(x,function(e){return map(e,fix)});
+    })});
+  })();
+
+  (function(){ /* each value kept from the frame's top has a word of the frame (values set alike, one word) */
+    var first=new Map();B.forEach(function(b){b.S.forEach(function(x){var c=x.k==='str'&&cv(x.d);if(c&&c.s.tmp&&!first.has(c))first.set(c,x.e)})});
+    var ks=new Set();first.forEach(function(e,c){var v=false;B.forEach(function(b){b.S.forEach(function(x){if(x.k==='str'&&cv(x.d)===c)walk(x.e,function(n){if(n.t==='lda'&&n.s===VFP)v=true})})});if(v)ks.add(key(e))});
+    frameRel=ks.size;
   })();
 
   /* ---------- a test of a variable is a test of it against 0 ---------- */
@@ -881,12 +1032,15 @@ function U(IR,X){
       var res=last.k==='str'?cv(last.d):null,ce={b:b,x:last,call:call,res:res,args:argRegs(call)};callEnd.set(b,ce);
       lv.Out[i].forEach(function(c){if(c!==res)info(c).cross.push(ce)});
       ce.args.forEach(function(a){if(a.c)info(a.c).pref.push({b:b,r:a.r})});
-      if(res){var Ir=info(res);Ir.res=true;if(!lv.In[i].has(res)&&(Ir.ref.get(b)||0)<=1)Ir.blocks.delete(b)} /* the result is set as the block ends */
+      if(res){var Ir=info(res);Ir.res=true;if(!lv.In[i].has(res)&&(Ir.ref.get(b)||0)<=1){Ir.blocks.delete(b);b.succ.forEach(function(s2){Ir.def.add(s2)})}} /* the result is set as the block ends (so it is set where the block after begins) */
     }
   });
+  callEnd.forEach(function(ce,b){if(!(depth.get(b)||0))return; /* one set at a loop's foot and read where the loop's call is made spans that call */
+    lv.In[b.id].forEach(function(c){var I=R.get(c);if(c!==ce.res&&!lv.Out[b.id].has(c)&&!c.glob&&!c.param&&!c.s.tmp&&I&&!I.def.has(b)&&b.pred.some(function(p){return p.id>b.id&&I.def.has(p)}))I.cross.push(ce)})});
   var promoted=[];
   R.forEach(function(I,c){
     if(c.rv){promoted.push(I);return}
+    if(c.s.elem&&lv.In[0].has(c))return; /* a place in an array read before it is set stays in memory */
     var save=0,N=I.blocks.size||1;I.ref.forEach(function(n,b){save+=c.glob?n:n*W(b)});
     I.ends=Array.from(I.blocks).filter(function(b){return !lv.Out[b.id].has(c)});
     I.edges=[];I.blocks.forEach(function(b){if(lv.Out[b.id].has(c))b.succ.forEach(function(t){if(!I.blocks.has(t))I.edges.push({b:b,s:t})})}); /* where the range is left along a jump */
@@ -901,7 +1055,8 @@ function U(IR,X){
     var net=save-3,pieces=split(I),pn=0; /* a callee-saved register: saved, restored, and the moves */
     pieces.forEach(function(P){if(P.save>0)pn+=P.save});
     I.save=net;
-    if(net>0&&net>pn){I.callee=true;promoted.push(I);return}
+    var inLoop=I.cross.some(function(ce){return (depth.get(ce.b)||0)>0});
+    if(net>0&&(net>pn||inLoop&&!c.s.tmp)){I.callee=true;promoted.push(I);return}
     var whole=0;pieces.forEach(function(P){whole+=P.save});
     if(whole>0){I.pieces=pieces;I.memB=new Set();promoted.push(I);return} /* the whole range in the register, stored and loaded round the calls, when that saves anything */
     if(pn<=0)return;
@@ -928,6 +1083,9 @@ function U(IR,X){
      the expressions kept in registers, then a temporary of accom's it sets, then what it reads; the parameters last */
   function ordk(I){return I.c.cse&&I.c.first!=null?I.c.first:I.first}
   promoted.sort(function(a,b){return (a.c.rv?0:1)-(b.c.rv?0:1)||(a.c.param?1:0)-(b.c.param?1:0)||ordk(a)-ordk(b)});
+  (function(){function prio(I){return (I.save||0)/Math.max(1,I.blocks.size)}
+    var at=[],cs=[];promoted.forEach(function(I,i){if(I.callee&&!I.c.param){at.push(i);cs.push(I)}});
+    cs.sort(function(a,b){return prio(b)-prio(a)||ordk(a)-ordk(b)});at.forEach(function(i,k){promoted[i]=cs[k]});})();
   var POOL=[2,3,4,5,6,7,8,9,10,11,12,13,14,15,24,25],SAVED=[16,17,18,19,20,21,22,23],FPOOL=[2,4,6,8,10,16,18],FSAVED=[20,22,24,26,28,30],taken=new Map(); /* register -> blocks it is busy in */
   function busy(r,bs){var t=taken.get(r);if(!t)return false;for(var b of bs)if(t.has(b))return true;return false}
   function take(r,bs){if(!taken.has(r))taken.set(r,new Set());bs.forEach(function(b){taken.get(r).add(b)})}
@@ -963,7 +1121,7 @@ function U(IR,X){
     var pp=c.param&&X.params.filter(function(p){return p.s===c.s})[0];
     if(I.callee){for(i=0;i<SAVED.length;i++)if(tryR(I,SAVED[i]))return;return}
     if(pp&&pp.pr.r!=null&&!(I.memB&&I.memB.has(B[0]))&&tryR(I,pp.pr.r))return; /* one that goes to memory as the function starts is loaded where it is free */
-    if(I.res&&tryR(I,2))return;
+    if(I.res&&!I.cross.some(function(ce){return ce.res||ce.x.k!=='eval'})&&tryR(I,2))return; /* (not when it is loaded again after a call whose result comes in $2) */
     for(i=0;i<I.pref.length;i++)if(tryR(I,I.pref[i].r,true))return;
     for(i=0;i<POOL.length;i++){if(I.cross.length&&POOL[i]===2)continue;if(tryR(I,POOL[i]))return}
   });
@@ -974,9 +1132,12 @@ function U(IR,X){
     var again=true;
     while(again){again=false;
       for(var i=0;i<seq.length;i++){
-        var x=seq[i].x;if(x.k!=='cjp'&&x.k!=='ujp'||x.k==='cjp'&&hasCall(x.e)||x.l===X.exitL)continue;
+        var x=seq[i].x,cl=x.k==='cjp'&&hasCall(x.e)&&(x.e.t==='call'?x.e:x.e.t==='cmp'&&x.e.a.t==='call'&&x.e.b.t==='c'?x.e.a:null); /* a test of a call's result: the call stays */
+        if(x.k!=='cjp'&&x.k!=='ujp'||x.k==='cjp'&&hasCall(x.e)&&!cl||x.l===X.exitL)continue;
         var j=i+1;while(j<seq.length&&(seq[j].x.k==='loc'||seq[j].x.k==='lab'&&seq[j].x.l!==x.l))j++;
-        if(seq[j]&&seq[j].x.k==='lab'&&seq[j].x.l===x.l){var bS=seq[i].b.S;bS.splice(bS.indexOf(x),1);x.l.refs--;seq.splice(i,1);i--;again=true}
+        if(seq[j]&&seq[j].x.k==='lab'&&seq[j].x.l===x.l){var bS=seq[i].b.S;x.l.refs--;
+          if(cl){var ev={k:'eval',e:cl,ix:x.ix};bS.splice(bS.indexOf(x),1,ev);seq[i]={b:seq[i].b,x:ev};continue}
+          bS.splice(bS.indexOf(x),1);seq.splice(i,1);i--;again=true}
       }
     }
   })();
@@ -989,8 +1150,18 @@ function U(IR,X){
   /* what is not given a register stays in memory: accom's temporaries and the kept expressions then get a place on the stack */
   var memVars=0;
   cand.forEach(function(c,s){if(regOf(c))return;var I=R.get(c);if(I&&I.uses&&!c.glob)memVars++;if(s.tmp){s.where='l';s.spill=true}});
+  (function(){ /* a local array or structure read in place (its address never taken, no bit-field in it, not a union read as another type) counts as one too */
+    var direct=new Set(),adr=new Set();
+    B.forEach(function(b){b.S.forEach(function(x){
+      stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lda'||n.t==='lod'&&n.x.t==='var'&&n.x.bits)adr.add(n.t==='lda'?n.s:n.x.s);else if(n.t==='lod'&&n.x.t==='var'&&n.x.s.where==='l'&&!cand.has(n.x.s))direct.add(n.x.s)})});
+      if(x.k==='str'&&x.d.t==='var'&&x.d.bits)adr.add(x.d.s);if(x.k==='str'&&x.d.rel)adr.add(x.d.rel);
+      stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.rel)adr.add(n.x.rel)})}); /* (reached through a register kept from the frame's top) */
+    })});
+    direct.forEach(function(s){if(!adr.has(s)&&!s.tmp&&!s.home&&!s.ovl)memVars++});
+  })();
   function home(c){ /* where a variable in a register is kept across a call */
     var s=c.s;
+    if(s.elem)return {t:'var',s:s.elem.s,off:s.elem.off,ty:c.ty}; /* a place in an array or structure: that place */
     if(c.param){var p=X.params.filter(function(q){return q.s===s})[0];return {t:'var',s:{key:s.key+'h',where:'p',pr:p.pr},off:0,ty:c.ty}}
     if(!s.hs)s.hs={key:s.key+'h',where:'l',sym:s.sym,ty:c.ty,spill:!!s.tmp,home:true};
     return {t:'var',s:s.hs,off:0,ty:c.ty};
@@ -1055,7 +1226,7 @@ function U(IR,X){
       if(x.back){out.push(x);return}
       if(x.k==='lab'&&x.l.pre)return; /* the start of a block made only for the loop's own values */
       if(x.k==='alias'){var Ia=regOf(x.c);if(Ia&&Ia.reg!=null)out.push({k:'raw',s:'\t.'+(x.on?'noalias':'alias')+'\t$'+Ia.reg+','+x.base});return}
-      if(x.k==='str'){var c=cv(x.d),I=c&&regOf(c);x.e=pb(x.e);if(x.d.t==='ind')x.d=Object.assign({},x.d,{a:pb(x.d.a)});if(I){if(I.memB&&I.memB.has(b))x.d=home(c);else x.d=Object.assign(rnode(I,c.ty),{narrow:x.narrow})}}
+      if(x.k==='str'){var c=cv(x.d),I=c&&regOf(c);x.e=pb(x.e);if(x.d.t==='ind')x.d=Object.assign({},x.d,{a:pb(x.d.a)});if(I){if(I.memB&&(I.memB.has(b)||!I.blocks.has(b)&&b.succ.length===1&&I.memB.has(b.succ[0])))x.d=home(c);else x.d=Object.assign(rnode(I,c.ty),{narrow:x.narrow})}} /* (a call's result set as its block ends goes where the block after keeps it) */
       else stMap(x,pb);
       if(x.k==='switch'){var c2=cv(x.tv),I2=c2&&regOf(c2);if(I2)x.reg=I2.reg;else x.mem=x.tv}
       out.push(x);
@@ -1063,7 +1234,22 @@ function U(IR,X){
     if(hs&&hat&&hat>=b.S.length)hs.forEach(function(s){out.push(s)}); /* a block of labels only: after them */
     if(es&&at>=b.S.length)es.forEach(function(s){out.push(s)});
   });
-  return {IR:out,regs:used,fregs:usedF,saved:usedS,fsaved:usedFS,memVars:memVars};
+  /* a place in an array or structure not given a register is that place */
+  function unel(n){if(n.t==='lod'&&n.x.t==='var'&&n.x.s.elem)return Object.assign({},n,{x:Object.assign({},n.x,{s:n.x.s.elem.s,off:n.x.s.elem.off})})}
+  out.forEach(function(x){if(x.k==='callpart'){if(x.cr&&x.cr.mapped)x.cr.mapped=map(x.cr.mapped,unel);return}stMap(x,function(e){return map(e,unel)});if(x.k==='str'&&x.d.t==='var'&&x.d.s.elem)x.d=Object.assign({},x.d,{s:x.d.s.elem.s,off:x.d.s.elem.off})});
+  /* two cases of a switch made with tests (not a table) left together (what was between them gone): one label */
+  (function(){var cl2=new Set();out.forEach(function(x){if(x.k==='switch'&&!x.table)(x.cl||[]).forEach(function(c){if(c)cl2.add(c)})});
+    for(var li=0;li+1<out.length;li++){var j=li+1;while(j<out.length&&out[j].k==='loc')j++;
+      var la=out[li],lb=out[j];if(!lb||la.k!=='lab'||lb.k!=='lab'||!cl2.has(la.l)||!cl2.has(lb.l))continue;
+      var A0=la.l,B0=lb.l;out.forEach(function(x){if(x.l===B0&&x.k!=='lab')x.l=A0;if(x.def===B0)x.def=A0;if(x.brk===B0)x.brk=A0;if(x.cl)x.cl=x.cl.map(function(c){return c===B0?A0:c})});
+      A0.refs=(A0.refs||0)+(B0.refs||0);out.splice(li+1,j-li);li--;}})(); /* (with the lines of what went) */
+  /* a signed comparison with 1 is one with 0 (x < 1 is x <= 0, x >= 1 is x > 0), which the machine tests without a constant */
+  function one(n){
+    if(n.t!=='cmp'||n.b.t!=='c'||i32(n.b.v)!==1||isF(n.ty)||n.ty&&(n.ty.u||n.ty.k==='p')||(n.op!=='<'&&n.op!=='>='))return;
+    return Object.assign({},n,{a:map(n.a,one),op:n.op==='<'?'<=':'>',b:{t:'c',v:0,ty:n.b.ty}});
+  }
+  out.forEach(function(x){if(x.k!=='callpart')stMap(x,function(e){return map(e,one)})});
+  return {IR:out,regs:used,fregs:usedF,saved:usedS,fsaved:usedFS,memVars:memVars,frameRel:frameRel};
 }
 P.irixUopt=U;
 });

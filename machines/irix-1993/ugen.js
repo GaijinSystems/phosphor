@@ -590,15 +590,16 @@ function G(U,o){
     if(ol>=2&&!dbg&&P.irixUopt){ /* uopt: the function improved, its variables in registers */
       UO=P.irixUopt(IR,{va:!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),params:F.params.map(function(p,i){return {s:S(p),pr:PR[i]}}),addrTaken:addrTaken,exitL:exitL,ret:F.type.ret,leaf:leaf});
       IR=UO.IR;var accT=tmpMax;tmpMax={i:0,f:0};
-      var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
+      var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);if(v.rel)inMem.add(v.rel);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='rel'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
-      var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});if(Array.from(inMem).some(function(h){return h.home}))keepG.add(0);
+      var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});if(Array.from(inMem).some(function(h){return h.home||h.spill}))keepG.add(0); /* (and when a temporary is) */
       F.locals.forEach(function(l){if(!keepG.has(l.grp||0))return;var s=S(l),a=localAlign(l.type);if(l.al8)cur=al8(cur);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory (with -O3, those of each function put in its caller by themselves) */
       var c0=cur;inMem.forEach(function(s){if(s.spill&&!s.home){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
       inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top}); /* a variable kept in memory across a call is kept in its own place */
       var hs=Array.from(inMem).filter(function(s){return s.home&&s.spill}); /* a value worked out once and kept across a call: a place of its own under the locals and accom's temporaries */
       if(hs.length){var ce=c0+accT.i*4;if(accT.f)ce=al8(ce)+accT.f*8;cur=Math.max(cur,ce)}
       hs.forEach(function(s){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur});
+      if(UO.frameRel&&!F.locals.some(function(l){return l.grp}))cur=Math.ceil(cur/4)*4+4*UO.frameRel; /* a word for each value uopt keeps from the frame's top, under the locals and the temporaries (in a function with no other put in it) */
       tmpBase=cur;
     }
     var memR=UO?Math.ceil(UO.memVars/2)*8:0; /* uopt's frame: 4 bytes for each variable it leaves in memory, under the saved registers */
@@ -739,7 +740,7 @@ function G(U,o){
     function amode(x,h){ /* h: a register the address may be worked out in (the one the load is for) */
       if(x.t==='var')return {m:memRef(x.s,x.off)};
       if(x.t==='str')return {m:strLab[x.id]+(x.off?'+'+x.off:'')};
-      var Fl=flat(x.a),off=x.off+Fl.off,B=Fl.base;
+      var Fl=flat(x.a),off=x.off+Fl.off-(x.rel?x.rel.top:0),B=Fl.base; /* (after uopt, an address kept from the frame's top: the array's place below it) */
       if(!B&&!Fl.terms.length)return {m:off+'($0)'}; /* a constant address, as uopt may leave one */
       if(B&&!Fl.terms.length){if(B.t==='ldstr')return {m:strLab[B.id]+(off?'+'+off:'')};return {m:memRef(B.s,off)}}
       var gb=B&&(B.t==='ldstr'||B.s.where==='g'),ix=sumTerms(Fl.terms,B?(gb?h:null):h);
