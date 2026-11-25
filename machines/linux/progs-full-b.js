@@ -83,6 +83,9 @@ function answer(n,a){
   if(Object.prototype.hasOwnProperty.call(K,k)){show(K[k],[]);return}
   var m=match(K,a);
   if(m){show(m.t,m.pairs);return}
+  /* the same line in the other form getopt takes: --opt=value as --opt value and back, -ab as -a -b */
+  var b=other(K,a);
+  if(b){k=b.join(' ');if(Object.prototype.hasOwnProperty.call(K,k)){show(K[k],[]);return}m=match(K,b);if(m){show(m.t,m.pairs);return}}
   /* an option it does not know: what it says to -Z, or to --bogus */
   var known={};Object.keys(K).forEach(function(c){c.split(' ').forEach(function(t){if(isOpt(t))known[t.replace(/=.*/,'')]=true})});delete known['-Z'];delete known['--bogus']; /* those two were asked of every one: they are what it does not know */
   for(var i=0;i<a.length;i++){var x=a[i];
@@ -104,6 +107,24 @@ function answer(n,a){
   show(none||[0,[]],[]);
 }
 function same(x,y){return x[0]===y[0]&&x[1].join('\n')===y[1].join('\n')}
+var VALUE=/requires an argument|option requires|needs an argument|missing argument|requires a value/; /* what getopt says to an option given no value */
+var ROOTW=/^(chgpasswd|chpasswd|gpasswd|groupadd|groupdel|groupmod|grpck|grpconv|grpunconv)$/; /* shadow's tools look for -R and -P as words of their own, before getopt */
+function other(K,a){ /* a in the form the captured lines use, or null: a long option's value joined with = or apart, as they have it,
+  and short options run together (-ab, -as x) apart, when each was captured alone: all but the last asking for no value */
+  var eq={},sp={},solo={},val={},ch=false,out=[];
+  Object.keys(K).forEach(function(c){var T=c.split(' ');T.forEach(function(t,i){
+    var m=/^(--[^=]+)=/.exec(t);if(m)eq[m[1]]=true;
+    else if(/^--./.test(t)&&i+1<T.length&&!isOpt(T[i+1]))sp[t]=true;});
+    if(T.length===1&&/^-[^-]$/.test(T[0]))(VALUE.test(K[c][1].join('\n'))?val:solo)[T[0]]=true;});
+  for(var i=0;i<a.length;i++){var x=a[i],m=/^(--[^=]+)=(.*)$/.exec(x);
+    if(x==='--'){out=out.concat(a.slice(i));break}
+    if(m&&!eq[m[1]]&&sp[m[1]]){out.push(m[1],m[2]);ch=true;continue}
+    if(/^--./.test(x)&&!m&&eq[x]&&!sp[x]&&i+1<a.length&&!isOpt(a[i+1])){out.push(x+'='+a[i+1]);i++;ch=true;continue}
+    if(/^-[^-]{2,}$/.test(x)&&!K[x]&&!(ROOTW.test(CUR)&&/[RP]/.test(x))&&x.slice(1).split('').every(function(c,j,A){return solo['-'+c]||j===A.length-1&&val['-'+c]})){x.slice(1).split('').forEach(function(c){out.push('-'+c)});ch=true;continue}
+    out.push(x);
+  }
+  return ch?out:null;
+}
 var WHOLE=/^(badblocks|e2fsck|fsck\.ext[234]|debugfs|dumpe2fs|e2freefrag|e2image|e2label|e2mmpstatus|e2undo|e4crypt|e4defrag)$/; /* e2fsprogs: every message by argv[0] */
 var ARGV0=null; /* the program's name as it was typed (/usr/sbin/cron): glibc's getopt names it so */
 function show(t,pairs){
