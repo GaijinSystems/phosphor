@@ -1899,7 +1899,7 @@ function makeLib(R){
     throw {lj:f,n:M.R32(b+20)|0,v:A[1]|0};
   }
   /* system calls */
-  function blksize(fd){var d=R.fds[fd];return !d?1024:d.kind==='tty'?1024:d.kind==='pipe'||d.kind==='out'?4096:8192}
+  function blksize(fd){var d=R.fds[fd];return !d?1024:d.kind==='tty'?1024:d.kind==='pipe'||d.kind==='out'||d.kind==='kpipe'?4096:8192}
   function isatty(fd){var d=R.fds[fd];return !!d&&d.kind==='tty'}
   function* read(fd,buf,n){
     var d=R.fds[fd];if(!d||!d.r)return errno(9);
@@ -1907,6 +1907,10 @@ function makeLib(R){
     if(d.kind==='tty'){
       if(!d.pend){var l=yield {read:true};if(l===null)return 0;d.pend=l+'\n'}
       s=d.pend.slice(0,n);d.pend=d.pend.slice(n);
+    }else if(d.kind==='kpipe'){ /* a pipe from the program before it: it waits for what that writes, and an empty pipe no one writes is the end */
+      var pb=d.pipe;
+      while(!pb.data.length){if(!pb.writers)return 0;yield {pipe:pb,want:'r'}}
+      s=pb.data.slice(0,n);pb.data=pb.data.slice(s.length);
     }else{s=d.data.slice(d.pos,d.pos+n);d.pos+=s.length}
     M.put(buf,s);return s.length;
   }
@@ -1914,10 +1918,28 @@ function makeLib(R){
     var d=R.fds[fd];if(!d||!d.w)return errno(9);
     var s=M.bytes(buf,n);
     if(d.kind==='tty'||d.kind==='out'){R.wq.push([fd,s]);return n}
+    if(d.kind==='kpipe'){if(!d.pipe.readers)return epipe();d.pipe.data+=s;return n} /* stdio's write: it takes all of it (the write system call waits, pwrite) */
     if(d.append)d.pos=d.data.length;
     d.data=d.data.slice(0,d.pos)+(d.pos>d.data.length?'\0'.repeat(d.pos-d.data.length):'')+s+d.data.slice(d.pos+s.length);d.pos+=s.length;d.dirty=true;
     return n;
   }
+  function epipe(){ /* a write into a pipe no one reads: SIGPIPE, which kills unless it is caught or ignored, and EPIPE */
+    var h=R.sigs[13]>>>0;
+    if(!h)throw {sig:13};
+    if(h!==1)R.pend=13;
+    return errno(32);
+  }
+  function* pwrite(d,buf,n){ /* write(2) into a pipe to the next program: a pipe holds PIPSIZ (4096) bytes, and the writer waits for room */
+    var pb=d.pipe,s=M.bytes(buf,n),off=0;
+    for(;;){
+      if(!pb.readers)return off?off:epipe();
+      if(off>=s.length)return n;
+      var room=4096-pb.data.length;
+      if(room<=0){yield {pipe:pb,want:'w'};continue}
+      var k=Math.min(room,s.length-off);pb.data+=s.slice(off,off+k);off+=k;
+    }
+  }
+  R.closePipes=function(){R.fds.forEach(function(d,i){if(d&&d.kind==='kpipe')close(i)})};
   function freeFd(){for(var i=0;i<20;i++)if(!R.fds[i])return i;return -1}
   function open(path,mode){
     var n=P.named(path);
@@ -1937,7 +1959,7 @@ function makeLib(R){
     R.fds[fd]={kind:'file',path:path,r:false,w:true,data:'',pos:0,dirty:true};
     return fd;
   }
-  function close(fd){var d=R.fds[fd];if(!d)return errno(9);if(d.dirty)R.sync(d);R.fds[fd]=null;return 0}
+  function close(fd){var d=R.fds[fd];if(!d)return errno(9);if(d.dirty)R.sync(d);if(d.kind==='kpipe'){if(d.r)d.pipe.readers--;if(d.w)d.pipe.writers--}R.fds[fd]=null;return 0}
   function lseek(fd,off,wh){var d=R.fds[fd];if(!d)return errno(9);if(d.kind!=='file')return errno(29);var p=wh===0?off:wh===1?d.pos+off:d.data.length+off;if(p<0)return errno(22);d.pos=p;return p}
   R.sync=function(d){if(d.path&&d.dirty){P.writeFile(d.path,P.lines(d.data),false);d.dirty=false}};
   /* malloc: power-of-two buckets, as gen/malloc.c's */
@@ -2184,7 +2206,7 @@ function makeLib(R){
     sleep:function*(A){yield {sleep:(A[0]>>>0)*1000};return 0},
     isatty:function*(A){return isatty(A[0])?1:0},
     read:function*(A){return yield* read(A[0]|0,A[1]>>>0,A[2]|0)},
-    write:function*(A){return write(A[0]|0,A[1]>>>0,A[2]|0)},
+    write:function*(A){var d=R.fds[A[0]|0];if(d&&d.kind==='kpipe'&&d.w)return yield* pwrite(d,A[1]>>>0,A[2]|0);return write(A[0]|0,A[1]>>>0,A[2]|0)},
     open:function*(A){return open(M.str(A[0]>>>0),A[1]|0)},
     creat:function*(A){return creat(M.str(A[0]>>>0))},
     close:function*(A){return close(A[0]|0)},
@@ -2271,8 +2293,13 @@ function runC(obj,w,node){
   CTYPE_TAB.forEach(function(v,i){M.W8(ld+CTYPE+i,v)});
   /* the descriptors: the terminal, the pipe or file given with <, the pipe or file > goes to */
   var S=P.stdin(),piped=P.piped();
-  R.fds[0]=S?{kind:'pipe',r:true,data:P.joined(S),pos:0}:{kind:'tty',r:true};
-  R.fds[1]=piped?{kind:'out',w:true}:{kind:'tty',w:true};
+  /* a program whose output goes straight into another C a.out runs with it, joined by a pipe (pout) as csh's and sh's pipelines join them;
+     the one before it, if it is one, hands over the pipe it writes into (GRP) */
+  var held=P.pipeHeld?P.pipeHeld():null,GRP=held&&!held.x.grp.over?held.x:null,nx=P.pipeNext?P.pipeNext():null,pout=nx&&cProg(nx.words[0])?{data:'',readers:1,writers:1}:null;
+  R.fds[0]=GRP?{kind:'kpipe',r:true,pipe:GRP.pb}:S?{kind:'pipe',r:true,data:P.joined(S),pos:0}:{kind:'tty',r:true};
+  R.fds[1]=pout?{kind:'kpipe',w:true,pipe:pout}:piped?{kind:'out',w:true}:{kind:'tty',w:true};
+  var piped0=piped;if(pout)piped=false;
+  var me={R:R,grp:null,state:'ready',h:null}; /* this program as one of a pipeline's (bsdGroup) */
   R.fds[2]={kind:'tty',w:true};
   var L=makeLib(R);
   libNames.forEach(function(n){if(!L[n])L[n]=function*(){R.r0=0;return 0}});
@@ -2308,18 +2335,19 @@ function runC(obj,w,node){
   function flushAll(){flush();if(part[1]){P.say(open(part[1]));part[1]=''}if(part[2]){P.say(open(part[2]));part[2]=''}}
   function syncFiles(){R.fds.forEach(function(d){if(d&&d.dirty)R.sync(d)})}
   function finish(e){
-    RUNNING=null;syncFiles();
-    if(e instanceof Exit){flushAll();var c=e.code|0;P.queue(function(){P.status(((c&255)<<24)>>24)});return}
+    if(!me.grp)RUNNING=null;syncFiles();
+    if(e instanceof Exit){flushAll();var c=e.code|0;if(me.grp){gone({code:((c&255)<<24)>>24,sig:0});return}P.queue(function(){P.status(((c&255)<<24)>>24)});return}
     var sig=e&&e.sig,over=false;
     if(!sig){if(e instanceof RangeError){sig=11;over=true}else{console.error(e);sig=4}}
     flush();if(part[1]&&!piped){P.say(open(part[1]));part[1]=''}
-    if(sig===2){P.queue(function(){P.status(1)});return} /* SIGINT: csh says nothing, and leaves 1 */
+    if(sig===2){if(me.grp){gone({code:1,sig:2});return}P.queue(function(){P.status(1)});return} /* SIGINT: csh says nothing, and leaves 1 */
     var cored=false;
     if(SIGCORE[sig]){
       var data=Math.ceil((M.brk()-G.dataStart)/1024)*1024,stack=over?STKLIM:Math.max(5120,Math.ceil((USRSTACK-minSp+4096)/1024)*1024);
       cored=P.writeFile('core',[],false);
       if(cored){var cn=P.named('core');if(cn){delete cn.body;cn.bin=true;cn.size=3072+data+stack;cn.mode='-rw-r--r--'}}
     }
+    if(me.grp){gone({code:128+sig,sig:sig,say:SIGSAY[sig]?SIGSAY[sig]+(cored?' (core dumped)':''):''});return} /* its shell says it once the pipeline is over */
     if(SIGSAY[sig])P.typeLine(SIGSAY[sig]+(cored?' (core dumped)':''),'err');
     P.queue(function(){P.status(128+sig)});
   }
@@ -2333,6 +2361,7 @@ function runC(obj,w,node){
   }
   function intTrap(){var h=R.sigs[2]>>>0;return h!==0} /* SIGINT caught or ignored: the program takes ^C at a read */
   function step(){
+    if(me.state==='done')return;
     if(R.intr){RUNNING=null;syncFiles();P.status(1);return}
     if(piped&&P.statusNow()===141){finish({sig:13});return} /* a write met a reader that has gone: SIGPIPE, which csh does not report */
     var t0=Date.now(),c0=clock(),r,n=0;
@@ -2346,14 +2375,16 @@ function runC(obj,w,node){
       if(R.sp<minSp)minSp=R.sp;
       if(r.done){finish(new Exit(0));return}
       var v=r.value;
+      if(v&&v.pipe){flush();syncFiles();me.state='blocked';me.pb=v.pipe;me.want=v.want;return} /* its pipe is empty, or full: it waits for the program at its other end */
       if(v&&v.read){
         var pr=flush(true);syncFiles();
         if(v.pause&&R.alarmAt){var wt=Math.max(0,R.alarmAt-R.vt);R.vt=R.alarmAt;wait(wt);return} /* pause: until the alarm */
-        R.away=clock();
+        R.away=clock();me.state='ask';
         P.ask(pr,function(l){
-          if(l===P.INT&&intTrap()){var ign=R.sigs[2]>>>0===1;gen=sigWrap(gen,ign?0:2,ign||!v.pause?v:null);P.queue(step);return}
-          if(v.pause&&l!==null&&l!==P.INT){var d=R.fds[0];if(d&&d.kind==='tty')d.pend=(d.pend||'')+l+'\n';gen=sigWrap(gen,0,v);P.queue(step);return} /* typed ahead: pause goes on */
-          input=l===null||l===P.INT?null:String(l);P.queue(step);
+          if(me.state==='done')return;
+          if(l===P.INT&&intTrap()){var ign=R.sigs[2]>>>0===1;gen=sigWrap(gen,ign?0:2,ign||!v.pause?v:null);resume();return}
+          if(v.pause&&l!==null&&l!==P.INT){var d=R.fds[0];if(d&&d.kind==='tty')d.pend=(d.pend||'')+l+'\n';gen=sigWrap(gen,0,v);resume();return} /* typed ahead: pause goes on */
+          input=l===null||l===P.INT?null:String(l);resume();
         },intTrap());
         return;
       }
@@ -2361,7 +2392,7 @@ function runC(obj,w,node){
       if(v&&v.system){
         flushAll();
         var cmdl=v.system;
-        P.capture(cmdl,null,function(out){P.say(out);input=0;P.queue(step)});
+        me.state='ask';P.capture(cmdl,null,function(out){P.say(out);input=0;resume()});
         return;
       }
       if(Date.now()-t0>30||++n>60)break;
@@ -2373,15 +2404,57 @@ function runC(obj,w,node){
   }
   /* the next step after ms: the wait is a step of its own, so the program's next step comes after it and not at once (a step queued
      from a step runs as soon as this one returns, before a sleep it returns is over), and ^C and the page get their turn between */
-  function wait(ms){P.queue(function(){return P.sleep(ms)});P.queue(step)}
-  RUNNING=R;
-  if(piped)P.status(0); /* so that a SIGPIPE before this program is not taken for its own */
-  P.queue(step);
+  function wait(ms){if(me.grp){me.grp.wait(me,ms);return}P.queue(function(){return P.sleep(ms)});P.queue(step)}
+  function gone(res){R.closePipes();me.grp.exited(me,res)} /* its end of each pipe closes, and the pipeline goes on without it */
+  function resume(){if(!me.grp){P.queue(step);return}if(me.state!=='done'){me.state='ready';me.grp.kick()}}
+  me.step=step;
+  me.kill=function(){R.intr=true;syncFiles();gone({code:1,sig:2,intr:true})}; /* ^C */
+  me.catches=function(){return (R.sigs[2]>>>0)!==0};
+  me.interrupt=function(t){if(!t&&(R.sigs[2]>>>0)!==1&&me.state!=='ask')R.pend=2}; /* caught while it computes: its handler runs where it is (at a read, the read takes it) */
+  var grp=GRP?GRP.grp:pout?bsdGroup():null;
+  if(pout){me.h=P.pipeHold({grp:grp,pb:pout});if(!me.h){R.fds[1]=piped0?{kind:'out',w:true}:{kind:'tty',w:true};piped=piped0;pout=null;if(!GRP)grp=null}}
+  if(!grp){
+    RUNNING=R;
+    if(piped)P.status(0); /* so that a SIGPIPE before this program is not taken for its own */
+    P.queue(step);return;
+  }
+  me.grp=grp;grp.progs.push(me);
+  if(pout){me.h.lost=function(){pout.readers=0;grp.alone=true;RUNNING=grp;grp.kick()};return} /* it starts with the next program */
+  if(piped)P.status(0);
+  RUNNING=grp;grp.kick();
+}
+function cProg(word){ /* the a.out a command's name finds, when it is a C program that runs here */
+  var n=P.bsdAout&&P.bsdAout.find(word);
+  if(!n||!/^...[xs]/.test(P.modeOf(n)))return false;
+  var o=P.bsdAout.obj(n);return !!o&&o.kind==='aout'&&o.lang==='c';
+}
+/* the programs of a pipeline of C a.outs, run together (P.pipeGroup). Once all have ended the shell says how each that a signal ended
+   died (sh: another than the last with its process id, and a newline after each, as its await() does) and takes the status: sh the first
+   that is not 0, in the order they ended; csh the last that is not 0, in the pipeline's order (pjwait) */
+function bsdGroup(){
+  var g=P.pipeGroup(function(order,alone){
+    if(RUNNING===g)RUNNING=null;
+    if(order.some(function(p){return p.res.intr})){if(!alone)P.queue(function(){P.status(1)},true);return} /* ^C: as for one program */
+    var sh=!!(P.bourne&&P.bourne.sh&&P.bourne.sh()),last=g.progs[g.progs.length-1],rc=0;
+    order.forEach(function(p){
+      var r=p.res;
+      if(r.sig){if(r.say)P.typeLine((sh&&p!==last?p.R.pid+' ':'')+r.say,'err');else if(sh)P.typeLine('','err')}
+      if(sh&&!rc)rc=r.code;
+    });
+    if(!sh)g.progs.forEach(function(p){if(p.res.code)rc=p.res.code});
+    if(!alone)P.queue(function(){P.status(rc)});
+  });
+  return g;
 }
 P.bsdRun=P.bsdRun||{};
 /* ^C: the program dies of SIGINT, and csh, which says nothing for it, leaves 1 in $status (as the real one does after ^C) */
 var RUNNING=null,I0=P.onInterrupt;
 P.onInterrupt=function(t){ /* t: at a read that takes ^C, which a program that catches or ignores SIGINT does */
+  if(RUNNING&&RUNNING.progs){ /* a pipeline of them (bsdGroup) */
+    var g=RUNNING,goes=g.intr(t);
+    if(!t)return goes?{says:'^C',fresh:true,take:true}:{says:'^C',fresh:true,same:!P.bourne.v7sh()};
+    return I0?I0(t):null;
+  }
   if(RUNNING&&!t){
     var h=RUNNING.sigs[2]>>>0;
     if(h){if(h!==1)RUNNING.pend=2;return {says:'^C',fresh:true,take:true}} /* caught while it computes: the handler runs where the program is, and it goes on (ignored: only the echo); the real 4.3BSD shows ^Ccaught on one line */

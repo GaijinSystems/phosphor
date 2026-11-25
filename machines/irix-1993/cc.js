@@ -1601,10 +1601,18 @@ function build(units,X){
 /* ---------- running a.out ---------- */
 function run(prog,words,node){
   var M=Machine(),IN=P.stdin(),piped=P.piped(),csh=!P.bourne.sh||!P.bourne.sh();
+  /* a program whose output goes straight into another a.out runs with it (P.pipeGroup), joined by a pipe (pout) that holds 4096 bytes;
+     the one before it, if it is one, hands over the pipe it writes into (pin) */
+  var held=P.pipeHeld?P.pipeHeld():null,GRP=held&&!held.x.g.over?held.x:null,nx=P.pipeNext?P.pipeNext():null,pout=nx&&ccProg(nx.words[0])?{data:'',readers:1,writers:1}:null,pin=GRP?GRP.pb:null;
+  if(pin)IN=null;
+  var me={state:'ready',h:null,g:null,shut:false};
+  function shut(){if(me.shut)return;me.shut=true;if(pout)pout.writers--;if(pin)pin.readers--} /* its ends of the pipes close as it ends */
+  function toPipe(t){if(!pout.readers)throw new Sig(13);pout.data+=t} /* a write into a pipe no one reads: SIGPIPE */
   var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false};
   var outb=['',''],nextFile=3;
   X.out=function(fd,s){
     var k=fd===2?1:0;outb[k]+=s;
+    if(k===0&&pout){while(outb[0].length>=1024){var t=outb[0].slice(0,1024);outb[0]=outb[0].slice(1024);toPipe(t)}return} /* the stdio buffer, each time it is full */
     var cut=outb[k].lastIndexOf('\n');
     if(cut<0)return;
     if(k===0&&piped&&outb[0].length<1024)return; /* a pipe or a file gets the stdio buffer when it is full */
@@ -1621,7 +1629,7 @@ function run(prog,words,node){
   function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)P.typeLine(s,k?'err':undefined)}
   X.iob=function(i){return X.iobBase+16*i};
   X.file=function(a){
-    if(a===X.iob(0))return X.files[0]||(X.files[0]={fd:0,buf:'',rd:true,tty:!IN});
+    if(a===X.iob(0))return X.files[0]||(X.files[0]={fd:0,buf:'',rd:true,tty:!IN&&!pin});
     if(a===X.iob(1))return X.files[1]||(X.files[1]={fd:1,wr:true});
     if(a===X.iob(2))return X.files[2]||(X.files[2]={fd:2,wr:true});
     return X.files[a]||null;
@@ -1641,6 +1649,7 @@ function run(prog,words,node){
     while(!f.buf.length){
       if(f.eof||f.str)return -1;
       if(f.fd!==0){f.eof=true;return -1}
+      if(pin){if(pin.data.length){f.buf=pin.data;pin.data='';continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
       if(IN){if(!IN.length){f.eof=true;return -1}var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
       if(outb[0]&&outb[0].indexOf('\n')<0||outb[1]){} /* what is waiting on the line is the prompt */
       var got=yield {read:true};
@@ -1711,43 +1720,53 @@ function run(prog,words,node){
   try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
   var gen=main([words[0]].concat(words.slice(1))),input;
   function finish(code){
+    if(pout&&outb[0]){if(!pout.readers){killed(new Sig(13));return}pout.data+=outb[0];outb[0]=''} /* exit's flush */
     Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});
     lines(0);lines(1);
     var t0=outb[0],t1=outb[1];outb[0]=outb[1]='';
     if(t0)P.typeLine(t0);
     if(t1)P.typeLine(t1,'err');
     if(t1||t0&&!piped)P.joinLast(); /* a last line with no newline: the shell's prompt follows it there */
+    if(me.g){shut();me.g.exited(me,{code:(code|0)&255,sig:0});return}
     P.status((code|0)&255);
   }
   function killed(e){ /* the process ends on a signal: what stdio still held is lost; the shell says how it ended, and the kernel leaves a core */
+    if(e.sig===13){outb[0]='';drain(1);Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});if(me.g){shut();me.g.exited(me,{code:141,sig:13});return}P.status(141);return} /* SIGPIPE: no core, and the shells say nothing */
     var names={4:'Illegal instruction',6:'Abort',8:'Floating exception',10:'Bus error',11:csh?'Segmentation fault':'Memory fault'};
     outb[0]=''; /* stdout's buffer: a terminal's unfinished line, or a pipe's whole buffer */
     drain(1);
     var core=P.writeFile('core',[],false),cn=core&&P.find('core',true);
     if(cn){cn.bin=true;cn.size=Math.max(65536,M.brk-DB+SSZ/4);cn.mode='-rw-r--r--'}
     P.typeLine(names[e.sig]+(cn?csh?' (core dumped)':' - core dumped':''),'err');
+    if(me.g){shut();me.g.exited(me,{code:128+e.sig,sig:e.sig});return}
     P.status(128+e.sig);
   }
   function slice(){
     var t=Date.now(),n=0;
+    if(me.state==='done')return;
+    if(piped&&!pout&&P.pipeGone&&P.pipeGone()){killed(new Sig(13));return} /* the command it writes into has read what it wants and gone: SIGPIPE */
     try{
       for(;;){
         var r=gen.next(input);input=undefined;
         if(r.done){finish(r.value===undefined?0:r.value);return}
         var y=r.value;
+        if(y&&y.pipe){me.state='blocked';me.pb=y.pipe;me.want=y.want;return} /* its pipe is empty: it waits for the program before it */
         if(y&&y.read){
-          var pr=partial();
+          var pr=partial();me.state='ask';
           P.ask(pr,function(l){if(l===P.INT)return;input=l;more()});
           return;
         }
-        if(y&&y.sleep){P.queue(function(){return P.sleep(y.sleep)});more();return}
+        if(y&&y.sleep){if(me.g){me.g.wait(me,y.sleep);return}P.queue(function(){return P.sleep(y.sleep)});more();return}
         if(y&&y.sys){
-          var back=P.keep();
+          var back=P.keep();me.state='ask';
           P.exec(y.sys);
           P.queue(function(){var s=P.statusNow();back();input=(s&255)<<8;more()},true);
           return;
         }
-        if(Date.now()-t>40||++n>=64){P.queue(function(){return P.sleep(0)});more();return} /* a slice of the program, then the terminal has its turn (a ^C) */
+        if(Date.now()-t>40||++n>=64){
+          if(me.g){if(pout&&pout.data.length>=4096&&pout.readers){me.state='blocked';me.pb=pout;me.want='w'}else me.g.wait(me,1);return} /* a full pipe: it waits until the next program has read it */
+          P.queue(function(){return P.sleep(piped?1:0)});more();return; /* a slice of the program, then the terminal has its turn (a ^C), and a command it writes into reads what it has written */
+        }
       }
     }catch(e){
       if(e instanceof Exit){finish(e.code);return}
@@ -1756,8 +1775,23 @@ function run(prog,words,node){
       throw e;
     }
   }
-  function more(){P.queue(slice)}
-  more();
+  function more(){if(!me.g){P.queue(slice);return}if(me.state!=='done'){me.state='ready';me.g.kick()}}
+  me.step=slice;me.catches=function(){return false};me.interrupt=function(){};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
+  var g=GRP?GRP.g:pout?P.pipeGroup(function(order,alone){ /* all have ended: the status, as csh's pjwait takes it (the last that is not 0, in
+                                                              the pipeline's order) or sh's await (the first that is not 0, as they ended) */
+    var rc=0;
+    if(csh)g.progs.forEach(function(p){if(p.res.code)rc=p.res.code});else order.forEach(function(p){if(!rc)rc=p.res.code});
+    if(!alone)P.queue(function(){P.status(rc)});
+  }):null;
+  if(pout){me.h=P.pipeHold({g:g,pb:pout});if(!me.h){pout=null;if(!GRP)g=null}}
+  if(!g){more();return}
+  me.g=g;g.progs.push(me);
+  if(pout){me.h.lost=function(){pout.readers=0;g.alone=true;g.kick()};return} /* it starts with the next program */
+  g.kick();
+}
+function ccProg(word){ /* a program cc made, that a command's name finds and may run */
+  var n=word.indexOf('/')>=0?P.find(word,true):(P.pathFind(word,function(x){return x.type==='f'})||{}).n;
+  var o=n&&n.type==='f'&&unpack(n);return !!o&&o.kind==='exe'&&P.may(n,'x');
 }
 
 /* ---------- the object files: what cc keeps in a.out and in .o ---------- */
