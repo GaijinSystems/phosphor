@@ -96,7 +96,7 @@ P.setup(function(){
       D.PPID=String(S.length>1?S[S.length-2].pid:868);
       Object.keys(D).forEach(function(k){V[k]=D[k]});
       Object.keys(P.env).forEach(function(k){if(typeof P.env[k]==='string')V[k]=P.env[k]});
-      ['HOME','LOGNAME','USER'].forEach(function(k){if(!(k in V)&&P.bashVars.value(k)!==null)V[k]=P.vars('$'+k)});
+      ['HOME','LOGNAME','USER'].forEach(function(k){if(!(k in V)&&P.bashVars.value(k)!==null)V[k]=P.vars('$'+k)});V._=P.lastArg(); /* and $_, which dash started from bash has in its environment and, at its prompt, sets to each command's last word */
       lines([].concat.apply([],Object.keys(V).sort().map(function(k){return (k+"='"+V[k].replace(/'+/g,function(q){return '\'"'+q+'"\''})+"'").split('\n')})));
       return;
     }
@@ -135,7 +135,7 @@ P.setup(function(){
       }
       var back=P.keep(),last=P.lastArg(),ec=envChild('bash');
       if(a[0]==='-c'&&a.length>1){var t=execLast(a[1]);if(t!==null){a=a.slice();a[1]=t}}
-      level();pwd();P.lastArg(ec?ec.clear?w[0]:'/usr/bin/env':P.bourne.dash()?'/usr/bin/dash':'/usr/bin/bash'); /* its $_ starts as the _ its parent put in its environment (the program's path), or argv[0] when there is none */
+      level();pwd();P.lastArg(ec?ec.clear?w[0]:'/usr/bin/env':P.bourne.dash()?last:'/usr/bin/bash'); /* its $_ starts as the _ its parent put in its environment (from bash the program's path, from dash dash's own $_), or argv[0] when there is none */
       var pf=childStart();P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true);pf(P.bourne.depth()); /* bash -c and bash file: a process of its own */
     };
     P.bashLevel=level;
@@ -324,13 +324,16 @@ var VERSION={
 ['ex','view'].forEach(function(k){VERSION[k]=VERSION.vi});['journalctl','hostnamectl','timedatectl','loginctl'].forEach(function(k){VERSION[k]=VERSION.systemctl}); /* the same program by other names */
 P.argv0=function(t,A){ /* Debian's programs name themselves by argv[0] (cp /bin/cat c; ./c nosuch): coreutils' error() by its last part, getopt's
                            complaints and the usage lines by all of it; grep, sed, tar and find all of it in their errors, grep's usage lines by
-                           its last part (under trixie). A: the engine's {me, full, short} for the command running, which keeps the patterns made */
+                           its last part (under trixie). The others' usage and "Try" lines keep the short name (util-linux, glibc's argp, gzip);
+                           ldd (a script) and lsb_release (Python) name themselves alike however they were run.
+                           A: the engine's {me, full, short} for the command running, which keeps the patterns made */
+  if(/^(ldd|lsb_release)$/.test(A.me))return t;
   if(!A.re){var me=A.me.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     A.re=[new RegExp('^'+me+": (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))"),
       new RegExp('^Usage: '+me+'(?= )'),new RegExp("'"+me+" --(help|usage)'",'g'),new RegExp('^'+me+': ')]}
   var R=A.re,own=/^(grep|egrep|fgrep|sed|tar|find)$/.test(A.me),u=A.me==='grep'?A.short:A.full;
   if(R[0].test(t))return A.full+t.slice(A.me.length);
-  t=t.replace(R[1],'Usage: '+u).replace(R[2],"'"+u+" --$1'");
+  if(own||BINS.coreutils.indexOf('/usr/bin/'+A.me)>=0||A.me==='chroot')t=t.replace(R[1],'Usage: '+u).replace(R[2],"'"+u+" --$1'");
   return t.replace(R[3],(own?A.full:A.short)+': ');
 };
 P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its own words (coreutils 9.7, sed and bash 5.2 under trixie, on a full tmpfs);
@@ -3003,10 +3006,15 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
         lines(['● '+u[0]+' - '+u[1],'     Loaded: loaded (/usr/lib/systemd/system/'+u[0].replace(/@\w+/,'@')+'; '+(X.fixed?'static':'enabled; preset: enabled')+')','     Active: active (exited) since '+t+'; '+ago(since())].concat(
           u[5]?['       Docs: '+u[5]]:[],X.run.map(function(r){return '    Process: '+r[0]+' ExecStart='+r[1].replace(/'/g,'')+' (code=exited, status=0/SUCCESS)'}),
           ['   Main PID: '+last[0]+' (code=exited, status=0/SUCCESS)','        CPU: '+(9+last[0]%20)+'ms']));
-        return;
+        journal();return;
       }
       lines([(on?'● ':'○ ')+u[0]+' - '+u[1],'     Loaded: loaded (/usr/lib/systemd/system/'+u[0].replace(/@\w+/,'@')+'; enabled; preset: enabled)',
         '     Active: '+(on?'active (running) since '+t+'; '+ago(since()):'inactive (dead)')].concat(on?[' Invocation: '+invocation(u[0])]:[],docs(u[5]),on?(u[0]==='exim4.service'?['    Process: 533 ExecStartPre=/usr/sbin/update-exim4.conf $UPEX4OPTS (code=exited, status=0/SUCCESS)']:[]).concat(['   Main PID: '+u[2]+' ('+u[3].replace(/^"?(sshd|login).*|^(\S+).*/,function(m,s,c){return s||c.replace(/^.*\//,'').slice(0,15)})+')','      Tasks: '+(u[2]===553?0:1)+' (limit: 2315)','     Memory: '+u[4]+(u[7]?' (peak: '+u[7]+')':''),'        CPU: '+(20+u[2]%70)+'ms'].concat(u[2]===553?['     CGroup: /system.slice/system-serial\\x2dgetty.slice/'+u[0],'             ‣ '+u[2]+' '+u[3].replace('@U@',P.profile.user)]:['     CGroup: /system.slice/'+u[0],'             └─'+u[2]+' '+u[3]])):[]));
+      if(on)journal();
+      function journal(){ /* its journal lines, after a blank line (logs-show.c show_journal): the guest reads only its own journal, which begins at its
+                             login, after the unit started, and has none of the unit's lines (r7-deb7's capture as the guest) */
+        if(P.st.user!=='root'&&verb==='status')lines(['','Warning: some journal files were not opened due to insufficient permissions.']);
+      }
     });
     return;
   }
@@ -4103,20 +4111,22 @@ cmd('fastfetch','/usr/bin','A fast and feature-rich system information tool simi
   lines(R);
 });
 /* bash finds a program by PATH: the guest's has no sbin, so what is only there is not found by its name alone (it is by its path).
-   And a program run by the name of a link to it is that name to itself (argv[0]): /usr/sbin/reboot, a link to systemctl, reboots */
+   And a link runs the program it points to, which is the link's name to itself (argv[0]) when that is one of the program's own names:
+   /usr/sbin/reboot, a link to systemctl, reboots; a link of one's own named ls that points to kmod is kmod, by a name it has no tool of.
+   A copy (cp /bin/date dd) is the program it was copied from */
 P.setup(function(){
-  Object.keys(P.paths).forEach(function(n){
-    if(!P.has(P.cmds,n))return;
-    var f=P.cmds[n];
+  function wrap(n,f){
     function w(a,raw,words){
       var w0=words&&words[0]||'',b=w0.replace(/^.*\//,'');
-      if(w0.indexOf('/')>=0&&b!==n&&P.has(P.cmds,b)&&P.cmds[b]!==w&&!(P.find(w0)||{}).prog){P.cmds[b](a,raw,words);return} /* a copy (cp /bin/date dd) is the program it was copied from */
+      if(w0.indexOf('/')>=0&&b!==n&&P.has(P.cmds,b)&&P.has(P.paths,b)){var x=P.find(w0);if(x&&!x.prog&&P.find(P.paths[b]+'/'+b)===x){P.cmds[b](a,raw,words);return}} /* the program's own link by that name (or one to the same file) */
       if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
       f.apply(this,arguments);
-      P.queue(function(){var g=P.cmds[n];if(g!==w){f=g;P.cmds[n]=w}}); /* a program that loads when first run is itself from then on: it is looked for the same way */
+      P.queue(rewrap); /* a program that loads when first run, and any other its file holds, is itself from then on: it is looked for the same way */
     }
-    P.cmds[n]=w;
-  });
+    w.linkWrap=true;P.cmds[n]=w;
+  }
+  function rewrap(){Object.keys(P.paths).forEach(function(n){var g=P.has(P.cmds,n)&&P.cmds[n];if(typeof g==='function'&&!g.linkWrap)wrap(n,g)})}
+  rewrap();
 });
 /* the packages' /etc/init.d scripts, run by their path or with sh: what lsb-base's 40-systemd hook makes of them under systemd (progargs.js) */
 P.scriptFile=function(n,w){
@@ -4141,20 +4151,26 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
   /* the few that do more with their arguments (progargs.js), for any line but the captured ones */
   if(ROFF.test(n)||(a.length||NOARG.test(n))&&!(a.length===1&&(k||n!=='wall'&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&(P.find(a[0])||VIMS.test(n)))))&&ARGP.test(n)){ /* wall's words are its message, whatever they are */ /* those read their input, or say more, with none */
     var IN=P.stdin(); /* a pipe's lines, kept: by the time the files have loaded the pipe is no longer to be had */
-    P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a)});return}
-  first(V,a);
+    P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;D.progW={n:n,w:w};try{if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a,n,w0)}finally{D.progW=null}});return}
+  first(V,a,n,w0);
 }});FIRST[n]=R[n]})};
 var FIRST={},ARGP=/^(lsmod|nft|chsh|chfn|service|vim\.tiny|ex|view|wall|ldconfig|pmap|fdisk|useradd|adduser|script|systemd-detect-virt|infocmp|lsb_release|ldd|getconf|shasum|envsubst|gettext|ngettext|mountpoint|tput|openssl|dpkg-query|passwd|chage|apt-mark|update-alternatives|systemd-analyze|ssh-keygen|iconv|zdump|sysctl|lspci|modinfo|egrep|fgrep|rgrep|flock|setsid|setarch|linux32|linux64|i386|x86_64|taskset|chrt|ionice|renice|rename\.ul|fallocate|json_pp|which\.debianutils|editor|sensible-editor|pico|col)$/,
   NOARG=/^(lsmod|vim\.tiny|ex|view|wall|ldconfig|adduser|script|chsh|chfn|systemd-detect-virt|shasum|envsubst|systemd-analyze|ssh-keygen|iconv|lspci|egrep|fgrep|rgrep|json_pp|editor|sensible-editor|pico|col)$/; /* those with more to say than their first answer even with no arguments */
 var ROFF=/^(groff|troff|nroff|tbl|eqn|neqn|pic|soelim|preconv|grotty|grops|gtbl|geqn|gpic)$/; /* groff-base's programs: the real ones (groff.js), whatever they are given */
 var VIMS=/^(vim\.tiny|ex|view)$/; /* vim on a terminal: a file that is not there is a new one to edit, not the answer captured with no terminal */
-D.progFirst=function(n,a){first(FIRST[n],a)};
+D.progFirst=function(n,a,w){if(!w&&D.progW&&D.progW.n===n)w=D.progW.w;first(FIRST[n],a,n,w&&w[0])}; /* D.progW: the program progargs.js is running, and its words */
 D.usageOf=function(n){var V=FIRST[n],x=V&&(V[1]===0?V[0]:V[1]);return x?x[1].replace(/\n$/,'').split('\n'):[]}; /* a program's --help, as captured */
-function first(V,a){ /* the captured answer to these arguments */
+D.getoptName=function(l,n,w0){ /* glibc's getopt names the program by argv[0], as typed: a line of program n's, run as w0 (not the scripts:
+                                   ldd's own words, lsb_release's Python name it by its short name) */
+  if(!n||!w0||w0===n||/^(ldd|lsb_release)$/.test(n)||l.slice(0,n.length+2)!==n+': ')return l;
+  return /^(invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/.test(l.slice(n.length+2))?w0+l.slice(n.length):l;
+};
+function first(V,a,n,w0){ /* the captured answer to these arguments; run by another name (its path, a link), getopt's complaints name it by that, argv[0] */
   var X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0,x=V[k]===0?V[0]:V[k];
   if(a.length===1&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&P.find(a[0]))){x=X[a[0]];if(typeof x==='number')x=V[x]===0?V[0]:V[x]}
   var rc=x[0];
   var L=x[1].replace(/\u0001H/g,P.st.home).split('\n');if(L[L.length-1]==='')L.pop();
+  L=L.map(function(l){return D.getoptName(l,n,w0)});
   if(rc>0)L.forEach(function(l){err(l)});else if(L.length)lines(L);
   if(rc<0){P.input([],function(){});return}
   P.queue(function(){P.status(Math.max(0,rc))});

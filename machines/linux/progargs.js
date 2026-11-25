@@ -7,7 +7,7 @@
 (function(P){
 'use strict';
 var D=P.debian,withCore=D.withCore;
-function err(s){P.typeLine(s,'err')}
+function err(s){P.typeLine(D.progW?D.getoptName(s,D.progW.n,D.progW.w&&D.progW.w[0]):s,'err')} /* run by its path or a link: getopt's lines by argv[0] */
 function st(n){P.queue(function(){P.status(n)})}
 function say(L){if(L.length)P.say(L)}
 function open(s){var L=P.lines(s);if(L.length)P.say(L)} /* text that may not end its line */
@@ -1500,13 +1500,13 @@ function nftCmd(S,W,line,o){ /* one command on the ruleset S: {lines}, {list: tr
 }
 /* kmod 34's lsmod: /proc/modules as a table (its name, size and use count, and the modules using it as sysfs's holders list them), the
    modules this server's kernel loaded at boot (fs.js); anyone may read it. One argument too many, or an option it does not have, is an error */
-D.progArgs.lsmod=function(a){
+D.progArgs.lsmod=function(a,raw,w){var me=w&&w[0]||'lsmod'; /* getopt names it by argv[0], as typed; kmod's own errors by its short name */
   for(var i=0;i<a.length;i++){var x=a[i];
     if(x==='-h'||x==='--help'){D.progFirst('lsmod',['--help']);return}
     if(x==='-V'||x==='--version'){D.progFirst('lsmod',['--version']);return}
     if(/^(-[sv]+|--syslog|--verbose)$/.test(x))continue;
-    if(/^--/.test(x)){err("lsmod: unrecognized option '"+x+"'");st(1);return}
-    if(/^-./.test(x)){var c=x.slice(1).replace(/[sv]/g,'').charAt(0);err("lsmod: invalid option -- '"+c+"'");st(1);return}
+    if(/^--/.test(x)){err(me+": unrecognized option '"+x+"'");st(1);return}
+    if(/^-./.test(x)){var c=x.slice(1).replace(/[sv]/g,'').charAt(0);err(me+": invalid option -- '"+c+"'");st(1);return}
     err('lsmod: ERROR: too many arguments provided.');st(1);return;
   }
   say(['Module                  Size  Used by'].concat(D.mods.map(function(m){return m.name.padEnd(19)+' '+String(m.size).padStart(8)+'  '+m.used+(m.lsby?' '+m.lsby:'')})));
@@ -1625,5 +1625,5 @@ function capsOf(src){ /* a description's capabilities: booleans, numbers (name#n
   return C;
 }
 /* a handler that gives back false has nothing more than the first answer for those arguments */
-Object.keys(D.progArgs).forEach(function(n){var f=D.progArgs[n];D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
+Object.keys(D.progArgs).forEach(function(n){var f=D.progArgs[n];D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a,w)}});
 })(window.Phosphor);

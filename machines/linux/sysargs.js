@@ -10,7 +10,7 @@
 Phosphor.setup(function(P){
 'use strict';
 var D=P.debian,withCore=D.withCore,concat=D.concat;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+function err(s){String(s).split('\n').forEach(function(l){P.typeLine(D.progW?D.getoptName(l,D.progW.n,D.progW.w&&D.progW.w[0]):l,'err')})} /* run by its path or a link: getopt's lines by argv[0] */
 function st(n){P.queue(function(){P.status(n)})}
 function say(L){if(L.length)P.say(L)}
 function out(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();say(L)}
@@ -692,8 +692,8 @@ function fnmatchRe(p){var r='',i=0;while(i<p.length){var c=p.charAt(i++);
     if(j>=p.length)r+='\\[';else{var set=p.slice(i,j);if(/^[!^]/.test(set))set='^'+set.slice(1);r+='['+set.replace(/\\/g,'\\\\')+']';i=j+1}}
   else r+=c.replace(/[.+^${}()|\\\/]/g,'\\$&');}
   return new RegExp('^'+r+'$')}
-function modinfo(a){
-  var field=null,sep='\n',byName=false,kv=null,root=null,args=[],i;
+function modinfo(a,raw,w){ /* getopt names it by argv[0], as typed (/usr/sbin/modinfo); its own errors by its short name */
+  var me=w&&w[0]||'modinfo',field=null,sep='\n',byName=false,kv=null,root=null,args=[],i;
   function opt(c,val){
     if(c==='h'){P.say(MI_HELP.replace(/\n$/,'').split('\n'));return 0}
     if(c==='V'){P.say(['kmod version 34.2','+ZSTD +XZ -ZLIB +OPENSSL']);return 0}
@@ -706,18 +706,18 @@ function modinfo(a){
     if(/^--./.test(x)){ /* getopt_long: a long option or a unique beginning of one */
       var eq=x.indexOf('='),nm=x.slice(2,eq<0?x.length:eq),val=eq<0?null:x.slice(eq+1);
       var hit=MI_LONG.filter(function(l){return l[0]===nm});if(!hit.length)hit=MI_LONG.filter(function(l){return l[0].indexOf(nm)===0});
-      if(!hit.length){err("modinfo: unrecognized option '"+x+"'");st(1);return}
-      if(hit.length>1){err("modinfo: option '"+(eq<0?x:x.slice(0,eq))+"' is ambiguous; possibilities:"+hit.map(function(l){return " '--"+l[0]+"'"}).join(''));st(1);return}
+      if(!hit.length){err(me+": unrecognized option '"+x+"'");st(1);return}
+      if(hit.length>1){err(me+": option '"+(eq<0?x:x.slice(0,eq))+"' is ambiguous; possibilities:"+hit.map(function(l){return " '--"+l[0]+"'"}).join(''));st(1);return}
       var L=hit[0];
-      if(L[2]){if(val===null){if(i+1>=a.length){err("modinfo: option '--"+L[0]+"' requires an argument");st(1);return}val=a[++i]}}
-      else if(val!==null){err("modinfo: option '--"+L[0]+"' doesn't allow an argument");st(1);return}
+      if(L[2]){if(val===null){if(i+1>=a.length){err(me+": option '--"+L[0]+"' requires an argument");st(1);return}val=a[++i]}}
+      else if(val!==null){err(me+": option '--"+L[0]+"' doesn't allow an argument");st(1);return}
       if((r=opt(L[1],val))>=0){st(r);return}
       continue;
     }
     if(x.length>1&&x.charAt(0)==='-'){
       for(var j=1;j<x.length;j++){var c=x.charAt(j);
-        if('Fkb'.indexOf(c)>=0){var v=x.slice(j+1);if(!v){if(i+1>=a.length){err("modinfo: option requires an argument -- '"+c+"'");st(1);return}v=a[++i]}opt(c,v);break}
-        if('adlpn0mVh'.indexOf(c)<0){err("modinfo: invalid option -- '"+c+"'");st(1);return}
+        if('Fkb'.indexOf(c)>=0){var v=x.slice(j+1);if(!v){if(i+1>=a.length){err(me+": option requires an argument -- '"+c+"'");st(1);return}v=a[++i]}opt(c,v);break}
+        if('adlpn0mVh'.indexOf(c)<0){err(me+": invalid option -- '"+c+"'");st(1);return}
         if((r=opt(c))>=0){st(r);return}
       }
       continue;
@@ -1106,5 +1106,5 @@ D.sysArgs={'ssh-keygen':sshKeygen,zdump:zdump,iconv:iconv,sysctl:sysctl,lspci:ls
   P.queue(function(){if(!D.groffCmd)return P.load(['groff.js'])});
   P.queue(function(){if(D.groffCmd)D.groffCmd(n,a,w,IN);else D.progFirst(n,a)});
 }});
-Object.keys(D.sysArgs).forEach(function(n){var f=D.sysArgs[n];if(D.progArgs)D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a)}});
+Object.keys(D.sysArgs).forEach(function(n){var f=D.sysArgs[n];if(D.progArgs)D.progArgs[n]=function(a,raw,w){if(f(a,raw,w)===false)D.progFirst(n,a,w)}});
 });

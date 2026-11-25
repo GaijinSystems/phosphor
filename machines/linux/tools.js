@@ -182,17 +182,19 @@ function lzProbs(){ /* every probability at its start, 1024 of 2048 */
   function len(){return {c1:a(1),c2:a(1),lo:[a(8),a(8),a(8),a(8)],mid:[a(8),a(8),a(8),a(8)],hi:a(256)}}
   return {isMatch:a(192),isRep:a(12),g0:a(12),g1:a(12),g2:a(12),rep0Long:a(192),lit:a(0x300*8),slot:[a(64),a(64),a(64),a(64)],spec:a(115),align:a(16),len:len(),rep:len()};
 }
-function unlzma2(u,i){ /* {data, end} from the LZMA2 chunks at i, or throws */
-  var D=[],p=null,S=null,lc=3,lp=0,pb=2;
+function unlzma2(u,i,part){ /* {data, end} from the LZMA2 chunks at i, or throws ('eof': the input ends first); part.D: what came out so far */
+  var D=[],p=null,S=null,lc=3,lp=0,pb=2;if(part)part.D=D;
   function grow(b){D.push(b)}
   for(;;){
-    var c=u[i++];if(c===undefined)throw 'data';
+    var c=u[i++];if(c===undefined)throw 'eof';
     if(c===0)break;
-    if(c===1||c===2){var n=(u[i]<<8|u[i+1])+1;i+=2;for(var k=0;k<n;k++)grow(u[i+k]);i+=n;if(S)S.state=0;continue}
+    if(c===1||c===2){if(i+2>u.length)throw 'eof';var n=(u[i]<<8|u[i+1])+1;i+=2;for(var k=0;k<n&&i+k<u.length;k++)grow(u[i+k]);if(i+n>u.length)throw 'eof';i+=n;if(S)S.state=0;continue}
     if(c<0x80)throw 'lzma';
+    if(i+(c>=0xC0?5:4)>u.length)throw 'eof';
     var un=((c&0x1F)<<16)+(u[i]<<8|u[i+1])+1,pk=(u[i+2]<<8|u[i+3])+1;i+=4;
     if(c>=0xC0){var pr=u[i++];lc=pr%9;pr=Math.floor(pr/9);lp=pr%5;pb=Math.floor(pr/5);if(lc+lp>4)throw 'lzma'}
     if(c>=0xA0||!S){p=lzProbs();if(lc!==3||lp!==0){p.lit=new Uint16Array(0x300<<(lc+lp)).fill(1024)}S={state:0,rep:[0,0,0,0]}}
+    if(i+pk>u.length)throw 'eof';
     var rc=new RcDec(u,i),end=D.length+un,pm=(1<<pb)-1;
     function tree(pr,n){var m=1;for(var k=0;k<n;k++)m=m<<1|rc.bit(pr,m);return m-(1<<n)}
     function rtree(pr,base,n){var m=1,r=0;for(var k=0;k<n;k++){var b=rc.bit(pr,base+m);m=m<<1|b;r|=b<<k}return r}
@@ -671,10 +673,14 @@ function unxzOf(u){
       if(fl&0x40)while(u[i++]&0x80);if(fl&0x80)while(u[i++]&0x80); /* the sizes it may give */
       if((fl&3)!==0||u[i]!==0x21)throw 'lzma'; /* LZMA2 alone, no other filter */
       i=st+hs;
-      var r=unlzma2(u,i);i=r.end;out.push(r.data);
+      var part={},r=unlzma2(u,i,part);i=r.end;out.push(r.data);part=null;
       while(i%4)i++;i+=csz||0;
     }
-  }catch(e){return {bad:e==='lzma'?'lzma':'data'}}
+    if(i>=u.length)throw 'eof';
+    var n=0,sh=0,k=i+1;do{if(k>=u.length)throw 'eof';n+=(u[k]&0x7F)*Math.pow(2,sh);sh+=7}while(u[k++]&0x80); /* the index: its records, padding and CRC32, then the 12-byte footer, all there */
+    for(var q=0;q<2*n;q++)do{if(k>=u.length)throw 'eof'}while(u[k++]&0x80);
+    while((k-i)%4)k++;if(k+4+12>u.length)throw 'eof';
+  }catch(e){if(part&&part.D)out.push(new Uint8Array(part.D));return {bad:e==='lzma'?'lzma':e==='eof'?'eof':'data',data:concat(out)}} /* the data so far comes out first */
   return {data:concat(out),blocks:blocks};
 }
 /* ---------- lzma (xz --format=lzma): the old .lzma file, liblzma's alone_encoder.c and alone_decoder.c: a 13-byte header (lc, lp
@@ -704,7 +710,7 @@ function isLzma(u){ /* xz's is_format_lzma: lc/lp/pb that can be, a dictionary o
   var unk=true;for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
   return unk||(u[12]===0&&u[11]===0&&u[10]===0&&u[9]<64);
 }
-function unlzmaOf(u){ /* {data}, or {bad}: 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt */
+function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt */
   if(!isLzma(u))return {bad:'magic'};
   var pr=u[0],lc=pr%9,lp=Math.floor(pr/9)%5,pb=Math.floor(pr/45),unk=true,size=0;
   for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
@@ -725,10 +731,10 @@ function unlzmaOf(u){ /* {data}, or {bad}: 'magic' not a .lzma file, 'eof' it en
   function lend(L,ps){if(!bit(L.c,0))return 2+tree(L.lo,ps*8,3);if(!bit(L.c,1))return 10+tree(L.mid,ps*8,3);return 18+tree(L.hi,0,8)}
   var isMatch=a(192),isRep=a(12),g0=a(12),g1=a(12),g2=a(12),rep0Long=a(192),lit=a(0x300<<(lc+lp)),slot=a(256),spec=a(114),align=a(16),ML=lenc(),RL=lenc();
   var state=0,rep=[0,0,0,0],pm=(1<<pb)-1,lm=(1<<lp)-1;
-  if(byte()!==0)return {bad:'data'};
+  if(byte()!==0)return {bad:'data',data:new Uint8Array(D)};
   for(k=0;k<4;k++)code=code*256+byte();
   for(;;){
-    if(over)return {bad:'eof'};
+    if(over)return {bad:'eof',data:new Uint8Array(D)};
     if(!unk&&D.length>=size)break;
     var pos=D.length,ps=pos&pm,st=state;
     if(!bit(isMatch,st*16+ps)){
@@ -739,7 +745,7 @@ function unlzmaOf(u){ /* {data}, or {bad}: 'magic' not a .lzma file, 'eof' it en
     }
     var len;
     if(bit(isRep,st)){
-      if(pos===0)return {bad:'data'};
+      if(pos===0)return {bad:'data',data:new Uint8Array(D)};
       if(!bit(g0,st)){if(!bit(rep0Long,st*16+ps)){state=st<7?9:11;D.push(D[pos-rep[0]-1]);continue}}
       else{var dd;if(!bit(g1,st))dd=rep[1];else{if(!bit(g2,st))dd=rep[2];else{dd=rep[3];rep[3]=rep[2]}rep[2]=rep[1]}rep[1]=rep[0];rep[0]=dd}
       len=lend(RL,ps);state=st<7?8:11;
@@ -747,13 +753,48 @@ function unlzmaOf(u){ /* {data}, or {bad}: 'magic' not a .lzma file, 'eof' it en
       rep=[0,rep[0],rep[1],rep[2]];len=lend(ML,ps);state=st<7?7:10;
       var sl=tree(slot,Math.min(len-2,3)*64,6),d=sl;
       if(sl>=4){var fb=(sl>>>1)-1;d=(2|(sl&1))*Math.pow(2,fb);if(sl<14)d+=rtree(spec,d-sl-1,fb);else d+=direct(fb-4)*16+rtree(align,0,4)}
-      if(d===0xFFFFFFFF){if(over)return {bad:'eof'};if(!unk&&D.length!==size)return {bad:'data'};break} /* the end-of-payload marker */
+      if(d===0xFFFFFFFF){if(over)return {bad:'eof',data:new Uint8Array(D)};if(!unk&&D.length!==size)return {bad:'data',data:new Uint8Array(D)};break} /* the end-of-payload marker */
       rep[0]=d;
     }
-    if(rep[0]>=pos)return {bad:'data'};
+    if(rep[0]>=pos)return {bad:'data',data:new Uint8Array(D)};
     for(var q=0;q<len&&(unk||D.length<size);q++)D.push(D[D.length-rep[0]-1]);
   }
-  return over?{bad:'eof'}:{data:new Uint8Array(D)};
+  if(over)return {bad:'eof',data:new Uint8Array(D)};
+  if(range<16777216){range=range*256;code=code*256+byte()} /* the range coder's last normalization: where the stream ends (end), and code 0 if it ended right */
+  return over?{bad:'eof',data:new Uint8Array(D)}:{data:new Uint8Array(D),end:i,code:code};
+}
+
+/* ---------- xz --format=raw: one LZMA2 stream and nothing around it; what follows its end marker is corrupt data ---------- */
+function unrawOf(u){ /* {data}, or {bad} and the data so far */
+  var part={};
+  try{var r=unlzma2(u,0,part);return r.end<u.length?{bad:'data',data:r.data}:{data:r.data}}
+  catch(e){return {bad:e==='eof'?'eof':'data',data:new Uint8Array(part.D||[])}} /* a control byte LZMA2 has not is corrupt data here (lzma2_decoder.c) */
+}
+/* ---------- lzip (xz --format=lzip, and auto): liblzma 5.8.1's lzip_decoder.c, which only decodes. A member: "LZIP", version 0 or 1,
+   the dictionary size in a byte (2^n less n/16ths of it, 4 KiB to 512 MiB), an LZMA stream (lc 3, lp 0, pb 2) ended by its marker,
+   then the data's CRC32 and size and (version 1) the member's own size. Members may follow one another; after the first, what is not
+   one is ignored ---------- */
+function isLzip(u){return u.length>=4&&u[0]===0x4C&&u[1]===0x5A&&u[2]===0x49&&u[3]===0x50}
+function unlzipOf(u){ /* {data}, or {bad} and the data so far */
+  var out=[],i=0,first=true;
+  function le(k,n){var v=0;for(var q=n-1;q>=0;q--)v=v*256+u[k+q];return v}
+  function done(bad){var d=concat(out);return bad?{bad:bad,data:d}:{data:d}}
+  for(;;){
+    for(var m=0;m<4;m++){if(i+m>=u.length)return first?done('eof'):done();if(u[i+m]!==[0x4C,0x5A,0x49,0x50][m])return first?{bad:'magic'}:done()}
+    var at=i;i+=4;
+    if(i>=u.length)return done('eof');
+    var ver=u[i++];if(ver>1)return done('lzma');
+    if(i>=u.length)return done('eof');
+    var ds=u[i++],b2=ds&31,fr=ds>>5;if(b2<12||b2>29||b2===12&&fr>0)return done('data');
+    var r=unlzmaOf(concat([new Uint8Array([0x5D,0,0,0x80,0,255,255,255,255,255,255,255,255]),u.subarray(i)])); /* the stream, as a .lzma file of unknown size */
+    if(r.bad){out.push(r.data||new Uint8Array(0));return done(r.bad==='magic'?'data':r.bad)}
+    out.push(r.data);
+    if(r.code!==0)return done('data');
+    i+=r.end-13;var fs=ver?20:12;
+    if(i+fs>u.length)return done('eof');
+    if(le(i,4)!==crc32(r.data)>>>0||le(i+4,8)!==r.data.length||ver&&le(i+12,8)!==i+fs-at)return done('data');
+    i+=fs;first=false;
+  }
 }
 
 /* ---------- the compressors' front ends ---------- */
@@ -883,45 +924,72 @@ function gzHelp(){say(['Usage: gzip [OPTION]... [FILE]...','Compress or uncompre
 /* bzip2 1.0.8, xz 5.8.1 and zstd 1.5.7: the same work, each in its own words */
 function packMain(kind,me,a,raw,w){
   var W=w.slice(1),dec=/^(bunzip2|bzcat|unxz|xzcat|unlzma|lzcat|unzstd|zstdcat)$/.test(me),out=/cat$/.test(me),keep=kind==='zstd',force=false,verbose=false,test=false,list=false,lv=kind==='bzip2'?9:kind==='zstd'?3:6,ops=[],end=false,rc=0,quiet=false,extreme=false,t1=false,ultra=false;
-  function p0(){return /^(unxz|xzcat|lzma|unlzma|lzcat)$/.test(me)?me:'xz'} /* xz names itself as it was run */
-  var fmt=/^(lzma|unlzma|lzcat)$/.test(me)?'lzma':'auto'; /* --format: lzma (alone) for the lzma names, else auto, which compresses to .xz and reads either */
+  function p0(){return w[0]||me} /* xz names itself by argv[0], as typed (tuklib_progname) */
+  var fmt=/^(lzma|unlzma|lzcat)$/.test(me)?'lzma':'auto',suf=null; /* --format: lzma (alone) for the lzma names, else auto, which compresses to .xz and reads .xz, .lzma and .lz;
+                                                                   suf: --suffix */
   for(var i=0;i<W.length;i++){
     var x=W[i];
     if(end||x==='-'||x.charAt(0)!=='-'){ops.push(x);continue}
     if(x==='--'){end=true;continue}
     var LO={'--stdout':'c','--to-stdout':'c','--decompress':'d','--uncompress':'d','--compress':'z','--force':'f','--keep':'k','--test':'t','--verbose':'v','--quiet':'q','--list':'l','--fast':'1','--best':'9','--rm':'R'};
-    if(x==='--help'){packHelp(kind,me);return}
+    if(x==='--help'){packHelp(kind,me,false,w[0]);return}
     if(x==='--version'){packVersion(kind,me);return}
     if(kind==='xz'&&x==='--extreme')x='-e';
     if(kind==='xz'&&/^--format(=|$)/.test(x)){var fv=x.indexOf('=')>0?x.slice(9):W[++i];if(fv===undefined){err(p0()+": option '--format' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}if(!setFmt(fv))return;continue}
+    if(kind==='xz'&&/^--suffix(=|$)/.test(x)){var sv=x.indexOf('=')>0?x.slice(9):W[++i];if(sv===undefined){err(p0()+": option '--suffix' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}suf=sv;continue}
     if(kind==='xz'&&/^--threads(=|$)/.test(x)){var tv=x.indexOf('=')>0?x.slice(10):W[++i];if(tv===undefined){err(p0()+": option '--threads' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tv===1;continue}
     if(kind==='zstd'){ /* zstd 1.5.7's own: --ultra opens levels 20 to 22, --fast[=#] the negative ones; it has no --best */
       if(x==='--ultra'){ultra=true;continue}
       var fm=/^--fast(?:=(\d+))?$/.exec(x);if(fm){lv=-(fm[1]===undefined?1:Math.max(1,+fm[1]));continue}
-      if(x==='--fast'||x==='--best'){badOpt(kind,me,x);return}
+      if(x==='--fast'||x==='--best'){badOpt(kind,me,x,w[0]);return}
     }
-    if(P.has(LO,x)&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x);return}
+    if(P.has(LO,x)&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x,w[0]);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(kind==='xz'&&c==='e'){extreme=true;continue}
       if(kind==='xz'&&c==='F'){var fw=x.slice(j+1)||W[++i];if(fw===undefined){err(p0()+": option requires an argument -- 'F'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}if(!setFmt(fw))return;break}
+      if(kind==='xz'&&c==='S'){var sw=x.slice(j+1)||W[++i];if(sw===undefined){err(p0()+": option requires an argument -- 'S'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}suf=sw;break}
       if(kind==='xz'&&c==='T'){var tn=x.slice(j+1)||W[++i];if(tn===undefined){err(p0()+": option requires an argument -- 'T'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tn===1;break} /* -T1: the single-threaded encoder */
       if(c==='c')out=true;else if(c==='d')dec=true;else if(c==='z')dec=false;else if(c==='f')force=true;else if(c==='k')keep=true;else if(c==='t')test=true;else if(c==='R')keep=false;
       else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;
       else if(/[0-9]/.test(c)&&kind==='zstd'){var dg=/^\d+/.exec(x.slice(j))[0];lv=+dg||3;j+=dg.length-1} /* -19: one number; -0 is the default */
       else if(/[0-9]/.test(c))lv=kind==='xz'?+c:Math.max(1,+c);
-      else if(c==='V'){packVersion(kind,me);return}else if(c==='h'){packHelp(kind,me);return}
-      else{badOpt(kind,me,'-'+c);return}}
+      else if(c==='V'){packVersion(kind,me);return}else if(c==='h'){packHelp(kind,me,false,w[0]);return}
+      else{badOpt(kind,me,'-'+c,w[0]);return}}
   }
-  function setFmt(v){var f={auto:'auto',xz:'xz',lzma:'lzma',alone:'lzma'}[v];if(!f){err(p0()+': '+v+': Unknown file format type');st(1);return false}fmt=f;return true}
+  function setFmt(v){var f={auto:'auto',xz:'xz',lzma:'lzma',alone:'lzma',lzip:'lzip',raw:'raw'}[v];if(!f){err(p0()+': '+v+': Unknown file format type');st(1);return false}fmt=f;return true}
   var p=kind==='xz'?p0():me;
-  function unpack(u){return kind==='xz'&&(fmt==='lzma'||fmt==='auto'&&isLzma(u))?Promise.resolve(unlzmaOf(u)):KIND[kind].unpack(u)} /* xz's auto: .xz's magic, else a .lzma header */
-  var sfx=kind==='xz'?(fmt==='lzma'?/\.(lzma|tlz)$/:/\.(xz|txz)$/):KIND[kind].suf,ext=kind==='xz'&&fmt==='lzma'?'.lzma':KIND[kind].ext; /* xz refuses only its format's own suffixes */
+  if(kind==='xz'){ /* args.c, then coder_set_compression_settings, before any file */
+    if(fmt==='raw'&&suf===null&&!out&&!test&&ops.some(function(x){return x!=='-'})){err(p+': With --format=raw, --suffix=.SUF is required unless writing to stdout');st(1);return}
+    if(fmt==='lzip'&&!dec&&!test){err(p+': Compression of lzip files (.lz) is not supported');st(1);return}
+    if(fmt==='raw'&&!quiet){err(p+': Using a preset in raw mode is discouraged.');err(p+': The exact options of the presets may vary between software versions.')}
+  }
+  function unpack(u){ /* xz's auto: .xz's magic, lzip's, else a .lzma header (coder.c) */
+    if(kind!=='xz')return KIND[kind].unpack(u);
+    if(fmt==='raw')return Promise.resolve(unrawOf(u));
+    if(fmt==='lzip'||fmt==='auto'&&isLzip(u))return Promise.resolve(unlzipOf(u));
+    return fmt==='lzma'||fmt==='auto'&&!(u[0]===0xFD)&&isLzma(u)?Promise.resolve(unlzmaOf(u)):KIND[kind].unpack(u);
+  }
+  var XSUF={xz:[['.xz',''],['.txz','.tar']],lzma:[['.lzma',''],['.tlz','.tar']],lzip:[['.lz',''],['.tlz','.tar']],raw:[]}; /* suffix.c: each format's own */
+  XSUF.auto=XSUF.xz.concat(XSUF.lzma,[['.lz','']]);
+  function xzSufs(z){return (suf!==null&&suf!==''?[[suf,'']]:[]).concat(XSUF[z&&fmt==='auto'?'xz':fmt])} /* z: compressing, which auto does to .xz */
+  function xzUnSuffix(x){var L=(fmt==='raw'?[]:XSUF.auto).concat(suf!==null&&suf!==''?[[suf,'']]:[]);for(var k=0;k<L.length;k++){ /* uncompressed_name: every format's suffixes (not raw's), then --suffix */var b=x.replace(/^.*\//,'');if(b.length>L[k][0].length&&b.slice(-L[k][0].length)===L[k][0])return x.slice(0,-L[k][0].length)+L[k][1]}return null}
+  var sfx=kind==='xz'?{test:function(x){return xzSufs(true).some(function(q){return x.length>q[0].length&&x.slice(-q[0].length)===q[0]})},exec:function(x){var q=xzSufs(true).filter(function(q){return x.slice(-q[0].length)===q[0]})[0];return [q[0]]}}:KIND[kind].suf; /* xz refuses only its format's own suffixes */
+  var ext=kind==='xz'?(suf!==null?suf:fmt==='lzma'?'.lzma':'.xz'):KIND[kind].ext;
+  var errTty=P.errTty?P.errTty():true,nth=0; /* xz -v: on a terminal each file's name and its progress line; else one line each (message.c) */
+  function xzSizes(comp,orig){return xsz(comp)+' / '+xsz(orig)+(orig&&comp/orig<=9.999?' = '+(comp/orig).toFixed(3):' > 9.999')}
+  function xzProg(pc,comp,orig){err(' '+pc.padStart(6)+' '+xzSizes(comp,orig).padStart(35)+' '.repeat(36))} /* the progress line, its last columns (speed, times) empty */
+  function xzHead(x){ /* -v on a terminal: as a file is opened, its name and number (none for the standard input alone); a blank line between files */
+    if(!verbose||kind!=='xz'||!errTty)return;var L=[];if(nth++)L.push('');if(!(x==='-'&&ops.length===1))L.push((x==='-'?'(stdin)':x)+' ('+nth+'/'+ops.length+')');if(L.length)err(L.join('\n'));
+  }
+  function xzVerbose(x,comp,orig){if(errTty)xzProg('100 %',comp,orig);else err((x==='-'?'(stdin)':x)+': '+xzSizes(comp,orig))} /* done: the last progress line, or the one line */
+
   if(kind==='zstd'&&lv>(ultra?22:19)){lv=ultra?22:19;if(!quiet)err('Warning : compression level higher than max, reduced to '+lv+' ')}
   function bzName(){return me}
   if(!ops.length)ops=['-'];
   ops.forEach(function(x){
     var res=null,u=null,src=null,dest=null,skip=false;
     P.queue(function(){
+      xzHead(x);
       if(x==='-'){
         if(!dec&&!test&&!P.piped()&&!force){
           if(kind==='bzip2'){err(me+': I won\'t write compressed data to a terminal.');err(me+': For help, type: `'+me+' --help\'.')}
@@ -941,10 +1009,10 @@ function packMain(kind,me,a,raw,w){
         }
         src=n;
         if(dec||test){
-          dest=unSuffix(kind,x);
+          dest=kind==='xz'?xzUnSuffix(x):unSuffix(kind,x);
           if(dest===null&&!out&&!test){
             if(kind==='bzip2'){dest=x+'.out';err(me+': Can\'t guess original name for '+x+' -- using '+dest)}
-            else if(kind==='xz'){var u0=rawBytes(n);if((fmt==='lzma'||fmt==='auto'&&isLzma(u0)?unlzmaOf(u0):unxzOf(u0)).bad==='magic'){err(p+': '+x+': File format not recognized');rc=1;skip=true;return}err(p+': '+x+': Filename has an unknown suffix, skipping');rc=Math.max(rc,2);skip=true;return}
+            else if(kind==='xz'){var u0=rawBytes(n);if(fmt!=='raw'&&(fmt==='lzip'||fmt==='auto'&&isLzip(u0)?unlzipOf(u0):fmt==='lzma'||fmt==='auto'&&u0[0]!==0xFD&&isLzma(u0)?unlzmaOf(u0):unxzOf(u0)).bad==='magic'){err(p+': '+x+': File format not recognized');rc=1;skip=true;return}err(p+': '+x+': Filename has an unknown suffix, skipping');rc=Math.max(rc,2);skip=true;return}
             else{err('zstd: '+x+': unknown suffix ('+'.zst/.tzst/.gz/.tgz/.lzma/.xz/.txz/.lz4/.tlz4 expected). Can\'t derive the output file name. Specify it with -o dstFileName. Ignoring.');rc=1;skip=true;return}
           }
           u=rawBytes(n);
@@ -958,7 +1026,7 @@ function packMain(kind,me,a,raw,w){
           dest=x+ext;u=nodeBytes(n);
         }
       }
-      return (dec||test?unpack(u):(kind==='xz'&&fmt==='lzma'?Promise.resolve(lzmaOf(u,lv,extreme)):KIND[kind].pack(u,'',0,lv,{extreme:extreme,t1:t1,piped:x==='-'})).then(function(d){return {data:d}})).then(function(r){res=r});
+      return (dec||test?unpack(u):(kind==='xz'&&fmt==='raw'?Promise.resolve(xzLzma2(u,xzOptions(lv,extreme))):kind==='xz'&&fmt==='lzma'?Promise.resolve(lzmaOf(u,lv,extreme)):KIND[kind].pack(u,'',0,lv,{extreme:extreme,t1:t1,piped:x==='-'})).then(function(d){return {data:d}})).then(function(r){res=r});
     });
     P.queue(function(){
       if(skip||!res)return;
@@ -967,13 +1035,16 @@ function packMain(kind,me,a,raw,w){
       if(res.bad){
         var nm=x==='-'?'(stdin)':x;
         if(kind==='bzip2')err(res.bad==='magic'?me+': '+nm+' is not a bzip2 file.':me+': Data integrity error when decompressing.');
-        else if(kind==='xz')err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':res.bad==='eof'?'Unexpected end of input':'Compressed data is corrupt'));
+        else if(kind==='xz'){if(res.data&&res.data.length&&!test&&(out||x==='-'))emit(res.data); /* what it decoded before it found the fault is written first */
+          var part=res.data&&verbose&&errTty;if(part)xzProg('99.9 %',u.length,res.data.length); /* -v: where it had got to, before and after the message */
+          err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':res.bad==='eof'?'Unexpected end of input':'Compressed data is corrupt'));
+          if(part)xzProg('99.9 %',u.length,res.data.length)}
         else if(res.bad==='magic')err('zstd: '+nm+': unsupported format');
         else err(nm+' : Decoding error (36) : '+(res.bad==='checksum'?"Restored data doesn't match checksum":res.bad==='dst'?'Destination buffer is too small':res.bad==='mem'?'Allocation error : not enough memory':'Data corruption detected')+' ');
         rc=Math.max(rc,kind==='bzip2'&&res.bad==='magic'?2:1);return;
       }
-      if(test){if(verbose)err(kind==='bzip2'?'  '+x+': ok':x+': OK');return}
-      if(out||x==='-'){emit(res.data);return}
+      if(test){if(verbose)kind==='xz'?xzVerbose(x,u.length,res.data.length):err(kind==='bzip2'?'  '+x+': ok':x+': OK');return}
+      if(out||x==='-'){emit(res.data);if(verbose&&kind==='xz')xzVerbose(x,dec?u.length:res.data.length,dec?res.data.length:u.length);return}
       if(P.find(dest,true)&&!force){
         if(kind==='bzip2')err(me+': Output file '+dest+' already exists.');
         else if(kind==='xz')err(p+': '+dest+': File exists');
@@ -987,16 +1058,16 @@ function packMain(kind,me,a,raw,w){
       if(kind==='zstd'&&!quiet&&!dec)err((x.padEnd(20)+' :'+(orig?(100*comp/orig).toFixed(2):'0.00').padStart(6)+'%   ('+zsz(orig)+' => '+zsz(comp)+', '+dest+') ').replace(/\s+$/,' '));
       else if(kind==='zstd'&&!quiet&&dec)err(x.padEnd(20)+': '+orig+' bytes ');
       if(verbose&&kind==='bzip2')err(dec?'  '+x+': done':'  '+x+': '+' '.repeat(Math.max(0,7-x.length))+(orig/comp).toFixed(3).padStart(6)+':1, '+(8*comp/orig).toFixed(3).padStart(6)+' bits/byte, '+(100*(1-comp/orig)).toFixed(2).padStart(5)+'% saved, '+orig+' in, '+comp+' out.');
-      if(verbose&&kind==='xz')err([x+' (1/1)','  100 %'+(xsz(comp)+' / '+xsz(orig)+' = '+(orig?(comp/orig).toFixed(3):'---')).padStart(36)].join('\n'));
+      if(verbose&&kind==='xz')xzVerbose(x,comp,orig);
     });
   });
   P.queue(function(){P.status(rc)});
 }
 function zsz(n){return n<1024?String(n).padStart(6)+' B':n<1048576?(n/1024<10?(n/1024).toFixed(2):(n/1024).toFixed(1)).padStart(6)+' KiB':(n/1048576).toFixed(2).padStart(6)+' MiB'}
 function xsz(n){return n<10000?n+' B':n<10240000?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(1)+' MiB'} /* uint64_to_nicestr: the unit that keeps the number under five digits */
-function badOpt(kind,me,x){
+function badOpt(kind,me,x,w0){
   if(kind==='bzip2'){err(me+': Bad flag `'+x+'\'');packHelp(kind,me,true);st(1);return}
-  if(kind==='xz'){var n=/^(unxz|xzcat|lzma|unlzma|lzcat)$/.test(me)?me:'xz';err(n+(/^--/.test(x)?": unrecognized option '"+x+"'":": invalid option -- '"+x.slice(1)+"'"));err(n+": Try '"+n+" --help' for more information.");st(1);return}
+  if(kind==='xz'){var n=w0||me;err(n+(/^--/.test(x)?": unrecognized option '"+x+"'":": invalid option -- '"+x.slice(1)+"'"));err(n+": Try '"+n+" --help' for more information.");st(1);return}
   err('Incorrect parameter: '+x);st(1);
 }
 function packVersion(kind,me){
@@ -1004,14 +1075,14 @@ function packVersion(kind,me){
   if(kind==='xz'){say(['xz (XZ Utils) 5.8.1','liblzma 5.8.1']);return}
   say(['*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***']);
 }
-function packHelp(kind,me,bad){
+function packHelp(kind,me,bad,w0){
   if(kind==='bzip2'){err(['bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.','','   usage: '+me+' [flags and input files in any order]','',
     '   -h --help           print this message','   -d --decompress     force decompression','   -z --compress       force compression','   -k --keep           keep (don\'t delete) input files',
     '   -f --force          overwrite existing output files','   -t --test           test compressed file integrity','   -c --stdout         output to standard out','   -q --quiet          suppress noncritical error messages',
     '   -v --verbose        be verbose (a 2nd -v gives more)','   -L --license        display software version & license','   -V --version        display software version & license','   -s --small          use less memory (at most 2500k)',
     '   -1 .. -9            set block size to 100k .. 900k','   --fast              alias for -1','   --best              alias for -9','','   If invoked as `bzip2\', default action is to compress.','              as `bunzip2\',  default action is to decompress.',
     '              as `bzcat\', default action is to decompress to stdout.','','   If no file names are given, bzip2 compresses or decompresses','   from standard input to standard output.  You can combine','   short flags, so `-v -4\' means the same as -v4 or -4v, &c.',''].join('\n'));if(!bad)st(0);return}
-  if(kind==='xz'){var n=/^(unxz|xzcat|lzma|unlzma|lzcat)$/.test(me)?me:'xz';say(['Usage: '+n+' [OPTION]... [FILE]...','Compress or decompress FILEs in the .xz format.','','  -z, --compress      force compression','  -d, --decompress    force decompression',
+  if(kind==='xz'){var n=w0||me;say(['Usage: '+n+' [OPTION]... [FILE]...','Compress or decompress FILEs in the .xz format.','','  -z, --compress      force compression','  -d, --decompress    force decompression',
     '  -t, --test          test compressed file integrity','  -l, --list          list information about .xz files','  -k, --keep          keep (don\'t delete) input files','  -f, --force         force overwrite of output file and (de)compress links',
     '  -c, --stdout        write to standard output and don\'t delete input files','  -0 ... -9           compression preset; default is 6; take compressor *and*','                      decompressor memory usage into account before using 7-9!',
     '  -e, --extreme       try to improve compression ratio by using more CPU time;','                      does not affect decompressor memory requirements','  -T, --threads=NUM   use at most NUM threads; the default is 0 which uses','                      as many threads as there are processor cores',
@@ -1027,9 +1098,9 @@ function xzList(me,ops){
   var R=[];
   ops.forEach(function(x){P.queue(function(){
     var n=P.unread(P.find(x));
-    if(!n||n.prot||n.type==='d'){err('xz: '+x+': '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory, skipping'));return}
+    if(!n||n.prot||n.type==='d'){err(me+': '+x+': '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory, skipping'));return}
     var u=rawBytes(n),r=unxzOf(u);
-    if(r.bad){err('xz: '+x+': File format not recognized');return}
+    if(r.bad){err(me+': '+x+': File format not recognized');return}
     R.push([r.blocks,u.length,r.data.length,x]);
   })});
   P.queue(function(){
@@ -1043,7 +1114,11 @@ function cmd(names,run){P.command({names:[].concat(names),noHelpFlag:true,run:ru
 cmd(['gzip','gunzip','zcat','uncompress'],function(a,raw,w){gzipMain(w[0].replace(/^.*\//,''),a,raw,w)});
 cmd(['bzip2','bunzip2','bzcat'],function(a,raw,w){packMain('bzip2',w[0].replace(/^.*\//,''),a,raw,w)});
 cmd(['xz','unxz','xzcat','lzma','unlzma','lzcat'],function(a,raw,w){var me=w[0].replace(/^.*\//,'');if(w.slice(1).some(function(x){return x==='-l'||x==='--list'})){
-  if(/^(lzma|unlzma|lzcat)$/.test(me)){err(me+': --list works only on .xz files (--format=xz or --format=auto)');err(me+": Try 'lzmainfo' with .lzma files.");P.queue(function(){P.status(1)});return}xzList(me,w.slice(1).filter(function(x){return x.charAt(0)!=='-'}));return}packMain('xz',me,a,raw,w)});
+  var f=/^(lzma|unlzma|lzcat)$/.test(me)?'lzma':'auto',W=w.slice(1); /* --list: .xz only; the last --format given decides (args.c) */
+  for(var i=0;i<W.length;i++){var m=/^(?:--format(?:=(.*))?|-F(.*))$/.exec(W[i]);if(m){var v=m[1]!==undefined?m[1]:m[2]?m[2]:W[++i];f={alone:'lzma'}[v]||v}}
+  if(!/^(xz|auto|lzma|lzip|raw)$/.test(f)){err(w[0]+': '+f+': Unknown file format type');P.queue(function(){P.status(1)});return}
+  if(f!=='xz'&&f!=='auto'){err(w[0]+': --list works only on .xz files (--format=xz or --format=auto)');if(f==='lzma')err(w[0]+": Try 'lzmainfo' with .lzma files.");P.queue(function(){P.status(1)});return}
+  xzList(w[0],W.filter(function(x,k){return x.charAt(0)!=='-'&&!/^(-F|--format)$/.test(W[k-1]||'')}));return}packMain('xz',me,a,raw,w)});
 cmd(['zstd','unzstd','zstdcat','zstdmt'],function(a,raw,w){packMain('zstd',w[0].replace(/^.*\//,'').replace('zstdmt','zstd'),a,raw,w)});
 /* the scripts that run the programs above with another */
 function viaPipe(dec,tool){return function(a,raw,w){
