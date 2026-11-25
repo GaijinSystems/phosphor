@@ -108,7 +108,7 @@ P.setup(function(){
       if(x==='-'){if(i+1<W.length)pos=W.slice(i+1);break}
       if(!/^[-+]./.test(x)){pos=W.slice(i);break}
       var bad=x.slice(1).replace(/[abefhkmnptuvxBCEHPTo]/g,'');
-      if(bad){err('bash: set: '+x.charAt(0)+bad.charAt(0)+': invalid option');err('set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]');P.queue(function(){P.status(2)});return}
+      if(bad){err((P.bourne.dash()?'bash: ':P.bashAt())+'set: '+x.charAt(0)+bad.charAt(0)+': invalid option');err('set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]');P.queue(function(){P.status(2)});return}
       var on=x.charAt(0)==='-';
       x.slice(1).split('').forEach(function(c){if(P.has(SETF,c))SETO[SETF[c]]=on?1:0});
       if(/o/.test(x)&&i+1<W.length){ /* -o name */
@@ -617,7 +617,7 @@ cmd('cd','','change the shell working directory','cd [-L|[-P [-e]] [-@]] [dir]',
        with O_XATTR, so on Linux it is an invalid option, as any other is */
     var W=w.slice(1),phys=false;
     if(!P.bashOpts('cd',W,'PLe','cd [-L|[-P [-e]] [-@]] [dir]',function(c){if(c!=='e')phys=c==='P'}))return;
-    if(W.length>1){err('bash: cd: too many arguments');return}
+    if(W.length>1){err(P.bashAt()+'cd: too many arguments');return}
     var h=W.length?null:P.homeVar(); /* no dir: $HOME. Unset, bash says so and dash does nothing; empty, neither does anything */
     if(!W.length&&h===null&&!P.bourne.dash()){err(P.bashAt()+'cd: HOME not set');return}
     if(!W.length&&!h)return;
@@ -625,13 +625,13 @@ cmd('cd','','change the shell working directory','cd [-L|[-P [-e]] [-@]] [dir]',
     if(t==='')t='.'; /* cd "": bash and dash stay where they are, status 0, and set OLDPWD as for any cd */
     if(back){ /* cd -: $OLDPWD, as it is now (bash's cd.def, dash's cd.c bltinlookup). dash: unset or empty, it stays and says where it is; bash: empty, an empty line */
       var o=P.has(P.env,'OLDPWD')?String(P.env.OLDPWD):null,dash=P.bourne.dash();
-      if(o===null&&!dash){err('bash: cd: OLDPWD not set');return}
+      if(o===null&&!dash){err(P.bashAt()+'cd: OLDPWD not set');return}
       if(!o){P.typeLine(dash?P.st.cwd:'');return}
       t=o;
     }
     var n=P.find(t);
     if((!n||n.type!=='d'||n.prot||!P.may(n,'x'))&&P.bourne.dash()){err(P.bashAt()+"cd: can't cd to "+t);P.status(2);return} /* dash's */
-    if(!n||n.type!=='d'||n.prot||!P.may(n,'x')){err('bash: cd: '+t+': '+(!n&&!P.shut(t)?'No such file or directory':n&&n.type!=='d'?'Not a directory':'Permission denied'));return}
+    if(!n||n.type!=='d'||n.prot||!P.may(n,'x')){err(P.bashAt()+'cd: '+t+': '+(!n&&!P.shut(t)?'No such file or directory':n&&n.type!=='d'?'Not a directory':'Permission denied'));return}
     if(P.bourne.dash())P.env.OLDPWD=P.st.cwd; /* dash: the directory it was in (cd.c's curdir) */
     else if(P.has(P.env,'PWD'))P.env.OLDPWD=String(P.env.PWD);else delete P.env.OLDPWD; /* bash's bindpwd: $PWD as it is, even one assigned; none, and OLDPWD is unset too */
     var log=P.norm(t);
@@ -647,7 +647,7 @@ cmd('history','','display the command history','history [-c] [-d offset] [n] or 
   '-p   perform history expansion on each arg and display the result without storing it in the history list',
   '-s   append the args to the history list as a single entry'],function(a){
   var H=P.hist(),USAGE='history: usage: history [-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]';
-  function bad(m,st){err('bash: history: '+m);if(st===2)err(USAGE);P.queue(function(){P.status(st)})} /* after the error lines, which set 1 as they go out */
+  function bad(m,st){err(P.bashAt()+'history: '+m);if(st===2)err(USAGE);P.queue(function(){P.status(st)})} /* after the error lines, which set 1 as they go out */
   var o=a[0]||'';
   if(o==='--'){a=a.slice(1);o=a[0]||''}
   else if(/^-./.test(o)){
@@ -688,7 +688,7 @@ cmd('type','','display information about command type','type [-afptP] name [name
   for(;i<W.length&&/^-./.test(W[i])&&!dash;i++){
     if(W[i]==='--'){i++;break}
     var bad1=W[i].slice(1).replace(/[afptP]/g,'');
-    if(bad1){err('bash: type: -'+bad1.charAt(0)+': invalid option');err('type: usage: type [-afptP] name [name ...]');P.queue(function(){P.status(2)});return}
+    if(bad1){err(P.bashAt()+'type: -'+bad1.charAt(0)+': invalid option');err('type: usage: type [-afptP] name [name ...]');P.queue(function(){P.status(2)});return}
     fl+=W[i].slice(1);
   }
   var N=dash?W.filter(function(x){return x.charAt(0)!=='-'}):W.slice(i);
@@ -713,7 +713,7 @@ cmd('type','','display information about command type','type [-afptP] name [name
         (all?F:F.slice(0,1)).forEach(function(p){say('file',x+' is '+p,p)});
       }
     }
-    if(!found){bad=true;if(dash)P.typeLine(x+': not found');else if(!tOnly&&!pathOnly)err('bash: type: '+x+': not found')}
+    if(!found){bad=true;if(dash)P.typeLine(x+': not found');else if(!tOnly&&!pathOnly)err(P.bashAt()+'type: '+x+': not found')}
   });
   if(bad)P.status(dash?127:1);
 });
@@ -721,7 +721,7 @@ cmd('command','','execute a simple command or display information about commands
   var W=w.slice(1),v=false,V=false,i=0;
   for(;i<W.length&&/^-[pvV]+$/.test(W[i]);i++){if(/v/.test(W[i]))v=true;if(/V/.test(W[i]))V=true} /* bash's command.def: -p, -v, -V, then the name */
   if(i<W.length&&W[i]==='--')i++;
-  if(i<W.length&&/^-./.test(W[i])){err('bash: command: '+W[i].slice(0,2)+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.status(2);return}
+  if(i<W.length&&/^-./.test(W[i])){err((P.bourne.dash()?'bash: ':P.bashAt())+'command: '+W[i].slice(0,2)+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.status(2);return}
   var N=W.slice(i);
   if(!N.length)return;
   if(v||V){ /* bash: -V wins over -v */
@@ -735,7 +735,7 @@ cmd('command','','execute a simple command or display information about commands
         else if(fn)(P.bourne.dash()?[x+' is a shell function']:[x+' is a function'].concat(P.fn.text(x))).forEach(function(l){P.typeLine(l)});
         else if(BUILTIN.has(x))P.typeLine(x+' is a shell builtin');
         else if((f=where(x)))P.typeLine(x+' is '+f);
-        else{err('bash: command: '+x+': not found');bad=true}
+        else{err((P.bourne.dash()?'bash: ':P.bashAt())+'command: '+x+': not found');bad=true}
       }
       else if(al)P.typeLine("alias "+x+"='"+al.to+"'");
       else if(fn||BUILTIN.has(x))P.typeLine(x);
@@ -749,9 +749,17 @@ cmd('command','','execute a simple command or display information about commands
   var rest=(raw||'').replace(/^\s*\S+/,'').replace(/^(\s*-[pvV]+)*\s*(--\s+)?/,'').trim(); /* the rest of the line as typed, the name first */
   P.exec('\\'+P.fn.skip+rest); /* \name: no alias is looked for; P.fn.skip: nor a function */
 });
-cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the full path of each program that would run for the names given, searching the directories in PATH. aliases and shell builtins are not programs.',function(a){
-  var bad=false;
-  a.filter(function(x){return x.charAt(0)!=='-'}).forEach(function(x){var f=where(x);if(f)P.typeLine(f);else bad=true});
+cmd('which','/usr/bin','locate a command','which [-a] filename ...','prints the full path of each program that would run for the names given, searching the directories in PATH. aliases and shell builtins are not programs.',function(a,raw,w){
+  /* debianutils 5.23's which, a dash script: getopts as (dash's "Illegal option" for any other), its usage named by $0; no names is status 1 */
+  var bad=false,silent=false,i=0;
+  for(;i<a.length&&/^-./.test(a[i]);i++){
+    if(a[i]==='--'){i++;break}
+    for(var j=1;j<a[i].length;j++){var c=a[i].charAt(j);
+      if(c==='s')silent=true;
+      else if(c!=='a'){err('Illegal option -'+c);P.typeLine('Usage: '+(/\//.test(w&&w[0]||'')?w[0]:'/usr/bin/which')+' [-as] args');P.queue(function(){P.status(2)});return}}
+  }
+  if(i>=a.length){P.status(1);return}
+  a.slice(i).forEach(function(x){var f=where(x);if(f){if(!silent)P.typeLine(f)}else bad=true});
   if(bad)P.status(1);
 });
 var ENVRUN=[]; /* the shell depths env is running a program at: that program was started by env, not by a shell */
@@ -845,7 +853,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
   W.forEach(function(x){
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
     if(!m){err("bash: export: `"+x+"': not a valid identifier");return}
-    if(fn){if(!P.fn.export(m[1],!un))err('bash: export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
+    if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
     exported()[m[1]]=!un;P.bashVars.asg(x);
   });
 });
@@ -1206,7 +1214,11 @@ cmd('su','/usr/bin','run a command with substitute user and group ID','su [optio
     }
     else if((m=x.match(/^--command=(.*)$/)))run=m[1];
     else if(/^--(group|supp-group)=/.test(x))grp=true;
-    else if(x.charAt(0)==='-'&&x.length>1)continue;
+    else if(x.charAt(0)==='-'&&x.length>1){ /* its other options (util-linux 2.41 su-common.c) change nothing here; others are getopt's complaint */
+      if(!gopts('su',[x],'cfgGlmpPTsuhVw',['command?/c','session-command?/C','fast/f','login/l','preserve-environment/p','pty/P','no-pty/T','shell?/s','group?/g','supp-group?/G',
+        'user?/u','whitelist-environment?/w','help/h','version/V'],'',null,function(t){return P.tryHelp('su',t,1,true)}))return;
+      continue;
+    }
     else if(who===null)who=x;
   }
   who=who||'root';
@@ -1241,6 +1253,20 @@ cmd('sudo','/usr/bin','execute a command as another user','sudo -K | -k | -V or 
   '-u user, --user=user   run the command as a user other than the default target user (usually root)',
   '-V   print the sudo version string'],function(a,raw){
   if(!a.length){P.say(['usage: sudo -h | -K | -k | -V','usage: sudo -v [-ABkNnS] [-g group] [-h host] [-p prompt] [-u user]','usage: sudo [-ABbEHkNnPS] [-u user] [VAR=value] [-i | -s] [command [arg ...]]']);P.status(1);return}
+  for(var k=0;k<a.length;k++){ /* sudo 1.9.16's parse_args.c: getopt_long "+..." with VAR=value among the options; a mistake is getopt's complaint and the usage */
+    var x=a[k];
+    if(x==='--'||x==='-'||x.charAt(0)!=='-'&&!/^[A-Za-z_]\w*=/.test(x))break;
+    if(x.charAt(0)!=='-')continue;
+    var go=gopts('sudo',[x].concat(a.slice(k+1,k+2)),'AaBbCcDEeghiKklNnPpRrSsTtUuVv',['background/b','preserve-env?/E','edit/e','set-home/H','login/i','remove-timestamp/K','list/l',
+      'preserve-groups/P','shell/s','other-user=/U','validate/v','askpass/A','auth-type=/a','bell/B','close-from=/C','login-class=/c','chdir=/D','group=/g','help/h','host=','reset-timestamp/k',
+      'no-update/N','non-interactive/n','prompt=/p','chroot=/R','role=/r','stdin/S','command-timeout=/T','type=/t','user=/u','version/V'],'aCcDgpRrTtUu',null,function(t){err('sudo: '+t);
+      ['usage: sudo -h | -K | -k | -V','usage: sudo -v [-ABkNnS] [-g group] [-h host] [-p prompt] [-u user]','usage: sudo -l [-ABkNnS] [-g group] [-h host] [-p prompt] [-U user]',
+       '            [-u user] [command [arg ...]]','usage: sudo [-ABbEHkNnPS] [-r role] [-t type] [-C num] [-D directory]','            [-g group] [-h host] [-p prompt] [-R directory] [-T timeout]',
+       '            [-u user] [VAR=value] [-i | -s] [command [arg ...]]','usage: sudo -e [-ABkNnS] [-r role] [-t type] [-C num] [-D directory]',
+       '            [-g group] [-h host] [-p prompt] [-R directory] [-T timeout]','            [-u user] file ...'].forEach(function(l){err(l)});P.status(1);return null});
+    if(!go)return;
+    if(a[k+1]!==undefined&&!go.ops.length)k++; /* the option's argument */
+  }
   if(a[0]==='-V'){P.typeLine('Sudo version 1.9.16p2');return}
   if(a[0]==='-k'||a[0]==='-K')return;
   if(P.st.user==='root'){ /* root may do anything, and is not asked: the rest of the line, quotes and all, as it was typed */
@@ -1260,7 +1286,13 @@ cmd('sudo','/usr/bin','execute a command as another user','sudo -K | -k | -V or 
   err('This incident has been reported to the administrator.');
   P.status(1);
 });
-cmd('tty','/usr/bin','print the file name of the terminal connected to standard input','tty [OPTION]...','prints the name of the terminal you are typing on.',function(){P.typeLine('/dev/ttyS0')});
+cmd('tty','/usr/bin','print the file name of the terminal connected to standard input','tty [OPTION]...','prints the name of the terminal you are typing on.',function(a){
+  var g=gopts('tty',a,'s',['silent/s','quiet/s','help','version'],'',null,function(t){return P.tryHelp('tty',t,2)});if(!g)return; /* coreutils 9.7 tty.c: usage errors are status 2 */
+  if(g.ops.length){P.tryHelp('tty','extra operand '+lq(g.ops[0]),2);return}
+  var no=!!P.stdin(); /* a pipe or a file is no terminal: "not a tty", status 1 */
+  if(!g.o.s)P.typeLine(no?'not a tty':'/dev/ttyS0');
+  if(no)P.status(1);
+});
 /* stty: GNU coreutils 9.7's, on the serial console agetty left it (Debian's serial-getty@: --noreset --keep-baud 115200,..., its
    termio_init and termio_final): 115200 baud, cs8 hupcl cread clocal, icrnl ixon ixoff, opost onlcr, isig icanon echo echoe echok
    echoke (no iexten, no echoctl). A serial line has no window size: rows 0, columns 0. The settings are kept; the speed is the
@@ -1458,7 +1490,8 @@ cmd('id','/usr/bin','print real and effective user and group IDs','id [OPTION]..
   if(bad)P.queue(function(){P.status(1)});
 });
 cmd('groups','/usr/bin','print the groups a user is in','groups [OPTION]... [USERNAME]...','prints the groups you are in, or those of each user named, after the name and a colon.',function(a,raw,w){
-  var U=w.slice(1);
+  var g=gopts('groups',w.slice(1),'',['help','version'],'');if(!g)return; /* coreutils: --help and --version, no other option */
+  var U=g.ops;
   if(!U.length&&D.ns){P.typeLine(D.ns.groups);return} /* in a user namespace (unshare) */
   if(!U.length){P.typeLine((idOf(P.st.user)||{G:[]}).G.map(function(g){return g[1]}).join(' '));return}
   U.forEach(function(u){var r=idOf(u);if(!r)err("groups: '"+u+"': no such user");else P.typeLine(u+' : '+r.G.map(function(g){return g[1]}).join(' '))});
@@ -1691,7 +1724,9 @@ cmd('cat','/usr/bin','concatenate files and print on the standard output','cat [
 P.setup(function(){
   var rm=P.cmds.rm;
   if(rm)P.cmds.rm=function(a,raw,w){ /* what plainly cannot go is refused here, as GNU words it; the rest goes to the engine */
-    var o=opts(a),force=o.has('f','force'),rec=/[rR]/.test(o.f)||!!o.L.recursive,keep=[];
+    var g=gopts('rm',a,'dfirvIR',['force/f','interactive?','one-file-system','no-preserve-root','preserve-root?','-presume-input-tty','recursive/r','dir/d','verbose/v','help','version'],'',null,
+      function(t){return P.tryHelp('rm',t,1,true)});if(!g)return; /* coreutils 9.7 rm.c's options: any other is getopt's complaint, before anything is removed */
+    var o=opts(a),force=!!g.o.f,rec=!!(g.o.r||g.o.R),keep=[];
     if(!o.ops.length){if(!force)P.tryHelp('rm','missing operand',1,true);return}
     var wreck=P.wreck.on&&P.isRoot(); /* root, where the machine can be wrecked: nothing is held back but what the kernel holds */
     o.ops.forEach(function(x){
@@ -1769,7 +1804,8 @@ function mkMode(spec){ /* mkdir -m: modechange.c on a=rwx, the umask only where 
 
 /* ---------- coreutils 9.7's touch, rmdir, ln and readlink, and the options of cp and mv; the copying and moving is the engine's ---------- */
 function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: {o: letters and long names given, v: their arguments, ops}, or null after
-                                        saying what is wrong. short: the letters; argful: those taking an argument (and long names in longs with =).
+                                        saying what is wrong. short: the letters; argful: those taking an argument (and long names in longs with =,
+                                        or ? for an optional one). A long name may end /c: it is option c's (so names of one option are not ambiguous).
                                         each(name, argument): called for each option as it comes, false to stop there (null); say: what says a usage error */
   var r={o:{},v:{},ops:[]},end=false;
   function no(t){return say?say(t):P.tryHelp(me,t,1)}
@@ -1778,13 +1814,15 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
     if(end||x==='-'||x.charAt(0)!=='-'){r.ops.push(x);continue}
     if(x==='--'){end=true;continue}
     if((m=/^--([^=]+)(?:=([\s\S]*))?$/.exec(x))){
-      var L=longs.filter(function(l){return l.replace(/=$/,'').indexOf(m[1])===0}),ex=longs.filter(function(l){return l.replace(/=$/,'')===m[1]});
+      var nm=function(l){return l.replace(/\/.$/,'').replace(/[=?]$/,'')},L=longs.filter(function(l){return nm(l).indexOf(m[1])===0}),ex=longs.filter(function(l){return nm(l)===m[1]});
       if(ex.length)L=ex;
-      if(L.length!==1)return no((L.length?'option':'unrecognized option')+" '"+x+"'"+(L.length?' is ambiguous':''));
-      var k=L[0].replace(/=$/,''),v=undefined;
-      if(/=$/.test(L[0])){v=m[2]!==undefined?m[2]:W[++i];if(v===undefined)return no("option '--"+k+"' requires an argument");r.v[k]=v}
+      if(L.length>1&&L.every(function(l){return /\/.$/.test(l)&&l.slice(-1)===L[0].slice(-1)&&/[=?]?(?=\/.$)/.exec(l)[0]===/[=?]?(?=\/.$)/.exec(L[0])[0]}))L=L.slice(0,1); /* names for the same option (name/c): not ambiguous */
+      if(L.length!==1)return no(L.length?"option '"+x+"' is ambiguous; possibilities:"+L.map(function(l){return " '--"+nm(l)+"'"}).join(''):"unrecognized option '"+x+"'"); /* glibc 2.41's words */
+      var lv=L[0].replace(/\/.$/,''),k=nm(lv),v=undefined;
+      if(/=$/.test(lv)){v=m[2]!==undefined?m[2]:W[++i];if(v===undefined)return no("option '--"+k+"' requires an argument");r.v[k]=v}
+      else if(/\?$/.test(lv)){if(m[2]!==undefined)r.v[k]=m[2]} /* an optional argument: only after = */
       else if(m[2]!==undefined)return no("option '--"+k+"' doesn't allow an argument");
-      r.o[k]=true;
+      r.o[k]=true;if(/\/.$/.test(L[0]))r.o[L[0].slice(-1)]=true; /* name/c: the long name of option c */
       if(each&&!each(k,v))return null;
       continue;
     }
@@ -1798,6 +1836,8 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
   }
   return r;
 }
+function procpsSay(me,U){return function(t){if(t)err(me+': '+t);U.forEach(function(l){err(l)});P.queue(function(){P.status(1)});return null}} /* procps' usage(stderr): getopt's
+  complaint (if any), the usage, status 1 */
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
 Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':x===''||!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
@@ -2724,11 +2764,12 @@ cmd('uname','/usr/bin','print system information','uname [OPTION]...',[
   'prints facts about the machine and the kernel it runs. with no option, the same as -s.','',
   '-a, --all   all of the below, in this order, except -p and -i, which are unknown','-s   the kernel name','-n   the network node hostname','-r   the kernel release','-v   the kernel version','-m   the machine hardware name',
   '-p   the processor type (non-portable)','-i   the hardware platform (non-portable)','-o   the operating system'],function(a){
-  var o=opts(a),all=o.has('a','all'),V={s:'Linux',n:P.st.hostname,r:D.krel,v:D.kbuild,m:'x86_64',p:'unknown',i:'unknown',o:'GNU/Linux'},R=[];
-  var bad=o.f.replace(/[asnrvmpio]/g,'').charAt(0);
-  if(bad){P.tryHelp('uname',"invalid option -- '"+bad+"'",1,true);return}
+  var g=gopts('uname',a,'asnrvmpio',['all/a','kernel-name/s','sysname/s','nodename/n','kernel-release/r','release/r','kernel-version/v','machine/m','processor/p',
+    'hardware-platform/i','operating-system/o','help','version'],'');if(!g)return; /* coreutils 9.7 uname.c's options */
+  if(g.ops.length){P.tryHelp('uname','extra operand '+lq(g.ops[0]),1);return}
+  var f=Object.keys(g.o).filter(function(k){return k.length===1}).join(''),all=!!g.o.a,V={s:'Linux',n:P.st.hostname,r:D.krel,v:D.kbuild,m:'x86_64',p:'unknown',i:'unknown',o:'GNU/Linux'},R=[];
   ['s','n','r','v','m','p','i','o'].forEach(function(k){
-    if(all?k!=='p'&&k!=='i':o.f.indexOf(k)>=0||k==='s'&&!o.f)R.push(V[k]);
+    if(all?k!=='p'&&k!=='i':f.indexOf(k)>=0||k==='s'&&!f)R.push(V[k]);
   });
   P.typeLine(R.join(' '));
 });
@@ -2739,14 +2780,30 @@ cmd('hostname','/usr/bin','show or set the system\'s host name','hostname [-A|-d
   '-i, --ip-address   display the network address(es) of the host name',
   '-I, --all-ip-addresses   display all network addresses of the host',
   '-s, --short   display the short host name'],function(a){
-  var o=opts(a);
-  if(o.ops.length){err('hostname: you must be root to change the host name');return}
+  var U=['Usage: hostname [-b] {hostname|-F file}         set host name (from file)','       hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name',
+    '       hostname                                 display host name','','       {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)',
+    '       {yp,nis,}domainname                      display NIS domain name','','       dnsdomainname                            display dns domain name','',
+    '       hostname -V|--version|-h|--help          print info and exit','','Program name:','       {yp,nis,}domainname=hostname -y','       dnsdomainname=hostname -d','',
+    'Program options:','    -a, --alias            alias names','    -A, --all-fqdns        all long host names (FQDNs)','    -b, --boot             set default hostname if none available',
+    '    -d, --domain           DNS domain name','    -f, --fqdn, --long     long host name (FQDN)','    -F, --file             read host name or NIS domain name from given file',
+    '    -i, --ip-address       addresses for the host name','    -I, --all-ip-addresses all addresses for the host','    -s, --short            short host name',
+    '    -y, --yp, --nis        NIS/YP domain name','','Description:','   This command can get or set the host name or the NIS domain name. You can',
+    '   also get the DNS domain or the FQDN (fully qualified domain name).','   Unless you are using bind or NIS for host lookups you can change the',
+    '   FQDN (Fully Qualified Domain Name) and the DNS domain name (which is','   part of the FQDN) in the /etc/hosts file.'];
+  function usage(to){if(to)U.forEach(function(l){err(l)});else lines(U);P.queue(function(){P.status(255)});return null} /* Debian's hostname 3.25: usage() exits -1; getopt's
+    complaint, -h, -? and --help print it to the output, other mistakes to the errors */
+  var o=gopts('hostname',a,'aAdfbFh?iIsVy',['domain/d','boot/b','file=/F','fqdn/f','all-fqdns/A','help/h','long/f','short/s','version/V','alias/a','ip-address/i','all-ip-addresses/I','nis/y','yp/y'],'F',
+    function(k){if(/^(h|\?|help)$/.test(k)){usage();return false}if(/^(V|version)$/.test(k)){P.typeLine('hostname 3.25');return false}return true},function(t){err('hostname: '+t);return usage()});
+  if(!o)return;
+  o.has=function(c,l){return !!this.o[c]};
+  if(o.ops.length>1||o.ops.length&&o.o.F){usage(true);return}
+  if(o.ops.length||o.o.F){err('hostname: you must be root to change the host name');return}
   if(o.has('I','all-ip-addresses'))P.typeLine(D.ip4+' '+D.ip6+' ');
   else if(o.has('i','ip-address'))P.typeLine('127.0.1.1');
   else if(o.has('f','fqdn')||o.has('A','all-fqdns'))P.typeLine(P.st.hostname+(P.st.domain?'.'+P.st.domain:'')); /* as /etc/hosts names it */
   else if(o.has('d','domain'))P.typeLine(P.st.domain);
   else P.typeLine(P.st.hostname);
-});
+},{noHelpFlag:true}); /* -h and --help are its own */
 cmd('hostnamectl','/usr/bin','control the system hostname','hostnamectl [OPTIONS...] COMMAND ...',['with no command, describes the machine: its name, what it runs on, and the kernel.','',
   'status   show system hostname and related information. if no command is specified, this is the implied default. any other command would change something, and is refused'],function(a){
   if(a[0]&&a[0]!=='status'){err('Could not set property: Interactive authentication required.');return}
@@ -2757,7 +2814,16 @@ cmd('hostnamectl','/usr/bin','control the system hostname','hostnamectl [OPTIONS
 function bootId(){var s=String(BOOT.getTime()*7919),h='';for(var i=0;h.length<32;i++)h+='0123456789abcdef'.charAt((s.charCodeAt(i%s.length)*(i+3))%16);return h}
 cmd('uptime','/usr/bin','tell how long the system has been running','uptime [options]',['prints the time now, how long the system has been running, how many users are logged on, and the system load averages for the past 1, 5 and 15 minutes. -p prints only how long, in words.','',
   '-p, --pretty   show uptime in pretty format','-s, --since   system up since, in yyyy-mm-dd HH:MM:SS format'],function(a){
-  var o=opts(a);
+  var U=['','Usage:',' uptime [options]','','Options:',' -p, --pretty   show uptime in pretty format',' -h, --help     display this help and exit',' -s, --since    system up since',
+    ' -V, --version  output version information and exit','','For more details see uptime(1).'],done=false; /* procps-ng 4.0.4 uptime.c: -h, -s and -V act as they come */
+  var o=gopts('uptime',a,'phsV',['pretty/p','help/h','since/s','version/V'],'',function(k){
+    if(/^(h|help)$/.test(k)){lines(U);done=true;return false}
+    if(/^(s|since)$/.test(k)){P.typeLine(ymd(BOOT)+' '+hms(BOOT));done=true;return false}
+    if(/^(V|version)$/.test(k)){lines(VERSION.uptime);done=true;return false}
+    return true},procpsSay('uptime',U));
+  if(done||!o)return;
+  if(o.ops.length){procpsSay('',U)();return}
+  o.has=function(c){return !!this.o[c]};
   if(o.has('p','pretty')){
     var m=Math.floor(since()/6e4),d=Math.floor(m/1440),h=Math.floor(m%1440/60),W=[];
     if(d)W.push(d+' day'+(d>1?'s':''));if(d||h)W.push(h+' hour'+(h!==1?'s':''));W.push(m%60+' minute'+(m%60!==1?'s':'')); /* procps 4 always says the minutes */
@@ -2765,14 +2831,27 @@ cmd('uptime','/usr/bin','tell how long the system has been running','uptime [opt
   }
   if(o.has('s','since')){P.typeLine(ymd(BOOT)+' '+hms(BOOT));return}
   P.typeLine(upLine());
-});
-cmd('who','/usr/bin','show who is logged on','who [OPTION]... [ FILE | ARG1 ARG2 ]','prints who is logged on: name, terminal, and when they logged in. who am i prints only you.',function(){
+},{noHelpFlag:true}); /* -h and --help are its own */
+cmd('who','/usr/bin','show who is logged on','who [OPTION]... [ FILE | ARG1 ARG2 ]','prints who is logged on: name, terminal, and when they logged in. who am i prints only you.',function(a){
+  if(!gopts('who',a,'abdlmpqrstuwHT',['all/a','boot/b','count/q','dead/d','heading/H','login/l','lookup','message/T','mesg/T','process/p','runlevel/r','short/s','time/t','users/u',
+    'writable/T','help','version'],''))return; /* coreutils 9.7 who.c's options */
   P.typeLine(P.st.user.padEnd(8)+' ttyS0        '+ymd(P.st.login)+' '+hm(P.st.login));
 });
-cmd('w','/usr/bin','show who is logged on and what they are doing','w [options] [user]','prints the uptime line, then who is logged on and what each of them is running.',function(){
+cmd('w','/usr/bin','show who is logged on and what they are doing','w [options] [user]','prints the uptime line, then who is logged on and what each of them is running.',function(a){
+  var U=['','Usage:',' w [options] [user]','','Options:',' -h, --no-header     do not print header',' -u, --no-current    ignore current process username',' -s, --short         short format',
+    ' -t, --terminal      show terminals',' -f, --from          show remote hostname field',' -o, --old-style     old style output',
+    ' -i, --ip-addr       display IP address instead of hostname (if possible)',' -p, --pids          show the PID(s) of processes in WHAT','','     --help     display this help and exit',
+    ' -V, --version  output version information and exit','','For more details see w(1).'],done=false; /* procps-ng 4.0.4 w.c */
+  if(!gopts('w',a,'hustfoVip',['no-header/h','no-current/u','short/s','terminal/t','from/f','old-style/o','ip-addr/i','pids/p','help','version/V'],'',function(k){
+    if(k==='help'){lines(U);done=true;return false}
+    if(/^(V|version)$/.test(k)){lines(VERSION.w);done=true;return false}
+    return true},procpsSay('w',U))||done)return;
   out([upLine(),'USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU  WHAT',P.st.user.padEnd(8)+' ttyS0    -                '+hm(P.st.login)+'    0.00s  0.04s  0.00s w']);
-});
-cmd('dmesg','/usr/bin','print or control the kernel ring buffer','dmesg [options]','prints the kernel\'s messages since it started. on this system the kernel keeps them from ordinary users.',function(){
+},{noHelpFlag:true}); /* --help is its own */
+cmd('dmesg','/usr/bin','print or control the kernel ring buffer','dmesg [options]','prints the kernel\'s messages since it started. on this system the kernel keeps them from ordinary users.',function(a){
+  if(!gopts('dmesg',a,'CcDdEeFfHhJKkLlniPprSsTtuVWwx',['buffer-size=','clear','color?','console-level=','console-off','console-on','decode','file=','facility=','follow',
+    'follow-new','human','help','json','kernel','kmsg-file=','level=','since=','syslog','raw','read-clear','reltime','show-delta','ctime','noescape','notime','nopager','until=',
+    'userspace','version','time-format=','force-prefix'],'FfKlns'))return; /* util-linux 2.41 dmesg.c's options */
   err('dmesg: read kernel buffer failed: Operation not permitted');
 });
 cmd('nproc','/usr/bin','print the number of processing units available','nproc [OPTION]...','prints how many processors there are to run on.',function(){P.typeLine(String(D.ncpu))});
@@ -2790,6 +2869,16 @@ cmd('free','/usr/bin','display amount of free and used memory in the system','fr
   '-m, --mebi   display the amount of memory in mebibytes',
   '-g, --gibi   display the amount of memory in gibibytes',
   '-h, --human   show all output fields automatically scaled to shortest three digit unit and display the units of print out'],function(a){
+  if(!gopts('free',a,'bkmghlLtvcwsV',['bytes/b','kilo','mega','giga','tera','peta','kibi/k','mebi/m','gibi/g','tebi','pebi','human/h','si','lohi/l','line/L','total/t',
+    'committed/v','seconds=/s','count=/c','wide/w','help','version/V'],'cs',null,procpsSay('free',['','Usage:',' free [options]','','Options:',
+    ' -b, --bytes         show output in bytes','     --kilo          show output in kilobytes','     --mega          show output in megabytes',
+    '     --giga          show output in gigabytes','     --tera          show output in terabytes','     --peta          show output in petabytes',
+    ' -k, --kibi          show output in kibibytes',' -m, --mebi          show output in mebibytes',' -g, --gibi          show output in gibibytes',
+    '     --tebi          show output in tebibytes','     --pebi          show output in pebibytes',' -h, --human         show human-readable output',
+    '     --si            use powers of 1000 not 1024',' -l, --lohi          show detailed low and high memory statistics',' -L, --line          show output on a single line',
+    ' -t, --total         show total for RAM + swap',' -v, --committed     show committed memory and commit limit',' -s N, --seconds N   repeat printing every N seconds',
+    ' -c N, --count N     repeat printing N times, then exit',' -w, --wide          wide output','','     --help     display this help and exit',
+    ' -V, --version  output version information and exit','','For more details see free(1).'])))return; /* procps-ng 4.0.4 free.c's options */
   var o=opts(a),k=o.has('h','human')?'h':o.has('g','gibi')?'g':o.has('m','mebi')?'m':'k';
   function v(x){return k==='h'?(x?humanI(x*1024):'0B'):String(k==='g'?Math.floor(x/1048576):k==='m'?Math.floor(x/1024):x)}
   lines(['               total        used        free      shared  buff/cache   available'].concat(memRows().map(function(r){
@@ -2809,6 +2898,8 @@ function rootAvail(){return aptSize(availK(DISKS.filter(function(d){return d[3]=
 cmd('df','/usr/bin','report file system space usage','df [OPTION]... [FILE]...',['shows, for each mounted file system, its size, how much is used and how much is left, in 1K blocks, or with -h in sizes that read easily.','',
   '-h, --human-readable   print sizes in powers of 1024 (e.g., 1023M)',
   'FILE   show only the file system each FILE is on'],function(a){
+  if(!gopts('df',a,'aBiFhHklmPTtvx',['all/a','block-size=/B','inodes/i','human-readable/h','si/H','local/l','output?','portability/P','print-type/T','sync','no-sync','total','type=/t',
+    'exclude-type=/x','help','version'],'BFtx'))return; /* coreutils 9.7 df.c's options */
   var o=opts(a),h=o.has('h','human-readable'),D=DISKS,bad=false;
   if(o.ops.length){ /* the file system each is on: the mount point nearest above it, the kernel's own (proc, sysfs, devpts) included */
     var K=DISKS.concat([['proc',0,0,'/proc'],['sysfs',0,0,'/sys'],['devpts',0,0,'/dev/pts']]);
@@ -2898,6 +2989,12 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
   'x   lift the BSD-style "must have a tty" restriction: all your own processes',
   '-A, -e   select all processes',
   '-f   do full-format listing'],function(a,raw,w){
+  var GNU=/^(Group|User|cols|columns|context|cumulative|date-format|deselect|forest|format|group|header|headers|heading|headings|help|info|lines|no-headers?|no-headings?|noheaders?|noheadings?|pid|ppid|quick-pid|rows|sid|signames|sort|tty|user|version|width)$/;
+  if(a.some(function(x){return /^--/.test(x)&&!GNU.test(x.slice(2).split(/[:=]/)[0])})){ /* procps-ng 4.0.4 ps/parser.c: its long options are matched whole */
+    ['error: unknown gnu long option','','Usage:',' ps [options]','',' Try \'ps --help <simple|list|output|threads|misc|all>\'','  or \'ps --help <s|l|o|t|m|a>\'',' for additional help text.','',
+      'For more details see ps(1).'].forEach(function(l){err(l)});
+    P.status(1);return;
+  }
   var f=a.join(' '),bsd=a.length&&a[0].charAt(0)!=='-',x=bsd?a[0]:'',every=/a.*x|x.*a/.test(x)||/(^|\s)-\w*[eA]/.test(f),mine=self('ps '+a.join(' ')),R=procs().concat(shRows(),bgRows(mine[1]),[mine]);
   var T=P.st.user;
   if(!every)R=R.filter(function(r){return r[5]==='ttyS0'&&r[0]===T||bsd&&/x/.test(x)&&r[0]===T});
@@ -2923,6 +3020,9 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
 });
 cmd('top','/usr/bin','display Linux processes','top [options]',[
   'shows the machine at work: the uptime and load, the tasks, the processors and memory, and the busiest processes, redrawn every three seconds. q leaves. -b prints it once, as text, for a pipe or a file.'],function(a){
+  if(!gopts('top',a,'bcdEeHhinOopSsUuVw1',['batch-mode/b','cmdline-toggle/c','delay=/d','scale-summary-mem=/E','scale-task-mem=/e','threads-show/H','help/h','idle-toggle/i',
+    'iterations=/n','list-fields/O','sort-override=/o','pid=/p','accum-time-toggle/S','secure-mode/s','filter-any-user=/U','filter-only-euser=/u','version/V','width?/w',
+    'single-cpu-toggle/1'],'dEenopUu',null,function(t){err('top: '+t);P.queue(function(){P.status(1)});return null}))return; /* procps-ng 4.0.4 top.c: getopt's complaint, then bye_bye("") */
   var batch=a.some(function(x){return /^-[^-]*b/.test(x)});
   if(P.piped()&&!batch){err('top: failed tty get');return}
   var me=self('top'),cpu=[0,0];

@@ -1492,6 +1492,7 @@ core('pathchk',function(W){
 function ddNum(v){var m=/^(\d+)(c|w|b|kB|K|k|KiB|MB|M|MiB|GB|G|GiB)?$/.exec(v);if(!m)return NaN;return +m[1]*({c:1,w:2,b:512,kB:1000,K:1024,k:1024,KiB:1024,MB:1e6,M:1048576,MiB:1048576,GB:1e9,G:1073741824,GiB:1073741824}[m[2]]||1)}
 function siRate(x){var u=['B','kB','MB','GB','TB'],i=0;while(x>=1000&&i<u.length-1){x/=1000;i++}return (x>=100||i===0?String(Math.round(x)):x.toPrecision(x>=10?3:2))+' '+u[i]}
 core('dd',function(W){
+  var g=gopts('dd',W,'',['help','version'],'');if(!g)return;W=g.ops; /* getopt first: a word starting with - is an option, and only --help and --version are */
   var o={bs:null,ibs:512,obs:512,count:null,skip:0,seek:0,conv:'',status:'',iflag:'',oflag:''},iff=null,of=null;
   for(var i=0;i<W.length;i++){
     var m=/^([a-z]+)=([\s\S]*)$/.exec(W[i]);
@@ -1618,7 +1619,7 @@ core('nice',function(W){
   if(!runCmd('nice',cmdW,function(){NICE=was}))NICE=was;
 });
 core('nohup',function(W){
-  var g=gopts('nohup',W.slice(0,1).filter(function(x){return /^--/.test(x)&&x!=='--'}),'',[],'');if(!g)return;
+  var g=gopts('nohup',W.slice(0,1).filter(function(x){return /^-./.test(x)&&x!=='--'}),'',['help','version'],'',null,function(t){return P.tryHelp('nohup',t,125)});if(!g)return; /* options before the command only; a usage error is status 125 */
   if(W[0]==='--')W=W.slice(1);
   if(!W.length){P.tryHelp('nohup','missing operand',125);return}
   var tin=!P.stdin(),tout=!P.piped();
@@ -1992,6 +1993,7 @@ cmd('pwdx',function(a,raw,w){
   });
   if(bad)st(1);
 });
+var KU=['Usage: killall [OPTION]... [--] NAME...','       killall -l, --list','       killall -V, --version','','  -e,--exact          require exact match for very long names','  -I,--ignore-case    case insensitive process name match','  -g,--process-group  kill process group instead of process','  -y,--younger-than   kill processes younger than TIME','  -o,--older-than     kill processes older than TIME','  -i,--interactive    ask for confirmation before killing','  -l,--list           list all known signal names','  -q,--quiet          don\'t print complaints','  -r,--regexp         interpret NAME as an extended regular expression','  -s,--signal SIGNAL  send this signal instead of SIGTERM','  -u,--user USER      kill only process(es) running as USER','  -v,--verbose        report if the signal was successfully sent','  -V,--version        display version information','  -w,--wait           wait for processes to die','  -n,--ns PID         match processes that belong to the same namespaces','                      as PID','  -Z,--context REGEXP kill only process(es) having context','                      (must precede other arguments)','']; /* psmisc 23.7 killall's usage */
 cmd('killall',function(a,raw,w){
   var W=w.slice(1),sig=15,names=[],quiet=false,verbose=false,exact=false,inter=false;
   for(var i=0;i<W.length;i++){var x=W[i],m;
@@ -2000,10 +2002,14 @@ cmd('killall',function(a,raw,w){
     if(x==='-q'||x==='--quiet'){quiet=true;continue}if(x==='-v'||x==='--verbose'){verbose=true;continue}if(x==='-e'||x==='--exact'){exact=true;continue}if(x==='-i'||x==='--interactive'){inter=true;continue}
     if(x==='-l'||x==='--list'){P.say(['HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT','CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH POLL PWR SYS']);return}
     if((m=/^-([A-Z]+|\d+)$/.exec(x))&&sigNum(m[1])!==undefined){sig=sigNum(m[1]);continue}
-    if(x.charAt(0)==='-'){err("killall: invalid option -- '"+x.charAt(1)+"'");st(1);return}
+    if(/^--./.test(x)&&!['exact','ignore-case','process-group','younger-than','older-than','interactive','list','quiet','regexp','signal','user','verbose','version','wait','ns','context'].some(function(l){return l.indexOf(x.slice(2).split('=')[0])===0})){
+      KU.forEach(function(l){err(l)});st(1);return} /* psmisc 23.7: an unknown long option is its usage on the errors, nothing else (trixie) */
+    if(/^-[^-]/.test(x)&&'eIgyoilqrsuvVwnZ'.indexOf(x.charAt(1))<0){err(x.slice(1)+': unknown signal; killall -l lists signals.');st(1);return} /* any other letter is taken for a signal's name */
+    if(x==='--'){names=names.concat(W.slice(i+1));break}
+    if(x.charAt(0)==='-')continue; /* its other options change nothing here */
     names.push(x);
   }
-  if(!names.length){P.say(['Usage: killall [OPTION]... [--] NAME...','       killall -l, --list','       killall -V, --version','','  -e,--exact          require exact match for very long names','  -I,--ignore-case    case insensitive process name match','  -g,--process-group  kill process group instead of process','  -y,--younger-than   kill processes younger than TIME','  -o,--older-than     kill processes older than TIME','  -i,--interactive    ask for confirmation before killing','  -l,--list           list all known signal names','  -q,--quiet          don\'t print complaints','  -r,--regexp         interpret NAME as an extended regular expression','  -s,--signal SIGNAL  send this signal instead of SIGTERM','  -u,--user USER      kill only process(es) running as USER','  -v,--verbose        report if the signal was successfully sent','  -V,--version        display version information','  -w,--wait           wait for processes to die','  -n,--ns PID         match processes that belong to the same namespaces','                      as PID','  -Z,--context REGEXP kill only process(es) having context','                      (must precede other arguments)','']);st(1);return}
+  if(!names.length){P.say(KU);st(1);return}
   var L=procList(),fail=false;
   names.forEach(function(nm){
     var hit=L.filter(function(p){return p.comm===nm.slice(0,15)||p.cmd.split(' ')[0]===nm});

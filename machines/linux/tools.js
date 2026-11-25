@@ -1368,6 +1368,19 @@ cmd('file',function(a,raw,w){
   for(var i=0;i<W.length;i++){var x=W[i];
     if(end||x.charAt(0)!=='-'||x==='-'){ops.push(x);continue}
     if(x==='--'){end=true;continue}
+    if(/^--./.test(x)){ /* file 5.46's long options (file_opts.h), as getopt_long takes them; those not shown here change nothing */
+      var gl=D.gopts('file',[x],'',['help','version/v','magic-file?/m','uncompress/z','uncompress-noreport/Z','brief/b','checking-printout/c','exclude?/e','exclude-quiet?',
+        'files-from?/f','separator?/F','mime/i','apple','extension','mime-type','mime-encoding','keep-going/k','list/l','dereference/L','no-dereference/h','no-buffer/n','no-pad/N',
+        'print0/0','preserve-date/p','parameter?/P','raw/r','special-files/s','no-sandbox/S','compile/C','debug/d'],'',null,function(t){err('file: '+t);fileUsage();st(1);return null});
+      if(!gl)return;
+      var k=Object.keys(gl.o).filter(function(n){return n.length>1})[0];
+      if(/^(magic-file|exclude|exclude-quiet|files-from|separator|parameter)$/.test(k)&&gl.v[k]===undefined){gl.v[k]=W[++i];if(gl.v[k]===undefined){err("file: option '--"+k+"' requires an argument");fileUsage();st(1);return}}
+      if(k==='separator'){sep=gl.v[k];continue}
+      if(k==='uncompress'){z=true;continue}
+      if(k==='no-dereference'){deref=false;continue}
+      if(!/^(brief|mime|mime-type|dereference|version|help)$/.test(k))continue;
+      x='--'+k;
+    }
     if(x==='--brief'){brief=true;continue}if(x==='--mime'){mime=1;continue}if(x==='--mime-type'){mime=2;continue}if(x==='--dereference'){deref=true;continue}
     if(x==='--version'){say(['file-5.46','magic file from /usr/share/misc/magic']);return}
     if(x==='--help'){say(['Usage: file [OPTION...] [FILE...]','Determine type of FILEs.','','      --help                 display this help and exit','  -v, --version              output version information and exit','  -m, --magic-file LIST      use LIST as a colon-separated list of magic','                               number files','  -z, --uncompress           try to look inside compressed files','  -b, --brief                do not prepend filenames to output lines','  -i, --mime                 output MIME type strings (--mime-type and','                               --mime-encoding)','      --mime-type            output the MIME type','  -L, --dereference          follow symlinks','  -h, --no-dereference       don\'t follow symlinks (default)','','Report bugs to https://bugs.astron.com/']);return}
