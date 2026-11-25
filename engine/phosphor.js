@@ -6476,11 +6476,10 @@ function filec(list){
 }
 function intEcho(open){ /* the tty's ^C for a running command (bash, dash), where the terminal's cursor is: after a whole line, at the start of the next.
                            open: the shell goes on, and what comes next goes on in that line */
-  if(PH.echoCtl&&!PH.echoCtl())return;
   var ln=cursor.parentNode;if(!ln)return;
   var typing=GL.n>0&&ln===out.lastElementChild&&ln.opening;
   if(!(OPEN&&OPEN===ln)&&!typing){ln=document.createElement('div');ln.className='line';ln.appendChild(cursor);out.appendChild(ln);trim(out,240)}
-  atCursor('^C');if(open&&ln===out.lastElementChild&&!typing)OPEN=JOIN=ln;
+  atCursor(PH.echoCtl&&!PH.echoCtl()?'':'^C');if(open&&ln===out.lastElementChild&&!typing)OPEN=JOIN=ln; /* -echoctl (Linux): the tty echoes the ^C character itself, which shows nothing, so the shell's newline after it leaves the line blank */
 }
 function intDrop(){ /* dash reading its line: the tty echoes ^C and throws away what was typed, and the read goes on in the same line */
   if(bufNode&&bufNode.parentNode)bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()+(PH.echoCtl&&!PH.echoCtl()?'':'^C')),bufNode);
