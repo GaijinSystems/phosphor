@@ -700,11 +700,11 @@ function hasFn(e){
   e.hf=r;return r;
 }
 /* Where FORTRAN-20 V10 puts a program, for the places its messages give (MAIN.+17, PC 177): from 140 on, each unit's
-   low segment (a word; the variables; a word for each unit and FORMAT pair the I/O statements use (WRITE(5,30) and
-   PRINT 30 take two, TYPE 20 three times one), for each literal the code, an I/O list or a call uses (MOVE
-   2,[777766000001] for a DO loop, [202622077174] for 3.14159, [1] for WRITE(5,10) 1, [202400000000] for CALL S(2.0), not one for SQRT(2.0)) and
-   for each DO loop without one, or for each library function called if there are more of those (SQRT), at least
-   one such word unless CHARACTER constants follow; each CHARACTER constant the statements use, a word for its
+   low segment (a word; the variables; a word for each unit number the I/O statements name as a constant, whatever the
+   FORMATs and whether they read or write (WRITE(5,30) and PRINT 30 take two, TYPE 90 and TYPE 91 one, READ(5,10) and
+   WRITE(5,10) one, WRITE(IU,10) none, WRITE(IU+1,10) its temporary), for each literal the code, an I/O list or a call uses (MOVE
+   2,[777766000001] for a DO loop, [202622077174] for 3.14159, [1] for WRITE(5,10) 1, [202400000000] for CALL S(2.0) and for SQRT(2.0),
+   [026264057000] for X**3000000000, none for a library function as such) and for each DO loop without one; each CHARACTER constant the statements use, a word for its
    text and one more; the FORMATs, their length and text; two words describing each CHARACTER constant and variable), a
    subprogram's name word, then its code and argument blocks. The code is counted the way the compiler writes it for
    plain statements: MAIN.'s three words at the start, a value kept in a register from one statement to the next, a power
@@ -728,7 +728,7 @@ function layoutUnits(units){
     var c=codeOf(u),low=1,cc=0;
     Object.keys(u.vars).forEach(function(n){var v=u.vars[n];if(v.sfarg||v.atl)return;low+=v.dummy?(v.ty==='C'?2:1):words(v)+(v.ty==='C'?2:0)});
     u.stmts.forEach(function(s){(s.raw||'').replace(/'((?:[^']|'')*)'/g,function(x,t){cc++;low+=Math.ceil(t.replace(/''/g,"'").length/5)+3})}); /* 'HELLO' at 10, 'AB' at 12 (FORTRAN-20 V10 under KLH10) */
-    low+=c.dos+(c.sv?1:0)+c.iofs+Math.max(c.lits,Object.keys(c.ext).length)+(u.fmtw||0); /* a function's own name has its word too (*F 1 in FUNCTION F); .A0016 only where register 16 is saved; nothing more in a unit with no I/O, literals or library calls (S1 after MAIN. and S0 at PC 163) */
+    low+=c.dos+(c.sv?1:0)+c.iofs+c.lits+(u.fmtw||0); /* a function's own name has its word too (*F 1 in FUNCTION F); .A0016 only where register 16 is saved; nothing more in a unit with no I/O, literals or library calls (S1 after MAIN. and S0 at PC 163) */
     at+=low;if(u.kind!=='program')at++;
     u.base=at;at+=c.words+c.args;u.end=at;
   });
@@ -744,7 +744,7 @@ function codeOf(u,sv){ /* sv: the unit saves register 16 (MOVEM 16,.A0016 first,
   function leaf(e){return e.k==='v'||e.k==='c'||e.k==='cv'&&e.e.k==='c'||e.k==='neg'&&e.e.k==='c'}
   function call(nargs){off+=2;if(nargs)args+=1+nargs;else if(!zb){zb=true;args+=2}regs={}} /* a call without arguments: XMOVEI 16,1M, the one block 0,,0 and 1M: 0,,0 all such calls (and EXIT.) share */
   function drop(v){Object.keys(regs).forEach(function(k){if(k==='v:'+v||k.indexOf('"k":"el"')>=0&&k.indexOf('"v":"'+v+'"')>=0)delete regs[k]})} /* V changed: its value, and the elements it names or indexes, no longer in a register */
-  function argl(x){if(x.k!=='v'&&x.k!=='el'&&rank(x.ty))lits[key(x)]=true} /* a constant passed to a subroutine or function of the program is a literal: CALL S(2.0) passes [202400000000] (one passed to a library function such as SQRT is not counted apart from the function) */
+  function argl(x){if(x.k!=='v'&&x.k!=='el'&&rank(x.ty))lits[key(x)]=true} /* a constant passed to a subroutine or function, the program's or the library's, is a literal: CALL S(2.0) and SQRT(2.0) pass [202400000000] */
   function lit(e){ /* a constant that fits no immediate instruction (MOVEI, MOVNI, MOVSI, FADRI) is a literal */
     var c=e.k==='c'?e:e.e,v=c.v;
     if(e.k==='cv')v=convV(c.v,c.ty,e.ty);
@@ -792,12 +792,12 @@ function codeOf(u,sv){ /* sv: the unit saves register 16 (MOVEM 16,.A0016 first,
         return;
       case 'pow':
         if(e.b.k==='c'&&e.b.ty==='I'&&e.b.v>=0&&e.b.v<=4096){ex(e.a);e.pc=off;off+=e.b.v<2?(e.b.v?0:1):powChain(e.b.v).length;return}
-        if(!leaf(e.a))ex(e.a),off++;if(!leaf(e.b))ex(e.b),off++;
-        e.pc=off+1;off+=2;args+=3;return; /* EXP1., EXP2. or EXP3. */
+        [e.a,e.b].forEach(function(x){if(!leaf(x))ex(x),off++;else argl(x)});
+        e.pc=off+1;off+=2;args+=3;return; /* EXP1., EXP2. or EXP3.; a constant passed to it is a literal (X**3000000000 and I**3000000000 share 400100,,[026264057000]) */
       case 'in':
         if(CONVFN[e.n]&&e.a.length===1&&e.a[0].k==='cv'){ex(e.a[0]);e.pc=off-1;return} /* FLOAT(S): the conversion itself, FLTR 2,S */
         if(INLINEFN[e.n]){e.a.forEach(function(x){ex(x)});e.pc=off;off++;return}
-        e.a.forEach(function(x){if(!leaf(x))ex(x),off++});ext[e.n]=true;e.pc=off+1;call(e.a.length);return;
+        e.a.forEach(function(x){if(!leaf(x))ex(x),off++;else argl(x)});ext[e.n]=true;e.pc=off+1;call(e.a.length);return; /* SQRT(2.0): 400200,,[202400000000] */
       case 'fn':e.a.forEach(function(x){if(!leaf(x))ex(x),off++;else argl(x)});e.pc=off+1;call(e.a.length);return;
       default:(e.a&&e.a.k?[e.a,e.b]:[]).forEach(function(x){if(x&&x.k)ex(x)});off+=2;return;
     }
@@ -878,7 +878,7 @@ function codeOf(u,sv){ /* sv: the unit saves register 16 (MOVEM 16,.A0016 first,
         drop(s.t.v);if(s.t.k==='v'||s.t.k==='el'&&s.t.ty!=='C'&&s.e.k!=='v')regs[key(s.t)]=true; /* the value stored stays in its register: IA(I)=I*I leaves IA(I) in 3; IA(I)=I leaves I there, and K=K+IA(I) loads the element again */
         break;
       case 'io':
-        iofs[(s.kw==='TYPE'||s.kw==='ACCEPT'||s.kw==='PRINT'?s.kw:sig(s.unit))+'|'+(typeof s.fmt==='object'&&s.fmt?sig(s.fmt.e):s.fmt)]=true; /* a low-segment word for each unit and FORMAT pair */
+        if(!s.unit||s.unit.k!=='v')iofs[s.kw==='TYPE'||s.kw==='ACCEPT'||s.kw==='PRINT'?s.kw:sig(s.unit)]=true; /* a low-segment word for each unit given as a constant (TYPE -1, ACCEPT -4, PRINT -3, 5), shared by every FORMAT and by reads and writes; none for a variable; .Q0000 for an expression (FORTRAN-20 V10 under KLH10) */
         s.list.forEach(function(x){if(x.k==='ido'){off+=4;return}if(leaf(x)&&x.k!=='v'&&rank(x.ty))lits[key(x)]=true;if(s.op==='w'&&!leaf(x)&&x.k!=='el')ex(x),off++}); /* a constant in the list: 401100,,[1] */
         if(s.unit&&!leaf(s.unit))ex(s.unit),off++;
         s.ioAt=off+1;args+=3;
