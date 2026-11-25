@@ -43,6 +43,39 @@ function wrap(ip,xp,t){
   return r+rem;
 }
 
+/* ---------- h2xs's scans of a header: its regexes' matches, found in one pass each ---------- */
+function isLT(c){return c==='\n'||c==='\r'||c==='\u2028'||c==='\u2029'}
+function stripComments(t){ /* t.replace(/\/\*[^*]*\*+([^/*][^*]*\*+)*\/|("(\\.|[^"\\])*"|'(\\.|[^'\\])*'|.[^/"'\\]*)/g,(a0,a1,a2)=>a2||''), in one pass:
+     a comment goes; a string, or anything else, stays */
+  var n=t.length,o=[],p=0,last=0,cEnd=-2,fail={'"':-1,"'":-1};
+  function strEnd(qc,k){for(;k<n;){var ch=t.charAt(k);if(ch===qc)return k;if(ch==='\\'){if(k+1<n&&!isLT(t.charAt(k+1))){k+=2;continue}fail[qc]=k;return -1}k++}fail[qc]=n;return -1}
+  while(p<n){var c=t.charAt(p);
+    if(c==='/'&&t.charAt(p+1)==='*'){if(cEnd===-2||cEnd>=0&&cEnd<p+2)cEnd=t.indexOf('*/',p+2);
+      if(cEnd>=0){o.push(t.slice(last,p));p=last=cEnd+2;continue}}
+    if(c==='"'||c==="'"){var e=fail[c]>=p+1?-1:strEnd(c,p+1);if(e>=0){p=e+1;continue}}
+    if(isLT(c)){p++;continue}
+    for(p++;p<n;p++){c=t.charAt(p);if(c==='/'||c==='"'||c==="'"||c==='\\')break}}
+  o.push(t.slice(last));return o.join('')}
+function lineComments(s){ /* s.replace(/\/\*.*?(\*\/|\n)|\/\/.*\/g,'') for a line's rest (no newline in it), in one pass */
+  var o='',p=0,a=-2,b=-2;
+  for(;;){if(a!==-1&&a<p)a=s.indexOf('/*',p);if(b!==-1&&b<p)b=s.indexOf('//',p);
+    if(a>=0&&(b<0||a<b)){var c=s.indexOf('*/',a+2);if(c<0){a=-1;continue}o+=s.slice(p,a);p=c+2;continue}
+    if(b>=0){o+=s.slice(p,b);p=s.length}
+    break}
+  return o+s.slice(p)}
+function enums(src){ /* [name, body] of each match of /\benum\s*([\w_]*)\s*\{\s([^}]+)\}/g, in one pass */
+  var r=[],n=src.length,p=0,cEnd=-2,W=/\w/,S=/\s/;
+  for(;;){var i=src.indexOf('enum',p);if(i<0)break;p=i+1;
+    if(i>0&&W.test(src.charAt(i-1)))continue;
+    var j=i+4;while(j<n&&S.test(src.charAt(j)))j++;
+    var k=j;while(k<n&&W.test(src.charAt(k)))k++;
+    var l=k;while(l<n&&S.test(src.charAt(l)))l++;
+    if(src.charAt(l)!=='{'||l+1>=n||!S.test(src.charAt(l+1)))continue;
+    var x=l+2;if(cEnd===-2||cEnd>=0&&cEnd<x)cEnd=src.indexOf('}',x);
+    if(cEnd<=x)continue;
+    r.push([src.slice(j,k),src.slice(x,cEnd)]);p=cEnd+1}
+  return r}
+
 /* ---------- ExtUtils::Constant 0.25 (Constant.pm, Constant/Base.pm 0.07, Constant/XS.pm 0.03, Constant/Utils.pm 0.04) ---------- */
 var XSC={'':'',IV:'PUSHi(iv)',UV:'PUSHu((UV)iv)',NV:'PUSHn(nv)',PV:'PUSHp(pv, strlen(pv))',PVN:'PUSHp(pv, iv)',SV:'PUSHs(sv)',YES:'PUSHs(&PL_sv_yes)',NO:'PUSHs(&PL_sv_no)',UNDEF:''};
 var XST={IV:'*iv_return = ',UV:'*iv_return = (IV)',NV:'*nv_return = ',PV:'*pv_return = ',PVN:['*pv_return = ','*iv_return = (IV)'],SV:'*sv_return = ',YES:null,NO:null,UNDEF:null};
@@ -325,7 +358,7 @@ function lsNames(dir){var n=node(dir);return n&&n.type==='d'&&n.kids?Object.keys
 function globSort(L){ /* File::Glob's order: case folded, then as they are */
   return L.sort(function(a,b){var x=a.toLowerCase(),y=b.toLowerCase();return x<y?-1:x>y?1:a<b?-1:a>b?1:0});
 }
-function perlNum(s){return /^\s*[+-]?(\d+\.?\d*([eE][+-]?\d+)?|\.\d+([eE][+-]?\d+)?|inf(inity)?|nan)\s*$/i.test(s)}
+function perlNum(s){return /^\s*[+-]?(\d+(\.\d*)?([eE][+-]?\d+)?|\.\d+([eE][+-]?\d+)?|inf(inity)?|nan)\s*$/i.test(s)}
 function numShow(v){var o='',i=0;for(;i<v.length&&o.length<56;i++){var ch=v.charCodeAt(i);if(ch>127){o+='M-';ch&=127}o+=ch===10?'\\n':ch===13?'\\r':ch===12?'\\f':ch===92?'\\\\':ch===0?'\\0':ch<32||ch===127?'^'+String.fromCharCode(ch^64):String.fromCharCode(ch)}return o+(i<v.length?'...':'')}
 function ctime(d){
   function p2(v){return String(v).padStart(2,'0')}
@@ -389,7 +422,7 @@ function first(argv,S){
     path_h.push(arg);
   }
   if(!(path_h.length||T(n)))usage('Must supply header file or module name\n');
-  var fmask=null;
+  var fmask=null,eRe=null,pRe=null; /* -e's and -p's patterns, made when first used */
   function rx(src,line){try{return D.safeRe(src)}catch(er){
     var dep=[],i,cl=-1;for(i=0;i<src.length;i++){var ch=src.charAt(i);if(ch==='\\'){i++;continue}if(ch==='(')dep.push(i);else if(ch===')'){if(dep.length)dep.pop();else{cl=i;break}}}
     var at=cl>=0?cl+1:dep.length?dep[0]+1:src.length;
@@ -426,34 +459,33 @@ function first(argv,S){
         l=l.replace(/\?\?=/g,'#').replace(/\?\?!/g,'|').replace(/\?\?'/g,'^').replace(/\?\?\(/g,'[').replace(/\?\?\)/g,']').replace(/\?\?-/g,'~').replace(/\?\?\//g,'\\').replace(/\?\?</g,'{').replace(/\?\?>/g,'}');
         var mm2=/^[ \t]*#[ \t]*define\s+([$\w]+)\b(?!\()\s*(?=[^"\s])(.*)/.exec(l);
         if(!mm2)return;
-        var def=mm2[1],rest=mm2[2].replace(/\/\*.*?(\*\/|\n)|\/\/.*/g,'').replace(/^\s+/,'').replace(/\s+$/,'');
+        var def=mm2[1],rest=lineComments(mm2[2]).replace(/^\s+/,'').replace(/\s+$/,'');
         if(rest===''){if(T(dbg))outp('Skip empty '+def+'\n');return}
         if(/"/.test(rest)){if(T(dbg))outp('Skip stringy '+def+' => '+rest+'\n');return}
         if(T(dbg))outp('Matched '+l+' ('+def+')\n');
         var nm=def;
         if(/^_.*_h_*$/i.test(nm))return;
         if(p!==undefined){
-          if(!rx('^'+p+'(\\d)',850).test(nm)){var r2=rx('^'+p,851);if(r2.test(nm))nm=nm.replace(r2,'')}
+          if(!pRe)pRe=[rx('^'+p+'(\\d)',850)];if(!pRe[0].test(nm)){if(!pRe[1])pRe[1]=rx('^'+p,851);if(pRe[1].test(nm))nm=nm.replace(pRe[1],'')}
           else warn("can't remove "+p+" prefix from '"+nm+"'!\n");
         }
         if(!fmask||fmask.test(nm)){if(T(dbg)&&fmask)outp('... Passes mask of -M.\n');cnames[nm]=cnames[nm]&&typeof cnames[nm]!=='object'?cnames[nm]+1:1}
       });
       if(e!==undefined&&!T(e))return;
       evals++; /* eval 'use Fcntl qw/SEEK_SET/; SEEK_SET' */
-      var src=text.replace(/\/\*[^*]*\*+([^/*][^*]*\*+)*\/|("(\\.|[^"\\])*"|'(\\.|[^'\\])*'|.[^/"'\\]*)/g,function(a0,a1,a2){return a2||''});
+      var src=stripComments(text);
       src=src.replace(/\/\/.*$/gm,'');
-      var re=/\benum\s*([\w_]*)\s*\{\s([^}]+)\}/g,em;
-      while((em=re.exec(src))){
-        if(T(e)&&rx(e,882).test(em[1]))continue;
+      enums(src).forEach(function(em){
+        if(T(e)&&(eRe||(eRe=rx(e,882))).test(em[0]))return;
         var val=0;
-        em[2].split(',').forEach(function(item){
+        em[1].split(',').forEach(function(item){
           if(/^\s*$/.test(item))return;
           var km=/(\w+)\s*(?:=\s*(.*))?/.exec(item),key=km?km[1]:'';
           if(km&&km[2])val=km[2];
           else{if(typeof val==='string'&&!perlNum(val))warn('Argument "'+numShow(val)+'" isn\'t numeric in addition (+) at /usr/bin/h2xs line 887.\n');val=1+(parseFloat(val)||0)} /* the value itself is only kept for -x */
           cnames[key]=km?{name:key,macro:1}:{name:'',macro:1,undef:true}; /* an item with no word in it: its name is undef */
         });
-      }
+      });
     });
   }
   /* the extension's directory: in ./ext when there is one */

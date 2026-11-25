@@ -66,10 +66,33 @@ function nameHashes(u,name){ /* X509_NAME_hash_ex (SHA-1 of the canonical form) 
     var enc=avas.map(function(a){var x=kids(u,a);if(!x||x.length<2)return null;return tlv(0x30,Array.prototype.slice.call(u,x[0].start,x[0].end).concat(canonValue(u,x[1])))});
     if(enc.some(function(e){return !e}))return null;
     enc.sort(function(a,b){for(var k=0;k<Math.min(a.length,b.length);k++)if(a[k]!==b[k])return a[k]-b[k];return a.length-b.length});
-    canon=canon.concat(tlv(0x31,[].concat.apply([],enc)))}
+    var set=[];enc.forEach(function(e){for(var z=0;z<e.length;z++)set.push(e[z])});set=tlv(0x31,set);for(var z=0;z<set.length;z++)canon.push(set[z])}
   function h(d){return ('0000000'+((d[0]|d[1]<<8|d[2]<<16|d[3]<<24)>>>0).toString(16)).slice(-8)}
   return {hash:h(sha1(canon)),old:h(md5(Array.prototype.slice.call(u,name.start,name.end)))}}
-function pemBlocks(text){var r=[],re=/-----BEGIN ([^\n]*?)-----\n?([\s\S]*?)-----END \1-----/g,m;while((m=re.exec(text)))r.push({label:m[1],body:m[2]});return r}
+var PEMC={t:null,r:null};
+function pemBlocks(text){ /* the blocks /-----BEGIN ([^\n]*?)-----\n?([\s\S]*?)-----END \1-----/g finds, in one pass over the text: a BEGIN's label ends at
+     a "-----" on its line (the first 8 tried, shortest first), and its block at the first END after it with the same label */
+  if(PEMC.t===text)return PEMC.r;
+  var n=text.length,r=[],CAP=8,B=[],E=[],p;
+  for(p=text.indexOf('-----BEGIN ');p>=0;p=text.indexOf('-----BEGIN ',p+11))B.push(p);
+  if(B.length)for(p=text.indexOf('-----END ');p>=0;p=text.indexOf('-----END ',p+9))E.push(p);
+  if(B.length&&E.length){
+    var M=1<<25,PR=33554393,BS=256+Math.floor(Math.random()*(PR-512)),H=new Int32Array(n+1),PW=new Int32Array(n+1),i,k;PW[0]=1;
+    for(i=0;i<n;i++){H[i+1]=(H[i]*BS+text.charCodeAt(i))%PR;PW[i+1]=PW[i]*BS%PR}
+    var key=function(s,q){var h=(H[q]-H[s]*PW[q-s]%PR+PR)%PR;return h+((q-s)&31)*M};
+    var cands=function(list,off,each){var nl=-1;list.forEach(function(m,x){var s=m+off,c=0;if(nl<s){nl=text.indexOf('\n',s);if(nl<0)nl=n}
+      for(var q=text.indexOf('-----',s);q>=0&&q<nl&&c<CAP;q=text.indexOf('-----',q+1),c++)each(x,s,q)})};
+    var CB=B.map(function(){return []}),want=new Set(),ends=new Map();
+    cands(B,11,function(x,s,q){var kq=key(s,q);CB[x].push(q,kq);want.add(kq)});
+    cands(E,9,function(x,s,q){var kq=key(s,q);if(!want.has(kq))return;var l=ends.get(kq);if(l)l.push(E[x]);else ends.set(kq,[E[x]])});
+    var pos=0;
+    for(i=0;i<B.length;i++){if(B[i]<pos)continue;var s=B[i]+11,cb=CB[i];
+      for(k=0;k<cb.length;k+=2){var q=cb[k],l=ends.get(cb[k+1]);if(!l)continue;var len=q-s,b=q+5;if(text.charAt(b)==='\n')b++;
+        var lo=0,hi=l.length;while(lo<hi){var mid=(lo+hi)>>1;if(l[mid]<b)lo=mid+1;else hi=mid}
+        for(;lo<l.length;lo++){var e=l[lo];if(text.startsWith('-----',e+9+len)&&text.substr(e+9,len)===text.substr(s,len))break}
+        if(lo<l.length){r.push({label:text.substr(s,len),body:text.slice(b,e)});pos=e+9+len+5;break}}}
+  }
+  PEMC.t=text;PEMC.r=r;return r}
 function b64(s){s=s.replace(/[\s]/g,'');if(/[^A-Za-z0-9+\/=]/.test(s))return null;try{var t=atob(s),u=new Uint8Array(t.length);for(var i=0;i<t.length;i++)u[i]=t.charCodeAt(i);return u}catch(e){return null}}
 function x509Of(text,crl){ /* openssl x509 (or crl) -in: the first certificate (CRL) of the file, as {der, name}, or the error it prints */
   var want=crl?/^X509 CRL$/:/^(X509 |TRUSTED |)CERTIFICATE$/,bl=pemBlocks(text),seen=bl.length>0;
