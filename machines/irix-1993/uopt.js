@@ -23,10 +23,15 @@
    - the variables, the parameters and the kept expressions are given registers by what each saves, counted in the blocks where it is
      live (eight times as much a loop deeper): $2 and $3, the argument registers the parameters leave free, then the rest of the
      caller-saved ones, never $2 for a parameter nor in a block that sets the value returned (unless the value is a call's result),
-     each the lowest one free in all its blocks (those given callee-saved registers by what they save per block); one live across
+     each the lowest one free in all its blocks (by what they save per block: those given callee-saved registers, and in a
+     function that calls, those whose ranges meet four or more others', before the rest); one live across
      calls (or set at a loop's foot and passed to the loop's call) gets a callee-saved register, or a register in each piece
-     between the calls with a store before and a load after, or stays in memory, whichever saves more. A global in a register is
-     loaded where the function starts and stored where its range ends, or along the jump that leaves it.
+     between the calls with a store before and a load after, or stays in memory, whichever saves more. Floating-point ones: the
+     register of a call's argument they are passed in, $f0, $f2, $f16, $f18, then the rest; a parameter (never in $f0) and one
+     passed to a call try $f12 and $f14 before the others. A global's range runs from where it is first met (as the function
+     starts, or after a call, which may read and set it) to its last use; it is loaded where the range starts, at the start of
+     the block (or at the end of each block before a join that has not got it), and stored where the range ends when it is set
+     somewhere in the function and memory is read before it is set again (before a call, as the call is made).
    ugen then works out what is left in the registers uopt leaves it. (From the real compiler's output, uopt -O2 of IRIX 4.0.5F under
    a MIPS emulator, for small functions written to show each of these.)
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
@@ -68,7 +73,7 @@ function key(e){ /* the same key for the same computation */
     case 'lda':return 'A'+e.s.key+':'+(e.off||0);
     case 'ldstr':return 'S'+e.id+':'+(e.off||0);
     case 'fnaddr':return 'N'+e.name;
-    case 'lod':{var x=e.x;if(x.t==='var')return 'V'+x.s.key+':'+x.off+':'+tsig(e.ty);if(x.t==='str')return 'L'+x.id+':'+x.off+':'+tsig(e.ty);return '['+key(x.a)+']'+x.off+':'+tsig(e.ty)+(x.bits?'b'+x.bits.sh+'.'+x.bits.w:'')+(x.rel?'@'+x.rel.key:'')}
+    case 'lod':{var x=e.x;if(x.t==='var')return 'V'+x.s.key+':'+x.off+':'+tsig(e.ty);if(x.t==='str')return 'L'+x.id+':'+x.off+':'+tsig(e.ty);return '['+key(x.a)+']'+x.off+':'+tsig(e.ty)+(x.bits?'b'+x.bits.sh+'.'+x.bits.w:'')+(x.rel?'@'+x.rel.key:'')+(x.bwT?'T':'')}
     case 'op':return '('+e.op+tsig(e.ty)+(e.exact?'x':'')+' '+key(e.a)+' '+key(e.b)+')';
     case 'cmp':return '(cmp'+e.op+tsig(e.ty)+' '+key(e.a)+' '+key(e.b)+')';
     case 'neg':case 'bnot':case 'lnot':return '('+e.t+tsig(e.ty)+' '+key(e.a)+')';
@@ -119,6 +124,39 @@ function U(IR,X){
     A0.refs=(A0.refs||0)+(B0.refs||0);L.splice(li+1,1);li--;
   }
 
+  /* ---------- a bit-field is worked on in the word that holds it: read, it is the word shifted up and then down; set to a
+     constant, the word with the field's bits cleared and the constant's set; set to anything else, the word with the bits that
+     differ flipped (((v ^ (w >> at)) << (32 - width)) >> (32 - width - at)) ^ w, the word read once when it is reached through
+     a pointer ---------- */
+  (function(){
+    var UI={k:'i',sz:4,u:true},nB=0;
+    function C(v){return {t:'c',v:v|0,ty:INT}}
+    function op(o,a,b,ty){return {t:'op',op:o,a:a,b:b,ty:ty||UI}}
+    function word(x){return Object.assign({},x,{bits:null,ty:UI,bw:true},x.t==='ind'?{a:low(x.a)}:{})}
+    function wl(x){return {t:'lod',x:x,ty:UI}}
+    function is(x){return !!x&&!!x.bits&&x.ty.sz===4&&x.ty.k==='i'}
+    function low(e){return map(e,function(n){
+      if(n.t!=='lod'||!is(n.x))return;
+      var b=n.x.bits,up=32-b.sh-b.w,e=wl(word(n.x));if(up)e=op('shl',e,C(up));
+      return op('shr',e,C(32-b.w),{k:'i',sz:4,u:!!n.x.ty.u});
+    })}
+    for(var i=0;i<L.length;i++){
+      var x=L[i];
+      if(x.k==='str'&&is(x.d)){
+        var b=x.d.bits,m=((Math.pow(2,b.w)-1)*Math.pow(2,b.sh))>>>0,v=low(x.e),d=word(x.d),e;
+        if(v.t==='c'){var c2=(i32(v.v)*Math.pow(2,b.sh))&m;e=op('and',wl(d),C(~m));if(c2)e=op('or',e,C(c2))}
+        else{
+          var W=wl(d);
+          if(d.t==='ind'){var T={key:'B'+(nB++),where:'t',ty:INT,tmp:true},tv={t:'var',s:T,off:0,ty:INT};
+            L.splice(i,0,{k:'str',d:tv,e:tag(wl(Object.assign({},d,{bwT:true})),x.ix),ix:x.ix});i++;W={t:'lod',x:tv,ty:INT}}
+          var r=32-b.w-b.sh;e=op('shl',op('xor',v,b.sh?op('shr',W,C(b.sh)):W),C(32-b.w));if(r)e=op('shr',e,C(r));e=op('xor',e,W);
+        }
+        x.d=d;x.e=tag(e,x.ix);continue;
+      }
+      stMap(x,function(e){return tag(low(e),x.ix)});
+    }
+  })();
+
   /* ---------- g = f(); ... g ...: the reads that follow take the value stored, from where the call left it ---------- */
   (function(){
     var nT=0;
@@ -165,17 +203,18 @@ function U(IR,X){
     function agg(s){return !!s&&s.where==='l'&&!s.tmp&&!!s.sym&&!!s.sym.type&&!scalar(s.sym.type)}
     function no(s){A.set(s,null)}
     function note(v,ty){if(v.t!=='var'||!agg(v.s)||A.get(v.s)===null)return;if(v.bits||v.whole||!ty||!scalar(ty)||v.off==null){no(v.s);return}
-      if(!A.has(v.s))A.set(v.s,new Map());A.get(v.s).set(v.off+':'+tsig(ty),{off:v.off,ty:ty})}
+      if(!A.has(v.s))A.set(v.s,new Map());var k=v.off+":"+sg(ty),o=A.get(v.s).get(k);A.get(v.s).set(k,{off:v.off,ty:o?o.ty:ty,bw:!!(v.bw||o&&o.bw)})}
     function scan(e){walk(e,function(n){if(n.t==='lda')no(n.s);else if(n.t==='lod'&&n.x.t==='var')note(n.x,n.ty)})}
     L.forEach(function(x){stExprs(x).forEach(scan);if(x.k==='str'&&x.d.t==='var')note(x.d,x.d.ty);
       if(x.k==='narrow'||x.k==='switch')[x.s,x.t&&x.t.s].forEach(function(s){if(s&&A.has(s))no(s)})});
     var E=new Map();
     A.forEach(function(m,s){if(!m)return;var r=Array.from(m.values()).sort(function(a,b){return a.off-b.off});
       for(var i=1;i<r.length;i++)if(r[i].off<r[i-1].off+r[i-1].ty.sz){s.ovl=true;return} /* places that overlap (a union): the whole stays in memory */
-      r.forEach(function(p){E.set(s.key+':'+p.off+':'+tsig(p.ty),{key:s.key+'@'+p.off+':'+tsig(p.ty),where:'l',sym:{type:p.ty,name:(s.sym.name||'')+'@'+p.off},elem:{s:s,off:p.off,ty:p.ty}})});
+      r.forEach(function(p){E.set(s.key+':'+p.off+':'+sg(p.ty),{key:s.key+'@'+p.off+':'+sg(p.ty),where:'l',sym:{type:p.ty,name:(s.sym.name||'')+'@'+p.off},elem:{s:s,off:p.off,ty:p.ty,bw:p.bw}})});
     });
     if(!E.size)return;
-    function el(v,ty){return v.t==='var'&&ty?E.get(v.s.key+':'+v.off+':'+tsig(ty)):null}
+    function el(v,ty){return v.t==='var'&&ty?E.get(v.s.key+':'+v.off+':'+sg(ty)):null}
+    function sg(ty){return ty.k==='i'&&ty.sz===4?'i4':tsig(ty)} /* (a word read as int or as unsigned is one place) */
     function sub(e){return map(e,function(n){if(n.t==='lod'&&n.x.t==='var'){var q=el(n.x,n.ty);if(q)return Object.assign({},n,{x:Object.assign({},n.x,{s:q,off:0})})}})}
     L.forEach(function(x){stMap(x,sub);if(x.k==='str'&&x.d.t==='var'){var q=el(x.d,x.d.ty);if(q)x.d=Object.assign({},x.d,{s:q,off:0})}});
   })();
@@ -190,7 +229,7 @@ function U(IR,X){
     if(bad.has(s))return;
     if(!s.tmp&&(X.addrTaken.has(s.sym)||!/^[lprg]$/.test(s.where)))return;
     if(!s.tmp&&s.where==='p'&&!s.pr)return;
-    if(!s.tmp&&(s.where==='p'||s.where==='r')&&(X.va||s.pr&&s.pr.r==null&&s.pr.fr==null))return; /* va_arg finds the arguments in memory; one passed on the stack stays there */
+    if(!s.tmp&&(s.where==='p'||s.where==='r')&&(X.va||s.pr&&s.pr.r==null&&s.pr.fr==null&&!s.pr.free))return; /* va_arg finds the arguments in memory; one passed on the stack stays there */
     cand.set(s,{s:s,ty:s.tmp?s.ty:s.sym.type,glob:s.where==='g',param:s.where==='p'||s.where==='r',n:ord++,rv:!s.tmp&&!!s.sym.rv});
   });
   function cv(x){return x&&x.t==='var'?cand.get(x.s):null} /* the candidate an lvalue names */
@@ -284,7 +323,7 @@ function U(IR,X){
     })});
     if(!facts.length)return false;
     function blockOnly(f){ /* an expression (not a variable's load) that reads memory or a global is used for its variable only in its own block */
-      var e=f.st.e;if(f.loc)return true;if(copyPhase===1&&isCopy(f))return true;if(leaf(e)||e.t==='lod'&&e.x.t==='var')return false;var r=reads(e);return r.glob||r.mem}
+      var e=f.st.e;if(f.loc||f.c.rv&&f.r.glob)return true;if(copyPhase===1&&isCopy(f))return true;if(leaf(e)||e.t==='lod'&&e.x.t==='var')return false;var r=reads(e);return r.glob||r.mem}
     function kills(f,w){
       if(w.def&&(w.def===f.c||f.r.v.has(w.def)))return true;
       if(w.all&&(f.c.glob||f.r.mem||f.r.glob))return true;
@@ -388,7 +427,7 @@ function U(IR,X){
 
 
   /* ---------- liveness of the candidates, and what memory is read later ---------- */
-  function liveness(mem){ /* mem: a global is read wherever memory may be read, and where the function returns */
+  function liveness(mem,kill){ /* mem: a global is read wherever memory may be read, and where the function returns; kill: a call sets every global (its register must be loaded again after it) */
     var LIn=B.map(function(){return new Set()}),LOut=B.map(function(){return new Set()});
     var changed=true;
     function stUse(x){var r=stReads(x),u=new Set(r.v);if(mem&&(r.call||r.mem||x.k==='scopy'||x.k==='scall'||x.k==='sret'))cand.forEach(function(c){if(c.glob)u.add(c)});
@@ -400,9 +439,10 @@ function U(IR,X){
         b.succ.forEach(function(s){LIn[s.id].forEach(function(c){o.add(c)})});
         if(mem&&(b===exitB||!b.succ.length))cand.forEach(function(c){if(c.glob)o.add(c)});
         var s=new Set(o);
-        for(var j=b.S.length-1;j>=0;j--){var x=b.S[j],w=stWrites(x);if(w.def&&!(x.k==='str'&&x.d.t!=='var'))s.delete(w.def);stUse(x).forEach(function(c){s.add(c)})}
+        for(var j=b.S.length-1;j>=0;j--){var x=b.S[j],w=stWrites(x);if(w.def&&!(x.k==="str"&&x.d.t!=="var"))s.delete(w.def);if(kill&&stReads(x).call)cand.forEach(function(c){if(c.glob)s.delete(c)});stUse(x).forEach(function(c){s.add(c)})}
         if(s.size!==LIn[i].size||Array.from(s).some(function(c){return !LIn[i].has(c)})){LIn[i]=s;changed=true}
-        LOut[i]=o;
+        var cd=null;b.S.forEach(function(x){if(x.k==="str"&&stReads(x).call)cd=cv(x.d)});
+        LOut[i]=kill&&b.S.some(function(x){return stReads(x).call})?new Set(Array.from(o).filter(function(c){return !c.glob||c===cd})):o; /* (but the one the call's result is put in) */
       }
     }
     return {In:LIn,Out:LOut,use:stUse};
@@ -415,7 +455,7 @@ function U(IR,X){
       for(var j=b.S.length-1;j>=0;j--){
         var x=b.S[j],w=stWrites(x);
         if(x.k==='str'&&w.def&&!s.has(w.def)){
-          if(hasCall(x.e)){x.k='eval';delete x.d}else{b.S.splice(j,1);did=true;continue}
+          if(hasCall(x.e)){x.k='eval';delete x.d}else if(hasRes(x.e)){x.k='eval';delete x.d;walk(x.e,function(n){if(n.t==='cres')x.e=n});did=true} /* (a call's result put in it: the call is still made) */else{b.S.splice(j,1);did=true;continue}
         }
         if(w.def)s.delete(w.def);
         lv.use(x).forEach(function(c){s.add(c)});
@@ -426,7 +466,7 @@ function U(IR,X){
     B.forEach(function(b){b.S.forEach(function(x){var w=stWrites(x);if(w.def)defd.add(w.def);lv.use(x).forEach(function(c){if(c!==w.def||x.k!=='str')other.add(c)})})});
     defd.forEach(function(c){
       if(other.has(c)||c.glob)return;
-      B.forEach(function(b){for(var j=b.S.length-1;j>=0;j--){var x=b.S[j];if(x.k==='str'&&cv(x.d)===c){if(hasCall(x.e)){x.k='eval';x.e=x.e;delete x.d}else b.S.splice(j,1);did=true}}});
+      B.forEach(function(b){for(var j=b.S.length-1;j>=0;j--){var x=b.S[j];if(x.k==='str'&&cv(x.d)===c){if(hasCall(x.e)){x.k='eval';x.e=x.e;delete x.d}else if(hasRes(x.e)){x.k='eval';delete x.d;walk(x.e,function(n){if(n.t==='cres')x.e=n})}else b.S.splice(j,1);did=true}}});
     });
     return did;
   }
@@ -435,13 +475,20 @@ function U(IR,X){
   var deferLatch=true;
   for(var round=0;round<8;round++){var a1=propagate(),a2=deadStores();if(!a1&&!a2)break}
   deferLatch=false;
+  /* a test of a constant: the jump always made, or never */
+  for(var fr=0;fr<4;fr++){var fd=false;
+    B.forEach(function(b){for(var j=b.S.length-1;j>=0;j--){var x=b.S[j];if(x.k==='loc'||x.k==='lab')continue;
+      if(x.k==='cjp'&&x.e.t==='c'){fd=true;if((i32(x.e.v)!==0)===!!x.sense)b.S[j]={k:'ujp',l:x.l,ix:x.ix};else{x.l.refs--;b.S.splice(j,1)}}break}});
+    if(!fd)break;build(flatList());
+    for(var round2=0;round2<8;round2++){var c1=propagate(),c2=deadStores();if(!c1&&!c2)break}
+  }
 
   /* ---------- an expression worked out twice: kept from the first time ---------- */
   var temps=[];
   function cseable(e){
     if(e.t==='op'||e.t==='cmp'||e.t==='neg'||e.t==='bnot'||e.t==='lnot'||e.t==='cvt')return !hasRes(e)&&(!isF(e.ty)||e.t!=='cmp');
     if(e.t==='lod'&&e.x.t==='ind'&&!e.x.bits)return !hasRes(e);
-    if(e.t==='lod'&&e.x.t==='var'&&!e.agg&&!e.x.bits&&!cv(e.x))return true; /* a variable that stays in memory, read twice */
+    if(e.t==='lod'&&e.x.t==='var'&&!e.agg&&!e.x.bits&&!cv(e.x))return !((isF(e.ty)||X.va)&&e.x.s.where==='p'); /* a variable that stays in memory, read twice (not a floating-point parameter passed on the stack, nor any parameter where va_arg reads them) */
     return false;
   }
   var idom=dominators();
@@ -991,7 +1038,7 @@ function U(IR,X){
     if(x.k==='cjp'&&x.e.t==='lod'&&x.e.x.t==='var'&&!isF(x.e.ty)&&!x.e.x.s.cse)x.e={t:'cmp',op:'!=',a:x.e,b:{t:'c',v:0,ty:INT},ty:x.e.ty&&x.e.ty.k==='p'?x.e.ty:INT};
   })});
   /* ---------- registers ---------- */
-  var lv=liveness(false);
+  var lv=liveness(false,true),lvM=liveness(true);
   /* how deep in loops each block is: a loop is what a jump back to a block that comes before it on every path encloses */
   var depth=new Map(),DOM=dominators();B.forEach(function(b){depth.set(b,0)});
   B.forEach(function(b){b.succ.forEach(function(h){if(!DOM[b.id].has(h))return;
@@ -1002,14 +1049,16 @@ function U(IR,X){
   var R=new Map(); /* candidate -> its information for the allocation */
   function info(c){if(!R.has(c))R.set(c,{c:c,blocks:new Set(),first:Infinity,uses:0,defs:0,cross:[],pref:[],ref:new Map(),def:new Set()});return R.get(c)}
   function bump(I,b){I.ref.set(b,(I.ref.get(b)||0)+1)}
-  var pos=0,retB=new Set(),callEnd=new Map(),memB=new Set();
+  var pos=0,retB=new Set(),callEnd=new Map(),memB=new Set(),memX=new Set();
   function callOf(x){var c=null;stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='call')c=n})});return c}
   function argRegs(call){ /* the integer argument registers a call sets, and which candidate goes in each */
     var w=call.ty.k==='s'?4:0,allFp=w===0,L=[];
     call.args.forEach(function(a,i){
       var t=a.ty,fp=isF(t),d=fp&&(t.sz===8||!(call.fn&&call.fn.proto&&call.fn.params[i]&&call.fn.params[i].sz===4)),sz=d?8:t.k==='s'?Math.ceil(t.sz/4)*4:4;
       if(d)w=Math.ceil(w/8)*8;
-      if(w<16&&!(fp&&allFp&&i<2)){for(var k=0;k<sz/4&&w+4*k<16;k++)L.push({r:4+w/4+k,c:k===0&&a.t==='lod'&&a.x.t==='var'?cv(a.x):null})}
+      var cr=X.ipa&&call.f&&call.f.name&&X.ipa[call.f.name];if(cr==='mem')return; /* (-O3: where the function chose to have it) */
+      if(w<16&&!(fp&&allFp&&i<2)){for(var k=0;k<sz/4&&w+4*k<16;k++)L.push({r:cr&&cr[i]!=null&&sz===4?cr[i]:4+w/4+k,c:k===0&&a.t==='lod'&&a.x.t==='var'?cv(a.x):null})}
+      else if(fp&&allFp&&i<2)L.push({f:12+2*i,c:a.t==='lod'&&a.x.t==='var'?cv(a.x):null}); /* (the first two floating-point ones in $f12 and $f14) */
       if(!fp)allFp=false;w+=sz;
     });
     return L;
@@ -1022,7 +1071,7 @@ function U(IR,X){
       pos=x.ix!=null?x.ix*4:pos; /* in a statement: a declared variable it sets, the kept expressions, a temporary it sets, what it reads */
       if(x.k==='ret')retB.add(b);
       var r=stReads(x),ind=false;stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.t==='ind')ind=true})}); /* reads or writes through a pointer, or a call */
-      if(ind||r.call||x.k==='scopy'||x.k==='scall'||x.k==='sret'||x.k==='str'&&x.d.t!=='var')memB.add(b);
+      if(ind||r.call||x.k==='scopy'||x.k==='scall'||x.k==='sret'||x.k==='str'&&x.d.t!=='var'){memB.add(b);if(ind||x.k==="scopy"||x.k==="scall"||x.k==="sret"||x.k==="str"&&x.d.t!=="var")memX.add(b)}
       var w=stWrites(x);if(w.def){var I=info(w.def);I.blocks.add(b);if(!x.narrow){I.defs++;bump(I,b);I.def.add(b)}I.first=Math.min(I.first,pos+(w.def.s.tmp?2:0))}
       stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'){var c=cv(n.x);if(c&&!n.x.whole){var J=info(c);J.blocks.add(b);J.uses++;bump(J,b);J.first=Math.min(J.first,pos+3)}}})});
       if(x.k==='switch'){var c=cv(x.tv);if(c){var K=info(c);K.uses++;bump(K,b);K.blocks.add(b);K.first=Math.min(K.first,pos+3)}}
@@ -1031,25 +1080,52 @@ function U(IR,X){
     if(call){
       var res=last.k==='str'?cv(last.d):null,ce={b:b,x:last,call:call,res:res,args:argRegs(call)};callEnd.set(b,ce);
       lv.Out[i].forEach(function(c){if(c!==res)info(c).cross.push(ce)});
-      ce.args.forEach(function(a){if(a.c)info(a.c).pref.push({b:b,r:a.r})});
+      ce.args.forEach(function(a){if(a.c)info(a.c).pref.push({b:b,r:a.r,f:a.f})});
       if(res){var Ir=info(res);Ir.res=true;if(!lv.In[i].has(res)&&(Ir.ref.get(b)||0)<=1){Ir.blocks.delete(b);b.succ.forEach(function(s2){Ir.def.add(s2)})}} /* the result is set as the block ends (so it is set where the block after begins) */
     }
   });
   callEnd.forEach(function(ce,b){if(!(depth.get(b)||0))return; /* one set at a loop's foot and read where the loop's call is made spans that call */
     lv.In[b.id].forEach(function(c){var I=R.get(c);if(c!==ce.res&&!lv.Out[b.id].has(c)&&!c.glob&&!c.param&&!c.s.tmp&&I&&!I.def.has(b)&&b.pred.some(function(p){return p.id>b.id&&I.def.has(p)}))I.cross.push(ce)})});
   var promoted=[];
+  var reach=new Set([B[0]]);(function(){var st=[B[0]];while(st.length){var b=st.pop();b.succ.forEach(function(s){if(!reach.has(s)){reach.add(s);st.push(s)}})}})(); /* (a block no path reaches does not count) */
   R.forEach(function(I,c){
     if(c.rv){promoted.push(I);return}
-    if(c.s.elem&&lv.In[0].has(c))return; /* a place in an array read before it is set stays in memory */
+    if(c.s.elem&&!c.s.elem.bw&&lv.In[0].has(c))return; /* a place in an array read before it is set stays in memory (not the word of a bit-field) */
     var save=0,N=I.blocks.size||1;I.ref.forEach(function(n,b){save+=c.glob?n:n*W(b)});
+    if(c.s.elem&&c.s.elem.bw&&lv.In[0].has(c))save--; /* (loaded as the function starts) */
     I.ends=Array.from(I.blocks).filter(function(b){return !lv.Out[b.id].has(c)});
     I.edges=[];I.blocks.forEach(function(b){if(lv.Out[b.id].has(c))b.succ.forEach(function(t){if(!I.blocks.has(t))I.edges.push({b:b,s:t})})}); /* where the range is left along a jump */
     if(c.glob){
-      if(I.cross.length||Array.from(I.blocks).some(function(b){return memB.has(b)}))return; /* a global stays in memory where memory may be read or written */
-      if(lv.In[0].has(c))save--;
-      if(I.defs)save-=I.ends.length+1.5*I.edges.length; /* a store put along a jump costs more than one at the end of a block */
+      /* its range: where it is live and has been met on some path since the function started or since the last call (a call may
+         read and set it: it is stored before the call, its range ending there, and loaded again where it is next needed); it is
+         loaded where its range starts, at the start of the block */
+      var refB=function(b){return b.S.some(function(x){return stReads(x).v.has(c)||x.k==='str'&&cv(x.d)===c})},avO=new Map(),avI=new Map(),chg=true;
+      while(chg){chg=false;B.forEach(function(b){var a=b!==B[0]&&b.pred.some(function(p){return avO.get(p)});avI.set(b,a);
+        b.S.forEach(function(x){if(stReads(x).v.has(c))a=true;if(stReads(x).call)a=false;if(x.k==="str"&&cv(x.d)===c)a=true});
+        if(a!==!!avO.get(b)){avO.set(b,a);chg=true}})}
+      I.blocks=new Set(Array.from(I.blocks).filter(function(b){return avI.get(b)||refB(b)}));
+      if(B.some(function(b){var ce=callEnd.get(b);return ce&&ce.res===c&&I.blocks.has(b)}))return; /* (a call's result put in it is in the register from the block after the call) */
+      I.def.forEach(function(b){I.blocks.add(b)}); /* where it is set and not read again in the register: stored there */
+      I.ends=Array.from(I.blocks).filter(function(b){return !lv.Out[b.id].has(c)});
+      I.edges=[];I.blocks.forEach(function(b){if(lv.Out[b.id].has(c))b.succ.forEach(function(t){if(!I.blocks.has(t))I.edges.push({b:b,s:t})})});
+      if(I.cross.length||Array.from(I.blocks).some(function(b){return memX.has(b)}))return; /* a global stays in memory where memory is read or written through a pointer (and where a call sets it) */
+      I.gload=[];var part=false;I.blocks.forEach(function(b){if(!lv.In[b.id].has(c))return;if(b===B[0]){I.gload.push({b:b});return}
+        var np=b.pred.filter(function(p){return !avO.get(p)&&reach.has(p)});if(!np.length)return;
+        if(np.length===b.pred.length)I.gload.push({b:b});else np.forEach(function(p){if(callEnd.has(p))I.gload.push({p:p});else if(p.succ.length===1)I.gload.push({e:p});else I.gload.push({j:{b:p,s:b}})})}); /* (where some paths have it already: at the end of each block that has not) */
+      if(part)return;
+      save-=I.gload.length;
+      /* stored where its range ends when the register may hold what memory has not: it is set in the range, or the range began
+         as the function started (the load there counts as setting it, as for a parameter); after a call it is loaded afresh */
+      var dI=new Map(),dO=new Map(),dT=new Map(),dch=true,cE=function(b){return b.S.some(function(x){return stReads(x).call})};
+      while(dch){dch=false;B.forEach(function(b){var d=b===B[0]?lv.In[0].has(c):b.pred.some(function(p){return dO.get(p)});dI.set(b,d);
+        var kc=cE(b)&&!(callEnd.get(b)&&callEnd.get(b).res===c),o=(d||I.def.has(b))&&!kc,t=b!==B[0]&&b.pred.some(function(p){return dT.get(p)});t=(t||I.def.has(b))&&!kc;
+        if(o!==!!dO.get(b)||t!==!!dT.get(b)){dO.set(b,o);dT.set(b,t);dch=true}})}
+      I.dirtyB=function(b){return cE(b)?dI.get(b)||I.def.has(b):dO.get(b)};
+      I.stEnds=I.ends.filter(function(b){return I.defs&&I.dirtyB(b)&&(cE(b)||lvM.Out[b.id].has(c))});
+      I.stEdges=I.edges.filter(function(e){return I.defs&&dT.get(e.b)&&lvM.In[e.s.id].has(c)}); /* (along a jump out of the range, only when it was set) */
+      save-=I.stEnds.length+1.5*I.stEdges.length; /* a store put along a jump costs more than one at the end of a block */
     }
-    if(!I.cross.length){I.save=save;if(save<=0)return;promoted.push(I);return}
+    if(!I.cross.length){I.save=save;if(save<=0&&!(c.param&&c.s.pr.free))return;promoted.push(I);return} /* (a parameter whose register the function chooses always has one) */
     /* across calls: the whole range in a callee-saved register, or each piece between the calls in a register of its own,
        stored before a call and loaded after it where it must be */
     var net=save-3,pieces=split(I),pn=0; /* a callee-saved register: saved, restored, and the moves */
@@ -1073,6 +1149,7 @@ function U(IR,X){
         b.pred.forEach(function(p){if(left.has(p)&&!cut.has(p))st.push(p)})}
       var n=0,dirty=false,load=0,store=0;
       P.blocks.forEach(function(b){n+=(I.ref.get(b)||0)*W(b);if(I.def.has(b))dirty=true;if(b===B[0]&&c.param)dirty=true;
+        if(b===B[0]&&c.s.elem&&c.s.elem.bw&&lv.In[0].has(c))load++;
         b.pred.forEach(function(p){if(cut.has(p)&&lv.In[b.id].has(c))load+=W(p)})});
       I.cross.forEach(function(ce){if(P.blocks.has(ce.b)&&dirty)store+=W(ce.b)});
       P.save=n-load-store;L.push(P);
@@ -1082,11 +1159,18 @@ function U(IR,X){
   /* the order they are given registers in: as each is first met, and within a statement a declared variable it sets first, then
      the expressions kept in registers, then a temporary of accom's it sets, then what it reads; the parameters last */
   function ordk(I){return I.c.cse&&I.c.first!=null?I.c.first:I.first}
-  promoted.sort(function(a,b){return (a.c.rv?0:1)-(b.c.rv?0:1)||(a.c.param?1:0)-(b.c.param?1:0)||ordk(a)-ordk(b)});
+  promoted.sort(function(a,b){return (a.c.rv?0:1)-(b.c.rv?0:1)||(a.c.param&&!isF(a.c.ty)&&!a.c.s.pr.free?1:0)-(b.c.param&&!isF(b.c.ty)&&!b.c.s.pr.free?1:0)||ordk(a)-ordk(b)});
   (function(){function prio(I){return (I.save||0)/Math.max(1,I.blocks.size)}
     var at=[],cs=[];promoted.forEach(function(I,i){if(I.callee&&!I.c.param){at.push(i);cs.push(I)}});
     cs.sort(function(a,b){return prio(b)-prio(a)||ordk(a)-ordk(b)});at.forEach(function(i,k){promoted[i]=cs[k]});})();
-  var POOL=[2,3,4,5,6,7,8,9,10,11,12,13,14,15,24,25],SAVED=[16,17,18,19,20,21,22,23],FPOOL=[2,4,6,8,10,16,18],FSAVED=[20,22,24,26,28,30],taken=new Map(); /* register -> blocks it is busy in */
+  /* in a function that calls, the caller-saved candidates whose ranges meet four or more of the others' are given registers before
+     the rest, by what each saves per block it lives in (Chow's priority); the rest still as first met */
+  if(!X.leaf)(function(){function sv(I){var s=0;I.ref.forEach(function(n,b){s+=n*W(b)});return s/Math.max(1,I.blocks.size)}
+    var at=[],cs=[];promoted.forEach(function(I,i){if(!I.callee&&!I.c.param&&!I.c.rv&&!isF(I.c.ty)){at.push(i);cs.push(I)}});
+    function deg(I){var d=0;cs.forEach(function(J){if(J===I)return;for(var b of I.blocks)if(J.blocks.has(b)){d++;return}});return d}
+    var con=cs.filter(function(I){return deg(I)>=4}),unc=cs.filter(function(I){return deg(I)<4});
+    con.sort(function(a,b){return sv(b)-sv(a)||ordk(a)-ordk(b)});con.concat(unc).forEach(function(I,k){promoted[at[k]]=I});})();
+  var POOL=[2,3,4,5,6,7,8,9,10,11,12,13,14,15,24,25],SAVED=[16,17,18,19,20,21,22,23],FPOOL=[0,2,16,18,4,6,8,10],FSAVED=[20,22,24,26,28,30],taken=new Map(); /* register -> blocks it is busy in */
   function busy(r,bs){var t=taken.get(r);if(!t)return false;for(var b of bs)if(t.has(b))return true;return false}
   function take(r,bs){if(!taken.has(r))taken.set(r,new Set());bs.forEach(function(b){taken.get(r).add(b)})}
   var used=new Set(),usedF=new Set(),usedS=new Set(),usedFS=new Set();
@@ -1099,14 +1183,19 @@ function U(IR,X){
     if(r===2&&!(I.res&&I.blocks.size<=1)&&!isF(X.ret)&&X.ret.k!=='v'){for(var b2 of I.blocks)if(retB.has(b2))return true} /* a call's result may stay there when it is used only in the block after the call */
     return false;
   }
-  var resv=new Map(); /* the registers the parameters come in, kept for them */
+  var resv=new Map(),resvF=new Map(); /* the registers the parameters come in, kept for them */
   promoted.forEach(function(I){var c=I.c;if(!c.param||isF(c.ty))return;var p=X.params.filter(function(q){return q.s===c.s})[0];if(p&&p.pr.r!=null&&!I.callee)resv.set(p.pr.r,I)});
+  promoted.forEach(function(I){var c=I.c;if(!c.param||!isF(c.ty))return;var p=X.params.filter(function(q){return q.s===c.s})[0];if(p&&p.pr.fr!=null&&!I.callee)resvF.set(p.pr.fr,I)});
   function reserved(I,r){var J=resv.get(r);if(!J||J===I||J.reg!=null)return false;for(var b of I.blocks)if(J.blocks.has(b))return true;return false}
   var rvCopy=new Set();B.forEach(function(b){b.S.forEach(function(x){var c=x.k==='str'&&cv(x.d);if(c&&c.rv&&x.e.t==='lod'){var y=cv(x.e.x);if(y)rvCopy.add(y)}})}); /* what is copied into the result register may be that register */
   function tryR(I,r,pref){if(r===2&&I.c.param)return false; /* a parameter is never put in $2 */
+    if(X.ipaS&&SAVED.indexOf(r)>=0&&I.cross.some(function(ce){var s=ce.call.f&&ce.call.f.name&&X.ipaS[ce.call.f.name];return s&&s.indexOf(r)>=0}))return false; /* (-O3: nor a saved register a function it lives across uses and leaves to it to save) */
     if(r===2&&!rvCopy.has(I.c)&&busy('rv',I.blocks))return false;
     if(busy(r,I.blocks)||excluded(I,r)||!pref&&reserved(I,r))return false;I.reg=r;take(r,I.blocks);if(SAVED.indexOf(r)>=0)usedS.add(r);else used.add(r);return true}
-  function tryF(I,f){if(busy('f'+f,I.blocks)||f===0&&!rvCopy.has(I.c)&&busy('rvf',I.blocks))return false;if(f===0&&isF(X.ret)){for(var b of I.blocks)if(retB.has(b))return false}I.freg=f;take('f'+f,I.blocks);if(FSAVED.indexOf(f)>=0)usedFS.add(f);else usedF.add(f);return true}
+  function tryF(I,f,pref){if(f===0&&(I.c.param||I.cross.length))return false; /* (a parameter is never put in $f0, the result register) */
+    for(var bx of I.blocks){var cx=callEnd.get(bx);if(cx&&cx.args.some(function(a){return a.f===f&&a.c!==I.c}))return false}
+    if(!pref){var J=resvF.get(f);if(J&&J!==I&&J.freg==null)for(var by of I.blocks)if(J.blocks.has(by))return false}
+    if(busy('f'+f,I.blocks)||f===0&&!rvCopy.has(I.c)&&busy('rvf',I.blocks))return false;if(f===0&&isF(X.ret)){for(var b of I.blocks)if(retB.has(b))return false}I.freg=f;take('f'+f,I.blocks);if(FSAVED.indexOf(f)>=0)usedFS.add(f);else usedF.add(f);return true}
   /* the register of a parameter never used is free from the start */
   X.params.forEach(function(p){if(p.pr&&p.pr.r!=null&&seen.has(p.s)){var c=cand.get(p.s),I=c&&R.get(c);if(!I||promoted.indexOf(I)<0)take(p.pr.r,new Set([B[0]]))}});
   promoted.forEach(function(I){
@@ -1115,6 +1204,8 @@ function U(IR,X){
     if(isF(c.ty)){
       var pf=c.param&&X.params.filter(function(p){return p.s===c.s})[0];
       if(pf&&pf.pr.fr!=null&&!I.callee&&tryF(I,pf.pr.fr))return;
+      if(!I.callee){for(i=0;i<I.pref.length;i++)if(I.pref[i].f!=null&&tryF(I,I.pref[i].f,true))return;
+        if((pf||I.pref.some(function(q){return q.f!=null}))&&(tryF(I,12)||tryF(I,14)))return} /* (a parameter, or one passed to a call in one: the argument registers next) */
       var FL=I.callee?FSAVED:FPOOL;for(i=0;i<FL.length;i++)if(tryF(I,FL[i]))return;
       return;
     }
@@ -1122,7 +1213,7 @@ function U(IR,X){
     if(I.callee){for(i=0;i<SAVED.length;i++)if(tryR(I,SAVED[i]))return;return}
     if(pp&&pp.pr.r!=null&&!(I.memB&&I.memB.has(B[0]))&&tryR(I,pp.pr.r))return; /* one that goes to memory as the function starts is loaded where it is free */
     if(I.res&&!I.cross.some(function(ce){return ce.res||ce.x.k!=='eval'})&&tryR(I,2))return; /* (not when it is loaded again after a call whose result comes in $2) */
-    for(i=0;i<I.pref.length;i++)if(tryR(I,I.pref[i].r,true))return;
+    for(i=0;i<I.pref.length;i++)if(I.pref[i].r!=null&&tryR(I,I.pref[i].r,true))return;
     for(i=0;i<POOL.length;i++){if(I.cross.length&&POOL[i]===2)continue;if(tryR(I,POOL[i]))return}
   });
 
@@ -1158,6 +1249,7 @@ function U(IR,X){
       stExprs(x).forEach(function(e){walk(e,function(n){if(n.t==='lod'&&n.x.rel)adr.add(n.x.rel)})}); /* (reached through a register kept from the frame's top) */
     })});
     direct.forEach(function(s){if(!adr.has(s)&&!s.tmp&&!s.home&&!s.ovl)memVars++});
+    X.params.forEach(function(p){if(p.pr&&p.pr.r==null&&p.pr.fr==null&&isF(p.pr.t)&&seen.has(p.s)&&!regOf(cand.get(p.s)||{}))memVars++}); /* (and a floating-point parameter passed on the stack, read there) */
   })();
   function home(c){ /* where a variable in a register is kept across a call */
     var s=c.s;
@@ -1170,29 +1262,36 @@ function U(IR,X){
   X.params.forEach(function(p){
     var c=cand.get(p.s),I=c&&regOf(c);
     if(I){
-      var own=I.reg!=null?p.pr.r===I.reg:p.pr.fr===I.freg;
+      var own=p.pr.free||(I.reg!=null?p.pr.r===I.reg:p.pr.fr===I.freg);
       if(I.memB&&I.memB.has(B[0])){if(p.pr.r!=null||p.pr.fr!=null)entry.push({k:'str',d:home(c),e:p.pr.r!=null?{t:'reg',r:p.pr.r,ty:c.ty}:{t:'reg',f:p.pr.fr,ty:c.ty}})} /* its first piece is in memory: stored as the function starts */
+      else if(!own&&I.freg!=null&&p.pr.r!=null){if(p.pr.d)entry.push({k:'raw',s:'\tmtc1\t$'+(p.pr.r+1)+', $f'+I.freg},{k:'raw',s:'\tmtc1\t$'+p.pr.r+', $f'+(I.freg+1)});else entry.push({k:'raw',s:'\tmtc1\t$'+p.pr.r+', $f'+I.freg})} /* a floating-point one that came in integer registers */
       else if(!own)entry.push({k:'str',d:rnode(I,c.ty),e:p.pr.r!=null&&I.reg!=null?{t:'reg',r:p.pr.r,ty:c.ty}:{t:'reg',f:p.pr.fr,ty:c.ty}});
       p.s.where='r';p.s.reg=null;p.s.freg=null;p.s.uopt=true;
     }else if(p.s.where==='r')p.s.where='p';
   });
-  promoted.forEach(function(I){if(I.c.glob&&regOf(I.c)&&lv.In[0].has(I.c))entry.push({k:'str',d:rnode(I,I.c.ty),e:{t:'lod',x:{t:'var',s:I.c.s,off:0,ty:I.c.ty},ty:I.c.ty}})});
-  /* a global in a register goes back to memory at the end of each block where its range ends */
+  /* a global in a register is loaded where it is first needed in the block where its range starts (as the function starts, or
+     after a call), or after the call along a jump that joins the range */
+  var gLazy=new Map(),gEnd=[];
+  promoted.forEach(function(I){if(!I.c.glob||!regOf(I.c))return;var m={t:'var',s:I.c.s,off:0,ty:I.c.ty};
+    function at(b){if(!gLazy.has(b))gLazy.set(b,[]);gLazy.get(b).push({k:'str',d:rnode(I,I.c.ty),e:{t:'lod',x:m,ty:I.c.ty},c:I.c})}
+
+    (I.gload||[]).forEach(function(g){if(g.b)at(g.b);else if(g.j)gEnd.push({j:g.j,s:{k:"str",d:rnode(I,I.c.ty),e:{t:"lod",x:m,ty:I.c.ty},back:true}});else if(g.e)gEnd.push({b:g.e,s:{k:"str",d:rnode(I,I.c.ty),e:{t:"lod",x:m,ty:I.c.ty}}});else{var ce=callEnd.get(g.p);(ce.call.spill||(ce.call.spill=[])).push({r:rnode(I,I.c.ty),m:m,st:false,ld:true})}});
+  });
+  /* the word of a bit-field read before it is set is loaded from its place as the function starts (in the order of the registers) */
+  promoted.filter(function(I){return I.c.s.elem&&I.c.s.elem.bw&&I.reg!=null&&lv.In[0].has(I.c)&&!(I.memB&&I.memB.has(B[0]))}).sort(function(a,b){return a.reg-b.reg}).forEach(function(I){entry.push({k:'str',d:rnode(I,I.c.ty),e:{t:'lod',x:home(I.c),ty:I.c.ty}})});
+  /* a global in a register goes back to memory at the end of each block where its range ends, when it is set somewhere in the
+     function and memory is read before it is set again (by a call, as the call is made; through a pointer; after the return) */
   var endSt=new Map(),headSt=new Map(),edgeSt=new Map();
   promoted.filter(function(I){return I.c.glob&&I.defs&&regOf(I.c)}).sort(function(a,b){return (a.reg!=null?a.reg:100+a.freg)-(b.reg!=null?b.reg:100+b.freg)}).forEach(function(I){
     function st(){return {k:'str',d:{t:'var',s:I.c.s,off:0,ty:I.c.ty},e:rnode(I,I.c.ty),back:true}}
-    /* only where the register may hold a value memory has not got */
-    var dIn=new Map(),dOut=new Map(),ch=true;
-    while(ch){ch=false;B.forEach(function(b){
-      var d=b.pred.some(function(p){return dOut.get(p)});dIn.set(b,d);
-      var o=d||I.def.has(b);if(o!==dOut.get(b)){dOut.set(b,o);ch=true}
-    })}
-    I.ends.forEach(function(b){if(!dOut.get(b))return;if(!endSt.has(b))endSt.set(b,[]);endSt.get(b).push(st())});
-    I.edges.forEach(function(e){
-      if(!dOut.get(e.b))return;
+    var cE=function(b){return b.S.some(function(x){return stReads(x).call})};
+    I.stEnds.forEach(function(b){var ce=callEnd.get(b);if(ce&&cE(b)&&ce.res!==I.c){(ce.call.spill||(ce.call.spill=[])).push({r:rnode(I,I.c.ty),m:{t:"var",s:I.c.s,off:0,ty:I.c.ty},st:true,ld:false});return} /* (its range ending at a call: stored as the call is made) */
+      if(!endSt.has(b))endSt.set(b,[]);endSt.get(b).push(st())});
+    I.stEdges.forEach(function(e){
       if(e.s.pred.length===1){if(!headSt.has(e.s))headSt.set(e.s,[]);headSt.get(e.s).push(st());return}
       var k=e.b.id+'>'+e.s.id;if(!edgeSt.has(k))edgeSt.set(k,{b:e.b,s:e.s,L:[]});edgeSt.get(k).L.push(st())});
   });
+  gEnd.forEach(function(g){if(g.j){var k=g.j.b.id+">"+g.j.s.id;if(!edgeSt.has(k))edgeSt.set(k,{b:g.j.b,s:g.j.s,L:[]});edgeSt.get(k).L.push(g.s);return}if(!endSt.has(g.b))endSt.set(g.b,[]);endSt.get(g.b).push(g.s)});
   /* a variable in a caller-saved register is stored before each call it lives across and loaded after */
   promoted.forEach(function(I){if(!regOf(I.c)||I.callee)return;I.cross.forEach(function(ce){
     var before=!I.memB||!I.memB.has(ce.b),after=ce.b.succ.some(function(s){return I.blocks.has(s)&&lv.In[s.id].has(I.c)});
@@ -1212,11 +1311,14 @@ function U(IR,X){
   var out=entry.slice();
   B.forEach(function(b){
     var es=endSt.get(b),at=-1;
-    if(es){for(var j=b.S.length-1;j>=0;j--){var y=b.S[j];if(y.k==='loc'||y.k==='lab')continue;at=/^(ujp|cjp|switch)$/.test(y.k)?j:j+1;break}if(at<0)at=b.S.length}
+    if(es){for(var j=b.S.length-1;j>=0;j--){var y=b.S[j];if(y.k==='loc'||y.k==='lab')continue;at=/^(ujp|cjp|switch)$/.test(y.k)||stReads(y).call?j:j+1;break}if(at<0)at=b.S.length}
     var hs=headSt.get(b),hat=0;if(hs)while(hat<b.S.length&&b.S[hat].k==='lab')hat++;
     if(hs&&hat===0)hs.forEach(function(s){out.push(s)});
+    var gl=new Map(),gq=gLazy.get(b)||[];gq.forEach(function(L){var jl=-1,j0=-1,jf=-1;b.S.forEach(function(x,j){if(x.k==='lab')return;if(jl<0)jl=j;if(x.k==='loc')return;if(j0<0)j0=j;if(jf<0&&stReads(x).v.has(L.c))jf=j});
+      var at2=jl>=0?jl:b.S.length;if(!gl.has(at2))gl.set(at2,[]);gl.get(at2).push(L)}); /* (before the lines of the block's first statement when that needs it) */
     b.S.forEach(function(x,j){
       if(hs&&hat&&j===hat)hs.forEach(function(s){out.push(s)});
+      if(gl.has(j))gl.get(j).forEach(function(s){out.push(s)});
       if(es&&j===at)es.forEach(function(s){out.push(s)});
       var pb=function(e){return map(put(e,b),function(n){if(n.t==='cres')return n.mapped})};
       var naOf=function(a){var r=null;walk(a,function(n){if(n.t==='lod'&&n.x.t==='var'){var c3=cv(n.x);if(c3&&c3.ladr&&regOf(c3))r=c3.ladr}});return r}; /* an address worked out from an array's kept address */
@@ -1232,6 +1334,7 @@ function U(IR,X){
       out.push(x);
     });
     if(hs&&hat&&hat>=b.S.length)hs.forEach(function(s){out.push(s)}); /* a block of labels only: after them */
+    if(gl.has(b.S.length))gl.get(b.S.length).forEach(function(s){out.push(s)});
     if(es&&at>=b.S.length)es.forEach(function(s){out.push(s)});
   });
   /* a place in an array or structure not given a register is that place */
@@ -1249,7 +1352,8 @@ function U(IR,X){
     return Object.assign({},n,{a:map(n.a,one),op:n.op==='<'?'<=':'>',b:{t:'c',v:0,ty:n.b.ty}});
   }
   out.forEach(function(x){if(x.k!=='callpart')stMap(x,function(e){return map(e,one)})});
-  return {IR:out,regs:used,fregs:usedF,saved:usedS,fsaved:usedFS,memVars:memVars,frameRel:frameRel};
+  return {IR:out,regs:used,fregs:usedF,saved:usedS,fsaved:usedFS,memVars:memVars,frameRel:frameRel,
+    preg:X.params.map(function(p){var c=cand.get(p.s),I=c&&regOf(c);return I&&I.reg!=null?I.reg:null})};
 }
 P.irixUopt=U;
 });

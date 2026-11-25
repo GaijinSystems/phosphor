@@ -93,7 +93,7 @@ function o3Plan(U){
     else if(x.fn){if(fid[x.fn.name]==null)fid[x.fn.name]=id++}
     else if(x.fe)id++;
   });
-  return {used:used,fid:fid,gone:new Set(names.filter(function(n){return !keep.has(n)})),order:order,inl:inl,
+  return {used:used,fid:fid,callers:function cl(n,seen){seen=seen||new Set();names.forEach(function(m){if(calls[m].indexOf(n)>=0&&!seen.has(m)){seen.add(m);if(inl(m))cl(m,seen)}});return seen},taken:function(n){return dataFn.indexOf(n)>=0||names.some(function(m){return refs[m].indexOf(n)>=0&&calls[m].indexOf(n)<0})},gone:new Set(names.filter(function(n){return !keep.has(n)})),order:order,inl:inl,
     kept:function(n){return !!lines[n]&&!inl(n)&&!rec(n)}, /* called, but not put in its callers: uopt -v marks it */
     lines:function(n){return lines[n]?lines[n].size:0},
     inlined:function(n){return inlines[n].filter(function(c){return inl(c)&&c!==n})}};
@@ -156,7 +156,7 @@ function mergeFn(U,plan,F){ /* -O3: umerge puts the body of each function it inl
     var t=C.type.ret,k=t.k+t.sz+(t.u?'u':''); /* the result comes back in the result register, $2 or $f0, as from a call */
     var res=t.k==='v'?null:t.k==='s'?clone({type:t,name:'.'+C.name}):R2[k]||(R2[k]={kind:'var',type:t,name:'$2',local:true,rv:true});
     var body=copy(C.body,m,'.'+(uid++)+'.');body.inlBody=true;
-    y.inl={C:C,params:ps,res:res,body:body,quiet:plan.lines(C.name)>1}; /* called from more than one line: the copies have no lines of their own */
+    y.inl={C:C,params:ps,res:res,body:body,quiet:plan.lines(C.name)>1,g:g}; /* called from more than one line: the copies have no lines of their own */
   }
   var body=copy(F.body,null,'');return Object.assign({},F,{body:body,locals:F.locals.concat(extra)});
 }
@@ -167,6 +167,7 @@ function G(U,o){
   /* ---------- the functions ---------- */
   var lastLine=0,labN=32,srcLast=0,src=o.src||[];
   var O3=+o.ol===3&&!dbg,plan=O3?o3Plan(U):null,used=plan?plan.used:new Set(),gone=plan?plan.gone:new Set();
+  var ipa={},ipaS={},made=new Set(); /* -O3: the registers a function called only by the program's own code chose for its parameters */
   var gens={};Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(O3&&!gone.has(n)?merged(U.funcs[n]):U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
   function merged(F){return mergeFn(U,plan,F)}
   /* accom's symbol numbers: from 3, each external variable or one defined, each function as it starts and again as it ends, each string */
@@ -264,7 +265,7 @@ function G(U,o){
   }
 
   function genFunc(F){
-    var IR=[],temps={i:[],f:[]},tmpMax={i:0,f:0},symId=0,isMain=F.name==='main';
+    var IR=[],cTmp={},temps={i:[],f:[]},tmpMax={i:0,f:0},symId=0,isMain=F.name==='main';
     function lab(){return {refs:0}}
     function emit(x){IR.push(x)}
     var leaf=!hasCall(F.body);
@@ -278,6 +279,17 @@ function G(U,o){
       if(!isF(t))allF=false;
       PR.push({t:t,off:words,r:r,fr:fp,d:d,w:sz/4});words+=sz;
     });
+    /* -O3: a function that calls nothing, called only by the program's own code and not put in its callers, takes its integer
+       parameters in the registers uopt chooses for them, its callers putting them there */
+    var free=O3&&ol>=2&&!isMain&&leaf&&plan.kept(F.name)&&!plan.taken(F.name)&&!F.type.va&&PR.length>0&&
+      PR.every(function(p){return p.r!=null&&p.t.k!=='f'&&p.t.k!=='s'&&!p.d})&&Array.from(plan.callers(F.name)).every(function(m){return !made.has(m)});
+    made.add(F.name);
+    if(free)PR.forEach(function(p){p.free=true;p.r=null});
+    /* -O3: one of a variable number of arguments, called only by the program's own code, has them all put in memory by its callers */
+    var isVa=!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),memA=O3&&ol>=2&&!isMain&&isVa&&plan.kept(F.name)&&!plan.taken(F.name)&&
+      PR.every(function(p){return p.t.k!=='s'})&&Array.from(plan.callers(F.name)).every(function(m){return F.name===m||!made.has(m)});
+    if(memA){PR.forEach(function(p){p.r=null;p.fr=null});ipa[F.name]='mem'}
+    var knownF=O3&&ol>=2&&!isMain&&plan.kept(F.name)&&!plan.taken(F.name)&&Array.from(plan.callers(F.name)).every(function(m){return F.name===m||!made.has(m)}); /* (its callers save the saved registers it uses) */
     var syms=new Map();
     function S(sym){ /* what the code knows of a variable */
       if(syms.has(sym))return syms.get(sym);
@@ -299,6 +311,7 @@ function G(U,o){
       var c=isF(ty)?'f':'i',L=temps[c],i=L.indexOf(false);
       if(i<0){i=L.length;L.push(true)}else L[i]=true;
       tmpMax[c]=Math.max(tmpMax[c],L.length);
+      if(IN&&IN.g){var nu=0;temps.i.forEach(function(v,k){if(v&&!IN.keep.i[k])nu++});temps.f.forEach(function(v,k){if(v&&!IN.keep.f[k])nu+=2});cTmp[IN.g]=Math.max(cTmp[IN.g]||0,nu)} /* (those of a copy of a function put in its caller, counted for the copy) */
       return {t:'tmp',c:c,i:i,ty:c==='f'?ty:INT};
     }
     function tstr(t,v){emit({k:'str',d:{t:'tmp',tmp:t,ty:t.ty},e:v})}
@@ -554,7 +567,7 @@ function G(U,o){
       });
       flushPost();
       var outer=IN,nl=noLoc,ll=lastLine;
-      IN={res:I.res,exit:lab(),keep:{i:temps.i.slice(),f:temps.f.slice()}};if(I.quiet)noLoc=true;
+      IN={res:I.res,exit:lab(),keep:{i:temps.i.slice(),f:temps.f.slice()},g:I.g};if(I.quiet)noLoc=true;
       U.globals.forEach(function(g){if(g.fn===C&&g.init&&g.line)lastLine=g.line}); /* as accom left the callee: a static's initializer has taken its line */
       stmts(I.body);var lx=IR.length-1;while(lx>=0&&IR[lx].k==='loc')lx--;if(!(lx>=0&&IR[lx].k==='ujp'))loc(C.l1,true);place(IN.exit); /* the closing line, when the body can reach it */
       IN=outer;noLoc=nl;lastLine=ll; /* the caller's lines go on from its own */
@@ -588,12 +601,18 @@ function G(U,o){
     jump(exitL);place(exitL);
     var UO=null;
     if(ol>=2&&!dbg&&P.irixUopt){ /* uopt: the function improved, its variables in registers */
-      UO=P.irixUopt(IR,{va:!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),params:F.params.map(function(p,i){return {s:S(p),pr:PR[i]}}),addrTaken:addrTaken,exitL:exitL,ret:F.type.ret,leaf:leaf});
+      UO=P.irixUopt(IR,{va:!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),params:F.params.map(function(p,i){return {s:S(p),pr:PR[i]}}),addrTaken:addrTaken,exitL:exitL,ret:F.type.ret,leaf:leaf,ipa:ipa,ipaS:ipaS});
+      if(free)ipa[F.name]=UO.preg;
+      if(knownF&&!UO.fsaved.size){var ks=new Set(UO.saved);IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='call'&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){ks.add(r)});for(var k in v)if(k!=='ty'&&k!=='s')sc(v[k])})(x)});ipaS[F.name]=Array.from(ks)}
       IR=UO.IR;var accT=tmpMax;tmpMax={i:0,f:0};
       var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);if(v.rel)inMem.add(v.rel);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='rel'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
       var keepG=new Set();F.locals.forEach(function(l){var s=S(l);if(inMem.has(s)||Array.from(inMem).some(function(h){return h.home&&h.sym===l}))keepG.add(l.grp||0)});if(Array.from(inMem).some(function(h){return h.home||h.spill}))keepG.add(0); /* (and when a temporary is) */
-      F.locals.forEach(function(l){if(!keepG.has(l.grp||0))return;var s=S(l),a=localAlign(l.type);if(l.al8)cur=al8(cur);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur}); /* the locals keep their places when any of them is in memory (with -O3, those of each function put in its caller by themselves) */
+      if(O3&&F.locals.some(function(l){return !l.grp&&inMem.has(S(l))&&(l.type.k==="a"||l.type.k==="s"||addrTaken.has(l))}))F.locals.forEach(function(l){if(l.grp)keepG.add(l.grp)}); /* -O3: when an array, a structure or a variable whose address is taken of the function itself is in memory, each copy of a function put in it has places too */
+      var gap=O3&&F.locals.some(function(l){return l.grp&&keepG.has(l.grp)}); /* (the copies start on a word that is not a double word) */
+      var lastG={};F.locals.forEach(function(l,i){if(l.grp)lastG[l.grp]=i});
+      F.locals.forEach(function(l,li){if(!keepG.has(l.grp||0))return;var s=S(l),a=localAlign(l.type);if(gap&&l.grp){if(cur%8===0)cur+=4;gap=false}if(l.al8)cur=al8(cur);cur=Math.ceil((cur+l.type.sz)/a)*a;s.top=cur;if(l.grp&&lastG[l.grp]===li&&cTmp[l.grp])cur=Math.ceil(cur/4)*4+4*cTmp[l.grp]}); /* (each copy's temporaries after its locals) */ /* the locals keep their places when any of them is in memory (with -O3, those of each function put in its caller by themselves) */
+      if(O3&&F.locals.some(function(l){return l.grp&&keepG.has(l.grp)})&&accT.i>1)cur=Math.ceil(cur/4)*4+4*accT.i; /* (-O3: with copies in places, a word for each of accom's temporaries when there are two or more) */
       var c0=cur;inMem.forEach(function(s){if(s.spill&&!s.home){var a=Math.max(4,s.ty.sz);cur=Math.ceil((cur+s.ty.sz)/a)*a;s.top=cur}});
       inMem.forEach(function(s){if(s.home&&!s.spill)s.top=S(s.sym).top}); /* a variable kept in memory across a call is kept in its own place */
       var hs=Array.from(inMem).filter(function(s){return s.home&&s.spill}); /* a value worked out once and kept across a call: a place of its own under the locals and accom's temporaries */
@@ -618,11 +637,12 @@ function G(U,o){
     for(var k=0,ka=0;k<nTmpI;k++){if(leaf&&ka<argFree.length)tmpReg.i.push(argFree[ka++]);else tmpReg.i.push(16+k-(leaf?ka:0))}
     for(var k2=0;k2<nTmpF;k2++)tmpReg.f.push(leaf&&k2<1&&!PR.some(function(p){return p.fr===14})?14:20+2*k2);
     var refd=new Set();IR.forEach(function(x){if(x.k==='ujp'||x.k==='cjp')refd.add(x.l);if(x.k==='switch'){x.cl.forEach(function(l){refd.add(l)});refd.add(x.def)}});
-    var maxArgs=0,code=[],ev=[],evp=0,rec=true,Q,owners,cache,fq,fown,FS=0;
-    function reset(){Q=TQ.slice();owners={};cache=new Map();fq=FQ.slice();fown={};maxArgs=0}
+    var maxArgs=0,code=[],ev=[],evp=0,rec=true,Q,Qx,owners,cache,fq,fown,FS=0;
+    function reset(){var kn=free||memA;Q=kn?TQ.filter(function(r){return r>=14}):TQ.slice();Qx=kn?TQ.filter(function(r){return r<14}):[]; /* (-O3: a function whose registers its callers know keeps to $14, $15, $24 and $25 while it can) */
+      owners={};cache=new Map();fq=FQ.slice();fown={};maxArgs=0}
     function I(op,args){if(!rec)code.push({op:op,a:args})}
     function rawI(s){if(!rec)code.push({raw:s})}
-    function allocR(){var r=Q.shift();if(r===undefined)r=3;owners[r]=1;return r}
+    function allocR(){var r=Q.shift();if(r===undefined)r=Qx.shift();if(r===undefined)r=3;owners[r]=1;return r}
     function own(r){owners[r]=(owners[r]||0)+1}
     function rel(r){if(!(r in owners))return;if(--owners[r]<=0){delete owners[r];if(TQ.indexOf(r)>=0)Q.push(r)}}
     function allocF(){var r=fq.shift();if(r===undefined)r=2;fown[r]=1;return r}
@@ -873,12 +893,14 @@ function G(U,o){
         e=Object.assign({},e,{args:e.args.map(function(a){if(a.t!=='call')return a;callGen(a);return isF(a.ty)?{t:'reg',f:0,ty:a.ty}:{t:'reg',r:2,ty:a.ty}})});
       }
       if(e.ty.k==='s'){var ho=inReg(gen(dsta||{t:'c',v:0},4),4);if(ho.r!==4)I('move',['$4',R(ho)]);use(ho);iregs|=1<<27} /* where the structure is to go */
+      var kq=O3&&e.f&&e.f.name&&(ipaS[e.f.name]||ipa[e.f.name])?Q.filter(function(r){return r<14}):null;var kx=Qx;if(kq){Q=Q.filter(function(r){return r>=14});Qx=kq.concat(Qx)} /* (-O3: the arguments of a function whose registers are known worked out in $14 $15 $24 $25 while they last) */
       var plan=e.args.map(function(a,i){
         var t=a.ty,fp=isF(t),d=isD(t)||fp&&!(proto&&e.fn.params[i]&&e.fn.params[i].k==='f'&&e.fn.params[i].sz===4),sz=d?8:t.k==='s'?Math.ceil(t.sz/4)*4:4;
         if(fp&&d&&t.sz===4)a={t:'cvt',a:a,ty:{k:'f',sz:8}};
         if(d)w=Math.ceil(w/8)*8;
         var p={a:a,d:d,fp:fp,off:w,st:t.k==='s'?t.sz:0};
         if(w<16){if(fp&&allFp&&i<2)p.fr=12+2*i;else p.r=4+w/4}else p.stk=w;
+        var cr=e.f&&e.f.name&&ipa[e.f.name];if(Array.isArray(cr)&&cr[i]!=null&&p.r!=null&&!fp)p.r=cr[i];if(cr==='mem'&&!p.st&&(p.r!=null||p.fr!=null)){p.r=null;p.fr=null;p.stk=p.off} /* (-O3: where the function chose to have it) */
         if(!fp)allFp=false;
         w+=sz;return p;
       });
@@ -896,11 +918,12 @@ function G(U,o){
         if(p.fp){var o3=fpv(gen(p.a));use(o3);I(p.d?'s.d':'s.s',[fr(o3.f),p.stk+'($sp)']);return}
         var o4=inReg(gen(p.a));use(o4);I('sw',[R(o4),p.stk+'($sp)']);
       });
+      if(kq){Q=Q.concat(Qx.filter(function(r){return kx.indexOf(r)<0}));Qx=kx}
       (e.spill||[]).forEach(function(sp){if(sp.st)I(sp.r.f!=null?(isD(sp.r.ty)?'s.d':'s.s'):stOp(sp.m.ty),[sp.r.f!=null?fr(sp.r.f):rn(sp.r.r),memRef(sp.m.s,0)])}); /* uopt: what lives across the call in a caller-saved register */
       var lr={raw:'\t.livereg\t'+hex8((iregs|0xE)>>>0)+','+hex8(fregs>>>0)};
       if(UO&&!rec){ /* after uopt, a saved register set since the last call and read for this one is counted live into it too */
         var j0=c0;while(j0>0&&code[j0-1].op!=='jal')j0--;
-        var wr=new Map();for(var j=j0;j<code.length;j++){var cj=code[j];if(cj.op&&cj.a&&!/^(s[bhwd]|s\.[sd]|swc1|b.*|j.*)$/.test(cj.op)&&/^\$(1[6-9]|2[0-3])$/.test(cj.a[0]))wr.set(cj.a[0],cj)}
+        var wr=new Map();for(var j=j0;j<code.length;j++){var cj=code[j];if(cj.op&&cj.a&&!/^(s[bhwd]|s\.[sd]|swc1|b.*|j.*)$/.test(cj.op)&&/^\$(1[6-9]|2[0-3])$/.test(cj.a[0])){if(cj.a.slice(1).indexOf(cj.a[0])>=0)wr.delete(cj.a[0]);else wr.set(cj.a[0],cj)}}
         var rd=new Set();for(var j2=c0;j2<code.length;j2++){var ck=code[j2];if(ck.op&&ck.a)ck.a.slice(/^(s[bhwd]|s\.[sd]|swc1)$/.test(ck.op)?0:1).forEach(function(x){if(wr.has(x))rd.add(x)})}
         if(rd.size){lr.fresh=Array.from(rd).map(function(x){return {r:+x.slice(1),w:wr.get(x)}});lr.iregs=iregs|0xE;lr.fregs=fregs}
       }
@@ -1053,7 +1076,7 @@ function G(U,o){
             if(isF(x.ty)){var o=fpv(gen(x.e,{f:0}),0);if(o.f!==0)I(isD(x.ty)?'mov.d':'mov.s',['$f0',fr(o.f)]);use(o);return}
             var o2=gen(x.e,2);if(o2.c!=null&&i32(o2.c)===0){I('move',['$2','$0']);return}
             o2=inReg(o2,2);if(o2.r!==2)I('move',['$2',R(o2)]);use(o2);
-            if(x.ty.k==='i'&&x.ty.sz<4&&!(x.e.t==='lod'&&x.e.ty.sz<=x.ty.sz)&&!(x.e.t==='cvt'&&x.e.ty.sz===x.ty.sz))narrowReg(2,x.ty,2);
+            if(x.ty.k==='i'&&x.ty.sz<4&&!((x.e.t==='lod'||x.e.t==='reg'&&x.e.ty&&x.e.ty.k==='i'&&!!x.e.ty.u===!!x.ty.u)&&x.e.ty.sz<=x.ty.sz)&&!(x.e.t==='cvt'&&x.e.ty.sz===x.ty.sz))narrowReg(2,x.ty,2); /* (not a variable of the type, kept narrow in its register) */
             return;
           }
           case 'narrow':if(x.s.where==='r')narrowReg(x.s.reg,x.ty,x.s.reg);return;
@@ -1070,6 +1093,7 @@ function G(U,o){
     run();rec=false;
     /* the frame: its size must be known for the offsets, so the code is made again with it */
     function layout(){
+      if(UO&&O3){if(knownF&&ipaS[F.name])usedS.clear();else IR.forEach(function(x){(function sc(v){if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==="call"&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){usedS.add(r)});for(var k in v)if(k!=="ty"&&k!=="s")sc(v[k])})(x)})} /* -O3: a function only the program calls leaves the saved registers it uses to its callers to save */
       var nS=Array.from(usedS).sort(function(a,b){return a-b}),nF=Array.from(usedF).sort(function(a,b){return a-b});
       var locBlock=al8(tmpBase+nTmpI*4+nTmpF*8);
       if(leaf&&!nS.length&&!nF.length)return {F:locBlock,S:nS,FR:nF,arg:0,save:0,nInt:0};
@@ -1094,7 +1118,7 @@ function G(U,o){
     var homes=[];
     if(F.type.ret.k==='s'&&!leaf)homes.push({r:4,off:Fz});
     F.params.forEach(function(p,i){var s=S(p),pr=PR[i];if(!pr||s.where!=='p')return;if(pr.r!=null&&p.type.k==='s'){for(var wi=0;wi<pr.w&&pr.off+wi*4<16;wi++)homes.push({r:pr.r+wi,off:Fz+pr.off+wi*4});return}if(pr.r!=null)homes.push({r:pr.r,d:pr.d,off:Fz+pr.off});else if(pr.fr!=null)homes.push({fr:pr.fr,d:pr.d,off:Fz+pr.off})});
-    if(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'}))for(var vr=4;vr<8;vr++)if(!homes.some(function(h){return h.r===vr||h.d&&h.r===vr-1}))homes.push({r:vr,off:Fz+(vr-4)*4}); /* a function of a variable number of arguments keeps them all in memory, where va_arg finds them */
+    if(isVa&&!memA)for(var vr=4;vr<8;vr++)if(!homes.some(function(h){return h.r===vr||h.d&&h.r===vr-1}))homes.push({r:vr,off:Fz+(vr-4)*4}); /* a function of a variable number of arguments keeps them all in memory, where va_arg finds them */
     homes.sort(function(a,b){return (a.r==null?99:a.r)-(b.r==null?99:b.r)});
     var ih=homes.filter(function(h){return h.r!=null}),fh=homes.filter(function(h){return h.fr!=null});
     var hl=[]; /* after uopt the parameters left in memory are stored one by one, after the frame is described */
