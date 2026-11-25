@@ -59,6 +59,7 @@ P.vmsRenamed=function(was,n){
 function stage(){ /* where the start stops: null when it comes up whole */
   var s=W.state()||{};
   if(s.disk==='restored')return 'restored';
+  if(s.disk==='kit')return 'vmb'; /* LIBRARY's or OPTIONAL's image on the disk: no SYSBOOT.EXE where VMB looks */
   if(!there('sysboot')&&!sysbootKept())return 'vmb';
   if(!there('sys'))return 'sysboot';
   if(!there('sysinit')||!there('loginout')||!there('dcl')||!there('dcltables'))return 'startup';
@@ -398,13 +399,15 @@ function toVms(){ /* program I/O mode: the terminal is VMS's again, reading on w
 
 /* ---------- stand-alone BACKUP ---------- */
 function stamp(){return P.vmsAbsTime(P.now())} /* $ASCTIM's absolute time, now */
+function rings(t,n){P.typeLine(t,null,function(){for(var i=0;i<n;i++)setTimeout(function(){if(P.bell)P.bell()},i*160)})} /* t, and n BELs after it: the
+  console's bell rings twice after IDENT and three times after PROCDONE (stand-alone BACKUP V4.6, under SIMH) */
 function standalone(){ /* stand-alone BACKUP V4.6, as it starts (seen under SIMH from the V4.6 kit) */
   RESUME=null;
   P.typeLine('');P.typeLine('');
   P.typeLine('   VAX/VMS Version V4.6  6-Jul-1987 17:00');
   P.typeLine('');P.typeLine('');
   P.pause(4000);
-  P.queue(function(){P.typeLine('%BACKUP-I-IDENT, Stand-alone BACKUP V4.6; the date is '+stamp());sa()});
+  P.queue(function(){rings('%BACKUP-I-IDENT, Stand-alone BACKUP V4.6; the date is '+stamp(),2);sa()});
 }
 function sa(quiet){
   RESUME=function(){sa(true)};
@@ -451,38 +454,45 @@ function backup(l){
     bfail('%BACKUP-F-OPENIN, error opening '+bspec(a[0],'[000000]').s.replace(/:\[[^\]]*\]/,':[000000]')+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return;
   }
   if(!onTape||!save){bfail('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return} /* unverified */
-  if(list){listKit(I.name);return}
+  if(list){listKit(I.name,q.some(function(x){return /^FU/.test(x)}));return}
   if(!/^DUA0:?$/.test(to)){P.typeLine('%BACKUP-F-OPENOUT, error opening _SABKUP$'+to+' as output');P.typeLine('-SYSTEM-W-NOSUCHDEV, no such device available');another();return}
   P.pause(8000);
   P.queue(function(){
     if(q.some(function(x){return /^VE/.test(x)})){P.typeLine('%BACKUP-I-STARTVERIFY, starting verification pass');P.pause(3000)}
     P.queue(function(){
-      if(I.name==='REQUIRED')W.mark({disk:'restored'}); /* LIBRARY and OPTIONAL add to a system, and mend none (their restore unverified) */
-      P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());
+      W.mark({disk:I.name==='REQUIRED'?'restored':'kit'}); /* each save set is an image of a whole volume, and restored as one: LIBRARY or
+        OPTIONAL leaves a disk VMB cannot boot ("%BOOT-F-Unable to locate BOOT file", VAX/VMS V4.6 under SIMH) */
+      rings('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp(),3);
       another();
     });
   });
 }
 var KIT=/^(REQUIRED|LIBRARY|OPTIONAL)$/; /* the kit's save sets on the tape, in that order */
-function listKit(name){ /* /LIST of one of them: its header and files as the kit has them (kit.js), the total, then the console's
-  form feed as blank lines, and PROCDONE (stand-alone BACKUP V4.6 under SIMH) */
+function listKit(name,full){ /* /LIST of one of them: its header and files as the kit has them (kit.js), the total, then the console's
+  form feed as blank lines, and PROCDONE (stand-alone BACKUP V4.6 under SIMH). /FULL: each file's size, owner, dates, file ID,
+  protection and attributes under its name, in the layout BACKUP gives them, the name alone on its line when it is too long */
   var ok=false;
   P.queue(function(){return P.load(['kit.js']).then(function(x){ok=x})});
   P.queue(function(){
-    var K=ok&&P.vmsKit&&P.vmsKit[name],L=[],dir='';
+    var K=ok&&P.vmsKit&&P.vmsKit[name],L=[],dir='',X=full&&K&&K.full,T=X?X.files.split(' '):[],k=0,M=' '.repeat(22);
     if(K){
       L=L.concat(K.head);
       K.files.replace(/\[[^\]]*\]|\S+ \d+ \d+/g,function(w){
         if(w.charAt(0)==='['){dir=w;return}
-        var p=w.split(' '),n=dir+p[0];
-        L.push(n+p[1].padStart(61-n.length)+'  '+K.dates[+p[2]]);
+        var p=w.split(' '),n=dir+p[0],cre=K.dates[+p[2]];
+        if(!X){L.push(n+p[1].padStart(61-n.length)+'  '+cre);return}
+        var f=(T[k++]+',,,,,,,').split(','),al=f[0]||p[1],sz='Size: '+p[1].padStart(7)+'/'+al.padEnd(10)+'Created: '+cre;
+        if(n.length<22)L.push(n.padEnd(22)+sz);else L.push(n,M+sz);
+        L.push(M+'Owner: '+X.owners[+(f[5]||0)].padEnd(17)+'Revised: '+(f[6]?K.dates[+f[6]]:cre)+' ('+(f[7]||'1')+')',
+          M+'File ID: '+('('+f[1]+','+(f[2]||f[1])+','+(f[3]||'1')+')').padEnd(15)+'Expires: <None specified>',' '.repeat(46)+'Backup:  <No backup done>');
+        L=L.concat(X.classes[+f[4]].replace('#',al).split('\n'),['']);
       });
       L=L.concat(['',K.total,'End of save set']);
-      for(var i=0;i<K.fill;i++)L.push('');
+      for(var i=0;i<(X?X.fill:K.fill);i++)L.push('');
       P.say(L);
     }
     P.pause(1000);
-    P.queue(function(){P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());another()});
+    P.queue(function(){rings('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp(),3);another()});
   });
 }
 function another(quiet){ /* the question after an operation, and again whole after any answer but YES */

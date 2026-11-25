@@ -64,9 +64,18 @@ function devBad(S){ /* RMS's second line for a file spec on a device that holds 
   return k==='disk'?null:k==='nodev'?DEVERR:k==='mt'?DNR:(k==='op'||k==='tx')&&!bypass()?PRV:NOTFILEDEV;
 }
 function notOurs(S){return (S.kind==='op'||S.kind==='tx')&&S.bad===PRV} /* the console, or another line: not the guest's (VAX/VMS V4.6: -RMS-E-PRV) */
-function readTT(each,done){ /* lines read from the terminal, as a file on TT: is read, until CTRL/Z; each, if given, is told of each */
+function readTT(each,done,cancel){ /* lines read from the terminal, as a file on TT: is read, until CTRL/Z; each, if given, is told of each.
+  cancel: CTRL/C cancels the read, " Cancel " on a line of its own and two blank lines, and the command ends there (VAX/VMS
+  V4.6, TYPE TT:, after which $STATUS is a success) */
   var got=[];
-  (function more(){P.ask('',function(l){if(l===null||l===P.INT){if(done)done(got);return}got.push(l);if(each)each(l);more()})})();
+  (function more(){
+    if(cancel)P.vmsCtrlcAst='line';
+    P.ask('',function(l){
+      if(cancel)P.vmsCtrlcAst=false;
+      if(cancel&&l===P.INT){P.typeLine('');return}
+      if(l===null||l===P.INT){if(done)done(got);return}got.push(l);if(each)each(l);more();
+    },!!cancel);
+  })();
 }
 function rec(S){return S.kind==='nl'||S.kind==='lp'||S.kind==='tt'} /* a record device: the null device, the printer or the terminal, opened as a file */
 function inSpec(S){return S.kind==='mt'?recSpec(S):fullSpec(S)} /* an input spec as a search gives it back: the tape drive's with [] (VAX/VMS V4.6) */
@@ -197,8 +206,10 @@ function has(q,name){return q.some(function(x){var k=x.split('=')[0];return k&&n
 function plural(n,w){return n+' '+w+(n===1?'':'s')}
 /* the volume's master file directory, DUA0:[000000], is (S:RWED,O:RWED,G:RE,W:E): the world may look a name up in it, but
    not search it, so a wildcard there is -RMS-E-PRV for the guest (VAX/VMS V4.6: DIR [000000], and DELETE DUA0:[000000]*.*;*,
-   while DIR DUA0:[000000]000000.DIR lists the one file). SYSTEM and FIELD, in the system group, may */
-function mfdShut(S,anyType){return S.abs==='/'&&!rootish()&&(!S.name||/[*%]/.test(S.name)||anyType&&!S.dot||/[*%]/.test(S.typ))}
+   while DIR DUA0:[000000]000000.DIR lists the one file). SYSTEM and FIELD, in the system group, may. The volume's own [SYSEXE],
+   which holds a SYSBOOT.EXE, is (S:R,O:R,G:,W:): the world may neither search it nor look a name up in it (VAX/VMS V4.6: DIR
+   DUA0:[SYSEXE]SYSBOOT.EXE is -RMS-E-PRV too, while SET DEFAULT there is taken and SHOW DEFAULT finds it) */
+function mfdShut(S,anyType){return !rootish()&&(S.abs==='/sysexe'||S.abs==='/'&&(!S.name||/[*%]/.test(S.name)||anyType&&!S.dot||/[*%]/.test(S.typ)))}
 verb('directory',3,function(a,q){
   /* a list, A.TXT,B.TXT: a spec with no directory takes the one before it (RMS's sticky default), and the files of
      specs in a row in one directory are listed under one heading, with a grand total when there is more than one */
@@ -254,7 +265,7 @@ verb('type',2,function(a,q,raw,after){ /* after: how many were typed before thes
     if(S.kind==='tt'){ /* the terminal: each line read is typed back, until CTRL/Z; a spec after it with no device of its own is on TT: too, under its name, TT:[]A.TXT; (VAX/VMS V4.6) */
       stop=specs.slice(specs.indexOf(spec)+1).map(function(x){return /^[a-z0-9$_]+:/i.test(x)?x:'TT:'+x});
       if(n++>0)say([' ',recSpec(S),' ']);
-      readTT(function(l){P.typeLine(l)},function(){if(stop.length)V.type.run(stop,q,raw,n)});
+      readTT(function(l){P.typeLine(l)},function(){if(stop.length)V.type.run(stop,q,raw,n)},true);
       return;
     }
     if(/^_?LPA0:$/.test(S.dev)&&!/[*%]/.test(spec)){err('%TYPE-W-READERR, error reading '+S.dev+'[]'+up(S.name+'.'+S.typ)+';'+(S.ver||''),'-RMS-F-SYS, QIO system service request failed','-SYSTEM-F-ILLIOFUNC, illegal I/O function code');return} /* the printer opens, but cannot be read (VAX/VMS V4.6) */
@@ -367,7 +378,7 @@ verb('copy',2,function(a,q,raw){
   if(r.e.node.prot){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return}
   if(O.nl||O.kind==='lp')return; /* COPY to NL:, or to the printer, says nothing (VAX/VMS V4.6) */
   if(O.kind==='tt'){say(P.text(r.e.node));return} /* to the terminal: typed (VAX/VMS V4.6) */
-  if(O.kind==='mt'){var T=from(O,r.e);err('%COPY-E-OPENOUT, error opening '+fullSpec(Object.assign(T,{ver:O.ver||String(r.e.ver)}))+' as output',O.bad,'%COPY-W-NOTCOPIED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not copied');return} /* MUA0:[GUEST]A.TXT;1, the input's name and version (VAX/VMS V4.6) */
+  if(O.kind==='mt'){var T=from(O,r.e);err('%COPY-E-OPENOUT, error opening '+fullSpec(Object.assign(T,{ver:O.ver||(!O.name||O.name==='*'?String(r.e.ver):'')}))+' as output',O.bad,'%COPY-W-NOTCOPIED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not copied');return} /* MUA0:[GUEST]A.TXT;1, the input's name and version; a name given has none, MUA0:[GUEST]B.TXT; (VAX/VMS V4.6) */
   if(O.bad){err('%COPY-'+(O.dirx?'F':'E')+'-OPENOUT, error opening '+fullSpec(O)+' as output',O.bad);return} /* the output spec as given: NOSUCHDEV: alone is NOSUCHDEV:[GUEST].; */
   writeNew(from(parse(a[1]),r.e),P.text(r.e.node));
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','allocation','concatenate','contiguous','extension','log','overlay','protection','read_check','replace','truncate','volume','write_check']);
@@ -481,6 +492,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
   if(!a.length&&!buf){need(raw,'_File: ');return}
   var r=buf?{S:null,e:null}:pick(a[0]);
   var none=r.S&&rec(r.S); /* the null device or the printer: opened, with nothing in it; the printer cannot be read (VAX/VMS V4.6) */
+  var tty=!buf&&!!r.S&&r.S.kind==='tt',eof=!tty; /* the input on the terminal: read a record at a time, as EDT needs the next (below) */
   if(none&&r.S.kind==='lp')say(['Error reading from input file','File name:'+recSpec(r.S),QIO[0].replace(/^-/,'%'),QIO[1]]);
   if(r.S&&r.S.bad&&!none){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6: NOSUCHDEV:[GUEST]X.TXT; */
   if(r.e&&r.e.node.prot){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return} /* EDT does not start (VAX/VMS V4.6) */
@@ -497,7 +509,20 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
      text from the left margin, then the * prompt again. HELP alone is its HELP topic with the list of every command */
   function edtHelp(t){helpLib('EDTHELP',['help.js','edthelp.js'],function(tree){P.say(P.vmsHelp.text(tree,t,0))},true)}
   if(!r.e&&!buf&&!none)P.typeLine('Input file does not exist');
-  P.typeLine(line(0));
+  if(!tty)P.typeLine(line(0));
+  /* an input file on the terminal, as VAX/VMS V4.6's EDT reads it: no prompt and no "Input file does not exist"; the first
+     record at the start, the next when RETURN steps past the last line read, the rest at TYPE WHOLE, each typed with its
+     number as it comes, until CTRL/Z ends the file ([EOB]). EXIT writes the buffer back onto the terminal, then each
+     record still to come, and names it with its lines: TT:[]A.TXT; 2 lines */
+  function more(then){ /* the next record, onto the end of the buffer: then(true), or then(false) at the end of the file */
+    if(eof){then(false);return}
+    P.ask('',function(l){
+      if(l===P.INT)return;
+      if(l===null){eof=true;then(false);return}
+      B.push({n:(B.length?Math.floor(B[B.length-1].n/U)*U:0)+U,t:l});then(true);
+    });
+  }
+  function rest(each,done){(function go(){more(function(got){if(got){each(B.length-1);go()}else done()})})()} /* every record still to come */
   function insert(){
     var lo=cur?B[cur-1].n:0,hi=cur<B.length?B[cur].n:null,add=[];
     (function more(){
@@ -516,14 +541,24 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
       if(text===null)return loop();
       var c=up(text.trim()),m;
       if(buf&&(c==='EXIT'||c==='EX'||c==='QUIT'||c==='QUI')){buf.done(c.charAt(0)==='E'?B.map(function(x){return x.t}):null);return}
+      if((c==='EXIT'||c==='EX')&&none&&!tty){P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'));return} /* the null device or the printer: written there, NL:[]A.TXT; 1 line (VAX/VMS V4.6) */
+      if((c==='EXIT'||c==='EX')&&tty){
+        P.say(B.map(function(x){return x.t}));
+        rest(function(i){P.typeLine(B[i].t)},function(){P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'))});
+        return;
+      }
       if(c==='EXIT'||c==='EX'){
         var S=r.e?Object.assign({},r.S,{name:r.e.name,typ:r.e.typ,dot:true,ver:null}):parse(a[0]),v=writeNew(S,B.map(function(x){return x.t}));
         if(v)P.typeLine(fullSpec(Object.assign({},S,{ver:String(v)}))+' '+(B.length?plural(B.length,'line'):'No lines'));
         return;
       }
       if(c==='QUIT'||c==='QUI'){P.typeLine('');return}
-      if(c===''){if(cur<B.length)cur++;P.typeLine(line(cur));return loop()}
-      if(c==='T WHOLE'||c==='TYPE WHOLE'||c==='T W'){P.say(B.map(function(x,i){return line(i)}).concat(['[EOB]']));cur=0;return loop()}
+      if(c===''){if(cur<B.length)cur++;if(cur===B.length&&!eof){more(function(){P.typeLine(line(cur));loop()});return}P.typeLine(line(cur));return loop()}
+      if(c==='T WHOLE'||c==='TYPE WHOLE'||c==='T W'){
+        P.say(B.map(function(x,i){return line(i)}));
+        rest(function(i){P.typeLine(line(i))},function(){P.typeLine('[EOB]');cur=0;loop()});
+        return;
+      }
       if((m=c.match(/^(?:T|TY|TYP|TYPE)\s*(\d+)$/))){
         var i=B.findIndex(function(x){return x.n===+m[1]*U});
         if(i<0)P.typeLine('No such line');else{cur=i;P.typeLine(line(i))}
@@ -535,7 +570,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
       loop();
     });
   }
-  loop();
+  if(tty)more(function(){P.typeLine(line(0));loop()});else loop();
 },['edt','tpu','command','journal','output','read_only','recover','create']);
 function need(raw,ask){ /* a verb with a parameter left off: DCL asks for it, till it gets it, and runs the line with the answer
                             on it (COPY asks _From:, then _To:); a command procedure cannot be asked */
@@ -904,6 +939,8 @@ verb('differences',3,function(a,q,raw){
   if(!a.length){need(raw,'_File 1: ');return}
   var r=pick(a[0]);
   if(r.S.kind==='lp'){err.apply(null,['%DIFF-F-READERR, error reading '+recSpec(r.S)].concat(QIO));return} /* VAX/VMS V4.6 */
+  var T2=a[1]?parse(/^[a-z0-9$_]+:/i.test(a[1])||r.S.kind!=='tt'?a[1]:r.S.dev+a[1]):null; /* the second file: with no device of its own, on the terminal too when the first is */
+  if(r.S.kind==='tt'||T2&&T2.kind==='tt'){diffTT(r,T2);return}
   if(r.S.kind==='nl'&&!/^[a-z0-9$_]+:/i.test(a[1]||'')){ /* the second file's device comes from the first: NL: against NL:, no records either side (VAX/VMS V4.6) */
     var N2=from(a[1]?parse(a[1]):r.S,r.S);N2.dev=r.S.dev;
     say(['Number of difference sections found: 0','Number of difference records found: 0','','DIFFERENCES /IGNORE=()/MERGED=1-','    '+recSpec(r.S)+'-','    '+recSpec(N2)]);return;
@@ -916,6 +953,40 @@ verb('differences',3,function(a,q,raw){
   if(!B||B.node.type==='d'){err('%DIFF-F-OPENIN, error opening '+fullSpec(SB)+' as input',FNF);return}
   if(A.node.prot||B.node.prot){err('%DIFF-F-OPENIN, error opening '+dirName(r.S.abs,r.S.dev)+show(A.node.prot?A:B)+' as input',PRV);return}
   var X=P.text(A.node),Y=P.text(B.node),nA=dirName(r.S.abs,r.S.dev)+show(A),nB=dirName(SB.abs,SB.dev)+show(B);
+  diffReport(X,Y,nA,nB);
+},['change_bar','comment_delimiter','ignore','match','maximum_differences','merged','mode','number','output','parallel','separated','slp','width','window']);
+/* DIFFERENCES with the terminal as a file, as VAX/VMS V4.6's reads it: the lines typed, until CTRL/Z. With both files on it,
+   the records are read a turn each, the first file's and then the second's, as the comparison wants them, and once one
+   file has ended the rest are the other's: x1, A line., CTRL/Z, y1, A line., CTRL/Z is x1 against A line., y1, A line.
+   The terminal's file is named as RMS gives it back, TT:[]A.TXT;, the name the first file's if it has none of its own.
+   TT: as the only file is OPENIN, with no name at all, and DCL again */
+function diffTT(r,T2){
+  if(!T2){err('%DIFF-F-OPENIN, error opening  as input');return}
+  var t1=r.S.kind==='tt',t2=T2.kind==='tt',A=r.e,B=null,SB=null,X=[],Y=[];
+  if(!t1){
+    if(r.S.bad){err('%DIFF-F-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return}
+    if(!A||A.node.type==='d'){err('%DIFF-F-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);return}
+    if(A.node.prot){err('%DIFF-F-OPENIN, error opening '+dirName(r.S.abs,r.S.dev)+show(A)+' as input',PRV);return}
+    X=P.text(A.node);
+  }
+  var S1=t1?r.S:A,S2=from(T2,S1);
+  if(!t2){
+    SB=S2;SB.ver=T2.ver;
+    if(SB.bad){err('%DIFF-F-OPENIN, error opening '+fullSpec(SB)+' as input',SB.bad);return}
+    var d2=folder(SB.abs);B=d2&&versions(matches(SB,d2),SB)[0];
+    if(!B||B.node.type==='d'){err('%DIFF-F-OPENIN, error opening '+fullSpec(SB)+' as input',FNF);return}
+    if(B.node.prot){err('%DIFF-F-OPENIN, error opening '+dirName(SB.abs,SB.dev)+show(B)+' as input',PRV);return}
+    Y=P.text(B.node);
+  }
+  var nA=t1?recSpec(Object.assign({},r.S,{ver:null})):dirName(r.S.abs,r.S.dev)+show(A),nB=t2?recSpec(Object.assign({},S2,{ver:null})):dirName(SB.abs,SB.dev)+show(B);
+  var end=[!t1,!t2],turn=0;
+  (function next(){
+    if(end[0]&&end[1]){diffReport(X,Y,nA,nB);return}
+    var k=end[0]?1:end[1]?0:turn++%2;
+    P.ask('',function(l){if(l===P.INT)return;if(l===null)end[k]=true;else(k?Y:X).push(l);next()});
+  })();
+}
+function diffReport(X,Y,nA,nB){
   var secs=diffSections(X,Y),L=[],recs=0;
   secs.forEach(function(d){ /* each side's records, and the record the files match again on after them; the records counted are the longer side's (VAX/VMS V4.6) */
     var sync=d.a1<X.length&&d.b1<Y.length?1:0;
@@ -928,7 +999,7 @@ verb('differences',3,function(a,q,raw){
   if(secs.length)L.push('************','');
   L.push('Number of difference sections found: '+secs.length,'Number of difference records found: '+recs,'','DIFFERENCES /IGNORE=()/MERGED=1-','    '+nA+'-','    '+nB);
   say(L);
-},['change_bar','comment_delimiter','ignore','match','maximum_differences','merged','mode','number','output','parallel','separated','slp','width','window']);
+}
 /* PHONE: the Phone Utility takes the whole screen, as VAX/VMS V4.6's does (run under SIMH). The first line is its heading
    and the date, the second the command line, the switch-hook character (%) in column 1, the third the message line;
    below a line of 79 dashes each person in the call has a viewport: the name centred, the text, and a line of dashes
@@ -1309,7 +1380,7 @@ P.vmsMailbox={user:mailUser,read:mailRead,write:mailWrite,count:mailNew,path:mai
 P.onEof=function(k){return k==='z'?{says:' Exit ',rev:true}:null};
 P.onInterrupt=(function(was){return function(t){
   var q=was?was(t):null;if(q!=null)return q;
-  if(t&&P.vmsCtrlcAst)return {says:' Cancel ',rev:true,cr:true};
+  if(t&&P.vmsCtrlcAst)return P.vmsCtrlcAst==='line'?{says:' Cancel ',rev:true,nl:true,blank:true}:{says:' Cancel ',rev:true,cr:true}; /* 'line': TYPE TT:'s read (readTT) */
   return {says:' Interrupt ',rev:true,nl:true,blank:true};
 }})(P.onInterrupt);
 P.setup(function(){ /* the owner's letter, in GUEST's NEWMAIL: sent three hours before the login, as on SET-UP's MAIL page */

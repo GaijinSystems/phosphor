@@ -12,6 +12,9 @@ Phosphor.setup(function(P){
     exe('/'+r[0]+';1',r[1]*512);
   });
   ['syscbi','syserr','sysexe','syshlp','syslib','sysmaint','sysmgr','sysmsg','systest','sysupd'].forEach(function(n){d('/sys0/'+n)});
+  /* the volume's own [SYSEXE] and [SYSMAINT], beside [SYS0], as the V4.6 kit's system disk has them: SYSBOOT.EXE in the one (seen
+     with DIRECTORY/SIZE/DATE DUA0:[SYSEXE] on VAX/VMS V4.6 under SIMH), nothing in the other */
+  exe('/sysexe/sysboot.exe;1',91*512,new Date(1987,5,15,11,54));d('/sysmaint');
   [['authorize',96],['backup',318],['dcl',342],['directory',52],['edt',540],['loginout',112],['mail',260],['phone',98],['set',158],['show',204],['sys',2048],['sysboot',84],['sysgen',186],['sysinit',40],['type',14],['vmb',32]].forEach(function(r){
     exe('/sys0/sysexe/'+r[0]+'.exe;1',r[1]*512);
   });
