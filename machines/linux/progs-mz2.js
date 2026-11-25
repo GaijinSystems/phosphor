@@ -15,10 +15,19 @@ function say(L){if(L.length)P.say(L)}
 function out(s){var L=String(s).split('\n');if(L[L.length-1]==='')L.pop();say(L)}
 function first(n,a){D.progFirst(n,a)}
 function zero(n,w){var w0=w&&w[0]||n;return w0} /* argv[0], as glibc's getopt names the program: the word typed */
+/* run by the path of a link to it (/usr/bin/systemd-umount, a link to systemd-mount): the program is the link's name to itself (argv[0]),
+   whatever file loaded since has put it in place under its own name; a copy is the program it was copied from */
+function byLink(n,a,raw,w){
+  var w0=w&&w[0]||'',b=w0.replace(/^.*\//,'');
+  if(w0.indexOf('/')<0||b===n||!P.has(P.cmds,b)||!P.has(P.paths,b))return false;
+  var x=P.find(w0);if(!x||x.prog||P.find(P.paths[b]+'/'+b)!==x)return false; /* the program's own link by that name (or one to the same file) */
+  P.cmds[b](a,raw,w);return true;
+}
 /* a program of this file: run(args, name, words). What lives in sbin is not found by its name alone on the guest's PATH */
 function prog(names,run){[].concat(names).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
   var w0=w&&w[0]||'';
   if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!D.inPath(n)){err(P.profile.notFound.replace('%s',w0));st(127);return}
+  if(byLink(n,a,raw,w))return;
   run(w.slice(1),n,w);
 }})})}
 /* a file's bytes, or the reason it cannot be opened for reading, as perror gives it (a folder opens, and reads as nothing) */
@@ -669,23 +678,41 @@ var ALIAS=(function(){
     [[/cp65000/i,'UTF-7']],[[/cp65001/i,'utf-8-strict']],[[/\bUTF-8$/i,'utf-8-strict']],[[/^([^\s_]+)[\s_]+([^\s_]*)$/i,function(m){return m[1]+'-'+m[2]}]]];
   var L=[];defs.forEach(function(call){call.forEach(function(p){L.unshift(p)})});return L;
 })();
-var ENC_NAMES=ENC_ALL.split(' '),ENC_SET={},ENC_CACHE={};ENC_NAMES.forEach(function(n){ENC_SET[n]=1});ENC_SET['utf-8-strict']=1;ENC_SET.utf8=1;
-function findAlias(f){
-  if(P.has(ENC_CACHE,f))return ENC_CACHE[f];
-  ENC_CACHE[f]=null; /* the recursion guard */
-  for(var i=0;i<ALIAS.length;i++){var a=ALIAS[i][0],v=ALIAS[i][1],nw=null,m;
-    if(a instanceof RegExp){if((m=a.exec(f)))nw=typeof v==='function'?v(m):v}else if(f.toLowerCase()===a.toLowerCase())nw=v;
-    if(nw!==null&&nw!==undefined){if(nw===f)continue;var e=getEnc(nw);if(e){ENC_CACHE[f]=e;break}}
+var ENC_NAMES=ENC_ALL.split(' '),ENC_SET={};ENC_NAMES.forEach(function(n){ENC_SET[n]=1});ENC_SET['utf-8-strict']=1;ENC_SET.utf8=1;
+/* Encode's lookup: getEncoding tries the name, then find_alias (Encode::Alias), whose every rule that gives a new name calls find_encoding,
+   which calls getEncoding again, so a name an alias leads from to another (x@euro@euro: x@euro, then x) goes one level deeper each time.
+   %Alias, which remembers each name's answer (undef while it is being looked for: the recursion guard), lasts as long as the program.
+   Perl says "Deep recursion" each time one of the three is entered a 100th time without returning (sub_crush_depth, PERL_SUB_DEPTH_WARN), at
+   the line it was called from; perl itself sets no limit. Here the calls are frames on a list of their own, so a chain of any length is
+   followed as perl follows it, however deep */
+var ENC_PM='/usr/lib/x86_64-linux-gnu/perl/5.40/Encode';
+function encCtx(warn){return {cache:{},depth:{'Encode::getEncoding':0,'Encode::Alias::find_alias':0,'Encode::find_encoding':0},warn:warn||null}}
+function encLookup(cx,name,top){ /* top: 'getEncoding' (Encode->getEncoding) or 'find_encoding': the canonical name, or null */
+  function* enter(sub,site,body){var d=cx.depth;if(++d[sub]===100&&cx.warn)cx.warn('Deep recursion on subroutine "'+sub+'" at '+site+'.');var r=yield* body();d[sub]--;return r}
+  function* G(name){return yield* enter('Encode::getEncoding',ENC_PM+'.pm line 153',function*(){
+    if(name==null)return null;name=String(name).replace(/\s+/g,'');
+    if(P.has(ENC_SET,name))return name;var lc=name.toLowerCase();if(P.has(ENC_SET,lc))return lc;
+    var o=yield ['A',name];if(o)return o;
+    if(lc!==name){o=yield ['A',lc];if(o)return o}
+    return null})}
+  function* A(f){return yield* enter('Encode::Alias::find_alias',ENC_PM+'.pm line 145',function*(){
+    var C=cx.cache;if(P.has(C,f))return C[f];
+    C[f]=null;
+    for(var i=0;i<ALIAS.length;i++){var a=ALIAS[i][0],v=ALIAS[i][1],nw=null,m;
+      if(a instanceof RegExp){if((m=a.exec(f)))nw=typeof v==='function'?v(m):v}else if(f.toLowerCase()===a.toLowerCase())nw=v;
+      if(nw!==null&&nw!==undefined){if(nw===f)continue;var e=yield ['F',nw,ENC_PM+'/Alias.pm line 44'];if(e){C[f]=e;break}}
+    }
+    if(!C[f]){var lc=f.toLowerCase();for(var k=0;k<ENC_NAMES.length;k++)if(ENC_NAMES[k].toLowerCase()===lc)C[f]=yield ['F',ENC_NAMES[k],ENC_PM+'/Alias.pm line 60']}
+    return C[f]})}
+  function* F(name,site){return yield* enter('Encode::find_encoding',site,function*(){return yield ['G',name]})}
+  var S=[top==='find_encoding'?F(name,''):G(name)],r;
+  for(;;){var x=S[S.length-1].next(r);
+    if(x.done){S.pop();r=x.value;if(!S.length)return r;continue}
+    r=undefined;S.push(x.value[0]==='G'?G(x.value[1]):x.value[0]==='A'?A(x.value[1]):F(x.value[1],x.value[2]));
   }
-  if(!ENC_CACHE[f]){var lc=f.toLowerCase();ENC_NAMES.forEach(function(n){if(n.toLowerCase()===lc)ENC_CACHE[f]=n})}
-  return ENC_CACHE[f];
 }
-function getEnc(name){ /* Encode->getEncoding: the canonical name, or null */
-  if(name==null)return null;name=String(name).replace(/\s+/g,'');
-  if(P.has(ENC_SET,name))return name;var lc=name.toLowerCase();if(P.has(ENC_SET,lc))return lc;
-  var o=findAlias(name);if(o)return o;if(lc!==name){o=findAlias(lc);if(o)return o}
-  return null;
-}
+var ENC_RES={};
+function getEnc(name){var k=String(name);if(!P.has(ENC_RES,k))ENC_RES[k]=encLookup(encCtx(),name,'getEncoding');return ENC_RES[k]} /* Encode->getEncoding in a program of its own: the canonical name, or null */
 /* the browser's decoders for the multibyte sets it has (the closest it has, for the iso-2022-jp family) */
 var MBW={shiftjis:'shift_jis',cp932:'shift_jis','euc-jp':'euc-jp','euc-kr':'euc-kr',cp949:'euc-kr',
   cp936:'gbk','euc-cn':'gbk','big5-eten':'big5',cp950:'big5','big5-hkscs':'big5',
@@ -991,7 +1018,8 @@ prog('piconv',function(W,n,w){
   if(bad||O.help){help();return}
   if(O.list){say(ENC_NAMES);return}
   var env=D.envAll(),locale=env.LC_CTYPE||env.LC_ALL||env.LANG||'';
-  if(O.resolve!==undefined){var rv=getEnc(O.resolve);if(rv){P.typeLine(rv);return}err(name+': '+O.resolve+' is not known to Encode');st(1);return}
+  var cx=encCtx(function(l){err(l)}); /* this piconv's own %Alias, and what perl warns as it looks */
+  if(O.resolve!==undefined){var rv=encLookup(cx,O.resolve,'find_encoding');if(rv){P.typeLine(rv);return}err(name+': '+O.resolve+' is not known to Encode');st(1);return}
   if(!O.from&&!O.to){help();return}
   var from=O.from||locale,to=O.to||locale;
   if(!from){help('from_encoding unspecified');return}
@@ -1000,7 +1028,7 @@ prog('piconv',function(W,n,w){
   convert();
   function convert(){
   if(O.string){
-    var ef=getEnc(from),et=getEnc(to);
+    var ef=encLookup(cx,from,'find_encoding'),et=ef&&encLookup(cx,to,'find_encoding');
     if(!ef){err("Unknown encoding '"+from+"' at /usr/bin/piconv line 46.");st(255);return}
     if(!et){err("Unknown encoding '"+to+"' at /usr/bin/piconv line 46.");st(255);return}
     var sL=[O.string];sL.open=true;var cp0=encDecode(ef,D.bytesOf(sL));var r0=encEncode(et,Array.isArray(cp0)?cp0:[],0,46,'');if(r0.bytes.length)emit(r0.bytes);return;
@@ -1008,8 +1036,8 @@ prog('piconv',function(W,n,w){
   var scheme='from_to';
   if(O.scheme!==undefined){if(/^(from_to|decode_encode|perlio)$/.test(O.scheme))scheme=O.scheme;else err("Unknown scheme '"+O.scheme+"', fallback to 'from_to'.")}
   var check=O.check||O.c||0;if(O.perlqq)check=0x100;if(O.htmlcref)check=0x200;if(O.xmlcref)check=0x400;
-  var efrom=getEnc(from);if(!efrom){err("Unknown encoding '"+from+"' at /usr/bin/piconv line 65.");st(255);return}
-  var eto=getEnc(to);if(!eto){err("Unknown encoding '"+to+"' at /usr/bin/piconv line 66.");st(255);return}
+  var efrom=encLookup(cx,from,'getEncoding');if(!efrom){err("Unknown encoding '"+from+"' at /usr/bin/piconv line 65.");st(255);return}
+  var eto=encLookup(cx,to,'getEncoding');if(!eto){err("Unknown encoding '"+to+"' at /usr/bin/piconv line 66.");st(255);return}
   if(O.debug)say(['Scheme: '+scheme,'From:   '+from+' => '+efrom,'To:     '+to+' => '+eto]);
   var srcs=ops.length?ops:['-'],IN=P.stdin(),outB=[];
   function flush(){if(outB.length){emit(outB);outB=[]}}
@@ -1228,6 +1256,7 @@ var HOOK={};
 BNAMES.forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
   var w0=w&&w[0]||'';
   if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!D.inPath(n)){err(P.profile.notFound.replace('%s',w0));st(127);return}
+  if(byLink(n,a,raw,w))return;
   if(P.has(HOOK,n)&&HOOK[n](a,w)===true)return;
   var d=bdef(n);if(d)d.run(a,raw,w);else first(n,a);
 }})});
@@ -1396,24 +1425,94 @@ function nsMaps(o){
       if(g!==null){var k=num(g,gr);if(mg===undefined||k!==mg)return {bad:true};r.grp=own}
       return r}};
 }
-HOOK.unshare=function(a){
-  var s=splitCmd(a,['--propagation','--setgroups','-S','--setuid','-G','--setgid','-R','--root','-w','--wd','--map-user','--map-group','--map-users','--map-groups','--monotonic','--boottime']);
-  if(s.o.some(function(x){return /^-(h|V|-help|-version)$/.test(x)}))return false;
-  var flags=s.o.join(' '),user=/(^| )-[a-zA-Z]*[rUc]|--map-root-user|--map-current-user|--user|--map-auto|--map-user|--map-group/.test(flags),other=/(^| )-[a-zA-Z]*[mnpiuCT]|--(mount|net|pid|ipc|uts|cgroup|time)/.test(flags);
-  if(other&&!user)return false; /* not permitted: as the server says */
-  if(/--map-(auto|users|groups)/.test(flags))return false; /* newuidmap is not there; a range given wrong: as the server says */
-  var m={},bad=null;
-  s.o.forEach(function(x,i){var v=x.indexOf('=')>=0?x.slice(x.indexOf('=')+1):s.o[i+1];
-    if(/^-[a-zA-Z]+$/.test(x)){if(x.indexOf('r')>0)m.u=m.g='0';if(x.indexOf('c')>0)m.u=m.g='current'}
-    if(x==='--map-root-user')m.u=m.g='0';if(x==='--map-current-user')m.u=m.g='current';
-    if(/^--map-user\b/.test(x))m.u=v;if(/^--map-group\b/.test(x))m.g=v;
-    if(!bad&&v!==undefined&&/^--map-(user|group)\b/.test(x)&&!/^\d+$/.test(v)&&!P.colonRows(x[6]==='u'?'/etc/passwd':'/etc/group').some(function(r){return r[0]===v})) /* a number, or a name it has */
-      bad='unshare: failed to parse '+(x[6]==='u'?'uid':'gid')+": '"+v+"'"+(/^-\d+$/.test(v)?': Numerical result out of range':'')});
-  if(bad){err(bad);st(1);return true}
-  if(s.c.length&&!cmdExists(s.c[0])){err('unshare: failed to execute '+s.c[0]+': No such file or directory');st(127);return true}
-  var d=P.bourne.depth(),was=D.ns;D.ns=nsMaps(m);
-  if(!s.c.length)P.exec(P.shQuote(P.env.SHELL||'/bin/sh'));else runWords(s.c);
-  P.queue(function(){function back(){D.ns=was}if(!P.bourne.later(d,null,back))back()},true); /* a shell at the terminal: until it exits */
+/* util-linux 2.41's unshare.c: getopt_long over "+fhVmuinpCTUl:rR:w:S:G:c" and its long options in the order it lists them (a long
+   one may be shortened to any start that is no other's: --fo, --map-r); options end at the first word that is none. They are taken in
+   turn, each value read as it comes (a signal, a uid, a mapping, an offset), so the first wrong one is what it says; -h and -V answer
+   there and then (trixie, as the guest) */
+var UNS_LONG=[['help',0,'h'],['version',0,'V'],['mount',2,'m'],['uts',2,'u'],['ipc',2,'i'],['net',2,'n'],['pid',2,'p'],['user',2,'U'],['cgroup',2,'C'],
+  ['time',2,'T'],['fork',0,'f'],['kill-child',2],['mount-proc',2],['mount-binfmt',2],['map-user',1],['map-users',1],['map-group',1],['map-groups',1],
+  ['map-root-user',0,'r'],['map-current-user',0,'c'],['map-auto',0],['map-subids',0],['propagation',1],['setgroups',1],['keep-caps',0],
+  ['setuid',1,'S'],['setgid',1,'G'],['root',1,'R'],['wd',1,'w'],['monotonic',1],['boottime',1],['load-interp',1,'l']];
+var UNS_SIGS='HUP INT QUIT ILL TRAP ABRT IOT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT CHLD CLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH IO POLL PWR SYS'.split(' ');
+function unsSignal(s){ /* lib/signames.c signame_to_signum: a name, SIG before it or not, in any case; RTMIN+n and RTMAX-n within the 31 real-time ones */
+  var t=s.toUpperCase().replace(/^SIG/,''),m=/^RT(MIN|MAX)(?:([+-])(\d+))?$/.exec(t);
+  if(m){if(m[2]&&m[2]!==(m[1]==='MIN'?'+':'-'))return false;return m[3]===undefined||+m[3]<=30}
+  return UNS_SIGS.indexOf(t)>=0;
+}
+function unsWhy(why,num){return why+(/^-\d+$/.test(num)?': Numerical result out of range':'')} /* strtoul_or_err of a negative number */
+function myUid(){var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===P.st.user})[0];return r?+r[2]:1001}
+function dirWhy(p){var n=findExact(p);if(!n)return P.shut&&P.shut(p)?'Permission denied':'No such file or directory';if(n.type!=='d')return 'Not a directory';return n.prot||!P.may(n,'x')?'Permission denied':null}
+HOOK.unshare=function(a,w){
+  var z=zero('unshare',w),d0=bdef('unshare');
+  function fail(t){err('unshare: '+t);st(1);return true}
+  function usage(t){err(z+': '+t);err("Try 'unshare --help' for more information.");st(1);return true}
+  function answer(W){if(!d0)return false;d0.run(W,'',[z].concat(W));return true} /* the server's own answer */
+  function short(c){for(var j=0;j<UNS_LONG.length;j++)if(UNS_LONG[j][2]===c)return UNS_LONG[j];return null}
+  var O=[],i=0,m={},ns={},num=/^\d+$/,o;
+  function take(x,v){ /* one option and its value, as unshare's switch takes it: a message if the value is wrong */
+    if(x==='help'||x==='version')return true;
+    if(/^(mount|uts|ipc|net|pid|cgroup|time|mount-proc)$/.test(x))ns.other=true;
+    if(/^(user|map-|mount-binfmt|load-interp)/.test(x))ns.user=true;
+    if(/^(mount-binfmt|load-interp)$/.test(x))ns.binfmt=true;
+    if(/^(map-users|map-auto|map-subids)$/.test(x))ns.newmap='newuidmap';else if(x==='map-groups'&&!ns.newmap)ns.newmap='newgidmap';
+    if(/^(mount|uts|ipc|net|pid|user|cgroup|time)$/.test(x)&&v!==null)ns.file=true; /* a namespace kept on a file (--user=f) */
+    if(x==='map-root-user')m.u=m.g='0';
+    if(x==='map-current-user')m.u=m.g='current';
+    if(x==='map-user'||x==='map-group'){if(x==='map-user')m.u=v;else m.g=v;
+      if(!num.test(v)&&!P.colonRows(x==='map-user'?'/etc/passwd':'/etc/group').some(function(r){return r[0]===v}))return unsWhy('failed to parse '+(x==='map-user'?'uid':'gid')+": '"+v+"'",v)} /* a number, or a name it has */
+    if((x==='map-users'||x==='map-groups')&&!/^\d+:\d+:\d+$/.test(v))return "invalid mapping '"+v+"'";
+    if(x==='setuid'||x==='setgid'){if(!num.test(v))return unsWhy('failed to parse '+(x==='setuid'?'uid':'gid')+": '"+v+"'",v);ns[x]=v}
+    if(x==='kill-child'&&v!==null&&!unsSignal(v))return 'unknown signal: '+v;
+    if(x==='propagation'&&!/^(slave|shared|private|unchanged)$/.test(v))return 'unsupported propagation mode: '+v;
+    if(x==='setgroups'){if(!/^(allow|deny)$/.test(v))return "unsupported --setgroups argument '"+v+"'";ns.setgroups=true}
+    if(x==='monotonic'||x==='boottime'){var b=/^\s*[+-]?\d+$/.test(v)?BigInt(v.trim()):null;ns.offset=true;
+      if(b===null||b>9223372036854775807n||b< -9223372036854775808n)return 'failed to parse '+x+" offset: '"+v+"'"+(b===null?'':': Numerical result out of range')}
+    if(x==='root')ns.root=v;if(x==='wd')ns.wd=v;
+    return null;
+  }
+  for(;i<a.length;i++){var x=a[i],r=null;
+    if(x==='--'){i++;break}
+    if(x.charAt(0)!=='-'||x==='-')break;
+    if(/^--/.test(x)){
+      var eq=x.indexOf('='),nm=x.slice(2,eq<0?x.length:eq),val=eq<0?null:x.slice(eq+1),L=null,hits=[];
+      UNS_LONG.forEach(function(l){if(l[0]===nm)L=l;else if(l[0].indexOf(nm)===0)hits.push(l)});
+      if(!L&&hits.length===1)L=hits[0];
+      if(!L&&hits.length>1)return usage("option '"+x+"' is ambiguous; possibilities:"+hits.map(function(l){return " '--"+l[0]+"'"}).join(''));
+      if(!L)return usage("unrecognized option '"+x+"'");
+      if(L[1]===0&&val!==null)return usage("option '--"+L[0]+"' doesn't allow an argument");
+      if(L[1]===1&&val===null){if(i+1>=a.length)return usage("option '--"+L[0]+"' requires an argument");val=a[++i]}
+      O.push(L[0]);r=take(L[0],val);
+    }else for(var j=1;j<x.length;j++){var c=x.charAt(j),S=short(c),v=null;
+      if(!S)return usage("invalid option -- '"+c+"'");
+      if(S[1]===1){v=j+1<x.length?x.slice(j+1):a[++i];if(v===undefined)return usage("option requires an argument -- '"+c+"'");j=x.length}
+      O.push(S[0]);r=take(S[0],v);if(r)break;
+    }
+    if(r===true)return answer(['--'+O[O.length-1]]); /* -h, -V */
+    if(r)return fail(r);
+  }
+  var C=a.slice(i);
+  if(ns.offset&&O.indexOf('time')<0)return fail('options --monotonic and --boottime require unsharing of a time namespace (-T)');
+  if(ns.other&&!ns.user)return fail('unshare failed: Operation not permitted'); /* a namespace other than the user's needs one of the user's */
+  if(ns.binfmt)return fail('mount /proc failed: Operation not permitted');
+  if(ns.newmap){err('unshare: failed to execute '+ns.newmap+': No such file or directory');st(127);return true} /* newuidmap is not installed */
+  if(ns.file)return answer(a); /* as the server says */
+  if(!ns.user){ /* no namespace at all (-f, --kill-child, --keep-caps, --propagation, or none): the command runs as it is, the guest */
+    if(ns.setgroups)return fail('cannot open /proc/self/setgroups: Permission denied');
+    if(ns.root!==undefined)return fail("cannot change root directory to '"+ns.root+"': "+(dirWhy(ns.root)||'Operation not permitted'));
+  }
+  var wd=ns.wd!==undefined?ns.wd:null,wy=wd!==null?dirWhy(wd):null;
+  if(wy)return fail("cannot chdir to '"+wd+"': "+wy);
+  if(!ns.user){
+    if(ns.setgid!==undefined)return fail('setgroups failed: Operation not permitted');
+    if(ns.setuid!==undefined&&+ns.setuid!==myUid())return fail('setuid() failed: Operation not permitted');
+  }
+  if(C.length&&!cmdExists(C[0])){err('unshare: failed to execute '+C[0]+': No such file or directory');st(127);return true}
+  var dp=P.bourne.depth(),was=D.ns;if(ns.user)D.ns=nsMaps(m);
+  var line=C.length?C.map(function(x){return P.shQuote(x)}).join(' '):P.shQuote(P.env.SHELL||'/bin/sh');
+  if(wd===null)P.exec(line);
+  else if(C.length)P.exec('( cd -- '+P.shQuote(wd)+' && '+line+' )'); /* -w: the command starts there */
+  else{P.exec(line);P.queue(function(){P.st.cwd=P.norm(wd);P.env.PWD=P.st.cwd})} /* and the shell: its folder, until it exits */
+  if(ns.user)P.queue(function(){function back(){D.ns=was}if(!P.bourne.later(dp,null,back))back()},true); /* a shell at the terminal: until it exits */
   return true;
 };
 /* systemd-cat: the command's output goes to the journal, which the guest does not see here; without one, what it reads goes there */

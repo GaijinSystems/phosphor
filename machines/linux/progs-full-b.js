@@ -23,16 +23,28 @@ function take(X){Object.keys(X.P).forEach(function(n){var C=X.P[n],K={};Object.k
   P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
     var w0=w&&w[0]||'';
     if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!D.inPath(n)){err(P.profile.notFound.replace('%s',function(){return w0}));st(127);return}
-    if(P.has(HOOK,n)&&HOOK[n](a))return;
+    if(byLink(n,a,raw,w))return;
+    if(P.has(HOOK,n)&&HOOK[n](a,w))return;
     ARGV0=w0&&w0!==n?w0:null;
     answer(n,a);
   }});
 })}
+/* run by the path of a link to it (/usr/sbin/depmod, a link to /usr/bin/kmod): the program is the link's name to itself (argv[0]), whatever
+   file loaded since has put it in place under its own name; a copy (cp /usr/bin/kmod ~/k) is the program it was copied from */
+function byLink(n,a,raw,w){
+  var w0=w&&w[0]||'',b=w0.replace(/^.*\//,'');
+  if(w0.indexOf('/')<0||b===n||!P.has(P.cmds,b)||!P.has(P.paths,b))return false;
+  var x=P.find(w0);if(!x||x.prog||P.find(P.paths[b]+'/'+b)!==x)return false; /* the program's own link by that name (or one to the same file) */
+  P.cmds[b](a,raw,w);return true;
+}
 var CAPS=['cap_chown','cap_dac_override','cap_dac_read_search','cap_fowner','cap_fsetid','cap_kill','cap_setgid','cap_setuid','cap_setpcap','cap_linux_immutable','cap_net_bind_service',
   'cap_net_broadcast','cap_net_admin','cap_net_raw','cap_ipc_lock','cap_ipc_owner','cap_sys_module','cap_sys_rawio','cap_sys_chroot','cap_sys_ptrace','cap_sys_pacct','cap_sys_admin','cap_sys_boot',
   'cap_sys_nice','cap_sys_resource','cap_sys_time','cap_sys_tty_config','cap_mknod','cap_lease','cap_audit_write','cap_audit_control','cap_setfcap','cap_mac_override','cap_mac_admin','cap_syslog',
   'cap_wake_alarm','cap_block_suspend','cap_audit_read','cap_perfmon','cap_bpf','cap_checkpoint_restore'];
-var HOOK={kmod:function(a){if(a.length===1&&a[0]==='list'){P.exec('lsmod');return true}}, /* kmod list is this machine's lsmod */
+var HOOK={kmod:function(a,w){ /* kmod list is this machine's lsmod; by a name that is neither kmod nor one of its tools (a link or a copy of
+    its own) it finds no command to be, and fails saying nothing (kmod.c handle_kmod_compat_commands) */
+    if(!/^(kmod|lsmod|rmmod|insmod|modinfo|modprobe|depmod)$/.test(String(w&&w[0]||'kmod').replace(/^.*\//,''))){st(1);return true}
+    if(a.length===1&&a[0]==='list'){P.exec('lsmod');return true}},
   capsh:function(a){ /* what capsh works out: a mask decoded, a capability looked up; the guest has none of them */
     if(a.length!==1)return false;var m=/^--(decode|supports|has-p|has-i|has-a|has-b)=(.*)$/.exec(a[0]);if(!m)return false;
     if(m[1]==='decode'){ /* strtoull(arg, NULL, 16): hex digits, after an optional sign and 0x, as far as they go; too big is all ones, a minus counts back from 2^64 */
