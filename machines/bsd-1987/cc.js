@@ -1910,7 +1910,7 @@ function makeLib(R){
     }else if(d.kind==='kpipe'){ /* a pipe from the program before it: it waits for what that writes, and an empty pipe no one writes is the end */
       var pb=d.pipe;
       while(!pb.data.length){if(!pb.writers)return 0;yield {pipe:pb,want:'r'}}
-      s=pb.data.slice(0,n);pb.data=pb.data.slice(s.length);
+      s=pb.data.slice(0,Math.min(n,4096));pb.data=pb.data.slice(s.length); /* at most what a pipe holds, PIPSIZ */
     }else{s=d.data.slice(d.pos,d.pos+n);d.pos+=s.length}
     M.put(buf,s);return s.length;
   }
@@ -1918,7 +1918,7 @@ function makeLib(R){
     var d=R.fds[fd];if(!d||!d.w)return errno(9);
     var s=M.bytes(buf,n);
     if(d.kind==='tty'||d.kind==='out'){R.wq.push([fd,s]);return n}
-    if(d.kind==='kpipe'){if(!d.pipe.readers)return epipe();d.pipe.data+=s;return n} /* stdio's write: it takes all of it (the write system call waits, pwrite) */
+    if(d.kind==='kpipe'){if(!d.pipe.readers)return epipe();d.pipe.data+=s;if(d.pipe.data.length>=4096)R.tk=0;return n} /* stdio's write: it takes all of it, and a full pipe stops the program at its next step until the reader takes some (fullPipe; the write system call waits, pwrite) */
     if(d.append)d.pos=d.data.length;
     d.data=d.data.slice(0,d.pos)+(d.pos>d.data.length?'\0'.repeat(d.pos-d.data.length):'')+s+d.data.slice(d.pos+s.length);d.pos+=s.length;d.dirty=true;
     return n;
@@ -2360,6 +2360,10 @@ function runC(obj,w,node){
     for(;;){r=g.next(inp);if(r.done)return r.value;inp=yield r.value}
   }
   function intTrap(){var h=R.sigs[2]>>>0;return h!==0} /* SIGINT caught or ignored: the program takes ^C at a read */
+  function fullPipe(){ /* a pipe this program writes that holds PIPSIZ (4096) bytes or more, which the program waits on */
+    for(var i=0;i<R.fds.length;i++){var d=R.fds[i];if(d&&d.kind==='kpipe'&&d.w&&d.pipe.readers&&d.pipe.data.length>=4096)return d.pipe}
+    return null;
+  }
   function step(){
     if(me.state==='done')return;
     if(R.intr){RUNNING=null;syncFiles();P.status(1);return}
@@ -2376,6 +2380,7 @@ function runC(obj,w,node){
       if(r.done){finish(new Exit(0));return}
       var v=r.value;
       if(v&&v.pipe){flush();syncFiles();me.state='blocked';me.pb=v.pipe;me.want=v.want;return} /* its pipe is empty, or full: it waits for the program at its other end */
+      var kp=!v&&me.grp&&fullPipe();if(kp){flush();syncFiles();me.state='blocked';me.pb=kp;me.want='w';return} /* stdio filled a pipe: it waits until the reader has taken some */
       if(v&&v.read){
         var pr=flush(true);syncFiles();
         if(v.pause&&R.alarmAt){var wt=Math.max(0,R.alarmAt-R.vt);R.vt=R.alarmAt;wait(wt);return} /* pause: until the alarm */

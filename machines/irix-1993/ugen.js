@@ -603,7 +603,7 @@ function G(U,o){
     if(ol>=2&&!dbg&&P.irixUopt){ /* uopt: the function improved, its variables in registers */
       UO=P.irixUopt(IR,{va:!!(F.type.va||F.type.knr&&F.params.some(function(p){return p.name==='va_alist'})),params:F.params.map(function(p,i){return {s:S(p),pr:PR[i]}}),addrTaken:addrTaken,exitL:exitL,ret:F.type.ret,leaf:leaf,ipa:ipa,ipaS:ipaS});
       if(free)ipa[F.name]=UO.preg;
-      if(knownF&&!UO.fsaved.size){var ks=new Set(UO.saved);IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='call'&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){ks.add(r)});for(var k in v)if(k!=='ty'&&k!=='s')sc(v[k])})(x)});ipaS[F.name]=Array.from(ks)}
+      if(knownF&&!UO.fsaved.size){var ks=new Set(UO.saved);IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='call'&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){ks.add(r)});for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='rel'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});ipaS[F.name]=Array.from(ks)}
       IR=UO.IR;var accT=tmpMax;tmpMax={i:0,f:0};
       var inMem=new Set();IR.forEach(function(x){(function sc(v){if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==='var'||v.t==='lda')inMem.add(v.s);if(v.rel)inMem.add(v.rel);for(var k in v)if(k!=='ty'&&k!=='s'&&k!=='rel'&&k!=='l'&&k!=='sym'&&k!=='cl'&&k!=='def'&&k!=='brk'&&k!=='fn')sc(v[k])})(x)});
       cur=0;
@@ -1093,7 +1093,7 @@ function G(U,o){
     run();rec=false;
     /* the frame: its size must be known for the offsets, so the code is made again with it */
     function layout(){
-      if(UO&&O3){if(knownF&&ipaS[F.name])usedS.clear();else IR.forEach(function(x){(function sc(v){if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==="call"&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){usedS.add(r)});for(var k in v)if(k!=="ty"&&k!=="s")sc(v[k])})(x)})} /* -O3: a function only the program calls leaves the saved registers it uses to its callers to save */
+      if(UO&&O3){if(knownF&&ipaS[F.name])usedS.clear();else IR.forEach(function(x){(function sc(v){if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(sc);return}if(v.t==="call"&&v.f&&v.f.name&&ipaS[v.f.name])ipaS[v.f.name].forEach(function(r){usedS.add(r)});for(var k in v)if(k!=="ty"&&k!=="s"&&k!=="rel"&&k!=="l"&&k!=="sym"&&k!=="cl"&&k!=="def"&&k!=="brk"&&k!=="fn")sc(v[k])})(x)})} /* -O3: a function only the program calls leaves the saved registers it uses to its callers to save */
       var nS=Array.from(usedS).sort(function(a,b){return a-b}),nF=Array.from(usedF).sort(function(a,b){return a-b});
       var locBlock=al8(tmpBase+nTmpI*4+nTmpF*8);
       if(leaf&&!nS.length&&!nF.length)return {F:locBlock,S:nS,FR:nF,arg:0,save:0,nInt:0};
