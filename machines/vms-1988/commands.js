@@ -44,32 +44,48 @@ function lnm(name){ /* the translation, or null */
 }
 /* devices that are there but hold no files: the null device, the line printer, the console terminal, the tape drive (no
    tape mounted) and the terminal lines. What RMS says of a file on each, or on a device that is not there at all (VAX/VMS
-   V4.6: DIRECTORY NL: and LPA0: "-SYSTEM-F-NOTFILEDEV, device is not file structured", DIRECTORY OPA0: -RMS-E-PRV;
-   NOSUCHDEV:, DUA9:, X: "-RMS-F-DEV, error in device name or inappropriate device type for operation") */
-var NOTFILE=/^(NL|NLA0|LPA0|OPA0|MUA0|TXA\d)$/,DEVERR='-RMS-F-DEV, error in device name or inappropriate device type for operation',NOTFILEDEV='-SYSTEM-F-NOTFILEDEV, device is not file structured';
-function devOf(dev){ /* what a device is: 'disk', 'nl' (the null device), 'none' (not file structured) or 'nodev' (not there) */
+   V4.6: DIRECTORY NL: and LPA0: "-SYSTEM-F-NOTFILEDEV, device is not file structured", OPA0: -RMS-E-PRV, the console being
+   the system's, MUA0: -RMS-E-DNR; NOSUCHDEV:, DUA9:, X: "-RMS-F-DEV, error in device name or inappropriate device type
+   for operation"). The null device and the printer open as record devices: a spec found on one is given back with an
+   empty directory, NL:[]A.TXT; */
+var DEVERR='-RMS-F-DEV, error in device name or inappropriate device type for operation',NOTFILEDEV='-SYSTEM-F-NOTFILEDEV, device is not file structured',DIRERR='-RMS-F-DIR, error in directory name',
+  DNR='-RMS-E-DNR, device not ready, not mounted, or unavailable',IOP='-RMS-F-IOP, operation invalid for file organization or device',WLD='-RMS-F-WLD, invalid wildcard operation',
+  QIO=['-RMS-F-SYS, QIO system service request failed','-SYSTEM-F-ILLIOFUNC, illegal I/O function code'];
+function devOf(dev){ /* what a device is: 'disk', 'nl' (the null device), 'lp' (the printer), 'mt' (the tape drive), 'op' (the
+  console, the system's), 'tt' (the process's own terminal), 'tx' (another terminal line) or 'nodev' (not there) */
   var n=String(dev||'').toUpperCase().replace(/^_/,'').replace(/:$/,'');
   if(!dev||n==='DUA0'||n==='DUA1'||n==='SYS$SYSROOT')return 'disk';
   if(n==='NL'||n==='NLA0')return 'nl';
-  return NOTFILE.test(n)?'none':'nodev';
+  if(n==='TT'||n===tt())return 'tt';
+  return n==='LPA0'?'lp':n==='MUA0'?'mt':n==='OPA0'?'op':/^TXA\d$/.test(n)?'tx':'nodev';
 }
 function devBad(S){ /* RMS's second line for a file spec on a device that holds no files, or none */
   var k=devOf(S&&S.dev);
-  return k==='disk'?null:k==='nodev'?DEVERR:NOTFILEDEV;
+  return k==='disk'?null:k==='nodev'?DEVERR:k==='mt'?DNR:(k==='op'||k==='tx')&&!bypass()?PRV:NOTFILEDEV;
 }
+function notOurs(S){return (S.kind==='op'||S.kind==='tx')&&S.bad===PRV} /* the console, or another line: not the guest's (VAX/VMS V4.6: -RMS-E-PRV) */
+function readTT(each,done){ /* lines read from the terminal, as a file on TT: is read, until CTRL/Z; each, if given, is told of each */
+  var got=[];
+  (function more(){P.ask('',function(l){if(l===null||l===P.INT){if(done)done(got);return}got.push(l);if(each)each(l);more()})})();
+}
+function rec(S){return S.kind==='nl'||S.kind==='lp'||S.kind==='tt'} /* a record device: the null device, the printer or the terminal, opened as a file */
+function inSpec(S){return S.kind==='mt'?recSpec(S):fullSpec(S)} /* an input spec as a search gives it back: the tape drive's with [] (VAX/VMS V4.6) */
+function recSpec(S){return up(S.dev+'[]'+S.name+'.'+S.typ+';'+(S.ver||''))} /* a spec on a record device, as RMS gives it back: LPA0:[]A.TXT; */
 function translate(spec){ /* a file spec with its logical names put in: {dev, s}, s the rest of it */
-  var s=String(spec||'').trim(),dev=null,m,n=0;
+  var s=String(spec||'').trim(),dev=null,m,n=0,dirx=false;
   if(/^[a-z0-9$_]+$/i.test(s)&&lnm(s)!==null)s=lnm(s); /* a name alone, with no punctuation, is tried as a logical name first */
   while((m=s.match(/^([a-z0-9$_]+):(?!:)/i))&&n++<10){
     var name=up(m[1]),rest=s.slice(m[0].length);
     if(name==='SYS$SYSROOT'){dev='SYS$SYSROOT:';s=rest;break}
+    if(name==='TT'&&lnm('TT')===tt()+':'){dev='TT:';s=rest;break} /* the terminal, given back by the name it was asked by: TT:[GUEST] (VAX/VMS V4.6) */
     var t=name==='SYS$DISK'?DEFDEV:lnm(name);
     if(t===null){dev=name==='DUA0'||name==='_DUA0'?'DUA0:':name==='DUA1'||name==='_DUA1'?null:name+':';s=rest;break} /* another device: as typed (devOf says what it is) */
     var tm=String(t).match(/^([^\[]*)(\[[^\]]*\])?(.*)$/),rm=rest.match(/^(\[[^\]]*\])?(.*)$/),dir=tm[2]||'';
-    if(rm[1])dir=dir&&rm[1].charAt(1)==='.'?dir.slice(0,-1)+rm[1].slice(1):rm[1]; /* [.SUB] goes on under the name's directory */
+    if(rm[1]&&dir)dirx=true; /* a directory after a name whose translation has one: [SUB], [.SUB], [-] alike (VAX/VMS V4.6: -RMS-F-DIR) */
+    if(rm[1])dir=rm[1];
     s=tm[1]+dir+(rm[2]||tm[3]);
   }
-  return {dev:dev||DEFDEV,s:s};
+  return {dev:dev||DEFDEV,s:s,dirx:dirx};
 }
 /* a file spec: [DIR.SUB]NAME.TYP;VER, with a relative [.SUB], and a device or logical name, optional */
 function parse(spec){
@@ -88,7 +104,8 @@ function parse(spec){
   var v=s.match(/;(\d*|\*)$/),ver=v?v[1]:null;
   if(v)s=s.slice(0,v.index);
   var dot=s.indexOf('.'),name=dot<0?s:s.slice(0,dot),typ=dot<0?'':s.slice(dot+1);
-  return {abs:abs,dev:T.dev,name:name,typ:typ,ver:ver,dot:dot>=0,bad:devBad(T),nl:devOf(T.dev)==='nl'}; /* bad: RMS's word for a device with no files */
+  if(T.dirx)return {abs:abs,dev:T.dev,name:name,typ:typ,ver:null,dot:dot>=0,bad:DIRERR,dirx:up(String(spec).trim())}; /* two directories: RMS parses no further, and the spec is given back as typed (BAZ:A.TXT) */
+  return {abs:abs,dev:T.dev,name:name,typ:typ,ver:ver,dot:dot>=0,bad:devBad(T),nl:devOf(T.dev)==='nl',kind:devOf(T.dev)}; /* bad: RMS's word for a device with no files */
 }
 function folder(abs){var n=P.find(abs,true);return n&&n.type==='d'?n:null}
 function entries(dir){ /* every version of every file: {key,name,typ,ver,node} */
@@ -141,7 +158,7 @@ function from(T,e){ /* an output spec: what it leaves out, or gives as *, is the
   return Object.assign({},T,{name:!T.name||T.name==='*'?e.name:T.name,typ:!T.dot||T.typ==='*'?e.typ:T.typ,dot:true});
 }
 function gone(n){if(n.store)P.save(n.store,null)} /* a file that stands for a record in storage (EMPSAVE.DAT): the record goes too */
-function fullSpec(S){return dirName(S.abs,S.dev)+up(S.name+'.'+S.typ)+';'+(S.ver||'')}
+function fullSpec(S){return S.dirx||dirName(S.abs,S.dev)+up(S.name+'.'+S.typ)+';'+(S.ver||'')}
 function nextVersion(dir,S){
   var v=0;
   entries(dir).forEach(function(e){if(e.name===S.name&&e.typ===(S.typ||'')&&e.ver>v)v=e.ver});
@@ -191,7 +208,8 @@ verb('directory',3,function(a,q){
     if(m)dirPart=m[0];else if(dirPart)spec=dirPart+spec.replace(/^[a-z0-9$_]+:/i,'');
     else if(d)devPart=d[0];else if(devPart)spec=devPart+spec; /* the device goes on too: NOSUCHDEV:A.TXT,A.TXT is twice on NOSUCHDEV: (VAX/VMS V4.6) */
     var S=parse(spec),dir=!S.bad&&folder(S.abs);
-    if(S.bad){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input',/^OPA0:$/.test(S.dev)?PRV:S.bad);groups.push(null);return} /* NOSUCHDEV:[GUEST]*.*;*; OPA0:, the console, is the system's */
+    if(S.dirx){err('%DIRECT-E-OPENIN, error opening '+S.dirx+' as input',S.bad);groups.push(null);return} /* as typed, no defaults put in: BAZ: (VAX/VMS V4.6) */
+    if(S.bad){err('%DIRECT-E-OPENIN, error opening '+inSpec({abs:S.abs,dev:S.dev,kind:S.kind,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input',/^OPA0:$/.test(S.dev)?PRV:S.bad);groups.push(null);return} /* NOSUCHDEV:[GUEST]*.*;*; OPA0:, the console, is the system's */
     if(!dir){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input','-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');groups.push(null);return} /* the spec with DIRECTORY's defaults, *.*;*, filled in */
     if(mfdShut(S,true)){err('%DIRECT-E-OPENIN, error opening '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:S.ver===null?'*':S.ver})+' as input',PRV);groups.push(null);return}
     var L=matches(S,dir,true);
@@ -222,18 +240,25 @@ verb('directory',3,function(a,q){
   if(dirs>1)say(['','Grand total of '+dirs+' directories, '+plural(files,'file')+(size?', '+plural(blocksAll,'block'):'')+'.']);
   if(!any&&groups.indexOf(null)<0)err('%DIRECT-W-NOFILES, no files found');
 },['size','date','acl','backup','before','by_owner','created','exclude','expired','modified','since','brief','columns','file_id','full','grand_total','heading','output','owner','printer','protection','security','select','total','trailing','versions','width']); /* each verb's list: the VMS 5.0 DCL Dictionary's */
-verb('type',2,function(a,q,raw){
+verb('type',2,function(a,q,raw,after){ /* after: how many were typed before these (the list goes on after a TT:) */
   if(!a.length){need(raw,'_File: ');return}
   /* with no file type, the type is LIS; every file that matches is typed, in turn (the VMS 5.0 DCL Dictionary, TYPE).
      A file from a wildcard spec, or any after the first of a list, comes under its full name, between lines holding a
      blank, as VAX/VMS V4.6 types them: TYPE A.TXT,B.TXT heads only B.TXT */
-  var specs=list(a),n=0,later=specs.length>1;
+  var specs=list(a),n=+after||0,later=specs.length>1,stop=null;
   specs.forEach(function(spec){
+    if(stop)return;
     var S=parse(spec);
-    if(!S.dot){S.typ='lis';S.dot=true}
+    if(!S.dot&&!(S.kind==='lp'&&!S.name)){S.typ='lis';S.dot=true} /* LPA0: alone is LPA0:[].; (VAX/VMS V4.6) */
     if(S.nl)return; /* TYPE NL: types nothing: the null device is at its end at once */
+    if(S.kind==='tt'){ /* the terminal: each line read is typed back, until CTRL/Z; a spec after it with no device of its own is on TT: too, under its name, TT:[]A.TXT; (VAX/VMS V4.6) */
+      stop=specs.slice(specs.indexOf(spec)+1).map(function(x){return /^[a-z0-9$_]+:/i.test(x)?x:'TT:'+x});
+      if(n++>0)say([' ',recSpec(S),' ']);
+      readTT(function(l){P.typeLine(l)},function(){if(stop.length)V.type.run(stop,q,raw,n)});
+      return;
+    }
     if(/^_?LPA0:$/.test(S.dev)&&!/[*%]/.test(spec)){err('%TYPE-W-READERR, error reading '+S.dev+'[]'+up(S.name+'.'+S.typ)+';'+(S.ver||''),'-RMS-F-SYS, QIO system service request failed','-SYSTEM-F-ILLIOFUNC, illegal I/O function code');return} /* the printer opens, but cannot be read (VAX/VMS V4.6) */
-    if(S.bad){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; */
+    if(S.bad){err('%TYPE-W-SEARCHFAIL, error searching for '+inSpec(S),S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT;, MUA0:[]X.TXT; */
     if(mfdShut(S)){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
     var dir=folder(S.abs),L=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
     if(!L.length){err('%TYPE-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
@@ -331,18 +356,28 @@ function typeBinary(e){
 verb('copy',2,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
   var r=pick(a[0]),O=parse(a[1]);
-  if(r.S.bad){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; (VAX/VMS V4.6) */
+  if(r.S.kind==='tt'){if(!O.bad)readTT(null,function(L){writeNew(from(parse(a[1]),{name:r.S.name,typ:r.S.typ}),L)});return} /* the lines typed, until CTRL/Z (VAX/VMS V4.6) */
+  if(rec(r.S)){ /* from the null device, an empty file; from the printer, which cannot be read, an empty one too, after the error (VAX/VMS V4.6) */
+    if(r.S.kind==='lp')err.apply(null,['%COPY-E-READERR, error reading _'+r.S.dev+'[].;'].concat(QIO,['%COPY-W-NOTCMPLT, _'+r.S.dev+'[].; not completely copied']));
+    if(!O.nl&&!O.bad)writeNew(from(parse(a[1]),{name:r.S.name,typ:r.S.typ}),[]);
+    return;
+  }
+  if(r.S.bad){err('%COPY-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; (VAX/VMS V4.6) */
   if(!r.e){err('%COPY-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);return}
   if(r.e.node.prot){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return}
-  if(O.nl)return; /* COPY to NL: says nothing */
-  if(O.bad){err('%COPY-E-OPENOUT, error opening '+fullSpec(O)+' as output',O.bad);return} /* the output spec as given: NOSUCHDEV: alone is NOSUCHDEV:[GUEST].; */
+  if(O.nl||O.kind==='lp')return; /* COPY to NL:, or to the printer, says nothing (VAX/VMS V4.6) */
+  if(O.kind==='tt'){say(P.text(r.e.node));return} /* to the terminal: typed (VAX/VMS V4.6) */
+  if(O.kind==='mt'){var T=from(O,r.e);err('%COPY-E-OPENOUT, error opening '+fullSpec(Object.assign(T,{ver:O.ver||String(r.e.ver)}))+' as output',O.bad,'%COPY-W-NOTCOPIED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not copied');return} /* MUA0:[GUEST]A.TXT;1, the input's name and version (VAX/VMS V4.6) */
+  if(O.bad){err('%COPY-'+(O.dirx?'F':'E')+'-OPENOUT, error opening '+fullSpec(O)+' as output',O.bad);return} /* the output spec as given: NOSUCHDEV: alone is NOSUCHDEV:[GUEST].; */
   writeNew(from(parse(a[1]),r.e),P.text(r.e.node));
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','allocation','concatenate','contiguous','extension','log','overlay','protection','read_check','replace','truncate','volume','write_check']);
 verb('rename',3,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
   var r=pick(a[0]),O=parse(a[1]);
-  if(r.S.bad){err('%RENAME-E-SEARCHFAIL, error searching for '+fullSpec(r.S),r.S.bad);return}
+  if(rec(r.S)){err('%RENAME-E-OPENIN, error opening '+fullSpec(r.S)+' as input',IOP);return} /* VAX/VMS V4.6 */
+  if(r.S.bad){err('%RENAME-E-SEARCHFAIL, error searching for '+inSpec(r.S),r.S.bad);return}
   if(!r.e){err('%RENAME-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);return}
+  if(/^(nl|lp|mt|tt)$/.test(O.kind)){err('%RENAME-E-NOTRENAMED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not renamed','-RENAME-E-NOTSAMEDEV, Cannot RENAME to a different device');return} /* VAX/VMS V4.6 */
   if(O.bad){err('%RENAME-E-OPENOUT, error opening '+fullSpec(O)+' as output',O.bad);return} /* VAX/VMS V4.6 */
   var T=from(parse(a[1]),r.e),dir=folder(T.abs);
   if(!dir||r.e.node.prot||r.e.node.type==='d'||!P.canWrite(P.pathOf(r.e.node))||!P.canWrite(P.pathOf(dir).replace(/\/$/,'')+'/x')){err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return}
@@ -365,7 +400,8 @@ verb('delete',3,function(a,q,raw){
   list(a).forEach(function(spec){
     var S=parse(spec);
     if(S.ver===null){err('%DELETE-E-DELVER, explicit version number or wild card required');return}
-    if(S.bad){err('%DELETE-W-SEARCHFAIL, error searching for '+fullSpec(S),S.bad);return} /* VAX/VMS V4.6 */
+    if(rec(S)){err('%DELETE-W-FILNOTDEL, error deleting '+fullSpec(S),/[*%]/.test(S.name+S.typ+S.ver)?WLD:IOP);return} /* VAX/VMS V4.6: NL:[GUEST]A.TXT;1 */
+    if(S.bad){err('%DELETE-W-SEARCHFAIL, error searching for '+inSpec(S),S.bad);return} /* VAX/VMS V4.6 */
     if(mfdShut(S)){err('%DELETE-W-SEARCHFAIL, error searching for '+fullSpec(S),PRV);return}
     var dir=folder(S.abs),L=dir?versions(matches(S,dir),S):[];
     if(!L.length){err('%DELETE-W-SEARCHFAIL, error searching for '+fullSpec(S),FNF);return}
@@ -415,7 +451,9 @@ verb('dismount',4,function(a,q,raw){
 },['abort','cluster','unit','unload']);
 verb('purge',2,function(a){ /* keep only the newest of each */
   var S=parse(a[0]||'*.*'),dir=!S.bad&&folder(S.abs);
-  if(S.bad){err('%PURGE-W-SEARCHFAIL, error searching for '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),S.bad);return} /* NOSUCHDEV:[GUEST]*.*;* (VAX/VMS V4.6) */
+  if(S.dirx){err('%PURGE-W-SEARCHFAIL, error searching for '+S.dirx,S.bad);return}
+  if(rec(S))return; /* the null device and the printer: nothing to purge (VAX/VMS V4.6) */
+  if(S.bad){err('%PURGE-W-SEARCHFAIL, error searching for '+inSpec({abs:S.abs,dev:S.dev,kind:S.kind,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),S.bad);return} /* NOSUCHDEV:[GUEST]*.*;* (VAX/VMS V4.6) */
   if(mfdShut(S,true)){err('%PURGE-W-SEARCHFAIL, error searching for '+fullSpec({abs:S.abs,dev:S.dev,name:S.name||'*',typ:S.dot?S.typ:'*',ver:'*'}),PRV);return}
   if(!dir)return;
   var keep={},L=matches(S,dir);
@@ -426,13 +464,15 @@ verb('create',2,function(a,q,raw){
   if(!a.length){need(raw,'_File: ');return}
   if(has(q,'directory')){
     var S=parse(a[0]);
-    if(S.bad){err('%CREATE-E-DIRNOTCRE, '+dirName(S.abs,S.dev)+' directory file not created','-SYSTEM-W-NOSUCHDEV, no such device available');return} /* VAX/VMS V4.6, for a device not there (unverified for one with no files) */
+    if(S.dirx){err('%CREATE-E-DIRNOTCRE, '+S.dirx+' directory file not created',S.bad);return} /* VAX/VMS V4.6: BAZ:[FOO] */
+    if(S.bad){err('%CREATE-E-DIRNOTCRE, '+dirName(S.abs,S.dev)+' directory file not created',S.kind==='nodev'?'-SYSTEM-W-NOSUCHDEV, no such device available':notOurs(S)?'-SYSTEM-F-NOPRIV, no privilege for attempted operation':'-LIB-F-INVFILSPE, invalid file specification');return} /* VAX/VMS V4.6 */
     if(!P.canWrite(S.abs)){err('%CREATE-E-DIRNOTCRE, '+dirName(S.abs,S.dev)+' directory file not created','-SYSTEM-F-NOPRIV, no privilege for attempted operation');return}
     P.put(S.abs,'d',{owner:P.st.user,date:P.now()});
     return;
   }
   var C=parse(a[0]);
-  if(C.nl){P.input([],function(){});return} /* to the null device: read and dropped */
+  if(C.kind==='tt'){readTT(function(l){P.typeLine(l)});return} /* to the terminal: each line typed back as it is written (VAX/VMS V4.6) */
+  if(rec(C)){P.input([],function(){});return} /* to the null device, or the printer: read and gone (VAX/VMS V4.6) */
   if(C.bad){err('%CREATE-E-OPENOUT, error opening '+fullSpec(C)+' as output',C.bad);return} /* before any line is read (VAX/VMS V4.6) */
   P.input([],function(L){writeNew(a[0],L)});
 },['directory','log','owner_uic','protection','volume','version_limit']);
@@ -440,7 +480,9 @@ P.dirClash=function(abs){err('%CREATE-E-DIRNOTCRE, '+dirName(abs)+' directory fi
 verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for MAIL's SEND/EDIT, {lines, done(lines or null)}, no file */
   if(!a.length&&!buf){need(raw,'_File: ');return}
   var r=buf?{S:null,e:null}:pick(a[0]);
-  if(r.S&&r.S.bad){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6: NOSUCHDEV:[GUEST]X.TXT; */
+  var none=r.S&&rec(r.S); /* the null device or the printer: opened, with nothing in it; the printer cannot be read (VAX/VMS V4.6) */
+  if(none&&r.S.kind==='lp')say(['Error reading from input file','File name:'+recSpec(r.S),QIO[0].replace(/^-/,'%'),QIO[1]]);
+  if(r.S&&r.S.bad&&!none){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6: NOSUCHDEV:[GUEST]X.TXT; */
   if(r.e&&r.e.node.prot){err('%EDT-F-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return} /* EDT does not start (VAX/VMS V4.6) */
   /* line mode, as VAX/VMS V4.6's EDT gives it: an existing file's first line is typed, with its line number; a new file
      is "Input file does not exist" and [EOB]. Each line's number is right-aligned in five columns, the text in column 13.
@@ -454,7 +496,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
   /* HELP in line mode: EDT's own library, SYS$HELP:EDTHELP.HLB, as V4.6's EDT types it (help.js): no screens and no prompts, the
      text from the left margin, then the * prompt again. HELP alone is its HELP topic with the list of every command */
   function edtHelp(t){helpLib('EDTHELP',['help.js','edthelp.js'],function(tree){P.say(P.vmsHelp.text(tree,t,0))},true)}
-  if(!r.e&&!buf)P.typeLine('Input file does not exist');
+  if(!r.e&&!buf&&!none)P.typeLine('Input file does not exist');
   P.typeLine(line(0));
   function insert(){
     var lo=cur?B[cur-1].n:0,hi=cur<B.length?B[cur].n:null,add=[];
@@ -507,6 +549,7 @@ verb('set',3,function(a,q,raw){
   var w=(a[0]||'').toLowerCase().split('=')[0],val=(a[0]||'').indexOf('=')>0?a[0].slice(a[0].indexOf('=')+1):a[1]; /* SET PROMPT="$ ", SET DEF=[GAMES] */
   if(abbr(w,'default',3)){
     var S=parse(val||'[]'),dir=!S.bad&&folder(S.abs); /* a device not there is taken too (VAX/VMS V4.6); SHOW DEFAULT then says so */
+    if(S.dirx){err('%DCL-W-DIRECT, invalid directory syntax - check brackets and other delimiters');return} /* two directories (VAX/VMS V4.6) */
     if(dir&&dir.prot){err('%DCL-E-INVDEF, cannot set default');return} /* with no such folder, VMS takes your word for it */
     P.st.cwd=S.abs;DEFDEV=S.dev; /* a device given (DUA0:, SYS$LOGIN:) becomes the default device */
     return;
@@ -571,7 +614,7 @@ function pid(t){return t==='OPA0'?PID_CON:PID_ME} /* the visitor's process on TX
 function others(){return P.vmsOther&&P.vmsOther()||[]} /* the visitor's process on the other terminal, logged in there too: [{user, tt}] */
 var SHOWK=[
   ['time',2,[],function(){P.typeLine('  '+timeStr(now()))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()))}],
-  ['default',3,[],function(){var d=dirName(P.st.cwd,DEFDEV);P.typeLine('  '+d);if(devOf(DEFDEV)==='nodev')P.typeLine('%DCL-I-INVDEF, '+d+' does not exist')}], /* VAX/VMS V4.6, after SET DEFAULT NOSUCHDEV:[GUEST] */
+  ['default',3,[],function(){var d=dirName(P.st.cwd,DEFDEV);P.typeLine('  '+d);var k=devOf(DEFDEV);if(k==='nodev'||(k==='op'||k==='tx')&&!bypass()||k==='disk'&&!folder(P.st.cwd))P.typeLine('%DCL-I-INVDEF, '+d+' does not exist')}], /* VAX/VMS V4.6, after SET DEFAULT NOSUCHDEV:[GUEST], OPA0: or another line for the guest, or [NOSUCH] */
   /* SHOW USERS, SYSTEM and PROCESS give the time with hundredths; an interactive process is named after its user (LOGINOUT),
      so OPERATOR's is OPERATOR and yours is yours. Their layouts, and the PIDs' form, are VAX/VMS V4.6's own, as it shows
      them run under SIMH (SHOW SYSTEM lists the NULL process too) */
@@ -740,6 +783,9 @@ verb('run',2,function(a){
   if(!a[0]){(function again(){P.ask('_File: ',function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}l=substitute(l.trim());V.run.run([l],[],l)},true)})();return} /* DCL asks for what it needs, until it gets it; 'NAME's put in, as in need() */
   if(/[*%]/.test(a[0])){err('%DCL-W-ACTIMAGE, error activating image '+up(a[0]),'-RMS-F-WLD, invalid wildcard operation');return}
   var spec=a[0]||'',r=pick(/\./.test(spec.replace(/^.*\]/,''))?spec:spec.replace(/(;\d*)?$/,'.exe$1')); /* MORIA;1 is MORIA.EXE;1 */
+  if(r.S.dirx){err('%DCL-W-ACTIMAGE, error activating image '+up(spec),r.S.bad);return} /* VAX/VMS V4.6: no IMGNAME line */
+  if(r.S.kind==='tt'){P.ask('',function(){err('%DCL-W-ACTIMAGE, error activating image '+up(spec),'-CLI-E-IMGNAME, image file '+recSpec(Object.assign({},r.S,{dev:tt()+':'})),'-IMGACT-F-IMG_SIZ, image header descriptor length is invalid')});return} /* a line read from the terminal is no image header (VAX/VMS V4.6: TTA0:[]X.EXE;) */
+  if(rec(r.S)){err('%DCL-W-ACTIMAGE, error activating image '+up(spec),'-CLI-E-IMGNAME, image file '+recSpec(r.S),r.S.kind==='nl'?'-SYSTEM-W-ENDOFFILE, end of file':QIO[1]);return} /* VAX/VMS V4.6: NL:[]X.EXE; */
   if(r.S.bad){err('%DCL-W-ACTIMAGE, error activating image '+up(spec),'-CLI-E-IMGNAME, image file '+fullSpec(r.S),r.S.bad);return} /* VAX/VMS V4.6: RUN NOSUCHDEV:X */
   if(r.e&&r.S.abs==='/sys0/sysexe'&&r.e.name==='mail'&&r.e.typ==='exe'){mailRun([],[],'');return} /* RUN SYS$SYSTEM:MAIL: MAIL, taking commands */
   if(spec&&r.S.name&&r.e&&r.S.abs==='/games'){
@@ -800,10 +846,15 @@ verb('search',3,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_Search string: ':'_File: ');return}
   var words=list(a.slice(1)).map(function(w){return w.replace(/^"(.*)"$/,'$1').replace(/""/g,'"')}),exact=has(q,'exact');
   if(!exact)words=words.map(function(w){return w.toLowerCase()});
-  var files=[],any=false;
+  var files=[],any=false,nul=false,T0=parse(a[0]);
+  if(T0.kind==='tt'&&list([a[0]]).length===1){ /* the terminal: each line read that matches is typed, until CTRL/Z (VAX/VMS V4.6) */
+    readTT(function(l){var x=exact?l:l.toLowerCase();if(words.some(function(w){return x.indexOf(w)>=0})){any=true;P.typeLine(l)}},function(){if(!any)P.typeLine('%SEARCH-I-NOMATCHES, no strings matched')});
+    return;
+  }
   list([a[0]]).forEach(function(spec){
     var S=parse(spec),dir=!S.bad&&folder(S.abs),M=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
-    if(S.bad){err('%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',S.bad);return} /* OPENIN for a wildcard too (VAX/VMS V4.6) */
+    if(rec(S)&&S.kind!=='tt'){if(S.kind==='lp')err.apply(null,['%SEARCH-W-READERR, error reading '+recSpec(S)].concat(QIO));P.typeLine('%SEARCH-I-NULLFILE, file '+recSpec(S)+' contains no records');nul=true;return} /* VAX/VMS V4.6 */
+    if(S.bad){err('%SEARCH-W-OPENIN, error opening '+inSpec(S)+' as input',S.bad);return} /* OPENIN for a wildcard too (VAX/VMS V4.6) */
     if(mfdShut(S)){err('%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',PRV);return}
     if(!M.length){err(/[*%]/.test(spec)?'%SEARCH-W-SEARCHFAIL, error searching for '+fullSpec(S):'%SEARCH-W-OPENIN, error opening '+fullSpec(S)+' as input',FNF);return} /* a file named outright cannot be opened (VAX/VMS V4.6) */
     M.forEach(function(e){files.push({S:S,e:e})});
@@ -817,25 +868,30 @@ verb('search',3,function(a,q,raw){
     any=true;
     say((many?['','******************************',dirName(f.S.abs,f.S.dev)+show(f.e),'']:[]).concat(hits));
   });
-  if(!files.length)err('%SEARCH-E-NOFILE, no file found'); /* none of the files was there */
+  if(!files.length&&!nul)err('%SEARCH-E-NOFILE, no file found'); /* none of the files was there */
   else if(!any)P.typeLine('%SEARCH-I-NOMATCHES, no strings matched');
 },['exact','exclude','format','heading','highlight','log','match','numbers','output','remaining','statistics','window','backup','before','by_owner','created','expired','modified','since']);
 /* APPEND input[,...] output: onto the end of the output file's newest version; with none there, the error (or a new file,
    with /NEW_VERSION) */
-verb('append',2,function(a,q,raw){
+verb('append',2,function(a,q,raw,typed){ /* typed: lines read from the terminal for a TT: input, put in again as NL:'s */
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
-  var add=[],bad=false;
+  var add=typed||[],bad=false,tty=false;
   list([a[0]]).forEach(function(spec){
     var r=pick(spec);
-    if(r.S.bad){err('%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);bad=true;return} /* VAX/VMS V4.6 */
+    if(r.S.kind==='nl')return; /* nothing to add (VAX/VMS V4.6) */
+    if(r.S.kind==='tt'){tty=true;return} /* the lines typed, until CTRL/Z (VAX/VMS V4.6) */
+    if(r.S.kind==='lp'){err.apply(null,['%APPEND-E-READERR, error reading _'+r.S.dev+'[].;'].concat(QIO,['%APPEND-W-NOTCMPLT, _'+r.S.dev+'[].; not completely copied']));bad=true;return} /* VAX/VMS V4.6 */
+    if(r.S.bad){err('%APPEND-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);bad=true;return} /* VAX/VMS V4.6 */
     if(!r.e||r.e.node.type==='d'){err('%APPEND-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);bad=true;return}
     if(r.e.node.prot){err('%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);bad=true;return}
     add=add.concat(P.text(r.e.node));
   });
   if(bad)return;
   var T=parse(a[1]),dir=!T.bad&&folder(T.abs),o=dir&&versions(matches(T,dir),T)[0];
-  if(T.nl)return; /* onto the null device: nothing (unverified) */
-  if(T.bad){err('%APPEND-E-OPENOUT, error opening '+fullSpec(T)+' as output',T.bad);return} /* VAX/VMS V4.6 */
+  if(tty&&!T.bad){readTT(null,function(L){V.append.run(a.map(function(x,i){return i?x:'NL:'}),q,raw,L)});return} /* then as from a file */
+  if(T.kind==='tt'){say(add);return} /* onto the terminal: typed (VAX/VMS V4.6) */
+  if(rec(T))return; /* onto the null device, or the printer: nothing said (VAX/VMS V4.6) */
+  if(T.bad){err('%APPEND-'+(T.dirx?'F':'E')+'-OPENOUT, error opening '+fullSpec(T)+' as output',T.bad);return} /* VAX/VMS V4.6 */
   if(!o||o.node.type==='d'){
     if(has(q,'new_version')){writeNew(T,add);return}
     err('%APPEND-E-OPENOUT, error opening '+fullSpec(T)+' as output',dir?FNF:'-RMS-E-DNF, directory not found');return;
@@ -847,7 +903,12 @@ verb('append',2,function(a,q,raw){
 verb('differences',3,function(a,q,raw){
   if(!a.length){need(raw,'_File 1: ');return}
   var r=pick(a[0]);
-  if(r.S.bad){err('%DIFF-F-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6, either file */
+  if(r.S.kind==='lp'){err.apply(null,['%DIFF-F-READERR, error reading '+recSpec(r.S)].concat(QIO));return} /* VAX/VMS V4.6 */
+  if(r.S.kind==='nl'&&!/^[a-z0-9$_]+:/i.test(a[1]||'')){ /* the second file's device comes from the first: NL: against NL:, no records either side (VAX/VMS V4.6) */
+    var N2=from(a[1]?parse(a[1]):r.S,r.S);N2.dev=r.S.dev;
+    say(['Number of difference sections found: 0','Number of difference records found: 0','','DIFFERENCES /IGNORE=()/MERGED=1-','    '+recSpec(r.S)+'-','    '+recSpec(N2)]);return;
+  }
+  if(r.S.bad){err('%DIFF-F-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return} /* VAX/VMS V4.6, either file */
   if(!r.e||r.e.node.type==='d'){err('%DIFF-F-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);return}
   var A=r.e,B,SB;
   if(a[1]){SB=from(parse(a[1]),A);SB.ver=parse(a[1]).ver;if(SB.bad){err('%DIFF-F-OPENIN, error opening '+fullSpec(SB)+' as input',SB.bad);return}var d2=folder(SB.abs);B=d2&&versions(matches(SB,d2),SB)[0]}
@@ -1179,6 +1240,10 @@ P.fallback=function(word,raw){
   if(!W.length||/^!/.test(W[0]))return true;
   if(W[0].charAt(0)==='@'){
     var r=pick(W[0].slice(1)+(W[0].indexOf('.')<0?'.com':''));
+    if(r.S.kind==='nl')return true; /* the null device: at its end at once, no commands (VAX/VMS V4.6) */
+    if(r.S.kind==='tt'){(function more(){P.ask('_$ ',function(l){if(l===null||l===P.INT)return;P.runScript([l]);P.queue(more)})})();return true} /* commands from the terminal, at _$, until CTRL/Z (VAX/VMS V4.6) */
+    if(r.S.kind==='lp'){err('%SYSTEM-F-ILLIOFUNC, illegal I/O function code');return true} /* the printer cannot be read (VAX/VMS V4.6) */
+    if(r.S.dirx){err('%DCL-E-OPENIN, error opening '+up(W[0].slice(1))+' as input',r.S.bad);return true} /* as typed, COM not put in: @BAZ:X (VAX/VMS V4.6) */
     if(!r.e||r.e.node.prot){err('%DCL-E-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad||(r.e?PRV:FNF));return true} /* @NOSUCHDEV:X: -RMS-F-DEV (VAX/VMS V4.6) */
     P.runScript(P.text(r.e.node));
     return true;

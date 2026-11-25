@@ -447,20 +447,42 @@ function backup(l){
   if(O&&O.dev&&!SADEV.test(O.dev)&&!/^(OPA0|LPA0|TXA\d)$/.test(O.dev)){bfail('%BACKUP-F-PARSE, error opening '+O.s,chn,nodev);return}
   var from=a[0].replace(/^_/,'').replace(/^SABKUP\$/,''),to=(a[1]||'').replace(/^_/,'').replace(/^SABKUP\$/,''),onTape=I.dev==='MUA0';
   if(list)P.say(['Listing of save set(s)','']);
-  if(onTape&&(!save||I.name!=='REQUIRED')||save&&/^DUA[01]$/.test(I.dev)){ /* not on the volume: RMS's spec, in its [000000] */
+  if(onTape&&(!save||!KIT.test(I.name))||save&&/^DUA[01]$/.test(I.dev)){ /* not on the volume: RMS's spec, in its [000000] */
     bfail('%BACKUP-F-OPENIN, error opening '+bspec(a[0],'[000000]').s.replace(/:\[[^\]]*\]/,':[000000]')+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return;
   }
   if(!onTape||!save){bfail('%BACKUP-F-OPENIN, error opening _SABKUP$'+from+' as input','-SYSTEM-W-NOSUCHFILE, no such file');return} /* unverified */
-  if(list){P.pause(3000);P.queue(function(){P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());another()});return} /* the kit's listing itself is not given here */
+  if(list){listKit(I.name);return}
   if(!/^DUA0:?$/.test(to)){P.typeLine('%BACKUP-F-OPENOUT, error opening _SABKUP$'+to+' as output');P.typeLine('-SYSTEM-W-NOSUCHDEV, no such device available');another();return}
   P.pause(8000);
   P.queue(function(){
     if(q.some(function(x){return /^VE/.test(x)})){P.typeLine('%BACKUP-I-STARTVERIFY, starting verification pass');P.pause(3000)}
     P.queue(function(){
-      W.mark({disk:'restored'});
+      if(I.name==='REQUIRED')W.mark({disk:'restored'}); /* LIBRARY and OPTIONAL add to a system, and mend none (their restore unverified) */
       P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());
       another();
     });
+  });
+}
+var KIT=/^(REQUIRED|LIBRARY|OPTIONAL)$/; /* the kit's save sets on the tape, in that order */
+function listKit(name){ /* /LIST of one of them: its header and files as the kit has them (kit.js), the total, then the console's
+  form feed as blank lines, and PROCDONE (stand-alone BACKUP V4.6 under SIMH) */
+  var ok=false;
+  P.queue(function(){return P.load(['kit.js']).then(function(x){ok=x})});
+  P.queue(function(){
+    var K=ok&&P.vmsKit&&P.vmsKit[name],L=[],dir='';
+    if(K){
+      L=L.concat(K.head);
+      K.files.replace(/\[[^\]]*\]|\S+ \d+ \d+/g,function(w){
+        if(w.charAt(0)==='['){dir=w;return}
+        var p=w.split(' '),n=dir+p[0];
+        L.push(n+p[1].padStart(61-n.length)+'  '+K.dates[+p[2]]);
+      });
+      L=L.concat(['',K.total,'End of save set']);
+      for(var i=0;i<K.fill;i++)L.push('');
+      P.say(L);
+    }
+    P.pause(1000);
+    P.queue(function(){P.typeLine('%BACKUP-I-PROCDONE, Operation completed.  Processing finished at '+stamp());another()});
   });
 }
 function another(quiet){ /* the question after an operation, and again whole after any answer but YES */
