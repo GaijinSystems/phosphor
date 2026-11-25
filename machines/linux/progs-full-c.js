@@ -2,7 +2,7 @@
    run as the guest at its serial console: util-linux 2.41's colcrt, exch, fadvise, choom, enosys, coresched, fincore, lslogins and
    hardlink; e2fsprogs 1.47's logsave and filefrag; sysvinit's fstab-decode; groff 1.23's grog; XZ Utils 5.8's lzmainfo; gzip 1.13's
    gzexe and bzip2 1.0.8's bzexe; GRUB 2.12's grub-mkrelpath, grub-mkpasswd-pbkdf2, grub-editenv, grub-file, grub-script-check and
-   grub-menulst2cfg; liblockfile's dotlockfile; perl 5.40's instmodsh, corelist and encguess; chardet 5.2's chardet and chardetect;
+   grub-menulst2cfg; liblockfile's dotlockfile; perl 5.40's instmodsh and encguess; chardet 5.2's chardet and chardetect;
    debconf 1.5's debconf-escape; exim 4.98's exiqsumm. Their messages are the programs' own (GNU GPL and the other licences in
    /usr/share/doc/<package>/copyright), as each answers the guest on Debian 13.
    Loaded when one of them is first run. Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
@@ -931,25 +931,6 @@ F['grub-menulst2cfg']=function(a){
   say(O);
 };
 
-/* ---------- openssl's c_rehash: links named by each certificate's subject hash; the guest's own folders ---------- */
-F.c_rehash=function(a){
-  var verb=false,dirs=[];
-  for(var i=0;i<a.length;i++){var x=a[i];
-    if(x==='-h'||x==='-help'){say(['Usage: c_rehash [-old] [-h] [-help] [-v] [dirs...]','   -old use old-style digest','   -h or -help print this help text','   -v print files removed and linked']);return}
-    if(x==='-old')continue;if(x==='-v'){verb=true;continue}if(x==='-n')continue;
-    if(x.charAt(0)==='-'){err('Usage error; try -h.');st(1);return}
-    dirs.push(x);
-  }
-  if(!dirs.length){err("Skipping /usr/lib/ssl/certs, can't write");st(1);return}
-  dirs.forEach(function(d){
-    var n=P.find(d);if(!n||n.type!=='d')return;
-    if(!P.mayPut(n)){err('Skipping '+d+", can't write");st(1);return}
-    P.typeLine('Doing '+d);
-    Object.keys(n.kids).sort().forEach(function(k){if(!/\.(pem|crt|cer|crl)$/.test(k))return;var t=textOf(n.kids[k]);
-      if(!/-----BEGIN (X509 |TRUSTED )?CERTIFICATE-----|-----BEGIN X509 CRL-----/.test(t))err('WARNING: '+k+' does not contain a certificate or CRL: skipping')});
-  });
-};
-
 /* ---------- man-db 2.13's lexgrog: the NAME line of a manual page, as whatis has it ---------- */
 F.lexgrog=function(a){
   var g=gopts('lexgrog',a,'dcmfwE:V?',['debug','cat','man','filters','whatis','encoding=','help','usage','version'],'E');if(!g)return;
@@ -991,45 +972,6 @@ F.lsinitramfs=function(a){
     if(!(u[0]===0x30&&u[1]===0x37&&u[2]===0x30)){err('unmkinitramfs: '+f+': unrecognised compression or corrupted file');rc=1;return}
   });
   st(rc);
-};
-
-/* ---------- perl 5.40's corelist (Module::CoreList): the perl each module first came with ---------- */
-function perlV(f){ /* 5.013010 as v5.13.10; before 5.006 as it is */
-  if(+f<5.006)return f;var m=/^5\.(\d{3})(\d{0,3})/.exec(f+'000');return 'v5.'+(+m[1])+'.'+(+(m[2]||'0'))}
-var CLUSAGE=['Usage:','       corelist -v','       corelist [-a|-d] <ModuleName> | /<ModuleRegex>/ [<ModuleVersion>] ...','       corelist [-v <PerlVersion>] [ <ModuleName> | /<ModuleRegex>/ ] ...',
-  '       corelist [-r <PerlVersion>] ...','       corelist --utils [-d] <UtilityName> [<UtilityName>] ...','       corelist --utils -v <PerlVersion>','       corelist --feature <FeatureName> [<FeatureName>] ...',
-  '       corelist --diff PerlVersion PerlVersion','       corelist --upstream <ModuleName>'];
-F.corelist=function(a){
-  P.queue(function(){if(!D.coreMods)return P.load(['progs-full-c2.js'])});
-  P.queue(function(){
-    if(!D.coreMods)return;
-    var M={},R=D.coreRel,head=['','Data for 2025-01-18'];
-    D.coreMods.split('|').forEach(function(l){var f=l.split('\t');M[f[0]]=[f[1],f[2]]});
-    if(!a.length){say((D.coreUsage||CLUSAGE).concat(['']));return}
-    if(a[0]==='-v'&&a.length===1){say(['','Module::CoreList has info on the following perl versions:'].concat(R.map(function(r){return r[0]}),['']));return}
-    if(a[0]==='-r'){
-      if(a.length===1){say(['','Module::CoreList has release info for the following perl versions:'].concat(R.map(function(r){return r[0].padEnd(12)+r[1]}),['']));return}
-      a.slice(1).forEach(function(v){var r=R.filter(function(x){return x[0]===v||x[0]===perlV(v)})[0];
-        if(r)say(['Perl '+perlV(v)+' was released on '+r[1],'']);else say(['','Module::CoreList has no info on perl '+v,''])});return}
-    if(a[0]==='-v'){
-      var v=a[1],ok=v==='5.040001'||v==='v5.40.1';
-      if(!ok){say(['','Module::CoreList has no info on perl '+v,'']);return} /* only the perl this server has is in its tables */
-      var rest=a.slice(2);
-      if(!rest.length){var L=['','The following modules were in perl 5.040001 CORE'];Object.keys(M).sort().forEach(function(k){if(M[k][1])L.push(k.padEnd(46)+' '+M[k][1].replace(/^-$/,'undef'))});L.push('');say(L);return}
-      rest.forEach(function(k){P.typeLine(k+' '+(M[k]&&M[k][1]&&M[k][1]!=='-'?M[k][1]:'undef'))});return;
-    }
-    if(a.some(function(x){return /^(--diff|--utils|--feature|-f|--upstream|-u)$/.test(x)})){say((D.coreUsage||CLUSAGE).concat(['']));return} /* their tables (perl's utilities, features, upstreams, every perl's modules) are not here */
-    var mods=a.filter(function(x){return !/^-[ad]$/.test(x)}); /* -a: the first release (each perl's version of it is not in these tables) */
-    mods.forEach(function(x,i){
-      if(/^\d/.test(x)&&i>0)return;
-      var ver=mods[i+1]&&/^\d/.test(mods[i+1])?mods[i+1]:null;
-      var names=/^\/.*\/$/.test(x)?Object.keys(M).sort().filter(function(k){return new RegExp(x.slice(1,-1),'i').test(k)}):[x];
-      names.forEach(function(k){
-        if(ver!==null){say(head.concat([k+' '+ver+' was not in CORE (or so I think)']));return}
-        say(head.concat([M[k]?k+' was first released with perl '+perlV(M[k][0]):k+' was not in CORE (or so I think)']));
-      });
-    });
-  });
 };
 
 /* ---------- gzip 1.13's gzexe and bzip2's bzexe: an executable kept compressed, with a shell script before it that unpacks it ---------- */
@@ -1098,32 +1040,6 @@ F.bzexe=function(a){
   })});
 };
 
-/* ---------- perl's h2xs: the skeleton of a module, the files -X writes (the XS files and ppport.h it writes without -X are not made here) ---------- */
-var H2XS={"@DIST@/Changes": "Revision history for Perl extension @NAME@.\n\n0.01  @DATE@\n\t- original version; created by h2xs 1.23 with options\n\t\t@OPTS@\n\n", "@DIST@/MANIFEST": "Changes\nMakefile.PL\nMANIFEST\nREADME\nt/@DIST@.t\nlib/@PATH@.pm\n", "@DIST@/Makefile.PL": "use 5.040001;\nuse ExtUtils::MakeMaker;\n# See lib/ExtUtils/MakeMaker.pm for details of how to influence\n# the contents of the Makefile that is written.\nWriteMakefile(\n    NAME              => '@NAME@',\n    VERSION_FROM      => 'lib/@PATH@.pm', # finds $VERSION, requires EU::MM from perl >= 5.5\n    PREREQ_PM         => {}, # e.g., Module::Name => 1.1\n    ABSTRACT_FROM     => 'lib/@PATH@.pm', # retrieve abstract from module\n    AUTHOR            => '@USER@ <@MAIL@>',\n    #LICENSE           => 'perl',\n    #Value must be from legacy list of licenses here\n    #https://metacpan.org/pod/Module::Build::API\n);\n", "@DIST@/README": "@DIST@ version 0.01\n====================\n\nThe README is used to introduce the module and provide instructions on\nhow to install the module, any machine dependencies it may have (for\nexample C compilers and installed libraries) and any other information\nthat should be provided before the module is installed.\n\nA README file is required for CPAN modules since CPAN extracts the\nREADME file from a module distribution so that people browsing the\narchive can use it get an idea of the modules uses. It is usually a\ngood idea to provide version information here so that people can\ndecide whether fixes for the module are worth downloading.\n\nINSTALLATION\n\nTo install this module type the following:\n\n   perl Makefile.PL\n   make\n   make test\n   make install\n\nDEPENDENCIES\n\nThis module requires these other modules and libraries:\n\n  blah blah blah\n\nCOPYRIGHT AND LICENCE\n\nPut the correct copyright and licence information here.\n\nCopyright (C) @YEAR@ by @USER@\n\nThis library is free software; you can redistribute it and/or modify\nit under the same terms as Perl itself, either Perl version 5.40.1 or,\nat your option, any later version of Perl 5 you may have available.\n\n\n", "@DIST@/lib/@PATH@.pm": "package @NAME@;\n\nuse 5.040001;\nuse strict;\nuse warnings;\n\nrequire Exporter;\nuse AutoLoader qw(AUTOLOAD);\n\nour @ISA = qw(Exporter);\n\n# Items to export into callers namespace by default. Note: do not export\n# names by default without a very good reason. Use EXPORT_OK instead.\n# Do not simply export all your public functions/methods/constants.\n\n# This allows declaration\tuse @NAME@ ':all';\n# If you do not need this, moving things directly into @EXPORT or @EXPORT_OK\n# will save memory.\nour %EXPORT_TAGS = ( 'all' => [ qw(\n\t\n) ] );\n\nour @EXPORT_OK = ( @{ $EXPORT_TAGS{'all'} } );\n\nour @EXPORT = qw(\n\t\n);\n\nour $VERSION = '0.01';\n\n\n# Preloaded methods go here.\n\n# Autoload methods go after =cut, and are processed by the autosplit program.\n\n1;\n__END__\n# Below is stub documentation for your module. You'd better edit it!\n\n=head1 NAME\n\n@NAME@ - Perl extension for blah blah blah\n\n=head1 SYNOPSIS\n\n  use @NAME@;\n  blah blah blah\n\n=head1 DESCRIPTION\n\nStub documentation for @NAME@, created by h2xs. It looks like the\nauthor of the extension was negligent enough to leave the stub\nunedited.\n\nBlah blah blah.\n\n=head2 EXPORT\n\nNone by default.\n\n\n\n=head1 SEE ALSO\n\nMention other useful documentation such as the documentation of\nrelated modules or operating system documentation (such as man pages\nin UNIX), or any relevant external documentation such as RFCs or\nstandards.\n\nIf you have a mailing list set up for your module, mention it here.\n\nIf you have a web site set up for your module, mention it here.\n\n=head1 AUTHOR\n\n@USER@, E<lt>@MAIL@E<gt>\n\n=head1 COPYRIGHT AND LICENSE\n\nCopyright (C) @YEAR@ by @USER@\n\nThis library is free software; you can redistribute it and/or modify\nit under the same terms as Perl itself, either Perl version 5.40.1 or,\nat your option, any later version of Perl 5 you may have available.\n\n\n=cut\n", "@DIST@/t/@DIST@.t": "# Before 'make install' is performed this script should be runnable with\n# 'make test'. After 'make install' it should work as 'perl @DIST@.t'\n\n#########################\n\n# change 'tests => 1' to 'tests => last_test_to_print';\n\nuse strict;\nuse warnings;\n\nuse Test::More tests => 1;\nBEGIN { use_ok('@NAME@') };\n\n#########################\n\n# Insert your test code below, the Test::More module is use()ed here so read\n# its man page ( perldoc Test::More ) for help writing this test script.\n\n"},H2ORD=["@DIST@/lib/@PATH@.pm", "@DIST@/Makefile.PL", "@DIST@/README", "@DIST@/t/@DIST@.t", "@DIST@/Changes", "@DIST@/MANIFEST"];
-var H2HELP=["h2xs [OPTIONS ... ] [headerfile [extra_libraries]]", "version: 1.23", "OPTIONS:", "    -A, --omit-autoload   Omit all autoloading facilities (implies -c).", "    -B, --beta-version    Use beta $VERSION of 0.00_01 (ignored if -v).", "    -C, --omit-changes    Omit creating the Changes file, add HISTORY heading", "                          to stub POD.", "    -F, --cpp-flags       Additional flags for C preprocessor/compile.", "    -M, --func-mask       Mask to select C functions/macros", "                          (default is select all).", "    -O, --overwrite-ok    Allow overwriting of a pre-existing extension directory.", "    -P, --omit-pod        Omit the stub POD section.", "    -X, --omit-XS         Omit the XS portion (implies both -c and -f).", "    -a, --gen-accessors   Generate get/set accessors for struct and union members", "                          (used with -x).", "    -b, --compat-version  Specify a perl version to be backwards compatible with.", "    -c, --omit-constant   Omit the constant() function and specialised AUTOLOAD", "                          from the XS file.", "    -d, --debugging       Turn on debugging messages.", "    -e, --omit-enums      Omit constants from enums in the constant() function.", "                          If a pattern is given, only the matching enums are", "                          ignored.", "    -f, --force           Force creation of the extension even if the C header", "                          does not exist.", "    -g, --global          Include code for safely storing static data in the .xs file.", "    -h, -?, --help        Display this help message.", "    -k, --omit-const-func Omit 'const' attribute on function arguments", "                          (used with -x).", "    -m, --gen-tied-var    Generate tied variables for access to declared", "                          variables.", "    -n, --name            Specify a name to use for the extension (recommended).", "    -o, --opaque-re       Regular expression for \"opaque\" types.", "    -p, --remove-prefix   Specify a prefix which should be removed from the", "                          Perl function names.", "    -s, --const-subs      Create subroutines for specified macros.", "    -t, --default-type    Default type for autoloaded constants (default is IV).", "        --use-new-tests   Use Test::More in backward compatible modules.", "        --use-old-tests   Use the module Test rather than Test::More.", "        --skip-exporter   Do not export symbols.", "        --skip-ppport     Do not use portability layer.", "        --skip-autoloader Do not use the module C<AutoLoader>.", "        --skip-strict     Do not use the pragma C<strict>.", "        --skip-warnings   Do not use the pragma C<warnings>.", "    -v, --version         Specify a version number for this extension.", "    -x, --autogen-xsubs   Autogenerate XSUBs using C::Scan.", "        --use-xsloader    Use XSLoader in backward compatible modules (ignored", "                          when used with -X).", "", "extra_libraries", "         are any libraries that might be needed for loading the", "         extension, e.g. -lm would try to link in the math library."];
-F.h2xs=function(a){
-  var name=null,X=false,opts=[],b=null;
-  for(var i=0;i<a.length;i++){var x=a[i];
-    if(x==='-h'||x==='-?'||x==='--help'){H2HELP.forEach(function(l){err(l)});st(0);return} /* its usage goes to standard error */
-    if(x==='-n'||x==='--name'){name=a[++i];opts.push('-n',name);continue}
-    if(/^-n./.test(x)){name=x.slice(2);opts.push('-n',name);continue}
-    if(x==='-b'||x==='--compat-version'){b=a[++i];opts.push('-b',b);continue}
-    if(/^-[A-Za-z]+$/.test(x)){if(/X/.test(x))X=true;opts.push(x);continue}
-    opts.push(x);
-  }
-  if(!b)['Defaulting to backwards compatibility with perl 5.40.1','If you intend this module to be compatible with earlier perl versions, please','specify a minimum perl version with the -b option.',''].forEach(function(l){err(l)}); /* perl's warn: standard error */
-  if(!name){err('Must supply header file or module name');err('');H2HELP.forEach(function(l){err(l)});st(255);return}
-  var dist=name.replace(/::/g,'-'),path=name.replace(/::/g,'/');
-  if(P.find(dist)){err("Won't overwrite existing "+dist);st(2);return}
-  var d=new Date(P.now()),stamp=P.days[d.getDay()].slice(0,3)+' '+P.months[d.getMonth()].slice(0,3)+' '+String(d.getDate()).padStart(2)+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(function(v){return String(v).padStart(2,'0')}).join(':')+' '+d.getFullYear();
-  var me=((P.colonRows('/etc/passwd').filter(function(r){return r[0]===P.st.user})[0]||[])[4]||'').split(',')[0]||P.st.user;
-  function fill(t){return t.replace(/@NAME@/g,name).replace(/@DIST@/g,dist).replace(/@PATH@/g,path).replace(/@DATE@/g,stamp).replace(/@YEAR@/g,String(d.getFullYear())).replace(/@USER@/g,me).replace(/@MAIL@/g,P.st.user+'@').replace(/@OPTS@/g,opts.join(' '))}
-  H2ORD.forEach(function(k){
-    var p=fill(k);
-    P.exec('mkdir -p '+sq(P.dirOf(p)));
-    P.queue(function(){var t=fill(H2XS[k]),L=t.split('\n');if(t.slice(-1)==='\n')L.pop();else L.open=true;P.writeFile(p,L);P.typeLine('Writing '+p)});
-  });
-};
 
 /* ---------- e2fsprogs 1.47's filefrag: how many extents a file is in. FIEMAP on the root's ext4 (the server's answers); tmpfs has
    neither FIEMAP nor, for the guest, FIBMAP (root only) ---------- */
