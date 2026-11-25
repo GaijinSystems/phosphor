@@ -1932,7 +1932,7 @@ function makeLib(R){
   function* pwrite(d,buf,n){ /* write(2) into a pipe to the next program: a pipe holds PIPSIZ (4096) bytes, and the writer waits for room */
     var pb=d.pipe,s=M.bytes(buf,n),off=0;
     for(;;){
-      if(!pb.readers)return off?off:epipe();
+      if(!pb.readers)return epipe(); /* even after part of it went in: sosend's EPIPE, with SIGPIPE */
       if(off>=s.length)return n;
       var room=4096-pb.data.length;
       if(room<=0){yield {pipe:pb,want:'w'};continue}
@@ -2059,6 +2059,17 @@ function makeLib(R){
   function cleanup(){for(var i=0;i<NFILE;i++)fclose(iob(i))}
   R.cleanup=cleanup;
   function doexit(c){cleanup();throw new Exit(c)}
+  /* exit's _cleanup, for a stream whose buffer goes into a pipe to the next program: its write is the write system call's (pwrite),
+     which waits while the pipe is full, and a reader that goes away meanwhile gives SIGPIPE, whose handler runs before exit goes on */
+  function* pipeCleanup(){
+    for(var i=0;i<NFILE;i++){
+      var f=iob(i),d=R.fds[fileno(f)],b,n;
+      if(!d||d.kind!=='kpipe'||!d.w||(flag(f)&(_IONBF|_IOWRT|_IOSTRG))!==_IOWRT||!(b=base(f))||(n=ptr(f)-b)<=0)continue;
+      setPtr(f,b);setCnt(f,(flag(f)&_IOLBF)?0:bufsiz(f));
+      if((yield* pwrite(d,b,n))!==n)setFlag(f,flag(f)|_IOERR);
+      if(R.pend){var ps=R.pend;R.pend=0;yield* R.deliver(ps)}
+    }
+  }
   function out(f,s){for(var i=0;i<s.length;i++)putc(s.charCodeAt(i),f)}
   function rstr(a,prec){var s='';for(var i=0;prec<0||i<prec;i++){var c=M.RU8(a+i);if(!c)break;s+=String.fromCharCode(c)}return s}
   function args(A,k){return function(){return A[k++]|0}}
@@ -2157,7 +2168,7 @@ function makeLib(R){
     scanf:function*(A){return yield* doscan(fileSrc(iob(0)),M.str(A[0]>>>0),A,1)},
     fscanf:function*(A){return yield* doscan(fileSrc(A[0]>>>0),M.str(A[1]>>>0),A,2)},
     sscanf:function*(A){var p=A[0]>>>0;return yield* doscan({get:function*(){var c=M.RU8(p);if(!c)return -1;p++;return c},unget:function(c){if(c>=0)p--}},M.str(A[1]>>>0),A,2)},
-    exit:function*(A){doexit(A[0]|0)},
+    exit:function*(A){yield* pipeCleanup();doexit(A[0]|0)},
     _exit:function*(A){throw new Exit(A[0]|0)},
     abort:function*(){throw SIG_ILL},
     malloc:function*(A){return malloc(A[0])},
