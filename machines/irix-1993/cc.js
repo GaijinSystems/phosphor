@@ -34,7 +34,8 @@ function Stop(){} /* compilation given up: what was said is said */
 
 /* ---------- the headers: what each declares, for the compiler, with the macros of IRIX 4.0.5's own headers as a program sees them
    (their values, under the same #if's; getc, putc, feof, ferror, clearerr and <ctype.h>'s is... are the library's functions here).
-   The files themselves are in /usr/include ---------- */
+   limits.h's DBL_DIG, DBL_MAX, DBL_MIN and FLT_DIG and float.h's own stand on the real files' lines, the first with a blank where the
+   comment was, for /usr/lib/cpp's "redefined" (cc -cckr with both). The files themselves are in /usr/include ---------- */
 var HDR={
   'stdio.h':'#ifndef __STDIO_H__\n#define __STDIO_H__\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\ntypedef unsigned fpos_t;\ntypedef struct {int _cnt;unsigned char *_ptr;unsigned char *_base;char _flag;char _file;} FILE;\n'+
     '#define _IOFBF 0000\n#define _IONBF 0004\n#define _IOLBF 0100\n#define _IOREAD 0001\n#define _IOWRT 0002\n#define _IOMYBUF 0010\n#define _IOEOF 0020\n#define _IOERR 0040\n#define _IORW 0200\n#define _SBFSIZ 8\n#define BUFSIZ 8192\n'+
@@ -95,14 +96,14 @@ var HDR={
     '#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define NGROUPS_MAX 16\n#define LINK_MAX 30000\n#define NAME_MAX 255\n#define PATH_MAX 1024\n#define PID_MAX 30000\n#define PIPE_BUF 10240\n#define PIPE_MAX 10240\n'+
     '#define UID_MAX 60000\n#ifndef CLK_TCK\n#define CLK_TCK 100\n#endif\n#define WORD_BIT 32\n#define _POSIX_ARG_MAX 4096\n#define _POSIX_CHILD_MAX 6\n#define _POSIX_LINK_MAX 8\n#define _POSIX_MAX_CANON 255\n#define _POSIX_MAX_INPUT 255\n'+
     '#define _POSIX_NAME_MAX 14\n#define _POSIX_NGROUPS_MAX 0\n#define _POSIX_OPEN_MAX 16\n#define _POSIX_PATH_MAX 255\n#define _POSIX_PIPE_BUF 512\n#define MAX_CANON _POSIX_MAX_CANON\n#define MAX_INPUT _POSIX_MAX_INPUT\n#endif\n'+
-    '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define ARG_MAX 5120\n#define OPEN_MAX 20\n#define DBL_DIG 15\n#define DBL_MAX 1.7976931348623157e+308\n#define DBL_MIN 2.2250738585072014e-308\n#define FCHR_MAX 2147483647\n'+
-    '#define FLT_DIG 6\n#ifdef __STDC__\n#define FLT_MAX 3.40282347e+38F\n#define FLT_MIN 1.17549435e-38F\n#else\n#define FLT_MAX 3.40282347e+38\n#define FLT_MIN 1.17549435e-38\n#endif\n#ifndef HUGE_VAL\n#define HUGE_VAL 1.8e308\n#endif\n'+
+    '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define ARG_MAX 5120\n#define OPEN_MAX 20\n'+'\n'.repeat(48)+'#define DBL_DIG 15 \n#define DBL_MAX 1.7976931348623157e+308 \n#define DBL_MIN 2.2250738585072014e-308 \n#define FCHR_MAX 2147483647\n'+
+    '#define FLT_DIG 6 \n#ifdef __STDC__\n#define FLT_MAX 3.40282347e+38F\n#define FLT_MIN 1.17549435e-38F\n#else\n#define FLT_MAX 3.40282347e+38\n#define FLT_MIN 1.17549435e-38\n#endif\n#ifndef HUGE_VAL\n#define HUGE_VAL 1.8e308\n#endif\n'+
     '#define PASS_MAX 8\n#define STD_BLK 1024\n#define SYS_NMLN 9\n#define USI_MAX 4294967295\n#endif\n#endif',
   'float.h':'#ifndef __FLOAT_H__\n#define __FLOAT_H__\n#define FLT_RADIX 2\n#define FLT_ROUNDS 1\n#define FLT_MANT_DIG 24\n#define DBL_MANT_DIG 53\n#define LDBL_MANT_DIG DBL_MANT_DIG\n#ifdef __STDC__\n#define FLT_EPSILON 1.19209290e-07F\n'+
     '#define FLT_MIN 1.17549435e-38F\n#define FLT_MAX 3.40282347e+38F\n#else\n#define FLT_EPSILON 1.19209290e-07\n#define FLT_MIN 1.17549435e-38\n#define FLT_MAX 3.40282347e+38\n#endif\n#define DBL_EPSILON 2.2204460492503131e-16\n'+
-    '#define LDBL_EPSILON DBL_EPSILON\n#define FLT_DIG 6\n#define DBL_DIG 15\n#define LDBL_DIG DBL_DIG\n#define FLT_MIN_EXP -125\n#define DBL_MIN_EXP -1021\n#define LDBL_MIN_EXP DBL_MIN_EXP\n#define DBL_MIN 2.2250738585072014e-308\n'+
+    '#define LDBL_EPSILON DBL_EPSILON\n'+'\n'.repeat(54)+'#define FLT_DIG 6\n#define DBL_DIG 15\n#define LDBL_DIG DBL_DIG\n#define FLT_MIN_EXP -125\n#define DBL_MIN_EXP -1021\n#define LDBL_MIN_EXP DBL_MIN_EXP\n'+'\n'.repeat(10)+'#define DBL_MIN 2.2250738585072014e-308\n'+
     '#define LDBL_MIN DBL_MIN\n#define FLT_MIN_10_EXP -37\n#define DBL_MIN_10_EXP -307\n#define LDBL_MIN_10_EXP DBL_MIN_10_EXP\n#define FLT_MAX_EXP 128\n#define DBL_MAX_EXP 1024\n#define LDBL_MAX_EXP DBL_MAX_EXP\n'+
-    '#define DBL_MAX 1.7976931348623157e+308\n#define LDBL_MAX DBL_MAX\n#define FLT_MAX_10_EXP 38\n#define DBL_MAX_10_EXP 308\n#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n#endif',
+    '\n'.repeat(12)+'#define DBL_MAX 1.7976931348623157e+308\n#define LDBL_MAX DBL_MAX\n#define FLT_MAX_10_EXP 38\n#define DBL_MAX_10_EXP 308\n#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n#endif',
   'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\n#endif',
   'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n#endif\n#endif',
   'sys/signal.h':'#ifndef __SYS_SIGNAL_H__\n#define __SYS_SIGNAL_H__\n#define SIGHUP 1\n#define SIGINT 2\n#define SIGQUIT 3\n#define SIGILL 4\n#define SIGTRAP 5\n#define SIGIOT 6\n#define SIGABRT 6\n#define SIGEMT 7\n#define SIGFPE 8\n#define SIGKILL 9\n'+
@@ -287,6 +288,7 @@ function lexLine(s,file,line,diag,src){ /* the tokens of one line (comments gone
 function Diag(say,name){ /* the messages of one compilation: say(line) prints, to the error output */
   var D={errs:0,warns:0,nowarn:false};
   D.cpp=function(file,line,m,warn){if(warn){if(!D.nowarn)say(file+':'+line+': warning: '+m);return}D.errs++;say(file+':'+line+': '+m)};
+  D.krw=function(file,line,m){say('cpp: warning '+file+':'+line+': '+m)}; /* /usr/lib/cpp (cc -cckr): its own form; it takes no -w */
   D.at=function(tk,n,args,warn){ /* accom: the message, the source line, and dashes up to the place */
     if(warn&&D.nowarn)return;
     if(warn)D.warns++;else D.errs++;
@@ -308,13 +310,13 @@ function detab(s){var o='';for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c===
 /* the preprocessor: files is a function name -> lines or null; it gives the tokens, or null after an error */
 function preprocess(mainName,files,opts,diag){
   var macros=Object.create(null),out=[],now=new Date();
-  function def(n,body){macros[n]={body:lexLine(body,'',0,diag,null),fn:false}}
+  function def(n,body){macros[n]={body:lexLine(body,'',0,diag,null),fn:false,kt:body}}
   ['sgi','__sgi','mips','__mips','host_mips','__host_mips','unix','__unix','SVR3','__SVR3','SYSTYPE_SYSV','_SYSTYPE_SYSV','MIPSEB','_MIPSEB','LANGUAGE_C','_LANGUAGE_C','__EXTENSIONS__','__ANSI_CPP__'].forEach(function(m){def(m,'1')});
   if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
   var depth=0;
-  function doFile(name,lines,shown){
+  function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
     var cond=[],i=0,chunk=[];
     function live(){return cond.every(function(c){return c.on})}
@@ -327,12 +329,13 @@ function preprocess(mainName,files,opts,diag){
       var s='',k=0,q=null;
       while(k<text.length){
         var c=text.charAt(k);
-        if(inComment){if(text.substr(k,2)==='*/'){inComment=false;k+=2;s+=' '}else k++;continue}
+        if(inComment){if(text.substr(k,2)==='*/'){inComment=false;k+=2;s+='\0'}else k++;continue}
         if(q){s+=c;if(c==='\\'){s+=text.charAt(k+1);k+=2;continue}if(c===q)q=null;k++;continue}
         if(c==='"'||c==="'"){q=c;s+=c;k++;continue}
         if(text.substr(k,2)==='/*'){inComment=true;cline=ln;k+=2;continue}
         s+=c;k++;
       }
+      var sk=s.replace(/\0/g,'');s=s.replace(/\0/g,' '); /* sk: the line as /usr/lib/cpp keeps a #define's text, comments gone */
       var d=/^\s*#\s*(\w*)\s*(.*)$/.exec(s);
       if(d&&!(inComment&&!/^\s*#/.test(text))){
         flush();
@@ -347,7 +350,15 @@ function preprocess(mainName,files,opts,diag){
           var m=/^([A-Za-z_$][\w$]*)(\(([^)]*)\))?\s*(.*)$/.exec(rest);
           if(!m){diag.cpp(name,ln,rest?'macro name in #define starts with an inappropriate character':'#define has no identifier (no macro name is present)');continue}
           var params=m[2]?m[3].split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''}):null;
-          macros[m[1]]={fn:!!m[2],params:params,body:lexLine(m[4],name,ln,diag,null)};
+          var nw={fn:!!m[2],params:params,body:lexLine(m[4],name,ln,diag,null)},old=macros[m[1]];
+          if(opts.kr){ /* /usr/lib/cpp: the text after the name (or the parameters) and one blank, comments gone, the parameters by their place */
+            var km=/^\s*#\s*define\s*[A-Za-z_$][\w$]*(\([^)]*\))?([\s\S]*)$/.exec(sk);
+            nw.kt=(km?km[2]:m[4]).replace(/^[ \t]/,'').replace(/[A-Za-z_$][\w$]*/g,function(x){var p=params?params.indexOf(x):-1;return p<0?x:'\x01'+p});
+            if(old&&(old.fn!==nw.fn||(old.params||[]).length!==(params||[]).length||old.kt!==nw.kt))diag.krw(kname||name,ln,m[1]+' redefined');
+          }
+          else if(old&&(old.fn!==nw.fn||String(old.params)!==String(params)||old.body.length!==nw.body.length||old.body.some(function(t,j){var u=nw.body[j];return t.t!==u.t||t.v!==u.v||j>0&&t.ws!==u.ws})))
+            diag.cpp(name,ln,m[1]+' redefined',true); /* acpp: a different list of tokens, spacing between them or parameter names */
+          macros[m[1]]=nw;
           continue;
         }
         if(dir==='undef'){delete macros[(/^\w+/.exec(rest)||[''])[0]];continue}
@@ -357,7 +368,7 @@ function preprocess(mainName,files,opts,diag){
           if(!hm){diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
           var got=files(hm[1],hm[0].charAt(0)==='<',name);
           if(!got){diag.cpp(name,ln,hm[1]+': No such file or directory');continue}
-          doFile(got.name,got.lines,got.name);
+          doFile(got.name,got.lines,got.name,(got.dot?'./':'')+got.name);
           continue;
         }
         if(dir==='error'){diag.cpp(name,ln,'#error '+rest);continue}
@@ -1253,6 +1264,7 @@ function format(fmt,A,M){ /* SVR3's _doprnt, for the conversions programs use */
     else{ /* f e E g G */
       var d=A.dbl();s=fnum(d,cv,pr===null?6:pr,fl);
       if(fl.indexOf('0')>=0&&fl.indexOf('-')<0&&w!==null&&isFinite(d)){var sg2=/^[-+ ]/.test(s)?s.charAt(0):'';s=sg2+s.slice(sg2.length).padStart(w-sg2.length,'0')}
+      else if(fl.indexOf('0')>=0&&fl.indexOf('-')<0&&w!==null)s=s.padStart(w,'0'); /* Infinity and NaN: the zeros go before the sign too ("000-Infinity") */
     }
     if(w!==null&&s.length<w)s=fl.indexOf('-')>=0?s.padEnd(w):s.padStart(w);
     o+=s;
@@ -1262,7 +1274,8 @@ function format(fmt,A,M){ /* SVR3's _doprnt, for the conversions programs use */
 function fnum(d,cv,pr,fl){
   var sg=d<0||(d===0&&1/d<0)?'-':fl.indexOf('+')>=0?'+':fl.indexOf(' ')>=0?' ':'';
   d=Math.abs(d);
-  if(!isFinite(d))return sg+(d!==d?'nan':'inf');
+  if(d!==d)return 'NaN'; /* IRIX's libc: "NaN" with no sign, whatever the flags and the case of the conversion */
+  if(!isFinite(d))return (sg===' '?'':sg)+'Infinity'; /* "Infinity", "-Infinity", "+Infinity" with +; a space flag adds nothing */
   var s;
   function ex(x,p){var t=x.toExponential(Math.min(p,100)),k=t.indexOf('e'),m=t.slice(0,k),e=+t.slice(k+1);if(fl.indexOf('#')>=0&&m.indexOf('.')<0)m+='.';return m+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(2,'0')}
   if(cv==='f'){s=d.toFixed(Math.min(pr,100));if(fl.indexOf('#')>=0&&pr===0)s+='.'}
@@ -1330,12 +1343,21 @@ lib('qsort','v',function*(a,X){
   S.forEach(function(B,i){for(var j=0;j<sz;j++)X.M.S8(base+i*sz+j,B[j])});
   X.M.free(tmp);
 },true);
-'isalpha isupper islower isdigit isxdigit isalnum isspace ispunct isprint isgraph iscntrl isascii'.split(' ').forEach(function(n){
-  var R={isalpha:/[A-Za-z]/,isupper:/[A-Z]/,islower:/[a-z]/,isdigit:/[0-9]/,isxdigit:/[0-9A-Fa-f]/,isalnum:/[A-Za-z0-9]/,isspace:/[ \t\n\r\f\v]/,ispunct:/[!-\/:-@\[-`{-~]/,isprint:/[ -~]/,isgraph:/[!-~]/,iscntrl:/[\x00-\x1f\x7f]/,isascii:/[\x00-\x7f]/}[n];
-  lib(n,'i',function(a){var c=V(a,0);return c>=0&&c<128&&R.test(String.fromCharCode(c))?1:0});
+/* <ctype.h>'s is...(): ((_ctype + 1)[c] & mask), the class bits themselves (_U 1, _L 2, _N 4, _S 010, _P 020, _C 040, _B 0100, _X 0200).
+   IRIX's table is ISO 8859-1's above 127: 128-159 control, 160 blank only, 161-191 punctuation, 192-223 upper, 224-255 lower case */
+function ctypeBits(c){
+  if(c<0||c>255)return 0; /* EOF; past the table's end the real macros read on into the case table */
+  if(c<32)return c>=9&&c<=13?40:32; if(c===32)return 72; /* _C, _S|_C; _S|_B */
+  if(c>=48&&c<=57)return 132; if(c>=65&&c<=90)return c<=70?129:1; if(c>=97&&c<=122)return c<=102?130:2; /* _N|_X; _U, _L (with _X for A-F, a-f) */
+  if(c<127)return 16; if(c<160)return 32; if(c===160)return 64; return c<192?16:c<224?1:2;
+}
+'isalpha isupper islower isdigit isxdigit isalnum isspace ispunct isprint isgraph iscntrl'.split(' ').forEach(function(n){
+  var mask={isalpha:3,isupper:1,islower:2,isdigit:4,isxdigit:128,isalnum:7,isspace:8,ispunct:16,isprint:87,isgraph:23,iscntrl:32}[n];
+  lib(n,'i',function(a){return ctypeBits(V(a,0))&mask});
 });
-lib('toupper','i',function(a){var c=V(a,0);return c>=97&&c<=122?c-32:c});
-lib('tolower','i',function(a){var c=V(a,0);return c>=65&&c<=90?c+32:c});
+lib('isascii','i',function(a){var c=V(a,0);return c>=0&&c<128?1:0});
+lib('toupper','i',function(a){var c=V(a,0);return c>=97&&c<=122||c>=224&&c<=254&&c!==247?c-32:c}); /* the ISO 8859-1 letters too, not the multiply and divide signs */
+lib('tolower','i',function(a){var c=V(a,0);return c>=65&&c<=90||c>=192&&c<=222&&c!==215?c+32:c});
 lib('toascii','i',function(a){return V(a,0)&127});
 var MF={sqrt:Math.sqrt,exp:Math.exp,log:Math.log,log10:Math.log10,sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,floor:Math.floor,ceil:Math.ceil,fabs:Math.abs};
 Object.keys(MF).forEach(function(n){lib(n,'d',function(a){return MF[n](V(a,0))})});
@@ -1369,7 +1391,7 @@ lib('vfprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2
 lib('vsprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);X.M.put(V(a,0),s);return s.length});
 function fw(a,n){var A=Words(a);A.skip(1+(n||0));if(n)A.skip(0);return A}
 lib('puts','i',function(a,X){X.out(1,X.M.str(V(a,0))+'\n');return 0});
-lib('fputs','i',function(a,X){return X.fout(V(a,1),X.M.str(V(a,0)))?0:-1});
+lib('fputs','i',function(a,X){var s=X.M.str(V(a,0));return X.fout(V(a,1),s)?s.length:-1}); /* the number of characters written */
 lib('putchar','i',function(a,X){X.out(1,String.fromCharCode(V(a,0)&255));return V(a,0)&255});
 lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255))?V(a,0)&255:-1});
 lib('getchar','i',function*(a,X){return yield* X.getc(X.iob(0))},true);
@@ -1383,8 +1405,8 @@ lib('sscanf','i',function*(a,X){var f={buf:X.M.str(V(a,0)),str:true,rd:true};ret
 lib('fopen','p',function(a,X){return X.fopen(X.M.str(V(a,0)),X.M.str(V(a,1)))});
 lib('fclose','i',function(a,X){return X.fclose(V(a,0))});
 lib('fflush','i',function(a,X){X.flushAll(V(a,0));return 0});
-lib('feof','i',function(a,X){var f=X.file(V(a,0));return f&&f.eof?1:0});
-lib('ferror','i',function(){return 0});
+lib('feof','i',function(a,X){var f=X.file(V(a,0));return f&&f.eof?16:0}); /* <stdio.h>'s ((p)->_flag & _IOEOF), _IOEOF 020 */
+lib('ferror','i',function(){return 0}); /* _IOERR: a write on a stream opened for reading, or a read on one for writing, does not set it */
 lib('clearerr','v',function(a,X){var f=X.file(V(a,0));if(f)f.eof=false});
 lib('rewind','v',function(a,X){var f=X.file(V(a,0));if(f&&f.all!==undefined){f.buf=f.ov?f.text:f.all;f.eof=false}}); /* r+: back to the start of the file as it is now, with what has been written over it */
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
@@ -2005,6 +2027,7 @@ function driver(a,raw,words){
   if(!srcs.length&&!objs.length){err('cc: Error: no source, object or ucode file specified');status(2);return}
   if((conly||asm)&&!E&&!srcs.some(function(f){return /\.c$/.test(f)})){err('cc: Error: no source file');status(0);return}
   if((asm||ol==='3'&&verbose)&&!E&&!P.irixUgen&&!driver.tried){driver.tried=true;P.queue(function(){return P.load(['include.js','ugen.js','uopt.js'])});P.queue(function(){driver(a,raw,words)});return} /* ugen.js, the code generator, comes when cc -S first needs it */
+  opts.kr=kr; /* /usr/lib/cpp's own rule and form for a macro defined again */
   var units=[],bad=0,made=[],pid=P.newPid(),O3=ol==='3'&&!E,joined=O3&&asm?[]:null,nC=srcs.filter(function(f){return /\.c$/.test(f)}).length;
   /* -v: each pass as the driver runs it (a space after its last word), then the time it took in the driver's form ("%.2fu %.2fs %u:%04.1f %.0f%%").
      Its temporaries are /tmp/ctm, a letter or two for what each holds, "a" and the process number in five digits */
@@ -2028,6 +2051,7 @@ function driver(a,raw,words){
     var tp=tmp('p'),tf=tmp('f'),ts=tmp('st'),tc=tmp(asm?'cb':'c'),tg=tmp('gt'),s=joined?'u.out.s':base+'.s',o=O3?tmp('b'):base+'.o';
     if(verbose)err(cppLine(f)+(Pi?' > '+base+'.i ':E?' ':' > '+tp+' '));
     if(verbose&&!kr)err('GNU CPP version 1.35.95x');
+    if(kr&&nowarn)err('cpp: error 0: unknown flag -w'); /* the driver hands -w to /usr/lib/cpp too, which does not know it and goes on */
     if(!n||n.type==='d'||P.unread(n).prot||!P.may(n,'r')){ /* the driver does not look first: acpp says so and fails, and the driver goes on to the next file */
       err((kr?'cpp: ':'acpp: ')+f+': '+(!n||n.type==='d'?'No such file or directory':'Permission denied'));
       if(verbose)times(2);bad++;return;
@@ -2175,7 +2199,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
       var path=(dirs[i]==='.'?'':dirs[i]+'/')+name,n=P.find(path,true);
       if(n&&n.type==='f'&&!n.prot){
         if(dirs[i]==='/usr/include'&&HDR[name]!==undefined&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
-        var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2};
+        var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2,dot:dirs[i]==='.'};
       }
     }
     if(real)return {name:'/usr/include/'+name,lines:[],sys:true}; /* a header the disk here lacks: for the listing, nothing in it */
