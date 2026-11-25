@@ -619,10 +619,10 @@ function mailbox(home){ /* the messages in a MAIL.TXT.1: {i (its first line), da
   });
   return M;
 }
-function mailWrite(home,M,owner,came){ /* the messages back into MAIL.TXT.1 (made if need be, in a directory the mailer writes in for its owner);
+function mailWrite(home,M,owner,came){ /* the size in seven digits, as DEC's MAILER writes it (" 5-Nov-86 11:05:31-GMT,0000114;000000000000" on a real 6.1); the messages back into MAIL.TXT.1 (made if need be, in a directory the mailer writes in for its owner);
   came: the mailer adding one, which is what makes it new mail */
   var p=(home==='/'?'':home)+'/mail.txt.1',L=[];
-  M.forEach(function(m){L.push(mstamp(m.date)+','+String(m.size).padStart(10,'0')+';'+('000000000000'+m.flags.toString(8)).slice(-12));L=L.concat(m.raw)});
+  M.forEach(function(m){L.push(mstamp(m.date)+','+String(m.size).padStart(7,'0')+';'+('000000000000'+m.flags.toString(8)).slice(-12));L=L.concat(m.raw)});
   var n=P.find(p,true);
   if(n){n.body=L;n.size=0;if(came)n.date=new Date(Math.max(P.now().getTime(),(n.readAt?n.readAt.getTime():0)+1000))} /* written after it was read, though in the same second */else P.put(p,'f',{owner:owner||'operator',date:P.now(),body:L});
 }
