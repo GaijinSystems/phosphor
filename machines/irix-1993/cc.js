@@ -1373,6 +1373,7 @@ function build(units,X){
         var vals=[];for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
         if(++TICK>=4000){TICK=0;yield 0}
         var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);
+        if(X.wq.length)yield* X.pwait();
         if(noProto&&L.r==='d'&&ret.k==='i')return LAST; /* a double where an int was expected: the register the caller reads has none of it */
         if(L.r!=='v'&&L.r!=='d')LAST=r|0;
         return ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret);
@@ -1599,27 +1600,34 @@ function build(units,X){
 }
 
 /* ---------- running a.out ---------- */
+var BUFSZ=8192,PIPSIZ=10240; /* stdio's buffer for a pipe or a file (<stdio.h> BUFSIZ; the real libc's _bufsiz(stdout)); what a pipe holds (<limits.h> PIPE_BUF, PIPE_MAX) */
 function run(prog,words,node){
   var M=Machine(),IN=P.stdin(),piped=P.piped(),csh=!P.bourne.sh||!P.bourne.sh();
-  /* a program whose output goes straight into another a.out runs with it (P.pipeGroup), joined by a pipe (pout) that holds 4096 bytes;
+  /* a program whose output goes straight into another a.out runs with it (P.pipeGroup), joined by a pipe (pout) that holds PIPSIZ bytes;
      the one before it, if it is one, hands over the pipe it writes into (pin) */
   var held=P.pipeHeld?P.pipeHeld():null,GRP=held&&!held.x.g.over?held.x:null,nx=P.pipeNext?P.pipeNext():null,pout=nx&&ccProg(nx.words[0])?{data:'',readers:1,writers:1}:null,pin=GRP?GRP.pb:null;
   if(pin)IN=null;
   var me={state:'ready',h:null,g:null,shut:false};
   function shut(){if(me.shut)return;me.shut=true;if(pout)pout.writers--;if(pin)pin.readers--} /* its ends of the pipes close as it ends */
-  function toPipe(t){if(!pout.readers)throw new Sig(13);pout.data+=t} /* a write into a pipe no one reads: SIGPIPE */
-  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false};
+  /* stdio's write(2) into the pipe: what does not fit waits (wq) until the reader has taken enough, as a write of PIPE_BUF bytes or
+     less goes in whole; a pipe no one reads gives SIGPIPE, also to a writer waiting for room */
+  var wq=[];
+  function toPipe(t){if(!pout.readers)throw new Sig(13);wq.push(t)}
+  function room(n){return {get data(){return {length:pout.data.length+n>PIPSIZ?Infinity:0}},get readers(){return pout.readers},get writers(){return pout.writers}}} /* what the writer waits on: the pipe has room for n */
+  function fits(){while(wq.length&&pout.data.length+wq[0].length<=PIPSIZ)pout.data+=wq.shift();return !wq.length}
+  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false,wq:wq};
   var outb=['',''],nextFile=3;
   X.out=function(fd,s){
     var k=fd===2?1:0;outb[k]+=s;
-    if(k===0&&pout){while(outb[0].length>=1024){var t=outb[0].slice(0,1024);outb[0]=outb[0].slice(1024);toPipe(t)}return} /* the stdio buffer, each time it is full */
+    if(k===0&&pout){while(outb[0].length>=BUFSZ){var t=outb[0].slice(0,BUFSZ);outb[0]=outb[0].slice(BUFSZ);toPipe(t)}return} /* the stdio buffer, each time it is full */
     var cut=outb[k].lastIndexOf('\n');
     if(cut<0)return;
-    if(k===0&&piped&&outb[0].length<1024)return; /* a pipe or a file gets the stdio buffer when it is full */
+    if(k===0&&piped&&outb[0].length<BUFSZ)return; /* a pipe or a file gets the stdio buffer when it is full */
     var L=outb[k].slice(0,cut).split('\n');outb[k]=outb[k].slice(cut+1);
     L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
   };
   X.err=function(s){X.out(2,s)};
+  X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
   function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
   function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
     lines(1);var s=outb[1];outb[1]='';
@@ -1649,7 +1657,7 @@ function run(prog,words,node){
     while(!f.buf.length){
       if(f.eof||f.str)return -1;
       if(f.fd!==0){f.eof=true;return -1}
-      if(pin){if(pin.data.length){f.buf=pin.data;pin.data='';continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
+      if(pin){if(pin.data.length){f.buf=pin.data.slice(0,BUFSZ);pin.data=pin.data.slice(BUFSZ);continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
       if(IN){if(!IN.length){f.eof=true;return -1}var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
       if(outb[0]&&outb[0].indexOf('\n')<0||outb[1]){} /* what is waiting on the line is the prompt */
       var got=yield {read:true};
@@ -1715,12 +1723,16 @@ function run(prog,words,node){
   };
   function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}
   X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];return 0};
-  X.flushAll=function(a){if(!a||a===X.iob(1)){if(!piped&&outb[0]){} }Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
+  X.flushAll=function(a){if(!a||a===X.iob(1)){if(pout&&outb[0]){toPipe(outb[0]);outb[0]=''}}Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
   var main;
   try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
   var gen=main([words[0]].concat(words.slice(1))),input;
   function finish(code){
-    if(pout&&outb[0]){if(!pout.readers){killed(new Sig(13));return}pout.data+=outb[0];outb[0]=''} /* exit's flush */
+    if(pout){ /* exit's flush: its write waits for room in the pipe like any other, and the reader's going gives SIGPIPE */
+      if(outb[0]){wq.push(outb[0]);outb[0]=''}
+      if(wq.length&&!pout.readers){killed(new Sig(13));return}
+      if(!fits()){me.state='blocked';me.pb=room(wq[0].length);me.want='w';me.fin=code;return}
+    }
     Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});
     lines(0);lines(1);
     var t0=outb[0],t1=outb[1];outb[0]=outb[1]='';
@@ -1731,7 +1743,7 @@ function run(prog,words,node){
     P.status((code|0)&255);
   }
   function killed(e){ /* the process ends on a signal: what stdio still held is lost; the shell says how it ended, and the kernel leaves a core */
-    if(e.sig===13){outb[0]='';drain(1);Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});if(me.g){shut();me.g.exited(me,{code:141,sig:13});return}P.status(141);return} /* SIGPIPE: no core, and the shells say nothing */
+    if(e.sig===13){outb[0]='';wq.length=0;drain(1);Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});if(me.g){shut();me.g.exited(me,{code:141,sig:13});return}P.status(141);return} /* SIGPIPE: no core, and the shells say nothing */
     var names={4:'Illegal instruction',6:'Abort',8:'Floating exception',10:'Bus error',11:csh?'Segmentation fault':'Memory fault'};
     outb[0]=''; /* stdout's buffer: a terminal's unfinished line, or a pipe's whole buffer */
     drain(1);
@@ -1744,6 +1756,7 @@ function run(prog,words,node){
   function slice(){
     var t=Date.now(),n=0;
     if(me.state==='done')return;
+    if(me.fin!==undefined){finish(me.fin);return} /* exit waiting for room for its flush */
     if(piped&&!pout&&P.pipeGone&&P.pipeGone()){killed(new Sig(13));return} /* the command it writes into has read what it wants and gone: SIGPIPE */
     try{
       for(;;){
@@ -1764,7 +1777,7 @@ function run(prog,words,node){
           return;
         }
         if(Date.now()-t>40||++n>=64){
-          if(me.g){if(pout&&pout.data.length>=4096&&pout.readers){me.state='blocked';me.pb=pout;me.want='w'}else me.g.wait(me,1);return} /* a full pipe: it waits until the next program has read it */
+          if(me.g){me.g.wait(me,1);return}
           P.queue(function(){return P.sleep(piped?1:0)});more();return; /* a slice of the program, then the terminal has its turn (a ^C), and a command it writes into reads what it has written */
         }
       }
