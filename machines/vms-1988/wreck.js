@@ -47,10 +47,19 @@ function lacks(code,user,bits){ /* the user has none of bits */
   return !bits.split('').some(function(b){return got.indexOf(b)>=0});
 }
 function there(k){return !!newest(F[k])} /* the file is there */
+/* VMB finds SYSBOOT.EXE even renamed: the file is still there under its new name, and the start goes on as ever; deleted,
+   it is not found (VAX/VMS V4.6 under SIMH: RENAME to SYSBOOT.OLD boots, DELETE SYSBOOT.EXE;* stops VMB). Where a renamed
+   SYSBOOT.EXE now is, is kept with the damage */
+function sysbootKept(){var p=(W.state()||{}).sysboot,n=p&&P.find(p,true);return !!n&&n.type==='f'}
+P.vmsRenamed=function(was,n){
+  if(!W||!W.on)return;
+  var s=W.state()||{},boot=newest(F.sysboot);
+  if(was===s.sysboot||!boot&&new RegExp('^'+F.sysboot.replace(/\./g,'\\.')+';\\d+$').test(was))W.mark({sysboot:P.pathOf(n)});
+};
 function stage(){ /* where the start stops: null when it comes up whole */
   var s=W.state()||{};
   if(s.disk==='restored')return 'restored';
-  if(!there('sysboot'))return 'vmb';
+  if(!there('sysboot')&&!sysbootKept())return 'vmb';
   if(!there('sys'))return 'sysboot';
   if(!there('sysinit')||!there('loginout')||!there('dcl')||!there('dcltables'))return 'startup';
   if(!there('startup'))return 'nostartup';
@@ -106,7 +115,7 @@ function start(){
 function upTo(re){var seen=false;W.bootLines(function(t){if(seen)return null;if(re.test(t))seen=true;return true})} /* the boot lines, to the one re matches */
 function before(re){W.bootLines(function(t){return re.test(t)?null:true})} /* the boot lines before the one re matches */
 function halted(){MODE=null;HALTED=DEAD=true;RESUME=null;dim('(the VAX has halted. ^P gets the console.)')}
-var AGAIN=[]; /* what CONTINUE runs into next, after a failed start's halt */
+var AGAIN=[]; /* what CONTINUE runs into next, after a failed start's halt: the lines in turn, or always the one a function gives */
 function hung(){MODE=null;RESUME=function(){MODE=null};dim('(nothing more comes. ^P gets the console.)')}
 function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, and the STARTUP process */
   var g=stage();
@@ -117,7 +126,11 @@ function diskBoot(){ /* >>>B: VMB from the console, SYSBOOT, SYS.EXE, SYSINIT, a
     return;
   }
   AGAIN=[];
-  if(g==='vmb'){before(/^SYSBOOT>/);P.typeLine('%BOOT-F-Unable to locate BOOT file');halted();return} /* VMB, with no SYSBOOT.EXE (VAX/VMS V4.6) */
+  if(g==='vmb'){ /* VMB, with no SYSBOOT.EXE; CONTINUE from its halt runs into the same (VAX/VMS V4.6, under SIMH) */
+    before(/^SYSBOOT>/);P.typeLine('%BOOT-F-Unable to locate BOOT file');
+    AGAIN=function(){return '%BOOT-F-Unable to locate BOOT file'};
+    halted();return;
+  }
   if(g==='sysboot'){ /* SYSBOOT, with no SYS.EXE; CONTINUE from its halt goes on to its next error and halts again, twice
     (VAX/VMS V4.6, under SIMH) */
     before(/^%%/);P.typeLine('');P.typeLine('%SYSBOOT-F-Unable to locate SYS.EXE');
@@ -363,8 +376,9 @@ function consoleAsk(){
     if(/^SE(T)? T(E(R(M(I(N(A(L)?)?)?)?)?)?)? PR(O(G(R(A(M)?)?)?)?)?$/.test(l)){toVms();return}
     if(/^C(O(N(T(I(N(U(E)?)?)?)?)?)?)?$/.test(l)){
       if(!HALTED){P.typeLine('?CPU NOT IN CONSOLE WAIT LOOP, COMMAND ABORTED');consoleAsk();return}
+      if(DEAD&&typeof AGAIN==='function'){CIO=false;P.typeLine(AGAIN());halted();return}
       if(DEAD&&AGAIN.length){CIO=false;P.typeLine('');P.typeLine(AGAIN.shift());halted();return}
-      if(DEAD){consoleAsk();return} /* VMB's halt, or SYSBOOT's last: what CONTINUE does there is not known here (unverified) */
+      if(DEAD){consoleAsk();return} /* SYSBOOT's last halt: what CONTINUE does there is not known here (unverified) */
       HALTED=false;toVms();return;
     }
     if(/^(I(N(I(T(I(A(L(I(Z(E)?)?)?)?)?)?)?)?)?|U(N(J(AM?)?)?)?)$/.test(l)){consoleAsk();return}

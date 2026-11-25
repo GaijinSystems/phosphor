@@ -319,9 +319,10 @@ verb('rename',3,function(a,q,raw){
   if(!r.e){err('%RENAME-E-SEARCHFAIL, error searching for '+fullSpec(r.S),FNF);return}
   var T=from(parse(a[1]),r.e),dir=folder(T.abs);
   if(!dir||r.e.node.prot||r.e.node.type==='d'||!P.canWrite(P.pathOf(r.e.node))||!P.canWrite(P.pathOf(dir).replace(/\/$/,'')+'/x')){err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return}
-  var v=nextVersion(dir,T),k=T.name+'.'+T.typ+';'+v,n=r.e.node;
+  var v=nextVersion(dir,T),k=T.name+'.'+T.typ+';'+v,n=r.e.node,was=P.pathOf(n);
   delete r.dir.kids[r.e.key];
   n.name=k;n.parent=dir;dir.kids[k]=n;
+  if(P.vmsRenamed)P.vmsRenamed(was,n); /* the same file under a new name (wreck.js: SYSBOOT.EXE) */
   delete n.store; /* no longer the EMPSAVE.DAT that stands for the saved game */
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','log','new_version']);
 verb('delete',3,function(a,q,raw){
