@@ -108,7 +108,8 @@ var HDR={
     '#define LDBL_EPSILON DBL_EPSILON\n'+'\n'.repeat(54)+'#define FLT_DIG 6\n#define DBL_DIG 15\n#define LDBL_DIG DBL_DIG\n#define FLT_MIN_EXP -125\n#define DBL_MIN_EXP -1021\n#define LDBL_MIN_EXP DBL_MIN_EXP\n'+'\n'.repeat(10)+'#define DBL_MIN 2.2250738585072014e-308\n'+
     '#define LDBL_MIN DBL_MIN\n#define FLT_MIN_10_EXP -37\n#define DBL_MIN_10_EXP -307\n#define LDBL_MIN_10_EXP DBL_MIN_10_EXP\n#define FLT_MAX_EXP 128\n#define DBL_MAX_EXP 1024\n#define LDBL_MAX_EXP DBL_MAX_EXP\n'+
     '\n'.repeat(12)+'#define DBL_MAX 1.7976931348623157e+308\n#define LDBL_MAX DBL_MAX\n#define FLT_MAX_10_EXP 38\n#define DBL_MAX_10_EXP 308\n#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n#endif',
-  'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\n#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\nextern char *sys_errlist[];\nextern int sys_nerr;\n#endif\n#endif',
+  'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\nextern char *_sys_errlist[];\nextern int _sys_nerr;\nextern int _oserror(void);\nextern int _setoserror(const int);\n'+
+    '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\nextern char *sys_errlist[];\nextern int sys_nerr;\nextern void perror(const char *);\nextern char *strerror(int);\nextern int oserror(void);\nextern int setoserror(const int);\n#endif\n#endif',
   'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\nint raise(int);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n#endif\n#endif',
   'sys/signal.h':'#ifndef __SYS_SIGNAL_H__\n#define __SYS_SIGNAL_H__\n#define SIGHUP 1\n#define SIGINT 2\n#define SIGQUIT 3\n#define SIGILL 4\n#define SIGTRAP 5\n#define SIGIOT 6\n#define SIGABRT 6\n#define SIGEMT 7\n#define SIGFPE 8\n#define SIGKILL 9\n'+
     '#define SIGBUS 10\n#define SIGSEGV 11\n#define SIGSYS 12\n#define SIGPIPE 13\n#define SIGALRM 14\n#define SIGTERM 15\n#define SIGUSR1 16\n#define SIGUSR2 17\n#define SIGCLD 18\n#define SIGPWR 19\n#define SIGSTOP 20\n#define SIGTSTP 21\n'+
@@ -133,13 +134,20 @@ var HDR={
     '#define ENAMETOOLONG (2+ENAMI_EBASE)\n#define ENAMI_ELIMIT ENAMETOOLONG\n#define ENFS_EBASE ENAMI_ELIMIT\n#define ENOTEMPTY (1+ENFS_EBASE)\n#define EDQUOT (2+ENFS_EBASE)\n#define ESTALE (3+ENFS_EBASE)\n#define ENFSREMOTE (4+ENFS_EBASE)\n'+
     '#define ENFS_ELIMIT ENFSREMOTE\n#define ELASTERRNO ENFS_ELIMIT\n#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define TCP_EBASE ETCP_EBASE\n#define TCP_ELIMIT ETCP_ELIMIT\n#define NAMI_EBASE ENAMI_EBASE\n'+
     '#define NAMI_ELIMIT ENAMI_ELIMIT\n#define NFS_EBASE ENFS_EBASE\n#define NFS_ELIMIT ENFS_ELIMIT\n#define LASTERRNO ELASTERRNO\n#endif\n#endif',
-  /* <setjmp.h>: a jmp_buf of 28 words (setjmp.s stores up to word 26); <fcntl.h> and <sys/fcntl.h>: the open(2) flags */
-  'setjmp.h':'#ifndef __SETJMP_H__\n#define __SETJMP_H__\n#define _JBLEN 28\ntypedef int jmp_buf[_JBLEN];\nint setjmp(jmp_buf);\nvoid longjmp(jmp_buf,int);\n#endif',
-  'fcntl.h':'#ifndef __FCNTL_H__\n#define __FCNTL_H__\n#include <sys/fcntl.h>\nint open(const char *,int,...);\nint creat(const char *,mode_t);\n#endif',
+  /* <setjmp.h> (maint_dev dev_hdr, revision 1.19): a jmp_buf of 28 words (setjmp.s stores up to word 26); <fcntl.h> (1.10) and <sys/fcntl.h>
+     (eoe1, 3.24): the open(2) flags */
+  'setjmp.h':'#ifndef __SETJMP_H__\n#define __SETJMP_H__\n#define _JBLEN 28\n#if defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS)\ntypedef int jmp_buf[_JBLEN];\nextern int setjmp(jmp_buf);\nextern void longjmp(jmp_buf,int);\n#endif\n'+
+    '#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define JB_ONSIGSTK 0\n#define JB_SIGMASK 1\n#define JB_SP 2\n#define JB_PC 3\n#define JB_V0 4\n#define JB_S0 5\n#define JB_S1 6\n#define JB_S2 7\n#define JB_S3 8\n#define JB_S4 9\n'+
+    '#define JB_S5 10\n#define JB_S6 11\n#define JB_S7 12\n#define JB_S8 13\n#define JB_F20 14\n#define JB_F21 15\n#define JB_F22 16\n#define JB_F23 17\n#define JB_F24 18\n#define JB_F25 19\n#define JB_F26 20\n#define JB_F27 21\n'+
+    '#define JB_F28 22\n#define JB_F29 23\n#define JB_F30 24\n#define JB_F31 25\n#define JB_FPC_CSR 26\n#define JB_MAGIC 27\n#define JB_FP 13\n#define JBMAGIC 0xacedbade\n#define NJBREGS _JBLEN\n#define JB_ONSIGSTK_SVMASK 0x1\n#define JB_ONSIGSTK_ONSTACK 0x2\n'+
+    '#if (defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS))\n#define sigsetjmp _sigsetjmp\ntypedef jmp_buf sigjmp_buf;\nextern int sigsetjmp(sigjmp_buf,int);\nextern void siglongjmp(sigjmp_buf,int);\nextern int _setjmp(jmp_buf);\nextern void _longjmp(jmp_buf,int);\n'+
+    '#if ((defined(_BSD_SIGNALS) || defined(_BSD_COMPAT)) && !defined(_POSIX_SOURCE))\n#define setjmp BSDsetjmp\n#define longjmp BSDlongjmp\nextern int BSDsetjmp(jmp_buf);\nextern void BSDlongjmp(jmp_buf,int);\n#endif\n#endif\n#endif\n#endif',
+  'fcntl.h':'#ifndef __FCNTL_H__\n#define __FCNTL_H__\n#include <sys/types.h>\n#include <sys/fcntl.h>\nextern int open(const char *,int,...);\nextern int creat(const char *,mode_t);\nextern int fcntl(int,int,...);\n#endif',
   'sys/fcntl.h':'#ifndef __SYS_FNCTL_H__\n#define __SYS_FNCTL_H__\n#include <sys/types.h>\n#define FNDELAY 0x04\n#define FAPPEND 0x08\n#define FSYNC 0x10\n#define FRCACH 0x20\n#define FASYNC 0x40\n#define FNONBLK 0x80\n#define FCREAT 0x100\n#define FTRUNC 0x200\n#define FEXCL 0x400\n#define FNOCTTY 0x800\n'+
     '#define O_RDONLY 0\n#define O_WRONLY 1\n#define O_RDWR 2\n#define O_ACCMODE 0x3\n#define O_NDELAY FNDELAY\n#define O_APPEND FAPPEND\n#define O_SYNC FSYNC\n#define O_NONBLOCK FNONBLK\n#define O_CREAT FCREAT\n#define O_TRUNC FTRUNC\n#define O_EXCL FEXCL\n#define O_NOCTTY FNOCTTY\n'+
     '#define F_DUPFD 0\n#define F_GETFD 1\n#define F_SETFD 2\n#define F_GETFL 3\n#define F_SETFL 4\n#define F_GETLK 5\n#define F_SETLK 6\n#define F_SETLKW 7\n#define F_CHKFL 8\n#define F_ALLOCSP 10\n#define F_FREESP 11\n#define F_SETBSDLK 12\n#define F_SETBSDLKW 13\n#define F_RGETLK 20\n#define F_RSETLK 21\n#define F_RSETLKW 22\n#define F_GETOWN 10\n#define F_SETOWN 11\n'+
-    'struct flock {short l_type;short l_whence;off_t l_start;off_t l_len;short l_sysid;short l_pid;};\n#define F_RDLCK 01\n#define F_WRLCK 02\n#define F_UNLCK 03\n#define FD_CLOEXEC 0x1\n#define FD_NODUP_FORK 0x2\n#endif',
+    '#if !(defined(_LANGUAGE_C_PLUS_PLUS) && defined(_BSD_COMPAT))\n#ifdef _POSIX_SOURCE\nstruct flock {short l_type;short l_whence;off_t l_start;off_t l_len;pid_t l_pid;};\n#else\n'+
+    'struct flock {short l_type;short l_whence;off_t l_start;off_t l_len;short l_sysid;short l_pid;};\n#endif\n#endif\n#define F_RDLCK 01\n#define F_WRLCK 02\n#define F_UNLCK 03\n#define FD_CLOEXEC 0x1\n#ifdef sgi\n#define FD_NODUP_FORK 0x2\n#endif\n#endif',
 
   'assert.h':'#define assert(e) ((e)?(void)0:__assert(#e,__FILE__,__LINE__))\nvoid __assert(const char *,const char *,int);',
   'malloc.h':'#ifndef __MALLOC_H__\n#define __MALLOC_H__\n#define M_MXFAST 1\n#define M_NLBLKS 2\n#define M_GRAIN 3\n#define M_KEEP 4\n#define M_BLKSZ 5\n#define M_MXCHK 6\n#define M_FREEHD 7\n#define M_DEBUG 100\n#define M_LOG 101\n'+
@@ -686,7 +694,7 @@ function compileUnit(toks,diag,unitName){
       var f=/[fF]$/.test(s),v=parseFloat(s.replace(/[fFlL]$/,''));
       return num(f?Math.fround(v):v,f?T.float:T.double,t);
     }
-    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]|[lL][uU]|[uU])?([lL][uU]?|[uU])$/.exec(s))&&/[lL].*[lL]|[uU].*[uU]/.test(m[2]+m[3])){
+    if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]|[lL][uU]|[uU])?([lL][uU]?|[uU])$/.exec(s))&&/[lL].*[lL]|[uU].*[uU]/.test((m[2]||'')+m[3])){
       /* 10LL, 10ull: accom of C 3.10.1 reads the number with one suffix (10L, 0x...UL) and the rest as a name after it: a syntax error there, after
          "Value does not fit in 32 bits" under the last digit for a number too big (the real accom) */
       var B=/^0[xX]/.test(m[1])?BigInt(m[1]):/^0./.test(m[1])?BigInt('0o'+m[1].slice(1)):BigInt(m[1]);
@@ -1403,9 +1411,11 @@ lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()
   while(!X.woke&&clockMs()<end)yield {sleep:Math.max(1,Math.min(250,end-clockMs(),X.alarmAt?X.alarmAt-clockMs():250))};
   return X.woke?Math.max(0,Math.ceil((end-clockMs())/1000)):0},true);
 /* setjmp(3C) and longjmp: setjmp.s keeps the caller's stack pointer and return address (words 2 and 3 of the jmp_buf); longjmp returns from
-   that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer */
-lib('setjmp _setjmp','i',function(){return 0});
-lib('longjmp _longjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
+   that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer.
+   <setjmp.h>'s _sigsetjmp (sigsetjmp) and BSDsetjmp (setjmp under _BSD_SIGNALS) as setjmp: libc.a has them; the signal mask they keep is
+   not kept here (UNVERIFIED: under qemu-irix both return -1) */
+lib('setjmp _setjmp _sigsetjmp BSDsetjmp','i',function(){return 0});
+lib('longjmp _longjmp siglongjmp BSDlongjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
 /* getopt(3C), System V's (libc-port gen/getopt.c): its messages written to file 2 as "argv0: illegal option -- c" and
    "argv0: option requires an argument -- c" unless opterr is 0; optopt the option letter each time, optarg left as it was after an error */
 lib('getopt','i',function(a,X){
@@ -1820,7 +1830,7 @@ function build(units,X){
     var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty;
     var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
     function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
-    if(direct&&!F&&(direct==='setjmp'||direct==='_setjmp')&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
+    if(direct&&!F&&/^(_?setjmp|_sigsetjmp|BSDsetjmp)$/.test(direct)&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
       var sjAt=CURST,ea=args[0];CURF.sj=true;
       return {g:function*(){
         var env=ea?ea.s?ea.s():yield* ea.g():0,me=SJS[SJS.length-1];
@@ -2039,7 +2049,7 @@ function build(units,X){
   }
   function callsSJ(x,seen){ /* does the tree x call setjmp */
     if(!x||typeof x!=='object'||seen.has(x))return false;seen.add(x);
-    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&/^_?setjmp$/.test(x.f.sym.name))return true;
+    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&/^(_?setjmp|_sigsetjmp|BSDsetjmp)$/.test(x.f.sym.name))return true;
     for(var k in x)if(!/^(sym|ty|type|fn|unit|tk)$/.test(k)&&callsSJ(x[k],seen))return true;
     return false;
   }

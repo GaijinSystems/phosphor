@@ -32,10 +32,10 @@ Phosphor.setup(function(P){
   });
   sys('/etc/TIMEZONE','f',{body:function(){return ['TZ='+(P.env.TZ||'GMT0'),'export TZ']}});
   /* the C headers of the Development Option, their text in include.js, which loads when one is read (sizes as the dev image has them;
-     varargs.h as the IRIX 4.0.5 maintenance release's development headers have it) */
+     varargs.h, setjmp.h and fcntl.h as the IRIX 4.0.5 maintenance release's development headers have them; sys/ from eoe1) */
   sys('/usr/include/sys','d',{});
-  [['assert.h',1742],['ctype.h',3122],['errno.h',1634],['float.h',3931],['gl/device.h',20442],['gl/gl.h',40398],['limits.h',5221],['malloc.h',4187],['math.h',10781],['sgimath.h',943],['memory.h',1365],['signal.h',2305],
-   ['stdarg.h',1991],['stdio.h',8801],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634]].forEach(function(h){
+  [['assert.h',1742],['ctype.h',3122],['errno.h',1634],['fcntl.h',1266],['float.h',3931],['gl/device.h',20442],['gl/gl.h',40398],['limits.h',5221],['malloc.h',4187],['math.h',10781],['sgimath.h',943],['memory.h',1365],['setjmp.h',3511],['signal.h',2305],
+   ['stdarg.h',1991],['stdio.h',8801],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/fcntl.h',3509],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634]].forEach(function(h){
     var p='/usr/include/'+h[0];sys(p,'f',{size:h[1],mode:'-r--r--r--',later:['include.js'],body:function(){var T=P.irixInclude&&P.irixInclude[p];return T?T.slice():[]}});
   });
   P.mailbox({path:'/usr/mail/'+ST.user,style:'svr3',mode:'-rw-rw----',gid:4,empty:true,made:P.fileDate}); /* the guest's mailbox, which SVR3's mail never removes */
