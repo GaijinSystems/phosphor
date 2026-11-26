@@ -334,7 +334,8 @@ function gone(first){
   if(first&&MODE!=='gone')dim('(the VAX has halted: nothing answers here.)');
   ask('gone','',function(){gone()},true);
 }
-function ctrl(k){ /* ^P */
+function ctrl(k){ /* ^P; and ^Y, DCL's own interrupt, which the terminal takes as it takes CTRL/C (no program's CTRL/C handler sees it) */
+  if(k==='y'){P.vmsCtrlY=true;try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true}))}finally{P.vmsCtrlY=false}return true}
   if(k!=='p'||!W||!W.on)return false;
   if(CIO)return true; /* the console has the terminal already */
   if(WHERE==='TXA2'){

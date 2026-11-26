@@ -68,7 +68,14 @@ function notOurs(S){return (S.kind==='op'||S.kind==='tx')&&S.bad===PRV} /* the c
 function readTT(each,done,cancel){ /* lines read from the terminal, as a file on TT: is read, until CTRL/Z; each, if given, is told of each.
   cancel: CTRL/C cancels the read, " Cancel " on a line of its own and two blank lines, and the command ends there (VAX/VMS
   V4.6, TYPE TT:, after which $STATUS is a success) */
-  var got=[];
+  var got=[],fr=procTop();
+  if(fr){ /* in a command procedure the input is the procedure: its lines after the command, up to the next one that begins with $ */
+    while(fr.pc<fr.L.length&&!/^\s*\$/.test(String(fr.L[fr.pc])))got.push(String(fr.L[fr.pc++]));
+    if(VERIFY)got.forEach(function(l){P.typeLine(l)}); /* SET VERIFY shows them as they are read (VAX/VMS V4.6) */
+    if(each)got.forEach(each);
+    if(done)done(got);
+    return;
+  }
   (function more(){
     if(cancel)P.vmsCtrlcAst='line';
     P.ask('',function(l){
@@ -591,7 +598,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
 },['edt','tpu','command','journal','output','read_only','recover','create']);
 function need(raw,ask){ /* a verb with a parameter left off: DCL asks for it, till it gets it, and runs the line with the answer
                             on it (COPY asks _From:, then _To:); a command procedure cannot be asked */
-  if(P.inScript()){err('%DCL-W-INSFPRM, missing command parameters - supply all required parameters');return}
+  if(inProc()){err('%DCL-W-INSFPRM, missing command parameters - supply all required parameters');return}
   var line=raw.trim().replace(/^\$\s*/,''),word=line.split(/[\s\/]/)[0];
   (function again(){P.ask(ask,function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}var t=substitute(l.trim());if(t!==null)P.fallback(word,line+' '+t)},true)})(); /* the answer is command input: its 'NAME's are put in (DCL Concepts, 7.3) */
 }
@@ -609,7 +616,10 @@ verb('set',3,function(a,q,raw){
   if(abbr(w,'password',3)){err('%SET-E-PWDLOCKED, password is locked to prevent change');return} /* the guest account is LOCKPWD: SET PASSWORD on VAX/VMS V4.6 says so, as an error */
   if(abbr(w,'protection',4)){setProtection(val,a.slice(1),q,raw);return}
   if(abbr(w,'prompt',3)){setPrompt(raw);return}
-  if(abbr(w,'terminal',3)||abbr(w,'verify',2)||abbr(w,'noverify',4))return;
+  if(abbr(w,'verify',2)||abbr(w,'noverify',4)){VERIFY=w.charAt(0)!=='n';return} /* a procedure's commands shown as they run */
+  if(w==='on'||w==='noon'){var fr=procTop();if(fr)fr.noon=w==='noon';return} /* the level's ON checks on or off */
+  if(abbr(w,'control',3)||abbr(w,'nocontrol',5)){if(/Y/i.test(val||'Y'))NOCTLY=w.charAt(0)==='n';return} /* SET NOCONTROL=Y: CTRL/Y is echoed, and a procedure goes on (VAX/VMS V4.6, r7-vms/vax/f16b.txt) */
+  if(abbr(w,'terminal',3))return;
   err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(a[0]||'')+'\\');
 },function(a){var w=(a[0]||'').toLowerCase().split('=')[0];return abbr(w,'terminal',3)?null:abbr(w,'prompt',3)?['carriage_control']:abbr(w,'password',3)?['generate','secondary','system']:abbr(w,'protection',4)?['default','confirm','log','backup','before','by_owner','created','exclude','expired','modified','since']:[]});
 /* SET PROTECTION=(S:RWED,O:RWED,G:RE,W) file-spec[,...]: the newest version of each file, unless a version is given;
@@ -834,21 +844,46 @@ verb('exit',3,function(a){ /* the end of a command procedure; at the prompt, not
   var n=a.length?num(String(evaluate(a[0].replace(/^%X([0-9A-F]+)$/i,'"%X$1"'))||0)):((ST.v===null?1:ST.v)|0x10000000);
   if(a.length&&!(n&1)&&!(n&0x10000000)){if(n===44)err('%SYSTEM-F-ABORT, abort');else if((n>>>0)<8)err('%NONAME-'+'WSEIF'.charAt(n&7)+'-NOMSG, Message number '+stHex(n).slice(2))}
   ST.msgs=[];stOk(n>>>0);
-  if(P.inScript())P.loop('exit');
+  var fr=procTop();if(fr)fr.exit=true;else if(SUSP)procAbort();else if(P.inScript())P.loop('exit'); /* at the prompt CTRL/Y left a procedure at: every level of it ends (VAX/VMS V4.6, r7-vms/vax/f16b.txt) */
 });
 /* GOTO label: at the prompt there are no labels, and nothing is done; $STATUS stays as it was. No label: _Label: is asked;
-   two: MAXPARM; a qualifier: NOQUAL (VAX/VMS V4.6, r7-vms/vax/f15a.txt). In a command procedure it does nothing either: a
-   procedure's lines run one after another here, with no jumps */
+   two: MAXPARM; a qualifier: NOQUAL (VAX/VMS V4.6, r7-vms/vax/f15a.txt). In a command procedure the runner (check) goes to the
+   label once the command is over */
 verb('goto',3,function(a,q,raw){
   var w=raw.replace(/^\s*\$?\s*/,'').split(/\s/)[0],b=w.indexOf('/');
   if(b>=0){err('%DCL-W-NOQUAL, qualifiers not allowed - supply only verb and parameters',' \\'+up(w.slice(b+1).split('/')[0])+'\\');return}
   if(!a.length){need(raw,'_Label: ');return}
+  var fr=procTop();if(fr){fr.go=up(a[0]);stOk(0,'keep');return} /* in a procedure: the label, once the command is over (check); $STATUS as it was (VAX/VMS V4.6) */
   stOk(0,'keep');
 },function(){return null}); /* qualifiers: none, said above */
+/* ON condition THEN command: in a procedure, the level's action for a command that fails so badly, or for CTRL/Y (the runner,
+   check and tick, does it). STOP ends every level of procedure; CONTINUE goes on with one CTRL/Y stopped */
+var ONCOND=[['warning',1,'WARNING'],['error',2,'ERROR'],['severe_error',3,'SEVERE'],['control_y',0,'CONTROL_Y']];
+verb('on',2,function(a,q,raw){ /* the words as DCL reads them, each with the blank before it, as its messages show them: \ FOO\ (VAX/VMS V4.6) */
+  var m=/^\s*\$?\s*on(?=\s|$)([\s\S]*)$/i.exec(raw),rest=m?m[1]:'',T=[],r=/\s*\S+/g,x;
+  while((x=r.exec(rest))&&T.length<3)T.push({w:x[0],at:r.lastIndex});
+  if(!T.length){err('%DCL-W-PARMDEL, invalid parameter delimiter - check use of special characters');return} /* ON alone (VAX/VMS V4.6) */
+  var w=T[0].w.trim().toLowerCase(),c=ONCOND.filter(function(k){return k[0].indexOf(w)===0})[0];
+  if(!c){err('%DCL-W-ONERR, invalid ON condition - use WARNING, SEVERE, ERROR, or CONTROL_Y',' \\'+up(T[0].w)+'\\');return}
+  var bad=!T[1]?T[0]:!/^then$/i.test(T[1].w.trim())?T[1]:!T[2]?T[1]:null;
+  if(bad){err('%DCL-W-PARMDEL, invalid parameter delimiter - check use of special characters',' \\'+up(bad.w)+'\\');return}
+  var fr=procTop();
+  if(!fr){err('%DCL-W-ONLEVL, invalid ON context - use only within command procedures');return}
+  var cmd=rest.slice(T[1].at).replace(/^\s*\$?\s*/,'');
+  if(!c[1])fr.cy=cmd;else{fr.on={rank:c[1],sev:c[2],cmd:cmd};fr.noon=false} /* ON checks again after SET NOON (VAX/VMS V4.6) */
+},function(){return null});
+verb('stop',3,function(){
+  stOk(0,'keep'); /* $STATUS as it was, at the prompt and in a procedure (VAX/VMS V4.6) */
+  if(FR.length)procAbort();
+},function(){return null});
+verb('continue',1,function(){
+  stOk(0,'keep'); /* $STATUS as it was (VAX/VMS V4.6) */
+  if(SUSP&&FR.length){SUSP=false;RUN=true;P.queue(tick)}
+},function(){return null});
 verb('logout',2,function(a,q){
   if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
   P.say(['  '+(WHO?WHO.user:up(P.st.user)).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
-  SYM={local:{},global:{}}; /* the process's symbols go with it, and its prompt, and its logical names */
+  procAbort();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false; /* the process's symbols go with it, its procedures, and its prompt, and its logical names */
   promptBack();
   LNM.process={};LNM.job={};
   if(P.vmsConsoleOut&&P.vmsConsoleOut())return; /* at the console, OPA0: its line is idle again (wreck.js) */
@@ -1201,14 +1236,15 @@ P.vmsProcess=function(s){ /* what a process has of its own, to put aside while t
   if(s.st)ST=s.st;
   SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;WHO=s.who||null;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
 };
-P.vmsNewProcess=function(){SYM={local:{},global:{}};promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
+P.vmsNewProcess=function(){procAbort();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false;promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
 /* $STATUS and $SEVERITY: the condition value the last command left, and its low three bits; "" in a new process until a command
    has run (VAX/VMS V4.6: SHOW SYMBOL/GLOBAL/ALL lists $RESTART == "FALSE", $SEVERITY == "", $STATUS == ""). A command's value is
    its verb's success (okFor), or what its messages say it failed with (stFrom); SHOW SYMBOL, and a command CTRL/Y stops, leave it as
    it was, and neither can be assigned to (the assignment is done, and is a success). The values are VAX/VMS V4.6's, seen after
    each command with WRITE SYS$OUTPUT $STATUS (r7-vms/vax/f11a.txt, f11b.txt) and F$MESSAGE */
 var ST={v:null,cur:null,msgs:null,lock:false}; /* v: $STATUS (null: ""); cur: the running command's success; msgs: its messages, or null to keep v; lock: cur, whatever is said */
-function stStart(){if(ST.msgs&&ST.cur!==null)ST.v=stFrom(ST.msgs,ST.cur);ST.cur=0x30001;ST.msgs=[];ST.lock=false} /* a command begins: the last one's value is $STATUS */
+function stStart(){if(ST.msgs&&ST.cur!==null&&!ST.susp)ST.v=stFrom(ST.msgs,ST.cur);ST.cur=0x30001;ST.msgs=[];ST.lock=false;ST.susp=SUSP} /* a command begins: the last one's value is $STATUS. Not one
+  typed while a procedure CTRL/Y stopped waits, which leaves it the procedure's (VAX/VMS V4.6: WRITE, then EXIT, r7-vms/vax/f16b.txt) */
 function stOk(v,mode){ST.cur=v;if(mode==='keep')ST.msgs=null;if(mode==='lock'&&ST.msgs){ST.msgs=[];ST.lock=true}} /* the command's success; keep: $STATUS stays as it was (SHOW SYMBOL); lock: v, the messages left out (SEARCH, MAIL) */
 function stHex(v){return '%X'+(v>>>0).toString(16).toUpperCase().padStart(8,'0')}
 function stSee(t){ /* a line typed: a message's first line (%FAC-S-IDENT,) or one after it (-FAC-S-IDENT,) */
@@ -1223,7 +1259,7 @@ P.setup(function(){ /* (the engine's own are in place by now) */
 /* the message numbers, as F$MESSAGE gives them on VAX/VMS V4.6 (severity 0): DCL's (the CLI facility, 3), the system's (0), RMS's (1);
    the shared messages a utility gives in its own facility's number, and those facilities' numbers. PURGE's are DELETE's, as
    its image is. A message's value is the number with its severity, and %X10000000 (STS$M_INHIB_MSG) when the utility has said it */
-var CLI={ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVCHAR:0x38050,IVKEYW:0x38060,IVOPER:0x38068,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,SYMDEL:0x38130,UNDSYM:0x38140,IVFNAM:0x381C0,NOTHEN:0x38210,IVQUAL:0x38240,ARGREQ:0x38268,IMGNAME:0x388A8,IMAGEFNF:0x388B0,STRTOOLNG:0x388F8,NOTDISCON:0x38928,NOQUAL:0x380C8,NOLBLS:0x381E0,INVRANGE:0x38228,IVATIME:0x38290,IVDTIME:0x38298,TKNOVF:0x382A0,ABFNAM:0x381B8},
+var CLI={USGOTO:0x38148,ONERR:0x380F8,PARMDEL:0x38110,STKOVF:0x38128,ONLEVL:0x38100,DEFOVF:0x38028,ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVCHAR:0x38050,IVKEYW:0x38060,IVOPER:0x38068,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,SYMDEL:0x38130,UNDSYM:0x38140,IVFNAM:0x381C0,NOTHEN:0x38210,IVQUAL:0x38240,ARGREQ:0x38268,IMGNAME:0x388A8,IMAGEFNF:0x388B0,STRTOOLNG:0x388F8,NOTDISCON:0x38928,NOQUAL:0x380C8,NOLBLS:0x381E0,INVRANGE:0x38228,IVATIME:0x38290,IVDTIME:0x38298,TKNOVF:0x382A0,ABFNAM:0x381B8},
   SS={DEVNOTMOUNT:0x78,ILLIOFUNC:0xF0,NOLOGNAM:0x1B8,QFNOTACT:0x3D0,EXDISKQUOTA:0x3E8,NONEXPR:0x8E8,NOSUCHDEV:0x908,UNREACHABLE:0x2090,NOSYSNAM:0x2810,NOPRIV:0x20,NOSUCHFILE:0x910,ACCVIO:0x8,BADPARAM:0x10,NOSUCHNODE:0x288,IVLOGNAM:0x150,IVDEVNAM:0x140},
   RMS={DNR:0x18270,FNF:0x18290,PRV:0x18298,DEV:0x184C0,DIR:0x184C8,FNM:0x18528,IOP:0x18570,WLD:0x18740,MKD:0x1C030,DNF:0x1C048,SYS:0x1C108},
   SHR={DEVMOUNT:0x68,NOPRIV:0x20,VOLINV:0x250,NOSUCHDEV:0x908,OPENIN:0x1098,OPENOUT:0x10A0,READERR:0x10B0,NOTCOPIED:0x11B8,NOTCMPLT:0x11C0,FILNOTDEL:0x11F0,DELVER:0x1208,SEARCHFAIL:0x1238,DIRNOTCRE:0x12C0},
@@ -1248,6 +1284,9 @@ function lookupSym(name,which){
   var n=up(name);
   if(n==='$STATUS'||n==='$SEVERITY')return which==='local'?null:{v:ST.v===null?'':n==='$STATUS'?stHex(ST.v):String(ST.v&7),g:true};
   if(which!=='global'&&P.has(SYM.local,n))return {v:SYM.local[n],g:false};
+  if(!which&&FR.length){ /* in a procedure, the local symbols of the levels outside it are seen too (VAX/VMS V4.6, r7-vms/vax/f16a.txt) */
+    for(var i=FR.length-2;i>=-1;i--){var T=i<0?TOPLOCAL:FR[i].local;if(T&&T!==SYM.local&&P.has(T,n))return {v:T[n],g:false}}
+  }
   if(which!=='local'&&P.has(SYM.global,n))return {v:SYM.global[n],g:true};
   return null;
 }
@@ -1387,7 +1426,7 @@ var LEX={
   TRNLNM:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
   LOGICAL:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
   TYPE:{min:1,max:1,sym:true,run:function(a){var y=lookupSym(a[0]);return !y?'':typeof y.v==='number'?'INTEGER':'STRING'}},
-  VERIFY:{min:0,max:0,run:function(){return 0}}
+  VERIFY:{min:0,max:2,run:function(a){var was=VERIFY?1:0;if(a.length&&a[0]!==undefined&&a[0]!=='')VERIFY=!!(num(a[0])&1);return was}} /* the old setting; F$VERIFY(0) turns it off as the line it is in is read, before it is shown (VAX/VMS V4.6) */
 };
 /* F$GETSYI, F$GETJPI, F$ENVIRONMENT, F$GETDVI and F$FILE_ATTRIBUTES: every keyword VAX/VMS V4.6 takes (any other is IVKEYW,
    as a keyword cut short is), with the values it gives as GUEST under SIMH (r7-vms/vax/f15a.txt, f15b.txt), and this
@@ -1429,8 +1468,8 @@ function jpiOwn(w){
     case 'CURPRIV':return privOut(privList(privCur()));
     case 'IMAGPRIV':return rootish()?'CMKRNL,TMPMBX,SYSPRV':''; /* SYSTEM's, at DCL (r7-vms/vax/f15b.txt) */
     case 'ACCOUNT':return rootish()?'SYSTEM  ':'        ';
-    case 'FILCNT':return P.inScript()?19:20;
-    case 'PRI':return P.inScript()?6:5; /* raised while it works: 5 at the prompt, 6 in a procedure (r7-vms/vax/f15b.txt) */
+    case 'FILCNT':return inProc()?19:20;
+    case 'PRI':return inProc()?6:5; /* raised while it works: 5 at the prompt, 6 in a procedure (r7-vms/vax/f15b.txt) */
     case 'GRP':return u[0];case 'MEM':return u[1];
     case 'LOGINTIM':return absTime(LAST[P.st.user]||now());
     case 'MASTER_PID':case 'PID':return pid(tt());
@@ -1442,7 +1481,6 @@ function jpiOwn(w){
   return JPI[w];
 }
 /* the DCL environment: at the prompt, ON_SEVERITY is NONE and PROCEDURE the terminal (VAX/VMS V4.6) */
-var PROCSPEC=null,ONSEV='ERROR'; /* the command procedure running, as F$ENVIRONMENT("PROCEDURE") gives it; its ON level, ERROR (ON is not done here) */
 var ENVT=lexTab('CAPTIVE=FALSE|CONTROL=Y|DEFAULT=|DEPTH=|INTERACTIVE=TRUE|KEY_STATE=DEFAULT|MAX_DEPTH=32|MESSAGE=/FACILITY/SEVERITY/IDENTIFICATION/TEXT|NOCONTROL=T|'+
   'ON_CONTROL_Y=FALSE|ON_SEVERITY=|OUTPUT_RATE=|PROCEDURE=|PROMPT=|PROMPT_CONTROL=TRUE|PROTECTION=|SYMBOL_SCOPE=LOCAL,GLOBAL|VERIFY_IMAGE=FALSE|VERIFY_PROCEDURE=FALSE');
 function lexEnv(a){
@@ -1450,9 +1488,11 @@ function lexEnv(a){
   if(!lexKey(ENVT,w))return undefined;
   switch(w){
     case 'DEFAULT':return dirName(P.st.cwd,DEFDEV);
-    case 'DEPTH':return P.inScript()?1:0;
-    case 'ON_SEVERITY':return P.inScript()?ONSEV:'NONE';
-    case 'PROCEDURE':return P.inScript()&&PROCSPEC?PROCSPEC:tt()+':';
+    case 'DEPTH':return FR.length?FR.length:P.inScript()?1:0; /* a procedure CTRL/Y stopped too: DCL is still at its level (VAX/VMS V4.6) */
+    case 'ON_SEVERITY':var f=FR[FR.length-1];return f?f.noon?'NONE':f.on?f.on.sev:'ERROR':P.inScript()?'ERROR':'NONE';
+    case 'ON_CONTROL_Y':return FR.length&&FR[FR.length-1].cy!==null?'TRUE':'FALSE';
+    case 'VERIFY_PROCEDURE':return VERIFY?'TRUE':'FALSE';
+    case 'PROCEDURE':return FR.length?FR[FR.length-1].spec:tt()+':';
     case 'PROMPT':return P.profile.prompt;
     case 'PROTECTION':return protWords(DEFPROT);
   }
@@ -1924,7 +1964,7 @@ function dclLine(line){return labelLine(line)||ifLine(line)||assign(line.trim())
 function labelLine(line){
   var m=line.match(/^\s*\$?\s*([A-Za-z_$][\w$]*):(?![=:])\s*([\s\S]*)$/);
   if(!m)return false;
-  if(!P.inScript()){err('%DCL-W-NOLBLS, label ignored - use only within command procedures',' \\'+up(m[1])+':\\');if(m[2].trim())ST.msgs=[]} /* the command after it gives $STATUS (unverified) */
+  if(!inProc()){err('%DCL-W-NOLBLS, label ignored - use only within command procedures',' \\'+up(m[1])+':\\');if(m[2].trim())ST.msgs=[]} /* the command after it gives $STATUS (unverified) */
   return m[2].trim()?dclLine(m[2])||m[2]:true;
 }
 /* IF expression THEN [$] command: the command runs when the expression is true; else, as with no command after THEN, $STATUS
@@ -1967,8 +2007,8 @@ function symLine(name,y){
   return '  '+up(name)+' '+(y.g?'==':'=')+' '+(typeof v==='number'?v+'   Hex = '+n.toString(16).toUpperCase().padStart(8,'0')+'  Octal = '+n.toString(8).padStart(11,'0'):'"'+v+'"'); /* a quote in it shown as it is: TEST = "this is a "test" string" (VMS 5.0 DCL Dictionary, :=) */
 }
 function showSymbol(name,q,raw){
-  var which=has(q,'global')?'global':has(q,'local')?'local':null;stOk(0,'keep'); /* $STATUS as it was, found or not (VAX/VMS V4.6) */
-  if(has(q,'all')){var T=SYM[which||'local'];if(which==='global')T=Object.assign({$RESTART:'FALSE',$SEVERITY:lookupSym('$SEVERITY').v,$STATUS:lookupSym('$STATUS').v},T);say(Object.keys(T).sort().map(function(k){return symLine(k,{v:T[k],g:which==='global'})}));return}
+  var which=has(q,'global')?'global':has(q,'local')?'local':null;stOk(0,'keep'); /* $STATUS as it was, found or not; /ALL: %X00030001 (VAX/VMS V4.6, r7-vms/vax/f16b.txt) */
+  if(has(q,'all')){ST.msgs=[];stOk(0x30001);var T=SYM[which||'local'];if(which==='global')T=Object.assign({$RESTART:'FALSE',$SEVERITY:lookupSym('$SEVERITY').v,$STATUS:lookupSym('$STATUS').v},T);say(Object.keys(T).sort().map(function(k){return symLine(k,{v:T[k],g:which==='global'})}));return}
   if(!name){need(raw,'_Symbol: ');return}
   var y=lookupSym(name,which);
   if(!y){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling');return} /* SHOW SYMBOL names no symbol after it, as VAX/VMS V4.6 does */
@@ -1978,6 +2018,128 @@ function quals(raw){ /* the qualifiers typed, what is in quotes left out */
   var q=[];
   raw.replace(/"(?:[^"]|"")*"/g,' ').trim().split(/\s+/).forEach(function(w){q=q.concat(slashes(w))});
   return q;
+}
+/* Command procedures (@FILE). DCL reads the file a command at a time, as it runs it. A line that begins with $ (blanks before it
+   are passed over) is a command; one that ends in - outside quotes (a comment may follow) goes on in the next line. LABEL: at the
+   start of a command goes into the procedure's own table as DCL passes it, or as GOTO looks ahead for a label it has not seen; a
+   later label of the same name takes the place of the earlier one, and a label not found ends the procedure (%DCL-W-USGOTO).
+   ON WARNING, ERROR or SEVERE_ERROR THEN command says what a command that fails so badly does (ON ERROR THEN EXIT to begin with);
+   once its command has run, it is ON ERROR THEN EXIT again; SET NOON stops the checks. EXIT ends the procedure, STOP every level.
+   P1-P8 and local symbols are the level's own. CTRL/Y (or CTRL/C) stops it at the interactive level: CONTINUE goes on, a
+   command DCL does itself leaves it waiting, and one that runs an image, or STOP, ends it; ON CONTROL_Y THEN command runs the
+   command in it instead; after SET NOCONTROL=Y it is echoed and nothing stops (VAX/VMS V4.6, r7-vms/vax/f16a.txt, f16b.txt) */
+var FR=[],RUN=false,SUSP=false,VERIFY=false,TICKS=0,CYPEND=false,YPEND=false,NOCTLY=false,TOPLOCAL=null;
+function inProc(){return FR.length>0&&!SUSP||P.inScript()}
+function procTop(){return FR.length&&!SUSP?FR[FR.length-1]:null}
+function codeEnd(t){ /* where a line's command ends: at a ! outside quotes, or its end */
+  var q=false;for(var i=0;i<t.length;i++){var c=t.charAt(i);if(c==='"')q=!q;else if(c==='!'&&!q)return i}return t.length;
+}
+function contLine(t){var c=t.slice(0,codeEnd(t)).replace(/\s+$/,'');return c.slice(-1)==='-'?c.slice(0,-1):null} /* the line without its -, or null */
+function cmdAt(fr,i){ /* the command that starts at line i: {R: its lines, label, data: no $, at, next}. A line with no $ is a command
+                        too, when DCL itself reads it (VAX/VMS V4.6: WRITE SYS$OUTPUT "NO DOLLAR" runs, r7-vms/vax/f16a.txt) */
+  var L=fr.L,R=[String(L[i])],j=i+1,data=!/^\s*\$/.test(R[0]);
+  while(contLine(R[R.length-1])!==null&&j<L.length)R.push(String(L[j++])); /* the next line as it is, a $ in it too: "X", - then $ "Y" is UNDSYM \$\ */
+  var lm=data?null:/^\s*\$\s*([A-Za-z0-9_$]+)\s*:(?![=:])/.exec(R[0]);
+  if(lm)fr.lab[up(lm[1])]=i;
+  if(j>fr.hi)fr.hi=j;
+  return {R:R,label:lm?up(lm[1]):null,data:data,at:i,next:j};
+}
+function cmdText(R,data){ /* the command in a procedure's lines: the $ and a label off, the lines joined where they end in - (the last one's - is dropped) */
+  var t=data?R[0]:R[0].replace(/^\s*\$/,''),c;
+  for(var k=1;k<R.length;k++)t=((c=contLine(t))===null?t:c)+R[k];
+  if((c=contLine(t))!==null)t=c;
+  return data?t:t.replace(/^\s*([A-Za-z0-9_$]+)\s*:(?![=:])/,'');
+}
+function jump(fr,name){ /* GOTO: a label seen, or the next one ahead of all those read so far */
+  if(P.has(fr.lab,name)){fr.pc=fr.lab[name];return true}
+  for(var i=fr.hi;i<fr.L.length;){var c=cmdAt(fr,i);if(c.label===name){fr.pc=i;return true}i=c.next}
+  return false;
+}
+function procParams(s){ /* @FILE's parameters: blanks between them; capitals outside quotes, "" in quotes a quote */
+  var A=[],cur=null,q=false;
+  for(var i=0;i<s.length;i++){
+    var c=s.charAt(i);
+    if(c==='"'){if(q&&s.charAt(i+1)==='"'){cur+='"';i++;continue}q=!q;cur=cur||'';continue}
+    if(!q&&/\s/.test(c)){if(cur!==null&&cur!=="''")A.push(cur);cur=null;continue} /* '' alone: nothing (unverified) */
+    cur=(cur||'')+(q?c:c.toUpperCase());
+  }
+  if(cur!==null&&cur!=="''")A.push(cur);
+  return A;
+}
+function procStart(text,spec,params){ /* a new level, run from here (the engine's queue) */
+  if(SUSP)procAbort(); /* another procedure at the interactive level: the one waiting there ends (unverified) */
+  var fr={L:text,pc:0,hi:0,lab:{},spec:spec,local:{},on:null,noon:false,cy:null,wait:false,go:null,exit:false};
+  for(var i=1;i<=8;i++)fr.local['P'+i]=params[i-1]===undefined?'':params[i-1];
+  if(!FR.length)TOPLOCAL=SYM.local;else FR[FR.length-1].local=SYM.local;
+  FR.push(fr);SYM.local=fr.local;
+  if(!RUN){RUN=true;P.queue(tick)}
+}
+function procEnd(fr,eof){ /* a level ends: back to the one that ran it, which then looks at $STATUS as after any command; but a warning
+                             a procedure ends with at the end of its file is not one for the caller's ON WARNING, an error is (VAX/VMS V4.6, r7-vms/vax/f16b.txt) */
+  var i=FR.indexOf(fr);if(i<0)return;
+  FR.splice(i);
+  SYM.local=FR.length?FR[FR.length-1].local:TOPLOCAL||SYM.local;
+  if(!FR.length){RUN=false;SUSP=false;return false}
+  var up1=FR[FR.length-1];
+  if(up1.wait){up1.wait=false;return check(up1,!(eof&&ST.v!==null&&!(ST.v&7)))}
+  return false;
+}
+function procAbort(){FR=[];RUN=false;SUSP=false;CYPEND=YPEND=false;ST.susp=false;if(TOPLOCAL)SYM.local=TOPLOCAL} /* every level ends at once */
+function stEnd(){var n=!!(ST.msgs&&ST.cur!==null);if(n)ST.v=stFrom(ST.msgs,ST.cur);ST.msgs=null;return n} /* the command is over: its value is $STATUS now. True: it gave one (not GOTO, SHOW SYMBOL ...) */
+function tick(){ /* the next command of the innermost level */
+  var fr=procTop();
+  if(!fr){if(!SUSP)RUN=false;return}
+  if(++TICKS%32===0)P.queue(function(){return P.sleep(0)}); /* the page goes on (and CTRL/Y reaches a loop) */
+  if(YPEND){YPEND=false;SUSP=true;RUN=false;return} /* CTRL/Y: DCL waits at the interactive level */
+  if(CYPEND&&fr.cy){CYPEND=false;doCmd(fr,fr.cy);return} /* ON CONTROL_Y: its command, at this level */
+  CYPEND=false;
+  if(fr.go!==null||fr.exit){if(!check(fr,false))P.queue(tick);return} /* a GOTO or EXIT CTRL/Y came in after, and CONTINUE */
+  if(fr.pc>=fr.L.length){if(!procEnd(fr,true))P.queue(tick);return} /* the end of the file: as EXIT, $STATUS the last command's */
+  var c=cmdAt(fr,fr.pc);fr.pc=c.next;
+  if(/^\s*(!.*)?$/.test(cmdText(c.R,c.data))){if(VERIFY)c.R.forEach(function(l){P.typeLine(l)});P.queue(tick);return} /* a comment, or a label alone: no command */
+  stStart();
+  var src=c.R.join('\n'),s=src.indexOf("'")>=0?substitute(src):src; /* 'NAME's first: SET VERIFY shows the line with them put in */
+  if(s===null){P.queue(function(){after(fr)});return}
+  var R=s.split('\n');
+  if(VERIFY)R.forEach(function(l){P.typeLine(l)}); /* each line as the file has it, label and all (VAX/VMS V4.6) */
+  var t=cmdText(R,c.data);
+  if(/^\s*\$(\s|$)/.test(t)){err('%DCL-W-IVVERB, unrecognized command verb - check validity and spelling',' \\$\\');P.queue(function(){after(fr)});return} /* $ $ WRITE ... (VAX/VMS V4.6) */
+  P.exec(DONE+t);P.queue(function(){after(fr)});
+}
+function doCmd(fr,text){P.exec(text);P.queue(function(){after(fr)})}
+function after(fr){
+  var fresh=stEnd();
+  if(FR.indexOf(fr)<0||SUSP){P.queue(tick);return} /* STOP, or CTRL/Y */
+  if(procTop()!==fr){fr.wait=true;P.queue(tick);return} /* an @ in it: a level of its own runs first */
+  if(!check(fr,fresh))P.queue(tick);
+}
+var SEVRANK=[1,0,2,0,3,0,0,0]; /* W, S, E, I, F: how bad each is */
+function check(fr,fresh){ /* after a command (or a level it ran): GOTO, EXIT, then the ON action $STATUS calls for, if the command gave it
+                            (after ON SEVERE THEN CONTINUE the F it kept does not EXIT, VAX/VMS V4.6). True: what comes next is queued */
+  if(fr.exit){fr.exit=false;return procEnd(fr)}
+  if(fr.go!==null){
+    var g=fr.go;fr.go=null;
+    if(jump(fr,g))return false;
+    P.typeLine('%DCL-W-USGOTO, target of GOTO not found - check spelling and presence of label','err');ST.v=(CLI.USGOTO|0x10000000)>>>0;
+    return procEnd(fr);
+  }
+  if(fr.noon||ST.v===null||!fresh)return false;
+  var r=SEVRANK[ST.v&7],need=fr.on?fr.on.rank:2;
+  if(!r||r<need)return false;
+  if(!fr.on){ST.v=(ST.v|0x10000000)>>>0;return procEnd(fr)} /* ON ERROR THEN EXIT */
+  var a=fr.on.cmd;fr.on=null;
+  doCmd(fr,a);
+  return true;
+}
+/* a command at the interactive level while a procedure waits there after CTRL/Y: one that runs an image ends it (DIRECTORY, VAX/VMS
+   V4.6); those DCL does itself (WRITE, SHOW SYMBOL, an assignment) leave it waiting. Which SET and SHOW are DCL's own: the DCL
+   Concepts manual's list (unverified beyond DIRECTORY and SHOW SYMBOL) */
+var IMAGEVERBS=/^(directory|type|copy|rename|delete|initialize|dismount|purge|create|edit|run|print|search|append|differences|phone|mail|connect|disconnect)$/;
+function imageVerb(n,a){
+  var w=(a[0]||'').toLowerCase().split('=')[0];
+  if(n==='show'){var k=showKey(w);k=k&&typeof k!=='string'?k[0]:'';return !/^(default|time|status|symbol|translation)$/.test(k)}
+  if(n==='set')return !(abbr(w,'default',3)||abbr(w,'prompt',3)||abbr(w,'verify',2)||abbr(w,'noverify',4)||w==='on'||w==='noon'||abbr(w,'symbol',3)||abbr(w,'control',3));
+  return IMAGEVERBS.test(n);
 }
 /* a command: a verb from the table, @file, or a question for the operator */
 P.fallback=function(word,raw){
@@ -1993,10 +2155,11 @@ P.fallback=function(word,raw){
     if(r.S.kind==='lp'){err('%SYSTEM-F-ILLIOFUNC, illegal I/O function code');return true} /* the printer cannot be read (VAX/VMS V4.6) */
     if(r.S.dirx){err('%DCL-E-OPENIN, error opening '+up(W[0].slice(1))+' as input',r.S.bad);return true} /* as typed, COM not put in: @BAZ:X (VAX/VMS V4.6) */
     if(!r.e||r.e.node.prot){err('%DCL-E-OPENIN, error opening '+fullSpec(r.S)+' as input',r.S.bad||(r.e?PRV:FNF));return true} /* @NOSUCHDEV:X: -RMS-F-DEV (VAX/VMS V4.6) */
+    var pm=raw.trim().replace(/^\$\s*/,'');pm=procParams(pm.slice(pm.indexOf(W[0])+W[0].length)); /* P1-P8: @G5 a "b c" gives "A" and "b c", C/D and E=F as they are (VAX/VMS V4.6) */
+    if(pm.length>8){err('%DCL-W-DEFOVF, too many command procedure parameters - limit to eight');return true} /* (VAX/VMS V4.6, r7-vms/vax/f16a.txt) */
+    if(FR.length>=31&&!SUSP){err('%DCL-W-STKOVF, command procedures too deeply nested - limit to 32 levels');return true} /* the interactive level and 31 (VAX/VMS V4.6) */
     stOk(0,'keep'); /* $STATUS: the procedure's last command's */
-    var was=PROCSPEC;PROCSPEC=dirName(r.S.abs,r.S.dev)+show(r.e); /* F$ENVIRONMENT("PROCEDURE"): DUA0:[GUEST]EN.COM;1 (VAX/VMS V4.6) */
-    P.runScript(P.text(r.e.node));
-    P.queue(function(){PROCSPEC=was});
+    procStart(P.text(r.e.node),dirName(r.S.abs,r.S.dev)+show(r.e),pm); /* F$ENVIRONMENT("PROCEDURE"): DUA0:[GUEST]EN.COM;1 (VAX/VMS V4.6) */
     return true;
   }
   if(assign(raw.trim()))return true;
@@ -2013,6 +2176,7 @@ P.fallback=function(word,raw){
   if(v.max!==undefined&&parts.a.length>v.max){err('%DCL-W-MAXPARM, too many parameters - reenter command with fewer parameters',' \\'+up(parts.a[v.max])+'\\');return true}
   P.status(0);
   stOk(okFor(v,parts.a));
+  if(SUSP&&imageVerb(Object.keys(V).filter(function(k){return V[k]===v})[0],parts.a))procAbort();
   v.run(parts.a,parts.q,raw);
   return true;
 };
@@ -2021,7 +2185,8 @@ function okFor(v,a){ /* a verb's success, as $STATUS has it after it on VAX/VMS 
                          %X10000001; DIRECTORY, COPY, RENAME, APPEND, CREATE, EDIT, DEFINE and DEASSIGN SS$_NORMAL, as the others are taken to be */
   var n=Object.keys(V).filter(function(k){return V[k]===v})[0],w=(a[0]||'').toLowerCase().split('=')[0];
   if(n==='show'){var k=showKey(w);k=k&&typeof k!=='string'?k[0]:'';return /^(default|time)$/.test(k)?0x30001:k==='status'?0x10001:0x10000001}
-  if(n==='set')return abbr(w,'default',3)||abbr(w,'prompt',3)?0x30001:0x10000001;
+  if(n==='set')return abbr(w,'default',3)||abbr(w,'prompt',3)||abbr(w,'verify',2)||abbr(w,'noverify',4)||w==='on'||w==='noon'?0x30001:0x10000001; /* SET VERIFY, SET NOON: DCL's own too */
+  if(/^(continue|on|goto)$/.test(n))return 0x30001; /* DCL's own work (VAX/VMS V4.6: CONTINUE at the prompt) */
   return n==='write'?0x10001:/^(type|delete|purge|mail)$/.test(n)?0x10000001:1;
 }
 /* how many parameters each verb takes (the VMS 5.0 DCL Dictionary's formats); more is %DCL-W-MAXPARM */
@@ -2070,7 +2235,14 @@ P.vmsMailbox={user:mailUser,read:mailRead,write:mailWrite,count:mailNew,path:mai
 P.onEof=function(k){return k==='z'?{says:' Exit ',rev:true}:null};
 P.onInterrupt=(function(was){return function(t){
   var q=was?was(t):null;if(q!=null)return q;
-  if(t&&P.vmsCtrlcAst)return P.vmsCtrlcAst==='line'?{says:' Cancel ',rev:true,nl:true,blank:true}:{says:' Cancel ',rev:true,cr:true}; /* 'line': TYPE TT:'s read (readTT) */
+  if(RUN&&FR.length&&!SUSP&&!P.atPrompt()){ /* a procedure running: its level's ON CONTROL_Y, or it waits at the interactive level */
+    var fr=FR[FR.length-1];
+    if(NOCTLY)return {says:' Interrupt ',rev:true,nl:true,blank:true,take:true};
+    if(fr.cy!==null){CYPEND=true;return {says:' Interrupt ',rev:true,nl:true,blank:true,take:true}}
+    if(!t){YPEND=true;return {says:' Interrupt ',rev:true,nl:true,blank:true,take:true}} /* DCL's own command finishes; it stops before the next */
+    SUSP=true;RUN=false; /* a program reading the terminal: it ends there */
+  }
+  if(t&&P.vmsCtrlcAst&&!P.vmsCtrlY)return P.vmsCtrlcAst==='line'?{says:' Cancel ',rev:true,nl:true,blank:true}:{says:' Cancel ',rev:true,cr:true}; /* 'line': TYPE TT:'s read (readTT) */
   if(!P.atPrompt())stOk(0,'keep'); /* the command CTRL/Y stops leaves $STATUS as it was (VAX/VMS V4.6: EDIT, HELP) */
   return {says:' Interrupt ',rev:true,nl:true,blank:true};
 }})(P.onInterrupt);
@@ -2146,7 +2318,7 @@ function loggedIn(site,note){
     var nm=mailNew(me);
     if(nm&&note)say(['','             You have '+nm+' new Mail message'+(nm===1?'':'s')+'.','']); /* LOGINOUT's "<CR><LF><TAB>     You have !UW new Mail message!%S.", and a blank line after it */
     var r=pick('SYS$LOGIN:LOGIN.COM');
-    if(r.e&&!r.e.node.prot&&!r.e.node.bin)P.runScript(P.text(r.e.node));
+    if(r.e&&!r.e.node.prot&&!r.e.node.bin)procStart(P.text(r.e.node),dirName(r.S.abs,r.S.dev)+show(r.e),[]);
   });
 }
 /* HELP: VAX/VMS V4.6's HELP facility (help.js) with its library SYS$HELP:HELPLIB.HLB (helplib.js), loaded the first time it
