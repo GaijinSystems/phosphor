@@ -110,15 +110,26 @@ var HDR={
     '\n'.repeat(12)+'#define DBL_MAX 1.7976931348623157e+308\n#define LDBL_MAX DBL_MAX\n#define FLT_MAX_10_EXP 38\n#define DBL_MAX_10_EXP 308\n#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n#endif',
   'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\nextern char *_sys_errlist[];\nextern int _sys_nerr;\nextern int _oserror(void);\nextern int _setoserror(const int);\n'+
     '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\nextern char *sys_errlist[];\nextern int sys_nerr;\nextern void perror(const char *);\nextern char *strerror(int);\nextern int oserror(void);\nextern int setoserror(const int);\n#endif\n#endif',
-  'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\nint raise(int);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n#endif\n#endif',
+  'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\nint raise(int);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n'+
+    '#define sgi_siganyset(setptr) (sgi_sigffset(setptr,0) != 0)\nint sigaddset(sigset_t *,int);\nint sigdelset(sigset_t *,int);\nint sigemptyset(sigset_t *);\nint sigfillset(sigset_t *);\nint sigismember(sigset_t *,int);\n'+
+    'int sgi_altersigs(int,sigset_t *,int[]);\nint sgi_sigffset(sigset_t *,int);\nint sgi_dumpset(sigset_t *);\nint sigaction(int, struct sigaction *, struct sigaction *);\nint sigprocmask(int, sigset_t *, sigset_t *);\n'+
+    'int sigpending(sigset_t *);\nint sigsuspend(sigset_t *);\n#if !defined(_POSIX_SOURCE)\nvoid (*sigset(int, void (*)()))();\nint sigaltstack(stack_t *, stack_t *);\nint psignal(unsigned, char *);\n#endif\n#endif\n#endif',
   'sys/signal.h':'#ifndef __SYS_SIGNAL_H__\n#define __SYS_SIGNAL_H__\n#define SIGHUP 1\n#define SIGINT 2\n#define SIGQUIT 3\n#define SIGILL 4\n#define SIGTRAP 5\n#define SIGIOT 6\n#define SIGABRT 6\n#define SIGEMT 7\n#define SIGFPE 8\n#define SIGKILL 9\n'+
     '#define SIGBUS 10\n#define SIGSEGV 11\n#define SIGSYS 12\n#define SIGPIPE 13\n#define SIGALRM 14\n#define SIGTERM 15\n#define SIGUSR1 16\n#define SIGUSR2 17\n#define SIGCLD 18\n#define SIGPWR 19\n#define SIGSTOP 20\n#define SIGTSTP 21\n'+
     '#define SIGPOLL 22\n#define SIGIO 23\n#define SIGURG 24\n#define SIGWINCH 25\n#define SIGVTALRM 26\n#define SIGPROF 27\n#define SIGCONT 28\n#define SIGTTIN 29\n#define SIGTTOU 30\n#define SIGXCPU 31\n#define SIGXFSZ 32\n'+
-    '#define SIGCHLD SIGCLD\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\ntypedef unsigned long sigset_t;\n#define SA_NOCLDSTOP 0x1\n#define _SA_BSDCALL 0x2\n#define SA_ONSTACK 0x4\n#define SIG_NOP 0\n#define SIG_BLOCK 1\n'+
-    '#define SIG_UNBLOCK 2\n#define SIG_SETMASK 3\n#endif\ntypedef void (*SIG_PF)();\n#define SIG_ERR ((SIG_PF)-1)\n#define SIG_IGN ((SIG_PF)1)\n#define SIG_HOLD ((SIG_PF)2)\n#define SIG_DFL ((SIG_PF)0)\ntypedef int sig_atomic_t;\n'+
+    '#define SIGCHLD SIGCLD\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\ntypedef unsigned long sigset_t;\ntypedef struct sigaction {\n#if defined(_BSD_COMPAT) || defined(_BSD_SIGNALS)\n'+
+    'int (*sa_handler)();\n#else\nvoid (*sa_handler)();\n#endif\nsigset_t sa_mask;\nint sa_flags;\n} sigaction_t;\n#define SA_NOCLDSTOP 0x1\n#define _SA_BSDCALL 0x2\n#define SA_ONSTACK 0x4\n'+
+    'struct sigstack {\nchar *ss_sp;\nint ss_onstack;\n};\n#define SIG_NOP 0\n#define SIG_BLOCK 1\n'+
+    '#define SIG_UNBLOCK 2\n#define SIG_SETMASK 3\n#endif\n#if defined(_BSD_COMPAT) || defined(_BSD_SIGNALS)\ntypedef int (*SIG_PF)();\n#else\ntypedef void (*SIG_PF)();\n#endif\n'+
+    '#define SIG_ERR ((SIG_PF)-1)\n#define SIG_IGN ((SIG_PF)1)\n#define SIG_HOLD ((SIG_PF)2)\n#define SIG_DFL ((SIG_PF)0)\ntypedef int sig_atomic_t;\n'+
     '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define NSIG 33\n#define MAXSIG (NSIG-1)\n#define NUMSIGS (NSIG-1)\n#define sigmask(sig) (1L << ((sig)-1))\n#define BRK_USERBP 0\n#define BRK_KERNELBP 1\n#define BRK_ABORT 2\n'+
     '#define BRK_BD_TAKEN 3\n#define BRK_BD_NOTTAKEN 4\n#define BRK_SSTEPBP 5\n#define BRK_OVERFLOW 6\n#define BRK_DIVZERO 7\n#define BRK_RANGE 8\n#define BRK_MULOVF 1023\n#define MINSIGSTKSZ 512\n#define SIGSTKSZ 8192\n'+
-    '#define SS_ONSTACK 0x00000001\n#define SS_DISABLE 0x00000002\n#include <sys/types.h>\nint kill(pid_t,int);\n#endif\nvoid (*signal(int,void (*)()))();\n#endif',
+    '#define SS_ONSTACK 0x00000001\n#define SS_DISABLE 0x00000002\nstruct sigaltstack {\nchar *ss_sp;\nint ss_size;\nint ss_flags;\n};\ntypedef struct sigaltstack stack_t;\n#include <sys/types.h>\n'+
+    '#if defined(_BSD_COMPAT) || defined(_BSD_SIGNALS)\nstruct sigvec {\nint (*sv_handler)();\nint sv_mask;\nint sv_flags;\n};\n#define SV_ONSTACK 0x0001\n#define SV_INTERRUPT 0x0002\n#define sv_onstack sv_flags\n'+
+    '#define NUMBSDSIGS (NSIG-1)\n#define signal BSDsignal\n#define sigpause BSDsigpause\n#ifndef __SYS_SIGNAL_H_SIGNAL__\n#define __SYS_SIGNAL_H_SIGNAL__\nint (*signal(int,int (*)()))();\n#endif\n'+
+    'int sigpause(int);\nint sigvec(int,struct sigvec *, struct sigvec *);\nint sigstack(struct sigstack *, struct sigstack *);\nint sigblock(int);\nint sigsetmask(int);\nint killpg(int, int);\nint kill(int, int);\n'+
+    '#else\n#ifndef __SYS_SIGNAL_H_SIGNAL__\n#define __SYS_SIGNAL_H_SIGNAL__\nvoid (*signal(int,void (*)()))();\n#endif\nint sigpause(int);\nint sighold(int);\nint sigrelse(int);\nint kill(pid_t, int);\n#endif\n#endif\n'+
+    '#ifndef __SYS_SIGNAL_H_SIGNAL__\n#define __SYS_SIGNAL_H_SIGNAL__\nvoid (*signal(int,void (*)()))();\n#endif\n#endif',
   'sys/errno.h':'#ifndef __SYS_ERRNO_H__\n#define __SYS_ERRNO_H__\n#define EPERM 1\n#define ENOENT 2\n#define ESRCH 3\n#define EINTR 4\n#define EIO 5\n#define ENXIO 6\n#define E2BIG 7\n#define ENOEXEC 8\n#define EBADF 9\n#define ECHILD 10\n'+
     '#define EAGAIN 11\n#define ENOMEM 12\n#define EACCES 13\n#define EFAULT 14\n#define ENOTBLK 15\n#define EBUSY 16\n#define EEXIST 17\n#define EXDEV 18\n#define ENODEV 19\n#define ENOTDIR 20\n#define EISDIR 21\n#define EINVAL 22\n'+
     '#define ENFILE 23\n#define EMFILE 24\n#define ENOTTY 25\n#define ETXTBSY 26\n#define EFBIG 27\n#define ENOSPC 28\n#define ESPIPE 29\n#define EROFS 30\n#define EMLINK 31\n#define EPIPE 32\n#define EDOM 33\n#define ERANGE 34\n'+
@@ -342,13 +353,14 @@ function preprocess(mainName,files,opts,diag){
   if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
-  var depth=0,krOpen=0,krMis=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated) */
+  var depth=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
+     krEat: that #if's text, its macros replaced; krUnt: an unterminated call */
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
     var cond=[],i=0,chunk=[],kn=kname||name;
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
-    var inComment=false,cline=0,eat=false;
+    var inComment=false,cline=0,eat=false,wasOn=true,prevLn=0,offAt=0;
     /* /usr/lib/cpp (cc -cckr) reads an #if with yacc: a syntax error makes it true (yyparse gives 1). "defined" with no name before the end of
        the line leaves the lines after it skipped as well (yylex.c raises flslvl until a name comes), up to the next #endif or #else. After a
        macro call in it that it cannot take (argument mismatch, unterminated) it reads on: the lines after it are the program's, up to the next
@@ -356,6 +368,8 @@ function preprocess(mainName,files,opts,diag){
        cpp.c, cpy.y, yylex.c; the real one under qemu-irix */
     while(i<lines.length){
       var ln=i+1,raw=lines[i++],text=raw;
+      if(opts.marks&&live()!==wasOn){wasOn=!wasOn;if(wasOn){flush();out.push({t:'mark',file:shown,line:prevLn,from:offAt})}else offAt=prevLn} /* -cckr -E: where skipped lines end */
+      prevLn=ln;
       while(/\\$/.test(text)&&i<lines.length){text=text.slice(0,-1)+lines[i++]}
       /* comments become a blank */
       var s='',k=0,q=null;
@@ -368,7 +382,7 @@ function preprocess(mainName,files,opts,diag){
         s+=c;k++;
       }
       var sk=s.replace(/\0/g,'');s=s.replace(/\0/g,' '); /* sk: the line as /usr/lib/cpp keeps a #define's text, comments gone */
-      if(eat){if(s.charAt(0)!=='#'){lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});continue}eat=false;flush();diag.kre(kn,ln,'syntax error');cond.push({on:live(),done:true,line:ln});continue}
+      if(eat){if(s.charAt(0)!=='#'){lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});continue}eat=false;lexLine(s,shown,ln,diag,raw).forEach(function(t){t.noexp=true;chunk.push(t)});flush();diag.kre(kn,ln,'syntax error');cond.push({on:live(),done:true,line:ln});continue}
       var d=/^\s*#\s*(\w*)\s*(.*)$/.exec(s);
       if(d&&!(inComment&&!/^\s*#/.test(text))){
         flush();
@@ -378,7 +392,7 @@ function preprocess(mainName,files,opts,diag){
         if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm&&!opts.kr)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
         if(dir==='if'){
           var v=on?ifExpr(rest,opts.kr?kn:name,ln):false;
-          if(v==='eat'){eat=true;continue}
+          if(v==='eat'){eat=true;var lead=/^\s*#\s*if(\s*)/.exec(s)[1];krEat.forEach(function(t,j){chunk.push(Object.assign({},t,{file:shown,line:ln,src:raw,noexp:true,lead:j?undefined:lead,fnx:false}))});continue} /* its text is the program's too */
           cond.push({on:on&&!!v,done:on&&!!v,line:ln});
           if(v==='stuck')cond.push({on:false,done:false,line:ln});
           continue;
@@ -423,7 +437,7 @@ function preprocess(mainName,files,opts,diag){
     if(opts.kr){ /* /usr/lib/cpp: at the end of the file, the line after its last; an #if left open in an #include'd file is the main file's */
       if(inComment)diag.kre(kn,lines.length+1,'unterminated comment');
       krOpen+=cond.length;
-      if(depth===1&&krOpen)diag.kre(kn,lines.length+1,'missing endif');
+      if(depth===1&&krOpen)diag.kre(kn,lines.length+(krUnt?2:1),'missing endif'); /* after an unterminated call, cpp.c's refill() gives it the "\n" and ")" that end it: one line more (the real one under qemu-irix) */
     }else{
       if(inComment)diag.cpp(name,cline,'unterminated comment');
       if(cond.length)diag.cpp(name,cond[cond.length-1].line,'unterminated #'+'if conditional');
@@ -452,7 +466,7 @@ function preprocess(mainName,files,opts,diag){
         else if(a.t==='op'&&a.v===','&&!dp){args.push([]);continue}
         args[args.length-1].push(a);
       }
-      if(j>=toks.length){if(opts.kr){diag.kre(t.file,t.line,t.v+': unterminated macro call');krMis=true}else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
+      if(j>=toks.length){if(opts.kr){diag.kre(t.file,t.line,t.v+': unterminated macro call');krMis=krUnt=true}else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
       if(args.length===1&&!args[0].length&&!m.params.length)args=[];
       if(args.length!==m.params.length&&opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');krMis=true;args=m.params.map(function(x,k){return args[k]||[]})} /* /usr/lib/cpp: what is over goes, what is missing is empty */
       if(args.length!==m.params.length){diag.cpp(t.file,t.line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");o.push(t);i=j;continue}
@@ -469,8 +483,9 @@ function preprocess(mainName,files,opts,diag){
         if(pi>=0){var nextPaste=B[b+1]&&B[b+1].v==='##';body.push.apply(body,nextPaste?args[pi]:expand(args[pi],hide));continue}
         body.push(x);
       }
-      o.push.apply(o,expand(body.map(function(q){return Object.assign({},q,{file:t.file,line:t.line,col:t.col,src:t.src})}),h));
-      i=j;
+      var ex=expand(body.map(function(q){return Object.assign({},q,{file:t.file,line:t.line,col:t.col,src:t.src})}),h);
+      if(opts.marks&&ex[0])ex[0].fnx=true; /* /usr/lib/cpp's listing: a blank before what a macro with arguments gave (the real one under qemu-irix) */
+      o.push.apply(o,ex);i=j;
     }
     return o;
   }
@@ -485,7 +500,7 @@ function preprocess(mainName,files,opts,diag){
       }
       X.push(t);
     }
-    krMis=false;X=expand(X,{}).map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
+    krMis=false;X=expand(X,{});krEat=X;X=X.map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
     if(krMis)return 'eat';
     if(!X.length){if(opts.kr){diag.kre(file,line+1,'syntax error');return true}diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
     var p=0;
@@ -518,7 +533,7 @@ function preprocess(mainName,files,opts,diag){
   }
   var M=files(mainName,false,null,true);
   doFile(mainName,M.lines,mainName);
-  return diag.errs?null:out;
+  return diag.errs&&!opts.marks?null:out; /* -cckr -E: /usr/lib/cpp lists the file whatever it has said */
 }
 function charVal(s){ /* the value of a character constant's text */
   var v=decode(s);
@@ -1417,11 +1432,56 @@ lib('bsearch','p',function*(a,X){ /* SVR3's: the middle of what is left, (last -
 lib('atexit','i',function(a,X){X.atexit.push(V(a,0));return 0}); /* called at exit, the last first, before stdio's buffers are written */
 /* signal(2), System V's: the handler a signal now has, the old one given back (SIG_DFL 0, SIG_IGN 1, SIG_HOLD 2); a caught signal is set back to
    SIG_DFL as it is delivered, but for SIGILL, SIGTRAP and SIGPWR; sigset's handler stays. SIGKILL and SIGSTOP, and numbers outside 1 to 32: EINVAL.
-   raise and kill(getpid(), sig): delivered there and then; kill of a process that is not there: ESRCH */
+   raise and kill(getpid(), sig): delivered there and then; kill of a process that is not there: ESRCH.
+   The signal mask (X.hold, the kernel's p_hold): a signal held when it comes waits, one of each, and is delivered, the lowest first, as soon
+   as it is let go. sigset's handler runs with its signal held and the library lets it go when the handler returns (a longjmp out leaves it
+   held); sigset(sig, SIG_HOLD) holds it, any other sigset lets it go; signal() forgets one waiting; sighold, sigrelse, sigignore, sigpause.
+   sigaction (and BSD's signal, sigvec) keep the handler, with sa_mask and the signal itself held while it runs and the mask as it was after;
+   sigprocmask, sigpending, sigsuspend, sigblock, sigsetmask, BSD's sigpause; SIGKILL and SIGSTOP are never held. Unverified (source): SVR3
+   os/sys4.c ssig, os/sig.c psig, issig, fsig, libc-m32 sys/signal.s; qemu-irix fails these calls. sigemptyset and the rest: the real one */
 function sigOk(s){return s>=1&&s<=32&&s!==9&&s!==20}
-function setSig(a,X,keep){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return -1}var o=X.sigs[s]||0;X.sigs[s]=V(a,1)>>>0;X.sset[s]=keep;return o}
+function sbit(s){return (1<<(s-1))>>>0}
+var NOHOLD=(sbit(9)|sbit(20))>>>0;
+function setSig(a,X,keep){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return -1}var o=X.sigs[s]||0,h=V(a,1)>>>0,b=sbit(s);delete X.act[s];
+  if(!keep){X.chold&=~b;X.psig&=~b;X.sigs[s]=h;return o}
+  if(h>2)X.chold|=b;
+  if(X.hold&b)o=2;
+  if(h===2)X.hold=(X.hold|b)>>>0;else{X.sigs[s]=h;X.hold=(X.hold&~b)>>>0}
+  return o;
+}
+function sigArg(a,X){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return 0}return s}
+function* sigWait(X){X.woke=false;yield* X.unheld();while(!X.woke)yield {sleep:X.alarmAt?Math.max(1,Math.min(250,X.alarmAt-clockMs())):250};X.errno=4;return -1}
 lib('signal','p',function(a,X){return setSig(a,X,false)});
-lib('sigset','p',function(a,X){return setSig(a,X,true)});
+lib('sigset','p',function*(a,X){var o=setSig(a,X,true);yield* X.unheld();return o},true);
+lib('sighold','i',function(a,X){var s=sigArg(a,X);if(!s)return -1;X.hold=(X.hold|sbit(s))>>>0;return 0});
+lib('sigrelse','i',function*(a,X){var s=sigArg(a,X);if(!s)return -1;X.hold=(X.hold&~sbit(s))>>>0;yield* X.unheld();return 0},true);
+lib('sigignore','i',function(a,X){var s=sigArg(a,X);if(!s)return -1;var b=sbit(s);X.sigs[s]=1;delete X.act[s];X.psig&=~b;X.hold=(X.hold&~b)>>>0;return 0});
+lib('sigpause','i',function*(a,X){var s=sigArg(a,X);if(!s)return -1;X.hold=(X.hold&~sbit(s))>>>0;return yield* sigWait(X)},true);
+function* suspend(X,m){var old=X.hold;X.hold=(m&~NOHOLD)>>>0;var r=yield* sigWait(X);X.hold=old;yield* X.unheld();return r}
+lib('sigsuspend','i',function*(a,X){return yield* suspend(X,X.M.ld(T.uint)(V(a,0)))},true);
+lib('BSDsigpause','i',function*(a,X){return yield* suspend(X,V(a,0)>>>0)},true);
+lib('sigprocmask','i',function*(a,X){var how=V(a,0)|0,sp=V(a,1),op=V(a,2),old=X.hold;
+  if(sp){var m=(X.M.ld(T.uint)(sp)&~NOHOLD)>>>0;if(how===1)X.hold=(X.hold|m)>>>0;else if(how===2)X.hold=(X.hold&~m)>>>0;else if(how===3)X.hold=m;else{X.errno=22;return -1}}
+  if(op)X.M.st(T.int)(op,old|0);
+  yield* X.unheld();return 0},true);
+lib('sigblock','i',function(a,X){var old=X.hold;X.hold=(X.hold|(V(a,0)&~NOHOLD))>>>0;return old|0});
+lib('sigsetmask','i',function*(a,X){var old=X.hold;X.hold=(V(a,0)&~NOHOLD)>>>0;yield* X.unheld();return old|0},true);
+lib('sigpending','i',function(a,X){X.M.st(T.int)(V(a,0),(X.psig&X.hold)|0);return 0});
+function sigAct(X,s,ap,op){ /* sigaction and sigvec: the handler, the mask and the flags, a word each */
+  if(s<1||s>32||ap&&!sigOk(s)){X.errno=22;return -1}
+  var M=X.M,st=M.st(T.int),ld=M.ld(T.uint),b=sbit(s);
+  if(op){st(op,(X.sigs[s]||0)|0);st(op+4,(X.act[s]||0)|0);st(op+8,0)}
+  if(ap){var h=ld(ap);X.sigs[s]=h;X.act[s]=(ld(ap+4)&~NOHOLD)>>>0;X.chold&=~b;if(h===1)X.psig&=~b}
+  return 0;
+}
+lib('sigaction sigvec','i',function(a,X){return sigAct(X,V(a,0)|0,V(a,1),V(a,2))});
+lib('BSDsignal','p',function(a,X){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return -1}var o=X.sigs[s]||0,b=sbit(s);X.sigs[s]=V(a,1)>>>0;X.act[s]=0;X.chold&=~b;if(X.sigs[s]===1)X.psig&=~b;return o});
+function setArg(a,X){var s=V(a,1)|0;if(s<1||s>32){X.errno=22;return 0}return s}
+lib('sigemptyset','i',function(a,X){X.M.st(T.int)(V(a,0),0);return 0});
+lib('sigfillset','i',function(a,X){X.M.st(T.int)(V(a,0),-1);return 0});
+lib('sigaddset','i',function(a,X){var s=setArg(a,X);if(!s)return -1;X.M.st(T.int)(V(a,0),X.M.ld(T.uint)(V(a,0))|sbit(s));return 0});
+lib('sigdelset','i',function(a,X){var s=setArg(a,X);if(!s)return -1;X.M.st(T.int)(V(a,0),X.M.ld(T.uint)(V(a,0))&~sbit(s));return 0});
+lib('sigismember','i',function(a,X){var s=setArg(a,X);if(!s)return -1;return X.M.ld(T.uint)(V(a,0))&sbit(s)?1:0});
 lib('raise','i',function*(a,X){var s=V(a,0)|0;if(s<0||s>32){X.errno=22;return -1}if(s)yield* X.deliver(s);return 0},true);
 lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=22;return -1}if(pid!==X.pid&&pid!==0&&pid!==-1){X.errno=3;return -1}if(s)yield* X.deliver(s);return 0},true);
 /* alarm(2): SIGALRM after so many seconds, what was left of the last one given back; pause(2): until a caught signal, then -1 with EINTR.
@@ -1429,7 +1489,7 @@ lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=
 function clockMs(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now()} /* the time alarms and sleeps run by: the machine's own */
 function alarmLeft(X){return X.alarmAt?Math.max(1,Math.ceil((X.alarmAt-clockMs())/1000)):0}
 lib('alarm','i',function(a,X){var left=alarmLeft(X),n=V(a,0)>>>0;X.alarmAt=n?clockMs()+n*1000:0;return left});
-lib('pause','i',function*(a,X){X.woke=false;while(!X.woke)yield {sleep:X.alarmAt?Math.max(1,Math.min(250,X.alarmAt-clockMs())):250};X.errno=4;return -1},true);
+lib('pause','i',function*(a,X){return yield* sigWait(X)},true);
 lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()+n*1000;X.woke=false;
   while(!X.woke&&clockMs()<end)yield {sleep:Math.max(1,Math.min(250,end-clockMs(),X.alarmAt?X.alarmAt-clockMs():250))};
   return X.woke?Math.max(0,Math.ceil((end-clockMs())/1000)):0},true);
@@ -1437,10 +1497,11 @@ lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()
    that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer.
    <setjmp.h>'s _sigsetjmp (sigsetjmp) and BSDsetjmp (setjmp under _BSD_SIGNALS) as setjmp: libc.a has them. In libc.a, setjmp and longjmp
    keep no signal mask; _sigsetjmp(env, savemask) and BSDsetjmp (savemask 1) call _sigstat_save first, and siglongjmp and BSDlongjmp
-   _sigstat_restore, which keep and give back the mask. The programs here have no signal mask to keep (unverified (source): under
-   qemu-irix both return -1) */
+   _sigstat_restore, which keep and give back the mask (X.sjm; unverified (source): under qemu-irix both return -1); siglongjmp lets go
+   what the old mask does not hold before it jumps */
 lib('setjmp _setjmp _sigsetjmp BSDsetjmp','i',function(){return 0});
-lib('longjmp _longjmp siglongjmp BSDlongjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
+lib('longjmp _longjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
+lib('siglongjmp BSDlongjmp','v',function*(a,X){var m=X.sjm[V(a,0)];if(m!==undefined){X.hold=m;yield* X.unheld()}X.longjmp(V(a,0),V(a,1)|0)},true);
 /* getopt(3C), System V's (libc-port gen/getopt.c): its messages written to file 2 as "argv0: illegal option -- c" and
    "argv0: option requires an argument -- c" unless opterr is 0; optopt the option letter each time, optarg left as it was after an error */
 lib('getopt','i',function(a,X){
@@ -1657,7 +1718,7 @@ lib('mktime','i',function(a,X){var t=tmGet(X,V(a,0)),d=new Date(1900+t[5],t[4],t
 lib('difftime','d',function(a){return V(a,0)-V(a,1)});
 lib('strftime','i',function(a,X){var s=strftime(X.M.str(V(a,2)),tmGet(X,V(a,3)));if(s.length>=V(a,1))return 0;X.M.put(V(a,0),s);return s.length});
 /* stdio */
-lib('printf','i',function(a,X){var s=format(X.M.str(V(a,0)),fw(a),X.M);X.out(1,s);return s.length});
+lib('printf','i',function(a,X){var s=format(X.M.str(V(a,0)),fw(a),X.M);X.sout(s);return s.length});
 lib('fprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);return X.fout(V(a,0),s)?s.length:-1});
 lib('sprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);X.M.put(V(a,0),s);return s.length});
 /* vprintf, vfprintf and vsprintf: the arguments from where a va_list points, a word at a time, doubles and long longs on an 8-byte boundary */
@@ -1665,13 +1726,13 @@ function memWords(M,ap){
   return {skip:function(n){ap+=4*n},word:function(){var v=M.ld(T.uint)(ap);ap+=4;return v},
     dbl:function(){ap=(ap+7)&~7;var v=M.ld(T.double)(ap);ap+=8;return v},ll:function(){ap=(ap+7)&~7;var v=M.ld(T.llong)(ap);ap+=8;return v}};
 }
-lib('vprintf','i',function(a,X){var s=format(X.M.str(V(a,0)),memWords(X.M,V(a,1)),X.M);X.out(1,s);return s.length});
+lib('vprintf','i',function(a,X){var s=format(X.M.str(V(a,0)),memWords(X.M,V(a,1)),X.M);X.sout(s);return s.length});
 lib('vfprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);return X.fout(V(a,0),s)?s.length:-1});
 lib('vsprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);X.M.put(V(a,0),s);return s.length});
 function fw(a,n){var A=Words(a);A.skip(1+(n||0));if(n)A.skip(0);return A}
-lib('puts','i',function(a,X){X.out(1,X.M.str(V(a,0))+'\n');return 0});
+lib('puts','i',function(a,X){X.sout(X.M.str(V(a,0))+'\n');return 0});
 lib('fputs','i',function(a,X){var s=X.M.str(V(a,0));return X.fout(V(a,1),s,'s')?s.length:-1}); /* the number of characters written */
-lib('putchar','i',function(a,X){X.out(1,String.fromCharCode(V(a,0)&255));return V(a,0)&255});
+lib('putchar','i',function(a,X){X.sout(String.fromCharCode(V(a,0)&255));return V(a,0)&255});
 lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255),'c')?V(a,0)&255:-1});
 lib('getchar','i',function*(a,X){return yield* X.getc(X.iob(0))},true);
 lib('getc fgetc','i',function*(a,X){return yield* X.getc(V(a,0))},true);
@@ -1718,8 +1779,10 @@ lib('fgetpos','i',function(a,X){var f=X.file(V(a,0));if(!f)throw new Sig(11,V(a,
 lib('fsetpos','i',function(a,X){return fseekTo(X,V(a,0),X.M.ld(T.int)(V(a,1)),0)});
 /* setbuf(stdout, NULL) and setvbuf(stdout, ...) with _IONBF or _IOLBF: what it writes into a pipe goes as it is written; _IOFBF holds even a
    terminal's lines. Both set stdio's pointer back to the start of its buffer: what it held and had not written is lost (the real one into a
-   pipe or a file; libc-port setbuf.c, setvbuf.c). A type it does not know leaves it fully buffered, with what it held */
-lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(o){X.lbuf=X.nbf=false;X.fbf=true}if(t!==0&&t!==4&&t!==64)return -1;if(o){X.drop();X.lbuf=t!==0;X.fbf=t===0;X.nbf=t===4}return 0});
+   pipe or a file; libc-port setbuf.c, setvbuf.c). A type it does not know leaves it fully buffered, with what it held. A size below 0 with
+   _IOFBF or _IOLBF (size_t here, so a huge one) gives 0, and the next write to the stream, or setvbuf on it again, is a Segmentation
+   fault (the real one under qemu-irix) */
+lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(X.badbuf[V(a,0)])throw new Sig(11);if(o){X.lbuf=X.nbf=false;X.fbf=true}if(t!==0&&t!==4&&t!==64)return -1;if(o){X.drop();X.lbuf=t!==0;X.fbf=t===0;X.nbf=t===4}if(t!==4&&(V(a,3)|0)<0)X.badbuf[V(a,0)]=true;return 0});
 lib('setbuf','v',function(a,X){if(V(a,0)===X.iob(1)){X.drop();X.lbuf=X.nbf=!V(a,1);X.fbf=false}}); /* a buffer of its own: a terminal's line-buffered still */
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
 lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
@@ -1859,10 +1922,11 @@ function build(units,X){
     var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
     function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
     if(direct&&!F&&/^(_?setjmp|_sigsetjmp|BSDsetjmp)$/.test(direct)&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
-      var sjAt=CURST,ea=args[0];CURF.sj=true;
+      var sjAt=CURST,ea=args[0],sa=direct==='_sigsetjmp'?args[1]:null,bsd=direct==='BSDsetjmp';CURF.sj=true;
       return {g:function*(){
         var env=ea?ea.s?ea.s():yield* ea.g():0,me=SJS[SJS.length-1];
         if(me&&me.v!==undefined&&me.at===sjAt){var v=me.v;me.v=undefined;LAST=v;return v}
+        if(sa||bsd)X.sjm[env]=bsd||(sa.s?sa.s():yield* sa.g())?X.hold:undefined; /* _sigstat_save(env, savemask) */
         if(sjAt.sjid===undefined){sjAt.sjid=SJSTMT.length;SJSTMT.push(sjAt)}
         if(me){M.st(T.int)(env+8,sjAt.sjid);M.st(T.int)(env+12,me.id)}
         LAST=0;return 0;
@@ -2152,7 +2216,7 @@ function run(prog,words,node){
   function toPipe(t){if(!pout.readers)throw new Sig(13);wq.push(t)}
   function room(n){return {get data(){return {length:pout.data.length+n>PIPSIZ?Infinity:0}},get readers(){return pout.readers},get writers(){return pout.writers}}} /* what the writer waits on: the pipe has room for n */
   function fits(){while(wq.length&&pout.data.length+wq[0].length<=PIPSIZ)pout.data+=wq.shift();return !wq.length}
-  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false,wq:wq,pin:pin,sigs:{},sset:{},pend:[],alarmAt:0,fds:{0:{std:0},1:{std:1},2:{std:2}}};
+  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false,wq:wq,pin:pin,sigs:{},act:{},hold:0,psig:0,chold:0,sjm:{},badbuf:{},pend:[],alarmAt:0,fds:{0:{std:0},1:{std:1},2:{std:2}}};
   X.freeFd=function(){for(var i=0;i<20;i++)if(!X.fds[i])return i;return -1}; /* the lowest descriptor not open */
   var outb=['',''],nextFile=3;
   X.out=function(fd,s){
@@ -2184,6 +2248,7 @@ function run(prog,words,node){
   }
   function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)P.typeLine(s,k?'err':undefined)}
   X.iob=function(i){return X.iobBase+16*i};
+  X.sout=function(s){if(X.badbuf[X.iob(1)])throw new Sig(11);X.out(1,s)}; /* printf, puts ...: stdout's stdio */
   X.file=function(a){
     if(a===X.iob(0))return X.files[0]||(X.files[0]={fd:0,buf:'',rd:true,tty:!IN&&!pin});
     if(a===X.iob(1))return X.files[1]||(X.files[1]={fd:1,wr:true});
@@ -2192,7 +2257,7 @@ function run(prog,words,node){
   };
   X.fout=function(a,s,how){ /* how: 's' fputs, 'c' putc and fputc, 'w' write(2) on the stream's descriptor */
     var f=X.file(a);
-    if(!f)throw new Sig(11,a);
+    if(!f||how!=='w'&&X.badbuf[a])throw new Sig(11,a);
     if(!f.wr)return false;
     if(f.fd===1||f.fd===2){X.out(f.fd,s);return true}
     if(f.rs!==undefined&&how!=='w'){ /* an "r+", "w+" or "a+" stream written after a read with no fseek between: stdio puts it into its read buffer
@@ -2374,14 +2439,20 @@ function run(prog,words,node){
     for(;;){if(r.done)return r.value;inp=yield r.value;r=g.next(inp)}
   }
   X.deliver=function*(s){
+    var b=sbit(s);
+    if(X.hold&b){X.psig=(X.psig|b)>>>0;return} /* held: it waits */
     var h=X.sigs[s]>>>0;
-    if(h===1||h===2)return; /* ignored, or held */
+    if(h===1||h===2)return; /* ignored, or SIG_HOLD given to signal() */
     if(h===0){if(SIGNONE[s])return;throw new Sig(s)}
-    if(!X.sset[s]&&s!==4&&s!==5&&s!==19)X.sigs[s]=0;
+    var old=X.hold,m=X.act[s],held=m===undefined&&X.chold&b;
+    if(m!==undefined)X.hold=(X.hold|m|b)>>>0;else if(held)X.hold=(X.hold|b)>>>0;else if(s!==4&&s!==5&&s!==19)X.sigs[s]=0;
     yield* X.callPtr(h,[{v:s,t:T.int}]);
+    if(m!==undefined)X.hold=old;else if(held)X.hold=(X.hold&~b)>>>0;
     X.woke=true;
+    yield* X.unheld();
   };
-  function intTrap(){return (X.sigs[2]>>>0)!==0}
+  X.unheld=function*(){var n;while((n=(X.psig&~X.hold)>>>0)){var s=1;while(!(n&1)){n>>>=1;s++}X.psig=(X.psig&~sbit(s))>>>0;yield* X.deliver(s)}};
+  function intTrap(){return (X.sigs[2]>>>0)!==0||!!(X.hold&2)}
   var ALRM={alarm:true};
   function slice(){
     var t=Date.now(),n=0;RUNNING=me;
@@ -2401,8 +2472,8 @@ function run(prog,words,node){
           var tok=me.tok=(me.tok||0)+1; /* an alarm that comes while it waits for the line ends the read */
           if(X.alarmAt)setTimeout(function(){if(me.state==='ask'&&me.tok===tok&&X.alarmAt)P.endRead(ALRM)},Math.max(0,X.alarmAt-clockMs()));
           P.ask(pr,function(l){
-            if(l===ALRM){X.alarmAt=0;X.pend.push(14);input=(X.sigs[14]>>>0)===1?{again:true}:{intr:true};more();return}
-            if(l===P.INT){if(!intTrap())return;if((X.sigs[2]>>>0)===1)input={again:true};else{X.pend.push(2);input={intr:true}}more();return} /* ^C at the read, SIGINT caught or ignored */
+            if(l===ALRM){X.alarmAt=0;X.pend.push(14);input=(X.sigs[14]>>>0)===1||X.hold&sbit(14)?{again:true}:{intr:true};more();return}
+            if(l===P.INT){if(!intTrap())return;if((X.sigs[2]>>>0)===1)input={again:true};else{X.pend.push(2);input=X.hold&2?{again:true}:{intr:true}}more();return} /* ^C at the read, SIGINT caught, ignored or held */
             input=l;more();
           },intTrap());
           return;
@@ -2545,6 +2616,7 @@ function driver(a,raw,words){
       if(!u){bad++;return}
       if(Pi){var L=u.filter(function(l){return !/^# \d+ "/.test(l)});if(!P.writeFile(base+'.i',L,false)){err('acpp: '+base+'.i: Permission denied');bad++}}
       else u.forEach(function(l){P.typeLine(l)});
+      if(u.errs)bad++; /* -cckr: listed, but cpp's errors still make it fail */
       if(verbose)times(2);return;
     }
     if(verbose)times(Math.max(4,Math.round((u&&u.size||600)/200)));
@@ -2687,9 +2759,22 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
     return null;
   }
   var toks;
-  try{toks=preprocess(f,files,opts,diag)}catch(e){if(e instanceof Stop){if(onCpp)onCpp(false);return null}throw e}
+  try{toks=preprocess(f,files,E&&opts.kr?Object.assign({},opts,{marks:true}):opts,diag)}catch(e){if(e instanceof Stop){if(onCpp)onCpp(false);return null}throw e}
   if(onCpp)onCpp(!!toks&&!diag.errs);
   if(!toks)return null;
+  if(E&&opts.kr){ /* /usr/lib/cpp's listing: "# 1" and then a line for each line of the file (a directive's empty), the text with the line's
+    own indentation; where lines were skipped, nothing for them and "# n" where it goes on (cpp.c sayline) */
+    var o=[],line=0,cur=null,last=null,seen={};
+    function to(n){if(cur!==null)o.push(cur);for(var k=line+1;k<n;k++)o.push('');line=n;cur=''}
+    function enter(f,n){if(cur!==null)o.push(cur);var first=!seen[f];seen[f]=1;o.push('# '+(first?1:n)+' "'+f+'"');last=f;line=first?1:n;cur=''}
+    toks.forEach(function(t){
+      if(t.t==='mark'){if(t.file!==last){enter(t.file,t.line);if(line===t.line)return}if(line<t.from)to(t.from);o.push('# '+t.line+' "'+t.file+'"');line=t.line;cur='';return}
+      if(t.file!==last)enter(t.file,t.line);
+      if(t.line!==line)to(t.line);
+      cur+=(cur===''?t.lead!==undefined?t.lead:typeof t.src==='string'?/^\s*/.exec(t.src)[0]:'':t.ws?' ':'')+(t.fnx?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v);
+    });
+    if(cur!==null)o.push(cur);o.errs=diag.errs;return o;
+  }
   if(E){var o=[],line=0,cur='',last=null;toks.forEach(function(t){if(t.file!==last||t.line!==line){if(cur)o.push(cur);cur='';if(t.file!==last)o.push('# '+t.line+' "'+t.file+'"');else for(var k=line+1;k<t.line&&k<line+8;k++)o.push('');last=t.file;line=t.line}cur+=(cur&&t.ws?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v)});if(cur)o.push(cur);return o}
   if(diag.errs)return null; /* acpp failed: the driver stops there */
   var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
