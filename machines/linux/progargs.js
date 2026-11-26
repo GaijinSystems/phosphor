@@ -220,6 +220,17 @@ var VTNUM={cols:80,lines:24,it:8,colors:-1,pairs:-1,lm:0,vt:-1},VTBOOL={am:1,mir
   dch:function(n){return '\x1b['+n+'P'},dl:function(n){return '\x1b['+n+'M'},il:function(n){return '\x1b['+n+'L'},ech:function(n){return '\x1b['+n+'X'},
   csr:function(a,b){return '\x1b['+(+a+1)+';'+(+b+1)+'r'}};
 var CUP='\x1b[%i%p1%d;%p2%dH';
+function tiOut(term,reset){ /* tput init and reset: reset_cmd.c's strings (rs1 or is1, rs2 or is2, mgc, the rf or if file, rs3 or is3) as tset sends them, but to
+                               standard output and without tset's \r; status 0 (real trixie: f15-debb/real/c2.raw, c3.raw) */
+  P.queue(function(){if(!D.tiInit)return P.load(['progs-mz.js'])});
+  P.queue(function(){if(D.tiInit&&!D.terminfo)return P.load(['terminfo.js'])});
+  P.queue(function(){
+    var o=D.tiInit?D.tiInit(term,reset):null;if(o===null){err('tput: unknown terminal "'+term+'"');st(3);return}if(!o)return; /* a description terminfo.js does not have */
+    var tty=!P.piped(),L=o.split('\n'),last=L.pop();
+    L.forEach(function(l){P.typeLine(l,null,null,tty?{glass:true}:{raw:true})});
+    if(last)P.typeLine(last,null,null,tty?{glass:true,open:true}:{raw:true,open:true});
+  });
+}
 function tput(a,raw,w){
   var term=(D.envAll().TERM||'vt220'),i=0;
   /* tput.c check_aliases: run as reset, init or clear (a link or a copy by that name), it is that command, getopt "T:Vvx" (no -S),
@@ -233,16 +244,16 @@ function tput(a,raw,w){
     P.exec('tput --bogus');return;
   }
   if(alias){
-    if(alias!=='clear'&&P.stdin()){err(alias+': terminal attributes: No such device or address');err('');st(10);return} /* reset and init need the terminal on their input */
-    if(alias!=='init'){if(!P.piped())P.clear();else open(alias==='clear'?VT220.clear.replace(/\$<[^>]*>/g,''):VT220.rs1);}
+    if(alias!=='clear')tiOut(term,alias==='reset'); /* the login has its terminal as the controlling one, whatever its input is: no "terminal attributes" error */
+    else if(!P.piped())P.clear();else open(VT220.clear.replace(/\$<[^>]*>/g,''));
     if(i>=a.length)return;
   }
   var cap=a[i],args=a.slice(i+1);
   if(cap===undefined){P.exec('tput');return}
+  if(cap==='init'||cap==='reset'){tiOut(term,cap==='reset');return} /* from terminfo.js, which knows more terminals than the table below */
   var xterm=/^xterm/.test(term);
   if(!/^(vt220|vt100|vt102|xterm|xterm-256color|linux|dumb|ansi)$/.test(term)){err('tput: unknown terminal "'+term+'"');st(3);return}
   if(cap==='longname'){open(xterm?'xterm terminal emulator (X Window System)':term==='vt220'?'DEC VT220':term);return}
-  if(cap==='init'||cap==='reset'){if(cap==='reset')err('tput: terminal attributes: No such device or address');return}
   if(P.has(VTNUM,cap)){var v=VTNUM[cap];
     if(cap==='cols')v=+(D.envAll().COLUMNS)||(D.TT&&D.TT.cols)||80;if(cap==='lines')v=+(D.envAll().LINES)||(D.TT&&D.TT.rows)||24;
     if(cap==='colors')v=xterm?(/256/.test(term)?256:8):-1;

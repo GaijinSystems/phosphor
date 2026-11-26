@@ -183,7 +183,7 @@ function diff(W,me,merge){ /* me: the name it goes by (sdiff runs it too); merge
       case 'tabsize':if(!/^\d+$/.test(v)||+v<1)return usage('invalid tabsize \''+v+'\'');o.tabsize=+v;break;
       case 'color':o.color=false;break; /* colours are for terminals that show them; this one shows none */
       case 'help':P.say(HELP);return 'done';
-      case 'version':P.versionOf('diff',['--version']);return 'done';
+      case 'version':P.versionOf('diff',['--version'],true);return 'done';
     }
   }
   for(var k=0;k<W.length;k++){
@@ -205,7 +205,7 @@ function diff(W,me,merge){ /* me: the name it goes by (sdiff runs it too); merge
     var shortSw='';
     for(var j=1;j<x.length;j++){
       var c=x.charAt(j);
-      if('qscuenyLiEZbwBarNPtTpdv'.indexOf(c)>=0){if(c==='v'){P.versionOf('diff',['--version']);return}var r2=opt(c);if(r2===false||r2==='done')return;shortSw+=c;continue}
+      if('qscuenyLiEZbwBarNPtTpdv'.indexOf(c)>=0){if(c==='v'){P.versionOf('diff',['--version'],true);return}var r2=opt(c);if(r2===false||r2==='done')return;shortSw+=c;continue}
       if('CUWDIFxXS'.indexOf(c)>=0){var a=j+1<x.length?x.slice(j+1):W[++k];if(a===undefined){usage('option requires an argument -- \''+c+'\'');return}if(c==='C'||c==='U'){if(!/^\d+$/.test(a)){usage('invalid context length \''+a+'\'');return}}if(opt(c,a)===false)return;sw.push('-'+c+a);break}
       if(/[0-9]/.test(c)){var mm=/^\d+/.exec(x.slice(j));o.oc=+mm[0];j+=mm[0].length-1;continue}
       usage('invalid option -- \''+c+'\'');return;

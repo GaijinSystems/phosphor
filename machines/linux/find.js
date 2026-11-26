@@ -138,7 +138,7 @@ function find(W){
     break;
   }
   if(W[i]==='--help'){P.say(FHELP);return}
-  if(W[i]==='--version'){P.versionOf('find',['--version']);return}
+  if(W[i]==='--version'){P.versionOf('find',['--version'],true);return}
   var starts=[];
   for(;i<W.length;i++){var w=W[i];if(w.charAt(0)==='-'&&w!=='-'||w==='('||w==='!')break;starts.push(w)}
   var T=W.slice(i),ti=0;
@@ -493,7 +493,7 @@ function xargs(W){
       case 'x':o.x=true;break;
       case 'S':show=true;break;
       case 'H':P.say(XHELP);return false;
-      case 'V':P.versionOf('xargs',['--version']);return false;
+      case 'V':P.versionOf('xargs',['--version'],true);return false;
     }
   }
   for(;k<W.length;k++){

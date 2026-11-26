@@ -1198,7 +1198,7 @@ function tarMain(a,raw,w){
       else if(k==='file')file=arg();else if(k==='directory')dir=arg();else if(k==='verbose')verb++;else if(k==='gzip'||k==='gunzip'||k==='ungzip')comp='gzip';
       else if(k==='bzip2')comp='bzip2';else if(k==='xz')comp='xz';else if(k==='zstd')comp='zstd';else if(k==='auto-compress')auto=true;else if(k==='to-stdout')toOut=true;
       else if(k==='keep-old-files')keepOld=true;else if(k==='exclude')excl.push(arg());else if(k==='absolute-names')absNames=true;
-      else if(k==='help'){tarHelp();return}else if(k==='version'){P.versionOf('tar',['--version']);return}
+      else if(k==='help'){tarHelp();return}else if(k==='version'){P.versionOf('tar',['--version'],true);return}
       else if(k==='usage'){say(['Usage: tar [-AcdrtuxGnSkUWOmpsMBiajJzZhPlRvwo?] [-g FILE] [-C DIR] [-T FILE] [-V WORD] [-X FILE] [-f ARCHIVE]','            [--create] [--extract] [--list] [--file=ARCHIVE] [--verbose] [--gzip] [--bzip2] [--xz]','            [--zstd] [--directory=DIR] [--exclude=PATTERN] [--to-stdout] [--help] [--usage] [--version] [FILE...]']);return}
       else if(/^(preserve-permissions|same-permissions|same-owner|no-same-owner|numeric-owner|overwrite|totals|no-recursion|recursion|wildcards|show-transformed-names)$/.test(k)){}
       else{usage("unrecognized option '"+x+"'");return}

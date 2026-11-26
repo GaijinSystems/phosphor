@@ -47,9 +47,9 @@ var BOOT=null,STK=[],RUN=0; /* the shells su started, newest last: what each say
 P.setup(function(){
   BOOT=new Date(P.st.login.getTime()-52e3); /* the machine came up as the terminal did */
   P.env.SHLVL='1'; /* bash's shell level: the login shell's is 1 */
-  /* what the console login adds: pam_systemd's session (XDG_*), pam_motd's mark that it showed the message of the day, and the skel
-     .bashrc's eval "$(dircolors -b)" (coreutils 9.7's database, which knows TERM=vt220) */
-  P.env.XDG_SESSION_ID='1';P.env.XDG_RUNTIME_DIR='/run/user/1001';P.env.XDG_SESSION_TYPE='tty';P.env.XDG_SESSION_CLASS='user';P.env.MOTD_SHOWN='pam';
+  /* what the console login adds: pam_systemd's session (XDG_*, and the user bus dbus-user-session gives it: booted trixie's /proc/$$/environ),
+     pam_motd's mark that it showed the message of the day, and the skel .bashrc's eval "$(dircolors -b)" (coreutils 9.7's database, which knows TERM=vt220) */
+  P.env.XDG_SESSION_ID='1';P.env.XDG_RUNTIME_DIR='/run/user/1001';P.env.XDG_SESSION_TYPE='tty';P.env.XDG_SESSION_CLASS='user';P.env.MOTD_SHOWN='pam';P.env.DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1001/bus';
   P.env.LS_COLORS='rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.7z=01;31:*.ace=01;31:*.alz=01;31:*.apk=01;31:*.arc=01;31:*.arj=01;31:*.bz=01;31:*.bz2=01;31:*.cab=01;31:*.cpio=01;31:*.crate=01;31:*.deb=01;31:*.drpm=01;31:*.dwm=01;31:*.dz=01;31:*.ear=01;31:*.egg=01;31:*.esd=01;31:*.gz=01;31:*.jar=01;31:*.lha=01;31:*.lrz=01;31:*.lz=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.lzo=01;31:*.pyz=01;31:*.rar=01;31:*.rpm=01;31:*.rz=01;31:*.sar=01;31:*.swm=01;31:*.t7z=01;31:*.tar=01;31:*.taz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tgz=01;31:*.tlz=01;31:*.txz=01;31:*.tz=01;31:*.tzo=01;31:*.tzst=01;31:*.udeb=01;31:*.war=01;31:*.whl=01;31:*.wim=01;31:*.xz=01;31:*.z=01;31:*.zip=01;31:*.zoo=01;31:*.zst=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.jxl=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:';
   if(!document.getElementById('p9-bold')){var st=document.createElement('style');st.id='p9-bold';st.textContent='.line .k1{font-weight:bold}.line .k2{background:var(--phos);color:#020603;text-shadow:none}.line .k4{text-decoration:underline;text-underline-offset:.15em}';document.head.appendChild(st)} /* the VT220's bold, which ls --color asks for (\u0005 1), its reverse video, nano's bars (\u0005 2), and its underline, a manual page's (\u0005 4) */
   P.umask(2); /* pam_umask at login: login.defs' 022, with the group's bits as the owner's (USERGROUPS_ENAB: the guest's group is the guest's own) */
@@ -383,8 +383,37 @@ var HELPN={},VERN={};
   'systemd-delta systemd-detect-virt systemd-escape systemd-firstboot systemd-hwdb systemd-id128 systemd-inhibit systemd-machine-id-setup '+
   'systemd-mount systemd-notify systemd-path systemd-run systemd-socket-activate systemd-stdio-bridge systemd-sysext systemd-sysusers '+
   'systemd-tmpfiles systemd-tty-ask-password-agent systemd-umount systemd-vpick timedatectl udevadm varlinkctl').split(' ').forEach(function(w){VERN[w]=1});
-function helpsSay(name,k){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText(name,k)})} /* helps.js, loaded the first time */
-P.versionOf=function(name,args){ /* --version or --help given to a program (before any --): what it prints, and true; false for one that has none here.
+function helpsSay(name,k,np){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText(name,k,np)})} /* helps.js, loaded the first time */
+/* systemd's programs take -h as --help (getopt_long's "h" with "help"): the same text, paged the same (real trixie: -h and --help
+   the same for all 41 of them), and --no-pager before it keeps it off the pager */
+var SDH={};'busctl hostnamectl journalctl kernel-install localectl loginctl networkctl run0 systemctl systemd-ac-power systemd-analyze systemd-ask-password systemd-cat systemd-cgls systemd-cgtop systemd-confext systemd-creds systemd-cryptenroll systemd-cryptsetup systemd-delta systemd-detect-virt systemd-escape systemd-firstboot systemd-hwdb systemd-id128 systemd-inhibit systemd-machine-id-setup systemd-mount systemd-notify systemd-path systemd-run systemd-socket-activate systemd-stdio-bridge systemd-sysext systemd-sysusers systemd-tmpfiles systemd-tty-ask-password-agent systemd-umount systemd-vpick timedatectl udevadm varlinkctl'.split(' ').forEach(function(w){SDH[w]=1});
+/* the compatibility programs systemd-sysv links to systemctl (systemctl-compat-halt.c, -shutdown.c, -sysv.c): their --help, anywhere among the
+   words as getopt_long permutes them; halt's names the action the options before it chose. As systemd 257 prints them on a terminal */
+function compatHelp(base,args,hp){
+  var E='\u001b[',A={halt:'Halt',reboot:'Reboot',poweroff:'Power off'},act=base,L;
+  function see(m){return 'See the \u001b]8;;man:'+m+'\u001b\\'+m+' man page\u001b]8;;\u001b\\ for details.'}
+  function hi(t,red){return E+(red?'0;1;31m':'0;1;39m')+t+E+'0m'}
+  var wall="     --no-wall   Don't send wall message before halt/power-off/reboot";
+  if(A[base]){
+    args.slice(0,hp).forEach(function(x){if(x==='-p'||x==='--poweroff')act='poweroff';else if(x==='--halt')act='halt';else if(x==='--reboot')act='reboot'});
+    L=[base+' [OPTIONS...]'+(act==='reboot'?' [ARG]':''),'',hi(A[act]+' the system.'),'','Options:','     --help      Show this help','     --halt      Halt the machine',
+      '  -p --poweroff  Switch off the machine','     --reboot    Reboot the machine','  -f --force     Force immediate halt/power-off/reboot',
+      "  -w --wtmp-only Don't halt/power-off/reboot, just write wtmp record","  -d --no-wtmp   Don't write wtmp record",wall,'',
+      hi("This is a compatibility interface, please use the more powerful 'systemctl "+act+"' command instead.",true),'',see('halt(8)')];
+  }
+  else if(base==='shutdown')L=['shutdown [OPTIONS...] [TIME] [WALL...]','',hi('Shut down the system.'),'','Options:','     --help      Show this help','  -H --halt      Halt the machine',
+      '  -P --poweroff  Power-off the machine','  -r --reboot    Reboot the machine','  -h             Equivalent to --poweroff, overridden by --halt',
+      "  -k             Don't halt/power-off/reboot, just send warnings",wall,'  -c             Cancel a pending shutdown','     --show      Show pending shutdown','',
+      E+"0;1;31mThis is a compatibility interface, please use the more powerful 'systemctl halt',","'systemctl poweroff', 'systemctl reboot' commands instead."+E+'0m','',see('shutdown(8)')];
+  else if(base==='telinit')L=['telinit [OPTIONS...] COMMAND','',hi('Send control commands to the init daemon.'),'','Commands:','  0              Power-off the machine','  6              Reboot the machine',
+      '  2, 3, 4, 5     Start runlevelX.target unit','  1, s, S        Enter rescue mode','  q, Q           Reload init daemon configuration','  u, U           Reexecute init daemon','',
+      'Options:','     --help      Show this help',wall,'',see('telinit(8)')];
+  else if(base==='runlevel')L=['runlevel [OPTIONS...]','',hi('Prints the previous and current runlevel of the init system.'),'','Options:','     --help      Show this help','',see('runlevel(8)')];
+  else return false;
+  P.queue(function(){if(!D.sdText)return P.load(['helps.js'])});P.queue(function(){if(D.sdText)D.sdText(base,'h',L)});
+  return true;
+}
+P.versionOf=function(name,args,own){ /* --version or --help given to a program (before any --): what it prints, and true; false for one that has none here (own: the program asks it itself).
   A builtin given --help as its first word (bash's CHECK_HELPOPT) prints what help says of it, status 2; echo, true, false, test, [ and : take none */
   var at=args.indexOf('--version'),hp=args.indexOf('--help'),dd=args.indexOf('--');
   if(dd>=0){if(at>dd)at=-1;if(hp>dd)hp=-1}
@@ -395,7 +424,12 @@ P.versionOf=function(name,args){ /* --version or --help given to a program (befo
     return false;
   }
   function opt(i,any){if(any)return true;for(var j=0;j<i;j++)if(args[j].charAt(0)!=='-')return false;return true} /* only options before it */
-  if(hp>=0&&(at<0||hp<at)&&P.has(HELPN,name)&&opt(hp,HELPN[name])){helpsSay(name,'h');return true}
+  var s0=String(P.source()||'').trim().split(/\s+/)[0].replace(/['"\\\uE036]/g,''),w0=s0.indexOf('/')>=0&&!/[$`]/.test(s0)?s0:name,sh=P.has(SDH,name)&&w0.replace(/.*\//,'')===name?args.indexOf('-h'):-1; /* the word it was run by */
+  if(sh>=0&&!(dd>=0&&sh>dd)&&(hp<0||sh<hp))hp=sh;
+  if(!own&&w0.indexOf('/')<0&&/sbin$/.test(P.paths[w0]||'')&&!inPath(w0)&&(hp>=0||at>=0)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return true} /* not in the guest's PATH: not found, --help or not */
+  if(!own&&hashRun(w0,args))return true;
+  if(hp>=0&&(name==='systemctl'||name===w0.replace(/.*\//,''))&&compatHelp(w0.replace(/.*\//,''),args,hp))return true;
+  if(hp>=0&&(at<0||hp<at)&&P.has(HELPN,name)&&opt(hp,HELPN[name])){helpsSay(name,'h',P.has(SDH,name)&&args.slice(0,hp).indexOf('--no-pager')>=0);return true}
   if(hp>=0&&at<0&&P.has(HELPN,name))return 'run'; /* after its first operand: the program's own (env ls --help runs ls --help) */
   if(at<0||hp>=0&&hp<at&&P.has(HELPN,name))return false;
   if(P.has(VERN,name)&&opt(at,HELPN[name]!==0)){helpsSay(name,'v');return true}
@@ -411,6 +445,86 @@ P.versionOf=function(name,args){ /* --version or --help given to a program (befo
 /* ---------- the shell ---------- */
 var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','eval','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
 P.builtin=function(w){return BUILTIN.has(w)}; /* the shell's own commands: it forks for none of them */
+BUILTIN.add('hash');
+/* the shells' tables of programs found in PATH (bash 5.2's hashcmd.c and hash.def; dash's exec.c): the name typed, the file a search of PATH
+   found and, in bash, its hits, one more for each time it is looked up (the run, type, command -v, hash -t). bash lists them as hashlib.c keeps
+   them: FNV-1 of the name into 256 buckets, the newest first in a bucket; dash in 31 buckets of its own hash, the oldest first. What a pipeline's
+   command, ( ), $( ) or & finds is that process's, not the shell's; a program run by another (env, sudo, xargs) is not looked up by the shell.
+   A PATH other than the one the table was filled under empties it (an assignment to PATH, as sv_path's phash_flush). Each shell at the
+   terminal has its own table, and so has a script or bash -c, starting empty (real trixie: f16-deb/real/c1.out, c3.out) */
+var HT={},NOHASH=0;
+function htab(){
+  var S=P.bourne.shells(),k=P.inScript()?'s'+P.bourne.depth():S.length?'t'+S[S.length-1].pid:'login',path=P.has(P.env,'PATH')?String(P.env.PATH):'';
+  if(!P.inScript())Object.keys(HT).forEach(function(q){if(q.charAt(0)==='s')delete HT[q]});
+  if(!P.subshell())delete HT.fork;
+  if(!HT[k]||HT[k].path!==path)HT[k]={path:path,m:new Map()};
+  if(P.subshell()){if(!HT.fork)HT.fork={path:path,m:new Map(HT[k].m)};return HT.fork.m} /* ( ), a pipeline's command: a copy of the shell's, its own to change */
+  return HT[k].m;
+}
+function hashFind(x){var h=P.pathFind(x,function(n){return n.type==='f'&&P.execOk(n)});return h?h.path:null} /* find_user_command */
+function hashed(x,hit){var e=SETO.hashall&&x.indexOf('/')<0?htab().get(x):null;if(e&&hit&&!P.subshell())e.hits++;return e?e.path:null} /* phash_search, one hit more */
+function hashPut(x,path,hits){var m=htab();m.delete(x);m.set(x,{path:path,hits:hits})}
+function hashOrder(m){ /* the table in the order the shell walks it */
+  var K=Array.from(m.keys());
+  if(P.bourne.dash())return K.map(function(k,i){var h=k.charCodeAt(0)<<4;for(var j=0;j<k.length;j++)h+=k.charCodeAt(j);return [(h&0x7fff)%31,i,k]}).sort(function(x,y){return x[0]-y[0]||x[1]-y[1]}).map(function(x){return x[2]});
+  return K.map(function(k,i){return [fnv(k)&255,i,k]}).sort(function(x,y){return x[0]-y[0]||y[1]-x[1]}).map(function(x){return x[2]});
+}
+function hashRun(w0,args){ /* a program the shell looked for in PATH: in the table, one hit more. One the table has at another path (hash -p) runs from there */
+  if(!SETO.hashall||NOHASH||P.subshell()||w0.indexOf('/')>=0)return false;
+  var m=htab(),e=m.get(w0),f=hashFind(w0);
+  if(e){e.hits++;if(e.path!==f){P.exec([P.shQuote(e.path)].concat(args.map(P.shQuote)).join(' '));return true}return false}
+  if(f)m.set(w0,{path:f,hits:1});
+  return false;
+}
+D.hashed=hashed;
+P.fallback=function(word,s,args){ /* a name only the table knows (hash -p /bin/echo myecho): run from where it says */
+  var p=hashed(word,true);if(!p)return false;
+  P.exec([P.shQuote(p)].concat(args.map(P.shQuote)).join(' '));return true;
+};
+(function(){var ex=P.exec;P.exec=function(line,own){ /* a program running another: no lookup of the shell's (command's own line is the shell's) */
+  if(own||String(line).indexOf('\\'+P.fn.skip)===0)return ex.apply(this,arguments);
+  P.queue(function(){NOHASH++});var r=ex.apply(this,arguments);P.queue(function(){NOHASH=Math.max(0,NOHASH-1)},true);return r}})();
+cmd('hash','','remember or display program locations','hash [-lr] [-p pathname] [-dt] [name ...]','remembers where each program named is (the shell does so itself for each one it runs), or with no names lists those it remembers and how often each was used. -r forgets them all, -d one, -t shows where one is, -p pathname puts one where you say.',function(a,raw,w){
+  var me=P.bashAt()+'hash: ',W=w.slice(1),i=0,o={},p=null,st=0,fail=function(n){P.queue(function(){P.status(n)})};
+  if(P.bourne.dash()){ /* dash 0.5.12's hashcmd: -r only; the table as paths */
+    for(;i<W.length&&/^-./.test(W[i]);i++){if(W[i]==='--'){i++;break}var bad=W[i].slice(1).replace(/r/g,'');if(bad){err(me+'Illegal option -'+bad.charAt(0));fail(2);return}o.r=1}
+    if(o.r)htab().clear();
+    var m0=htab();
+    if(i>=W.length&&!o.r){lines(hashOrder(m0).map(function(k){return m0.get(k).path}));return}
+    W.slice(i).forEach(function(x){if(BUILTIN.has(x)||P.fn.has(x)||x.indexOf('/')>=0)return;var f=hashFind(x);if(f)hashPut(x,f,0);else{err(me+x+': not found');st=1}});
+    if(st)fail(1);return;
+  }
+  if(!SETO.hashall){err(me+'hashing disabled');fail(1);return}
+  for(;i<W.length&&/^-./.test(W[i]);i++){ /* internal_getopt "dlp:rt" */
+    if(W[i]==='--'){i++;break}
+    for(var j=1;j<W[i].length;j++){var c=W[i].charAt(j);
+      if(c==='p'){p=j+1<W[i].length?W[i].slice(j+1):W[++i];if(p===undefined){err(me+'-p: option requires an argument');err('hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]');fail(2);return}break}
+      if('dlrt'.indexOf(c)<0){err(me+'-'+c+': invalid option');err('hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]');fail(2);return}
+      o[c]=1}
+  }
+  var N=W.slice(i);
+  if(!N.length&&(o.d||o.t)){err(me+(o.d?'-d':'-t')+': option requires an argument');fail(1);return}
+  var m=htab();
+  if(!N.length&&!o.r){
+    if(!m.size){if(!o.l)P.typeLine('hash: hash table empty');return}
+    var K=hashOrder(m);
+    lines(o.l?K.map(function(k){return 'builtin hash -p '+P.shQuote(m.get(k).path)+' '+k}):['hits\tcommand'].concat(K.map(function(k){return String(m.get(k).hits).padStart(4)+'\t'+m.get(k).path})));
+    return;
+  }
+  if(o.r)m.clear();
+  if(o.t){ /* list_hashed_filename_targets: each one looked up (a hit) */
+    N.forEach(function(x){var t=hashed(x,true);if(!t){err(me+x+': not found');st=1;return}P.typeLine(o.l?'builtin hash -p '+t+' '+x:N.length>1?x+'\t'+t:t)});
+    if(st)fail(1);return;
+  }
+  N.forEach(function(x){
+    if(x.indexOf('/')>=0)return; /* absolute_program */
+    if(p!==null){var pn=P.find(p),e0=m.get(x);if(pn&&pn.type==='d'){err(me+p+': Is a directory');st=1}else if(e0){e0.path=p;e0.hits=0}else m.set(x,{path:p,hits:0});return} /* phash_insert: one it has keeps its place */
+    if(o.d){if(!m.has(x)){err(me+x+': not found');st=1}else m.delete(x);return}
+    if(P.fn.has(x)||BUILTIN.has(x))return; /* add_hashed_command: a function or builtin is none of its business */
+    m.delete(x);var f=hashFind(x);if(f)hashPut(x,f,0);else{err(me+x+': not found');st=1}
+  });
+  if(st)fail(1);
+});
 /* bash's own variables, worked out when they are read (variables.c): its version, where it is, the machine's name, who is running it and its
    parent. The login shell's parent is login (the serial getty's process); a shell started from another has that one as its parent. dash sets PPID only */
 function uidOf(u){var r=idOf(u);return r?r.uid:1001}
@@ -750,6 +864,7 @@ cmd('type','','display information about command type','type [-afptP] name [name
     if(!force&&dash&&DASHSPECIAL.indexOf(x)>=0){say('builtin',x+' is a special shell builtin');if(!all)return}
     else if(!force&&BUILTIN.has(x)&&!(dash&&DASHNOT.indexOf(x)>=0)){say('builtin',x+' is a shell builtin');if(!all)return}
     if(x.indexOf('/')>=0){var n=P.find(x);if(n&&n.type!=='d'&&/x/.test(P.modeOf(n)))say('file',x+' is '+x,x)}
+    else if((!all||force)&&!(dash&&force)&&hashed(x,true)){var hx=hashed(x);say('file',dash?x+' is a tracked alias for '+hx:x+' is hashed ('+hx+')',hx)} /* describe_command: the table first, unless -a */
     else{
       var F=[],f=where(x);
       if(f){
@@ -779,13 +894,14 @@ cmd('command','','execute a simple command or display information about commands
         if(al)P.typeLine(x+' is aliased to `'+al.to+"'");
         else if(fn)(P.bourne.dash()?[x+' is a shell function']:[x+' is a function'].concat(P.fn.text(x))).forEach(function(l){P.typeLine(l)});
         else if(BUILTIN.has(x))P.typeLine(x+' is a shell builtin');
+        else if((f=hashed(x,true)))P.typeLine(P.bourne.dash()?x+' is a tracked alias for '+f:x+' is hashed ('+f+')');
         else if((f=where(x)))P.typeLine(x+' is '+f);
         else{err((P.bourne.dash()?'bash: ':P.bashAt())+'command: '+x+': not found');bad=true}
       }
       else if(al)P.typeLine("alias "+x+"='"+al.to+"'");
       else if(fn||BUILTIN.has(x))P.typeLine(x);
       else if(x.indexOf('/')>=0&&P.find(x)&&P.find(x).type!=='d')P.typeLine(x);
-      else if((f=where(x)))P.typeLine(f);
+      else if((f=hashed(x,true)||where(x)))P.typeLine(f);
       else bad=true;
     });
     if(bad&&!any)P.status(1);
@@ -1152,7 +1268,7 @@ cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... 
     break;
   }
   var no=un.filter(function(k){return !k||k.indexOf('=')>=0})[0]; /* unsetenv's EINVAL */
-  if(no!==undefined){err("env: cannot unset '"+no+"': Invalid argument");P.queue(function(){P.status(125)});return}
+  if(no!==undefined){err('env: cannot unset '+lq(no)+': Invalid argument');P.queue(function(){P.status(125)});return}
   for(;i<W.length&&/^[^=]+=/.test(W[i]);i++)set.push(W[i]);
   var E=clear?Object.create(null):envAll();
   if(!clear&&!P.bourne.dash()&&!envChild('env'))E._='/usr/bin/env'; /* bash puts the program's path in $_ of what it runs; dash does not, nor env itself */
@@ -1442,7 +1558,7 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
         var m=/^\s*\+?(0x[0-9a-f]+|0[0-7]*|[1-9]\d*)([bB]?)$/i.exec(v);if(!m)return null;
         var d=m[1];return BigInt(/^0x/i.test(d)?d:/^0[0-7]/.test(d)?'0o'+d.slice(1):d)*(m[2]==='b'?512n:m[2]==='B'?1024n:1n);
       },
-      over=function(v){undo("invalid integer argument: '"+v+"': Value too large for defined data type")}; /* integer_arg: more than the setting's maximum */
+      over=function(v){undo('invalid integer argument: '+lq(v)+': Value too large for defined data type')}; /* integer_arg: more than the setting's maximum */
   var warned=false;
   function undo(m,help){TT=JSON.parse(was);if(help)bad(m);else{err('stty: '+m);P.queue(function(){P.status(1)})}} /* a setting that is wrong: none of them is made */
   function set(t,inner){ /* one setting: false if there is no such. inner: a combination's own, which may set a character (name=code) */
@@ -1464,21 +1580,21 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
     var s=S[j];
     if(TCC.indexOf(s)>=0||s==='min'||s==='time'||/^(ispeed|ospeed|rows|cols|columns|line)$/.test(s)){
       var v=S[++j];
-      if(v===undefined){undo("missing argument to '"+s+"'",true);return}
+      if(v===undefined){undo('missing argument to '+lq(s),true);return}
       if(TCC.indexOf(s)>=0){
         var ch=v==='^-'||v==='undef'?0:v==='^?'?127:/^\^.$/.test(v)?v.charCodeAt(1)&31:v.length===1?v.charCodeAt(0):num(v);
-        if(isNaN(ch)){undo("invalid integer argument: '"+v+"'");return}
+        if(isNaN(ch)){undo('invalid integer argument: '+lq(v));return}
         if(ch>255){over(v);return} /* cc_t */
         TT.cc[s]=ch;
       }
       else{
         var k=num(v);
-        if(/speed$/.test(s)){if(TSPEEDS.indexOf(+v)<0||!/^\d+$/.test(v)){undo("invalid "+s+" '"+v+"'",true);return}TT.speed=+v}
-        else if(isNaN(k)){undo("invalid integer argument: '"+v+"'");return}
+        if(/speed$/.test(s)){if(TSPEEDS.indexOf(+v)<0||!/^\d+$/.test(v)){undo('invalid '+s+' '+lq(v),true);return}TT.speed=+v}
+        else if(isNaN(k)){undo('invalid integer argument: '+lq(v));return}
         else if(s==='line'){ /* any uintmax_t, then ckd_add into the one-byte c_line: one too large for that is said (on stty's checking pass and again
                                 when it sets) and kept modulo 256, and stty goes on */
           if(big(v)>0xffffffffffffffffn){over(v);return}
-          if(k>255){err("stty: invalid line discipline '"+v+"': Value too large for defined data type");if(!noTty)err("stty: invalid line discipline '"+v+"': Value too large for defined data type");warned=true} /* error (0, ...): status 0 */
+          if(k>255){err('stty: invalid line discipline '+lq(v)+': Value too large for defined data type');if(!noTty)err('stty: invalid line discipline '+lq(v)+': Value too large for defined data type');warned=true} /* error (0, ...): status 0 */
           TT.line=Number(big(v)%256n);
         }
         else if(s==='min'||s==='time'){if(k>255){over(v);return}TT.cc[s]=k}
@@ -1492,13 +1608,13 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
     if(/^\d+$/.test(s)&&TSPEEDS.indexOf(+s)>=0){TT.speed=+s;continue}
     if(/^[0-9a-f]+(:[0-9a-f]+){35}$/i.test(s)){ /* what -g printed */
       var g=s.split(':').map(function(x){return parseInt(x,16)}),bd=g[2]&0x100f;
-      if(g.some(function(x,i){return x>(i<4?0xffffffff:0xff)})){undo("invalid argument '"+s+"'",true);return} /* recover_mode: a flag word is a tcflag_t, a character a cc_t */
+      if(g.some(function(x,i){return x>(i<4?0xffffffff:0xff)})){undo('invalid argument '+lq(s),true);return} /* recover_mode: a flag word is a tcflag_t, a character a cc_t */
       TT.f={i:g[0],o:g[1],c:g[2]&~0x100f,l:g[3]};
       TCCX.forEach(function(k,i){TT.cc[k]=g[4+i]});
       Object.keys(TBAUD).forEach(function(b){if(TBAUD[b]===bd)TT.speed=+b});
       continue;
     }
-    if(!set(s)){undo("invalid argument '"+s+"'",true);return}
+    if(!set(s)){undo('invalid argument '+lq(s),true);return}
   }
   if(noTty){TT=JSON.parse(was);err(noTty);P.queue(function(){P.status(1)});return} /* all good: then the device could not be read */
   P.baud(TT.speed&&TT.speed<115200?TT.speed:0);
@@ -1621,7 +1737,7 @@ cmd('cut','/usr/bin','remove sections from each line of files','cut OPTION... [F
   var items=list.split(/[,\s]/);
   for(var q=0;q<items.length;q++){
     var it=items[q],r=/^(\d*)(-?)(\d*)$/.exec(it);
-    if(!r){bad(kind==='f'?"invalid field value '"+it.replace(/^[\d-]*/,'')+"'":"invalid byte/character position '"+it.replace(/^[\d-]*/,'')+"'");return}
+    if(!r){bad(kind==='f'?'invalid field value '+lq(it.replace(/^[\d-]*/,'')):'invalid byte/character position '+lq(it.replace(/^[\d-]*/,'')));return}
     if(it==='-'){bad('invalid range with no endpoint: -');return}
     var lo=r[1]===''?(r[2]?1:0):+r[1],hi=r[2]?(r[3]===''?Infinity:+r[3]):lo;
     if(lo===0){bad(kind==='f'?'fields are numbered from 1':'byte/character positions are numbered from 1');return} /* a lone 0 or a 0- start; 1-0 and -0 are decreasing ranges (coreutils' set_fields) */
@@ -1884,9 +2000,11 @@ cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['mak
     var up=abs,todo=[];
     while(!P.find(up,true)){todo.unshift(up);up=P.dirOf(up)}
     var top=P.find(up,true);
-    if(todo.length>1&&!par||top.type!=='d'){err("mkdir: cannot create directory '"+x+"': "+(top.type!=='d'?'Not a directory':'No such file or directory'));P.status(1);return}
+    var tp=x.replace(/\/+$/,'').split('/'),at=function(k){return par?tp.slice(0,tp.length-k).join('/')||'/':x}; /* -p (mkancesdirs): the part it was at when it failed, as typed */
+    if(todo.length>1&&!par||top.type!=='d'){err('mkdir: cannot create directory '+lq(at(todo.length))+': '+(top.type!=='d'?'Not a directory':'No such file or directory'));P.status(1);return}
     if(P.immutable(todo[0])){P.notPermitted('mkdir',x);P.status(1);return}
-    if(!P.canWrite(todo[0])){err("mkdir: cannot create directory '"+x+"': Permission denied");P.status(1);return}
+    if(par&&top!==P.root&&(top.prot||!P.may(top,'x'))){err('mkdir: cannot create directory '+lq(at(todo.length))+': Permission denied');P.status(1);return} /* it cannot go into the folder */
+    if(!P.canWrite(todo[0])){err('mkdir: cannot create directory '+lq(at(todo.length-1))+': Permission denied');P.status(1);return}
     todo.forEach(function(d,i){
       var last=i===todo.length-1;
       P.put(d,'d',{owner:P.st.user,date:P.now(),mode:last&&mode!==null?P.modeText(mode,'d'):P.newMode('d')}); /* -p's parents: the umask's, and u+wx */
@@ -1981,8 +2099,8 @@ cmd('touch','/usr/bin','change file timestamps','touch [OPTION]... FILE...',['up
   var g=gopts('touch',w.slice(1),'acdfhmrt',['no-create','date=','reference=','time=','no-dereference'],'drt');
   if(!g)return;
   var t=null;
-  if(g.v.d!==undefined||g.v.date!==undefined){var s=g.v.date!==undefined?g.v.date:g.v.d;t=when(s);if(isNaN(t)){err("touch: invalid date format '"+s+"'");return}}
-  if(g.v.t!==undefined){t=touchT(g.v.t);if(isNaN(t)){err("touch: invalid date format '"+g.v.t+"'");return}}
+  if(g.v.d!==undefined||g.v.date!==undefined){var s=g.v.date!==undefined?g.v.date:g.v.d;t=when(s);if(isNaN(t)){err('touch: invalid date format '+lq(s));return}}
+  if(g.v.t!==undefined){t=touchT(g.v.t);if(isNaN(t)){err('touch: invalid date format '+lq(g.v.t));return}}
   var rf=g.v.reference!==undefined?g.v.reference:g.v.r;
   if(rf!==undefined){var rn=P.find(rf);if(!rn){err("touch: failed to get attributes of '"+rf+"': "+P.why(rf,true));return}t=+rn.date}
   if(!g.ops.length){P.tryHelp('touch','missing file operand');return}
@@ -2255,13 +2373,13 @@ cmd(['du'],'/usr/bin','estimate file space usage','du [OPTION]... [FILE]...',['s
       if(k==='help'){lines(DUHELP);return}
       if(k==='all')o.a=1;else if(k==='apparent-size')app=true;else if(k==='bytes'){app=true;B=1;suf=''}else if(k==='total')o.c=1;else if(k==='human-readable')hum=1024;else if(k==='si')hum=1000;
       else if(k==='summarize')o.s=1;else if(k==='separate-dirs')o.S=1;else if(k==='block-size'){var z=size(v,'--block-size');if(!z)return;B=z.n;suf=z.s;hum=0}
-      else if(k==='max-depth'){if(!/^\d+$/.test(v)){bad("invalid maximum depth '"+v+"'");return}depth=+v}else if(k==='threshold'){var t=size(v.replace(/^-/,''),'--threshold');if(!t)return;thr=/^-/.test(v)?-t.n:t.n}
+      else if(k==='max-depth'){if(!/^\d+$/.test(v)){bad('invalid maximum depth '+lq(v));return}depth=+v}else if(k==='threshold'){var t=size(v.replace(/^-/,''),'--threshold');if(!t)return;thr=/^-/.test(v)?-t.n:t.n}
       continue;
     }
     for(var j=1;j<x.length;j++){
       var c=x.charAt(j);
       if(/[BdtX]/.test(c)){var arg=x.slice(j+1)||a[++i];if(arg===undefined){bad("option requires an argument -- '"+c+"'");return}
-        if(c==='B'){var y=size(arg,'-B');if(!y)return;B=y.n;suf=y.s;hum=0}else if(c==='d'){if(!/^\d+$/.test(arg)){bad("invalid maximum depth '"+arg+"'");return}depth=+arg}
+        if(c==='B'){var y=size(arg,'-B');if(!y)return;B=y.n;suf=y.s;hum=0}else if(c==='d'){if(!/^\d+$/.test(arg)){bad('invalid maximum depth '+lq(arg));return}depth=+arg}
         else if(c==='t'){var tt=size(arg.replace(/^-/,''),'-t');if(!tt)return;thr=/^-/.test(arg)?-tt.n:tt.n}
         break}
       if(c==='a')o.a=1;else if(c==='b'){app=true;B=1;suf='';hum=0}else if(c==='c')o.c=1;else if(c==='h')hum=1024;else if(c==='k'){B=1024;suf='';hum=0}else if(c==='m'){B=1048576;suf='';hum=0}
@@ -3124,7 +3242,7 @@ var PSK={pid:['PID',7,'R',function(r){return r[1]}],ppid:['PPID',7,'R',function(
   '%cpu':['%CPU',4,'R',function(r){return r[1]===1?'0.4':'0.0'}],pcpu:['%CPU',4,'R',function(r){return r[1]===1?'0.4':'0.0'}],
   '%mem':['%MEM',4,'R',function(r){return (r[4]*100/D.mem.MemTotal).toFixed(1)}],pmem:['%MEM',4,'R',function(r){return (r[4]*100/D.mem.MemTotal).toFixed(1)}],
   vsz:['VSZ',6,'R',3],vsize:['VSZ',6,'R',3],rss:['RSS',5,'R',4],rsz:['RSZ',5,'R',4],
-  comm:['COMMAND',15,'X',function(r){return comm(r[9])}],ucomm:['COMMAND',15,'X',function(r){return comm(r[9])}],ucmd:['CMD',15,'X',function(r){return comm(r[9])}],
+  comm:['COMMAND',15,'X',function(r){return r.tc||comm(r[9])}],ucomm:['COMMAND',15,'X',function(r){return r.tc||comm(r[9])}],ucmd:['CMD',15,'X',function(r){return r.tc||comm(r[9])}],
   args:['COMMAND',27,'X',9],command:['COMMAND',27,'X',9],cmd:['CMD',27,'X',9],stime:['STIME',5,'R',7],start_time:['START',5,'R',7],
   c:['C',2,'R',function(){return 0}],ni:['NI',3,'R',psNi],nice:['NI',3,'R',psNi],
   f:['F',1,'R',function(r){return psx(r).f}],sz:['SZ',5,'R',function(r){return Math.floor(r[3]/4)}],addr:['ADDR',4,'R',function(){return '-'}],addr_1:['ADDR',1,'L',function(){return '-'}],
@@ -3133,7 +3251,7 @@ var PSK={pid:['PID',7,'R',function(r){return r[1]}],ppid:['PPID',7,'R',function(
   cls:['CLS',3,'R',function(r){return psx(r).cls?'FF':'TS'}],class:['CLS',3,'L',function(r){return psx(r).cls?'FF':'TS'}],sched:['SCH',3,'R',function(r){return psx(r).cls}],
   rtprio:['RTPRIO',6,'R',function(r){var x=psx(r);return x.cls?x.rt:'-'}],nlwp:['NLWP',4,'R',function(r){return psx(r).l}],
   pgid:['PGID',7,'R',function(r){return psx(r).pg}],sid:['SID',7,'R',function(r){return psx(r).sid}],tpgid:['TPGID',7,'R',function(r){return psx(r).tp}],
-  lwp:['LWP',7,'R',function(r){return r[1]}],spid:['SPID',7,'R',function(r){return r[1]}],tid:['TID',7,'R',function(r){return r[1]}],
+  lwp:['LWP',7,'R',function(r){return r.tid||r[1]}],spid:['SPID',7,'R',function(r){return r.tid||r[1]}],tid:['TID',7,'R',function(r){return r.tid||r[1]}],
   etime:['ELAPSED',11,'R',function(r){var t=psT(r),d=Math.floor(t/86400),h=Math.floor(t/3600)%24;return (d?d+'-':'')+(d||h?p2(h)+':':'')+p2(Math.floor(t/60)%60)+':'+p2(t%60)}],
   etimes:['ELAPSED',7,'R',psT],start:['STARTED',8,'R',function(r){var d=r[10];return P.now()-d<864e5?hm(d)+':'+p2(d.getSeconds()):'  '+MON[d.getMonth()].slice(0,3)+' '+p2(d.getDate())}],
   lstart:['STARTED',24,'R',function(r){var d=r[10];return WDAY[d.getDay()].slice(0,3)+' '+MON[d.getMonth()].slice(0,3)+' '+String(d.getDate()).padStart(2)+' '+hm(d)+':'+p2(d.getSeconds())+' '+d.getFullYear()}],
@@ -3171,7 +3289,7 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
   var BV={O:'format or sort specification must follow O',U:'list of users must follow U',k:"long sort specification must follow 'k'",o:'format specification must follow o',
     p:'list of process IDs must follow p',q:'List of process IDs must follow q.'};
   function pass(bsd){
-    var S={pref:bsd,all:false,ss:{},pid:[],user:[],comm:[],ppid:[],o:[],ff:{},fm:{},forest:'',noh:false,sort:[],run:false};
+    var S={pref:bsd,all:false,ss:{},pid:[],user:[],comm:[],ppid:[],o:[],ff:{},fm:{},forest:'',noh:false,sort:[],run:false,tf:{},env:false};
     function pids(v,to){var L=v.split(/[ ,]+/).filter(String);for(var i=0;i<L.length;i++){if(!/^\d+$/.test(L[i]))return 'process ID list syntax error';if(+L[i]<1)return 'process ID out of range';to.push(+L[i])}return null}
     function users(v){var L=v.split(/[ ,]+/).filter(String);for(var i=0;i<L.length;i++){if(/^\d+$/.test(L[i]))S.user.push(+L[i]);else{var u=idOf(L[i]);if(!u)return 'user name does not exist';S.user.push(u.uid)}}return null}
     function fmt(v){var f=psFormat(v);if(typeof f==='string')return f;S.o=S.o.concat(f);return null}
@@ -3201,12 +3319,14 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
           m='CDGOUgopqstu'.indexOf(c)>=0;
           if(c==='A'||c==='e')S.all=true;else if(c==='a'||c==='d')S.ss['U'+c]=1;else if(c==='H')S.forest='u';else if(c==='f'||c==='l')S.ff['U'+c]=1;
           else if(c==='F'){S.ff.Uf=1;S.fm.F=1}else if('Pcjy'.indexOf(c)>=0)S.fm[c]=1; /* -F: -f and more columns; -j, -y, -c, -P change the list */
+          else if('LTm'.indexOf(c)>=0)S.tf[c]=1; /* threads: -L and -T a row for each, -m each after its process */
         }else{
           if(c==='W')return 'obsolete W option not supported (you have a /dev/drum?)';
           if(c==='-')return "embedded '-' among BSD options makes no sense";
           if('0123456789HLMOSTUVXZacefghjklmnopqrstuvwx'.indexOf(c)<0)return 'unsupported option (BSD syntax)';
           m=/[0-9OUkopqt]/.test(c);
           if(c==='a'||c==='x'||c==='g')S.ss['B'+c]=1;else if(c==='f')S.forest='b';else if(c==='h')S.noh=true;else if(c==='r')S.run=true;else if('jlsuv'.indexOf(c)>=0)S.ff['B'+c]=1;
+          else if(c==='m')S.tf.m=1;else if(c==='H')S.tf.H=1;else if(c==='e')S.env=true; /* m: threads after each process, H: threads as processes, e: the environment after the command */
         }
         if(m){ /* the value: the rest of the word, or the next word; a process number is the rest of its word */
           var v=j<L.length-1?L.slice(j+(/\d/.test(c)?0:1)):/\d/.test(c)?c:a[i+1];
@@ -3249,19 +3369,42 @@ function psForest(R,type){ /* display.c show_forest/show_tree and output.c fores
   for(var i=S.length-1;i>=0;i--)if(!S.some(function(p){return p[1]===S[i][2]}))tree(S[i],'',false,true);
   return L;
 }
+/* threads (display.c): -L, -T and H give a row to each thread of a process, m and -m the process's row and then one for each of its threads, with
+   "-" where a column is the process's alone or the thread's alone (output.c format_array's PO and TO). The processes here have one thread
+   each but systemd-timesyncd, whose resolver thread sd-resolve came 9 after it (booted trixie: f16-deb/vm/out/dec.txt, ps -eT, -eLf) */
+var PSTHR={418:[[9,'sd-resolve']]};
+var PSTO=new Set('blocked caught class cls ignored intpri lwp ni nice opri pri priority psr rtprio s policy sched sgi_p sig_block sig_ignore sigcatch sigignore sigmask spid stat state tid wchan'.split(' '));
+var PSPO=new Set('args cmd comm command ucmd ucomm drs m_drs m_trs trs tsiz nlwp thcount pgid pgrp pid ppid pmem %mem rss rsz sess session sid sz tname tt tty tpgid vsize vsz'.split(' '));
+function psThreads(r){var L=[r];(PSTHR[r[1]]||[]).forEach(function(x){var c=r.slice();c.tid=r[1]+x[0];c.tc=x[1];L.push(c)});return L}
+/* ps e: the environment after the command, for the processes of one's own session (the others' /proc/PID/environ it may not read). The login
+   shell's is what login gave it (serial-getty's TERM=vt220; booted trixie: f16-deb/vm/out/dec.txt, /proc/$$/environ), the others' the shell's exported variables as a
+   program gets them */
+function psEnv(r){
+  if(r[0]!==P.st.user||r[5]!=='ttyS0')return '';
+  var u=P.profile.user;
+  if(r[1]===868&&r[9]==='-bash')return ['TERM=vt220','HOME=/home/'+u,'USER='+u,'SHELL=/bin/bash','PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games','MAIL=/var/mail/'+u,
+    'LOGNAME='+u,'MOTD_SHOWN=pam','LANG=C.UTF-8','XDG_SESSION_ID=1','XDG_RUNTIME_DIR=/run/user/1001','DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus','XDG_SESSION_TYPE=tty',
+    'XDG_SESSION_CLASS=user'].join(' ');
+  var me=comm(r[9]),E=envAll();if(!P.bourne.dash()&&!envChild(me))E._='/usr/bin/'+(me==='sh'?'dash':me);P.fn.env().forEach(function(x){E[x[0]]=x[1]});
+  return envKeys(E,me).map(function(k){return k+'='+E[k]}).join(' ');
+}
 function psList(o){ /* sortformat.c: the BSD formats j, l, s, u, v (output.c's OL_ lists), else generate_sysv_list: the default, -f, -l, and -F, -j, -y, -c, -P */
   var B={Bj:'ppid,pid,pgid,sid,tname,tpgid,stat,uid,bsdtime,args',Bl:'flags,uid,pid,ppid,priority,nice,vsz,rss,wchan,stat,tname,bsdtime,args',
     Bs:'uid,pid,pending,sig_block,sig_ignore,caught,stat,tname,bsdtime,args',Bu:'user,pid,pcpu,pmem,vsz,rss,tname,stat,start_time,bsdtime,args',
     Bv:'pid,tname,stat,bsdtime,maj_flt,m_trs,m_drs,rss,pmem,args'}[o.F];
-  if(B)return B;
+  var t=o.tf||{};
+  if(B){ /* process_sf_options: -T's SPID after PID; -L's LWP after SID, SESS, PGID, PGRP, PPID or PID, whichever comes first, and NLWP after %CPU */
+    var K=B.split(',');if(t.T)K.splice(K.indexOf('pid')+1,0,'spid');
+    if(t.L){K.splice(['sid','session','pgid','pgrp','ppid','pid'].map(function(k){return K.indexOf(k)}).filter(function(i){return i>=0})[0]+1,0,'lwp');if(K.indexOf('pcpu')>=0)K.splice(K.indexOf('pcpu')+1,0,'nlwp')}
+    return K.join(',')}
   var f=o.ff.Uf,l=o.ff.Ul,m=o.fm,L=[];function p(k){L.unshift(k)} /* each one goes in front of those before it */
   if(o.pref){p(f||l?'cmd':'args');p('bsdtime');if(!l)p('stat')}else{p(f?'cmd':'ucmd');p('time')}
   p('tname');if(f)p('stime');
   if(m.F){if(!m.P)p('psr');if(!(l&&m.y))p('rss')}
   if(l)p('wchan');if(m.F||l)p('sz');if(l)p(m.y?'rss':'addr_1');
   if(m.c){p('pri');p('class')}else if(l){p('ni');p('opri')}
-  if((f||l)&&!m.c)p('c');if(m.P)p('psr');if(m.j){p('sid');p('pgid')}
-  if(f||l)p('ppid');p('pid');if(f)p(' uid');else if(l)p('uid');if(l){p('s');if(!m.y)p('f')}
+  if(t.L&&f)p('nlwp');if((f||l)&&!m.c)p('c');if(m.P)p('psr');if(t.L)p('lwp');if(m.j){p('sid');p('pgid')}
+  if(f||l)p('ppid');if(t.T)p('spid');p('pid');if(f)p(' uid');else if(l)p('uid');if(l){p('s');if(!m.y)p('f')}
   return L.join(',');
 }
 cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]',[
@@ -3291,6 +3434,7 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
   function val(c,r){var v=c.v;return typeof v==='function'?v(r):v===undefined?PSUSER[r[0]]||r[0]:r[v]}
   if(o.sort.length&&!o.forest)R.sort(function(x,y){for(var i=0;i<o.sort.length;i++){var c=psCol(o.sort[i][0]),p=val(c,x),q=val(c,y),d=c.j==='R'?parseFloat(String(p).replace(/:/g,''))-parseFloat(String(q).replace(/:/g,'')):p<q?-1:p>q?1:0;if(d)return d*o.sort[i][1]}return 0});
   var T2=o.forest?psForest(R,o.forest):R.map(function(r){return [r,'']});
+  if(o.tf.L||o.tf.T||o.tf.H||o.tf.m){var X2=[];T2.forEach(function(t){psThreads(t[0]).forEach(function(x,i){if(o.tf.m&&!i)X2.push([x,t[1],'p']);X2.push([x,i&&!o.tf.m?'':o.tf.m?'':t[1],o.tf.m?'t':''])})});T2=X2}
   var tot=F.length-1,sigs=0,cols=P.piped()?Infinity:Math.max(80,P.columns());
   F.forEach(function(c,i){tot+=c.j==='X'&&i===F.length-1?3:c.w;if(c.j==='S')sigs++});
   PSWIDE=tot+sigs*7<=(cols===Infinity?cols:cols*Math.max(1,Math.ceil(tot/cols))); /* check_header_width: signals 16 wide when there is room, else 9 */
@@ -3301,7 +3445,7 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
     return s}
   var L=o.noh||!F.some(function(c){return c.h})?[]:[line(function(c){return c.h})];
   var cut=cols===Infinity?0:cols*Math.max(1,Math.ceil(tot/cols)); /* the rows are cut to the terminal's width, or to as many widths as the columns need */
-  P.say(L.concat(T2.map(function(t){return line(function(c){return (c.j==='X'?t[1]:'')+val(c,t[0])})})).map(function(l){return cut&&l.length>cut?l.slice(0,cut):l}));
+  P.say(L.concat(T2.map(function(t){return line(function(c){if(t[2]==='p'&&PSTO.has(c.k)||t[2]==='t'&&PSPO.has(c.k))return '-';var e=o.env&&c.j==='X'?psEnv(t[0]):'';return (c.j==='X'?t[1]:'')+val(c,t[0])+(e?' '+e:'')})})).map(function(l){return cut&&l.length>cut?l.slice(0,cut):l}));
   if(!T2.length)P.queue(function(){P.status(1)});
 });
 cmd('top','/usr/bin','display Linux processes','top [options]',[
