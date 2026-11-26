@@ -44,7 +44,7 @@ game('games/cowsay.js',['cowsay','cowthink'],{what:'configurable speaking/thinki
   '-b -d -g -p -s -t -w -y   borg, dead, greedy, paranoid, stoned, tired, wired and youthful.',
   '-f   another cow, from /usr/share/cowsay/cows. -l lists them.',
   '-W   where the message is wrapped: 40 columns by default.',
-  '-h   display a help message and exit.']});
+  '-h   display a help message and exit.']},{noHelpFlag:true}); /* --help is getopts' own */
 game('games/fortune.js','fortune',{what:'print a random, hopefully interesting, adage',syn:'fortune [-acefilosuw] [-n length] [-m pattern] [[n%] file/dir/all]',desc:[
   'prints one of the sayings in /usr/share/games/fortunes, chosen at random.','',
   '-s   only short ones; -l only long ones; -n the length that divides them, 160 characters by default.',
