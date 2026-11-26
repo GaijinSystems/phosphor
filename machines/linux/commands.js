@@ -394,6 +394,18 @@ var SDH={};'busctl hostnamectl journalctl kernel-install localectl loginctl netw
 function sdTty(){var E=envAll();return !P.piped()&&(!P.errTty||P.errTty())&&!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||'')}
 function sdErr(s){err(sdTty()?'\u00051'+s+'\u0005z':s)}
 D.sdTty=sdTty;D.sdErr=sdErr;
+/* polkit's text agent, which systemctl's unit verbs (and logind's, timedated's ... clients) fork and which is not installed: the child's
+   complaint comes on the terminal itself, in colour, wherever systemctl's own output and errors go (real trixie, booted, as the guest:
+   systemctl start cron 2>f, >/dev/null, | cat: g1-deb/real/vm2.txt t023-t026) */
+function sdAgent(){var E=envAll(),c=!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||''),m='Failed to execute /usr/bin/pkttyagent: No such file or directory';
+  P.typeLine(c?'\u00051'+m+'\u0005z':m,'err',null,{glass:true})}
+D.sdAgent=sdAgent;
+/* the lines of the systemd programs' captured answers that are their log_error()s, in colour on a terminal like the rest (real trixie,
+   booted, as the guest: g1-deb/real/vm1.txt s85-s122; their usage texts and what they print before setting up the log stay plain) */
+var SDPROG=/^(busctl|localectl|kernel-install|udevadm|networkctl|systemd-[\w-]+)$/,
+  SDLINE=/^(Unknown command verb '[^']*'(, did you mean '[^']*'\?|\.)|Too (few|many) arguments\.|Not enough arguments\.|Path .* not known\.|No status data could be sent: \$NOTIFY_SOCKET was not set|systemd-socket-activate: command to execute is missing\.|At least one argument required\.|Failed to make path .* absolute: .*|Failed to issue method call: .*|Failed to set keymap: .*)$/;
+D.unknownVerb=function(v,verbs){unknownVerb(v,verbs)};
+D.sdLine=function(n,l){return SDPROG.test(n)&&SDLINE.test(l)};
 /* the compatibility programs systemd-sysv links to systemctl (systemctl-compat-halt.c, -shutdown.c, -sysv.c): their --help, anywhere among the
    words as getopt_long permutes them; halt's names the action the options before it chose. As systemd 257 prints them on a terminal */
 function compatHelp(base,args,hp){
@@ -474,6 +486,7 @@ P.versionOf=function(name,args,own){ /* --version or --help given to a program (
   if(hp>=0&&(at<0||hp<at)&&P.has(HELPN,name)&&opt(hp,HELPN[name])){helpsSay(name,'h',P.has(SDH,name)&&args.slice(0,hp).indexOf('--no-pager')>=0);return true}
   if(hp>=0&&at<0&&P.has(HELPN,name))return 'run'; /* after its first operand: the program's own (env ls --help runs ls --help) */
   if(at<0||hp>=0&&hp<at&&P.has(HELPN,name))return false;
+  if(/^(halt|reboot|poweroff|shutdown)$/.test(w0.replace(/.*\//,'')))return false; /* systemctl by these names takes no --version: getopt's complaint (real trixie) */
   if(P.has(VERN,name)&&opt(at,HELPN[name]!==0)){helpsSay(name,'v');return true}
   var v=P.has(CORE,name)?[name+' (GNU coreutils) 9.7','Packaged by Debian (9.7-3)','Copyright (C) 2025 Free Software Foundation, Inc.','License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.',
     'This is free software: you are free to change and redistribute it.','There is NO WARRANTY, to the extent permitted by law.',''].concat(CORE[name]):P.has(VERSION,name)?VERSION[name]:null;
@@ -2839,17 +2852,38 @@ function unknownVerb(v,verbs){
   var pre=verbs.filter(function(x){return x.indexOf(v)===0}),best=null,bd=6;
   if(pre.length)best=pre.reduce(function(m,x){return x.length<m.length?x:m});
   else verbs.forEach(function(x){var d=lev(v,x);if(d<bd){bd=d;best=x}});
-  err('Unknown command verb \''+v+'\''+(best?', did you mean \''+best+'\'?':'.'));P.status(1);
+  sdErr('Unknown command verb \''+v+'\''+(best?', did you mean \''+best+'\'?':'.'));P.status(1);
 }
 var VERBS={loginctl:['help','list-sessions','session-status','show-session','activate','lock-session','unlock-session','lock-sessions','unlock-sessions','terminate-session','kill-session','list-users','user-status','show-user','enable-linger','disable-linger','terminate-user','kill-user','list-seats','seat-status','show-seat','attach','flush-devices','terminate-seat'],
   timedatectl:['status','show','set-time','set-timezone','list-timezones','set-local-rtc','set-ntp','timesync-status','show-timesync','ntp-servers','revert'],
   systemctl:['list-units','list-sockets','list-timers','list-jobs','list-unit-files','list-dependencies','list-machines','list-paths','list-automounts','stop','start','reload','restart','try-restart','reload-or-restart','isolate','kill','clean','is-active','is-failed','status','show','cat','set-property','help','reset-failed','enable','disable','reenable','preset','is-enabled','mask','unmask','link','edit','daemon-reload','daemon-reexec','default','rescue','emergency','halt','poweroff','reboot','kexec','exit','suspend','hibernate','hybrid-sleep','get-default','set-default','show-environment','freeze','thaw']};
 cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OPTIONS...] COMMAND ...',['with no command, shows the local and universal time, the time zone, and whether the clock is synchronized. setting any of them needs root.'],function(a){
   var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'status',n=P.now(),u=new Date(n.getTime()+n.getTimezoneOffset()*6e4);
-  if(v==='status'){lines(['               Local time: '+stamp(n),'           Universal time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u),
+  if(v==='status'){if(a.filter(function(x){return x.charAt(0)!=='-'}).length>1){sdErr('Too many arguments.');P.status(1);return}
+    lines(['               Local time: '+stamp(n),'           Universal time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u),
     '                Time zone: '+D.zone()+' ('+(P.tz()||'UTC')+', '+P.zoneNum(n)+')','System clock synchronized: yes','              NTP service: active','          RTC in local TZ: no']);return}
   if(v==='list-timezones'){lines(['Africa/Abidjan','America/Chicago','America/New_York','Asia/Tokyo','Etc/UTC','Europe/Berlin','Europe/London'].concat(D.zone()).filter(function(x,i,A){return A.indexOf(x)===i}).sort());return}
-  if(/^(set-time|set-timezone|set-local-rtc|set-ntp)$/.test(v)){if(P.st.user!=='root'){err('Failed to '+v.replace(/-/,' ').replace('timezone','time zone').replace('ntp','ntp')+': Interactive authentication required.');P.status(1)}return}
+  if(/^(set-time|set-timezone|set-local-rtc|set-ntp)$/.test(v)){
+    /* the guest, without polkit (real trixie, booted: g1-deb/real/vm1.txt s81-s84, vm2.txt t079-t086): polkit's agent, then timedated's
+       refusal, or timedatectl's own complaint about the value; the time while NTP keeps the clock is refused before anyone is asked */
+    var ops=a.filter(function(x){return x.charAt(0)!=='-'}).slice(1),z=ops[0];
+    if(!ops.length){sdErr('Too few arguments.');P.status(1);return}
+    if(ops.length>1){sdErr('Too many arguments.');P.status(1);return}
+    if(P.st.user==='root')return;
+    if(!P.has(opts(a).L,'no-ask-password'))D.sdAgent();
+    if(v==='set-time'){sdErr(/^(\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?|\d\d:\d\d(:\d\d)?|now|today|yesterday|tomorrow|[+-]\d+\w*|@\d+)$/.test(z)?'Failed to set time: Automatic time synchronization is enabled':"Failed to parse time specification '"+z+"': Invalid argument");P.status(1);return}
+    if(v==='set-ntp'||v==='set-local-rtc'){
+      if(!/^(1|yes|y|true|t|on|0|no|n|false|f|off)$/i.test(z)){sdErr('Failed to parse '+(v==='set-ntp'?'NTP':'local RTC')+" setting '"+z+"': Invalid argument");P.status(1);return}
+      if(v==='set-local-rtc'&&/^(1|yes|y|true|t|on)$/i.test(z))['Warning: The system is now being configured to read the RTC time in the local time zone','         This mode cannot be fully supported. It will create various problems',
+        '         with time zone changes and daylight saving time adjustments. The RTC','         time is never updated, it relies on external facilities to maintain it.','         If at all possible, use RTC in UTC'].forEach(sdErr);
+      sdErr('Failed to set '+(v==='set-ntp'?'ntp':'local RTC')+': Access denied');P.status(1);return;
+    }
+    var TZ=null;
+    P.queue(function(){if(!D.tzdata)return P.load(['tzdata.js'])});
+    P.queue(function(){if(D.tzdata)return D.tzdata().then(function(T){TZ=T})});
+    P.queue(function(){sdErr(TZ&&TZ.get(z)?'Failed to set time zone: Access denied':"Failed to set time zone: Invalid or not installed time zone '"+z+"'");P.status(1)});
+    return;
+  }
   if(v==='show'){lines(['Timezone='+D.zone(),'LocalRTC=no','CanNTP=yes','NTP=yes','NTPSynchronized=yes','TimeUSec='+stamp(n),'RTCTimeUSec='+stamp(n)]);return}
   unknownVerb(v,VERBS.timedatectl);
 });
@@ -2858,7 +2892,23 @@ cmd('loginctl','/usr/bin','Control the systemd login manager','loginctl [OPTIONS
   if(v==='list-sessions'){lines(['SESSION  UID USER  SEAT LEADER CLASS   TTY   IDLE SINCE','      1 1001 '+g.padEnd(5)+' -    553    user    ttyS0 no   -','      2 1001 '+g.padEnd(5)+' -    844    manager -     no   -','','2 sessions listed.']);return} /* systemd 257: the user's service manager has a session of its own, of class manager (checked on trixie) */
   if(v==='list-users'){lines([' UID USER  LINGER STATE','1001 '+g.padEnd(5)+' no     active','','1 users listed.']);return}
   if(v==='list-seats'){lines(['SEAT','seat0','','1 seats listed.']);return}
+  /* the guest, without polkit (real trixie, booted: g1-deb/real/vm1.txt s69-s74, vm2.txt t096-t106): what needs logind's leave tries
+     polkit's agent first; a session or user that is not there is named before anyone is asked */
+  var ops=a.filter(function(x){return x.charAt(0)!=='-'}).slice(1),me=ops[0];
+  if(/^(show-session|session-status)$/.test(v)&&ops.length&&!/^(1|2|self|auto)$/.test(me)){sdErr("Failed to get path for session '"+me+"': No session '"+me+"' known");P.status(1);return}
+  if(/^(show-user|user-status)$/.test(v)&&ops.length&&!idOf(me)){sdErr('Failed to look up user '+me+': No such process');P.status(1);return}
   if(/^(session|user)-status$/.test(v)){P.queue(function(){return D.loginStatus?0:P.load(['progs-mz4s.js'])});P.queue(function(){if(D.loginStatus)D.loginStatus(v,a)});return} /* the session's processes, as systemd-logind shows them */
+  if(P.st.user!=='root'){
+    var pk=function(){if(!P.has(opts(a).L,'no-ask-password'))D.sdAgent()};
+    if(/^(enable|disable)-linger$/.test(v)){pk();sdErr('Could not enable linger: Access denied');P.status(1);return} /* "enable" for both (loginctl.c) */
+    if(v==='lock-sessions'||v==='unlock-sessions'){pk();sdErr('Could not '+v.replace(/-.*/,'')+' sessions: Access denied');P.status(1);return}
+    if(v==='flush-devices'){pk();sdErr('Could not flush devices: Access denied');P.status(1);return}
+    var U=/^(terminate|kill)-user$/.test(v)&&ops.length?idOf(me):null;
+    if(U&&U.uid!==idOf(P.st.user).uid||ops.length&&/^(terminate|kill)-user$/.test(v)&&!U){pk();
+      sdErr(!U?'Failed to look up user '+me+': No such process':'Could not '+v.replace(/-.*/,'')+' user: User ID '+U.uid+' is not logged in or lingering');P.status(1);return}
+    if(/^(terminate|kill)-session$/.test(v)&&ops.length&&!/^(1|2|self|auto)$/.test(me)){pk();sdErr("Failed to issue method call: No session '"+me+"' known");P.status(1);return}
+    if(/^(lock|unlock)-session$/.test(v)&&!ops.length){pk();P.queue(function(){P.status(0)});return} /* its own session: allowed */
+  }
   if(/^(terminate|kill|lock|unlock|enable-linger|disable-linger)/.test(v)&&P.st.user!=='root'){err('Could not '+v.replace(/-.*/,'')+' session: Interactive authentication required.');P.status(1);return}
   unknownVerb(v,VERBS.loginctl);
 });
@@ -3111,6 +3161,22 @@ cmd('hostname','/usr/bin','show or set the system\'s host name','hostname [-A|-d
 },{noHelpFlag:true}); /* -h and --help are its own */
 cmd('hostnamectl','/usr/bin','control the system hostname','hostnamectl [OPTIONS...] COMMAND ...',['with no command, describes the machine: its name, what it runs on, and the kernel.','',
   'status   show system hostname and related information. if no command is specified, this is the implied default. any other command would change something, and is refused'],function(a){
+  /* systemd 257's verbs (hostnamectl.c): with no value they show it, with one they ask hostnamed, which the guest may not (no polkit):
+     polkit's agent first; a name that is no valid host name is set as the pretty one. Real trixie, booted: g1-deb/real/vm1.txt s75-s78,
+     vm2.txt t066-t078 */
+  var bad=a.filter(function(x){return /^--./.test(x)&&!/^--(help|version|no-ask-password|host|machine|transient|static|pretty|json)(=|$)/.test(x)||/^-[^-]/.test(x)&&/[^hHMj]/.test(x.slice(1))})[0];
+  if(bad){err(bad.charAt(1)==='-'?"hostnamectl: unrecognized option '"+bad.split('=')[0]+"'":"hostnamectl: invalid option -- '"+bad.slice(1).replace(/[hHMj]/g,'').charAt(0)+"'");P.status(1);return} /* getopt_long's (vm1.txt s76) */
+  var o=opts(a),v=o.ops[0]||'status',ops=o.ops.slice(1),V=['status','hostname','icon-name','chassis','deployment','location','set-hostname','set-icon-name','set-chassis','set-deployment','set-location','help'];
+  if(V.indexOf(v)<0){unknownVerb(v,V);return}
+  var k=v.replace(/^set-/,''),set=/^set-/.test(v);
+  if(v==='status'&&ops.length||ops.length>1){sdErr('Too many arguments.');P.status(1);return}
+  if(set&&!ops.length){sdErr('Too few arguments.');P.status(1);return}
+  if(!ops.length&&/^(hostname|icon-name|chassis)$/.test(k)){P.typeLine(k==='hostname'?P.st.hostname:k==='chassis'?'vm':'computer-vm');return}
+  if(ops.length&&P.st.user!=='root'){
+    if(!o.L['no-ask-password'])D.sdAgent();
+    var x=ops[0],what=k==='hostname'?(/^[a-zA-Z0-9]([a-zA-Z0-9-]{0,62}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,62}[a-zA-Z0-9])?)*$/.test(x)||o.L.static||o.L.transient?(o.L.transient?'transient':'static')+' hostname':'pretty hostname'):k==='icon-name'?'icon':k;
+    sdErr('Could not set '+what+': '+(k==='chassis'&&!/^(desktop|laptop|convertible|server|tablet|handset|watch|embedded|vm|container)$/.test(x)?"Invalid chassis '"+x+"'":'Access denied'));P.status(1);return;
+  }
   if(a[0]&&a[0]!=='status'){err('Could not set property: Interactive authentication required.');return}
   lines([' Static hostname: '+P.st.hostname,'       Icon name: computer-vm','         Chassis: vm','      Machine ID: 3f9c2e4b7a1d48e6b5c0d9a2e7f1c843','         Boot ID: '+bootId(),
     '    Product UUID: 0d6e5c1a-9b2f-4e7d-8a3c-61f4b2d9e0a5','  Virtualization: kvm','Operating System: Debian GNU/Linux 13 (trixie)','          Kernel: Linux '+D.krel,'    Architecture: x86-64',
@@ -3599,7 +3665,45 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   'daemon-reload   reload the systemd manager configuration; needs root',
   'reboot, poweroff, halt, suspend   shut down and reboot, power off or halt the system, or suspend it; they need root',
   'hibernate, hybrid-sleep   hibernate the system; they fail, as there is no swap space'],function(a,raw,w){
-  var o=opts(a),verb=o.ops[0]||'list-units',names=o.ops.slice(1);
+  /* getopt_long's options that take an argument (-t TYPE, -p NAME, -P NAME, -s SIGNAL, -o MODE, -n LINES, -H HOST, -M MACHINE): the next
+     word is theirs. -n's must be a number, -t's a unit type or load state (real trixie, booted: g1-deb/real/vm1.txt s28, vm2.txt t047, t048) */
+  var a2=[];
+  for(var i=0;i<a.length;i++){var m=/^-([a-zA-Z]*?)([tpPsonHM])(.*)$/.exec(a[i]);
+    if(a[i]==='--'){a2=a2.concat(a.slice(i));break}
+    if(!m||a[i].charAt(1)==='-'){a2.push(a[i]);continue}
+    if(m[1])a2.push('-'+m[1]);
+    var arg=m[3]||a[++i];if(arg===undefined){a2.push(a[i-1]);break}
+    a2.push('--'+{t:'type',p:'property',P:'value',s:'signal',o:'output',n:'lines',H:'host',M:'machine'}[m[2]]+'='+arg);
+  }
+  var o=opts(a2),verb=o.ops[0]||'list-units',names=o.ops.slice(1);
+  if(typeof o.L.lines==='string'&&!/^\d+$/.test(o.L.lines)){sdErr("Failed to parse lines '"+o.L.lines+"'");P.status(1);return}
+  if(typeof o.L.type==='string'&&o.L.type.split(',').some(function(t){return !/^(service|mount|swap|socket|target|device|automount|timer|path|slice|scope|stub|loaded|not-found|bad-setting|error|merged|masked|help)$/.test(t)})){
+    sdErr("Unknown unit type or load state '"+o.L.type.split(',').filter(function(t){return !/^(service|mount|swap|socket|target|device|automount|timer|path|slice|scope|stub|loaded|not-found|bad-setting|error|merged|masked|help)$/.test(t)})[0]+"'.");
+    err('Use -t help to see a list of allowed values.');P.status(1);return}
+  /* the unit a word names (unit_name_mangle): a path is its mount's, a word without a unit type's suffix a service */
+  function mangle(x){return x.charAt(0)==='/'?(x.replace(/^\/+|\/+$/g,'').replace(/\/+/g,'-')||'-')+'.mount':/\.(service|socket|target|device|mount|automount|swap|timer|path|slice|scope)$/.test(x)?x:x+'.service'}
+  /* the states one word each, as systemd 257 answers them: 0 when one of the units is what was asked, else 4 when none of them is
+     loaded (real trixie, booted, as the guest: vm1.txt s08-s10, vm2.txt t038-t044) */
+  if(/^is-(active|failed|enabled)$/.test(verb)){
+    if(!names.length){sdErr('Too few arguments.');P.status(1);return}
+    var hit=false,none=true;
+    names.forEach(function(x){var u=unit(mangle(x)),st;
+      if(u)none=false;
+      if(verb==='is-enabled')st=!u?'not-found':u[6]&&u[6].fixed?'static':'enabled'; /* as status shows them */
+      else st=u&&(u[2]||u[6])?'active':'inactive';
+      if(verb==='is-enabled'?u:verb==='is-active'?st==='active':st==='failed')hit=true;
+      P.typeLine(st);
+    });
+    P.status(hit?0:none?4:verb==='is-active'?3:1);return;
+  }
+  if(/^(is-system-running|get-default|show-environment|list-jobs)$/.test(verb)){
+    if(names.length&&verb!=='list-jobs'){sdErr('Too many arguments.');P.status(1);return}
+    if(verb==='is-system-running')P.typeLine('running');
+    else if(verb==='get-default')P.typeLine('graphical.target');
+    else if(verb==='show-environment')lines(['LANG=C.UTF-8','PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin']); /* the manager's own */
+    else{var E=envAll();P.typeLine(E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined?'\u00051No jobs running.\u0005z':'No jobs running.')} /* bold green on a terminal */
+    return;
+  }
   if(verb==='status'&&!names.length){
     var st=stamp(BOOT);
     lines(['● '+P.st.hostname,'    State: running','    Units: 241 loaded (incl. loaded aliases)','     Jobs: 0 queued','   Failed: 0 units','    Since: '+st+'; '+ago(since()),'  systemd: '+D.systemd,'   CGroup: /',
@@ -3610,8 +3714,9 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   }
   if(verb==='status'||verb==='is-active'||verb==='show'){
     names.forEach(function(x,i){
-      var u=unit(x);
-      if(!u){if(verb==='is-active')P.typeLine('inactive');else err('Unit '+(/\.\w+$/.test(x)?x:x+'.service')+' could not be found.');P.queue(function(){P.status(verb==='is-active'?3:4)});return} /* after the line, which sets 1 */
+      var u=unit(mangle(x));
+      if(!u&&/^\d+$/.test(x)&&verb==='status'&&!P.procs().some(function(p){return String(p.pid)===x})){sdErr('PID '+x+" doesn't exist or is already gone.");P.queue(function(){P.status(1)});return}
+      if(!u){if(verb==='is-active')P.typeLine('inactive');else sdErr('Unit '+mangle(x)+' could not be found.');P.queue(function(){P.status(verb==='is-active'?3:4)});return} /* after the line, which sets 1 */
       if(verb==='is-active'){P.typeLine(u[2]||u[6]?'active':'inactive');return}
       if(i)P.typeLine('');
       var on=!!u[2],t=stamp(BOOT),X=u[6];
@@ -3650,7 +3755,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     return;
   }
   if(P.st.user!=='root'&&GUEST.test(verb)){guestVerb(verb,names,o);return}
-  if(/^(reboot|poweroff|halt|suspend|hibernate|hybrid-sleep)$/.test(verb)){power(verb);return}
+  if(P.has(CALL,verb)||verb==='kexec'){power(verb,o,names.length>0);return}
   unknownVerb(verb,VERBS.systemctl);
 });
 /* systemd 257 without polkit (this server has none), as the guest: whatever needs the manager's or logind's leave over D-Bus is
@@ -3661,7 +3766,7 @@ var GUEST=/^(try-reload-or-restart|reload-or-try-restart|condrestart|condreload|
 function guestVerb(verb,names,o){
   if(!D.bootUnit){P.queue(function(){return P.load(['progargs.js','sysargs.js'])});P.queue(function(){guestVerb(verb,names,o)});return} /* the boot's units are in sysargs.js */
   var tty=P.stdin()==null&&!o.L['no-ask-password'],asked=false;
-  function pk(){if(tty)sdErr('Failed to execute /usr/bin/pkttyagent: No such file or directory')} /* each time systemctl asks */
+  function pk(){if(!o.L['no-ask-password'])sdAgent()} /* each time systemctl asks, whatever its input is */
   function once(){if(!asked){asked=true;pk()}}
   function u(x){return /\.\w+$/.test(x)?x:x+'.service'}
   function known(x){return !!unit(x)||D.bootUnit(x)||!!sysv(x)}
@@ -3669,8 +3774,11 @@ function guestVerb(verb,names,o){
   function fail(rc){P.queue(function(){P.status(rc)})} /* after the lines, which set 1 */
   var T={default:'default.target',rescue:'rescue.target',emergency:'emergency.target',exit:'exit.target'}[verb];
   if(T)names=[T];
-  if(verb==='daemon-reload'||verb==='daemon-reexec'){pk();sdErr((verb==='daemon-reload'?'Reload':'Reexecute')+' daemon failed: Access denied');fail(1);return}
-  if(verb==='reset-failed'){pk();sdErr('Failed to execute operation: Access denied');fail(1);return}
+  if(verb==='isolate')names=names.map(function(x){return /\.\w+$/.test(x)?x:x+'.target'}); /* a target unless it says otherwise (vm1.txt s38, vm2.txt t055) */
+  if(verb==='daemon-reload'||verb==='daemon-reexec'){if(names.length){sdErr('Too many arguments.');fail(1);return}pk();sdErr((verb==='daemon-reload'?'Reload':'Reexecute')+' daemon failed: Access denied');fail(1);return}
+  if(verb==='reset-failed'){pk(); /* real trixie, booted, as the guest: vm1.txt s41, vm2.txt t033, t034 */
+    if(names.length){var r=u(names[0]);sdErr('Failed to reset failed state of unit '+r+': '+(unit(r)||D.bootUnit(r)?'Access denied':'Unit '+r+' not loaded.'));fail(1);return}
+    sdErr('Failed to execute operation: Access denied');fail(1);return}
   if(/^(set|unset|import)-environment$/.test(verb)){
     if(verb==='import-environment'&&!names.length)err('Calling import-environment without a list of variable names is deprecated.');
     else if(!names.length){sdErr('Too few arguments.');fail(1);return}
@@ -3680,10 +3788,10 @@ function guestVerb(verb,names,o){
   if(verb==='set-default'){pk();sdErr('Failed to set default target: Access denied');fail(1);return}
   if(/^add-(wants|requires)$/.test(verb)){if(names.length<2){sdErr('Too few arguments.');fail(1);return}pk();sdErr('Failed to add dependency: Access denied');fail(1);return}
   if(verb==='edit'){
-    if(!tty&&P.stdin()!=null){err('Cannot edit units interactively if not on a tty.');fail(1);return}
+    if(!tty&&P.stdin()!=null){sdErr('Cannot edit units interactively if not on a tty.');fail(1);return}
     var e=u(names[0]);
-    if(!known(e)){err('No files found for '+e+'.');err("Run 'systemctl edit --force --full "+e+"' to create a new unit.");fail(1);return}
-    err(o.L.full||o.has('f')?"Failed to create temporary file for '/etc/systemd/system/"+e+"': Permission denied":"Failed to create parent directories for '/etc/systemd/system/"+e+".d/override.conf': Permission denied");fail(1);return;
+    if(!known(e)){sdErr('No files found for '+e+'.');err("Run 'systemctl edit --force --full "+e+"' to create a new unit.");fail(1);return}
+    sdErr(o.L.full||o.has('f')?"Failed to create temporary file for '/etc/systemd/system/"+e+"': Permission denied":"Failed to create parent directories for '/etc/systemd/system/"+e+".d/override.conf': Permission denied");fail(1);return;
   }
   if(/^(enable|disable|reenable|preset|revert|link|mask|unmask)$/.test(verb)){
     var x=u(names[0]),S=/^(enable|disable|reenable)$/.test(verb)&&sysv(x);
@@ -3693,7 +3801,7 @@ function guestVerb(verb,names,o){
       if(verb==='disable'){err('update-rc.d: error: Permission denied');fail(1);return}
       pk();sdErr('Reload daemon failed: Access denied');
     }
-    if(/mask/.test(verb)&&!known(x))err('Unit '+x+' does not exist, proceeding anyway.');
+    if(/mask/.test(verb)&&!known(x))sdErr('Unit '+x+' does not exist, proceeding anyway.'); /* a notice: bold too */
     pk();sdErr('Failed to '+verb+' unit: Access denied');fail(1);return;
   }
   if(verb==='kill'||verb==='set-property'||/^(freeze|thaw|clean)$/.test(verb)){
@@ -3708,10 +3816,22 @@ function guestVerb(verb,names,o){
   names.forEach(function(n){var x=u(n);sdErr('Failed to '+V+' '+x+': Access denied');sdErr("See system logs and 'systemctl status "+x+"' for details.")});
   fail(4);
 }
-function power(v){
-  var call='Call to '+{poweroff:'PowerOff',reboot:'Reboot',halt:'Halt',suspend:'Suspend',hibernate:'Hibernate','hybrid-sleep':'HybridSleep'}[v]+' failed: '; /* logind's D-Bus method */
-  if(v==='hibernate'||v==='hybrid-sleep'){sdErr(call+'Not enough suitable swap space for hibernation available on compatible block devices and file systems.');P.status(1);return} /* it has no swap, and logind looks before it asks who you are */
-  if(P.st.user!=='root'){if(P.stdin()==null)sdErr('Failed to execute /usr/bin/pkttyagent: No such file or directory');sdErr(call+'Access denied');P.status(1);return} /* no polkit, as for systemctl's own verbs */
+/* systemctl's power verbs: logind's methods. Real trixie, booted, as the guest on the serial console: polkit's agent first (unless
+   --no-ask-password), then the refusal; hibernation is refused for want of swap whoever asks; kexec has no kexec-tools to load with;
+   soft-reboot is refused as logind's Reboot; --when= other than an empty one asks logind to schedule it, which it refuses
+   (g1-deb/real/vm1.txt p65-p79, vm2.txt t027-t032, t059-t065) */
+var PK='Failed to execute /usr/bin/pkttyagent: No such file or directory';
+var CALL={poweroff:'PowerOff',reboot:'Reboot','soft-reboot':'Reboot',halt:'Halt',suspend:'Suspend',sleep:'Sleep',hibernate:'Hibernate','hybrid-sleep':'HybridSleep','suspend-then-hibernate':'SuspendThenHibernate'};
+function power(v,o,extra){
+  var root=P.st.user==='root',call='Call to '+CALL[v]+' failed: ',when=o&&typeof o.L.when==='string'?o.L.when:''; /* logind's D-Bus method */
+  if(extra){sdErr('Too many arguments.');P.status(1);return}
+  if(v==='kexec'){sdErr('/usr/sbin/kexec is not available: No such file or directory');P.status(1);return}
+  if(when&&!/^(now|\+?\d+|\d{1,2}:\d\d)$/.test(when)){sdErr("Failed to parse --when= argument '"+when+"': Invalid argument");P.status(1);return}
+  if(when&&!root){sdErr('Failed to schedule shutdown: Access denied');P.status(1);return} /* a warning (log_warning_errno), "now" too */
+  if(!root&&!(o&&o.L['no-ask-password']))sdErr(PK);
+  if(/hibernate|hybrid/.test(v)){sdErr(call+'Not enough suitable swap space for hibernation available on compatible block devices and file systems');P.status(1);return} /* it has no swap, and logind looks before it asks who you are */
+  if(!root){sdErr(call+'Access denied');P.status(1);return} /* no polkit, as for systemctl's own verbs */
+  if(v==='sleep')v='suspend';else if(v==='soft-reboot')v='reboot'; /* as root: unverified (sleep.conf's default is suspend) */
   var s=(since()/1000).toFixed(6).padStart(12); /* since() counts from the boot */
   if(v==='suspend'){P.powerOff(['[  OK  ] Reached target sleep.target - Sleep.','         Starting systemd-suspend.service - System Suspend...','['+s+'] PM: suspend entry (deep)']);return} /* a key wakes it, as a reload */
   var T={halt:['systemd-halt.service - System Halt','halt.target - System Halt','System halted'],poweroff:['systemd-poweroff.service - System Power Off','poweroff.target - System Power Off','Power down'],
@@ -3721,6 +3841,74 @@ function power(v){
     '[  OK  ] Stopped ssh.service - OpenBSD Secure Shell server.','[  OK  ] Reached target shutdown.target - System Shutdown.','[  OK  ] Reached target final.target - Final Step.',
     '[  OK  ] Finished '+T[0]+'.','[  OK  ] Reached target '+T[1]+'.','['+s+'] reboot: '+T[2]]);
 }
+/* halt, reboot, poweroff and shutdown: systemctl by those names (systemctl-compat-halt.c, -shutdown.c). getopt_long "pfwdnih" and
+   "HPrhkKat:fFc"'s options anywhere among the words; halt's -i and -h, shutdown's -a, -t ARG, -f and -F do nothing. As the guest they go
+   to logind without polkit's agent: "Need to be root." for -f, nothing at all for -w (or shutdown -k now) and for shutdown -c; a wall
+   message other than the default (--no-wall, or shutdown's words after the time) is refused first, as a warning; shutdown with a time
+   (+1 when none is given) asks logind to schedule it, which it refuses, as a warning, status 1; reboot's one argument is the reboot
+   parameter, which only root may write. Real trixie, booted, as the guest on the serial console (g1-deb/real/vm1.txt p00-p64,
+   vm2.txt t000-t022) */
+function compat(v,a,w){
+  var me=String(w&&w[0]||v),sd=v==='shutdown',act=sd?'poweroff':v,force=0,dry=false,nowall=false,cancel=false,pos=[],root=P.st.user==='root',i,j,x;
+  var LONG=sd?{help:'',halt:'H',poweroff:'P',reboot:'r','no-wall':'W',show:'S'}:{help:'',halt:'1',poweroff:'p',reboot:'2',force:'f','wtmp-only':'w','no-wtmp':'d','no-sync':'n','no-wall':'W'};
+  function bad(t){err(t);P.status(1)}
+  for(i=0;i<a.length;i++){
+    x=a[i];
+    if(x==='--'){pos=pos.concat(a.slice(i+1));break}
+    if(x.charAt(0)!=='-'||x==='-'){pos.push(x);continue}
+    var cs;
+    if(x.charAt(1)==='-'){
+      var k=x.slice(2).split('=')[0],K=Object.keys(LONG).filter(function(n){return n.indexOf(k)===0});
+      if(P.has(LONG,k))K=[k];
+      if(K.length>1){bad(me+": option '"+x+"' is ambiguous; possibilities:"+K.map(function(n){return " '--"+n+"'"}).join(''));return}
+      if(!K.length){bad(me+": unrecognized option '"+x+"'");return}
+      if(x.indexOf('=')>=0){bad(me+": option '--"+K[0]+"' doesn't allow an argument");return}
+      cs=[LONG[K[0]]];
+    }
+    else cs=x.slice(1).split('');
+    for(j=0;j<cs.length;j++){
+      var c=cs[j];
+      if(c==='W')nowall=true;
+      else if(sd){
+        if(c==='H')act='halt';else if(c==='P')act='poweroff';else if(c==='r')act='reboot';else if(c==='h'){if(act!=='halt')act='poweroff'}
+        else if(c==='k')dry=true;else if(c==='c')cancel=true;else if(c==='S'){}else if(/[aKfF]/.test(c)){}
+        else if(c==='t'){if(j===cs.length-1){if(i+1>=a.length){bad(me+": option requires an argument -- 't'");return}i++}break} /* and its argument, ignored */
+        else{bad(me+": invalid option -- '"+c+"'");return}
+      }
+      else if(c==='1')act='halt';else if(c==='p'){if(act!=='reboot')act='poweroff'}else if(c==='2')act='reboot';else if(c==='f')force++;else if(c==='w')dry=true;
+      else if(/[dnih]/.test(c)){}
+      else{bad(me+": invalid option -- '"+c+"'");return}
+    }
+  }
+  var refuse=function(){sdErr('Call to '+CALL[act]+' failed: Access denied');P.status(1)};
+  if(!sd){
+    if(pos.length>(act==='reboot'?1:0)){sdErr('Too many arguments.');P.status(1);return}
+    if(pos.length&&!root){sdErr('Failed to write reboot parameter file: Permission denied');P.status(1);return}
+    if(force&&!root){sdErr('Need to be root.');P.status(1);return}
+    if(dry)return; /* the wtmp record only */
+    if(root){power(act);return}
+    if(nowall)sdErr('Failed to set wall message, ignoring: Access denied');
+    refuse();return;
+  }
+  if(cancel){if(!root&&(nowall||pos.length))sdErr('Failed to set wall message, ignoring: Access denied');P.queue(function(){P.status(0)});return} /* cancelled, quietly; status 0 after the warning */
+  var when=6e4,m,now=P.now();
+  if(pos.length){ /* the time: now, +minutes, or hh:mm (tomorrow if it has gone); the rest is a message for the others */
+    x=pos[0];
+    if(x==='now')when=0;
+    else if((m=x.match(/^\+?(\d+)$/)))when=+m[1]*6e4;
+    else if((m=x.match(/^(\d{1,2}):(\d\d)$/))&&+m[1]<24&&+m[2]<60){var t=new Date(now);t.setHours(+m[1],+m[2],0,0);if(t<=now)t.setDate(t.getDate()+1);when=t-now}
+    else{sdErr('Failed to parse time specification: '+x);P.status(1);return}
+  }
+  if(isNaN(new Date(now.getTime()+when).getTime())){sdErr('Failed to parse time specification: '+pos[0]);P.status(1);return} /* past the end of time */
+  if(!root){
+    if(dry&&!when)return; /* -k now: the warnings only */
+    if(nowall||pos.length>1)sdErr('Failed to set wall message, ignoring: Access denied');
+    if(when){sdErr('Failed to schedule shutdown: Access denied');P.status(1);return}
+    refuse();return;
+  }
+  if(!when){if(!dry)power(act);return}
+  P.typeLine((act==='reboot'?'Reboot':'Shutdown')+' scheduled for '+stamp(new Date(now.getTime()+when))+', use \'shutdown -c\' to cancel.'); /* which this terminal does not wait out */
+}
 ['reboot','poweroff','halt','shutdown'].forEach(function(v){
   cmd(v,'/usr/sbin',(v==='shutdown'?'Halt, power off or reboot the machine':v==='reboot'?'Reboot the machine':v==='halt'?'Halt the machine':'Power off the machine'),v+' [OPTIONS...]'+(v==='shutdown'?' [TIME] [WALL...]':''),['asks systemd to stop the machine. only an administrator may.'].concat(v!=='shutdown'?[]:['',
     'the first argument may be a time string: "hh:mm" in the 24h clock, "+m" (or m) minutes from now, or "now". with none, "+1" is implied. what follows it is a wall message for the other users.','',
@@ -3728,26 +3916,7 @@ function power(v){
     '-P, --poweroff   power the machine off (the default)',
     '-r, --reboot   reboot the machine',
     '-h   the same as --poweroff',
-    '-c   cancel a pending shutdown']),function(a){
-    var r=v==='shutdown'?'poweroff':v,when=null,m,now=P.now();
-    if(v==='shutdown')a.forEach(function(x){if(x==='-r'||x==='--reboot')r='reboot';else if(x==='-H'||x==='--halt')r='halt';else if(x==='-h'||x==='-P'||x==='--poweroff')r='poweroff'}); /* the last one given */
-    if(v!=='shutdown'||P.st.user!=='root'){power(r);return}
-    for(var i=0;i<a.length;i++){
-      var x=a[i];
-      if(x==='-c')return; /* cancelled, quietly */
-      if(x.charAt(0)==='-')continue;
-      else if(when===null){ /* the time: now, +minutes, or hh:mm (tomorrow if it has gone); the rest is a message for the others */
-        if(x==='now')when=0;
-        else if((m=x.match(/^\+?(\d+)$/)))when=+m[1]*6e4;
-        else if((m=x.match(/^(\d{1,2}):(\d\d)$/))&&+m[1]<24&&+m[2]<60){var t=new Date(now);t.setHours(+m[1],+m[2],0,0);if(t<=now)t.setDate(t.getDate()+1);when=t-now}
-        else{err('Failed to parse time specification: '+x);P.status(1);return}
-      }
-    }
-    if(when===null)when=6e4;
-    if(isNaN(new Date(now.getTime()+when).getTime())){err('Failed to parse time specification: '+a.filter(function(x){return x.charAt(0)!=='-'})[0]);P.status(1);return} /* past the end of time */
-    if(!when){power(r);return}
-    P.typeLine((r==='reboot'?'Reboot':'Shutdown')+' scheduled for '+stamp(new Date(now.getTime()+when))+', use \'shutdown -c\' to cancel.'); /* which this terminal does not wait out */
-  });
+    '-c   cancel a pending shutdown']),function(a,raw,w){compat(v,a,w)});
 });
 cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journalctl [OPTIONS...] [MATCHES...]',[
   'prints the system journal, oldest first. ordinary users see only their own entries; the system\'s are for the groups adm and systemd-journal.','',
@@ -3755,21 +3924,48 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   '-n, --lines   show the most recent journal events and limit the number of events shown, 10 by default: -n 5',
   '-q, --quiet   suppresses all informational messages',
   '-u, --unit=UNIT   show messages for the specified systemd unit'],function(a){
-  var o=opts(a),t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,pfx=jstamp(t)+' '+h+' systemd[844]: ',all=P.st.user==='root';
-  if(!all&&!o.has('q','quiet'))lines(['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.']); /* root sees everything, and is told nothing */
+  /* getopt_long (journalctl 257): the options that take a word take the next one; -n and -b
+     take it only when it is a count or a boot (else it is a match). Their values are checked before anything is read; the matches and the
+     boot after the hint (real trixie, booted, as the guest: g1-deb/real/vm1.txt s52-s66, vm2.txt t107-t129) */
+  var L={},fl='',ops=[],i,j,x,c,val;
+  for(i=0;i<a.length;i++){x=a[i];
+    if(x==='--'){ops=ops.concat(a.slice(i+1));break}
+    if(/^--./.test(x)){var m=x.slice(2).split('='),k=m[0];val=m.length>1?m.slice(1).join('='):undefined;
+      if(val===undefined&&/^(unit|user-unit|identifier|priority|since|until|output|directory|machine|grep|field|facility|cursor|after-cursor|vacuum-size|vacuum-time|vacuum-files)$/.test(k)){val=a[++i];if(val===undefined){err("journalctl: option '--"+k+"' requires an argument");P.status(1);return}}
+      L[k]=val===undefined?true:val;continue}
+    if(x.charAt(0)==='-'&&x.length>1){
+      for(j=1;j<x.length;j++){c=x.charAt(j);
+        if('utpSUoDMgFc'.indexOf(c)>=0){val=x.slice(j+1)||a[++i];if(val===undefined){err("journalctl: option requires an argument -- '"+c+"'");P.status(1);return}L[c]=val;break}
+        if(c==='n'||c==='b'){val=x.slice(j+1);if(!val&&a[i+1]!==undefined&&(c==='n'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(a[i+1]))val=a[++i];L[c]=val||true;break}
+        fl+=c}
+      continue}
+    ops.push(x)}
+  function has(c,k){return fl.indexOf(c)>=0||!!(k&&L[k])||P.has(L,c)}
+  var LN=P.has(L,'n')?L.n:L.lines,PR=L.p||L.priority,TS=[L.S||L.since,L.U||L.until],OF=L.o||L.output;
+  if(typeof LN==='string'&&!/^(\+?\d+|all)$/.test(LN)){sdErr("Failed to parse --lines='"+LN+"'.");P.status(1);return}
+  if(typeof PR==='string'&&!PR.split('..').every(function(p){return /^([0-7]|emerg|alert|crit|err|warning|notice|info|debug)$/.test(p)})){sdErr('Unknown log level '+PR);P.status(1);return}
+  for(i=0;i<2;i++)if(typeof TS[i]==='string'&&!/^(now|today|yesterday|tomorrow|[+-]?\d+ ?[a-z]*( ago)?|\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?|\d\d:\d\d(:\d\d)?|@\d+)$/.test(TS[i])){sdErr('Failed to parse timestamp: '+TS[i]);P.status(1);return}
+  if(typeof OF==='string'&&!/^(short|short-full|short-iso|short-iso-precise|short-precise|short-monotonic|short-delta|short-unix|verbose|export|json|json-pretty|json-sse|json-seq|cat|with-unit)$/.test(OF)){sdErr("Unknown output format '"+OF+"'.");P.status(1);return}
+  if(typeof L['vacuum-time']==='string'&&!/^\d+ ?[a-z]*$/.test(L['vacuum-time'])){sdErr('Failed to parse vacuum time: '+L['vacuum-time']);P.status(1);return}
+  var t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,pfx=jstamp(t)+' '+h+' systemd[844]: ',all=P.st.user==='root',quiet=has('q','quiet');
+  if(!all&&!quiet)['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing */
+  var bad=ops.filter(function(m){return !/^([A-Z0-9_]+=|\+$|\/)/.test(m)})[0];
+  if(bad!==undefined){sdErr("Failed to add match '"+bad+"': Invalid argument");P.status(1);return}
+  var BT=P.has(L,'b')?L.b:L.boot;
+  if(typeof BT==='string'&&/^[+-]?\d+$/.test(BT)&&+BT!==0){sdErr('No journal boot entry found for the specified boot ('+(+BT>0?'+':'')+(+BT)+').');P.status(1);return} /* the guest's journal has only this boot */
+  function none(){if(!quiet)P.typeLine('-- No entries --');P.queue(function(){P.status(0)})} /* after the hint, which sets 1 */
   var E=['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
     'Starting dbus.socket - D-Bus User Message Bus Socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
     'Reached target default.target - Main User Target.','Startup finished in 84ms.'];
-  var unitW=typeof o.L.unit==='string'?o.L.unit:o.has('u')?o.ops[0]:null;
-  if(all){E=sysJournal(unitW,o.has('k','dmesg'));pfx=''}
-  else if(o.has('u','unit')||o.has('k','dmesg')||o.L.unit){P.typeLine('-- No entries --');return}
-  if(!E.length){P.typeLine('-- No entries --');return}
-  if(o.has('n','lines')){ /* -n N, -nN or --lines=N: the last N; all, or none given: 10 */
-    var N=typeof o.L.lines==='string'?o.L.lines:/n(\d+)/.test(o.f)?/n(\d+)/.exec(o.f)[1]:/^\d+$/.test(o.ops[0]||'')?o.ops[0]:'10';
-    if(N!=='all'&&!/^\+?\d+$/.test(N)){err('Failed to parse lines \''+N+'\'');P.queue(function(){P.status(1)});return}
+  var unitW=typeof L.unit==='string'?L.unit:typeof L.u==='string'?L.u:null;
+  if(all){E=sysJournal(unitW,has('k','dmesg'));pfx=''}
+  else if(unitW!==null||has('k','dmesg')||ops.length){none();return}
+  if(!E.length){none();return}
+  if(LN!==undefined){ /* -n N, -nN or --lines=N: the last N; all, or none given: 10 */
+    var N=typeof LN==='string'?LN:'10';
     E=N==='all'?E:E.slice(E.length-Math.min(E.length,parseInt(N,10)));
   }
-  lines(E.map(function(e){return pfx+e}));
+  lines(E.map(function(e){return pfx+e}));P.queue(function(){P.status(0)});
 });
 /* what the console cuts to its 80 columns (systemd's ellipsizing) the journal keeps whole; and what systemd logged after the console's
    serial getty took the console over, which the console does not show (a real boot of the machine, debian:trixie under QEMU) */
@@ -4786,7 +4982,7 @@ function first(V,a,n,w0){ /* the captured answer to these arguments; run by anot
   var rc=x[0];
   var L=x[1].replace(/\u0001H/g,P.st.home).split('\n');if(L[L.length-1]==='')L.pop();
   L=L.map(function(l){return D.getoptName(l,n,w0)});
-  if(rc>0)L.forEach(function(l){err(l)});else if(L.length)lines(L);
+  if(rc>0)L.forEach(function(l){if(D.sdLine(n,l))sdErr(l);else err(l)});else if(L.length)lines(L);
   if(rc<0){P.input([],function(){});return}
   P.queue(function(){P.status(Math.max(0,rc))});
 }

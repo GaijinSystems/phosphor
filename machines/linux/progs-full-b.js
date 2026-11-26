@@ -65,6 +65,15 @@ HOOK.init=HOOK.telinit=function(a,w){
   if(!t&&pos.length===1&&String(w&&w[0]||'').replace(/^.*\//,'')==='init'&&!P.has(ANS.init,a.join(' '))){P.exec('/usr/sbin/telinit '+a.join(' '));return true} /* a command of one character, and --no-wall or -- */
   if(!t)return false;sdErr(t);st(1);return true;
 };
+/* localectl's set- verbs with their value ask localed, so polkit's agent first, on the terminal itself (real trixie, booted, as the guest:
+   g1-deb/real/vm1.txt s86, vm2.txt t092, t093); the answer after it as captured */
+HOOK.localectl=function(a){var o=a.filter(function(x){return x.charAt(0)!=='-'}),V=['status','set-locale','list-locales','set-keymap','list-keymaps','set-x11-keymap','list-x11-keymap-models','list-x11-keymap-layouts','list-x11-keymap-variants','list-x11-keymap-options','help'];
+  if(o.length&&V.indexOf(o[0])<0&&D.unknownVerb){D.unknownVerb(o[0],V);return true} /* "did you mean" (real: localectl foo, vm1.txt s85) */
+  if(/^set-(locale|keymap|x11-keymap)$/.test(o[0]||'')&&o.length<2){sdErr('Too few arguments.');st(1);return true} /* vm2.txt t094 */
+  if(/^set-(keymap|x11-keymap)$/.test(o[0]||'')&&P.st.user!=='root'){ /* no console keymaps are installed (no kbd); X11's is localed's to refuse (vm2.txt t092, t093) */
+    if(a.indexOf('--no-ask-password')<0&&D.sdAgent)D.sdAgent();
+    sdErr('Failed to set keymap: '+(o[0]==='set-keymap'?'Keymap '+o[1]+' is not installed.':'Access denied'));st(1);return true}
+  if(/^set-/.test(o[0]||'')&&o.length>1&&P.st.user!=='root'&&a.indexOf('--no-ask-password')<0&&D.sdAgent)D.sdAgent();return false};
 var SDLOG=/^(init|telinit|runlevel)$/,GETOPT=/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/; /* systemd's own: its errors and warnings in colour on a terminal (log.c), not getopt's */
 function sdErr(s){if(D.sdErr)D.sdErr(s);else err(s)}
 var CAPKIND={nosuchfile:'missing',f:'file',d:'dir','/dev/vda':'dev','/dev/vda1':'dev',guest:'user',root:'user','1':'num',x:'word',users:'group'};
@@ -186,7 +195,7 @@ function show(t,pairs){
     l=clock(subst(l.replace(/\u0001C/g,function(){return P.st.cwd}).replace(/\u0001H/g,function(){return home}),pairs).replace(/\u0001U/g,unameLine),now); /* as functions: a $& in a folder's name stays as it is */
     if(ARGV0&&WHOLE.test(me))l=l.replace(new RegExp('^(Usage: )?'+esc(me)+'(?=[: ])'),function(m,u){return (u||'')+ARGV0});
     else if(ARGV0&&l.indexOf(me+': ')===0&&GETOPT.test(l))l=ARGV0+l.slice(me.length);
-    if(e&&SDLOG.test(me)&&!GETOPT.test(l))sdErr(l); /* real trixie, booted: telinit 0 at the terminal, and 2>f */
+    if(e&&(SDLOG.test(me)&&!GETOPT.test(l)||D.sdLine&&D.sdLine(me,l)))sdErr(l); /* real trixie, booted: telinit 0 at the terminal, and 2>f */
     else P.typeLine(l,e?'err':undefined);
   });
   if(rc<0){P.input([],function(){});return} /* it waits until ^C */
