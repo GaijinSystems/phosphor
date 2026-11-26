@@ -251,12 +251,14 @@ verb('directory',3,function(a,q){
     if(!g)return;
     var out=['','Directory '+dirName(g.abs,g.dev),''],row=[],used=0;
     g.L.forEach(function(e){
-      var blocks=Math.ceil(P.fsize(e.node)/512),name=show(e); /* an empty file is 0 blocks (VAX/VMS V4.6: E.TXT;1 0, BACKUP.SYS;1 0) */
+      var blocks=vblocks(e.node),name=show(e); /* an empty file is 0 blocks (VAX/VMS V4.6: E.TXT;1 0, BACKUP.SYS;1 0) */
       used+=blocks;
       if(has(q,'full')){out=out.concat(dirFull(e,blocks));return}
-      if(size||date){ /* no blanks after; a name of 20 or more on a line of its own, what follows it under it (VAX/VMS V4.6, r7-vms/vax/g2vc.txt) */
+      if(size||date||has(q,'file_id')){ /* no blanks after; a name of 20 or more on a line of its own, what follows it under it (VAX/VMS V4.6, r7-vms/vax/g2vc.txt) */
         if(name.length>19){out.push(name);name=''}
-        out.push(name.padEnd(20)+(size?String(blocks).padStart(7)+(date?'  ':''):' ')+(date?stamp(e.node.date).padStart(17):'')); /* /DATE alone: the date a column further in (VAX/VMS V4.6) */
+        var sw=up(qval(q,'size')||''),al=allocOf(e.node),sv=!sw||'USED'.indexOf(sw)===0?String(blocks).padStart(7):/^ALLO/.test(sw)&&'ALLOCATION'.indexOf(sw)===0?String(al).padStart(7):String(blocks).padStart(7)+'/'+String(al).padEnd(6); /* /SIZE=ALL: used/allocated (VAX/VMS V4.6, r7-vms/vax/g3vb.txt, g3vc.txt) */
+        var fc=has(q,'file_id')?' '+fidOf(e.node).padEnd(size||date?20:19):''; /* /FILE_ID: the ID after the name (VAX/VMS V4.6, r7-vms/vax/g3ve.txt) */
+        out.push(name.padEnd(20)+fc+(size||date?(size?sv+(date?'  ':''):' ')+(date?stamp(e.node.date).padStart(17):''):'')); /* /DATE alone: the date a column further in (VAX/VMS V4.6) */
         return;
       }
       row.push(name);
@@ -268,7 +270,7 @@ verb('directory',3,function(a,q){
     row.forEach(function(nm){ln+=nm.padEnd(19);var nx=Math.ceil((ln.length+1)/20)*20;if(nx>=cols*20){out.push(ln);ln=''}else ln=ln.padEnd(nx)});
     if(ln)out.push(ln);
     if(has(q,'full'))out.pop(); /* the blank line after the last entry is the one before the total */
-    out.push('','Total of '+plural(g.L.length,'file')+(has(q,'full')?', '+used+'/'+g.L.reduce(function(t,e){return t+allocOf(e.node)},0)+' blocks':size?', '+plural(used,'block'):'')+'.');
+    out.push('','Total of '+plural(g.L.length,'file')+(has(q,'full')||size&&/^AL?L?$/.test(up(qval(q,'size')||'x'))?', '+used+'/'+g.L.reduce(function(t,e){return t+allocOf(e.node)},0)+' blocks':size&&/^ALLO/.test(up(qval(q,'size')||''))?', '+plural(g.L.reduce(function(t,e){return t+allocOf(e.node)},0),'block'):size?', '+plural(used,'block'):'')+'.');
     say(out);
     dirs++;files+=g.L.length;blocksAll+=used;
   });
@@ -315,7 +317,6 @@ verb('type',2,function(a,q,raw,after){ /* after: how many were typed before thes
     L.forEach(function(e){
       var F=Object.assign({},S,{name:e.name,typ:e.typ,ver:String(e.ver)}),head=n++>0||wild;
       function one(){
-        if(e.node.undfil){err(UNDFIL);return} /* the file DCL made for a user-mode SYS$OUTPUT (VAX/VMS V4.6, r7-vms/vax/g2va.txt) */
         if(e.node.prot){err('%TYPE-W-OPENIN, error opening '+fullSpec(F)+' as input',PRV);return}
         if(locked(e.node)){err('%TYPE-W-OPENIN, error opening '+fullSpec(F)+' as input',FLK);return} /* a file DCL has open for writing (VAX/VMS V4.6) */
         if(head)say([' ',fullSpec(F),' ']);
@@ -334,31 +335,49 @@ verb('type',2,function(a,q,raw,after){ /* after: how many were typed before thes
 var SHARED={moria:['PASRTL','LIBRTL','MTHRTL','SMGSHR'],conquest:['PASRTL','LIBRTL','MTHRTL','SMGSHR'],monster:['PASRTL','LIBRTL','MTHRTL'],
   startrek:['FORRTL','LIBRTL','MTHRTL'],empire:['VAXCRTL','LIBRTL','MTHRTL'],adventure:['FORRTL','LIBRTL','MTHRTL']};
 function rng(seed){var h=seed>>>0;return function(){h=(Math.imul(h,1103515245)+12345)>>>0;return h>>>16}}
-function imageHeader(e,R){ /* block 0 of an executable image: the fixed part, the image ident, and the image section descriptors */
-  var B=new Array(512).fill(0),at=0,name=up(e.name);
-  function w(n){B[at++]=n&255;B[at++]=(n>>8)&255}
-  function l(n){w(n&65535);w(n>>>16)}
-  function c(t,len){var s=at;B[at++]=t.length;for(var i=0;i<t.length;i++)B[at++]=t.charCodeAt(i);at=s+len}
-  w(0x30);w(0x30);w(0x78);w(0x3c);w(0);w(0);
-  B[at++]=0x30;B[at++]=0x32;B[at++]=0x30;B[at++]=0x32; /* the header's major and minor ids, '02' and '02' */
-  B[at++]=1;B[at++]=1;w(0);l(-1);l(-1);w(0);w(0);l(0);l(0);
-  l(0x200);l(0x7fff0000);l(0);
-  at=0x3c;c(name,40);c(/^(moria|monster|conquest)$/.test(e.name)?'V4.8':'01',16);l(R()<<16|R());l(0x0094a7c3);c('04-13',16);
-  var vbn=2;
-  ['',''].concat(SHARED[e.name]||['LIBRTL']).forEach(function(lib,i){
-    if(at>480)return;
-    var pages=lib?0:8+(R()%400);
-    w(lib?0x28:0x10);w(pages||(16+R()%300));l(lib?0x7fe00:(i?0x200+pages*512:0x200)>>>9);B[at++]=0;B[at++]=lib?0x8a:i?0x05:0x0c;w(0);
-    if(!lib){l(vbn);vbn+=pages;return}
-    l(0);c(lib+'_001',24);
-  });
-  w(0x10);w(1);l(0x7fff0);l(0x10);l(0);
-  w(0);w(0xffff);
+/* block 1 of an image the disk's own copy is not there for (the games, or blocks.js not loaded): built in the form V4.6's images
+   have (as TYPE.EXE's, EDT.EXE's and MAIL.EXE's headers on the V4.6 system disk): the fixed part (header size %XA8, IHD ids
+   "0205", one header block, the link flags, the ident the link time gives, the fixup section's address), the transfer address,
+   the image name, ident, link time and linker's ident ("04-00"), then the image section descriptors: the image's own sections
+   from VBN 2, the fixup section last, the user stack (demand zero), each shareable image it is linked with (as LIBRTL_001,
+   MTHRTL_001 and SMGSHR_001 are in V4.6's own images; PASRTL, FORRTL and VAXCRTL alike), a 0 word, and %XFF to the end. The
+   sections' sizes and the games' idents are made up: unverified (built from the format) */
+var SHRISD={LIBRTL:[0x82,0x0100000d],MTHRTL:[0x79,0x8100800c],SMGSHR:[0x83,0x01000066]};
+function imageHeader(e,R){
+  var B=new Array(512).fill(0),at=0,name=up(e.name),k=Math.max(4,vblocks(e.node)),
+    d=e.node.date||P.systemDate,t=BigInt(Math.round(new Date(d).getTime()))*10000n+35067168000000000n; /* the link time, as a VMS quadword */
+  function b(n){B[at++]=n&255}function w(n){b(n);b(n>>8)}function l(n){w(n&65535);w(n>>>16)}
+  function c(s,len){var s0=at;b(s.length);for(var i=0;i<s.length;i++)b(s.charCodeAt(i));at=s0+len}
+  var q=[];for(var i=0;i<8;i++)q.push(Number((t>>BigInt(8*i))&255n));
+  var p1=Math.max(1,Math.round((k-3)/20)),p2=k-3-p1,fix=1+p1+p2;
+  w(0xA8);w(0x30);w(0x44);w(0x58);w(0);w(0);'0205'.split('').forEach(function(x){b(x.charCodeAt(0))});
+  b(1);b(1);w(0);l(-1);l(-1);l(0);b(0x28);b(0);b(0);b(1);q.slice(2,6).forEach(b);l(0);l(fix*512);
+  l(0x200+(R()%(p2*64||64))*8);l(0);l(0);
+  at=0x58;c(name,40);c(/^(moria|monster|conquest)$/.test(e.name)?'V4.8':'01',16);q.forEach(b);c('04-00',16);
+  w(0x10);w(p1);l(1);l(0x8a);l(2);
+  w(0x10);w(p2);l(1+p1);l(0x80);l(2+p1);
+  w(0x10);w(1);l(fix);l(0x40a);l(k);
+  w(0x0C);w(0x14);l(0x3fffec);l(0xfd00008c);
+  (SHARED[e.name]||['LIBRTL']).forEach(function(lib){var x=SHRISD[lib]||[0x80+R()%16,0x01000001],n=lib+'_001';w(21+n.length);w(x[0]);l(0);l(0x03000021);l(0);l(x[1]);c(n,1+n.length)});
+  w(0);while(at<512)b(0xFF);
   return B;
+}
+var REAL={}; /* the blocks blocks.js has, as bytes */
+function realBlock(e,i){ /* block i (from 0) as blocks.js has it, or null */
+  var p=P.pathOf(e.node).replace(/;\d+$/,''),x=P.vmsBlocks&&P.vmsBlocks[p];
+  if(!x)return null;
+  if(!REAL[p])REAL[p]=atob(x).split('').map(function(ch){return ch.charCodeAt(0)});
+  return REAL[p].length>=(i+1)*512?REAL[p].slice(i*512,(i+1)*512):null;
+}
+function needBlocks(then){ /* blocks.js, loaded the first time an image or library is read (then, whether it came or not) */
+  if(P.vmsBlocks){then();return}
+  P.queue(function(){return P.load(['blocks.js']).then(function(){})});
+  P.queue(then);
 }
 function record(e,i){ /* one 512-byte block: the header, or code and data, many of whose bytes are 0 */
   var R=rng(P.hash(e.name+'.'+e.typ+';'+i,1<<30));
-  if(i===0&&e.typ==='exe')return imageHeader(e,R);
+  var r0=realBlock(e,i);if(r0)return r0;
+  if(i===0&&e.typ==='exe'&&!/^(sysboot|vmb)$/.test(e.name))return imageHeader(e,R); /* SYSBOOT and VMB are no images: code from the first byte */
   var B=[];
   for(var k=0;k<512;k++){var r=R();B.push(r%7<3?0:r%5===0?(r>>3)&15:(r>>4)&255)}
   return B;
@@ -386,6 +405,13 @@ function screenOf(B){ /* what the terminal shows of one record: its lines */
    name), and its heading (from, to and subject, each with its length). As VAX/VMS V4.6 types DUA0:[GUEST]MAIL.MAI */
 function quad(ms){var v=(BigInt(Math.round(ms))+3506716800000n)*10000n,B=[];for(var i=0;i<8;i++){B.push(Number(v&255n));v>>=8n}return B}
 function bytes(t){return String(t).split('').map(function(c){return c.charCodeAt(0)&255})}
+/* the blocks a file uses: a text file's as RMS lays it out, each record its length in a word (and a print-control word for VFC), padded
+   to a word, as DUMP and ANALYZE/RMS_FILE show it (VAX/VMS V4.6, r7-vms/vax/g2vb.txt, g3vc.txt); others' as they are */
+function vblocks(n){
+  if(n.type==='d'||n.bin)return Math.ceil(P.fsize(n)/512);
+  var t=0;P.text(n).forEach(function(l){var m=bytes(String(l)).length+(n.vfc?2:0);t+=2+m+(m&1)});
+  return Math.ceil(t/512);
+}
 function typeMail(L){
   var R=[];
   L.forEach(function(m){
@@ -401,8 +427,8 @@ function typeMail(L){
 function typeBinary(e){
   var M=e.typ==='mai'&&P.vmsMailbox.parse(e.node);
   if(M){typeMail(M);return}
-  var n=Math.ceil(P.fsize(e.node)/512)||1,i=0;
-  (function next(){P.queue(function(){if(i>=n)return;say(screenOf(record(e,i++)));next()})})();
+  var n=vblocks(e.node)||1,i=0;
+  needBlocks(function next(){P.queue(function(){if(i>=n)return;say(screenOf(record(e,i++)));next()})});
 }
 verb('copy',2,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
@@ -434,7 +460,7 @@ verb('copy',2,function(a,q,raw){
   if(into){if(P.writeFile(into.path,L,true))msg('%COPY-S-APPENDED, '+inName+' appended to '+into.name+' ('+n2(L)+')');return}
   if(!folder(O.abs)){err('%COPY-E-OPENOUT, error opening '+fullSpec(O)+' as output','-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file');stop=true;return} /* the output spec as given, and no more files tried (VAX/VMS V4.6, r7-vms/vax/g2va.txt, g2vd.txt) */
   var T2=from(parse(a[1]),r.e),v=writeNew(T2,L);if(!v)return;
-  var outName=dirName(T2.abs,T2.dev)+up(T2.name+'.'+T2.typ)+';'+v,b=Math.ceil(P.fsize(r.e.node)/512);made++;
+  var outName=dirName(T2.abs,T2.dev)+up(T2.name+'.'+T2.typ)+';'+v,b=vblocks(r.e.node);made++;
   if(!wildOut)into={path:(T2.abs==='/'?'':T2.abs)+'/'+T2.name+'.'+T2.typ+';'+v,name:outName};
   msg('%COPY-S-COPIED, '+inName+' copied to '+outName+' ('+(b?plural(b,'block'):n2(L))+')');
   }
@@ -503,7 +529,7 @@ verb('delete',3,function(a,q,raw){
   });
   if(nd>1&&has(q,'log'))P.typeLine('%DELETE-I-TOTAL, '+plural(nd,'file')+' deleted ('+plural(nb,'block')+')');
 },['backup','before','by_owner','confirm','created','exclude','expired','modified','since','erase','log','entry','symbol','key','all','global','local']);
-function allocOf(n){var b=n.type==='d'?1:Math.ceil(P.fsize(n)/512);return b+(b&1)} /* the blocks a file has, in clusters of two (as F$FILE_ATTRIBUTES ALQ) */
+function allocOf(n){var b=n.type==='d'?1:vblocks(n);return b+(b&1)} /* the blocks a file has, in clusters of two (as F$FILE_ATTRIBUTES ALQ) */
 /* INITIALIZE device label, and DISMOUNT device: both disks here are mounted /SYSTEM, and VAX/VMS V4.6 initializes no
    mounted volume, for SYSTEM as for anyone; nor will it dismount the system disk, DUA0:. MUA0:, the tape drive, has no tape
    on it. The words are those V4.6 gives */
@@ -759,7 +785,7 @@ var PID_OPER='0000008B',PID_ME='00000094',PID_CON='00000096'; /* VAX/VMS V4 PIDs
 function pid(t){return t==='OPA0'?PID_CON:PID_ME} /* the visitor's process on TXA2:, or the one logged in at the console */
 function others(){return P.vmsOther&&P.vmsOther()||[]} /* the visitor's process on the other terminal, logged in there too: [{user, tt}] */
 var SHOWK=[
-  ['time',2,[],function(){P.typeLine('  '+timeStr(now()))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()))}],
+  ['time',2,[],function(){P.typeLine('  '+timeStr(now()).padStart(20))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()).padStart(20))}], /* a one-digit day after a blank: '   4-DEC-1988 12:00:02' (VAX/VMS V4.6, r7-vms/vax/g3vd.txt) */
   ['default',3,[],function(){var d=dirName(P.st.cwd,DEFDEV);P.typeLine('  '+d);var k=devOf(DEFDEV);if(k==='nodev'||(k==='op'||k==='tx')&&!bypass()||k==='disk'&&!folder(P.st.cwd))P.typeLine('%DCL-I-INVDEF, '+d+' does not exist')}], /* VAX/VMS V4.6, after SET DEFAULT NOSUCHDEV:[GUEST], OPA0: or another line for the guest, or [NOSUCH] */
   /* SHOW USERS, SYSTEM and PROCESS give the time with hundredths; an interactive process is named after its user (LOGINOUT),
      so OPERATOR's is OPERATOR and yours is yours. Their layouts, and the PIDs' form, are VAX/VMS V4.6's own, as it shows
@@ -958,12 +984,13 @@ function defineName(name,value,q){
   var X0=lnmX(t)[n],was=P.has(LNM[t],n)?X0&&X0.v===LNM[t][n]?X0:{v:LNM[t][n]}:null,user=has(q,'user_mode'),under=null;
   if(was&&was.mode==='USER'&&!user){if(was.under)P.typeLine('%DCL-I-SUPERSEDE, previous value of '+n+' has been superseded');X0.under={v:v,vals:V,mode:'SUPERVISOR',conc:false,term:false};return} /* under the user-mode one, which is still seen first; SUPERSEDE only over one there already (VAX/VMS V4.6, r7-vms/vax/g2va.txt) */
   if(user&&was)under=was.mode==='USER'?was.under||null:was; /* a user-mode name over one of an inner mode: both stand, nothing said (VAX/VMS V4.6, r7-vms/vax/g1c.txt) */
-  if(was&&!(user&&was.mode!=='USER'))P.typeLine('%DCL-I-SUPERSEDE, previous value of '+n+' has been superseded');
+  var sup=was&&!(user&&was.mode!=='USER'); /* said once the name is the new one: a user-mode SYS$OUTPUT's file gets it (VAX/VMS V4.6, r7-vms/vax/g3vb.txt) */
   LNM[t][n]=v;
   var tr=up(q.filter(function(x){var k=x.split('=')[0];return k&&'translation_attributes'.indexOf(k)===0}).map(function(x){return x.split('=').slice(1).join('=')}).join(','));
   lnmX(t)[n]={v:v,vals:V,conc:/CONCEALED/.test(tr),term:/TERMINAL/.test(tr), /* /EXECUTIVE_MODE without CMEXEC: supervisor, nothing said (VAX/VMS V4.6, f18b.txt) */
     mode:user?'USER':has(q,'executive_mode')&&bypass()?'EXECUTIVE':'SUPERVISOR',under:under};
   if(t==='process'&&n==='SYS$DISK')DEFDEV=/:$/.test(v)?v:v+':';
+  if(sup)P.typeLine('%DCL-I-SUPERSEDE, previous value of '+n+' has been superseded');
 }
 var LNMQ=['group','job','process','system','table','user_mode','supervisor_mode','executive_mode','log','translation_attributes'];
 verb('define',3,function(a,q,raw){
@@ -1318,7 +1345,7 @@ var LPN={files:0,jobs:0}; /* the banner pages' bar letter and digit: the files (
 function lpAbout(j,f,c,t){ /* what a file's banner pages say of it and its job */
   var n=f.e.node,x=f.spec.replace(/^.*\]/,''),d=x.indexOf('.');
   return {user:j.user,uic:'['+j.user+']',account:rootish()?'SYSTEM':'',spec:f.spec,name:x.slice(0,d),type:x.slice(d),fid:fidOf(n),
-    revised:f.date,blocks:Math.ceil(P.fsize(n)/512),owner:'['+up(n.owner||'guest')+']',
+    revised:f.date,blocks:vblocks(n),owner:'['+up(n.owner||'guest')+']',
     longest:f.L.reduce(function(m,r){return Math.max(m,String(r).length)},0),job:j.name,entry:j.entry,queued:j.queued,
     at:stamp(new Date(t)),letter:LPN.files,digit:LPN.jobs,
     q:{burst:j.burst,feed:j.feed,copies:j.copies,copy:c,flag:j.flag,header:j.header,space:j.space,trailer:j.trailer}};
@@ -1340,7 +1367,7 @@ verb('print',2,function(a,q,raw){
   if(!L.length)return;
   var nm=qval(q,'name'),cp=parseInt(qval(q,'copies'),10);
   var j={name:(nm?up(nm.replace(/^"|"$/g,'')):up(L[0].name)).slice(0,39)||'JOB',user:up(P.st.user),entry:++ENTRY,at:now().getTime(),
-    blocks:L.reduce(function(n,e){return n+(Math.ceil(P.fsize(e.node)/512)||1)},0),copies:cp>0?Math.min(cp,255):1,
+    blocks:L.reduce(function(n,e){return n+(vblocks(e.node)||1)},0),copies:cp>0?Math.min(cp,255):1,
     feed:!has(q,'nofeed'),space:has(q,'space'),notify:has(q,'notify'),del:has(q,'delete'),header:has(q,'header'),
     flag:has(q,'flag'),burst:has(q,'burst'),trailer:has(q,'trailer'),queued:stamp(now()),
     files:L.map(function(e){var p=P.pathOf(e.node);return {e:e,path:p,L:e.node.bin?[]:P.text(e.node).slice(),spec:'_'+dirName(p.replace(/\/[^\/]*$/,'')||'/','DUA0:')+show(e),date:stamp(new Date(e.node.date||now()))}}),
@@ -1437,7 +1464,7 @@ verb('append',2,function(a,q,raw,typed){ /* typed: lines read from the terminal 
     if(r.S.bad){err('%APPEND-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);bad=true;return} /* VAX/VMS V4.6 */
     if(!r.e||r.e.node.type==='d'){err(/[*%]/.test(spec)?'%APPEND-E-SEARCHFAIL, error searching for '+fullSpec(r.S):'%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);bad=true;return} /* a file named outright: OPENIN (VAX/VMS V4.6) */
     if(r.e.node.prot){err('%APPEND-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);bad=true;return}
-    add=add.concat(P.text(r.e.node));got.push({name:dirName(r.S.abs,r.S.dev)+show(r.e),n:P.text(r.e.node).length,b:Math.ceil(P.fsize(r.e.node)/512)});
+    add=add.concat(P.text(r.e.node));got.push({name:dirName(r.S.abs,r.S.dev)+show(r.e),n:P.text(r.e.node).length,b:vblocks(r.e.node)});
   });
   function logged(out,made){ /* /LOG: APPENDED for each file added, and for a file made by /NEW_VERSION, CREATED and COPIED for the first (VAX/VMS V4.6, r7-vms/vax/g2va.txt; the files after the first there, unverified) */
     if(!has(q,'log'))return;
@@ -1701,8 +1728,8 @@ function stSee(t){ /* a line typed: a message's first line (%FAC-S-IDENT,) or on
 }
 P.setup(function(){ /* (the engine's own are in place by now) */
   if(P.typeLine.st)return;
-  P.typeLine=(function(was){var f=function(t,cls,cb){stSee(t);if(OUTTO&&cls!=='err'&&!/^[%-][A-Z$]+-[SIWEF]-[A-Z0-9$_]+,/.test(String(t))){OUTTO.push(String(typeof t==='function'?t():t));if(cb)cb();return Promise.resolve()}return was.apply(this,arguments)};f.st=true;return f})(P.typeLine); /* /OUTPUT: into the file; a message still comes to the terminal */
-  P.say=(function(was){return function(L){if(ST.msgs)[].concat(L).forEach(stSee);if(OUTTO){[].concat(L).forEach(function(l){OUTTO.push(P.lineOf(l)[0])});return Promise.resolve()}return was.apply(this,arguments)}})(P.say);
+  P.typeLine=(function(was){var f=function(t,cls,cb){stSee(t);if(msgFile(t)){if(cb)cb();return Promise.resolve()}if(OUTTO&&cls!=='err'&&!/^[%-][A-Z$]+-[SIWEF]-[A-Z0-9$_]+,/.test(String(t))){OUTTO.push(String(typeof t==='function'?t():t));if(cb)cb();return Promise.resolve()}return was.apply(this,arguments)};f.st=true;return f})(P.typeLine); /* /OUTPUT: into the file; a message still comes to the terminal */
+  P.say=(function(was){return function(L){if(ST.msgs)[].concat(L).forEach(stSee);L=[].concat(L).filter(function(l){return !msgFile(P.lineOf(l)[0])});if(OUTTO){[].concat(L).forEach(function(l){OUTTO.push(P.lineOf(l)[0])});return Promise.resolve()}return was.apply(this,[L].concat([].slice.call(arguments,1)))}})(P.say);
 });
 /* the message numbers, as F$MESSAGE gives them on VAX/VMS V4.6 (severity 0): DCL's (the CLI facility, 3), the system's (0), RMS's (1);
    the shared messages a utility gives in its own facility's number, and those facilities' numbers. PURGE's are DELETE's, as
@@ -2099,9 +2126,28 @@ function lexDvi(a){
    r7-vms/vax/f15a.txt). The space allocated in clusters of two blocks. File and directory numbers are given out here */
 var FATK=lexTab('ALQ=|BDT=|BKS=|BLS=|CBT=|CDT=|CTG=|DEQ=|DID=|DVI=|EDT=|EOF=|FID=|FSZ=|GRP=|KNOWN=|MBM=|MRN=|MRS=|NOA=|NOK=|ORG=|PRO=|PVN=|RAT=|RCK=|RDT=|RFM=|RVN=|UIC=|WCK=');
 var FIDS=new Map(),KNOWNIMG=['authorize','dcl','directory','edt','loginout','mail','phone','set','show','type','dcltables']; /* INSTALLed at the start (VAX/VMS V4.6, r7-vms/vax/f15c.txt) */
-function fidOf(n){if(!FIDS.has(n))FIDS.set(n,'('+(n.owner==='system'?150+FIDS.size:560+FIDS.size)+',1,0)');return FIDS.get(n)}
+/* the system's own files' and directories' numbers, as the V4.6 system disk has them (read off r7-vms/vax/ready.ra82); the first
+   file at each of these paths has its number, any made there later a new one */
+var REALFID={'/':'4,4','/000000.dir':'4,4','/backup.sys':'8,8','/badblk.sys':'3,3','/badlog.sys':'9,9','/bitmap.sys':'2,2','/contin.sys':'7,7','/corimg.sys':'5,5',
+  '/indexf.sys':'1,1','/volset.sys':'6,6','/sys0':'10,1','/sysexe':'221,1','/sysmaint':'13,1','/sys0/mom$system':'22,1','/sys0/syscbi':'21,1','/sys0/syserr':'19,1',
+  '/sys0/sysexe':'20,1','/sys0/syshlp':'15,1','/sys0/syslib':'11,1','/sys0/sysmaint':'13,1','/sys0/sysmgr':'14,1','/sys0/sysmsg':'18,1','/sys0/systest':'12,1',
+  '/sys0/sysupd':'17,1','/sysexe/sysboot.exe':'32,1','/sys0/sysexe/authorize.exe':'232,1','/sys0/sysexe/backup.exe':'191,1','/sys0/sysexe/dcl.exe':'195,1',
+  '/sys0/sysexe/directory.exe':'197,1','/sys0/sysexe/edt.exe':'252,1','/sys0/sysexe/loginout.exe':'204,1','/sys0/sysexe/mail.exe':'295,1','/sys0/sysexe/phone.exe':'321,1',
+  '/sys0/sysexe/set.exe':'213,1','/sys0/sysexe/show.exe':'215,1','/sys0/sysexe/sys.exe':'25,1','/sys0/sysexe/sysboot.exe':'32,1','/sys0/sysexe/sysgen.exe':'106,1',
+  '/sys0/sysexe/sysinit.exe':'26,1','/sys0/sysexe/type.exe':'218,1','/sys0/sysexe/vmb.exe':'28,1','/sys0/sysexe/startup.com':'189,1','/sys0/sysexe/sysuaf.dat':'188,1',
+  '/sys0/syslib/dcltables.exe':'111,1','/sys0/syslib/librtl.exe':'129,1','/sys0/syslib/starlet.olb':'425,1','/sys0/sysmsg/sysmsg.exe':'29,1','/sys0/syserr/errlog.sys':'568,2',
+  '/sys0/sysmgr/operator.log':'569,1','/sys0/sysmgr/systartup.com':'158,1'},FIDTAKEN={};
+'acledt anlrmshlp cafhelp debughlp diskquota edfhlp edthelp exchnghlp helplib instalhlp latcp mailhelp mnrhelp ncphelp patchhelp phonehelp sda shwclhelp sysgen teco tpuhelp uafhelp vmstlrhlp wp'.split(' ').forEach(function(h,i){REALFID['/sys0/syshlp/'+h+'.hlb']=(361+i+(i>6)*2)+',1'}); /* EDTVT100.DOC and EDTVT52.DOC come between */
+function fidOf(n){
+  if(!FIDS.has(n)){
+    var p=(P.pathOf(n)||'/').replace(/;\d+$/,'').replace(/(.)\/$/,'$1'),r=REALFID[p];
+    if(r&&!FIDTAKEN[p]){FIDTAKEN[p]=1;FIDS.set(n,'('+r+',0)')}
+    else FIDS.set(n,'('+(n.owner==='system'?150+FIDS.size:560+FIDS.size)+',1,0)');
+  }
+  return FIDS.get(n);
+}
 function fatOf(e,dir){
-  var n=e.node,blocks=Math.ceil(P.fsize(n)/512),own=String(n.owner||'system'),u=uicOf(own),idx=e.typ==='mai',isDir=n.type==='d',bin=isDir||n.bin,
+  var n=e.node,blocks=vblocks(n),own=String(n.owner||'system'),u=uicOf(own),idx=e.typ==='mai',isDir=n.type==='d',bin=isDir||n.bin,
     cd=absTime(n.date||P.systemDate),epoch='17-NOV-1858 00:00:00.00';
   if(isDir)blocks=1;
   var R=lexTab('BKS=0|BLS=512|CBT=FALSE|CTG=FALSE|DEQ=0|FSZ=0|KNOWN=FALSE|MRN=0|MRS=0|NOA=0|NOK=0|ORG=SEQ|PVN=0|RAT=CR|RCK=FALSE|RFM=VAR|RVN=1|WCK=FALSE');
@@ -2110,7 +2156,7 @@ function fatOf(e,dir){
   if(isDir){R.CTG='TRUE';R.MRS=512;R.RAT=''}
   else if(idx)Object.assign(R,lexTab('BKS=5|CBT=TRUE|DEQ=15|MRS=2048|NOA=3|NOK=2|ORG=IDX|PVN=3|RAT='));
   else if(n.vfc){R.RFM='VFC';R.RAT='PRN'}
-  else if(bin){R.RFM='FIX';R.MRS=512;R.RAT='';R.CBT=e.typ==='exe'||e.typ==='hlb'?'TRUE':'FALSE';R.KNOWN=e.typ==='exe'&&/^\/sys0\/sys(exe|lib)\//.test(P.pathOf(n))&&KNOWNIMG.indexOf(e.name)>=0?'TRUE':'FALSE'}
+  else if(bin){R.RFM='FIX';R.MRS=512;R.RAT='';R.CBT=e.typ==='exe'||e.typ==='hlb'||e.name==='sysuaf'&&e.typ==='dat'?'TRUE':'FALSE';R.KNOWN=e.typ==='exe'&&/^\/sys0\/sys(exe|lib)\//.test(P.pathOf(n))&&KNOWNIMG.indexOf(e.name)>=0?'TRUE':'FALSE'}
   R.PRO=protWords(n.vprot||(isDir?'(S:RWE,O:RWE,G:RE,W:E)':idx?'(S:RW,O:RW,G,W)':own==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)'));
   return R;
 }
@@ -2673,15 +2719,39 @@ function imageVerb(n,a,q){ /* (VAX/VMS V4.6, as the user-mode names they delete 
 /* user-mode logical names (DEFINE/USER_MODE) last while the next image runs: when it is done they are deleted, and so are those
    a command procedure defined when it ends; a command DCL does itself leaves them (VAX/VMS V4.6, r7-vms/vax/g1c.txt) */
 /* DEFINE/USER_MODE SYS$OUTPUT file: DCL's own commands still type on the terminal (SHOW TIME, SHOW SYMBOL), F$TRNLNM gives the
-   file's name, and WRITE SYS$OUTPUT is UNDFIL, after making an empty new version of the file, once, which TYPE then refuses
-   with UNDFIL too; the next image writes another version (VAX/VMS V4.6, r7-vms/vax/g1c.txt, g2va.txt, g2ve.txt) */
-function userOut(){
-  var X=lnmX('process'),x=X['SYS$OUTPUT'],v=LNM.process['SYS$OUTPUT'];
-  if(!x||x.mode!=='USER'||x.v!==v)return false;
-  var S=parse(v);if(!S.dot){S.typ='lis';S.dot=true}
-  if(S.kind!=='disk'||S.bad||/^_?(TXA\d|TT)$/.test(String(lnm(v)||'').replace(/:$/,'')))return false;
-  if(!x.made){x.made=true;var w=writeNew(S,[]);if(w){var nd=P.find((S.abs==='/'?'':S.abs)+'/'+S.name+'.'+S.typ+';'+w,true);if(nd)nd.undfil=true}}
-  return true;
+   file's name, and WRITE SYS$OUTPUT is UNDFIL; the next image writes a new version of the file. Each message (DCL's own,
+   UNDFIL among them, and an image's, but DIRECTORY's) also goes into a file DCL opens for them: a new version of the file the
+   name gives (type LOG if none is given), made at the first message and kept open: while the name gives that file again (after
+   an image, or DEASSIGN and DEFINE) the messages are added to it; a name for another file gets a new one. A user-mode SYS$ERROR
+   for a file gets its own so; with both names files the terminal shows nothing (VAX/VMS V4.6, r7-vms/vax/g1c.txt, g2va.txt,
+   g2ve.txt, g3vb.txt, g3vc.txt; LOG inferred: of Z9.LIS and Z9.LOG, DIRECTORY's is LIS) */
+function userFile(n,typ){ /* the file a user-mode name (SYS$OUTPUT, SYS$ERROR) gives, as typed in it, or null */
+  var X=lnmX('process'),x=X[n],v=LNM.process[n];
+  if(!x||x.mode!=='USER'||x.v!==v)return null;
+  var S=parse(v);if(!S.dot){S.typ=typ||'lis';S.dot=true}
+  if(S.kind!=='disk'||S.bad||/^_?(TXA\d|TT)$/.test(String(lnm(v)||'').replace(/:$/,'')))return null;
+  return {v:up(v),S:S};
+}
+function userOut(){return !!userFile('SYS$OUTPUT')}
+var MSGF={},MSGLAST=false,MSGBUSY=false,MSGVERB=null;
+function msgFile(t){ /* a line typed: a message's (or the lines after its first) into the files DCL has for them; true: not on the terminal */
+  if(MSGBUSY)return false;
+  var s=String(typeof t==='function'?t():t),first=/^%[A-Z$]+-[SIWEF]-[A-Z0-9$_]+,/.test(s);
+  if(!first&&!(MSGLAST&&/^(-[A-Z$]+-[SIWEF]-[A-Z0-9$_]+,| \\)/.test(s))){MSGLAST=false;return false}
+  MSGLAST=true;MSGBUSY=true;
+  var files=0;
+  ['SYS$OUTPUT','SYS$ERROR'].forEach(function(n){
+    var u=userFile(n,'log');if(!u)return;
+    files++;
+    if(n==='SYS$ERROR'&&files===2&&MSGF['SYS$OUTPUT']&&MSGF['SYS$OUTPUT'].v===u.v&&MSGVERB!=='directory')return; /* both the same file: in it once (VAX/VMS V4.6, g3vd.txt) */
+    if(n==='SYS$OUTPUT'&&MSGVERB==='directory')return; /* DIRECTORY's go to SYS$ERROR only (VAX/VMS V4.6, g3vc.txt) */
+    var f=MSGF[n],nd=f&&P.find(f.path,true);
+    if(f&&f.v===u.v&&nd){nd.body=(P.body(nd)||[]).concat([s]);return}
+    var S=u.S,dir=folder(S.abs);if(!dir||!S.name||!P.canWrite((S.abs==='/'?'':S.abs)+'/'+S.name+'.'+S.typ))return; /* one that cannot be made: nothing said (VAX/VMS V4.6, g3vc.txt) */
+    var v=writeNew(S,[s]);if(v)MSGF[n]={v:u.v,path:(S.abs==='/'?'':S.abs)+'/'+S.name+'.'+S.typ+';'+v};
+  });
+  MSGBUSY=false;
+  return files===2;
 }
 function userGone(){TABLES.forEach(function(t){var X=lnmX(t);Object.keys(LNM[t]).forEach(function(n){var x=X[n];if(x&&x.v===LNM[t][n]&&x.mode==='USER')lnmDrop(t,n)})})}
 function lnmDrop(t,n){ /* a user-mode name gone: the one of an inner mode it stood over, if any, is seen again */
@@ -2703,7 +2773,7 @@ function outSpec(q){ /* the /OUTPUT typed: undefined (none, or no value), false 
 function outWhere(vn,a,q,image){ /* where a command's output goes: undefined (the terminal), null (it could not be opened: said), or {none}, {lp}, {S, always} */
   var o=OUTV[vn]&&(vn!=='show'||(function(){var k=showKey((a[0]||'').toLowerCase().split('=')[0]);return k&&typeof k!=='string'&&k[2]&&k[2].indexOf('output')>=0})())?outSpec(q):undefined;
   if(o===undefined&&(vn==='differences'||vn==='dump')&&q.some(function(x){var k=x.split('=')[0];return k.length>=3&&'output'.indexOf(k)===0})&&a[0])o=parse(list([a[0]])[0]).name+(vn==='dump'?'.dmp':'.dif'); /* A.DIF, A.DMP */
-  if(o===undefined&&image&&OUTV[vn]){var x=lnmX('process')['SYS$OUTPUT'];if(x&&x.mode==='USER'&&x.v===LNM.process['SYS$OUTPUT'])o=x.v}
+  var byName=false;if(o===undefined&&image&&OUTV[vn]){var x=lnmX('process')['SYS$OUTPUT'];if(x&&x.mode==='USER'&&x.v===LNM.process['SYS$OUTPUT']){o=x.v;byName=true}}
   if(o===false)return {none:true};
   if(o===undefined||o==='')return undefined;
   var S=parse(o);
@@ -2714,12 +2784,20 @@ function outWhere(vn,a,q,image){ /* where a command's output goes: undefined (th
   var fac=OUTV[vn]||'DIRECT',bad=S.dirx||S.bad?[S.bad]:!folder(S.abs)?['-RMS-E-DNF, directory not found',vn==='help'?'-NONAME-W-NOMSG, Message number 00000000':'-SYSTEM-W-NOSUCHFILE, no such file']:!S.name?['-RMS-F-FNM, error in file name']:null;
   if(!bad&&!P.canWrite((S.abs==='/'?'':S.abs)+'/'+S.name+'.'+S.typ))bad=[PRV];
   if(bad){err.apply(null,['%'+fac+'-'+(vn==='search'?'E':'F')+'-OPENOUT, error opening '+(S.dirx||fullSpec(Object.assign({},S,{ver:S.ver||''})))+' as output'].concat(bad));return null} /* SEARCH's an error, the others' fatal; HELP's second line for no such directory its NOMSG (VAX/VMS V4.6, r7-vms/vax/g2va.txt) */
-  return {S:S,always:vn!=='type'&&vn!=='differences',name:fullSpec(Object.assign({},S,{ver:String(S.ver&&S.ver!=='*'?S.ver:nextVersion(folder(S.abs),S))}))};
+  return {S:S,always:vn!=='type'&&vn!=='differences',user:byName?up(o):null,name:fullSpec(Object.assign({},S,{ver:String(S.ver&&S.ver!=='*'?S.ver:nextVersion(folder(S.abs),S))}))};
 }
 function outPut(o,L){ /* the lines, where /OUTPUT sends them */
   if(o.none)return;
   if(o.lp){lpSpool(o.name,L);return}
-  if(L.length||o.always)writeNew(o.S,L);
+  if(o.path&&P.find(o.path,true))P.writeFile(o.path,L,false);
+  else if(L.length||o.always){var v=writeNew(o.S,L);if(v)o.path=(o.S.abs==='/'?'':o.S.abs)+'/'+o.S.name+'.'+o.S.typ+';'+v}
+  if(o.user&&o.path)MSGF['SYS$OUTPUT']={v:o.user,path:o.path}; /* the file an image wrote for a user-mode SYS$OUTPUT: DCL's messages go on into it (VAX/VMS V4.6, g3vd.txt) */
+}
+function outMade(o){ /* DIRECTORY, SEARCH, HELP, SHOW and DUMP make their file before they start, so DIRECTORY lists it, empty
+  (VAX/VMS V4.6: Y1.LIS;2 0 in the list written into it, r7-vms/vax/g3vb.txt, g3vc.txt) */
+  if(!o||!o.S||!o.always)return;
+  var v=String(o.S.ver&&o.S.ver!=='*'?o.S.ver:nextVersion(folder(o.S.abs),o.S)),p=(o.S.abs==='/'?'':o.S.abs)+'/'+o.S.name+'.'+o.S.typ+';'+v;
+  if(!P.find(p,true)&&P.writeFile(p,[],false))o.path=p;
 }
 /* DUMP file: the file's blocks as they are on the disk, or with /RECORDS its records, in hexadecimal longwords (/BYTE, /WORD;
    /DECIMAL, /OCTAL), each row its bytes read from the right, then as characters (others a dot) and the offset; as many bytes a
@@ -2746,9 +2824,13 @@ function rmsLayout(e){ /* {B: the bytes, to the end of the last block; R: the re
       blk=blk.concat(r);
     });
     blk.push(0xFF,0xFF);while(blk.length<512)blk.push(0);B=B.concat(blk);
-    return {B:B,R:null,eof:B.length/512,ffb:0,longest:512};
+    return {B:B,R:null,used:B.length/512,eof:B.length/512+1,ffb:0,longest:512};
   }
-  if(n.bin){var k=Math.ceil(P.fsize(n)/512);for(var i=0;i<k;i++)B=B.concat(record(e,i));return {B:B,R:null,eof:k,ffb:0,longest:512,fixed:true}}
+  var MM=n.bin&&e.typ==='mai'&&(P.vmsMailbox.parse(n)||(Array.isArray(n.body)&&!n.body.length?[]:null)); /* (its messages all deleted: the buckets empty) */
+  if(MM){B=mailLayout(MM);return {B:B,R:null,used:B.length/512,eof:B.length/512+1,ffb:0,longest:0,idx:{bks:5,mrs:2048,deq:15,map:7,pieces:true}}} /* a mail file: indexed (mailLayout) */
+  if(n.bin&&P.pathOf(n).replace(/;\d+$/,'')==='/sys0/sysexe/sysuaf.dat'&&realBlock(e,0)){ /* SYSUAF.DAT as installed: indexed (VAX/VMS V4.6, r7-vms/vax/g3ve.txt) */
+    var ku=vblocks(n);for(var iu=0;iu<ku;iu++)B=B.concat(record(e,iu));return {B:B,R:null,used:ku,eof:ku+1,ffb:0,longest:0,idx:{bks:3,mrs:1412,deq:3,map:2,uaf:true}}}
+  if(n.bin){var k=vblocks(n);for(var i=0;i<k;i++)B=B.concat(record(e,i));return {B:B,R:null,used:k,eof:k+1,ffb:0,longest:512,fixed:true}} /* EOF in the block after the last, at byte 0 (VAX/VMS V4.6: TYPE.EXE's End-of-File VBN 56, EDT.EXE's End of file block 6, r7-vms/vax/g2ve.txt, g3vb.txt) */
   var longest=0;
   P.text(n).forEach(function(l){
     var d=bytes(String(l)),h=n.vfc?[1,0x8D]:[],m=d.length+h.length;
@@ -2758,7 +2840,7 @@ function rmsLayout(e){ /* {B: the bytes, to the end of the last block; R: the re
   T=B.length;
   if(T%512)B.push(0xFF,0xFF);
   while(B.length%512)B.push(0);
-  return {B:B,R:R,eof:T?Math.floor(T/512)+1:0,ffb:T%512,longest:longest,vfc:!!n.vfc};
+  return {B:B,R:R,used:Math.ceil(T/512),eof:Math.floor(T/512)+1,ffb:T%512,longest:longest,vfc:!!n.vfc};
 }
 function hexN(v,w){return (v>>>0).toString(16).toUpperCase().padStart(w,'0')}
 function dumpRows(D,off,o){ /* the rows for D's bytes; off: the first one's offset; o: {unit 1 2 4, radix, width} */
@@ -2786,7 +2868,7 @@ function rangeOpt(v){ /* START:n, END:n, COUNT:n, with or without the parenthese
 function dumpFile(e,S,q,file){
   var X=rmsLayout(e),n=e.node,spec=dirName(S.abs,S.dev)+show(e),fid=fidOf(n),blocks=X.B.length/512,alq=n.type==='d'?blocks+(blocks&1):blocks+(blocks&1);
   var o={unit:has(q,'byte')?1:has(q,'word')?2:4,radix:has(q,'decimal')?10:has(q,'octal')?8:16,width:file?132:80},num=qval(q,'number'),cont=num!==null,base=cont?parseInt(num,10)||0:0;
-  var L=[],used=0,head=['Dump of file '+spec+' on '+absTime(now()),'File ID '+fid+'   End of file block '+X.eof+' / Allocated '+alq];
+  var L=[],used=0,head=['Dump of file '+spec+' on '+absTime(now()),'File ID '+fid+'   End of file block '+X.used+' / Allocated '+alq];
   function page(){L.push(file?'\f':null);L.push.apply(L,head);used=2}
   if(has(q,'header'))headerPage();
   if(has(q,'records')&&X.R){
@@ -2798,7 +2880,7 @@ function dumpFile(e,S,q,file){
       rows.forEach(function(x){if(used>=60){page();L.push('');used++}L.push(x);used++});
     }
   }else{
-    var r2=rangeOpt(qval(q,'blocks')),last=has(q,'allocated')?alq:Math.min(X.eof,blocks),b0=r2.start||1,b1=r2.count?b0+r2.count-1:r2.end||last;
+    var r2=rangeOpt(qval(q,'blocks')),last=has(q,'allocated')?alq:Math.min(X.used,blocks),b0=r2.start||1,b1=r2.count?b0+r2.count-1:r2.end||last;
     for(var b=b0;b<=Math.min(b1,last);b++){
       var blk=b<=blocks?X.B.slice((b-1)*512,b*512):new Array(512).fill(0);
       page();L.push('','Virtual block number '+b+' ('+hexN(b,8)+'), 512 (0200) bytes','');
@@ -2806,19 +2888,24 @@ function dumpFile(e,S,q,file){
     }
   }
   function headerPage(){ /* the file header, formatted (DUMP/HEADER, as VAX/VMS V4.6 shows A.TXT's) */
-    var F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),pc=String(n.vprot||(n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(',').map(function(x){return x.charAt(0)+':'+x.slice(2)}).join(', ');
+    var F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),pc=String(n.vprot||(e.typ==='mai'?'(S:RW,O:RW,G,W)':n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(',').map(function(x){return x.charAt(0)+':'+x.slice(2)}).join(', ');
     function f(l,v){return ('    '+l).padEnd(42)+v}
     var h=P.hash(spec,1<<30);
     page();L.push('','                             File Header','','Header area',f('Identification area offset:',40),f('Map area offset:',100),f('Access control area offset:',255),
       f('Reserved area offset:',255),f('Extension segment number:',0),f('Structure level and version:','2, 1'),f('File identification:',fid),f('Extension file identification:','(0,0,0)'),
-      '    VAX-11 RMS attributes',f('    Record type:',X.fixed?'Fixed':X.vfc?'Variable with fixed control':'Variable'),f('    File organization:','Sequential'),
-      f('    Record attributes:',X.fixed||n.type==='d'?'<none specified>':X.vfc?'Print file carriage control':'Implied carriage control'),f('    Record size:',X.longest),f('    Highest block:',alq),
-      f('    End of file block:',X.eof),f('    End of file byte:',X.ffb),f('    Bucket size:',0),f('    Fixed control area size:',X.vfc?2:0),f('    Maximum record size:',X.fixed?512:0),
-      f('    Default extension size:',0),f('    Global buffer count:',0),f('    Directory version limit:',0),f('File characteristics:','<none specified>'),f('Map area words in use:',2),
+      '    VAX-11 RMS attributes',f('    Record type:',X.fixed?'Fixed':X.vfc?'Variable with fixed control':'Variable'),f('    File organization:',X.idx?'Indexed':'Sequential'),
+      f('    Record attributes:',X.fixed||X.idx||n.type==='d'?'<none specified>':X.vfc?'Print file carriage control':'Implied carriage control'),f('    Record size:',X.longest),f('    Highest block:',alq),
+      f('    End of file block:',X.eof),f('    End of file byte:',X.ffb),f('    Bucket size:',X.idx?X.idx.bks:0),f('    Fixed control area size:',X.vfc?2:0),f('    Maximum record size:',X.fixed?512:X.idx?X.idx.mrs:0),
+      f('    Default extension size:',X.idx?X.idx.deq:0),f('    Global buffer count:',0),f('    Directory version limit:',0),f('File characteristics:',F.CBT==='TRUE'?'Contiguous best try':'<none specified>'),f('Map area words in use:',X.idx?X.idx.map:2),
       f('Access mode:',0),f('File owner UIC:',F.UIC),f('File protection:',pc),f('Back link file identification:',F.DID),f('Journal control flags:','<none specified>'),
-      f('Active recovery units:','None'),f('Highest block written:',X.ffb),'','Identification area',f('File name:',show(e).padEnd(38)),f('Revision number:',1),
+      f('Active recovery units:','None'),f('Highest block written:',X.fixed||X.idx?alq:X.ffb),'','Identification area',f('File name:',show(e).padEnd(38)),f('Revision number:',1),
       f('Creation date:',absTime(n.date||P.systemDate)),f('Revision date:',absTime(n.date||P.systemDate)),f('Expiration date:','<none specified>'),f('Backup date:','<none specified>'),
-      '','Map area','    Retrieval pointers','        Count:'+String(alq).padStart(11)+'        LBN:'+String(20000+h%90000).padStart(11),'',f('Checksum:',h%65536).slice(4));
+      '','Map area','    Retrieval pointers');
+    L.push.apply(L,X.idx&&X.idx.pieces?[ /* a mail file in three pieces, the second placed (VAX/VMS V4.6, r7-vms/vax/g3vb.txt) */
+        '        Count:'+String(4).padStart(11)+'        LBN:'+String(20000+h%90000).padStart(11),'        Placement control:  Specific LBN',
+        '        Count:'+String(alq-8).padStart(11)+'        LBN:'+String(110000+h%90000).padStart(11),'        Count:'+String(4).padStart(11)+'        LBN:'+String(200000+h%9000).padStart(11)]:
+      ['        Count:'+String(alq).padStart(11)+'        LBN:'+String(20000+h%90000).padStart(11)]);
+    L.push('',f('Checksum:',h%65536).slice(4));
   }
   return L;
 }
@@ -2841,10 +2928,12 @@ verb('dump',2,function(a,q,raw){
   if(mfdShut(S)){err('%DUMP-E-OPENIN, error opening '+fullSpec(S)+' as input',PRV);return}
   var dir=folder(S.abs),e=dir?versions(matches(S,dir),S)[0]:null;
   if(!e){err('%DUMP-E-OPENIN, error opening '+fullSpec(S)+' as input',dir?FNF:'-RMS-E-DNF, directory not found');return}
-  if(e.node.prot){err('%DUMP-E-OPENIN, error opening '+dirName(S.abs,S.dev)+show(e)+' as input',PRV);return}
-  var L=dumpFile(e,S,q,!!OUTTO||has(q,'printer'));
-  if(has(q,'printer')){lpSpool(up(e.name),L.map(function(l){return l===null?'\f':l}));return} /* a file NAME.DMP, queued and printed (here at once, and gone) */
-  say(OUTTO?L.map(function(l){return l===null?'\f':l}):dumpOut(L));
+  if(e.node.prot&&!rootish()){err('%DUMP-E-OPENIN, error opening '+dirName(S.abs,S.dev)+show(e)+' as input',PRV);return} /* SYSUAF.DAT: SYSTEM's and FIELD's to read (S:RWE), its blocks as installed (VAX/VMS V4.6, r7-vms/vax/g3vb.txt MARK UAF) */
+  (e.node.bin?needBlocks:function(f){f()})(function(){
+    var L=dumpFile(e,S,q,!!OUTTO||has(q,'printer'));
+    if(has(q,'printer')){lpSpool(up(e.name),L.map(function(l){return l===null?'\f':l}));return} /* a file NAME.DMP, queued and printed (here at once, and gone) */
+    say(OUTTO?L.map(function(l){return l===null?'\f':l}):dumpOut(L));
+  });
 },DUMPQ);
 /* ANALYZE: /RMS_FILE's check of a file (/STATISTICS and /SUMMARY say the same of a sequential file, under their own titles),
    on the terminal, into a file with /OUTPUT=file (then only ANLRMS-I-ERRORS), or as FDL into NAME.FDL; /INTERACTIVE shows the
@@ -2855,12 +2944,14 @@ var ANLQ=['crash_dump','disk_structure','error_log','image','media','object','pr
 function anlHead(title,spec,pg){return ['\f',title.padEnd(45)+absTime(now())+'   Page '+pg,spec,'','']}
 function anlRms(e,S,q,raw){
   var n=e.node,X=rmsLayout(e),spec=dirName(S.abs,S.dev)+show(e),F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),
-    pc=String(n.vprot||(n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(','),
+    pc=String(n.vprot||(X.idx?'(S:RW,O:RW,G,W)':n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(','),
     prot=['System','Owner','Group','World'].map(function(w,i){return w+': '+(pc[i]||'').slice(2)}).join(', '),
     alq=F.ALQ,d=absTime(n.date||P.systemDate),
     fmt=X.fixed?'fixed':X.vfc?'variable-with-fixed-control':'variable',att=X.fixed||n.type==='d'?'':X.vfc?'print':'carriage-return'; /* (VAX/VMS V4.6, r7-vms/vax/g2ve.txt: V.DAT, TYPE.EXE) */
   if(has(q,'fdl')){ /* NAME.FDL, nothing said */
     var u=uicOf(n.owner||'guest'),T=parse(e.name+'.fdl');
+    if(X.idx&&!X.idx.uaf){writeNew(T,['IDENT\t"'+stamp(now())+':'+P.p2(now().getSeconds())+'\tVAX/VMS ANALYZE/RMS_FILE Utility"','','SYSTEM','\tSOURCE                  VAX/VMS',''].concat(
+      mailFdl(X.B.st,spec,'['+u[0].toString(8)+','+u[1].toString(8)+']','('+prot.toLowerCase().replace(/(\w+): /g,'$1:').replace(/:([a-z]*)/g,function(x,r){return ':'+r.toUpperCase()})+')',alq)));stOk(0x103B8009);return}
     writeNew(T,['IDENT\t"'+stamp(now())+':'+P.p2(now().getSeconds())+'\tVAX/VMS ANALYZE/RMS_FILE Utility"','','SYSTEM','\tSOURCE                  VAX/VMS','','FILE',
       '\tALLOCATION              '+alq,'\tBEST_TRY_CONTIGUOUS     no','\tCLUSTER_SIZE            2','\tCONTIGUOUS              no','\tEXTENSION               0','\tGLOBAL_BUFFER_COUNT     0',
       '\tNAME                    "'+spec+'"','\tORGANIZATION            sequential','\tOWNER                   ['+u[0].toString(8)+','+u[1].toString(8)+']',
@@ -2873,44 +2964,74 @@ function anlRms(e,S,q,raw){
     '\tExpiration Date: none specified','\tBackup Date:     none posted','\tContiguity Options:  '+(F.CBT==='TRUE'?'contiguous-best-try':'none'),'\tPerformance Options: none','\tReliability Options: none','\tJournaling Enabled:  none']);
   var A=['RMS FILE ATTRIBUTES','','\tFile Organization: sequential','\tRecord Format: '+fmt,'\tRecord Attributes:   '+att,'\tMaximum Record Size: '+(X.fixed?512:0),'\tLongest Record: '+X.longest].concat(X.vfc?['\tFixed Control Size: 2']:[],[
     '\tBlocks Allocated: '+alq+', Default Extend Size: 0','\tEnd-of-File VBN: '+(X.eof||1)+', Offset: %X\''+hexN(X.ffb,4)+'\'','\tGlobal Buffer Count: 0']);
-  if(has(q,'interactive')){anlInteractive(L.slice(5),A,X);return}
-  L=L.concat(['',''],A,['','','The analysis uncovered NO errors.','','',raw.trim().replace(/^\$\s*/,'')]);
+  if(X.idx&&!has(q,'interactive'))A=X.idx.uaf?UAFANL:mailAnl(alq); /* a mail file's prolog, areas and keys; SYSUAF.DAT's, and the errors V4.6 finds in it */
+  if(has(q,'interactive')){var io=outSpec(q);anlInteractive(L.slice(5),A,X,io?{spec:io,head:anlHead('Interactive Analysis of RMS File',spec,1)}:null);return}
+  L=L.concat(['',''],A,['','','The analysis uncovered '+(X.idx&&X.idx.uaf?'2 errors.':'NO errors.'),'','',raw.trim().replace(/^\$\s*/,'')]);
+  for(var pg=2,at=5+54;at<L.length-1;at+=5+54)L.splice.apply(L,[at,0].concat(anlHead(title,spec,pg++))); /* 54 lines a page (VAX/VMS V4.6, r7-vms/vax/g3vb.txt: MAIL.MAI's report) */
   return L;
 }
-function anlInteractive(H,A,X){ /* ANALYZE>: the file header; DOWN the attributes, then the data a record at a time (its bytes with their
-  count, from the VBN and offset it starts at), NEXT the next record, UP and TOP back; EXIT or CTRL/Z ends it; HELP lists the topics
-  (VAX/VMS V4.6, r7-vms/vax/g2vc.txt, g2ve.txt; the other commands, and NEXT and DOWN elsewhere, unverified: REWRITE-NEEDED) */
-  var lv=0,ri=0,at=[],o=0;(X.R||[]).forEach(function(d){at.push(o);o+=2+(X.vfc?2:0)+d.length+((d.length+(X.vfc?2:0))&1)});
-  function data(){
-    var d=X.B.slice(at[ri],at[ri]+2+(X.vfc?2:0)+X.R[ri].length),L=['\tDATA BYTES (VBN '+(Math.floor(at[ri]/512)+1)+', offset %X\''+hexN(at[ri]%512,4)+'\'):','\t\t\t  7  6  5  4  3  2  1  0          01234567','\t\t\t------------------------          --------'];
-    for(var k=0;k<d.length;k+=8){var row=d.slice(k,k+8),h='',c='';for(var j=7;j>=0;j--)h+=j<row.length?' '+hexN(row[j],2):'   ';row.forEach(function(x){c+=x>=32&&x<127?String.fromCharCode(x):'.'});L.push('\t\t\t'+h+'|  '+hexN(k,4)+'  |'+c.padEnd(8)+'|')}
-    return L;
+function anlInteractive(H,A,X,OF){ /* ANALYZE>: the file header; DOWN the attributes, then the data a record at a time (its bytes with their
+  count and the pad byte, from the VBN and offset it starts at). NEXT and BACK [n] move along a level, FIRST to its first, REST
+  shows the rest of it, AGAIN the current one again, UP and TOP back; DUMP n a virtual block (from 1 to the last); POSITION is for
+  indexed and relative files; EXIT or CTRL/Z ends it; HELP is ANLRMSHLP's. The commands may be cut to two letters (VAX/VMS V4.6,
+  r7-vms/vax/g2vc.txt, g2ve.txt, g3va.txt, g3vc.txt; an image's 512-byte records unverified) */
+  var lv=0,ri=0,at=[],sz=[],o=0,R=X.R||[];
+  if(X.R)R.forEach(function(d){var m=(X.vfc?2:0)+d.length;at.push(o);sz.push(2+m+(m&1));o+=2+m+(m&1)});
+  else if(X.fixed)for(var k0=0;k0<X.B.length/512;k0++){at.push(k0*512);sz.push(512);R.push(k0)}
+  function rows(d,tabs){var L=[];for(var k=0;k<d.length;k+=8){var row=d.slice(k,k+8),h='',c='';for(var j=7;j>=0;j--)h+=j<row.length?' '+hexN(row[j],2):'   ';row.forEach(function(x){c+=x>=32&&x<127||x>=161&&x<255?String.fromCharCode(x):'.'});L.push(tabs+h+'|  '+hexN(k,4)+'  |'+c.padEnd(8)+'|')}return L} /* (an image's %XA8 as it is, r7-vms/vax/g3vc.txt) */
+  function head(tabs){return [tabs+'  7  6  5  4  3  2  1  0          01234567',tabs+'------------------------          --------']}
+  function data(i){return ['','\tDATA BYTES (VBN '+(Math.floor(at[i]/512)+1)+', offset %X\''+hexN(at[i]%512,4)+'\'):',''].concat(head('\t\t\t'),rows(X.B.slice(at[i],at[i]+sz[i]),'\t\t\t'))}
+  var FL=OF?OF.head.slice():null; /* /OUTPUT=file: what is shown of the file's structures goes into it too, under its title (VAX/VMS V4.6, r7-vms/vax/g3va.txt) */
+  function show(){var L=lv===0?[''].concat(H,['']):lv===1?[''].concat(A,['']):data(ri).concat(['']);if(FL)FL=FL.concat(L);say(L)}
+  function done(){if(FL){var T=parse(OF.spec);if(!T.dot){T.typ='anl';T.dot=true}writeNew(T,FL)}}
+  function I(m){P.typeLine('%ANLRMS-I-'+m)}
+  var NONEXT='NONEXT, There is no structure following the current one.',TOOFAR='TOOFAR, Tried to move past bounds of this structure level',
+    INSF='%CLI-W-INSFPRM, missing command parameters - supply all required parameters';
+  function num(v){ /* a number as DCL takes it: decimal, or %X hexadecimal (%X'n' too), %O octal, %D decimal */
+    var m=/^%([XOD])'?([0-9A-F]+)'?$/.exec(v),n=m?parseInt(m[2],m[1]==='X'?16:m[1]==='O'?8:10):/^-?\d+$/.test(v)?parseInt(v,10):NaN;
+    return isNaN(n)||m&&m[1]!=='X'&&!/^\d+$/.test(m[2])?null:n;
   }
-  function show(){var B=lv===0?H:lv===1?A:data();if(lv===2)B=[B[0],''].concat(B.slice(1));say([''].concat(B,['']))}
-  show();
-  (function ask(){P.ask('ANALYZE> ',function(l){
-    if(l===null||l===P.INT)return;
-    var w=up(String(l).trim());
-    if(!w){ask();return}
-    if(w.length>=2&&'EXIT'.indexOf(w)===0)return;
-    if('HELP'.indexOf(w)===0){anlHelp(ask);return}
-    if('DOWN'.indexOf(w)===0&&lv<2&&(lv===0||X.R&&X.R.length)){lv++;ri=0;show()}
-    else if('UP'.indexOf(w)===0&&lv>0){lv--;show()}
-    else if('TOP'.indexOf(w)===0){lv=0;show()}
-    else if('NEXT'.indexOf(w)===0){if(lv===2&&ri+1<X.R.length){ri++;show()}else P.typeLine('%ANLRMS-I-NONEXT, There is no structure following the current one.')}
-    ask();
-  })})();
-}
-var ANLHELP=['  AGAIN      BACK       DOWN       DUMP       EXIT       File_Structure','  FIRST      HELP       New_features          NEXT       POSITION   Radix','  REST       TOP        UP'];
-function anlHelp(back){
-  say(['','  Information available:',''].concat(ANLHELP,['']));
-  (function topic(){P.ask('Topic? ',function(l){
-    if(l===null||l===P.INT||!String(l).trim()){back();return}
+  function cmd(t){ /* one command: false when it ends the session */
+    var m=/^([A-Z_]*)((?:\/[A-Z_]*)*)\s*(.*)$/.exec(t),w=m[1],qs=m[2].split('/').filter(Boolean),arg=m[3].trim();
+    function is(v){return v.indexOf(w)===0&&(w.length>=2||!/^[AD]$/.test(w))} /* one letter: A and D are each two commands' (VAX/VMS V4.6, r7-vms/vax/g3vc.txt) */
+    if(/^[AD]$/.test(w)){say(['%CLI-W-ABVERB, ambiguous command verb - supply more characters',' \\'+w+'\\']);return true}
+    var n=arg?num(arg):1,one=['AGAIN','FIRST','REST','UP','TOP','EXIT'].some(is);
+    if(one&&arg){say(['%CLI-W-MAXPARM, too many parameters - reenter command with fewer parameters',' \\'+arg.split(/\s+/)[0]+'\\']);return true}
+    if(is('EXIT'))return false;
+    if(is('HELP')){anlHelp(arg,ask);return null}
+    if((is('NEXT')||is('BACK'))&&(n===null||n<1)){I("BADNUM, Invalid number entered: '"+arg+"'");return true}
+    if(is('AGAIN'))show();
+    else if(is('NEXT')){if(lv===2&&ri+n<R.length){ri+=n;show()}else if(lv===2&&ri+1<R.length){I(TOOFAR);ri=R.length-1;show()}else I(NONEXT)} /* past the end from before it: said, and to the last (VAX/VMS V4.6, g3vd.txt) */
+    else if(is('BACK')){if(lv===2&&ri-n>=0){ri-=n;show()}else if(lv===2&&ri>0){I(TOOFAR);ri=0;show()}else I(TOOFAR)} /* past the first: said, and to the first (VAX/VMS V4.6, g3vc.txt) */
+    else if(is('FIRST')){if(lv===2)ri=0;show()}
+    else if(is('REST')){if(lv===2&&ri+1<R.length){var L=[];while(ri+1<R.length)L=L.concat(data(++ri));if(FL)FL=FL.concat(L);say(L)}I('RESTDONE, All structures at this level have been displayed.')}
+    else if(is('DOWN')){if(lv===2)I('NODOWN, There are no paths down from this structure.');else if(arg)I('BADPATH, You have specified an invalid path name.  Please try again.');else if(lv===0){lv=1;show()}else if(lv===1){if(R.length){lv=2;ri=0;show()}else I('NORECS, There are no data records in this file.')}else I('NODOWN, There are no paths down from this structure.')}
+    else if(is('UP')){if(lv===0)I('ATTOP, You are already at the top of the file structure.');else{lv--;show()}}
+    else if(is('TOP')){lv=0;show()}
+    else if(is('DUMP')){
+      if(!arg){P.typeLine(INSF);return true}
+      if(n===null){I('BADVBN, You have specified an invalid VBN.  Please try again.');return true}
+      n=Math.min(Math.max(n,1),X.eof); /* to the end-of-file block, which may be past what is there (VAX/VMS V4.6, g3vc.txt) */
+      if(n>X.B.length/512){say(['***  Attempt to read block with invalid VBN '+n+'.','Unrecoverable error encountered in structure of file.']);return true}
+      say(['DUMP OF VIRTUAL BLOCK '+n+':'].concat(head('\t'),rows(X.B.slice((n-1)*512,n*512),'\t')));
+    }
+    else if(is('POSITION')){
+      var bq=qs.some(function(x){return x.length>=1&&'BUCKET'.indexOf(x)===0}),rq=qs.some(function(x){return x.length>=1&&'RECORD'.indexOf(x)===0});
+      if(!arg)P.typeLine(INSF);else if(!bq&&!rq)say(['%CLI-W-CONFLICT, illegal combination of command elements - check documentation',' \\NOBUCKET\\']);else I('FILETYPE, Illegal operation for this file type');
+    }
+    else say(['%CLI-W-IVVERB, unrecognized command verb - check validity and spelling',' \\'+w+'\\']);
+    return true;
+  }
+  function ask(){P.ask('ANALYZE> ',function(l){
+    if(l===null||l===P.INT){done();return}
     var t=up(String(l).trim());
-    if('EXIT'.indexOf(t)===0)say(['','EXIT','','     This command terminates the interactive session and returns you to the','     DCL command level.','']);
-    else say(['  Sorry, no documentation on  '+t,'','','  Additional information available:',''].concat(ANLHELP,['']));
-    topic();
-  })})();
+    var r=cmd(t||'NEXT');if(r)ask();else if(r===false)done(); /* a null command is NEXT */
+  })}
+  show();ask();
+}
+function anlHelp(req,back){ /* ANALYZE>'s HELP: its own library, SYS$HELP:ANLRMSHLP.HLB (anlrmshlp.js), all of it at once, the screen
+  not cleared; a blank line at Topic? goes back to ANALYZE> (VAX/VMS V4.6, r7-vms/vax/g2vc.txt, g3va.txt) */
+  helpLib('ANLRMSHLP',['help.js','anlrmshlp.js'],function(tree){P.vmsHelp.session(tree,req,back,false,true,true)});
 }
 function anlObject(e,S,raw){ /* a text file read as an object module: each record's type code (its first byte) is wrong */
   var spec=dirName(S.abs,S.dev)+show(e),X=rmsLayout(e),L=anlHead('Analyze Object File',spec,1),R=X.R||[];
@@ -2928,34 +3049,34 @@ verb('analyze',2,function(a,q,raw){
   var kinds=['crash_dump','disk_structure','error_log','image','media','object','process_dump','rms_file','system'],k=kinds.filter(function(x){return has(q,x)})[0]||'object';
   var given=q.filter(function(x){var w=x.split('=')[0];return kinds.some(function(z){return w.length>=2&&z.indexOf(w)===0})});
   if(given.length>1){err('%DCL-W-IVQUAL, unrecognized qualifier - check validity, spelling, and placement',' \\'+up(given[1].split('=')[0])+'\\');return} /* one kind of analysis: /RMS_FILE/IMAGE (VAX/VMS V4.6, r7-vms/vax/g2vc.txt) */
-  if(k==='system'){ /* SDA needs CMKRNL; SYSTEM gets its prompt, and EXIT (VAX/VMS V4.6, r7-vms/vax/g2vc.txt, g2ve.txt; SDA's commands not done: REWRITE-NEEDED) */
+  if(k==='system'){ /* SDA needs CMKRNL; SYSTEM gets its prompt, and EXIT (VAX/VMS V4.6, r7-vms/vax/g2vc.txt, g2ve.txt; SDA itself: analyze.js) */
     if(!rootish()){err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return}
-    say(['VAX/VMS System analyzer','']);
-    (function sda(){P.ask('SDA> ',function(l){if(l===null||l===P.INT)return;var w=up(String(l).trim());if(w.length>=2&&'EXIT'.indexOf(w)===0)return;sda()})})();
+    if(a.length){maxParm(a[0]);return} /* ANALYZE/SYSTEM X (VAX/VMS V4.6, r7-vms/vax/g3a2.txt) */
+    P.vmsSda({procs:procs(),tt:tt(),user:up(P.st.user),st:function(v){stOk(v,'lock')},now:now,absTime:absTime, /* SDA: analyze.js */
+      write:function(spec,L){var T=parse(spec);if(!T.dot){T.typ='lis';T.dot=true}return writeNew(T,L)}});
     return;
   }
   if(k==='error_log'){P.typeLine('Error Log Report Generator\t\t\t\t\tVersion V04-006');err('%ERF-E-OPENIN, error opening SYS$SYSROOT:[SYSERR]ERRLOG.SYS;1 as input',PRV);stOk(1,'lock');return}
   if(k==='disk_structure'){if(!a.length){need(raw,'_Device: ');return}err('%VERIFY-F-OPENINDEX, error opening INDEXF.SYS, RVN 1','-SYSTEM-F-NOPRIV, no privilege for attempted operation');stOk(0x10A58054,'lock');return}
   if(k==='media'){if(!a.length){need(raw,'_Device: ');return}err('%BAD-F-DEVRCT, unable to analyze '+devName(a[0])+', due to revector caching');return}
   if(!a.length){need(raw,'_File(s): ');return}
-  if(k==='crash_dump'){var C=parse(a[0]);if(!C.dot){C.typ='dmp';C.dot=true}err('%SDA-F-OPENIN, error opening '+fullSpec(C)+' as input',PRV);return}
+  if(k==='crash_dump'){var C=parse(a[0]);if(!C.dot){C.typ='dmp';C.dot=true}if(rootish()&&/SYSDUMP\.DMP/.test(fullSpec(C))){err('%SDA-E-DUMPEMPTY, dump file contains no valid dump');return}err('%SDA-F-OPENIN, error opening '+fullSpec(C)+' as input',PRV);return}
   if(k==='process_dump'){var D=pick(a[0]);if(!D.e)err('%RMS-E-FNF, file not found');return} /* no process dumps here: a file that is one, unverified */
-  var out=[];
+  var out=[],imgs=[],dirPart='',devPart='';
   list(a).forEach(function(spec){
+    var dm=spec.match(/^([a-z0-9$_]+:)?\[[^\]]*\]/i),dd=spec.match(/^[a-z0-9$_]+:(?!:)/i); /* a list's sticky defaults, as DIRECTORY's: ANALYZE/IMAGE SYS$SYSTEM:TYPE.EXE,LOGINOUT.EXE (VAX/VMS V4.6, r7-vms/vax/g3a1.txt) */
+    if(dm)dirPart=dm[0];else if(dirPart)spec=dirPart+spec.replace(/^[a-z0-9$_]+:/i,'');else if(dd)devPart=dd[0];else if(devPart)spec=devPart+spec;
     var S=parse(spec),dir=!S.bad&&folder(S.abs),M=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
     if(S.bad||!M.length){err('%ANALYZE-E-OPENIN, error opening '+(S.bad?inSpec(S):fullSpec(S))+' as input',S.bad||FNF);return}
     M.forEach(function(e){
-      if(e.node.prot){err('%ANALYZE-E-OPENIN, error opening '+dirName(S.abs,S.dev)+show(e)+' as input',PRV);return}
+      if(e.node.prot&&!rootish()){err('%ANALYZE-E-OPENIN, error opening '+dirName(S.abs,S.dev)+show(e)+' as input',PRV);return} /* SYSUAF.DAT: SYSTEM's to read (r7-vms/vax/g3ve.txt) */
+      if(k==='rms_file'&&e.node.bin&&has(q,'interactive')&&!P.vmsBlocks){needBlocks(function(){anlRms(e,S,q,raw)});return}
       if(k==='rms_file'){var r=anlRms(e,S,q,raw);if(r)out=out.concat(r);if(r)stOk(0x103B8009);return}
-      if(k==='image'){
-        if(!e.node.bin||e.typ!=='exe'){out=out.concat(anlHead('Analyze Image',dirName(S.abs,S.dev)+show(e),1),['IMAGE HEADER','','***  This file is not a VAX/VMS native image.','','','','The analysis uncovered 1 error.','','',raw.trim().replace(/^\$\s*/,'').padEnd(80)]);return}
-        out=out.concat(anlHead('Analyze Image',dirName(S.abs,S.dev)+show(e),1),['IMAGE HEADER','','\tFixed Header Information','','\t\timage format major id: 02, minor id: 05','\t\theader block count: 1',
-          '\t\timage type: executable (IHD$K_EXE)','','\tImage Identification Information','','\t\timage name: "'+up(e.name)+'"','','','','The analysis uncovered NO errors.','','',raw.trim().replace(/^\$\s*/,'').padEnd(80)]); /* in LOGINOUT.EXE's form, the rest of an image's header not shown (unverified: REWRITE-NEEDED) */
-        return;
-      }
+      if(k==='image'){imgs.push({node:e.node,path:P.pathOf(e.node),spec:dirName(S.abs,S.dev)+show(e)});return} /* the report: analyze.js */
       out=out.concat(anlObject(e,S,raw));
     });
   });
+  if(imgs.length){var io=outSpec(q),IT=io?parse(io):null;if(IT&&!IT.dot){IT.typ='anl';IT.dot=true}P.vmsAnlImage(imgs,q,raw,IT?function(L){return writeNew(IT,L)}:null,stOk);return}
   if(!out.length)return;
   var o=outSpec(q);
   if(k==='rms_file'&&o){ /* /OUTPUT=file: the report there, and the count of errors said */
@@ -3003,10 +3124,12 @@ P.fallback=function(word,raw){
   stOk(okFor(v,parts.a));
   var vn=Object.keys(V).filter(function(k){return V[k]===v})[0],img=imageVerb(vn,parts.a,parts.q),o=outWhere(vn,parts.a,parts.q,img);
   if(SUSP&&img)procAbort();
-  if(o===null){if(img)userGone();return true}
-  if(o){OUTTO=[];OUTNAME=o.name||null;try{v.run(parts.a,parts.q,raw)}catch(e){OUTTO=OUTNAME=null;throw e}P.queue(function(){var L=OUTTO;OUTTO=OUTNAME=null;if(L)outPut(o,L)},true)}
+  MSGVERB=vn;
+  if(o===null){MSGVERB=null;if(img)userGone();return true}
+  if(o){outMade(o);OUTTO=[];OUTNAME=o.name||null;try{v.run(parts.a,parts.q,raw)}catch(e){OUTTO=OUTNAME=null;throw e}P.queue(function(){var L=OUTTO;OUTTO=OUTNAME=null;if(L)outPut(o,L)},true)}
   else v.run(parts.a,parts.q,raw);
   if(img)P.queue(userGone,true);
+  P.queue(function(){MSGVERB=null},true);
   return true;
 };
 function okFor(v,a){ /* a verb's success, as $STATUS has it after it on VAX/VMS V4.6: DCL's own work %X00030001 (SET DEFAULT, SET PROMPT,
@@ -3041,10 +3164,158 @@ function mailParse(n){ /* a mail file's messages, or null for a file that is not
   });
   return L;
 }
-function mailBlocks(L){ /* the file's size, in blocks: a bucket of the index and the data, and the messages' text */
-  var bytes=L.reduce(function(n,m){return n+120+(m.body[0]==='\u0002'?P.profile.mail:m.body).reduce(function(k,l){return k+P.lineOf(l)[0].length+2},0)},0);
-  return 31+3*Math.ceil(bytes/1536); /* 34 blocks for one short message (VAX/VMS V4.6) */
+/* MAIL.MAI as V4 MAIL keeps it, for DUMP: an indexed file, prologue 3, of 34 blocks. VBN 1 and 2 hold the two keys' descriptors
+   and 3 the areas' (DIGITAL's bytes, as MAIL makes a new mail file: MAILPRO). The data bucket is at VBN 5, five blocks: a header
+   (check byte, area, its VBN, free space, next record ID, next bucket, level, flags), then the records in key order, each a
+   control byte, its ID, its RRV (ID and VBN), its size and the primary key (8 bytes, whole), then the rest compressed: a run of
+   five or more of a byte cut to one, with a count. A message has two records: its header, under the time it came (the folder's
+   name, a new flag, the text's key, then from, to and subject, each a code and a length before it), and its text, under that
+   time's upper six bytes and a word 4 (40 zero bytes, then each line with its length in a word before it). The index at VBN 21
+   has one entry, high values, for VBN 5. The folder key's bucket at VBN 27 (three blocks) has a record for each folder, its name
+   compressed, with a pointer (flags, ID, VBN) to each message's header; a message read out of NEWMAIL leaves its pointer there,
+   marked deleted, and the header's old last bytes past its new end. Each bucket's check byte counts its writes. As VAX/VMS V4.6
+   has it with one message from SYSTEM, new and then read (r7-vms/vax/g3vb.txt; DUA0:[GUEST]MAIL.MAI on the disk g3vb.ra82,
+   copies g3-vms/x/mail-new.mai and mail.mai); the run of five from the RMS documentation ("RMS does not compress sequences
+   having less than five repeating characters"). More messages than one bucket holds go on into buckets of their own at VBN
+   10 and 15, then past 34 (the file grown by 15 blocks at a time): unverified (from the format) */
+var MAILPRO=['1 0 02','1 6 010100010505150000008007010008000800000a000a','1 2c 08','1 54 0500000007','1 66 0303','1 74 03','1 82 020300000020','1 a4 03','1 100 53595324535953524f4f543a','1 151 260a0080310a00b0','1 1c4 050000009a2f0a','1 1fc 0100aa83','2 6 0202020103031f0000004f000100270130000006000609','2 2c 27','2 54 1b','2 82 020300000020','2 a4 03','2 100 53595324535953524f4f543a','2 151 260a0080310a00b0','2 1c4 050000009a2f0a','2 1fc 0100fa71','3 3 0500000020','3 c 0500000010000000050000000a','3 24 0f','3 32 14','3 42 010500000020','3 4c 1500000006000000050000001a','3 64 05','3 72 06','3 82 020300000020','3 8c 1f000000040000000300000022','3 a4 03','3 b2 08','3 100 53595324535953524f4f543a','3 151 260a0080310a00b0','3 1c4 050000009a2f0a','3 1fc 0100bfa8'];
+function rmsSqueeze(D){ /* a prologue 3 record's data, compressed: pieces of a length word, the bytes and a repeat count */
+  var O=[],lit=[],i=0;
+  function seg(rep){O.push(lit.length&255,lit.length>>8);O=O.concat(lit);O.push(rep);lit=[]}
+  while(i<D.length){
+    var j=i;while(j<D.length&&D[j]===D[i])j++;
+    if(j-i>=5){var rep=Math.min(j-i-1,255);lit.push(D[i]);seg(rep);i+=1+rep;continue}
+    for(;i<j;i++)lit.push(D[i]);
+  }
+  if(lit.length||!O.length)seg(0);
+  return O;
 }
+function mailRecs(L,arrived){ /* the records, in key order (arrived: as they were when they came, new in NEWMAIL) */
+  var R=[];
+  L.map(function(m,i){return {m:m,i:i}}).sort(function(a,b){return a.m.d-b.m.d||a.i-b.i}).forEach(function(x,k){
+    var m=x.m,T=quad(m.d),tk=T.slice(2).concat([4,0]),tx=new Array(40).fill(0),f=bytes(up(arrived?'NEWMAIL':m.f)).slice(0,39),
+      fr=bytes(up(String(m.from)).padEnd(12)),to=bytes(m.to),sj=bytes(m.subj);
+    (m.body[0]==='\u0002'?P.profile.mail:m.body).forEach(function(l){var t=bytes(P.lineOf(l)[0]);tx=tx.concat([t.length&255,t.length>>8],t)});
+    var hd=[f.length].concat(f,new Array(39-f.length).fill(0),[arrived||m.isNew?1:0,0,0,0,0,0,0,0],tk,[0,0,fr.length,0],fr,
+      [1,0,to.length&255,to.length>>8],to,[2,0,sj.length&255,sj.length>>8],sj,[5,0,4,0,2,0,0,0]);
+    R.push({k:T,d:rmsSqueeze(hd),u:hd.length,o:2*k,m:m,head:true,moved:!arrived&&up(m.f)!=='NEWMAIL',redone:!arrived&&(up(m.f)!=='NEWMAIL'||!m.isNew)},{k:tk,d:rmsSqueeze(tx),u:tx.length,o:2*k+1,m:m});
+  });
+  return R.sort(function(a,b){for(var j=7;j>=0;j--)if(a.k[j]!==b.k[j])return a.k[j]-b.k[j];return a.o-b.o});
+}
+function mailPack(L,arrived){ /* the data buckets, and the file's size */
+  var K=[],cur=null;
+  mailRecs(L,arrived).forEach(function(r){var n=19+r.d.length;if(!cur||cur.used+n>2558){cur={R:[],used:14};K.push(cur)}cur.R.push(r);cur.used+=n});
+  if(!K.length)K.push({R:[],used:14});
+  K.forEach(function(b,j){b.vbn=j<3?5+5*j:35+5*(j-3)});
+  return {K:K,blocks:K.length<=3?34:34+15*Math.ceil((K.length-3)/3)};
+}
+function mailLayout(L){
+  var X=mailPack(L),A=mailPack(L,true),B=new Array(X.blocks*512).fill(0),nb=X.K.length;
+  function put(at,D){for(var j=0;j<D.length;j++)B[at+j]=D[j]}
+  function w(n){return [n&255,(n>>8)&255]}
+  MAILPRO.forEach(function(r){var x=r.split(' ');put((+x[0]-1)*512+parseInt(x[1],16),x[2].match(/../g).map(function(h){return parseInt(h,16)}))});
+  function recs(b){ /* a bucket's records, their IDs given in the order they came */
+    b.R.slice().sort(function(x,y){return x.o-y.o}).forEach(function(r,i){r.id=i+1;r.vbn=b.vbn});
+    var D=[];b.R.forEach(function(r){D=D.concat([2],w(r.id),w(r.id),w(r.vbn),[0,0],w(8+r.d.length),r.k,r.d)});
+    return D;
+  }
+  X.K.forEach(function(b,j){
+    var D=recs(b),at=(b.vbn-1)*512,old=A.K.length===nb?recs(A.K[j]):[],
+      cc=(1+b.R.length+b.R.filter(function(r){return r.redone}).length)&255;
+    put(at+14,old);put(at+14,D);
+    put(at,[cc,0].concat(w(b.vbn),w(14+D.length),w(b.R.length+1),w(j<nb-1?X.K[j+1].vbn:X.K[0].vbn),[0,0,0,j<nb-1?0:1]));
+    B[at+2559]=cc;
+  });
+  var at=20*512,ix=[];
+  X.K.forEach(function(b,j){ix=ix.concat(j<nb-1?b.R[b.R.length-1].k:[255,255,255,255,255,255,255,255]);put(at+2554-2*j,w(b.vbn))});
+  put(at,[0,0].concat(w(21),w(14+ix.length),w(1),w(21),[0,0,1,3],ix));put(at+2556,w(2555-2*nb));
+  var F={},heads=[];X.K.forEach(function(b){b.R.forEach(function(r){if(r.head)heads.push(r)})});
+  heads.sort(function(x,y){return x.o-y.o}).forEach(function(r){
+    if(r.moved)(F.NEWMAIL=F.NEWMAIL||[]).push([0x84].concat(w(r.id),w(r.vbn)));
+    var f=up(r.m.f);(F[f]=F[f]||[]).push([0x80].concat(w(r.id),w(r.vbn)));
+  });
+  var S=[],prev=[],ks=0,nd=0,nf=0;
+  Object.keys(F).map(function(f){var k=bytes(f).slice(0,39);while(k.length<39)k.push(0);return {f:f,k:k}}).sort(function(x,y){
+    for(var j=0;j<39;j++)if(x.k[j]!==y.k[j])return x.k[j]-y.k[j];return 0}).forEach(function(x){
+    var kc=x.k.slice(),c=0;while(kc.length>1&&kc[kc.length-1]===kc[kc.length-2])kc.pop();
+    while(c<kc.length&&c<prev.length&&kc[c]===prev[c])c++;prev=x.k;
+    var P1=[].concat.apply([],F[x.f]),r=[kc.length-c,c].concat(kc.slice(c),P1);
+    S=S.concat(w(r.length),r);ks+=kc.length-c+2;nd+=F[x.f].length-1;nf++;
+  });
+  S=S.slice(0,1536-15);
+  var cs=(heads.length+2*heads.filter(function(r){return r.moved}).length)&255;at=26*512;
+  put(at,[cs,1].concat(w(27),w(14+S.length),w(1),w(27),[0,0,0,1],S));B[at+1535]=cs;
+  at=30*512;put(at,[0,1,31,0,17,0,1,0,31,0,0,0,1,3,1,0,255]);put(at+1530,[27,0,0xf9,5,0,0]);
+  var R=[].concat.apply([],X.K.map(function(b){return b.R})),U=R.reduce(function(t,r){return t+r.u},0),C=R.reduce(function(t,r){return t+r.d.length},0);
+  B.st={fill0:X.K.reduce(function(t,b){return t+b.used},0)*100/(2560*nb),comp:U?(U-C)*100/U:0,n0:R.length,space0:5*nb,ifill0:(18+10*nb)*100/2560,l1:nb,
+    mean0:R.length?Math.round((U+8*R.length)/R.length):0,fill1:(14+S.length)*100/1536,kcomp1:nf?(39*nf-ks)*100/(39*nf):0,n1:nf,dup1:nf?nd/nf:0,
+    mean1:nf?Math.round(S.length/nf):0}; /* what ANALYZE/RMS_FILE/FDL says of it (mailFdl) */
+  return B;
+}
+function mailAnl(alq){ /* ANALYZE/RMS_FILE's report of a mail file's attributes, prolog, areas and keys (VAX/VMS V4.6, r7-vms/vax/g3vb.txt,
+  one message; past three buckets' worth the areas would show more: unverified) */
+  function area(n,off,bs,st,bl,next,dx,tot){return ['','AREA DESCRIPTOR #'+n+" (VBN 3, offset %X'"+off+"')",'','\tBucket Size: '+bs,'\tReclaimed Bucket VBN: 0',
+    '\tCurrent Extent Start: '+st+', Blocks: '+bl+', Used: '+bs+', Next: '+next,'\tDefault Extend Quantity: '+dx,'\tTotal Allocation: '+tot]}
+  function flags(F){return ['\tKey Flags:'].concat(F.map(function(x){return '\t\t('+x[0]+')  KEY$V_'+x[1].padEnd(11)+x[2]}))}
+  return ['RMS FILE ATTRIBUTES','','\tFile Organization: indexed','\tRecord Format: variable','\tRecord Attributes:   ','\tMaximum Record Size: 2048',
+    '\tBlocks Allocated: '+alq+', Default Extend Size: 15','\tBucket Size: 5','\tGlobal Buffer Count: 0','','','FIXED PROLOG','','\tNumber of Areas: 3, VBN of First Descriptor: 3','\tProlog Version: 3'].concat(
+    area(0,'0000',5,5,16,10,15,20),area(1,'0040',5,21,6,26,5,6),area(2,'0080',3,31,4,34,3,8),
+    ['',"KEY DESCRIPTOR #0 (VBN 1, offset %X'0000')",'',"\tNext Key Descriptor VBN: 2, Offset: %X'0000'",'\tIndex Area: 1, Level 1 Index Area: 1, Data Area: 0','\tRoot Level: 1',
+     '\tIndex Bucket Size: 5, Data Bucket Size: 5','\tRoot VBN: 21'],flags([[0,'DUPKEYS',0],[3,'IDX_COMPR',0],[4,'INITIDX',0],[6,'KEY_COMPR',0],[7,'REC_COMPR',1]]),
+    ['\tKey Segments: 1','\tKey Size: 8','\tMinimum Record Size: 8','\tIndex Fill Quantity: 2560, Data Fill Quantity: 2560','\tSegment Positions:       0','\tSegment Sizes:           8',
+     '\tData Type: unsigned quadword','\tName: ""','\tFirst Data Bucket VBN: 5','',"KEY DESCRIPTOR #1 (VBN 2, offset %X'0000')",'','\tIndex Area: 2, Level 1 Index Area: 2, Data Area: 2',
+     '\tRoot Level: 1','\tIndex Bucket Size: 3, Data Bucket Size: 3','\tRoot VBN: 31'],flags([[0,'DUPKEYS',1],[1,'CHGKEYS',1],[2,'NULKEYS',1],[3,'IDX_COMPR',1],[4,'INITIDX',0],[6,'KEY_COMPR',1]]),
+    ['\tKey Segments: 1',"\tNull Character: %X'00'",'\tKey Size: 39','\tMinimum Record Size: 48','\tIndex Fill Quantity: 1536, Data Fill Quantity: 1536','\tSegment Positions:       9',
+     '\tSegment Sizes:          39','\tData Type: string','\tName: ""','\tFirst Data Bucket VBN: 27']);
+}
+function mailFdl(st,spec,own,prot,alq){ /* ANALYZE/RMS_FILE/FDL of a mail file: its FILE, RECORD, AREA and KEY sections, and what the
+  analysis found (VAX/VMS V4.6, r7-vms/vax/g3ve.txt, one new message: the percentages there each cut to a whole number; with more
+  buckets unverified) */
+  function v(k,x){return '\t'+k.padEnd(24)+x}function pc(x){return Math.floor(x+1e-9)}
+  function key(n,L){return ['','KEY '+n].concat(L.map(function(x){return v(x[0],x[1])}))}
+  return ['FILE',v('ALLOCATION',alq),v('BEST_TRY_CONTIGUOUS','yes'),v('BUCKET_SIZE',5),v('CLUSTER_SIZE',2),v('CONTIGUOUS','no'),v('EXTENSION',15),v('GLOBAL_BUFFER_COUNT',0),
+    v('NAME','"'+spec+'"'),v('ORGANIZATION','indexed'),v('OWNER',own),v('PROTECTION',prot),'','RECORD',v('BLOCK_SPAN','yes'),v('CARRIAGE_CONTROL','none'),v('FORMAT','variable'),
+    v('SIZE',2048),'','AREA 0',v('ALLOCATION',20),v('BUCKET_SIZE',5),v('EXTENSION',15),'','AREA 1',v('ALLOCATION',6),v('BUCKET_SIZE',5),v('EXTENSION',5),'','AREA 2',
+    v('ALLOCATION',8),v('BUCKET_SIZE',3),v('EXTENSION',3)].concat(
+    key(0,[['CHANGES','no'],['DATA_KEY_COMPRESSION','no'],['DATA_RECORD_COMPRESSION','yes'],['DATA_AREA',0],['DATA_FILL',100],['DUPLICATES','no'],['INDEX_AREA',1],
+      ['INDEX_COMPRESSION','no'],['INDEX_FILL',100],['LEVEL1_INDEX_AREA',1],['NAME','""'],['NULL_KEY','no'],['PROLOG',3],['SEG0_LENGTH',8],['SEG0_POSITION',0],['TYPE','bin8']]),
+    key(1,[['CHANGES','yes'],['DATA_KEY_COMPRESSION','yes'],['DATA_AREA',2],['DATA_FILL',100],['DUPLICATES','yes'],['INDEX_AREA',2],['INDEX_COMPRESSION','yes'],
+      ['INDEX_FILL',100],['LEVEL1_INDEX_AREA',2],['NAME','""'],['NULL_KEY','yes'],['NULL_VALUE',0],['SEG0_LENGTH',39],['SEG0_POSITION',9],['TYPE','string']]),
+    [0,1,2].reduce(function(L,n){return L.concat(['','ANALYSIS_OF_AREA '+n,v('RECLAIMED_SPACE',0)])},[]),
+    ['','ANALYSIS_OF_KEY 0'].concat([['DATA_FILL',pc(st.fill0)],['DATA_KEY_COMPRESSION',0],['DATA_RECORD_COMPRESSION',pc(st.comp)],['DATA_RECORD_COUNT',st.n0],
+      ['DATA_SPACE_OCCUPIED',st.space0],['DEPTH',1],['INDEX_COMPRESSION',0],['INDEX_FILL',pc(st.ifill0)],['INDEX_SPACE_OCCUPIED',5],['LEVEL1_RECORD_COUNT',st.l1],
+      ['MEAN_DATA_LENGTH',st.mean0],['MEAN_INDEX_LENGTH',10]].map(function(x){return v(x[0],x[1])})),
+    ['','ANALYSIS_OF_KEY 1'].concat([['DATA_FILL',pc(st.fill1)],['DATA_KEY_COMPRESSION',pc(st.kcomp1)],['DATA_RECORD_COUNT',st.n1],['DATA_SPACE_OCCUPIED',3],['DEPTH',1],
+      ['DUPLICATES_PER_SIDR',pc(st.dup1)],['INDEX_COMPRESSION',87],['INDEX_FILL',1],['INDEX_SPACE_OCCUPIED',3],['LEVEL1_RECORD_COUNT',1],['MEAN_DATA_LENGTH',st.mean1],
+      ['MEAN_INDEX_LENGTH',41]].map(function(x){return v(x[0],x[1])})));
+}
+/* ANALYZE/RMS_FILE's report of SYSUAF.DAT as installed: attributes, prolog, areas, its four keys, and the error V4.6 finds in its last
+   key's SIDR (VAX/VMS V4.6, r7-vms/vax/g3ve.txt) */
+var UAFANL=(
+  'RMS FILE ATTRIBUTES||\tFile Organization: indexed|\tRecord Format: variable|\tRecord Attributes:   |\tMaximum Record Size: 1412|\tBlocks Allocated: 24, Default '+
+  'Extend Size: 3|\tBucket Size: 3|\tGlobal Buffer Count: 0|||FIXED PROLOG||\tNumber of Areas: 3, VBN of First Descriptor: 3|\tProlog Version: 3||AREA DESCRIPTOR #'+
+  '0 (VBN 3, offset %X\'0000\')||\tBucket Size: 3|\tReclaimed Bucket VBN: 0|\tCurrent Extent Start: 1, Blocks: 9, Used: 6, Next: 7|\tDefault Extend Quantity: 3|\tT'+
+  'otal Allocation: 9||AREA DESCRIPTOR #1 (VBN 3, offset %X\'0040\')||\tBucket Size: 3|\tReclaimed Bucket VBN: 0|\tCurrent Extent Start: 10, Blocks: 3, Used: 3, Ne'+
+  'xt: 13|\tDefault Extend Quantity: 3|\tTotal Allocation: 3||AREA DESCRIPTOR #2 (VBN 3, offset %X\'0080\')||\tBucket Size: 2|\tReclaimed Bucket VBN: 0|\tCurrent E'+
+  'xtent Start: 13, Blocks: 12, Used: 12, Next: 25|\tDefault Extend Quantity: 12|\tTotal Allocation: 12||KEY DESCRIPTOR #0 (VBN 1, offset %X\'0000\')||\tNext Key D'+
+  'escriptor VBN: 2, Offset: %X\'0000\'|\tIndex Area: 1, Level 1 Index Area: 1, Data Area: 0|\tRoot Level: 1|\tIndex Bucket Size: 3, Data Bucket Size: 3|\tRoot VBN'+
+  ': 10|\tKey Flags:|\t\t(0)  KEY$V_DUPKEYS    0|\t\t(3)  KEY$V_IDX_COMPR  1|\t\t(4)  KEY$V_INITIDX    0|\t\t(6)  KEY$V_KEY_COMPR  1|\t\t(7)  KEY$V_REC_COMPR  1|\t'+
+  'Key Segments: 1|\tKey Size: 32|\tMinimum Record Size: 36|\tIndex Fill Quantity: 1536, Data Fill Quantity: 1536|\tSegment Positions:       4|\tSegment Sizes:    '+
+  '      32|\tData Type: string|\tName: "Username"|\tFirst Data Bucket VBN: 4||KEY DESCRIPTOR #1 (VBN 2, offset %X\'0000\')||\tNext Key Descriptor VBN: 2, Offset: '+
+  '%X\'0066\'|\tIndex Area: 2, Level 1 Index Area: 2, Data Area: 2|\tRoot Level: 1|\tIndex Bucket Size: 2, Data Bucket Size: 2|\tRoot VBN: 15|\tKey Flags:|\t\t(0) '+
+  ' KEY$V_DUPKEYS    1|\t\t(1)  KEY$V_CHGKEYS    1|\t\t(2)  KEY$V_NULKEYS    0|\t\t(3)  KEY$V_IDX_COMPR  0|\t\t(4)  KEY$V_INITIDX    0|\t\t(6)  KEY$V_KEY_COMPR  0|'+
+  '\tKey Segments: 1|\tKey Size: 4|\tMinimum Record Size: 40|\tIndex Fill Quantity: 1024, Data Fill Quantity: 1024|\tSegment Positions:      36|\tSegment Sizes:   '+
+  '        4|\tData Type: unsigned longword|\tName: "UIC"|\tFirst Data Bucket VBN: 13||KEY DESCRIPTOR #2 (VBN 2, offset %X\'0066\')||\tNext Key Descriptor VBN: 2, '+
+  'Offset: %X\'00CC\'|\tIndex Area: 2, Level 1 Index Area: 2, Data Area: 2|\tRoot Level: 1|\tIndex Bucket Size: 2, Data Bucket Size: 2|\tRoot VBN: 19|\tKey Flags:|'+
+  '\t\t(0)  KEY$V_DUPKEYS    1|\t\t(1)  KEY$V_CHGKEYS    1|\t\t(2)  KEY$V_NULKEYS    0|\t\t(3)  KEY$V_IDX_COMPR  0|\t\t(4)  KEY$V_INITIDX    0|\t\t(6)  KEY$V_KEY_C'+
+  'OMPR  0|\tKey Segments: 1|\tKey Size: 8|\tMinimum Record Size: 44|\tIndex Fill Quantity: 1024, Data Fill Quantity: 1024|\tSegment Positions:      36|\tSegment S'+
+  'izes:           8|\tData Type: unsigned quadword|\tName: "Extended User Identifier"|\tFirst Data Bucket VBN: 17||KEY DESCRIPTOR #3 (VBN 2, offset %X\'00CC\')||'+
+  '\tIndex Area: 2, Level 1 Index Area: 2, Data Area: 2|\tRoot Level: 1|\tIndex Bucket Size: 2, Data Bucket Size: 2|\tRoot VBN: 23|\tKey Flags:|\t\t(0)  KEY$V_DUPKE'+
+  'YS    1|\t\t(1)  KEY$V_CHGKEYS    1|\t\t(2)  KEY$V_NULKEYS    1|\t\t(3)  KEY$V_IDX_COMPR  0|\t\t(4)  KEY$V_INITIDX    0|\t\t(6)  KEY$V_KEY_COMPR  0|\tKey Segmen'+
+  'ts: 1|\tNull Character: %X\'00\'|\tKey Size: 8|\tMinimum Record Size: 52|\tIndex Fill Quantity: 1024, Data Fill Quantity: 1024|\tSegment Positions:      44|\tSe'+
+  'gment Sizes:           8|\tData Type: unsigned quadword|\tName: "Owner Identifier"|\tFirst Data Bucket VBN: 21|***  VBN 21:  SIDR pointer extends past end of SI'+
+  'DR record.|Unrecoverable error encountered in structure of file.').split('|');
+function mailBlocks(L){return mailPack(L).blocks} /* the file's size, in blocks: 34 for a few messages (VAX/VMS V4.6), more past three buckets' worth (unverified) */
 function mailWrite(u,L){
   var p=mailPath(u);if(!p)return;
   var B=[];

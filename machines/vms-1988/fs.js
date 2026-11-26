@@ -15,18 +15,19 @@ Phosphor.setup(function(P){
   /* the volume's own [SYSEXE] and [SYSMAINT], beside [SYS0], as the V4.6 kit's system disk has them: SYSBOOT.EXE in the one (seen
      with DIRECTORY/SIZE/DATE DUA0:[SYSEXE] on VAX/VMS V4.6 under SIMH), nothing in the other */
   exe('/sysexe/sysboot.exe;1',91*512,new Date(1987,5,15,11,54));d('/sysmaint');
-  [['authorize',96],['backup',318],['dcl',342],['directory',52],['edt',540],['loginout',112],['mail',260],['phone',98],['set',158],['show',204],['sys',2048],['sysboot',84],['sysgen',186],['sysinit',40],['type',14],['vmb',32]].forEach(function(r){
+  /* in blocks, as the V4.6 system disk has them (read off a disk installed from the V4.6 kit under SIMH, r7-vms/vax/ready.ra82) */
+  [['authorize',140],['backup',189],['dcl',143],['directory',94],['edt',5],['loginout',107],['mail',160],['phone',38],['set',227],['show',170],['sys',487],['sysboot',91],['sysgen',129],['sysinit',102],['type',55],['vmb',57]].forEach(function(r){
     exe('/sys0/sysexe/'+r[0]+'.exe;1',r[1]*512);
   });
   /* STARTUP.COM, which SYSINIT has the STARTUP process run at each boot: a short one in its form, not DIGITAL's */
   f('/sys0/sysexe/startup.com;1',['$ ! VAX/VMS system startup','$ SET NOON','$ RUN SYS$SYSTEM:SYSGEN','AUTOCONFIGURE ALL','$ @SYS$MANAGER:VMSIMAGES INSTALL','$ RUN SYS$SYSTEM:JOBCTL','$ @SYS$MANAGER:SYSTARTUP','$ EXIT']);
-  P.put('/sys0/sysexe/sysuaf.dat;1','f',{owner:'system',date:SD,bin:true,size:120*512,prot:true});
+  P.put('/sys0/sysexe/sysuaf.dat;1','f',{owner:'system',date:new Date(1987,5,15,11,58,16,510),bin:true,size:24*512,prot:true,vprot:'(S:RWE,O:RWE,G:RWE,W)'}); /* made with the kit, (S:RWE,O:RWE,G:RWE,W:) (r7-vms/vax/g3ve.txt) */
   /* SYS$HELP's libraries, in blocks, as V4.6's DIRECTORY/SIZE lists them */
   [['acledt',44],['anlrmshlp',16],['cafhelp',10],['debughlp',516],['diskquota',11],['edfhlp',21],['edthelp',154],['exchnghlp',133],['helplib',2235],['instalhlp',16],
    ['latcp',27],['mailhelp',114],['mnrhelp',26],['ncphelp',240],['patchhelp',56],['phonehelp',13],['sda',53],['shwclhelp',91],['sysgen',66],['teco',45],['tpuhelp',280],
    ['uafhelp',116],['vmstlrhlp',20],['wp',21]].forEach(function(r){exe('/sys0/syshlp/'+r[0]+'.hlb;1',r[1]*512)});
-  exe('/sys0/syslib/dcltables.exe;1',356*512);exe('/sys0/syslib/librtl.exe;1',420*512);exe('/sys0/syslib/starlet.olb;1',3810*512);
-  exe('/sys0/sysmsg/sysmsg.exe;1',540*512);exe('/sys0/syserr/errlog.sys;1',220*512);
+  exe('/sys0/syslib/dcltables.exe;1',265*512);exe('/sys0/syslib/librtl.exe;1',144*512);exe('/sys0/syslib/starlet.olb;1',2950*512); /* (the same disk) */
+  exe('/sys0/sysmsg/sysmsg.exe;1',293*512);exe('/sys0/syserr/errlog.sys;1',2*512);
   f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
   d('/games');
   function monsterDate(){ /* posted 30 Nov 1988 (comp.sources.games v05i088), and built here that day: never ahead of the clock, nor before

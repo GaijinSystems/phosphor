@@ -29,14 +29,15 @@ function sp(n){return n>0?' '.repeat(n):''}
 function parse(src,keep){ /* keep: the text's trailing blanks, which EDT's HELP types and DCL's drops */
   var root={name:'',lv:0,text:[],kids:[]},stack=[root],num=0,cur=root;
   src.split('\n').forEach(function(l){
-    var m=/^([1-9]) +(\S+)/.exec(l),n;
+    var m=/^([1-9]) +(\S+)(.*)$/.exec(l),n;
     if(m){
       var lv=Math.min(+m[1],num+1);
-      n={name:m[2],lv:lv,text:[],kids:[]};
+      n={name:m[2],full:(m[2]+m[3]).replace(/\s+$/,''),lv:lv,text:[],kids:[],w:m[2].length+m[3].length}; /* name: the word a request matches; full: the whole line, as
+        the lists and headings show it (SDA.HLB's "SET LOG filespec", r7-vms/vax/g3a2.txt); w: that with the blanks after it, as the list spaces it */
       stack[lv-1].kids.push(n);stack[lv]=n;stack.length=lv+1;num=lv;cur=n;return;
     }
     if(l.charAt(0)==='/'&&num){
-      n={name:l.trim().split(/\s+/)[0],lv:num+1,q:true,text:[],kids:[]};
+      n={name:l.trim().split(/\s+/)[0],full:l.trim(),lv:num+1,q:true,text:[],kids:[],w:l.replace(/^\s+/,'').length};
       stack[num].kids.push(n);cur=n;return;
     }
     cur.text.push(keep?l:l.replace(/\s+$/,''));
@@ -67,9 +68,9 @@ function own(n){return n.kids.filter(function(k){return k.q})} /* the qualifiers
 function list(n,ind,o){ /* "Additional information available:" and the names */
   var L=['','',sp(ind)+'Additional information available:',''],row='',was=null,lim=o.w-3;
   kids(n).forEach(function(e){
-    var w=Math.ceil((e.n.name.length+1)/11)*11;
-    if(row&&(ind+row.length+e.n.name.length>lim||(was!==null&&was!==e.q))){L.push(sp(ind)+row.replace(/\s+$/,''));row=''}
-    row+=e.n.name.padEnd(w);was=e.q;
+    var w=Math.ceil(((e.n.w||e.n.name.length)+1)/11)*11; /* a name written with a blank after it takes a column more: ANLRMSHLP's "Bucket_vbn ", however many (VAX/VMS V4.6, r7-vms/vax/g3vd.txt; MONITOR's "Parameters" and its 57 blanks, g3ve.txt) */
+    if(row&&(ind+row.length+(e.n.full||e.n.name).length>lim||(was!==null&&was!==e.q))){L.push(sp(ind)+row.replace(/\s+$/,''));row=''}
+    row+=(e.n.full||e.n.name).padEnd(w);was=e.q;
   });
   if(row)L.push(sp(ind)+row.replace(/\s+$/,''));
   return L;
@@ -82,7 +83,7 @@ function matches(word,ents){ /* a name, a part of one, or one with * and % in it
   }
   return ents.filter(function(e){return up(e.n.name).indexOf(W)===0});
 }
-function name(e,i){return i?e.n.name:up(e.n.name)} /* a first-level topic by its module name, in capitals; the list shows it as written */
+function name(e,i){var t=e.n.full||e.n.name;return i?t:up(t)} /* a first-level topic by its module name, in capitals; the list shows it as written */
 function words(s){return String(s).trim().split(/\s+|(?=\/)/).filter(Boolean)}
 
 /* a topic, shown: the chain of topics down to it, then its text, its own qualifiers and its subtopics. o.w: the width;
@@ -95,7 +96,7 @@ function show(chain,all,o,root){
   var pad=b+(last.q?2*(lv-1):2*lv);
   (root?root.text:n.text).forEach(function(t){L.push(t&&sp(pad)+t)});
   var Q=own(n);
-  if(Q.length){Q.forEach(function(x){L.push(sp(2*lv)+x.name);x.text.forEach(function(t){L.push(t&&sp(b+2*lv)+t)})})}
+  if(Q.length){Q.forEach(function(x){L.push(sp(2*lv)+(x.full||x.name));x.text.forEach(function(t){L.push(t&&sp(b+2*lv)+t)})})}
   var K=kids(n);
   if(all&&K.length){L.push('');K.forEach(function(e){if(!e.q)L=L.concat(show(chain.concat([e]),true,o))});return L}
   if(K.length)L=L.concat(list(n,b+2*lv,o),['']);
@@ -118,7 +119,9 @@ H.lookup=function(tree,at,req,o){
   o=o||{w:80,b:2};
   var W=words(req),all=false,said=up(at.map(function(e){return e.n.name}).concat(W).join(' '));
   if(W.length&&/\.\.\.$/.test(W[W.length-1])){all=true;W[W.length-1]=W[W.length-1].slice(0,-3);if(!W[W.length-1])W.pop()}
-  if(!W.length){var c0=at.length?at:[];return {lines:show(c0.length?c0:[{n:tree}],all,o,c0.length?null:H.root(tree)),at:at}}
+  if(!W.length){var c0=at.length?at:[];
+    if(!c0.length&&o.noroot)return {lines:['',sp(o.b)+'Information available:',''].concat(list(tree,o.b,o).slice(4),['']),at:at}; /* ANALYZE>'s HELP alone: the list (VAX/VMS V4.6, r7-vms/vax/g3va.txt) */
+    return {lines:show(c0.length?c0:[{n:tree}],all,o,c0.length?null:H.root(tree)),at:at}}
   var found=[],fail=null;
   (function go(chain,i){
     var n=chain.length?chain[chain.length-1].n:tree;
@@ -133,16 +136,18 @@ H.lookup=function(tree,at,req,o){
   return {lines:L,at:!all&&found.length===1&&kids(last[last.length-1].n).length?last:at};
 };
 H.root=function(tree){var h=tree.kids.filter(function(k){return up(k.name)==='HELP'})[0];return {text:h?h.text:[]}};
-H.prompt=function(at){return at.length?at.map(name).join(' ')+' Subtopic? ':'Topic? '};
+H.prompt=function(at){return at.length?at.map(function(e,i){return i?e.n.name:up(e.n.name)}).join(' ')+' Subtopic? ':'Topic? '};
 
 /* DCL's HELP [topic...]: the session, on the glass. done() when it is left. flat: no screens, all of it at once and then the
-   prompt, as MAIL's HELP shows MAILHELP (VAX/VMS V4.6) */
-H.session=function(tree,req,done,noprompt,flat){
-  var at=[],o={w:80,b:2};
+   prompt, as MAIL's HELP shows MAILHELP; plain: flat, and the screen not cleared, as ANALYZE/RMS_FILE/INTERACTIVE's HELP
+   (VAX/VMS V4.6, r7-vms/vax/g3va.txt) */
+H.session=function(tree,req,done,noprompt,flat,plain){
+  if(plain)flat=true;
+  var at=[],o={w:80,b:2,noroot:plain};
   function leave(){done&&done()}
   function out(L,extra,then){ /* a cleared screen, 20 lines to it, and RETURN for the next */
     var i=0;
-    P.clear();
+    if(!plain)P.clear();
     if(extra)P.say(['']);
     (function next(){
       var chunk=L.slice(i,flat?L.length:i+20);i+=chunk.length;P.say(chunk);
@@ -151,7 +156,7 @@ H.session=function(tree,req,done,noprompt,flat){
       P.ask('Press RETURN to continue ... ',function(l){
         if(l===null||l===P.INT){leave();return}
         if(l.trim()){then(l);return}
-        P.clear();next();
+        if(!plain)P.clear();next();
       });
     })();
   }
