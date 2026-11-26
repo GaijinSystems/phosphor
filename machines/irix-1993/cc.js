@@ -44,17 +44,19 @@ var HDR={
     'int printf(const char *,...);int fprintf(FILE *,const char *,...);int sprintf(char *,const char *,...);int vprintf(const char *,char *);int vfprintf(FILE *,const char *,char *);int vsprintf(char *,const char *,char *);'+
     'int scanf(const char *,...);int fscanf(FILE *,const char *,...);int sscanf(const char *,const char *,...);int getchar(void);int putchar(int);int getc(FILE *);int putc(int,FILE *);int fgetc(FILE *);int fputc(int,FILE *);char *gets(char *);'+
     'char *fgets(char *,int,FILE *);int puts(const char *);int fputs(const char *,FILE *);int ungetc(int,FILE *);FILE *fopen(const char *,const char *);int fclose(FILE *);int fflush(FILE *);int feof(FILE *);int ferror(FILE *);'+
-    'void clearerr(FILE *);void rewind(FILE *);void perror(const char *);size_t fread(void *,size_t,size_t,FILE *);size_t fwrite(const void *,size_t,size_t,FILE *);int fileno(FILE *);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n'+
+    'void clearerr(FILE *);void rewind(FILE *);void perror(const char *);size_t fread(void *,size_t,size_t,FILE *);size_t fwrite(const void *,size_t,size_t,FILE *);int fileno(FILE *);'+
+    'void setbuf(FILE *,char *);int setvbuf(FILE *,char *,int,size_t);int fseek(FILE *,long int,int);long int ftell(FILE *);int fgetpos(FILE *,fpos_t *);int fsetpos(FILE *,const fpos_t *);int remove(const char *);int rename(const char *,const char *);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n'+
     '#define L_ctermid 9\n#define L_cuserid 9\n#define P_tmpdir _P_tmpdir\n#endif\n#endif',
   'stdlib.h':'#ifndef __STDLIB_H__\n#define __STDLIB_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#define EXIT_FAILURE 1\n#define EXIT_SUCCESS 0\n#define RAND_MAX 32767\n#define MB_CUR_MAX 1\ntypedef struct __div_s {int quot, rem;} div_t;\n'+
     'typedef struct __ldiv_s {long int quot, rem;} ldiv_t;\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\n#ifndef _WCHAR_T_\n#define _WCHAR_T_\ntypedef unsigned char wchar_t;\n#endif\n'+
     'int atoi(const char *);long atol(const char *);double atof(const char *);long strtol(const char *,char **,int);unsigned long strtoul(const char *,char **,int);double strtod(const char *,char **);void *malloc(size_t);'+
     'void *calloc(size_t,size_t);void *realloc(void *,size_t);void free(void *);void exit(int);void abort(void);int abs(int);long labs(long);int rand(void);void srand(unsigned);char *getenv(const char *);int system(const char *);'+
-    'void qsort(void *,size_t,size_t,int (*)(const void *,const void *));\n#endif',
+    'void qsort(void *,size_t,size_t,int (*)(const void *,const void *));void *bsearch(const void *,const void *,size_t,size_t,int (*)(const void *,const void *));int atexit(void (*)(void));\n#endif',
   'string.h':'#ifndef __STRING_H__\n#define __STRING_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\n'+
     'size_t strlen(const char *);char *strcpy(char *,const char *);char *strncpy(char *,const char *,size_t);char *strcat(char *,const char *);char *strncat(char *,const char *,size_t);int strcmp(const char *,const char *);'+
     'int strncmp(const char *,const char *,size_t);char *strchr(const char *,int);char *strrchr(const char *,int);char *strstr(const char *,const char *);char *strdup(const char *);void *memset(void *,int,size_t);'+
-    'void *memcpy(void *,const void *,size_t);void *memmove(void *,const void *,size_t);int memcmp(const void *,const void *,size_t);\n#endif',
+    'void *memcpy(void *,const void *,size_t);void *memmove(void *,const void *,size_t);int memcmp(const void *,const void *,size_t);'+
+    'void *memchr(const void *,int,size_t);size_t strcspn(const char *,const char *);char *strpbrk(const char *,const char *);size_t strspn(const char *,const char *);char *strtok(char *,const char *);char *strerror(int);\n#endif',
   'strings.h':'#ifndef __BSD_STRINGS_H__\n#define __BSD_STRINGS_H__\n#include <string.h>\nchar *index(const char *,int);char *rindex(const char *,int);\n#endif',
   'memory.h':'#ifndef __MEMORY_H__\n#define __MEMORY_H__\nvoid *memset(void *,int,unsigned);void *memcpy(void *,const void *,unsigned);int memcmp(const void *,const void *,unsigned);\n#endif',
   'ctype.h':'#ifndef __CTYPE_H__\n#define __CTYPE_H__\n#define _U 01\n#define _L 02\n#define _N 04\n#define _S 010\n#define _P 020\n#define _C 040\n#define _B 0100\n#define _X 0200\n'+
@@ -67,7 +69,9 @@ var HDR={
     '#define M_LN2 0.69314718055994530942\n#define M_LN10 2.30258509299404568402\n#define M_PI 3.14159265358979323846\n#define M_PI_2 1.57079632679489661923\n#define M_PI_4 0.78539816339744830962\n#define M_1_PI 0.31830988618379067154\n'+
     '#define M_2_PI 0.63661977236758134308\n#define M_2_SQRTPI 1.12837916709551257390\n#define M_SQRT2 1.41421356237309504880\n#define M_SQRT1_2 0.70710678118654752440\n#ifndef HUGE\n#define HUGE 3.40282347e+38\n#endif\n#endif\n#endif',
   'time.h':'#ifndef __TIME_H__\n#define __TIME_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#define CLOCKS_PER_SEC 1000000\n#ifndef _CLOCK_T_\n#define _CLOCK_T_\ntypedef long clock_t;\n#endif\n#ifndef _TIME_T_\n#define _TIME_T_\ntypedef long time_t;\n'+
-    '#endif\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\ntime_t time(time_t *);char *ctime(const time_t *);clock_t clock(void);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#ifndef CLK_TCK\n'+
+    '#endif\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\nstruct tm {int tm_sec;int tm_min;int tm_hour;int tm_mday;int tm_mon;int tm_year;int tm_wday;int tm_yday;int tm_isdst;};\n'+
+    'time_t time(time_t *);char *ctime(const time_t *);clock_t clock(void);time_t mktime(struct tm *);double difftime(time_t,time_t);char *asctime(const struct tm *);struct tm *gmtime(const time_t *);struct tm *localtime(const time_t *);'+
+    'size_t strftime(char *,size_t,const char *,const struct tm *);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#ifndef CLK_TCK\n'+
     '#define CLK_TCK 100\n#endif\n#endif\n#endif',
   'unistd.h':'#ifndef __UNISTD_H__\n#define __UNISTD_H__\n#include <sys/types.h>\n#include <time.h>\n#ifndef SEEK_SET\n#define SEEK_SET 0\n#define SEEK_CUR 1\n#define SEEK_END 2\n#endif\n#ifndef R_OK\n#define R_OK 4\n#define W_OK 2\n#define X_OK 1\n'+
     '#define F_OK 0\n#endif\n#define F_ULOCK 0\n#define F_LOCK 1\n#define F_TLOCK 2\n#define F_TEST 3\n#define GF_PATH "/etc/group"\n#define PF_PATH "/etc/passwd"\n#ifndef _POSIX_VERSION\n#define _POSIX_VERSION 198808L\n#endif\n'+
@@ -289,6 +293,7 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
   var D={errs:0,warns:0,nowarn:false};
   D.cpp=function(file,line,m,warn){if(warn){if(!D.nowarn)say(file+':'+line+': warning: '+m);return}D.errs++;say(file+':'+line+': '+m)};
   D.krw=function(file,line,m){say('cpp: warning '+file+':'+line+': '+m)}; /* /usr/lib/cpp (cc -cckr): its own form; it takes no -w */
+  D.kre=function(file,line,m){D.errs++;say('cpp: error '+file+':'+line+': '+m)};
   D.at=function(tk,n,args,warn){ /* accom: the message, the source line, and dashes up to the place */
     if(warn&&D.nowarn)return;
     if(warn)D.warns++;else D.errs++;
@@ -315,10 +320,10 @@ function preprocess(mainName,files,opts,diag){
   if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
-  var depth=0;
+  var depth=0,krOpen=0;
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
-    var cond=[],i=0,chunk=[];
+    var cond=[],i=0,chunk=[],kn=kname||name;
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
     var inComment=false,cline=0;
@@ -340,14 +345,17 @@ function preprocess(mainName,files,opts,diag){
       if(d&&!(inComment&&!/^\s*#/.test(text))){
         flush();
         var dir=d[1],rest=d[2].trim(),on=live();
-        if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
-        if(dir==='if'){var v=on?ifExpr(rest,name,ln):false;cond.push({on:on&&v,done:on&&v,line:ln});continue}
+        /* /usr/lib/cpp knows no #elif nor #error: an unknown name is an error even where the lines are skipped */
+        if(opts.kr&&!/^(define|undef|include|if|ifdef|ifndef|else|endif|line|pragma|ident|)$/.test(dir)){diag.kre(kn,ln,'undefined control');continue}
+        if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm&&!opts.kr)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
+        if(dir==='if'){var v=on?ifExpr(rest,opts.kr?kn:name,ln):false;cond.push({on:on&&v,done:on&&v,line:ln});continue}
         if(dir==='elif'){var C=cond[cond.length-1];if(!C){diag.cpp(name,ln,'#elif not within a conditional');continue}var up=cond.slice(0,-1).every(function(c){return c.on});if(C.done)C.on=false;else{C.on=up&&ifExpr(rest,name,ln);C.done=C.on}continue}
-        if(dir==='else'){var E=cond[cond.length-1];if(!E){diag.cpp(name,ln,'#else not within a conditional');continue}var up2=cond.slice(0,-1).every(function(c){return c.on});E.on=up2&&!E.done;E.done=true;continue}
-        if(dir==='endif'){if(!cond.length)diag.cpp(name,ln,'unbalanced #endif');else cond.pop();continue}
+        if(dir==='else'){var E=cond[cond.length-1];if(!E){if(opts.kr)diag.kre(kn,ln,'If-less else');else diag.cpp(name,ln,'#else not within a conditional');continue}var up2=cond.slice(0,-1).every(function(c){return c.on});E.on=up2&&(opts.kr?!E.on:!E.done);E.done=true;continue} /* /usr/lib/cpp: each #else turns the lines on or off again */
+        if(dir==='endif'){if(!cond.length){if(opts.kr)diag.kre(kn,ln,'If-less endif');else diag.cpp(name,ln,'unbalanced #endif')}else cond.pop();continue}
         if(!on)continue;
         if(dir==='define'){
           var m=/^([A-Za-z_$][\w$]*)(\(([^)]*)\))?\s*(.*)$/.exec(rest);
+          if(!m&&opts.kr){diag.krw(kn,rest?ln:ln+1,'illegal macro name');cond.push({on:false,done:true,line:ln});continue} /* and it reads no more of the file: "missing endif" at its end */
           if(!m){diag.cpp(name,ln,rest?'macro name in #define starts with an inappropriate character':'#define has no identifier (no macro name is present)');continue}
           var params=m[2]?m[3].split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''}):null;
           var nw={fn:!!m[2],params:params,body:lexLine(m[4],name,ln,diag,null)},old=macros[m[1]];
@@ -365,9 +373,9 @@ function preprocess(mainName,files,opts,diag){
         if(dir==='include'){
           var hm=/^<([^>]+)>/.exec(rest)||/^"([^"]+)"/.exec(rest);
           if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),{}).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
-          if(!hm){diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
+          if(!hm){if(opts.kr)diag.kre(kn,rest?ln:ln+1,'bad include syntax');else diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
           var got=files(hm[1],hm[0].charAt(0)==='<',name);
-          if(!got){diag.cpp(name,ln,hm[1]+': No such file or directory');continue}
+          if(!got){if(opts.kr)diag.kre(kn,ln+1,"Can't find include file "+hm[1]);else diag.cpp(name,ln,hm[1]+': No such file or directory');continue} /* /usr/lib/cpp: the line after the #include */
           doFile(got.name,got.lines,got.name,(got.dot?'./':'')+got.name);
           continue;
         }
@@ -378,8 +386,14 @@ function preprocess(mainName,files,opts,diag){
       lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});
     }
     flush();
-    if(inComment)diag.cpp(name,cline,'unterminated comment');
-    if(cond.length)diag.cpp(name,cond[cond.length-1].line,'unterminated #'+'if conditional');
+    if(opts.kr){ /* /usr/lib/cpp: at the end of the file, the line after its last; an #if left open in an #include'd file is the main file's */
+      if(inComment)diag.kre(kn,lines.length+1,'unterminated comment');
+      krOpen+=cond.length;
+      if(depth===1&&krOpen)diag.kre(kn,lines.length+1,'missing endif');
+    }else{
+      if(inComment)diag.cpp(name,cline,'unterminated comment');
+      if(cond.length)diag.cpp(name,cond[cond.length-1].line,'unterminated #'+'if conditional');
+    }
     depth--;
   }
   function expand(toks,hide){ /* macros replaced, again and again, but none inside its own replacement */
@@ -404,8 +418,9 @@ function preprocess(mainName,files,opts,diag){
         else if(a.t==='op'&&a.v===','&&!dp){args.push([]);continue}
         args[args.length-1].push(a);
       }
-      if(j>=toks.length){diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
+      if(j>=toks.length){if(opts.kr)diag.kre(t.file,t.line,t.v+': unterminated macro call');else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
       if(args.length===1&&!args[0].length&&!m.params.length)args=[];
+      if(args.length!==m.params.length&&opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');args=m.params.map(function(x,k){return args[k]||[]})} /* /usr/lib/cpp: what is over goes, what is missing is empty */
       if(args.length!==m.params.length){diag.cpp(t.file,t.line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");o.push(t);i=j;continue}
       var body=[],B=m.body;
       for(var b=0;b<B.length;b++){
@@ -431,13 +446,13 @@ function preprocess(mainName,files,opts,diag){
       var t=T0[i];
       if(t.t==='id'&&t.v==='defined'){
         var n=T0[i+1],par=n&&n.v==='(';if(par)n=T0[i+2];
-        if(!n||n.t!=='id'){diag.cpp(file,line,"`defined' must be followed by ident or (ident)");return false}
+        if(!n||n.t!=='id'||opts.kr&&par&&!(T0[i+3]&&T0[i+3].v===')')){if(opts.kr)diag.kre(file,line+1,'syntax error');else diag.cpp(file,line,"`defined' must be followed by ident or (ident)");return false}
         X.push({t:'pnum',v:(n.v in macros)?'1':'0'});i+=par?3:1;continue;
       }
       X.push(t);
     }
     X=expand(X,{}).map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
-    if(!X.length){diag.cpp(file,line,'empty #if expression');return false}
+    if(!X.length){if(opts.kr)diag.kre(file,line+1,'syntax error');else diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
     var p=0;
     function nx(){return X[p]}
     function prim(){
@@ -458,13 +473,13 @@ function preprocess(mainName,files,opts,diag){
       var a=bin(l+1);
       while(nx()&&nx().t==='op'&&OPS[l].indexOf(nx().v)>=0){
         var o=X[p++].v,b=bin(l+1);
-        if((o==='/'||o==='%')&&!b){diag.cpp(file,line,'division by zero in #if');return 0}
+        if((o==='/'||o==='%')&&!b){if(opts.kr)diag.kre(file,line,a+(o==='/'?' Divided by zero ('+a+' / 0':' Modulo zero ('+a+' % 0')+' is illegal)!');else diag.cpp(file,line,'division by zero in #if');return 0}
         a=o==='||'?(a||b?1:0):o==='&&'?(a&&b?1:0):o==='|'?a|b:o==='^'?a^b:o==='&'?a&b:o==='=='?+(a===b):o==='!='?+(a!==b):o==='<'?+(a<b):o==='>'?+(a>b):o==='<='?+(a<=b):o==='>='?+(a>=b):o==='<<'?a<<b:o==='>>'?a>>b:o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:o==='/'?Math.trunc(a/b):a%b;
       }
       return a;
     }
     function cond(){var c=bin(0);if(nx()&&nx().v==='?'){p++;var a=cond();if(!nx()||nx().v!==':')throw 'e';p++;var b=cond();return c?a:b}return c}
-    try{var v=cond();if(p<X.length){diag.cpp(file,line,'Junk after end of expression.');return false}return !!v}catch(e){if(e!=='e')throw e;diag.cpp(file,line,'syntax error');return false}
+    try{var v=cond();if(p<X.length){if(opts.kr)diag.kre(file,line,'syntax error');else diag.cpp(file,line,'Junk after end of expression.');return false}return !!v}catch(e){if(e!=='e')throw e;if(opts.kr)diag.kre(file,p>=X.length?line+1:line,'syntax error');else diag.cpp(file,line,'syntax error');return false}
   }
   var M=files(mainName,false,null,true);
   doFile(mainName,M.lines,mainName);
@@ -1300,6 +1315,25 @@ lib('strcat','p',function(a,X){var d=V(a,0);X.M.put(d+X.M.str(d).length,X.M.str(
 lib('strncat','p',function(a,X){var d=V(a,0);X.M.put(d+X.M.str(d).length,X.M.str(V(a,1)).slice(0,V(a,2)));return d});
 lib('strcmp','i',function(a,X){return scmp(X.M.str(V(a,0)),X.M.str(V(a,1)))});
 lib('strncmp','i',function(a,X){var n=V(a,2);return scmp(X.M.str(V(a,0)).slice(0,n),X.M.str(V(a,1)).slice(0,n))});
+lib('strtok','p',function(a,X){ /* the place after the last token is kept for a NULL first argument */
+  var M=X.M,p=V(a,0)||X.tok||0,d=M.str(V(a,1));
+  function sep(q){return d.indexOf(String.fromCharCode(M.L8(q)))>=0}
+  if(!p)return 0;
+  while(M.L8(p)&&sep(p))p++;
+  if(!M.L8(p)){X.tok=0;return 0}
+  var q=p;while(M.L8(q)&&!sep(q))q++;
+  if(M.L8(q)){M.S8(q,0);X.tok=q+1}else X.tok=q;
+  return p;
+});
+lib('strspn','i',function(a,X){var s=X.M.str(V(a,0)),d=X.M.str(V(a,1)),i=0;while(i<s.length&&d.indexOf(s.charAt(i))>=0)i++;return i});
+lib('strcspn','i',function(a,X){var s=X.M.str(V(a,0)),d=X.M.str(V(a,1)),i=0;while(i<s.length&&d.indexOf(s.charAt(i))<0)i++;return i});
+lib('strpbrk','p',function(a,X){var s=X.M.str(V(a,0)),d=X.M.str(V(a,1));for(var i=0;i<s.length;i++)if(d.indexOf(s.charAt(i))>=0)return V(a,0)+i;return 0});
+lib('memchr','p',function(a,X){var p=V(a,0),c=V(a,1)&255;for(var i=0;i<V(a,2);i++)if(X.M.L8(p+i)===c)return p+i;return 0});
+/* sys_errlist: IRIX 4.0.5's messages for errno 0 to 135 (sys_nerr 136), "Error n" for those it has none for; strerror of any other
+   number "Unknown error: n", perror's "Unknown error" */
+var ERRS="|No permission match|No such file or directory|No such process|Interrupted system call|I/O error|No such device or address|Arg list too long|Exec format error|Bad file number|No child processes|Resource temporarily unavailable|Not enough space|Permission denied|Bad address|Block device required|Device or resource busy|File exists|Cross-device link|No such device|Not a directory|Is a directory|Invalid argument|Too many open files in system|Too many open files in a process|Inappropriate IOCTL operation|Text file busy|File too large|No space left on device|Illegal seek|Read-only file system|Too many links|Broken pipe|Argument out of domain|Result too large|No message of desired type|Identifier removed|Channel number out of range|Level 2 not synchronized|Level 3 halted|Level 3 reset|Link number out of range|Protocol driver not attached|No CSI structure available|Level 2 halted|Deadlock situation detected/avoided|No record locks available||||Bad exchange descriptor|Bad request descriptor|Message tables full|Anode table overflow|Bad request code|Invalid slot|File locking deadlock|Bad font file format|||Not a stream device|No data available|Timer expired|Out of stream resources|Machine is not on the network|Package not installed|Object is remote|Link has been severed|Advertise error|Srmount error|Communication error on send|Protocol error|||Multihop attempted|||Not a data message|||Name not unique on network|File descriptor in bad state|Remote address changed|Can not access a needed shared library|Accessing a corrupted shared library|.lib section in a.out corrupted|Attempting to link in more shared libraries than system limit|Can not exec a shared library directly|Invalid System Call|||||||||||||Operation would block|Operation now in progress|Operation already in progress|Socket operation on non-socket|Destination address required|Message too long|Protocol wrong type for socket|Option not supported by protocol|Protocol not supported|Socket type not supported|Operation not supported on socket|Protocol family not supported|Address family not supported by protocol family|Address already in use|Can't assign requested address|Network is down|Network is unreachable|Network dropped connection on reset|Software caused connection abort|Connection reset by peer|No buffer space available|Socket is already connected|Socket is not connected|Can't send after socket shutdown|Too many references: can't splice|Connection timed out|Connection refused|Host is down|Host is unreachable|Too many levels of symbolic links|File name too long|Directory not empty|Disc quota exceeded|Stale NFS file handle|Too many levels of remote in path".split('|');
+function errText(n){return n>=0&&n<ERRS.length?ERRS[n]||'Error '+n:null}
+lib('strerror','p',function(a,X){var n=V(a,0)|0,s=errText(n);if(s===null)s='Unknown error: '+n;if(!X.ebuf)X.ebuf=X.M.malloc(80);X.M.put(X.ebuf,s);return X.ebuf});
 function scmp(x,y){for(var i=0;;i++){var a=i<x.length?x.charCodeAt(i):0,b=i<y.length?y.charCodeAt(i):0;if(a!==b||!a)return a-b}}
 lib('strchr index','p',function(a,X){var p=V(a,0),c=V(a,1)&255;for(;;p++){var v=X.M.L8(p);if(v===c)return p;if(!v)return 0}});
 lib('strrchr rindex','p',function(a,X){var p=V(a,0),c=V(a,1)&255,r=0;for(;;p++){var v=X.M.L8(p);if(v===c)r=p;if(!v)return r}});
@@ -1343,10 +1377,21 @@ lib('qsort','v',function*(a,X){
   S.forEach(function(B,i){for(var j=0;j<sz;j++)X.M.S8(base+i*sz+j,B[j])});
   X.M.free(tmp);
 },true);
+lib('bsearch','p',function*(a,X){ /* SVR3's: the middle of what is left, (last - base) / (2 * width) elements on */
+  var key=V(a,0),base=V(a,1),w=V(a,3),f=V(a,4),lo=0,hi=V(a,2)-1;
+  while(hi>=lo){var m=lo+Math.floor((hi-lo)/2),p=base+m*w,r=(yield* X.callPtr(f,[{v:key,t:ptr(T.void)},{v:p,t:ptr(T.void)}]))|0;if(!r)return p;if(r<0)hi=m-1;else lo=m+1}
+  return 0;
+},true);
+lib('atexit','i',function(a,X){X.atexit.push(V(a,0));return 0}); /* called at exit, the last first, before stdio's buffers are written */
 /* <ctype.h>'s is...(): ((_ctype + 1)[c] & mask), the class bits themselves (_U 1, _L 2, _N 4, _S 010, _P 020, _C 040, _B 0100, _X 0200).
    IRIX's table is ISO 8859-1's above 127: 128-159 control, 160 blank only, 161-191 punctuation, 192-223 upper, 224-255 lower case */
+/* after the 257 class bytes the real _ctype goes on with its case table, (_ctype + 258)[c], each character's other case, then libc's
+   strings "CHRCLASS" and "/lib/chrclass/": an is...() of 257 to 512 reads the case table, toupper and tolower of 256 on the bytes after it */
+var CTAIL='\0\0CHRCLASS\0\0\0\0/lib/chrclass/';
+function caseOf(i){return i<256?(i>=97&&i<=122||i>=224&&i<=254&&i!==247?i-32:i>=65&&i<=90||i>=192&&i<=222&&i!==215?i+32:i):i-256<CTAIL.length?CTAIL.charCodeAt(i-256):0}
 function ctypeBits(c){
-  if(c<0||c>255)return 0; /* EOF; past the table's end the real macros read on into the case table */
+  if(c>256)return caseOf(c-257);
+  if(c<0||c>255)return 0; /* EOF */
   if(c<32)return c>=9&&c<=13?40:32; if(c===32)return 72; /* _C, _S|_C; _S|_B */
   if(c>=48&&c<=57)return 132; if(c>=65&&c<=90)return c<=70?129:1; if(c>=97&&c<=122)return c<=102?130:2; /* _N|_X; _U, _L (with _X for A-F, a-f) */
   if(c<127)return 16; if(c<160)return 32; if(c===160)return 64; return c<192?16:c<224?1:2;
@@ -1356,8 +1401,8 @@ function ctypeBits(c){
   lib(n,'i',function(a){return ctypeBits(V(a,0))&mask});
 });
 lib('isascii','i',function(a){var c=V(a,0);return c>=0&&c<128?1:0});
-lib('toupper','i',function(a){var c=V(a,0);return c>=97&&c<=122||c>=224&&c<=254&&c!==247?c-32:c}); /* the ISO 8859-1 letters too, not the multiply and divide signs */
-lib('tolower','i',function(a){var c=V(a,0);return c>=65&&c<=90||c>=192&&c<=222&&c!==215?c+32:c});
+lib('toupper','i',function(a){var c=V(a,0);return c>255?(ctypeBits(c)&2?caseOf(c):c):c>=97&&c<=122||c>=224&&c<=254&&c!==247?c-32:c}); /* the ISO 8859-1 letters too, not the multiply and divide signs */
+lib('tolower','i',function(a){var c=V(a,0);return c>255?(ctypeBits(c)&1?caseOf(c):c):c>=65&&c<=90||c>=192&&c<=222&&c!==215?c+32:c});
 lib('toascii','i',function(a){return V(a,0)&127});
 var MF={sqrt:Math.sqrt,exp:Math.exp,log:Math.log,log10:Math.log10,sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,floor:Math.floor,ceil:Math.ceil,fabs:Math.abs};
 Object.keys(MF).forEach(function(n){lib(n,'d',function(a){return MF[n](V(a,0))})});
@@ -1368,7 +1413,7 @@ lib('hypot','d',function(a){return Math.hypot(V(a,0),V(a,1))});
 lib('ldexp','d',function(a){return V(a,0)*Math.pow(2,V(a,1))});
 lib('time','i',function(a,X){var t=Math.floor(P.now().getTime()/1000);if(V(a,0))X.M.st(T.int)(V(a,0),t);return t});
 lib('clock','i',function(a,X){return Math.floor((Date.now()-X.t0)*1000)});
-lib('ctime','p',function(a,X){var d=new Date(X.M.ld(T.int)(V(a,0))*1000),s=P.ctime(d)+' '+d.getFullYear()+'\n';if(!X.ctbuf)X.ctbuf=X.M.malloc(32);X.M.put(X.ctbuf,s);return X.ctbuf});
+lib('ctime','p',function(a,X){var s=asc(tmOf(new Date(X.M.ld(T.int)(V(a,0))*1000),false));if(!X.ctbuf)X.ctbuf=X.M.malloc(32);X.M.put(X.ctbuf,s);return X.ctbuf}); /* asctime(localtime(clock)) */
 lib('sleep','i',function*(a){yield {sleep:V(a,0)*1000};return 0},true);
 lib('getpid','i',function(a,X){return X.pid});
 lib('getppid','i',function(){return 244});
@@ -1376,7 +1421,57 @@ lib('getuid geteuid','i',function(){var r=P.colonRows('/etc/passwd').filter(func
 lib('getgid','i',function(){return 20});
 lib('getlogin','p',function(a,X){var p=X.M.malloc(9);X.M.put(p,P.st.user.slice(0,8));return p});
 lib('isatty','i',function(a,X){var f=V(a,0);return f===0?(X.IN?0:1):f===1?(X.piped?0:1):1});
-lib('unlink','i',function(a,X){var n=X.M.str(V(a,0)),x=P.find(n);if(!x||x.type==='d'){X.errno=2;return -1}P.unlink(P.norm(n));return 0});
+lib('unlink remove','i',function(a,X){var n=X.M.str(V(a,0)),x=P.find(n);if(!x||x.type==='d'){X.errno=2;return -1}P.unlink(P.norm(n));return 0});
+lib('rename','i',function(a,X){
+  var f=P.norm(X.M.str(V(a,0))),t=P.norm(X.M.str(V(a,1))),n=P.find(f,true),up=P.find(P.dirOf(t)),there=P.find(t,true),nm=t.split('/').pop();
+  if(!n||!up||up.type!=='d'){X.errno=2;return -1}
+  if(n.prot||!P.canWrite(f)||!P.canWrite(t)){X.errno=13;return -1}
+  if(there&&there.type==='d'&&n.type!=='d'){X.errno=21;return -1}
+  if(there===n)return 0;
+  var was=P.pathOf(n);P.unlink(f);if(there)P.unlink(t);up.kids[nm]=n;
+  if(f===was){n.name=nm;n.parent=up;P.moved(was,t)}
+  return 0;
+});
+/* the time functions: localtime and gmtime fill one static struct tm (nine ints), asctime writes into ctime's buffer */
+var WDAY='Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' '),MONTH='January February March April May June July August September October November December'.split(' ');
+function tmOf(d,utc){ /* IRIX 4.0.5's libc takes a year divisible by 100 as no leap year: from March 2000 its dates are a day ahead */
+  var Y=d.getFullYear(),dst=utc?0:d.getTimezoneOffset()<Math.max(new Date(Y,0,1).getTimezoneOffset(),new Date(Y,6,1).getTimezoneOffset())?1:0;
+  var s=Math.floor(d.getTime()/1000)-(utc?0:d.getTimezoneOffset()*60),days=Math.floor(s/86400),r=s-days*86400,wd=((days+4)%7+7)%7,y=1970;
+  function yl(y){return y%4===0&&y%100!==0?366:365}
+  while(days<0){y--;days+=yl(y)}
+  while(days>=yl(y)){days-=yl(y);y++}
+  var yd=days,m=0,ML=[31,yl(y)-337,31,30,31,30,31,31,30,31,30,31];
+  while(days>=ML[m]){days-=ML[m];m++}
+  return [r%60,Math.floor(r/60)%60,Math.floor(r/3600),days+1,m,y-1900,wd,yd,dst];
+}
+function tmPut(X,p,t){t.forEach(function(x,i){X.M.st(T.int)(p+4*i,x)});return p}
+function tmGet(X,p){var t=[];for(var i=0;i<9;i++)t.push(X.M.ld(T.int)(p+4*i));return t}
+function tmBuf(X){return X.tmbuf||(X.tmbuf=X.M.malloc(36))}
+function p2(n){return (n<10?'0':'')+n}
+function asc(t){return (WDAY[t[6]]||'???').slice(0,3)+' '+(MONTH[t[4]]||'???').slice(0,3)+' '+String(t[3]).padStart(2)+' '+p2(t[2])+':'+p2(t[1])+':'+p2(t[0])+' '+(1900+t[5])+'\n'}
+function zoneName(t){ /* the zone's own name for standard or summer time, the year's January and July */
+  var y=1900+t[5],J=new Date(y,0,1),L=new Date(y,6,1),sum=J.getTimezoneOffset()>L.getTimezoneOffset()?L:J,win=sum===L?J:L;
+  try{var q=new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(t[8]>0?sum:win);for(var i=0;i<q.length;i++)if(q[i].type==='timeZoneName')return q[i].value}catch(e){}
+  return P.tz();
+}
+function strftime(fmt,t){ /* %y is '0' plus the tens of tm_year: ":1" in 2001; what it does not know is left as it is */
+  function f(c){switch(c){
+    case 'a':return (WDAY[t[6]]||'').slice(0,3);case 'A':return WDAY[t[6]]||'';case 'b':case 'h':return (MONTH[t[4]]||'').slice(0,3);case 'B':return MONTH[t[4]]||'';
+    case 'c':return f('a')+' '+f('b')+' '+f('e')+' '+f('T')+' '+f('Z')+' '+f('Y');case 'd':return p2(t[3]);case 'D':case 'x':return f('m')+'/'+f('d')+'/'+f('y');
+    case 'e':return String(t[3]).padStart(2);case 'H':return p2(t[2]);case 'I':return p2(t[2]%12||12);case 'j':return String(t[7]+1).padStart(3,'0');
+    case 'm':return p2(t[4]+1);case 'M':return p2(t[1]);case 'n':return '\n';case 'p':return t[2]<12?'AM':'PM';case 'r':return f('I')+':'+f('M')+':'+f('S')+' '+f('p');
+    case 'R':return f('H')+':'+f('M');case 'S':return p2(t[0]);case 't':return '\t';case 'T':case 'X':return f('H')+':'+f('M')+':'+f('S');
+    case 'U':return p2(Math.floor((t[7]+7-t[6])/7));case 'w':return String(t[6]);case 'W':return p2(Math.floor((t[7]+7-(t[6]+6)%7)/7));
+    case 'y':return String.fromCharCode(48+Math.floor(t[5]/10))+t[5]%10;case 'Y':return String(1900+t[5]);case 'Z':return zoneName(t);case '%':return '%';
+  }return '%'+c}
+  return fmt.replace(/%([\s\S]?)/g,function(x,c){return c?f(c):x});
+}
+lib('localtime','p',function(a,X){return tmPut(X,tmBuf(X),tmOf(new Date(X.M.ld(T.int)(V(a,0))*1000),false))});
+lib('gmtime','p',function(a,X){return tmPut(X,tmBuf(X),tmOf(new Date(X.M.ld(T.int)(V(a,0))*1000),true))});
+lib('asctime','p',function(a,X){if(!X.ctbuf)X.ctbuf=X.M.malloc(32);X.M.put(X.ctbuf,asc(tmGet(X,V(a,0))));return X.ctbuf});
+lib('mktime','i',function(a,X){var t=tmGet(X,V(a,0)),d=new Date(1900+t[5],t[4],t[3],t[2],t[1],t[0]);tmPut(X,V(a,0),tmOf(d,false));return Math.floor(d.getTime()/1000)});
+lib('difftime','d',function(a){return V(a,0)-V(a,1)});
+lib('strftime','i',function(a,X){var s=strftime(X.M.str(V(a,2)),tmGet(X,V(a,3)));if(s.length>=V(a,1))return 0;X.M.put(V(a,0),s);return s.length});
 /* stdio */
 lib('printf','i',function(a,X){var s=format(X.M.str(V(a,0)),fw(a),X.M);X.out(1,s);return s.length});
 lib('fprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),fw(a,1),X.M);return X.fout(V(a,0),s)?s.length:-1});
@@ -1408,11 +1503,41 @@ lib('fflush','i',function(a,X){X.flushAll(V(a,0));return 0});
 lib('feof','i',function(a,X){var f=X.file(V(a,0));return f&&f.eof?16:0}); /* <stdio.h>'s ((p)->_flag & _IOEOF), _IOEOF 020 */
 lib('ferror','i',function(){return 0}); /* _IOERR: a write on a stream opened for reading, or a read on one for writing, does not set it */
 lib('clearerr','v',function(a,X){var f=X.file(V(a,0));if(f)f.eof=false});
-lib('rewind','v',function(a,X){var f=X.file(V(a,0));if(f&&f.all!==undefined){f.buf=f.ov?f.text:f.all;f.eof=false}}); /* r+: back to the start of the file as it is now, with what has been written over it */
+/* fseek(3S) and ftell: where a stream has got to in its file. A seek that fails (EINVAL: whence not 0, 1 or 2, or a place before the start)
+   leaves a stream that has been read at the end of what stdio had read, the whole of a file this small; past the end reads EOF, and a write
+   there fills the gap with zero bytes; "a" writes at the end wherever it was put, but ftell counts on from where fseek put it. stdout into
+   a pipe cannot seek (ESPIPE), and its ftell is -1 plus what its buffer holds; a terminal or /dev/null seeks to 0 */
+function ftellOf(X,f){
+  if(f.fd<3){if(f.fd===1&&X.piped){X.errno=29;return X.held()-1}return 0}
+  if(f.at!==undefined)return f.at;
+  if(f.ap!==undefined)return f.ap;
+  return (f.wr?f.text:f.src).length-f.buf.length;
+}
+function fseekTo(X,a,off,wh){
+  var f=X.file(a);
+  if(!f)throw new Sig(11,a);
+  f.eof=false;
+  if(f.fd<3){if(f.fd===1&&X.piped){X.errno=29;return -1}return 0}
+  var to=wh===0?off:wh===1?ftellOf(X,f)+off:wh===2?(f.wr?f.text:f.src).length+off:-1;
+  if(to<0){X.errno=22;if(!f.wr&&f.buf!==f.src)f.buf='';return -1}
+  delete f.at;
+  if(!f.wr){if(to>f.src.length)f.at=to;f.buf=f.src.slice(to);return 0}
+  if(f.app){if(f.rd)f.buf=f.text.slice(to);else f.ap=to;return 0}
+  if(to>f.text.length){f.at=to;f.buf='';return 0}
+  f.ov=true;f.buf=f.text.slice(to);return 0; /* r+, w and w+: over the file from there */
+}
+lib('fseek','i',function(a,X){return fseekTo(X,V(a,0),V(a,1)|0,V(a,2)|0)});
+lib('ftell','i',function(a,X){var f=X.file(V(a,0));if(!f)throw new Sig(11,V(a,0));return ftellOf(X,f)});
+lib('rewind','v',function(a,X){fseekTo(X,V(a,0),0,0)});
+lib('fgetpos','i',function(a,X){var f=X.file(V(a,0));if(!f)throw new Sig(11,V(a,0));var p=ftellOf(X,f);X.M.st(T.int)(V(a,1),p);return p===-1?-1:0});
+lib('fsetpos','i',function(a,X){return fseekTo(X,V(a,0),X.M.ld(T.int)(V(a,1)),0)});
+/* setbuf(stdout, NULL) and setvbuf(stdout, ...) with _IONBF or _IOLBF: what it writes into a pipe goes as it is written */
+lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(o)X.lbuf=false;if(t!==0&&t!==4&&t!==64)return -1;if(o)X.lbuf=t!==0;return 0}); /* a type it does not know leaves it fully buffered */
+lib('setbuf','v',function(a,X){if(V(a,0)===X.iob(1))X.lbuf=!V(a,1)});
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
 lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
 lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));X.fout(V(a,3),s);return V(a,2)});
-lib('perror','v',function(a,X){var s=V(a,0)?X.M.str(V(a,0)):'';X.err((s?s+': ':'')+({2:'No such file or directory',13:'Permission denied',21:'Is a directory',0:'Error 0'}[X.errno]||'Error '+X.errno)+'\n')});
+lib('perror','v',function(a,X){var s=V(a,0)?X.M.str(V(a,0)):'';X.err((s?s+': ':'')+(errText(X.errno)||'Unknown error')+'\n')});
 /* the Graphics Library, with -lgl_s: the window opens on the console, in the other room; here it only takes time */
 GLF.forEach(function(n){LIBC['gl.'+n]={r:n==='winopen'?'i':n==='qread'||n==='qtest'||n==='getbutton'||n==='getvaluator'?'i':'v',f:function(a,X){if(n==='winopen'){X.gl=true;return 1}return 0},g:false}});
 LIBC['gl.qread']={r:'i',g:true,f:function*(){for(;;)yield {sleep:600e3}}};
@@ -1437,7 +1562,7 @@ function build(units,X){
     });
   });
   if(GL._iob)GL._iob.a=iob;
-  if(GL.errno)X.errnoAt=GL.errno.a;
+  if(GL.errno){X.errnoAt=GL.errno.a;Object.defineProperty(X,'errno',{get:function(){return M.ld(T.int)(X.errnoAt)},set:function(v){M.st(T.int)(X.errnoAt,v)}})} /* the program's own errno */
   units.forEach(function(u){Object.keys(u.funcs).forEach(function(n){var F=u.funcs[n];var key=F.stat?u.name+'\u0000'+n:n;F.addr=TEXT+0x1a0+FLIST.length*0x60;FLIST.push(F);FADDR[F.addr]=F;if(!F.stat)FUN[n]=F;F.key=key;F.unit=u})});
   function fnFor(u,name){var s=u.funcs[name];return s||FUN[name]||null}
   function libFn(name){var L=X.libs.gl&&LIBC['gl.'+name]||LIBC[name];return L||null}
@@ -1754,7 +1879,8 @@ function build(units,X){
     });
   });
   var main=FUN.main;
-  return function(argv){return calls(start(argv))};
+  function* atExit(g){var code;try{code=yield* g}catch(e){if(!(e instanceof Exit))throw e;code=e.code}while(X.atexit.length)yield* X.callPtr(X.atexit.pop(),[]);return code} /* exit's, or main's return: atexit's functions, the last first */
+  return function(argv){return calls(atExit(start(argv)))};
   function* start(argv){
     for(var i=0;i<inits.length;i++)yield* inits[i]();
     /* argc, argv and the environment, at the top of the stack */
@@ -1791,14 +1917,16 @@ function run(prog,words,node){
   var outb=['',''],nextFile=3;
   X.out=function(fd,s){
     var k=fd===2?1:0;outb[k]+=s;
+    if(k===0&&pout&&X.lbuf){toPipe(outb[0]);outb[0]='';return} /* setbuf or setvbuf made it unbuffered */
     if(k===0&&pout){while(outb[0].length>=BUFSZ){var t=outb[0].slice(0,BUFSZ);outb[0]=outb[0].slice(BUFSZ);toPipe(t)}return} /* the stdio buffer, each time it is full */
     var cut=outb[k].lastIndexOf('\n');
     if(cut<0)return;
-    if(k===0&&piped&&outb[0].length<BUFSZ)return; /* a pipe or a file gets the stdio buffer when it is full */
+    if(k===0&&piped&&!X.lbuf&&outb[0].length<BUFSZ)return; /* a pipe or a file gets the stdio buffer when it is full */
     var L=outb[k].slice(0,cut).split('\n');outb[k]=outb[k].slice(cut+1);
     L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
   };
   X.err=function(s){X.out(2,s)};
+  X.held=function(){return outb[0].length};X.atexit=[];
   X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
   function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
   function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
@@ -1819,8 +1947,9 @@ function run(prog,words,node){
     if(!f)throw new Sig(11,a);
     if(!f.wr)return false;
     if(f.fd===1||f.fd===2){X.out(f.fd,s);return true}
+    if(f.at!==undefined){f.text+='\0'.repeat(f.at-f.text.length);f.buf='';f.ov=true;delete f.at} /* after a seek past the end: zero bytes up to there */
     if(f.ov){var p=f.text.length-f.buf.length;f.text=f.text.slice(0,p)+s+f.text.slice(p+s.length);f.buf=f.text.slice(p+s.length);return true} /* r+: over the file from where it has been read to */
-    f.text+=s;return true;
+    f.text+=s;if(f.ap!==undefined)f.ap+=s.length;return true;
   };
   X.getc=function*(a){
     var f=typeof a==='object'?a:X.file(a);
@@ -1890,12 +2019,13 @@ function run(prog,words,node){
     }
     var a=X.iob(nextFile++);
     if(nextFile>20){X.errno=24;return 0}
-    X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
+    var F=X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
+    F.src=F.buf;F.app=/^a/.test(mode); /* src: the file as it was read; app: it writes at the end */
     return a;
   };
   function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}
   X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];return 0};
-  X.flushAll=function(a){if(!a||a===X.iob(1)){if(pout&&outb[0]){toPipe(outb[0]);outb[0]=''}}Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
+  X.flushAll=function(a){if(!a||a===X.iob(1)){if(pout&&outb[0]){toPipe(outb[0]);outb[0]=''}else if(piped)lines(0)}Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
   var main;
   try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
   var gen=main([words[0]].concat(words.slice(1))),input;
@@ -2213,7 +2343,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   if(diag.errs)return null; /* acpp failed: the driver stops there */
   var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
   if(diag.errs)return null;
-  return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
+  return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi,kr:!!opts.kr}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
 }
 function rebuild(src,say){ /* a unit again from what was kept */
   var diag=Diag(say||function(){},src.name);diag.nowarn=true;
