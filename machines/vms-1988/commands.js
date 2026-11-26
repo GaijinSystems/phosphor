@@ -592,7 +592,7 @@ function need(raw,ask){ /* a verb with a parameter left off: DCL asks for it, ti
                             on it (COPY asks _From:, then _To:); a command procedure cannot be asked */
   if(P.inScript()){err('%DCL-W-INSFPRM, missing command parameters - supply all required parameters');return}
   var line=raw.trim().replace(/^\$\s*/,''),word=line.split(/[\s\/]/)[0];
-  (function again(){P.ask(ask,function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}P.fallback(word,line+' '+substitute(l.trim()))},true)})(); /* the answer is command input: its 'NAME's are put in (DCL Concepts, 7.3) */
+  (function again(){P.ask(ask,function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}var t=substitute(l.trim());if(t!==null)P.fallback(word,line+' '+t)},true)})(); /* the answer is command input: its 'NAME's are put in (DCL Concepts, 7.3) */
 }
 function list(a){return a.join(',').split(',').filter(Boolean)} /* TYPE A.TXT,B.TXT: a parameter is a list */
 verb('set',3,function(a,q,raw){
@@ -717,7 +717,9 @@ var SHOWK=[
     if(!L.length){err('%SYSTEM-W-NOSUCHDEV, no such device available');return}
     say(L);
   }],
-  ['quota',3,['disk','user'],function(me){P.typeLine('User ['+me+'] has 412 blocks used, 9588 available, of 10000 authorized')}],
+  ['quota',3,['disk','user'],function(me,a,q){ /* no quotas on these volumes: VAX/VMS V4.6 says so, of a dismounted one that it is not mounted (r7-vms/vax/f11b.txt, f12a.txt) */
+    var d=(q.filter(function(x){return /^di/.test(x)}).pop()||'').split('=')[1];
+    if(d&&devName(d)==='DUA1:'&&DUA1OFF)err('%SYSTEM-F-DEVNOTMOUNT, device is not mounted');else err('%SYSTEM-F-QFNOTACT, disk quotas not enabled on this volume')}],
   ['queue',3,['all','batch','brief','device','files','full','output'],function(me,a){showQueue(a[1])}],
   ['logical',1,['all','group','job','output','process','system','table'],function(me,a,q){showLogical(a.slice(1),q)}],
   ['status',2,[],function(){ /* VAX/VMS V4.6's layout: each count right-aligned in its field */
@@ -811,10 +813,12 @@ verb('show',2,function(a,q,raw){
 var WRITEQ=['symbol','error','update'];
 verb('write',2,function(a,q,raw){
   var m=raw.trim().replace(/^\$\s*/,'').match(/^[^\s\/]*((?:\s*\/[^\s\/]*)*)\s+sys\$output((?:\s*\/[^\s\/]*)*)\s+(\S[\s\S]*)$/i);
+  if(!m&&/^[^\s\/]*(?:\s*\/[^\s\/]*)*\s+sys\$output(?:\s*\/[^\s\/]*)*\s*$/i.test(raw.trim().replace(/^\$\s*/,''))){need(raw,'_Expression: ');return} /* asked for, till given (VAX/VMS V4.6) */
   if(!m){err('%DCL-W-INSFPRM, missing command parameters - supply all required parameters');return}
   var badQ=(m[1]+m[2]).split('/').map(function(x){return x.trim().split('=')[0].toLowerCase()}).slice(1).filter(function(k){return !k||!WRITEQ.some(function(n){return n.indexOf(k)===0})})[0];
   if(badQ!==undefined){err('%DCL-W-IVQUAL, unrecognized qualifier - check validity, spelling, and placement',' \\'+up(badQ)+'\\');return}
-  var o='',items=m[3].match(/(?:"(?:[^"]|"")*"?|[^",])+/g)||[]; /* an unclosed string runs to the end, for evaluate() to refuse */
+  var o='',items=[''],dq=false,dp=0; /* split at the commas outside quotes and parentheses (F$EXTRACT(1,2,"ABC")); an unclosed string runs to the end, for evaluate() to refuse */
+  m[3].split('').forEach(function(ch){if(ch==='"')dq=!dq;else if(!dq&&ch==='(')dp++;else if(!dq&&ch===')')dp--;else if(!dq&&dp<=0&&ch===','){items.push('');return}items[items.length-1]+=ch});
   for(var i=0;i<items.length;i++){var v=evaluate(items[i]);if(v===undefined)return;o+=v}
   P.typeLine(o);
 },function(){return null}); /* WRITEQ, checked above */
@@ -837,7 +841,7 @@ verb('logout',2,function(a,q){
   P.logout();
 },['brief','full','hangup']);
 verb('run',2,function(a){
-  if(!a[0]){(function again(){P.ask('_File: ',function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}l=substitute(l.trim());V.run.run([l],[],l)},true)})();return} /* DCL asks for what it needs, until it gets it; 'NAME's put in, as in need() */
+  if(!a[0]){(function again(){P.ask('_File: ',function(l){if(l===null||l===P.INT)return;if(!l.trim()){again();return}l=substitute(l.trim());if(l!==null)V.run.run([l],[],l)},true)})();return} /* DCL asks for what it needs, until it gets it; 'NAME's put in, as in need() */
   if(/[*%]/.test(a[0])){err('%DCL-W-ACTIMAGE, error activating image '+up(a[0]),'-RMS-F-WLD, invalid wildcard operation');return}
   var spec=a[0]||'',r=pick(/\./.test(spec.replace(/^.*\]/,''))?spec:spec.replace(/(;\d*)?$/,'.exe$1')); /* MORIA;1 is MORIA.EXE;1 */
   if(r.S.dirx){err('%DCL-W-ACTIMAGE, error activating image '+up(spec),r.S.bad);return} /* VAX/VMS V4.6: no IMGNAME line */
@@ -1203,8 +1207,8 @@ P.setup(function(){ /* (the engine's own are in place by now) */
 /* the message numbers, as F$MESSAGE gives them on VAX/VMS V4.6 (severity 0): DCL's (the CLI facility, 3), the system's (0), RMS's (1);
    the shared messages a utility gives in its own facility's number, and those facilities' numbers. PURGE's are DELETE's, as
    its image is. A message's value is the number with its severity, and %X10000000 (STS$M_INHIB_MSG) when the utility has said it */
-var CLI={ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVKEYW:0x38060,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,UNDSYM:0x38140,IVQUAL:0x38240,IMGNAME:0x388A8,IMAGEFNF:0x388B0,NOTDISCON:0x38928},
-  SS={DEVNOTMOUNT:0x78,ILLIOFUNC:0xF0,NOLOGNAM:0x1B8,EXDISKQUOTA:0x3E8,NONEXPR:0x8E8,NOSUCHDEV:0x908,UNREACHABLE:0x2090,NOSYSNAM:0x2810,NOPRIV:0x20},
+var CLI={ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVCHAR:0x38050,IVKEYW:0x38060,IVOPER:0x38068,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,SYMDEL:0x38130,UNDSYM:0x38140,IVFNAM:0x381C0,NOTHEN:0x38210,IVQUAL:0x38240,ARGREQ:0x38268,IMGNAME:0x388A8,IMAGEFNF:0x388B0,STRTOOLNG:0x388F8,NOTDISCON:0x38928},
+  SS={DEVNOTMOUNT:0x78,ILLIOFUNC:0xF0,NOLOGNAM:0x1B8,QFNOTACT:0x3D0,EXDISKQUOTA:0x3E8,NONEXPR:0x8E8,NOSUCHDEV:0x908,UNREACHABLE:0x2090,NOSYSNAM:0x2810,NOPRIV:0x20},
   RMS={DNR:0x18270,FNF:0x18290,PRV:0x18298,DEV:0x184C0,DIR:0x184C8,FNM:0x18528,IOP:0x18570,WLD:0x18740,MKD:0x1C030,DNF:0x1C048,SYS:0x1C108},
   SHR={DEVMOUNT:0x68,NOPRIV:0x20,VOLINV:0x250,NOSUCHDEV:0x908,OPENIN:0x1098,OPENOUT:0x10A0,READERR:0x10B0,NOTCOPIED:0x11B8,NOTCMPLT:0x11C0,FILNOTDEL:0x11F0,DELVER:0x1208,SEARCHFAIL:0x1238,DIRNOTCRE:0x12C0},
   FAC={COPY:0x67,DIFF:0x6C,APPEND:0x71,INIT:0x75,HELP:0x76,SET:0x77,SHOW:0x78,EDT:0x85,RENAME:0x90,CREATE:0x91,DELETE:0x93,PURGE:0x93,TYPE:0x95,PRINT:0xBF,SEARCH:0xD7},
@@ -1237,27 +1241,61 @@ function num(v){ /* a string where a number is wanted: its digits, or true (T or
   if(/^%X[0-9A-F]+$/i.test(t))return parseInt(t.slice(2),16)|0; /* "%X00030001", as $STATUS holds it: WRITE SYS$OUTPUT $STATUS + 1 is 196610 (VAX/VMS V4.6) */
   return /^[-+]?\d+$/.test(t)?parseInt(t,10)|0:/^[TY]/i.test(t)?1:0;
 }
-function evaluate(src){ /* the value, or undefined after saying why */
-  var T=[],i=0,m,re=/\s*(?:(\d+)|"((?:[^"]|"")*)"|([A-Za-z_$][\w$]*)|([-+*\/()]))/y;
+/* an expression, as IF, WRITE and = take it: integers (%X hex too), "strings", symbols and lexical functions (F$LENGTH("A")); the
+   operators, the tightest first: unary + and -; * and /; + and -; the comparisons, of integers (.EQ. .NE. .LT. .LE. .GT. .GE.) and of
+   strings (.EQS. .NES. .LTS. .LES. .GTS. .GES., an integer as its digits), each 1 or 0; .NOT.; .AND.; .OR., which work on each bit.
+   A string where an integer is wanted is its number, or 1 if it begins with T or Y, else 0; a value is true when its low bit is set.
+   IF's expression ends at the word THEN after an operand (VAX/VMS V4.6, r7-vms/vax/f12a.txt) */
+var CMPOP=/^\.(EQ|NE|LT|LE|GT|GE)S?\.$/;
+function evaluate(src,ifs){ /* the value, or undefined after saying why; ifs: IF's, {v, rest: what follows THEN} */
+  var T=[],i=0,m,re=/\s*(?:(\d+)|%X([0-9A-F]+)|"((?:[^"]|"")*)"|([A-Za-z_$][\w$]*)|(\.[A-Za-z]+\.)|([-+*\/(),]))/iy,stop=null,rest='';
   src=src.replace(/^([^"!]*(?:"[^"]*"[^"!]*)*)!.*$/,'$1'); /* a comment, outside quotes */
+  function bad(t){if(t)err('%DCL-W-EXPSYN, invalid expression syntax - check operators and operands',' \\'+t+'\\');else err('%DCL-W-EXPSYN, invalid expression syntax - check operators and operands');return undefined}
+  function noThen(){err('%DCL-W-NOTHEN, IF or ON statement syntax error - check placement of THEN keyword');return undefined}
   while(!/^\s*$/.test(src.slice(i))){
     re.lastIndex=i;m=re.exec(src);
-    if(!m)return bad();
-    T.push(m[1]!==undefined?{n:parseInt(m[1],10)|0}:m[2]!==undefined?{s:m[2].replace(/""/g,'"')}:m[3]!==undefined?{id:m[3]}:{op:m[4]});
+    if(m&&m[1]!==undefined&&/^[A-Za-z_$]/.test(src.charAt(re.lastIndex))){err('%DCL-W-IVCHAR, invalid numeric value - check for invalid digits',' \\'+up(m[1]+src.slice(re.lastIndex).match(/^[\w$]*/)[0])+'\\');return undefined} /* IF 1THEN (VAX/VMS V4.6) */
+    if(!m)return ifs&&/^\s*"/.test(src.slice(i))?noThen():bad(); /* IF "ABC THEN ...: a string to the end, no THEN */
+    var x=m[0].trim(),op=m[5]&&up(m[5]),last=T[T.length-1];
+    if(m[4]&&up(m[4])==='THEN'&&last&&(last.op===undefined||last.op===')')){stop=x;rest=src.slice(re.lastIndex);break} /* elsewhere too the expression ends there: IF 1 THEN WRITE SYS$OUTPUT "C" THEN writes C (VAX/VMS V4.6) */
+    if(op&&!CMPOP.test(op)&&!/^\.(NOT|AND|OR)\.$/.test(op)){err('%DCL-W-IVOPER, unrecognized operator in expression - check spelling and syntax',' \\'+op+'\\');return undefined}
+    T.push(m[1]!==undefined?{n:parseInt(m[1],10)|0}:m[2]!==undefined?{n:parseInt(m[2],16)|0}:m[3]!==undefined?{s:m[3].replace(/""/g,'"')}:m[4]!==undefined?{id:m[4]}:{op:op||m[6]});
+    T[T.length-1].x=x;
     i=re.lastIndex;
   }
-  function bad(){err('%DCL-W-EXPSYN, invalid expression syntax - check operators and operands');return undefined}
-  var k=0,fail=false;
+  var k=0,fail=false; /* true, {at: the token it failed at}, or 'said' */
   function primary(){
     var t=T[k++];
-    if(!t){fail=true;return 0}
+    if(!t){fail=fail||true;return 0}
     if(t.n!==undefined)return t.n;
     if(t.s!==undefined)return t.s;
-    if(t.id!==undefined){var y=lookupSym(t.id);if(!y){if(!fail)symErr(t.id);fail='said';return 0}return y.v}
-    if(t.op==='('){var v=sum();if(!T[k]||T[k++].op!==')')fail=fail||true;return v}
+    if(t.id!==undefined){
+      if(/^F\$/i.test(t.id)&&T[k]&&T[k].op==='(')return lexical(t.id);
+      var y=lookupSym(t.id);if(!y){if(!fail)symErr(t.id);fail='said';return 0}return y.v;
+    }
+    if(t.op==='('){var v=or();if(!T[k]||T[k++].op!==')')fail=fail||true;return v}
     if(t.op==='-')return -num(primary())|0;
     if(t.op==='+')return num(primary());
-    fail=fail||true;return 0;
+    fail=fail||{at:t.x};return 0;
+  }
+  function lexical(name){ /* F$NAME(arguments): k is at the ( */
+    var f=LEX[up(name).slice(2)],a=[];k++;
+    if(!f){if(!fail)err('%DCL-W-IVFNAM, invalid lexical function name - check validity and spelling',' \\'+up(name)+'(\\');fail='said';return 0}
+    function delim(){ /* not the , or ) wanted: the end of what came before it is named (F$LENGTH(1,2): \1\; F$TIME(1): \(\), or ( at the end of the line */
+      err('%DCL-W-SYMDEL, invalid symbol or value delimiter - check command syntax',' \\'+(T[k]?T[k-1].x.slice(-1):'(')+'\\');fail='said';return 0}
+    if(T[k]&&T[k].op===')')k++;
+    else for(;;){
+      if(a.length===f.max)return delim();
+      a.push(f.sym&&T[k]&&T[k].id!==undefined?T[k++].id:or()); /* F$TYPE(X): the symbol's name */
+      if(fail)return 0;
+      if(T[k]&&T[k].op===','&&a.length<f.max){k++;continue}
+      if(T[k]&&T[k].op===')'){k++;break}
+      return delim();
+    }
+    if(a.length<f.min){err('%DCL-W-ARGREQ, missing argument - supply all required arguments',' \\'+T[k-2].x+'\\');fail='said';return 0} /* the last before the ): F$LENGTH(): \(\, F$EXTRACT(1,2): \2\ */
+    var r=f.run(a);
+    if(r===undefined){fail='said';return 0}
+    return r;
   }
   function product(){
     var v=primary();
@@ -1277,11 +1315,71 @@ function evaluate(src){ /* the value, or undefined after saying why */
     }
     return v;
   }
-  if(!T.length)return '';
-  var v=sum();
+  function compare(){
+    var v=sum();
+    while(T[k]&&CMPOP.test(T[k].op||'')){
+      var op=T[k++].op,w=sum(),s=op.length===5,a=s?String(v):num(v),b=s?String(w):num(w),r=op.slice(1,3);
+      v=(r==='EQ'?a===b:r==='NE'?a!==b:r==='LT'?a<b:r==='LE'?a<=b:r==='GT'?a>b:a>=b)?1:0;
+    }
+    return v;
+  }
+  function not(){if(T[k]&&T[k].op==='.NOT.'){k++;return ~num(not())}return compare()}
+  function and(){var v=not();while(T[k]&&T[k].op==='.AND.'){k++;v=num(v)&num(not())}return v}
+  function or(){var v=and();while(T[k]&&T[k].op==='.OR.'){k++;v=num(v)|num(and())}return v}
+  if(!T.length)return ifs?bad():'';
+  var v=or();
   if(fail==='said')return undefined;
-  if(fail||k<T.length)return bad();
+  if(fail&&fail.at)return bad(ifs&&fail.at);
+  if(fail||k<T.length){
+    if(!fail&&T[k].id!==undefined&&!lookupSym(T[k].id)){symErr(T[k].id);return undefined} /* IF 1 WRITE ...: \WRITE\; WRITE SYS$OUTPUT 1 NOSUCH: \NOSUCH\ */
+    return bad(ifs&&stop);
+  }
+  if(ifs)return stop===null?noThen():{v:v,rest:rest};
   return v;
+}
+/* the lexical functions: min and max arguments, and run(arguments), the value or undefined after saying why; sym: the
+   argument is a symbol's name. Their values as VAX/VMS V4.6 gives them (r7-vms/vax/f12a.txt) */
+function keyErr(w){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+w+'\\')}
+var LEX={
+  TIME:{min:0,max:0,run:function(){return absTime(now())}},
+  LENGTH:{min:1,max:1,run:function(a){return String(a[0]).length}},
+  EXTRACT:{min:3,max:3,run:function(a){var s=num(a[0]),l=num(a[1]);return s<0||l<0?'':String(a[2]).substr(s,l)}},
+  LOCATE:{min:2,max:2,run:function(a){var t=String(a[1]),j=t.indexOf(String(a[0]));return j<0?t.length:j}},
+  ELEMENT:{min:3,max:3,run:function(a){var d=String(a[1]);if(d.length!==1){err('%DCL-E-STRTOOLNG, string argument is too long - shorten',' \\'+d+'\\');return undefined}var L=String(a[2]).split(d),n=num(a[0]);return n>=0&&n<L.length?L[n]:d}}, /* past the last: the delimiter */
+  INTEGER:{min:1,max:1,run:function(a){return num(a[0])}},
+  STRING:{min:1,max:1,run:function(a){return String(a[0])}},
+  EDIT:{min:2,max:2,run:function(a){
+    var s=String(a[0]),K=String(a[1]).split(',');
+    for(var j=0;j<K.length;j++){
+      var w=up(K[j].trim());
+      if(!/^(COLLAPSE|COMPRESS|LOWERCASE|TRIM|UNCOMMENT|UPCASE)$/.test(w)){keyErr(w);return undefined}
+      s=w==='COLLAPSE'?s.replace(/[ \t]/g,''):w==='COMPRESS'?s.replace(/[ \t]+/g,' '):w==='LOWERCASE'?s.toLowerCase():w==='TRIM'?s.replace(/^[ \t]+|[ \t]+$/g,''):w==='UPCASE'?s.toUpperCase():s.replace(/!.*$/,'');
+    }
+    return s;
+  }},
+  MODE:{min:0,max:0,run:function(){return 'INTERACTIVE'}},
+  DIRECTORY:{min:0,max:0,run:function(){return dirName(P.st.cwd,DEFDEV).replace(/^[^\[<]*/,'')}}, /* [GUEST] */
+  ENVIRONMENT:{min:1,max:1,run:function(a){var w=up(a[0]);if(w==='DEFAULT')return dirName(P.st.cwd,DEFDEV);if(w==='PROMPT')return P.profile.prompt;if(w==='INTERACTIVE')return 'TRUE';if(w==='VERIFY_PROCEDURE')return 'FALSE';if(w==='DEPTH')return P.inScript()?1:0;keyErr(w)}},
+  GETSYI:{min:1,max:2,run:function(a){var w=up(a[0]);if(w==='NODENAME')return nodeName();if(w==='CPU')return 1;keyErr(w)}}, /* CPU 1: a VAX-11/780 */
+  GETJPI:{min:2,max:2,run:function(a){var w=up(a[1]);if(w==='USERNAME')return (WHO?WHO.user:up(P.st.user)).padEnd(12);if(w==='PRCNAM')return LEX.PROCESS.run();if(w==='UIC')return LEX.USER.run();keyErr(w)}},
+  MESSAGE:{min:1,max:1,run:function(a){return message(num(a[0]))}},
+  USER:{min:0,max:0,run:function(){return '['+up(P.st.user)+']'}}, /* the UIC */
+  PROCESS:{min:0,max:0,run:function(){return WHO?WHO.proc:up(P.st.user).slice(0,15)}},
+  TRNLNM:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
+  LOGICAL:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
+  TYPE:{min:1,max:1,sym:true,run:function(a){var y=lookupSym(a[0]);return !y?'':typeof y.v==='number'?'INTEGER':'STRING'}},
+  VERIFY:{min:0,max:0,run:function(){return 0}}
+};
+/* F$MESSAGE's texts, for the values the commands here leave in $STATUS: the CLI's, the system's, RMS's, and the shared ones
+   a utility gives in its own facility (VAX/VMS V4.6's message file, read with F$MESSAGE: f11-vms/dump.txt), and the facilities' names */
+var MSGTXT={"38008":"ABVERB, ambiguous command verb - supply more characters","38010":"ABKEYW, ambiguous qualifier or keyword - supply more characters","38030":"DIRECT, invalid directory syntax - check brackets and other delimiters","38038":"EXPSYN, invalid expression syntax - check operators and operands","38048":"INSFPRM, missing command parameters - supply all required parameters","38050":"IVCHAR, invalid numeric value - check for invalid digits","38060":"IVKEYW, unrecognized keyword - check validity and spelling","38068":"IVOPER, unrecognized operator in expression - check spelling and syntax","38090":"IVVERB, unrecognized command verb - check validity and spelling","38098":"MAXPARM, too many parameters - reenter command with fewer parameters","380D0":"NOVALU, value not allowed - remove value specification","38130":"SYMDEL, invalid symbol or value delimiter - check command syntax","38140":"UNDSYM, undefined symbol - check validity and spelling","381C0":"IVFNAM, invalid lexical function name - check validity and spelling","38210":"NOTHEN, IF or ON statement syntax error - check placement of THEN keyword","38240":"IVQUAL, unrecognized qualifier - check validity, spelling, and placement","38268":"ARGREQ, missing argument - supply all required arguments","388A8":"IMGNAME, image file !AS","388B0":"IMAGEFNF, image file not found !AS","388F8":"STRTOOLNG, string argument is too long - shorten","38928":"NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT","28":"ABORT, abort","78":"DEVNOTMOUNT, device is not mounted","F0":"ILLIOFUNC, illegal I/O function code","1B8":"NOLOGNAM, no logical name match","3D0":"QFNOTACT, disk quotas not enabled on this volume","3E8":"EXDISKQUOTA, disk quota exceeded","8E8":"NONEXPR, nonexistent process","908":"NOSUCHDEV, no such device available","2090":"UNREACHABLE, remote node is not currently reachable","2810":"NOSYSNAM, operation requires SYSNAM privilege","20":"NOPRIV, no privilege for attempted operation","18270":"DNR, device not ready, not mounted, or unavailable","18290":"FNF, file not found","18298":"PRV, insufficient privilege or file protection violation","184C0":"DEV, error in device name or inappropriate device type for operation","184C8":"DIR, error in directory name","18528":"FNM, error in file name","18570":"IOP, operation invalid for file organization or device","18740":"WLD, invalid wildcard operation","1C030":"MKD, ACP could not mark file for deletion","1C048":"DNF, directory not found","1C108":"SYS, QIO system service request failed","1098":"OPENIN, error opening !AS as input","10A0":"OPENOUT, error opening !AS as output","10B0":"READERR, error reading !AS","11B8":"NOTCOPIED, !AS not copied","11C0":"NOTCMPLT, !AS not completely copied","11F0":"FILNOTDEL, error deleting !AS","1208":"DELVER, explicit version number or wild card required","1238":"SEARCHFAIL, error searching for !AS","12C0":"DIRNOTCRE, !AS directory file not created"},
+  FACNAME={"0":"SYSTEM","1":"RMS","3":"CLI","67":"COPY","6C":"DIFF","71":"APPEND","75":"INIT","76":"HELP","77":"SET","78":"SHOW","85":"EDT","90":"RENAME","91":"CREATE","93":"DELETE","95":"TYPE","BF":"PRINT","D7":"SEARCH"};
+function message(c){
+  var id=(c&0x0FFFFFF8)>>>0,f=id>>>16,lo=id&0xFFFF,s='WSEIF'.charAt(c&7),t=MSGTXT[id.toString(16).toUpperCase()];
+  if(!t&&f)t=MSGTXT[lo.toString(16).toUpperCase()]; /* a system or shared message in a utility's facility: %COPY-W-NOPRIV, %TYPE-W-SEARCHFAIL */
+  if(!lo&&(c&7)===1)t='NORMAL, normal successful completion'; /* %SYSTEM-S-NORMAL, %RMS-S-NORMAL, %CLI-S-NORMAL */
+  var n=f?FACNAME[f.toString(16).toUpperCase()]:'SYSTEM';
+  return t&&n?'%'+n+'-'+s+'-'+t:'%'+(f&&n||'NONAME')+'-'+s+'-NOMSG, Message number '+stHex(c).slice(2); /* %SET-E-NOMSG, %NONAME-I-NOMSG (r7-vms/vax/f12b.txt) */
 }
 function literal(src){ /* NAME := string: capitals and single blanks, but what is in quotes is kept as it is */
   var o='',q=false,gap=false; /* gap: a blank outside quotes, kept only between words */
@@ -1312,8 +1410,9 @@ function substitute(s){
   for(var i=0;i<s.length;i++){
     var c=s.charAt(i);
     if(c==='"'){q=!q;o+=c;continue}
-    if(c==="'"&&(m=(q?/^''([A-Za-z_$][\w$]*)'/:/^'([A-Za-z_$][\w$]*)'/).exec(s.slice(i)))){
-      var y=lookupSym(m[1]),v=y?String(y.v):'';
+    if(c==="'"&&(m=(q?/^''([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/:/^'([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/).exec(s.slice(i)))){
+      var y=m[2]?{v:evaluate(m[1]+m[2])}:lookupSym(m[1]),v=y&&y.v!==undefined?String(y.v):''; /* 'F$LENGTH("ABC")': the function's value (VAX/VMS V4.6) */
+      if(m[2]&&y.v===undefined)return null; /* 'F$NOSUCH()': said, and the line goes no further */
       if(q){o+=v;i+=m[0].length-1;continue}
       if(++n>64){o+=s.slice(i);break} /* a symbol that names itself */
       s=v+s.slice(i+m[0].length);i=-1;continue;
@@ -1325,13 +1424,27 @@ function substitute(s){
 var DONE='\uE0F5'; /* at the start of a line its 'NAME's have been put in: when it runs (queued) they are not put in again */
 P.symbols=function(line){ /* the engine gives a line here first: MORIA :== RUN MORIA defines a symbol, though MORIA is a command. True: done; a string: the line to run */
   if(line.charAt(0)!==DONE&&!/^\s*\$?\s*(!.*)?$/.test(line))stStart(); /* an empty line, or a comment, is no command */
-  if(line.charAt(0)===DONE){line=line.slice(1);return assign(line.trim())||verbSym(line)||line}
+  if(line.charAt(0)===DONE){line=line.slice(1);return dclLine(line)||line}
   if(line.indexOf("'")>=0){
     var s=substitute(line);
+    if(s===null)return true;
     if(s!==line){P.exec(DONE+s);return true}
   }
-  return assign(line.trim())||verbSym(line);
+  return dclLine(line);
 };
+function dclLine(line){return ifLine(line)||assign(line.trim())||verbSym(line)}
+/* IF expression THEN [$] command: the command runs when the expression is true; else, as with no command after THEN, $STATUS
+   stays as it was. VAX/VMS V4.6 has no ELSE or ENDIF (r7-vms/vax/f12a.txt). False: the line is no IF; else true when done, or the
+   command to run */
+function ifLine(line){
+  var m=line.match(/^\s*\$?\s*if(?![\w$])([\s\S]*)$/i);
+  if(!m)return false;
+  var r=evaluate(m[1],true);
+  if(r===undefined)return true;
+  var c=r.rest.replace(/^\s*\$?\s*/,'');
+  if(!(num(r.v)&1)||!c){stOk(0,'keep');return true}
+  return dclLine(c)||c;
+}
 /* the first word of a command is looked up as a symbol before it is taken as a verb. A value that begins with $ makes it a
    foreign command: the image the value names runs, with the rest of the line as its parameters (MORIA :== $DUA0:[GAMES]MORIA);
    any other value takes the word's place (DIR :== DIRECTORY/SIZE). The images in [GAMES] have no verb of their own: with
@@ -1479,6 +1592,8 @@ verb('connect',4,function(a,q,raw){
   if(has(q,'continue')||lo&&/^no/.test(lo)){err('%DCL-E-NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT');return} /* not on a virtual terminal: only CONNECT/LOGOUT may leave it */
   err('%SYSTEM-W-NOSUCHDEV, no such device available');
 },['continue','logout']);
+/* DISCONNECT: only a virtual terminal can be left so, and this line is none (VAX/VMS V4.6, r7-vms/vax/f12a.txt) */
+verb('disconnect',4,function(){err('%DCL-E-NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT')},['continue']);
 /* MAIL: the Personal Mail Utility, SYS$SYSTEM:MAIL.EXE (mail.js), loaded the first time it runs; with a file and someone to
    send it to, it sends it and goes back to DCL */
 function mailRun(a,q,raw){
