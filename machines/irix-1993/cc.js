@@ -18,7 +18,7 @@
 'use strict';
 
 /* ---------- accom's messages, by number (its message table) ---------- */
-var MSG={4:'%s undefined',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
+var MSG={4:'%s undefined',111:'undeclared initializer name %s',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
   33:'duplicate case in switch, %d',34:'duplicate default in switch',36:'empty character constant illegal(ANSI 3.1.3.4)',50:'illegal break',53:'illegal combination of pointer and integer, op %s',
   55:'illegal continue',58:'illegal function',60:'illegal indirection',61:'illegal initialization',63:'illegal member use: %s',66:'illegal pointer combination',67:'illegal pointer subtraction',
   76:'member of structure or union required',85:'null dimension',89:'operands of %s have 1) incompatible types or 2) disallowed type(s)',90:'pointer required',96:'redeclaration of %s',
@@ -291,10 +291,10 @@ function same(a,b){
 /* ---------- acpp: the preprocessor, which makes the tokens ---------- */
 var PUNCT=['...','<<=','>>=','->','++','--','<<','>>','<=','>=','==','!=','&&','||','+=','-=','*=','/=','%=','&=','^=','|=','##'];
 function lexLine(s,file,line,diag,src){ /* the tokens of one line (comments gone) */
-  var out=[],i=0,n=s.length;
+  var out=[],i=0,n=s.length,le=0;
   while(i<n){
     var c=s.charAt(i),st=i,ws=false,w0=i;
-    while(i<n&&/[ \t\f\v\r]/.test(s.charAt(i))){i++;ws=true}
+    while(i<n&&/[ \t\f\v\r\0]/.test(s.charAt(i))){i++;ws=true} /* \0: where acpp had a comment */
     if(i>=n)break;
     c=s.charAt(i);st=i;
     var tk={file:file,line:line,col:st,ws:ws||st===0,wt:s.slice(w0,st),src:src}; /* wt: the blanks before it as written (/usr/lib/cpp keeps them) */
@@ -312,8 +312,9 @@ function lexLine(s,file,line,diag,src){ /* the tokens of one line (comments gone
       var p=null;for(var k=0;k<PUNCT.length;k++)if(s.substr(i,PUNCT[k].length)===PUNCT[k]){p=PUNCT[k];break}
       tk.t='op';tk.v=p||c;i+=tk.v.length;
     }
-    out.push(tk);
+    out.push(tk);le=i;
   }
+  if(out.length&&le<n)out[out.length-1].ta=s.slice(le); /* the blanks that end the line: both preprocessors keep them (f19-irix/realout/c1.out) */
   return out;
 }
 function Diag(say,name){ /* the messages of one compilation: say(line) prints, to the error output */
@@ -333,7 +334,7 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
   function where(tk,pre){ /* the line as it is (its tabs too), set in by the width of "accom: ", and dashes from there to the place, the tabs
                              counted from that column (the real accom, run under its own name as the driver runs it) */
     if(!tk||tk.src==null)return;
-    var src=tk.kt!=null?tk.kt:tk.src,at=tk.kt!=null?tk.kc:tk.col; /* -cckr: the line as /usr/lib/cpp gave it to ccom */
+    var src=tk.kt!=null?tk.kt:tk.src,at=tk.kt!=null?tk.kc+(tk.dc||0):tk.col; /* the line as the preprocessor gave it (dc: a place inside the token) */
     var len=tk.pt||tk.t==='eof'?1:tk.t==='str'||tk.t==='chr'?tk.v.length+2:String(tk.v).length; /* the caret under the token's last character, where accom's reading stands */
     var col=detab(pre+src.slice(0,at+Math.max(0,len-1))).length;
     say(pre+src);
@@ -350,7 +351,8 @@ function detab(s){var o='';for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c===
 /* the preprocessor: files is a function name -> lines or null; it gives the tokens, or null after an error */
 function preprocess(mainName,files,opts,diag){
   var macros=Object.create(null),out=[],now=new Date();
-  function def(n,body){macros[n]={body:lexLine(body,'',0,diag,null),fn:false,kt:body}}
+  function mkBody(text,file,ln){var B=lexLine(text,file,ln,diag,null),L=B[B.length-1],tr=L?L.ta||'':text;if(L)delete L.ta;return {body:B,trail:tr}} /* a #define's text: its tokens, and the blanks that end it */
+  function def(n,body){macros[n]={body:mkBody(body,'',0).body,trail:'',fn:false,kt:body}}
   ['sgi','__sgi','mips','__mips','host_mips','__host_mips','unix','__unix','SVR3','__SVR3','SYSTYPE_SYSV','_SYSTYPE_SYSV','MIPSEB','_MIPSEB','LANGUAGE_C','_LANGUAGE_C','__EXTENSIONS__','__ANSI_CPP__'].forEach(function(m){def(m,'1')});
   if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
@@ -362,28 +364,29 @@ function preprocess(mainName,files,opts,diag){
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
-    var inComment=false,cline=0,eat=false,wasOn=true,prevLn=0,offAt=0,lnOff=0;
+    var inComment=false,cline=0,eat=false,wasOn=true,prevLn=0,offAt=0,lnOff=0,cmn=0,krMang=false; /* cmn: line breaks so far inside comments; krMang: the next line gets quotes (#line) */
     /* /usr/lib/cpp (cc -cckr) reads an #if with yacc: a syntax error makes it true (yyparse gives 1). "defined" with no name before the end of
        the line leaves the lines after it skipped as well (yylex.c raises flslvl until a name comes), up to the next #endif or #else. After a
        macro call in it that it cannot take (argument mismatch, unterminated) it reads on: the lines after it are the program's, up to the next
        line with # in its first column, which goes into the #if as a syntax error, and then the #if is true (none by the end: nothing more).
        cpp.c, cpy.y, yylex.c; the real one under qemu-irix */
     while(i<lines.length){
-      var ln=i+1+lnOff,raw=lines[i++],text=raw;
-      if(opts.marks&&live()!==wasOn){wasOn=!wasOn;if(wasOn){flush();out.push({t:'mark',file:shown,line:prevLn,from:offAt})}else offAt=prevLn} /* -cckr -E: where skipped lines end */
+      var ln=i+1+lnOff,raw=lines[i++],text=raw,mg=krMang;krMang=false;
+      if(inComment&&!opts.kr)cmn++; /* acpp drops a line break inside a comment in a macro call's argument (discard_comments; f19-irix/realout/c3.out) */
+      if((opts.marks||opts.lmarks)&&live()!==wasOn){wasOn=!wasOn;if(wasOn){flush();out.push({t:'mark',sk:1,file:shown,line:prevLn,from:offAt})}else offAt=prevLn} /* -cckr -E: where skipped lines end */
       prevLn=ln;
       while(/\\$/.test(text)&&i<lines.length){text=text.slice(0,-1)+lines[i++]}
       /* comments become a blank */
-      var s='',k=0,q=null;
+      var s='',k=0,q=null,cs=false;
       while(k<text.length){
         var c=text.charAt(k);
-        if(inComment){if(text.substr(k,2)==='*/'){inComment=false;k+=2;s+='\0'}else k++;continue}
+        if(inComment){if(text.substr(k,2)==='*/'){inComment=false;k+=2;if(cs)s+='\0'}else k++;continue}
         if(q){s+=c;if(c==='\\'){s+=text.charAt(k+1);k+=2;continue}if(c===q)q=null;k++;continue}
         if(c==='"'||c==="'"){q=c;s+=c;k++;continue}
-        if(text.substr(k,2)==='/*'){inComment=true;cline=ln;k+=2;continue}
+        if(text.substr(k,2)==='/*'){inComment=true;cline=ln;k+=2;cs=true;if(text.indexOf('*/',k)<0)s+='\0';continue} /* acpp: the blank where the comment begins, its line breaks kept (f19-irix/realout/c1.out) */
         s+=c;k++;
       }
-      var sk=s.replace(/\0/g,'');s=s.replace(/\0/g,' '); /* sk: the line as /usr/lib/cpp keeps a #define's text, comments gone */
+      var s0=s,sk=s.replace(/\0/g,''),sa=s.replace(/\0$/,'').replace(/\0/g,' ');s=s.replace(/\0/g,' '); /* sk: the line as /usr/lib/cpp keeps a #define's text, comments gone; sa: as acpp does, a comment at the end gone, others a blank (do_define, handle_directive) */
       if(eat){if(s.charAt(0)!=='#'){lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});continue}eat=false;lexLine(s,shown,ln,diag,raw).forEach(function(t){t.noexp=true;chunk.push(t)});flush();diag.kre(kn,ln,'syntax error');cond.push({on:live(),done:true,line:ln});continue}
       var d=/^\s*#\s*(\w*)\s*(.*)$/.exec(s);
       if(d&&!(inComment&&!/^\s*#/.test(text))){
@@ -394,7 +397,7 @@ function preprocess(mainName,files,opts,diag){
         if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm&&!opts.kr)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
         if(dir==='if'){
           var v=on?ifExpr(rest,opts.kr?kn:name,ln):false;
-          if(v==='eat'){eat=true;var lead=/^\s*#\s*if(\s*)/.exec(s)[1];krEat.forEach(function(t,j){chunk.push(Object.assign({},t,{file:shown,line:ln,src:raw,noexp:true,lead:j?undefined:lead,fnx:false}))});continue} /* its text is the program's too */
+          if(v==='eat'){eat=true;var lead=/^\s*#\s*if(\s*)/.exec(s)[1];krEat.forEach(function(t,j){chunk.push(Object.assign({},t,{file:shown,line:ln,src:raw,noexp:true,wt:j?t.wt:lead}))});continue} /* its text is the program's too */
           cond.push({on:on&&!!v,done:on&&!!v,line:ln});
           if(v==='stuck')cond.push({on:false,done:false,line:ln});
           continue;
@@ -408,10 +411,10 @@ function preprocess(mainName,files,opts,diag){
           if(!m&&opts.kr){diag.krw(kn,rest?ln:ln+1,'illegal macro name');cond.push({on:false,done:true,line:ln});continue} /* and it reads no more of the file: "missing endif" at its end */
           if(!m){diag.cpp(name,ln,rest?'macro name in #define starts with an inappropriate character':'#define has no identifier (no macro name is present)');continue}
           var params=m[2]?m[3].split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''}):null;
-          var nw={fn:!!m[2],params:params,body:lexLine(m[4],name,ln,diag,null)},old=macros[m[1]];
+          var km=/^\s*#\s*define\s*[A-Za-z_$][\w$]*(\([^)]*\))?([\s\S]*)$/.exec(opts.kr?sk:sa),btx=(km?km[2]:m[4]).replace(/^[ \t]/,''),mb=mkBody(btx,name,ln); /* the text after the name (or the parameters) and one blank (GNU cpp's do_define; /usr/lib/cpp) */
+          var nw={fn:!!m[2],params:params,body:mb.body,trail:mb.trail},old=macros[m[1]];
           if(opts.kr){ /* /usr/lib/cpp: the text after the name (or the parameters) and one blank, comments gone, the parameters by their place */
-            var km=/^\s*#\s*define\s*[A-Za-z_$][\w$]*(\([^)]*\))?([\s\S]*)$/.exec(sk);
-            nw.kt=(km?km[2]:m[4]).replace(/^[ \t]/,'').replace(/[A-Za-z_$][\w$]*/g,function(x){var p=params?params.indexOf(x):-1;return p<0?x:'\x01'+p});
+            nw.kt=btx.replace(/[A-Za-z_$][\w$]*/g,function(x){var p=params?params.indexOf(x):-1;return p<0?x:'\x01'+p});
             if(old&&(old.fn!==nw.fn||(old.params||[]).length!==(params||[]).length||old.kt!==nw.kt))diag.krw(kname||name,ln,m[1]+' redefined');
           }
           else if(old&&(old.fn!==nw.fn||String(old.params)!==String(params)||old.body.length!==nw.body.length||old.body.some(function(t,j){var u=nw.body[j];return t.t!==u.t||t.v!==u.v||j>0&&t.ws!==u.ws})))
@@ -426,11 +429,24 @@ function preprocess(mainName,files,opts,diag){
           if(!hm){if(opts.kr)diag.kre(kn,rest?ln:ln+1,'bad include syntax');else diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
           var got=files(hm[1],hm[0].charAt(0)==='<',path);
           if(!got){if(opts.kr)diag.kre(kn,ln+1,"Can't find include file "+hm[1]);else diag.cpp(name,ln,hm[1]+': No such file or directory');continue} /* /usr/lib/cpp: the line after the #include */
-          doFile(got.name,got.lines,got.name,(got.dot?'./':'')+got.name);
+          var kf=(got.dot?'./':'')+got.name,sf=opts.kr?kf:got.name; /* /usr/lib/cpp names one found beside its includer "./x.h" in its listing, and so does ccom (f19-irix/realout/a5.out) */
+          if(opts.lmarks||opts.marks)out.push({t:'mark',inc:1,file:sf,line:1,from:ln}); /* the listing: "# 1 "file"", and after it "# N "x.c"": acpp's N the #include line, then an empty line for it; cpp's the line after (the real ones under qemu-irix, f19-irix/realout/a1.out, a2.out, a5.out) */
+          doFile(got.name,got.lines,sf,kf);
+          if(opts.lmarks||opts.marks)out.push({t:'mark',inc:1,ret:1,file:shown,line:ln,from:ln});
           continue;
         }
         if(dir==='error'){diag.cpp(name,ln,'#error '+rest);continue}
-        if(dir==='line'&&opts.kr&&/^\d+/.test(rest)){var lf=/^\d+\s*"([^"]*)"/.exec(rest);lnOff=parseInt(rest,10)-(i+1);if(opts.marks)out.push({t:'mark',bare:true,file:shown,line:lnOff+i+1,from:ln,txt:'#'+s.slice(s.indexOf('line')+4),nf:lf&&lf[1]});if(lf)name=shown=kn=lf[1];continue} /* /usr/lib/cpp: the next line is that one, of that file if it names one; the listing has "#" and the rest of the line in its place (the real one under qemu-irix, f18-irix/realout/l1.out, l5.out, l7.out) */
+        if(dir==='line'&&opts.kr){ /* /usr/lib/cpp: the listing has "#" and the rest of the line, a file name not in quotes put in them ("#line 9 foo":
+          # 9 "foo"); the next line is that number, of that file if it names one; with no number, ccom takes the text as the file name and the next
+          line as line 0, and with nothing or a quoted name after #line the next line comes out with quotes after its first token (int" r;"); the
+          real one under qemu-irix, f18-irix/realout/l1.out, l5.out, l7.out, f19-irix/realout/c7-c9.out, k1-k5.out, m1-m15.out */
+          var r=s.slice(s.indexOf('line')+4),lw=/^([ \t]*)([^ \t"]+)[ \t]([^"].*)$/.exec(r),txt=lw?'#'+lw[1]+lw[2]+' "'+lw[3]+'"':'#'+r;
+          var num=/^\d+/.test(rest),lf=/^#\s*\d+\s*"([^"]*)"/.exec(txt),nn=num?lf&&lf[1]:txt.slice(1).trim().replace(/"/g,'')||null;
+          lnOff=(num?parseInt(rest,10):0)-(i+1);if(!num&&!/^[^"]/.test(rest))krMang=true;
+          if(opts.marks)out.push({t:'mark',bare:true,file:shown,line:lnOff+i+1,from:ln,txt:txt,nf:nn});
+          if(nn)name=shown=kn=nn;
+          continue;
+        }
         if(!opts.kr&&(dir==='line'||/^\d+$/.test(dir))){ /* acpp: "#line N" or "#line N "file"" (the listing: "# N-1 "file"" and the directive's own blank line); the "# N "file"" form with a warning, no line before it (the real one under qemu-irix, f18-irix/realout/l1-l7.out) */
           var lm=/^(\d+)(?:\s+"([^"]*)")?$/.exec(dir==='line'?rest:dir+' '+rest);
           if(dir!=='line')diag.cpp(name,ln,'Not a legal preprocessing directive; inappropriate non-whitespace characters are present (ANSI 3.8)',true);
@@ -442,9 +458,13 @@ function preprocess(mainName,files,opts,diag){
         continue; /* #pragma, #ident and the like */
       }
       if(!live())continue;
-      lexLine(opts.kr?sk:s,shown,ln,diag,raw).forEach(function(t){if(opts.kr){t.kt=sk;t.kc=t.col}chunk.push(t)}); /* -cckr: ccom gets (and shows) the line as cpp gave it, a comment gone with no blank (a comment between "int" and "j" makes intj; the real one under qemu-irix, f18-irix/realout/b2.out) */
+      if(mg&&sk){var mq=/^([A-Za-z0-9_$]+|"(?:[^"\\]|\\.)*"|[\s\S])([\s\S]*)$/.exec(sk);sk=mq[1]+'"'+mq[2]+'"'} /* after a #line with no number (see there) */
+      var LT=lexLine(opts.kr?sk:s0,shown,ln,diag,raw);if(mg)LT.forEach(function(t){if(t.t==='str')t.pt=true}); /* ccom's syntax error at the quote that begins it */
+      if(!opts.kr&&!LT.length&&s)LT=[{t:'ws',v:'',wt:s0,file:shown,line:ln,col:0,src:raw}]; /* acpp: a line of blanks alone stays */
+      LT.forEach(function(t){if(opts.kr){t.kt=sk;t.kc=t.col}if(cmn)t.cm=cmn;chunk.push(t)}); /* -cckr: ccom gets (and shows) the line as cpp gave it, a comment gone with no blank (a comment between "int" and "j" makes intj; the real one under qemu-irix, f18-irix/realout/b2.out) */
     }
     flush();
+    if(opts.lmarks)out.push({t:'mark',end:1,line:lines.length-(lines.length&&lines[lines.length-1]===''?1:0)+lnOff}); /* acpp: a line for each line of the file */
     if(opts.kr){ /* /usr/lib/cpp: at the end of the file, the line after its last; an #if left open in an #include'd file is the main file's */
       if(inComment)diag.kre(kn,lines.length+1,'unterminated comment');
       krOpen+=cond.length;
@@ -467,41 +487,62 @@ function preprocess(mainName,files,opts,diag){
       var m=macros[t.v];
       if(!m||hide[t.v]||t.noexp){o.push(t);continue}
       var h=Object.assign({},hide);h[t.v]=1;
-      if(!m.fn){var ox=expand(m.body.map(function(b){return Object.assign({},b,{file:t.file,line:t.line,col:t.col,src:t.src,mx:true})}),h);if(opts.kr&&ox[0]){ox[0].ws=t.ws;ox[0].wt=t.wt;ox[0].fnx=/^[ \t]/.test(m.kt)}o.push.apply(o,ox);continue} /* /usr/lib/cpp: the name's place gets its text as #define has it */
+      if(!m.fn){o.push.apply(o,around(expand(m.body.map(function(b){return Object.assign({},b,{file:t.file,line:t.line,col:t.col,src:t.src,mx:true})}),h),t,'',(m.trail||(opts.kr?'':' '))+(t.ta||'')));continue} /* the name's place gets the text as #define has it after the name and one blank (both preprocessors); acpp puts a blank after it when that text ends in none (collect_expansion in GNU cpp 1.35, which acpp is; the real ones under qemu-irix, f19-irix/realout/c2.out, a3.out) */
       if(!toks[i+1]||toks[i+1].v!=='('||toks[i+1].t!=='op'){o.push(t);continue}
-      var args=[[]],dp=0,j=i+2;
+      function al(q){return q.line-(q.cm||0)} /* a token's line, line breaks in comments not counted */
+      var args=[Object.assign([],{sl:al(toks[i+1])})],dp=0,j=i+2;
       for(;j<toks.length;j++){
         var a=toks[j];
         if(a.t==='op'&&a.v==='('){dp++}
-        else if(a.t==='op'&&a.v===')'){if(!dp){args[args.length-1].ta=a.wt;break}dp--}
-        else if(a.t==='op'&&a.v===','&&!dp){args[args.length-1].ta=a.wt;args.push([]);continue} /* ta: the blanks that end the argument */
+        else if(a.t==='op'&&a.v===')'){if(!dp){args[args.length-1].ta=a.wt;args[args.length-1].el=al(a);break}dp--}
+        else if(a.t==='op'&&a.v===','&&!dp){args[args.length-1].ta=a.wt;args[args.length-1].el=al(a);args.push(Object.assign([],{sl:al(a)}));continue} /* ta: the blanks that end the argument; sl, el: the lines of the ( or , before it and the , or ) after it */
         args[args.length-1].push(a);
       }
       if(j>=toks.length){if(opts.kr){diag.kre(t.file,t.line,t.v+': unterminated macro call');krMis=krUnt=true}else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
-      if(args.length===1&&!args[0].length&&!m.params.length)args=[];
-      if(args.length!==m.params.length&&opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');krMis=true;args=m.params.map(function(x,k){return args[k]||[]})} /* /usr/lib/cpp: what is over goes, what is missing is empty */
-      if(args.length!==m.params.length){diag.cpp(t.file,t.line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");o.push(t);i=j;continue}
-      var body=[],B=m.body,pp=''; /* pp: an empty argument's blanks with no token before them */
+      if(args.length===1&&!args[0].some(function(q){return q.t!=='ws'})&&!m.params.length)args=[];
+      if(args.length!==m.params.length){
+        if(opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');krMis=true}
+        else diag.cpp(t.file,toks[j].line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");
+        var A0=args;args=m.params.map(function(x,k){return A0[k]||Object.assign([],{ta:'',sl:al(toks[j]),el:al(toks[j])})}); /* both: what is over goes, what is missing is empty (acpp: f18-irix/realout/l3.out, f19-irix/realout/a4.out) */
+      }
+      /* the expansion's text: the body's, with each parameter's place given its argument as written, blanks and all (acpp: a comment in it
+         gone, discard_comments), and a line break kept where the argument has one (f18-irix/realout/b1.out, b3.out, b4.out; f19-irix/realout/
+         c2.out, c3.out, a4.out) */
+      var body=[],B=m.body,pend='',cl=t.line;
+      function add(q,al){q=Object.assign({},q);if(al!=null){q.wt=(q.wt||'').replace(/\0/g,'');if(q.ta)q.ta=q.ta.replace(/\0/g,'');if(al>cl)cl=al}if(pend){q.wt=pend+(q.wt||'');pend=''}q.line=cl;delete q.cm;body.push(q)} /* al: an argument's token, the line it is on in the output */
       for(var b=0;b<B.length;b++){
         var x=B[b],pi=x.t==='id'?m.params.indexOf(x.v):-1;
-        if(x.t==='op'&&x.v==='#'&&B[b+1]&&B[b+1].t==='id'&&m.params.indexOf(B[b+1].v)>=0){
-          body.push({t:'str',v:args[m.params.indexOf(B[b+1].v)].map(function(q,qi){return (qi&&q.ws?' ':'')+(q.t==='str'?'"'+q.v.replace(/["\\]/g,'\\$&')+'"':q.t==='chr'?"'"+q.v+"'":q.v)}).join('')});b++;continue;
+        if(!opts.kr&&x.t==='op'&&x.v==='#'&&B[b+1]&&B[b+1].t==='id'&&m.params.indexOf(B[b+1].v)>=0){ /* /usr/lib/cpp has no # nor ## (f19-irix/realout/c2.out) */
+          add({t:'str',v:args[m.params.indexOf(B[b+1].v)].filter(function(q){return q.t!=='ws'}).map(function(q,qi){return (qi&&q.ws?' ':'')+(q.t==='str'?'"'+q.v.replace(/["\\]/g,'\\$&')+'"':q.t==='chr'?"'"+q.v+"'":q.v)}).join(''),wt:x.wt,ws:x.ws});b++;continue;
         }
-        if(x.t==='op'&&x.v==='##'&&body.length&&B[b+1]){
+        if(!opts.kr&&x.t==='op'&&x.v==='##'&&body.length&&B[b+1]){
           var nx=B[++b],np=nx.t==='id'?m.params.indexOf(nx.v):-1,R=np>=0?args[np]:[nx],L=body.pop(),glued=lexLine((L.t==='str'?'"'+L.v+'"':L.v)+(R[0]?(R[0].t==='str'?'"'+R[0].v+'"':R[0].v):''),t.file,t.line,diag,null);
-          body.push.apply(body,glued.concat(R.slice(1)));continue;
+          if(glued[0]){glued[0].wt=L.wt;glued[0].ws=L.ws}glued.forEach(function(q){q.line=L.line});
+          body.push.apply(body,glued);R.slice(1).forEach(function(q){add(q,cl)});if(np>=0&&!(B[b+1]&&B[b+1].v==='##'))pend+=(args[np].ta||'').replace(/\0/g,'');continue;
         }
-        if(pi>=0){var nextPaste=B[b+1]&&B[b+1].v==='##',ea=nextPaste?args[pi]:expand(args[pi],hide);
-          if(opts.kr&&args[pi].ta){var at=ea.length?ea=ea.slice():body;if(at.length){var lt=at.pop();at.push(Object.assign({},lt,{ta:(lt.ta||'')+args[pi].ta}))}else pp+=args[pi].ta} /* /usr/lib/cpp: the argument's text as written, its last blanks too (an empty one's after the token before it; the real one under qemu-irix, f18-irix/realout/b1.out, b4.out) */
-          body.push.apply(body,ea);continue}
-        body.push(x);
+        if(pi>=0){var nextPaste=!opts.kr&&B[b+1]&&B[b+1].v==='##',ea=nextPaste?args[pi]:expand(args[pi],hide);
+          var base=cl,sl=args[pi].sl;
+          if(ea.length){add(Object.assign({},ea[0],{wt:(x.wt||'')+(ea[0].wt||'').replace(/\0/g,'')}),base+al(ea[0])-sl);ea.slice(1).forEach(function(q){add(q,base+al(q)-sl)})}else pend+=x.wt||'';
+          var eL=base+args[pi].el-sl;
+          if(!nextPaste){var ta=(args[pi].ta||'').replace(/\0/g,'');if(ea.length&&!(eL>cl)){var lt=body[body.length-1];lt.ta=(lt.ta||'')+ta}else pend+=ta} /* its last blanks; on the line of the , or ) when that is a later one */
+          if(eL>cl)cl=eL;continue}
+        add(x);
       }
-      if(pp&&body[0])body[0]=Object.assign({},body[0],{wt:pp+(body[0].wt||'')});
-      var ex=expand(body.map(function(q){return Object.assign({},q,{file:t.file,line:t.line,col:t.col,src:t.src,mx:true})}),h);
-      if(opts.kr&&ex[0]){ex[0].fnx=true;ex[0].ws=t.ws;ex[0].pre=ex[0].wt;ex[0].wt=t.wt} /* /usr/lib/cpp's listing (and ccom's copy of the line): a blank before what a macro with arguments gave (the real one under qemu-irix) */
-      o.push.apply(o,ex);i=j;
+      var ex=expand(body.map(function(q){return Object.assign({},q,{file:t.file,col:t.col,src:t.src,mx:true})}),h);
+      o.push.apply(o,around(ex,t,opts.kr?' ':'',pend+(m.trail||(opts.kr?'':' '))+(toks[j].ta||''))); /* /usr/lib/cpp: a blank before what a macro with arguments gave; acpp: one after it, as for a macro without (the real ones under qemu-irix) */
+      for(var k2=j+1;cl<toks[j].line&&k2<toks.length&&toks[k2].line===toks[j].line;k2++)toks[k2]=Object.assign({},toks[k2],{line:cl,cm:0}); /* what follows the ) is on the expansion's last line: a line break between the name and its ( is lost (f19-irix/realout/c3.out) */
+      i=j;
     }
     return o;
+  }
+  function around(ex,t,lead,trail){ /* an expansion in the place of the name t: its blanks before, what comes before and after it; with nothing in it, a
+    token of blanks alone (taken out before accom reads the tokens) */
+    var before=(t.wt!=null?t.wt:t.ws?' ':'')+lead;
+    if(!ex.length)return [{t:'ws',v:'',wt:before+trail,ws:t.ws,file:t.file,line:t.line,col:t.col,src:t.src,mx:true}];
+    ex=ex.slice();if(ex[0].line>t.line)ex.unshift({t:'ws',v:'',wt:before,ws:t.ws,file:t.file,line:t.line,col:t.col,src:t.src,mx:true}); /* its first token on a later line: the blanks stay on the name's */
+    else ex[0]=Object.assign({},ex[0],{wt:before+(ex[0].wt||''),ws:t.ws});
+    var k=ex.length-1;ex[k]=Object.assign({},ex[k],{ta:(ex[k].ta||'')+trail});
+    return ex;
   }
   function ifExpr(s,file,line){
     var T0=lexLine(s,file,line,diag,null),X=[];
@@ -514,7 +555,7 @@ function preprocess(mainName,files,opts,diag){
       }
       X.push(t);
     }
-    krMis=false;X=expand(X,{});krEat=X;X=X.map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
+    krMis=false;X=expand(X,{}).filter(function(t){return t.t!=="ws"});krEat=X;X=X.map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
     if(krMis)return 'eat';
     if(!X.length){if(opts.kr){diag.kre(file,line+1,'syntax error');return true}diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
     var p=0;
@@ -573,7 +614,7 @@ function decode(s){ /* escapes: the bytes */
 /* ---------- accom: the parser and the checks, giving each expression its type ---------- */
 function compileUnit(toks,diag,unitName){
   var p=0,EOF={t:'eof',v:'',file:unitName,line:toks.length?toks[toks.length-1].line:1,col:0,src:null};
-  if(toks.length){var lt=toks[toks.length-1];EOF.src=lt.src;EOF.col=lt.src?lt.src.length:0}
+  if(toks.length){var lt=toks[toks.length-1];EOF.src=lt.src;EOF.col=lt.src?lt.src.length:0;if(lt.kt!=null){EOF.kt=lt.kt;EOF.kc=lt.kt.length}}
   function pk(o){return toks[p+(o||0)]||EOF}
   function nx(){return toks[p++]||EOF}
   function isOp(v,o){var t=pk(o);return t.t==='op'&&t.v===v}
@@ -728,7 +769,7 @@ function compileUnit(toks,diag,unitName){
      initializer or a call's arguments. So a name that is not declared and a pointer mixed with a number are told there, the caret
      under the token that ends it (the 4.0.5F compiler under qemu-irix: "x = 1;" under the ;, "printf("%d\n", zz);" under the ),
      "char *q = i, *r = 7;" under the , and the ;) */
-  var LATE=[];
+  var LATE=[],gInit=false,gUnd=false; /* gInit: in a file-scope initializer; gUnd: a name no declaration names seen in it */
   function late(n,args){if(LATE.length)LATE[LATE.length-1].push([n,args]);else say1(pk(),[n,args])}
   function say1(t,m){if(typeof m[0]==='string')diag.ccw(t,m[0]);else diag.at(t,m[0],m[1])}
   function full(f){LATE.push([]);var r,fr;try{r=f()}finally{fr=LATE.pop()}var t=pk();fr.forEach(function(m){say1(t,m)});return r}
@@ -750,13 +791,13 @@ function compileUnit(toks,diag,unitName){
       /* 10LL, 10ull: accom of C 3.10.1 reads the number with one suffix (10L, 0x...UL) and the rest as a name after it: a syntax error there, after
          "Value does not fit in 32 bits" under the last digit for a number too big (the real accom) */
       var B=/^0[xX]/.test(m[1])?BigInt(m[1]):/^0./.test(m[1])?BigInt('0o'+m[1].slice(1)):BigInt(m[1]);
-      if(B>4294967295n)diag.at(Object.assign({},t,{col:t.col+m[1].length-1,pt:true}),296,[],true);
-      syn(Object.assign({},t,{col:t.col+m[1].length+(m[2]||'').length,pt:true}));
+      if(B>4294967295n)diag.at(Object.assign({},t,{col:t.col+m[1].length-1,dc:m[1].length-1,pt:true}),296,[],true);
+      syn(Object.assign({},t,{col:t.col+m[1].length+(m[2]||'').length,dc:m[1].length+(m[2]||'').length,pt:true}));
     }
     if((m=/^(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)([uU]?[lL]?|[lL][uU])$/.exec(s))){
       var d=m[1],v2=/^0[xX]/.test(d)?parseInt(d,16):/^0/.test(d)?parseInt(d,8)||0:parseInt(d,10),u=/[uU]/.test(m[2]),dec=/^[1-9]/.test(d);
       var ty=u?(/[lL]/.test(m[2])?T.ulong:T.uint):v2>2147483647?(dec?T.ulong:T.uint):(/[lL]/.test(m[2])?T.long:T.int);
-      if(v2>4294967295){diag.at(Object.assign({},t,{col:t.col+d.length-1,pt:true}),296,[],true);v2=v2%4294967296}
+      if(v2>4294967295){diag.at(Object.assign({},t,{col:t.col+d.length-1,dc:d.length-1,pt:true}),296,[],true);v2=v2%4294967296}
       return num(ty.u?v2>>>0:v2|0,ty,t);
     }
     if(/^0[0-7]*[89]/.test(s)){diag.at(t,'bad octal digit '+/[89]/.exec(s)[0]);return num(0,T.int,t)}
@@ -783,8 +824,10 @@ function compileUnit(toks,diag,unitName){
           s={kind:'fn',type:fnT(T.int,[],false,false),name:t.v,ext:true,implicit:true};scopes[0][t.v]=s;
           U.refs[t.v]=U.refs[t.v]||t;return N('var',s.type,t,{sym:s});
         }
-        if(diag.kr)say1(pk(),[4,[t.v]]);else late(4,[t.v]);s={kind:'var',type:T.int,name:t.v,glob:true,dummy:true};scopes[scopes.length-1][t.v]=s;
+        if(gInit){gUnd=true;if(diag.kr)diag.ccw(pk(),'undeclared initializer name '+t.v);else diag.at(t,111,[t.v],true)} /* in a file-scope initializer: a warning, the name an int (f19-irix/realout/g1-g10.out, c1.out) */
+        else if(diag.kr)say1(pk(),[4,[t.v]]);else late(4,[t.v]);s={kind:'var',type:T.int,name:t.v,glob:true,dummy:true};scopes[scopes.length-1][t.v]=s;
       }
+      if(s.dummy&&gInit)gUnd=true;
       if(s.kind==='enumc')return num(s.v,T.int,t);
       if(s.kind==='typedef')syn(t);
       if(s.kind==='fn'||s.glob&&s.ext)U.refs[s.name]=U.refs[s.name]||t;
@@ -1111,7 +1154,7 @@ function compileUnit(toks,diag,unitName){
       if(acc('=')){
         if(ty.k==='fn'){diag.at(d.tk,61);throw new Stop()}
         if(sym.ext&&!top){diag.at(d.tk,'Block scope extern declaration may not have an initializer (ANSI 3.5.7)')}
-        var ini=initializer(sym.type,d.tk);
+        gInit=top;try{var ini=initializer(sym.type,d.tk)}finally{gInit=false}
         if(sym.type.k==='a'&&sym.type.n==null){sym.type=arr(sym.type.of,ini.count);}
         if(sym.glob){if(sym.init)diag.at(d.tk,'Redeclaration of external or static '+name+': duplicate initializers');sym.init=ini;sym.ext=false;U.defined[name]=true}
         else out.push({o:'init',sym:sym,ini:ini,line:d.tk.line});
@@ -1152,9 +1195,10 @@ function compileUnit(toks,diag,unitName){
         return 1;
       }
       var b3=acc('{');
-      var e=full(assign);
+      gUnd=false;var e=full(assign),cv=conv(e,ty,'init',e.tk||tk);
+      if(gInit&&gUnd&&!diag.errs){var ce=diag.kr?'constant expected':23;diag.at(pk(),ce);if(e.o!=='var'){diag.at(pk(),ce);diag.at(pk(),61)}} /* not a constant: accom's (and ccom's) errors after it and the conversion's messages, unless there were errors before (the real ones under qemu-irix, f19-irix/realout/g1-g10.out) */
       if(b3){acc(',');exp('}')}
-      items.push({off:off,ty:ty,e:conv(e,ty,'init',e.tk||tk),bits:bits});
+      items.push({off:off,ty:ty,e:cv,bits:bits});
       return 1;
     }
     count=one(ty,0,false);
@@ -2776,25 +2820,51 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   try{toks=preprocess(f,files,E?Object.assign({},opts,opts.kr?{marks:true}:{lmarks:true}):opts,diag)}catch(e){if(e instanceof Stop){if(onCpp)onCpp(false);return null}throw e}
   if(onCpp)onCpp(!!toks&&!diag.errs);
   if(!toks)return null;
+  function tline(T){var s='',at=[];T.forEach(function(t){s+=(t.wt!=null?t.wt:t.ws?' ':'').replace(/\0/g,' ');at.push(s.length);s+=(t.t==='ws'?'':t.t==='str'?'"'+t.v+(t.nl?'':'"'):t.t==='chr'?"'"+t.v+"'":t.v)+(t.ta||'').replace(/\0/g,' ')});return {s:s,at:at}} /* a line of the output: blanks as written */
+  function byLine(T){var G=[],g=null;T.forEach(function(t){if(t.t==='mark')return;if(!g||t.file!==g.f||t.line!==g.l)G.push(g={f:t.file,l:t.line,T:[]});g.T.push(t);if(t.mx)g.x=true});return G}
   if(E&&opts.kr){ /* /usr/lib/cpp's listing: "# 1" and then a line for each line of the file (a directive's empty), the text with the line's
     own indentation; where lines were skipped, nothing for them and "# n" where it goes on (cpp.c sayline) */
     var o=[],line=0,cur=null,last=null,seen={};
+    enter(f,1);
     function to(n){if(cur!==null)o.push(cur);for(var k=line+1;k<n;k++)o.push('');line=n;cur=''}
     function enter(f,n){if(cur!==null)o.push(cur);var first=!seen[f];seen[f]=1;o.push('# '+(first?1:n)+' "'+f+'"');last=f;line=first?1:n;cur=''}
     toks.forEach(function(t){
+      if(t.t==='mark'&&t.inc){if(t.ret){if(last!==t.file)enter(t.file,t.from+1)}else{if(line<t.from)to(t.from);enter(t.file,1)}return}
       if(t.t==='mark'){if(t.file!==last){enter(t.file,t.line);if(line===t.line)return}if(line<t.from)to(t.from);o.push(t.txt!=null?t.txt:'# '+t.line+(t.bare?'':' "'+t.file+'"'));if(t.nf){last=t.nf;seen[t.nf]=1}line=t.line;cur='';return}
       if(t.file!==last)enter(t.file,t.line);
       if(t.line!==line)to(t.line);
-      cur+=(cur===''?t.lead!==undefined?t.lead:typeof t.src==='string'?/^\s*/.exec(t.kt!=null?t.kt:t.src)[0]:'':t.wt!=null?t.wt:t.ws?' ':'')+(t.fnx?' ':'')+(t.pre||'')+(t.t==='str'?'"'+t.v+(t.nl?'':'"'):t.t==='chr'?"'"+t.v+"'":t.v)+(t.ta||''); /* blanks as written */
+      cur+=tline([t]).s;
     });
     if(cur!==null)o.push(cur);o.errs=diag.errs;return o;
   }
-  if(E){var o=[],line=0,cur='',last=null;toks.forEach(function(t){if(t.t==='mark'){if(last===null)o.push('# '+t.from+' "'+t.of+'"');if(cur)o.push(cur);cur='';o.push('# '+t.line+' "'+t.file+'"');last=t.file;line=t.line-1;return} /* #line */if(t.file!==last||t.line!==line){if(cur)o.push(cur);cur='';if(t.file!==last)o.push('# '+t.line+' "'+t.file+'"');else for(var k=line+1;k<t.line&&k<line+8;k++)o.push('');last=t.file;line=t.line}cur+=(cur&&t.ws?' ':'')+(t.t==='str'?'"'+t.v+'"':t.t==='chr'?"'"+t.v+"'":t.v)});if(cur)o.push(cur);o.errs=diag.errs;return o}
+  if(E){ /* acpp's listing (GNU cpp 1.35's rescan and output_line_command): "# 1 "x.c"", then a line for each line of the file as written, a
+    directive's empty, a comment a blank (its line breaks kept); lines skipped by #if give empty lines too, or "# N "x.c"" for 8 and more;
+    "# 1 "file"" into an #include'd file and "# N "x.c"" back for the #include line (the real one under qemu-irix, f19-irix/realout) */
+    var o=['# 1 "'+f+'"'],at=1,cur=null,last=f;
+    function fin(n){if(cur!==null){o.push(cur);at++;cur=null}while(at<=n){o.push('');at++}} /* the lines up to n done */
+    function mk(n,file){o.push('# '+n+' "'+file+'"');at=n;cur=null;last=file}
+    toks.forEach(function(t){
+      if(t.t==='mark'){
+        if(t.end)fin(t.line);
+        else if(t.sk){if(t.line-t.from>=8){fin(t.from-1);mk(t.line,t.file)}}
+        else if(t.inc){if(!t.ret)fin(t.from-1);mk(t.line,t.file)}
+        else{fin(t.from-1);mk(t.line,t.file)} /* #line */
+        return;
+      }
+      if(t.file!==last){fin(at-1);mk(t.line,t.file)}
+      if(t.line>at&&cur!==null){o.push(cur);at++;cur=null}
+      while(at<t.line){o.push('');at++}
+      cur=(cur||'')+tline([t]).s;
+    });
+    if(cur!==null)o.push(cur);o.errs=diag.errs;return o;
+  }
   if(diag.errs)return null; /* acpp failed: the driver stops there */
-  if(opts.kr){ /* -cckr: a line with a macro's text in it, for ccom's messages, as the -E listing has it; a string or character constant cut
-    by the end of its line is ccom's error (/usr/lib/cpp says nothing; the real ones under qemu-irix) */
-    var G=[],g=null;toks.forEach(function(t){if(!g||t.file!==g.f||t.line!==g.l)G.push(g={f:t.file,l:t.line,T:[]});g.T.push(t);if(t.mx)g.x=true});
-    G.forEach(function(g){if(!g.x)return;var s='',at=[];g.T.forEach(function(t){s+=(s===''?typeof t.src==='string'?/^\s*/.exec(t.kt!=null?t.kt:t.src)[0]:'':t.wt!=null?t.wt:t.ws?' ':'')+(t.fnx?' ':'')+(t.pre||'');at.push(s.length);s+=(t.t==='str'?'"'+t.v+(t.nl?'':'"'):t.t==='chr'?"'"+t.v+"'":t.v)+(t.ta||'')});g.T.forEach(function(t,k){t.kt=s;t.kc=at[k]})});
+  /* the line as the preprocessor gave it, for the front end's messages: accom shows acpp's line (macros replaced, a comment a blank; f18-irix/
+     realout/b1.out, f19-irix/realout/c1.out); -cckr: a line with a macro's text in it as the -E listing has it, a string or character constant
+     cut by the end of its line is ccom's error (/usr/lib/cpp says nothing; the real ones under qemu-irix) */
+  byLine(toks).forEach(function(g){if(opts.kr&&!g.x)return;var L=tline(g.T);g.T.forEach(function(t,k){t.kt=L.s;t.kc=L.at[k]})});
+  toks=toks.filter(function(t){return t.t!=='ws'});
+  if(opts.kr){
     toks.forEach(function(t){if(t.nl)diag.at(t,'newline in string or char constant')});
   }
   var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
@@ -2811,6 +2881,7 @@ function rebuild(src,say){ /* a unit again from what was kept */
   }
   var toks=preprocess(src.name,files,src.opts,diag);
   if(!toks)return null;
+  toks=toks.filter(function(t){return t.t!=="ws"});
   var U=compileUnit(toks,diag,src.name);
   if(diag.errs)return null;
   U.name=src.name;
