@@ -18,7 +18,7 @@
 'use strict';
 
 /* ---------- accom's messages, by number (its message table) ---------- */
-var MSG={4:'%s undefined',111:'undeclared initializer name %s',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
+var MSG={4:'%s undefined',156:'unsupported character escape \\%s, using %s',51:'illegal character: %s (octal)',314:'Trailing comma in enumeration is illegal: accepted as extension (ANSI C 3.5.2.2)',111:'undeclared initializer name %s',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
   33:'duplicate case in switch, %d',34:'duplicate default in switch',36:'empty character constant illegal(ANSI 3.1.3.4)',50:'illegal break',53:'illegal combination of pointer and integer, op %s',
   55:'illegal continue',58:'illegal function',60:'illegal indirection',61:'illegal initialization',63:'illegal member use: %s',66:'illegal pointer combination',67:'illegal pointer subtraction',
   76:'member of structure or union required',85:'null dimension',89:'operands of %s have 1) incompatible types or 2) disallowed type(s)',90:'pointer required',96:'redeclaration of %s',
@@ -41,7 +41,7 @@ var HDR={
   'stdio.h':'#ifndef __STDIO_H__\n#define __STDIO_H__\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\ntypedef unsigned fpos_t;\ntypedef struct {int _cnt;unsigned char *_ptr;unsigned char *_base;char _flag;char _file;} FILE;\n'+
     '#define _IOFBF 0000\n#define _IONBF 0004\n#define _IOLBF 0100\n#define _IOREAD 0001\n#define _IOWRT 0002\n#define _IOMYBUF 0010\n#define _IOEOF 0020\n#define _IOERR 0040\n#define _IORW 0200\n#define _SBFSIZ 8\n#define BUFSIZ 8192\n'+
     '#ifndef NULL\n#define NULL 0\n#endif\n#define EOF (-1)\n#define stdin (&_iob[0])\n#define stdout (&_iob[1])\n#define stderr (&_iob[2])\n#ifndef SEEK_SET\n#define SEEK_SET 0\n#define SEEK_CUR 1\n#define SEEK_END 2\n#endif\n'+
-    '#define FOPEN_MAX 100\n#define _NFILE FOPEN_MAX\n#define FILENAME_MAX 255\n#define TMP_MAX 17576\n#define _P_tmpdir "/usr/tmp/"\n#define L_tmpnam (sizeof(_P_tmpdir) + 15)\nextern FILE _iob[];\n'+
+    '#define FOPEN_MAX 100\n#define _NFILE FOPEN_MAX\n#define FILENAME_MAX 255\n#define TMP_MAX 17576\n#define _P_tmpdir "/usr/tmp/"\n#define L_tmpnam (sizeof(_P_tmpdir) + 15)\nextern FILE _iob[_NFILE];\n'+
     'int printf(const char *,...);int fprintf(FILE *,const char *,...);int sprintf(char *,const char *,...);int vprintf(const char *,char *);int vfprintf(FILE *,const char *,char *);int vsprintf(char *,const char *,char *);'+
     'int scanf(const char *,...);int fscanf(FILE *,const char *,...);int sscanf(const char *,const char *,...);int getchar(void);int putchar(int);int getc(FILE *);int putc(int,FILE *);int fgetc(FILE *);int fputc(int,FILE *);char *gets(char *);'+
     'FILE *tmpfile(void);char *tmpnam(char *);FILE *freopen(const char *,const char *,FILE *);'+
@@ -223,7 +223,7 @@ var HDR={
   'malloc.h':'#ifndef __MALLOC_H__\n#define __MALLOC_H__\n#define M_MXFAST 1\n#define M_NLBLKS 2\n#define M_GRAIN 3\n#define M_KEEP 4\n#define M_BLKSZ 5\n#define M_MXCHK 6\n#define M_FREEHD 7\n#define M_DEBUG 100\n#define M_LOG 101\n'+
     '#define M_LOGFILE 102\n#define M_LOGDEPTH 103\n#define MEM_SHARED 0x0001\n#define MEM_GROWABLE 0x0002\nvoid *malloc(unsigned);void free(void *);void *realloc(void *,unsigned);void *calloc(unsigned,unsigned);\n#endif',
   /* <stdarg.h> and <varargs.h>: their macros as IRIX's headers have them, on the arguments laid out in memory */
-  'stdarg.h':'#ifndef _VA_LIST_\n#define _VA_LIST_\ntypedef char *va_list;\n#endif\n#define va_end(__list)\n#define va_start(__list, __parmN) (__list = (char *) ( (__builtin_alignof(__parmN) == 8) ? (((int)&__parmN + sizeof(__parmN) + 8 - 1) & -8 ) : (((int)&__parmN + ((sizeof(__parmN) > 4)?sizeof(__parmN):4) + 4 - 1) & -4) ) )\n#define va_arg(__list, __mode) ((__mode *)(__list = (char *) ( (__builtin_alignof(__mode) == 8) ? (((int)__list + sizeof(__mode) + 8 - 1) & -8 ) : (((int)__list + ((sizeof(__mode) > 4)?sizeof(__mode):4) + 4 - 1) & -4) ) )) [-1]\n',
+  'stdarg.h':'#ifndef _VA_LIST_\n#define _VA_LIST_\ntypedef char *va_list;\n#endif\n#define va_end(__list)\n#define va_start(__list, __parmN) (__list = (char *) ( (__builtin_alignof(__parmN) == 8) ? (((int)&__parmN + sizeof(__parmN) + 8 - 1) & -8 ) : (((int)&__parmN + sizeof(__parmN) + 4 - 1) & -4) ) )\n#define va_arg(__list, __mode) ((__mode *)(__list = (char *) ( (__builtin_alignof(__mode) == 8) ? (((int)__list + sizeof(__mode) + 8 - 1) & -8 ) : (((int)__list + sizeof(__mode) + 4 - 1) & -4) ) )) [-1]\n',
   'varargs.h':'#ifndef _VA_LIST_\n#define _VA_LIST_\ntypedef char *va_list;\n#endif\n#define va_dcl int va_alist;\n#define va_start(__list) __list = (char *) &va_alist\n#define va_end(__list)\n#ifdef mips\n#define va_arg(__list, __mode) ((__mode *)(__list = (char *) ( (__builtin_alignof(__mode) == 8) ? (((int)__list + sizeof(__mode) + 8 - 1) & -8 ) : (((int)__list + sizeof(__mode) + 4 - 1) & -4) ) )) [-1]\n#else\n#define va_arg(list, mode) ((mode *)(list += sizeof(mode)))[-1]\n#endif\n',
   'gl/gl.h':'#ifndef __GL_GL_H__\n#define __GL_GL_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#ifndef FALSE\n#define FALSE 0\n#endif\n#ifndef TRUE\n#define TRUE 1\n#endif\n#define ATTRIBSTACKDEPTH 10\n#define VPSTACKDEPTH 8\n#define MATRIXSTACKDEPTH 32\n'+
     '#define NAMESTACKDEPTH 1025\n#define STARTTAG -2\n#define ENDTAG -3\n#define BLACK 0\n#define RED 1\n#define GREEN 2\n#define YELLOW 3\n#define BLUE 4\n#define MAGENTA 5\n#define CYAN 6\n#define WHITE 7\n#define PUP_CLEAR 0\n'+
@@ -389,18 +389,20 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
     say((cc?'ccom: ':'accom: ')+(warn?'Warning '+String(n).padStart(3)+': ':'Error: ')+(tk?tk.file+', line '+tk.line+': ':'')+m);
     where(tk,cc?'      ':'       ');
     if(cc&&D.errs>30){say('(ccom): '+(tk?tk.file+', line '+tk.line+': ':'')+'ccom: Internal: too many errors');where(tk,'      ');throw new Stop()} /* ccom: past 30, pcc's uerror() then cerror() (g1-irixcc/realout/t35.out) */
-    if(!cc&&!warn&&D.errs>=30){say('accom: Error: too many errors');throw new Stop()}
+    if(!cc&&!warn&&D.errs>50){D.fatal(tk,'accom: Internal: too many errors');throw new Stop()} /* accom: past 50 (g2-irix/realout/t36-A.out, t37-A.out) */
   };
   function where(tk,pre){ /* the line as it is (its tabs too), set in by the width of "accom: ", and dashes from there to the place, the tabs
                              counted from that column (the real accom, run under its own name as the driver runs it) */
-    if(tk&&tk.t==='eof'&&D.kr){say(pre+'END OF FILE');return} /* ccom at the end of its input (g1-irixcc/realout/s3.out, s9.out) */
+    if(tk&&tk.t==='eof'&&(D.kr||tk.eofl)){say(pre+'END OF FILE');return} /* ccom and accom at the end of their input (g1-irixcc/realout/s3.out, s9.out; g2-irix/realout/s3-A.out) */
     if(!tk||tk.src==null)return;
     var src=tk.kt!=null?tk.kt:tk.src,at=tk.kt!=null?tk.kc+(tk.dc||0):tk.col; /* the line as the preprocessor gave it (dc: a place inside the token) */
+    if(src.indexOf('\x01')>=0)src=src.slice(0,src.indexOf('\x01'))+'\\'; /* -cckr: a line a string goes on from, as far as its \ */
     var len=tk.pt||tk.t==='eof'?1:tk.t==='str'||tk.t==='chr'?tk.v.length+2:String(tk.v).length; /* the caret under the token's last character, where accom's reading stands */
     var col=detab(pre+src.slice(0,at+Math.max(0,len-1))).length;
     say(pre+src);
     say(pre+'-'.repeat(Math.max(0,col-pre.length))+'^');
   }
+  D.fatal=function(tk,m){D.errs++;say((D.kr?'(ccom): ':'(accom): ')+(tk?tk.file+', line '+tk.line+': ':'')+m);where(tk,D.kr?'      ':'       ')}; /* accom or ccom giving up, in its own form */
   D.ccw=function(tk,m){ /* cc -cckr: the traditional front end, /usr/lib/ccom, its warning in its own form (no number), set in by "ccom: " */
     if(D.nowarn)return;
     D.warns++;say('ccom: Warning: '+tk.file+', line '+tk.line+': '+m);where(tk,'      ');
@@ -422,6 +424,7 @@ function preprocess(mainName,files,opts,diag){
   var depth=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
      krEat: that #if's text, its macros replaced; krUnt: an unterminated call */
   function openQ(x){var q=null;for(var k=0;k<x.length;k++){var c=x.charAt(k);if(q){if(c==='\\')k++;else if(c===q)q=null}else if(c==='"'||c==="'")q=c;else if(c==='/'&&x.charAt(k+1)==='*'){var e=x.indexOf('*/',k+2);if(e<0)return false;k=e+1}}return !!q} /* the line ends in a string or character constant */
+  function cmtEnd(x,c){var q=null;for(var k=0;k<x.length;k++){var ch=x.charAt(k);if(c){if(x.substr(k,2)==='*/'){c=false;k++}}else if(q){if(ch==='\\')k++;else if(ch===q)q=null}else if(ch==='"'||ch==="'")q=ch;else if(x.substr(k,2)==='/*'){c=true;k++}}return c} /* the line ends inside a comment (one open at its start: c) */
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
@@ -440,8 +443,17 @@ function preprocess(mainName,files,opts,diag){
       if((opts.marks||opts.lmarks)&&live()!==wasOn){wasOn=!wasOn;if(wasOn){flush();out.push({t:'mark',sk:1,file:shown,line:prevLn,from:offAt})}else offAt=prevLn} /* -cckr -E: where skipped lines end */
       else if(opts.kr&&live()!==wasOn){wasOn=!wasOn;if(wasOn)krRs=true} /* -cckr -c: the same place, where cpp's "# N" line sets ccom's count again */
       prevLn=ln;
-      while(/\\$/.test(text)&&i<lines.length&&!(opts.kr&&!inComment&&!/^\s*#/.test(text)&&!openQ(text))){text=text.slice(0,-1)+lines[i++]} /* -cckr: /usr/lib/cpp joins
-        lines at a \ only in a directive (and a string); elsewhere it writes both lines as they are (f19-irix/realout/a3.out) */
+      while(/\\$/.test(text)&&i<lines.length){
+        if(opts.kr&&!inComment&&!/^\s*#/.test(text)){ /* -cckr: /usr/lib/cpp joins lines at a \ only in a directive; elsewhere it writes both
+          lines as they are (f19-irix/realout/a3.out), a string going on to the next line too: ccom reads it as one, without the \ and the line
+          break (\x01 here; g2-irix/realout/x1-KE.out, x2, x3, x7, x8; an escaped \ at the end does not, x5) */
+          if(openQ(text)&&/(^|[^\\])(\\\\)*\\$/.test(text)){text=text.slice(0,-1)+'\x01'+lines[i++];continue}
+          break;
+        }
+        if(!opts.kr&&cmtEnd(text,inComment))break; /* acpp: a \ at the end of a line inside a comment joins nothing: the comment's line
+          break stays (g2-irix/realout/x6-AE.out) */
+        text=text.slice(0,-1)+lines[i++];
+      }
       /* comments become a blank */
       var s='',k=0,q=null,cs=false;
       while(k<text.length){
@@ -688,6 +700,7 @@ function decode(s){ /* escapes: the bytes */
   var o=[];
   for(var i=0;i<s.length;i++){
     var c=s.charAt(i);
+    if(c==='\x01')continue; /* -cckr: a \ and line break inside it (preprocess) */
     if(c!=='\\'){o.push(s.charCodeAt(i)&255);continue}
     c=s.charAt(++i);
     var E={n:10,t:9,r:13,b:8,f:12,v:11,a:7,'\\':92,"'":39,'"':34,'?':63};
@@ -704,25 +717,39 @@ function compileUnit(toks,diag,unitName){
   if(diag.kr)for(var k0=0;k0<toks.length;k0++){var t0=toks[k0]; /* ccom takes a \ or a # as a name ("undeclared initializer name \", "... #": f19-irix/realout/a3.out, c2.out); ## is two of them */
     if(t0.t==='op'&&(t0.v==='\\'||t0.v==='#'))t0.t='id';
     else if(t0.t==='op'&&t0.v==='##'){toks.splice(k0,1,Object.assign({},t0,{t:'id',v:'#'}),Object.assign({},t0,{t:'id',v:'#',col:t0.col+1,kc:t0.kc!=null?t0.kc+1:t0.kc,wt:'',ws:false}))}}
+  else toks.forEach(illCh);
+  function illCh(t){ /* accom: a \ or @ is "illegal character" (warning 51) when its reader comes to it, and then a name of that character;
+                        a ` stops it: "Internal: yylex error" (the real one under qemu-irix: g2-irix/realout/z7-A.out, z8-A.out, h37-A.out, h38-A.out) */
+    if(t.t==='op'&&(t.v==='\\'||t.v==='@')){t.t='id';t.ill=true}else if(t.t==='op'&&t.v==='`')t.yyl=true}
+  function lexd(t){ /* accom has read up to t: the warnings for what it met on the way */
+    if(t.ill){t.ill=false;diag.at(t,51,[t.v.charCodeAt(0).toString(8).padStart(3,'0')],true)}
+    if(t.yyl){diag.fatal(t,'accom: Internal: yylex error, character '+t.v.charCodeAt(0).toString(8).padStart(3,'0')+' (octal)');throw new Stop()}
+  }
   var p=0,EOF={t:'eof',v:'',file:unitName,line:toks.length?toks[toks.length-1].line:1,col:0,src:null};
   if(toks.length){var lt=toks[toks.length-1];EOF.src=lt.src;EOF.col=lt.src?lt.src.length:0;if(lt.kt!=null){EOF.kt=lt.kt;EOF.kc=lt.kt.length}}
-  if(diag.kr&&toks.eofLine)EOF.line=toks.eofLine; /* ccom: the line after the file's last */
-  function pk(o){return toks[p+(o||0)]||EOF}
-  function nx(){return toks[p++]||EOF}
+  if(toks.eofLine)EOF.line=toks.eofLine;EOF.eofl=true; /* ccom and accom: the line after the file's last (g1-irixcc/realout/s3.out; g2-irix/realout/s3-A.out) */
+  function pk(o){var t=toks[p+(o||0)]||EOF;if(!o&&(t.ill||t.yyl))lexd(t);return t}
+  function nx(){var t=toks[p++]||EOF;if(t.ill||t.yyl)lexd(t);return t}
   function isOp(v,o){var t=pk(o);return t.t==='op'&&t.v===v}
   function acc(v){if(isOp(v)){p++;return true}return false}
   /* cc -cckr: /usr/lib/ccom is yacc's (pcc's cgram.y): after a syntax error it gives no new one until three tokens have been taken (yacc's
      yyerrflag), and goes on from where its grammar has "error" (stmt, declaration, compileUnit's loop: ccom's own tables, the real one under
-     qemu-irix); okAt: the first token whose error is said again */
-  var okAt=0;
-  function said(t){var i=t===pk()?p:toks.indexOf(t);if(i<0)i=p-1;if(i>=okAt)diag.at(t,'syntax error')}
-  function syn(t){t=t||pk();if(!diag.kr){diag.at(t,'syntax error');throw new Stop()}said(t);var i=t===pk()?p:toks.indexOf(t);p=i<0?p-1:i;throw new SynErr()} /* the token in error is yacc's lookahead, not yet taken */
+     qemu-irix); okAt: the first token whose error is said again. The default cc's /usr/lib/accom is yacc's too, with "error" in fewer
+     places (its own tables, read from the binary: before a statement, "error ;" only; at file level the rest of the file; in a parameter list
+     the rest of the file too; the real one under qemu-irix, g2-irix/realout/*-A.out) */
+  var okAt=0,lost=0; /* lost: accom gave up a block it had begun (its declarations); at the function's end it says goodbye */
+  var strErr=false,MTS='Missing trailing ; in struct/union element list'; /* -cckr: a struct left open by a syntax error in its members */
+  var INCX='Incomplete external data declaration (missing storage class) or function definition missing () before {function body}';
+  function la(){var t=pk();return t.t==='str'?Object.assign({},t,{pt:true}):t} /* accom: where it stands at the lookahead (a string at its quote) */
+  function said(t){var i=t===pk()?p:toks.indexOf(t);if(i<0)i=p-1;if(i>=okAt)diag.at(t.t==='str'?Object.assign({},t,{pt:true}):t,'syntax error')} /* a string at its quote, its text not yet read (g2-irix/realout/h22-A.out, h22-K.out) */
+  function syn(t){t=t||pk();said(t);var i=t===pk()?p:toks.indexOf(t);p=i<0?p-1:i;throw new SynErr()} /* the token in error is yacc's lookahead, not yet taken */
+  function dropAll(){while(pk().t!=='eof')drop();throw new Stop()} /* accom: the rest of the file passed over (its reader still meets what is in it) */
   function drop(){ /* a token passed over in recovery; ccom reads a string's text only when it uses it (pcc's scan.c and getstr), so a string
                       passed over leaves its text, from after its quote, to be read as tokens (f19-irix/realout/k1.out, g1-irixcc/realout/q4.out) */
     var t=toks[p];if(t.t!=='str'||t.kt==null){p++;return}
     var j=p+1;while(j<toks.length&&toks[j].file===t.file&&toks[j].line===t.line&&toks[j].kt===t.kt)j++;
-    var R=lexLine(t.kt.slice(t.kc+1),t.file,t.line,diag,t.src);
-    R.forEach(function(q){q.kt=t.kt;q.kc=t.kc+1+q.col;q.col=q.kc;if(q.t==='str'){q.pt=true;q.rl=true}if(q.t==='op'&&q.v==='\\')q.t='id'});
+    var R=lexLine(t.kt.slice(t.kc+1),t.file,t.line,diag.kr?diag:{kr:true},t.src);
+    R.forEach(function(q){q.kt=t.kt;q.kc=t.kc+1+q.col;q.col=q.kc;if(q.t==='str'){q.pt=true;q.rl=true}if(!diag.kr)illCh(q);else if(q.t==='op'&&q.v==='\\')q.t='id'});
     toks.splice.apply(toks,[p,j-p].concat(R));
   }
   function exp(v){if(!acc(v))syn()}
@@ -741,7 +768,8 @@ function compileUnit(toks,diag,unitName){
       if(t.t!=='id')break;
       if(/^(typedef|extern|static|auto|register)$/.test(t.v)){st=t.v;p++;any=true;continue}
       if(/^(const|volatile)$/.test(t.v)){p++;any=true;continue}
-      if(/^(char|short|int|long|float|double|signed|unsigned|void)$/.test(t.v)){n[t.v]=(n[t.v]||0)+1;p++;any=true;continue}
+      if(/^(char|short|int|long|float|double|signed|unsigned|void)$/.test(t.v)){if(base&&diag.kr)break; /* ccom: no type word after a struct's: an
+        error where its declarator goes (its tables; g2-irix/realout/u13-K.out) */n[t.v]=(n[t.v]||0)+1;p++;any=true;continue}
       if(t.v==='struct'||t.v==='union'){p++;base=structSpec(t.v==='union');any=true;continue}
       if(t.v==='enum'){p++;base=enumSpec();any=true;continue}
       if(!base&&!Object.keys(n).length&&!KW[t.v]){var s=look(t.v);if(s&&s.kind==='typedef'){p++;base=s.type;any=true;continue}}
@@ -768,10 +796,21 @@ function compileUnit(toks,diag,unitName){
       if(!S||S.done){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};if(tag)tags[tags.length-1][tag]=S}
       p++;
       var bit=0; /* where the next member goes, in bits from the start */
-      while(!isOp('}')){
-        var sp=specs();if(!sp)syn();
+      mem:while(!isOp('}')){
+        var sp=specs();if(!sp){if(diag.kr)strErr=true;syn()} /* -cckr: ccom's member list has no "error": it leaves the struct open (below) */
+        if(diag.kr&&isOp('}')){diag.ccw(pk(),MTS);break} /* -cckr: a type with no member, and no ; before the } (g2-irix/realout/u3-K.out) */
+        var cm=false;
         do{
-          var d=isOp(':')?{name:null,type:sp.type,tk:pk()}:declarator(sp.type,false),t=d.type,al=align(t),off;
+          var d;
+          if(isOp(':'))d={name:null,type:sp.type,tk:pk()};
+          else try{d=declarator(sp.type,false)}catch(e){ /* -cckr: ccom's "error" as a member's declarator: after a , the list goes on; after
+            the type, its empty "optsemi" (the warning) and tokens passed over up to the } (its own tables, g1-irixcc/yacc/att.py; g2-irix/
+            realout/u10-K.out) */
+            if(!(e instanceof SynErr)||!diag.kr)throw e;
+            okAt=p+3;if(cm)continue;
+            diag.ccw(pk(),MTS);while(!isOp('}')){if(pk().t==='eof')throw new Stop();drop()}okAt=p+3;break mem;
+          }
+          var t=d.type,al=align(t),off;
           if(acc(':')){ /* a bit-field: as the MIPS lays them out, from the high-order end of a unit of its type, never across a unit's end */
             var wt=pk(),w=constInt(condExpr(),wt),us=t.sz*8;
             if(t.k!=='i'||t.sz>4){diag.at(wt,57);throw new Stop()}
@@ -790,7 +829,9 @@ function compileUnit(toks,diag,unitName){
             else{off=Math.ceil(Math.ceil(bit/8)/al)*al;S.fields.push({name:d.name,type:t,off:off});bit=(off+t.sz)*8}
             S.al=Math.max(S.al,al);
           }
-        }while(acc(','));
+        }while(acc(',')&&(cm=true));
+        if(diag.kr&&!isOp(';')){diag.ccw(pk(),MTS);if(isOp('}'))break;strErr=true} /* -cckr: ccom takes a member list's last ; as optional, with a
+          warning; anything else there leaves the struct open: its next declarator says goodbye (g2-irix/realout/u1-K.out, u2, u13, u14) */
         exp(';');
       }
       p++;
@@ -811,6 +852,7 @@ function compileUnit(toks,diag,unitName){
         if(acc('='))v=constInt(condExpr(),t);
         scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;
         if(!acc(','))break;
+        if(isOp('}')&&!diag.kr)diag.at(pk(),314,null,true); /* accom (g2-irix/realout/u11-A.out) */
       }
       exp('}');
       if(tag)tags[tags.length-1][tag]={k:'i',sz:4,u:false,n:'int',en:true};
@@ -847,7 +889,8 @@ function compileUnit(toks,diag,unitName){
   }
   function params(){ /* after the (: a prototype, an identifier list, or nothing */
     var r={types:[],names:[],tks:[],va:false,proto:false,knr:false};
-    try{return params1(r)}catch(e){if(!(e instanceof SynErr))throw e}
+    try{return params1(r)}catch(e){if(!(e instanceof SynErr))throw e;if(!diag.kr)dropAll()} /* accom: its "( error )" is followed by
+       another error it cannot leave: the rest of the file goes (its tables; g2-irix/realout/n2-A.out, n3-A.out, r16-A.out, h33-A.out) */
     /* -cckr: ccom's "error" in the list: tokens passed over up to a , (a name may follow) or the ) that ends it (ccom's own tables, g1-irixcc/
        yacc/tr.py; the real one under qemu-irix: g1-irixcc/realout/n2.out, n3.out, r16.out) */
     r.knr=true;r.proto=false;var bad=true;
@@ -921,14 +964,18 @@ function compileUnit(toks,diag,unitName){
     if(/^0[0-7]*[89]/.test(s)){diag.at(t,'bad octal digit '+/[89]/.exec(s)[0]);return num(0,T.int,t)}
     syn(t);
   }
+  function esc(t){ /* accom: an escape it does not know, said as it reads the string (g2-irix/realout/x5-A.out) */
+    if(diag.kr)return;
+    for(var i=0;i<t.v.length;i++)if(t.v.charAt(i)==='\\'){var c=t.v.charAt(++i);if(c&&!/[ntrbfva\\'"?0-7x]/.test(c))diag.at(Object.assign({},t,{pt:true,dc:i+1}),156,[c,c],true)}
+  }
   function primary(){
     var t=nx();
     if(t.t==='pnum')return pnum(t);
     if(t.t==='chr'){var b=decode(t.v);if(!b.length)diag.at(t,36);else if(b.length>1)diag.at(t,235,null,true);return num(charVal(t.v)|0,T.int,t)}
     if(t.t==='str'){
-      if(t.rl&&t.nl)diag.at(Object.assign({},t,{dc:t.v.length+1}),'newline in string or char constant'); /* -cckr: a string read from a passed-over one's text, said as ccom reads it (g1-irixcc/realout/q4.out) */
-      var bytes=decode(t.v);
-      while(pk().t==='str')bytes=bytes.concat(decode(nx().v));
+      if(t.nl&&(t.rl||diag.kr))diag.at(t.rl?Object.assign({},t,{dc:t.v.length+1}):t,'newline in string or char constant'+(diag.kr?'':'(ANSI 3.1.4)')); /* a string read from a passed-over one's text, said as ccom and accom read it (g1-irixcc/realout/q4.out, q4-A.out) */
+      esc(t);var bytes=decode(t.v);
+      while(pk().t==='str'){var t2=nx();esc(t2);bytes=bytes.concat(decode(t2.v))}
       bytes.push(0);
       var id=U.strs.length;U.strs.push(bytes);U.order.push({s:id});
       return N('str',arr(T.char,bytes.length),t,{id:id,lv:true});
@@ -1029,7 +1076,7 @@ function compileUnit(toks,diag,unitName){
   function conv(e,ty,why,t){ /* assignment conversion, with accom's warnings */
     e=rv(e);
     var op=why==='return'?'RETURN':'=';
-    if(ty.k==='s'){if(e.ty!==ty){diag.at(why==='arg'?t:pk(),89,['=']);throw new Stop()}return e}
+    if(ty.k==='s'){if(e.ty!==ty){diag.at(why==='arg'?t:pk(),diag.kr?'operands of '+op+' have incompatible types':89,[op]);throw new Stop()}return e} /* a struct returned from 0: RETURN; ccom in pcc's words (g2-irix/realout/h7-A.out, h7-K.out) */
     if(isArith(ty)&&isArith(e.ty))return cast(e,ty);
     if(isPtr(ty)&&isPtr(e.ty)){if(!same(ty,e.ty)&&!(ty.to.k==='v'||e.ty.to.k==='v'))diag.at(t,66,null,true);return e.ty===ty?e:N('cast',ty,e.tk,{a:e})}
     if(why==='arg'&&(isPtr(ty)&&isInt(e.ty)||isInt(ty)&&isPtr(e.ty))){if(!(e.o==='num'&&e.v===0))diag.at(t,53,['='],true);return N('cast',ty,e.tk,{a:e})}
@@ -1178,8 +1225,12 @@ function compileUnit(toks,diag,unitName){
     try{r=stmt0()}
     catch(e){ /* -cckr: ccom's "statement: error SM | error RC": tokens passed over up to a ; or a } it takes (g1-irixcc/realout/e3-e5, q2-q4) */
       if(!(e instanceof SynErr))throw e;
-      scopes.length=n[0];tags.length=n[1];loops=n[2];switches.length=n[3];
-      while(!isOp(';')&&!isOp('}')){if(pk().t==='eof')throw new Stop();drop()}
+      if(!diag.kr&&scopes.length>n[0])lost++; /* accom: a block given up in its declarations stays open to it: what it declared there is
+                                                   still known (g2-irix/realout/z6-A.out, z10-A.out) */
+      else{scopes.length=n[0];tags.length=n[1]}
+      loops=n[2];switches.length=n[3];
+      while(!isOp(';')&&!(diag.kr&&isOp('}'))){if(pk().t==='eof')throw new Stop();drop()} /* accom: "error ;" alone, a } passed over too
+                                                   (its tables; g2-irix/realout/s9-A.out, h36-A.out) */
       okAt=p+3;p++;r={o:'nop'};
     }
     if(r&&r.line==null){r.line=t.line}return r;
@@ -1273,16 +1324,21 @@ function compileUnit(toks,diag,unitName){
       if(top&&pk().t==='id'&&isOp('(',1))sp={st:null,type:T.int,tk:pk(),implicit:true}; /* main() { ... } */
       else if(top&&diag.kr&&(pk().t==='id'&&!KW[pk().v]||isOp('*')||isOp('(')))sp={st:null,type:T.int,tk:pk()}; /* ccom: no type at all is int's (its
         empty oattributes): r = 2; x; (g1-irixcc/realout/k2.out, m1.out, f19-irix/realout/m7.out) */
+      else if(top&&!diag.kr&&pk().t==='id'&&!KW[pk().v]){if(declarator(T.int,false).type.k!=='fn')diag.at(la(),INCX);syn()} /* accom: a
+        name with no type at file level can only begin a function definition: z = 2; z; a b; (g2-irix/realout/s2-A.out, h14, h20, h21) */
       else syn();
     }
     if(acc(';'))return out;
+    var first=true;
     for(;;){try{
-      var d=declarator(sp.type,false),ty=d.type,name=d.name;
+      var p1=p,d=declarator(sp.type,false),ty=d.type,name=d.name,bare=p-p1===1&&!sp.implicit,inited=false;
+      if(strErr){diag.fatal(pk(),'cannot recover from earlier errors: goodbye!');throw new Stop()} /* ccom: pcc's cerror after errors (g2-irix/realout/u1-K.out, u8, u9, u14, u18) */
       if(sp.st==='typedef'){scopes[scopes.length-1][name]={kind:'typedef',type:ty};if(acc(','))continue;exp(';');return out}
       if(ty.k==='v'){diag.at(d.tk,117,[name]);throw new Stop()}
       if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart())){funcDef(d,sp);return out}
       var sym=top?globalSym(name,ty,d.tk,sp.st):newLocal(name,ty,d.tk,sp.st);
       if(acc('=')){
+        inited=true;
         if(ty.k==='fn'){diag.at(d.tk,61);throw new Stop()}
         if(sym.ext&&!top){diag.at(d.tk,'Block scope extern declaration may not have an initializer (ANSI 3.5.7)')}
         gInit=top;try{var ini=initializer(sym.type,d.tk)}finally{gInit=false}
@@ -1293,8 +1349,13 @@ function compileUnit(toks,diag,unitName){
       if(sym.type.k==='a'&&sym.type.n==null&&sym.local){diag.at(d.tk,"size of array "+name+" is required unless 'extern' specified");throw new Stop()}
       if(sym.type.k==='s'&&!sym.type.done&&!sym.ext&&ty.k!=='p'){diag.at(d.tk,'Tentative definition with internal linkage must not be an incomplete type. (ANSI C 3.7.2)');throw new Stop()}
       if(acc(','))continue;
+      if(top&&!diag.kr&&first&&!inited&&!isOp(';')){ /* accom: its first declarator at file level followed by anything else is taken as
+        a function definition's head first (g2-irix/realout/e8-A.out, h13, h16, h17, h22, h23) */
+        if(bare)diag.at(la(),'X '+name+' { } ,for any X, is illegal function definition. () missing. (ANSI 3.7.1)');
+        if(ty.k!=='fn')diag.at(la(),INCX);
+      }
       exp(';');return out;
-    }catch(e){if(!(e instanceof SynErr)||top&&fnNow)throw e;if(declErr())continue;return out}}
+    }catch(e){if(!(e instanceof SynErr)||!diag.kr||top&&fnNow)throw e;if(declErr())continue;return out}finally{first=false}}
   }
   function declErr(){ /* -cckr: ccom's "error" in place of a declarator after a declaration's type: with a ; there it takes error ; as a declarator
                          that still wants its =, otherwise it passes over tokens up to the , that goes on with the list or the ; that ends it (ccom's
@@ -1353,7 +1414,7 @@ function compileUnit(toks,diag,unitName){
     var ty=d.type,ps=d.params||{types:[],names:[],tks:[]};
     if(ty.knr){ /* the parameters' types, declared before the { */
       var kt={};
-      while(isDeclStart()){var s=specs();do{var pd=declarator(s.type,false),pt=pd.type;if(ps.names.indexOf(pd.name)<0){if(diag.kr)diag.at(pk(),'declared argument '+pd.name+' is missing');else diag.at(pd.tk,'"'+pd.name+'" in argument declaration list is not in list of argument names')} /* ccom's words, at the token after the name (g1-irixcc/realout/n2.out) */kt[pd.name]=pt.k==='a'?ptr(pt.of):pt.k==='fn'?ptr(pt):pt}while(acc(','));exp(';')}
+      while(isDeclStart()){var s=specs();if(isOp(';')){if(!diag.kr)diag.at(pk(),'No parameter mentioned');p++;continue} /* a type alone: accom's error, ccom says nothing (g2-irix/realout/u12-A.out, u12-K.out) */do{var pd=declarator(s.type,false),pt=pd.type;if(ps.names.indexOf(pd.name)<0){if(diag.kr)diag.at(pk(),'declared argument '+pd.name+' is missing');else diag.at(pd.tk,'"'+pd.name+'" in argument declaration list is not in list of argument names')} /* ccom's words, at the token after the name (g1-irixcc/realout/n2.out) */kt[pd.name]=pt.k==='a'?ptr(pt.of):pt.k==='fn'?ptr(pt):pt}while(acc(','));exp(';')}
       ty=fnT(ty.ret,ps.names.map(function(n){return kt[n]||T.int}),false,false);ty.knr=true;
     }
     var sym=globalSym(d.name,ty,d.tk,sp.st);
@@ -1369,19 +1430,24 @@ function compileUnit(toks,diag,unitName){
       if(ty.knr&&pt.k==='f'&&pt.sz===4)l.fromDouble=true; /* a K&R float parameter came as a double */
       F.params.push(l);scopes[scopes.length-1][n]=l;
     });
-    U.order.push({fn:F});F.l0=pk().line;F.body=block(false);F.l1=toks[p-1].line;U.order.push({fe:F});
+    U.order.push({fn:F});F.l0=pk().line;F.body=block(false);if(lost){diag.fatal(toks[p-1],'cannot recover from earlier errors: goodbye!');throw new Stop()} /* accom: a block given up (above) and its function then ended (g2-irix/realout/h12-A.out, z5, z6, z9, z10) */
+    F.l1=toks[p-1].line;U.order.push({fe:F});
     scopes.pop();tags.pop();
     gotos.forEach(function(g){if(!labels[g.v])diag.at(g,'goto label '+g.v+' undefined')});
     U.funcs[d.name]=F;fnNow=null;
   }
   try{
     while(pk().t!=='eof'){
-      if(acc(';'))continue;
+      if(diag.kr&&acc(';'))continue; /* accom: a ; alone at file level is an error, after a function's } too (g2-irix/realout/p1-A.out, z1, z2) */
       var p0=p;
       try{declaration(true)}
       catch(e){ /* -cckr: ccom's "external_def: error": tokens passed over up to one that can begin a definition (g1-irixcc/realout/k2.out, m2.out,
                    q1.out; f19-irix/realout/k2.out, m2.out) */
         if(!(e instanceof SynErr))throw e;
+        if(!diag.kr){if(pk().t==='str')p++;dropAll()} /* accom: "error" at file level wants only the end of the file (a string,
+                   ) or ] in error it takes whole: its tables; g2-irix/realout/e1-A.out, p1, s1, h22) */
+        if(strErr&&fnNow)while(pk().t!=="eof"&&!isOp(";")&&!isOp(","))drop(); /* -cckr: a struct member error inside a function: ccom's "error" as
+                   the definition's declarator, the tokens up to its ; passed over (its tables; g2-irix/realout/u9-K.out) */
         scopes.length=1;tags.length=1;fnNow=null;loops=0;switches.length=0;if(p===p0)drop();
         while(pk().t!=='eof'&&!(pk().t==='id'&&(!KW[pk().v]||isDeclStart())||isOp('*')||isOp('(')||isOp(';')))drop();
         okAt=p+3;
@@ -1789,6 +1855,12 @@ lib('write','i',function*(a,X){
   if(d&&d.p){if(!d.w){X.errno=9;return -1}if(!d.p.readers){yield* X.deliver(13);X.errno=32;return -1}}
   else if(!d||d.o&&!d.o.wr||d.std===0||d.f&&!d.f.wr){X.errno=9;return -1}
   for(var i=0;i<n;i++)s+=String.fromCharCode(X.M.L8(b+i));
+  if(d.p&&d.p.data.length+s.length>PIPSIZ&&Object.keys(X.fds).filter(function(k){return X.fds[k].p===d.p&&!X.fds[k].w}).length>=d.p.readers){
+    /* a full pipe whose every reader is this process: the writer waits for room that never comes, until a signal it catches (it then
+       has written what fitted). Unverified (source): SVR3's pipe write (sleeps while the pipe holds PIPE_MAX, 10240 bytes) */
+    var fit=Math.max(0,PIPSIZ-d.p.data.length);d.p.data+=s.slice(0,fit);X.woke=false;
+    for(;;){yield {sleep:250};if(X.woke){if(fit)return fit;X.errno=4;return -1}}
+  }
   if(d.p)d.p.data+=s;
   else if(d.std)X.wout(d.std,s);
   else if(d.f)X.fout(d.a,s,'w');
@@ -3549,13 +3621,13 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   try{toks=preprocess(f,files,E?Object.assign({},opts,opts.kr?{marks:true}:{lmarks:true}):opts,diag)}catch(e){if(e instanceof Stop){if(onCpp)onCpp(false);return null}throw e}
   if(onCpp)onCpp(!!toks&&!diag.errs);
   if(!toks)return null;
-  function tline(T){var s='',at=[];T.forEach(function(t){s+=(t.wt!=null?t.wt:t.ws?' ':'').replace(/\0/g,' ');at.push(s.length);s+=(t.t==='ws'?'':t.t==='str'?'"'+t.v+(t.nl?'':'"'):t.t==='chr'?"'"+t.v+"'":t.v)+(t.ta||'').replace(/\0/g,' ')});return {s:s,at:at}} /* a line of the output: blanks as written */
+  function tline(T){var s='',at=[];T.forEach(function(t){s+=(t.wt!=null?t.wt:t.ws?' ':'').replace(/\0/g,' ');at.push(s.length);s+=(t.t==='ws'?'':t.t==='str'?'"'+t.v.replace(/\x01/g,'\\\n')+(t.nl?'':'"'):t.t==='chr'?"'"+t.v.replace(/\x01/g,'\\\n')+"'":t.v)+(t.ta||'').replace(/\0/g,' ')});return {s:s,at:at}} /* a line of the output: blanks as written */
   function byLine(T){var G=[],g=null;T.forEach(function(t){if(t.t==='mark')return;if(!g||t.file!==g.f||t.line!==g.l)G.push(g={f:t.file,l:t.line,T:[]});g.T.push(t);if(t.mx)g.x=true});return G}
   if(E&&opts.kr){ /* /usr/lib/cpp's listing: "# 1" and then a line for each line of the file (a directive's empty), the text with the line's
     own indentation; where lines were skipped, nothing for them and "# n" where it goes on (cpp.c sayline) */
     var o=[],line=0,cur=null,last=null,seen={};
     enter(f,1);
-    function to(n){if(cur!==null)o.push(cur);for(var k=line+1;k<n;k++)o.push('');line=n;cur=''}
+    function to(n){if(cur!==null){o.push(cur);line+=cur.split('\n').length-1}for(var k=line+1;k<n;k++)o.push('');line=n;cur=''}
     function enter(f,n){if(cur!==null)o.push(cur);var first=!seen[f];seen[f]=1;o.push('# '+(first?1:n)+' "'+f+'"');last=f;line=first?1:n;cur=''}
     toks.forEach(function(t){
       if(t.t==='mark'&&t.inc){if(t.ret){if(last!==t.file)enter(t.file,t.from+1)}else{if(line<t.from)to(t.from);enter(t.file,1)}return}
@@ -3594,9 +3666,9 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   byLine(toks).forEach(function(g){if(opts.kr&&!g.x)return;var L=tline(g.T);g.T.forEach(function(t,k){t.kt=L.s;t.kc=L.at[k]})});
   toks=toks.filter(function(t){return t.t!=='ws'});
   if(opts.kr){
-    toks.forEach(function(t){if(t.nl)diag.at(t,'newline in string or char constant')});
+    toks.forEach(function(t){if(t.nl&&t.t!=='str')diag.at(t,'newline in string or char constant')}); /* a string's when ccom reads it (primary): one passed over says nothing (g2-irix/realout/x5-KE.out) */
   }
-  if(opts.kr){var KL=keep[f]||[];toks.eofLine=KL.length-(KL.length&&KL[KL.length-1]===''?1:0)+1}
+  var KL=keep[f]||[];toks.eofLine=KL.length-(KL.length&&KL[KL.length-1]===''?1:0)+1;
   var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
   if(diag.errs)return null;
   return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi,kr:!!opts.kr}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};

@@ -35,8 +35,8 @@ Phosphor.setup(function(P){
      varargs.h, setjmp.h, fcntl.h and those from bstring.h on as the IRIX 4.0.5 maintenance release's development headers have them;
      sys/ from eoe1) */
   sys('/usr/include/sys','d',{});
-  [['assert.h',1742],['ctype.h',3122],['errno.h',1634],['fcntl.h',1266],['float.h',3931],['gl/device.h',20442],['gl/gl.h',40398],['limits.h',5221],['malloc.h',4187],['math.h',10781],['sgimath.h',943],['memory.h',1365],['setjmp.h',3511],['signal.h',2305],
-   ['stdarg.h',1991],['stdio.h',8801],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/fcntl.h',3509],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634],
+  [['assert.h',1742],['ctype.h',3122],['errno.h',1634],['fcntl.h',1266],['float.h',3932],['gl/device.h',20442],['gl/gl.h',40398],['limits.h',5221],['malloc.h',4187],['math.h',10781],['sgimath.h',943],['memory.h',1365],['setjmp.h',3511],['signal.h',2305],
+   ['stdarg.h',1941],['stdio.h',8802],['stdlib.h',4020],['string.h',3072],['strings.h',380],['sys/errno.h',8301],['sys/fcntl.h',3509],['sys/signal.h',12968],['sys/types.h',3879],['time.h',2944],['unistd.h',5939],['varargs.h',1634],
    ['bstring.h',1124],['dirent.h',1324],['grp.h',1457],['locale.h',2889],['pwd.h',2498],['search.h',2042],['stddef.h',1857],['utime.h',488],
    ['sys/dirent.h',901],['sys/stat.h',2831],['sys/time.h',3802],['sys/times.h',845],['sys/utsname.h',804],['sys/wait.h',4920]].forEach(function(h){
     var p='/usr/include/'+h[0];sys(p,'f',{size:h[1],mode:'-r--r--r--',later:['include.js'],body:function(){var T=P.irixInclude&&P.irixInclude[p];return T?T.slice():[]}});
