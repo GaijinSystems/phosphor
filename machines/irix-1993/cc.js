@@ -315,14 +315,20 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
     if(warn)D.warns++;else D.errs++;
     var m=typeof n==='number'?fmtMsg(n,args||[]):n;
     say('accom: '+(warn?'Warning '+String(n).padStart(3)+': ':'Error: ')+(tk?tk.file+', line '+tk.line+': ':'')+m);
-    if(tk&&tk.src!=null){ /* the line as it is (its tabs too), set in by the width of "accom: ", and dashes from there to the place, the tabs
-                             counted from that column (the real accom, run under its own name as the driver runs it) */
-      var len=tk.pt||tk.t==='eof'?1:tk.t==='str'||tk.t==='chr'?tk.v.length+2:String(tk.v).length; /* the caret under the token's last character, where accom's reading stands */
-      var pre='       ',col=detab(pre+tk.src.slice(0,tk.col+Math.max(0,len-1))).length;
-      say(pre+tk.src);
-      say(pre+'-'.repeat(Math.max(0,col-pre.length))+'^');
-    }
+    where(tk,'       ');
     if(!warn&&D.errs>=30){say('accom: Error: too many errors');throw new Stop()}
+  };
+  function where(tk,pre){ /* the line as it is (its tabs too), set in by the width of "accom: ", and dashes from there to the place, the tabs
+                             counted from that column (the real accom, run under its own name as the driver runs it) */
+    if(!tk||tk.src==null)return;
+    var len=tk.pt||tk.t==='eof'?1:tk.t==='str'||tk.t==='chr'?tk.v.length+2:String(tk.v).length; /* the caret under the token's last character, where accom's reading stands */
+    var col=detab(pre+tk.src.slice(0,tk.col+Math.max(0,len-1))).length;
+    say(pre+tk.src);
+    say(pre+'-'.repeat(Math.max(0,col-pre.length))+'^');
+  }
+  D.ccw=function(tk,m){ /* cc -cckr: the traditional front end, /usr/lib/ccom, its warning in its own form (no number), set in by "ccom: " */
+    if(D.nowarn)return;
+    D.warns++;say('ccom: Warning: '+tk.file+', line '+tk.line+': '+m);where(tk,'      ');
   };
   return D;
 }
@@ -336,13 +342,18 @@ function preprocess(mainName,files,opts,diag){
   if(opts.ansi){['sgi','mips','host_mips','unix','SVR3','SYSTYPE_SYSV','MIPSEB','LANGUAGE_C','__EXTENSIONS__'].forEach(function(m){delete macros[m]});def('__STDC__','1')}
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
-  var depth=0,krOpen=0;
+  var depth=0,krOpen=0,krMis=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated) */
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
     var cond=[],i=0,chunk=[],kn=kname||name;
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
-    var inComment=false,cline=0;
+    var inComment=false,cline=0,eat=false;
+    /* /usr/lib/cpp (cc -cckr) reads an #if with yacc: a syntax error makes it true (yyparse gives 1). "defined" with no name before the end of
+       the line leaves the lines after it skipped as well (yylex.c raises flslvl until a name comes), up to the next #endif or #else. After a
+       macro call in it that it cannot take (argument mismatch, unterminated) it reads on: the lines after it are the program's, up to the next
+       line with # in its first column, which goes into the #if as a syntax error, and then the #if is true (none by the end: nothing more).
+       cpp.c, cpy.y, yylex.c; the real one under qemu-irix */
     while(i<lines.length){
       var ln=i+1,raw=lines[i++],text=raw;
       while(/\\$/.test(text)&&i<lines.length){text=text.slice(0,-1)+lines[i++]}
@@ -357,6 +368,7 @@ function preprocess(mainName,files,opts,diag){
         s+=c;k++;
       }
       var sk=s.replace(/\0/g,'');s=s.replace(/\0/g,' '); /* sk: the line as /usr/lib/cpp keeps a #define's text, comments gone */
+      if(eat){if(s.charAt(0)!=='#'){lexLine(s,shown,ln,diag,raw).forEach(function(t){chunk.push(t)});continue}eat=false;flush();diag.kre(kn,ln,'syntax error');cond.push({on:live(),done:true,line:ln});continue}
       var d=/^\s*#\s*(\w*)\s*(.*)$/.exec(s);
       if(d&&!(inComment&&!/^\s*#/.test(text))){
         flush();
@@ -364,7 +376,13 @@ function preprocess(mainName,files,opts,diag){
         /* /usr/lib/cpp knows no #elif nor #error: an unknown name is an error even where the lines are skipped */
         if(opts.kr&&!/^(define|undef|include|if|ifdef|ifndef|else|endif|line|pragma|ident|)$/.test(dir)){diag.kre(kn,ln,'undefined control');continue}
         if(dir==='ifdef'||dir==='ifndef'){var nm=(/^\w+/.exec(rest)||[''])[0];if(!nm&&!opts.kr)diag.cpp(name,ln,'#'+dir+' with no argument');cond.push({on:on&&((nm in macros)===(dir==='ifdef')),done:false,line:ln});cond[cond.length-1].done=cond[cond.length-1].on;continue}
-        if(dir==='if'){var v=on?ifExpr(rest,opts.kr?kn:name,ln):false;cond.push({on:on&&v,done:on&&v,line:ln});continue}
+        if(dir==='if'){
+          var v=on?ifExpr(rest,opts.kr?kn:name,ln):false;
+          if(v==='eat'){eat=true;continue}
+          cond.push({on:on&&!!v,done:on&&!!v,line:ln});
+          if(v==='stuck')cond.push({on:false,done:false,line:ln});
+          continue;
+        }
         if(dir==='elif'){var C=cond[cond.length-1];if(!C){diag.cpp(name,ln,'#elif not within a conditional');continue}var up=cond.slice(0,-1).every(function(c){return c.on});if(C.done)C.on=false;else{C.on=up&&ifExpr(rest,name,ln);C.done=C.on}continue}
         if(dir==='else'){var E=cond[cond.length-1];if(!E){if(opts.kr)diag.kre(kn,ln,'If-less else');else diag.cpp(name,ln,'#else not within a conditional');continue}var up2=cond.slice(0,-1).every(function(c){return c.on});E.on=up2&&(opts.kr?!E.on:!E.done);E.done=true;continue} /* /usr/lib/cpp: each #else turns the lines on or off again */
         if(dir==='endif'){if(!cond.length){if(opts.kr)diag.kre(kn,ln,'If-less endif');else diag.cpp(name,ln,'unbalanced #endif')}else cond.pop();continue}
@@ -434,9 +452,9 @@ function preprocess(mainName,files,opts,diag){
         else if(a.t==='op'&&a.v===','&&!dp){args.push([]);continue}
         args[args.length-1].push(a);
       }
-      if(j>=toks.length){if(opts.kr)diag.kre(t.file,t.line,t.v+': unterminated macro call');else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
+      if(j>=toks.length){if(opts.kr){diag.kre(t.file,t.line,t.v+': unterminated macro call');krMis=true}else diag.cpp(t.file,t.line,'unterminated macro call');o.push(t);continue}
       if(args.length===1&&!args[0].length&&!m.params.length)args=[];
-      if(args.length!==m.params.length&&opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');args=m.params.map(function(x,k){return args[k]||[]})} /* /usr/lib/cpp: what is over goes, what is missing is empty */
+      if(args.length!==m.params.length&&opts.kr){diag.krw(t.file,t.line,t.v+': argument mismatch');krMis=true;args=m.params.map(function(x,k){return args[k]||[]})} /* /usr/lib/cpp: what is over goes, what is missing is empty */
       if(args.length!==m.params.length){diag.cpp(t.file,t.line,args.length<m.params.length?'only '+args.length+' args to macro `'+t.v+"'":'too many ('+args.length+') args to macro `'+t.v+"'");o.push(t);i=j;continue}
       var body=[],B=m.body;
       for(var b=0;b<B.length;b++){
@@ -462,13 +480,14 @@ function preprocess(mainName,files,opts,diag){
       var t=T0[i];
       if(t.t==='id'&&t.v==='defined'){
         var n=T0[i+1],par=n&&n.v==='(';if(par)n=T0[i+2];
-        if(!n||n.t!=='id'||opts.kr&&par&&!(T0[i+3]&&T0[i+3].v===')')){if(opts.kr)diag.kre(file,line+1,'syntax error');else diag.cpp(file,line,"`defined' must be followed by ident or (ident)");return false}
+        if(!n||n.t!=='id'||opts.kr&&par&&!(T0[i+3]&&T0[i+3].v===')')){if(opts.kr){diag.kre(file,line+1,'syntax error');return n?true:'stuck'}diag.cpp(file,line,"`defined' must be followed by ident or (ident)");return false}
         X.push({t:'pnum',v:(n.v in macros)?'1':'0'});i+=par?3:1;continue;
       }
       X.push(t);
     }
-    X=expand(X,{}).map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
-    if(!X.length){if(opts.kr)diag.kre(file,line+1,'syntax error');else diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
+    krMis=false;X=expand(X,{}).map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
+    if(krMis)return 'eat';
+    if(!X.length){if(opts.kr){diag.kre(file,line+1,'syntax error');return true}diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
     var p=0;
     function nx(){return X[p]}
     function prim(){
@@ -495,7 +514,7 @@ function preprocess(mainName,files,opts,diag){
       return a;
     }
     function cond(){var c=bin(0);if(nx()&&nx().v==='?'){p++;var a=cond();if(!nx()||nx().v!==':')throw 'e';p++;var b=cond();return c?a:b}return c}
-    try{var v=cond();if(p<X.length){if(opts.kr)diag.kre(file,line,'syntax error');else diag.cpp(file,line,'Junk after end of expression.');return false}return !!v}catch(e){if(e!=='e')throw e;if(opts.kr)diag.kre(file,p>=X.length?line+1:line,'syntax error');else diag.cpp(file,line,'syntax error');return false}
+    try{var v=cond();if(p<X.length){if(opts.kr){diag.kre(file,line,'syntax error');return true}diag.cpp(file,line,'Junk after end of expression.');return false}return !!v}catch(e){if(e!=='e')throw e;if(opts.kr){diag.kre(file,p>=X.length?line+1:line,'syntax error');return true}diag.cpp(file,line,'syntax error');return false}
   }
   var M=files(mainName,false,null,true);
   doFile(mainName,M.lines,mainName);
@@ -681,12 +700,16 @@ function compileUnit(toks,diag,unitName){
      under the token that ends it (the 4.0.5F compiler under qemu-irix: "x = 1;" under the ;, "printf("%d\n", zz);" under the ),
      "char *q = i, *r = 7;" under the , and the ;) */
   var LATE=[];
-  function late(n,args){if(LATE.length)LATE[LATE.length-1].push([n,args]);else diag.at(pk(),n,args)}
-  function full(f){LATE.push([]);var r,fr;try{r=f()}finally{fr=LATE.pop()}var t=pk();fr.forEach(function(m){diag.at(t,m[0],m[1])});return r}
-  function tname(t){ /* a type as accom's messages name it */
-    return t.k==='p'?'pointer to '+tname(t.to):t.k==='fn'?'function returning '+tname(t.ret):t.k==='a'?'array of '+tname(t.of):t.k==='s'?(t.uni?'union':'struct'):t.n;
+  function late(n,args){if(LATE.length)LATE[LATE.length-1].push([n,args]);else say1(pk(),[n,args])}
+  function say1(t,m){if(typeof m[0]==='string')diag.ccw(t,m[0]);else diag.at(t,m[0],m[1])}
+  function full(f){LATE.push([]);var r,fr;try{r=f()}finally{fr=LATE.pop()}var t=pk();fr.forEach(function(m){say1(t,m)});return r}
+  function tname(t,kr){ /* a type as accom's messages name it; ccom's (kr) say "unsigned char" for char and "int" for long */
+    return t.k==='p'?'pointer to '+tname(t.to,kr):t.k==='fn'?'function returning '+tname(t.ret,kr):t.k==='a'?'array of '+tname(t.of,kr):t.k==='s'?(t.uni?'union':'struct'):kr&&t===T.char?'unsigned char':kr&&t===T.long?'int':t.n;
   }
-  function mixed(op,a,b){late(53,[op]);late(289,['  '+tname(a)+'  versus   '+tname(b)])} /* an error, and the two types */
+  function mixed(op,a,b){ /* an error, and the two types; cc -cckr's ccom: two warnings, and it builds (the real one under qemu-irix) */
+    if(diag.kr){late('illegal combination of pointer and integer, op '+op);late(' types :  '+tname(a,true)+'  versus  '+tname(b,true));return}
+    late(53,[op]);late(289,['  '+tname(a)+'  versus   '+tname(b)]);
+  }
   function num(v,ty,tk){return N('num',ty||T.int,tk,{v:v})}
   function pnum(t){
     var s=t.v,m;
@@ -1412,8 +1435,10 @@ lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()
   return X.woke?Math.max(0,Math.ceil((end-clockMs())/1000)):0},true);
 /* setjmp(3C) and longjmp: setjmp.s keeps the caller's stack pointer and return address (words 2 and 3 of the jmp_buf); longjmp returns from
    that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer.
-   <setjmp.h>'s _sigsetjmp (sigsetjmp) and BSDsetjmp (setjmp under _BSD_SIGNALS) as setjmp: libc.a has them; the signal mask they keep is
-   not kept here (UNVERIFIED: under qemu-irix both return -1) */
+   <setjmp.h>'s _sigsetjmp (sigsetjmp) and BSDsetjmp (setjmp under _BSD_SIGNALS) as setjmp: libc.a has them. In libc.a, setjmp and longjmp
+   keep no signal mask; _sigsetjmp(env, savemask) and BSDsetjmp (savemask 1) call _sigstat_save first, and siglongjmp and BSDlongjmp
+   _sigstat_restore, which keep and give back the mask. The programs here have no signal mask to keep (unverified (source): under
+   qemu-irix both return -1) */
 lib('setjmp _setjmp _sigsetjmp BSDsetjmp','i',function(){return 0});
 lib('longjmp _longjmp siglongjmp BSDlongjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
 /* getopt(3C), System V's (libc-port gen/getopt.c): its messages written to file 2 as "argv0: illegal option -- c" and
@@ -1468,7 +1493,7 @@ lib('write','i',function(a,X){
   if(!d||d.o&&!d.o.wr||d.std===0||d.f&&!d.f.wr){X.errno=9;return -1}
   for(var i=0;i<n;i++)s+=String.fromCharCode(X.M.L8(b+i));
   if(d.std)X.wout(d.std,s);
-  else if(d.f)X.fout(d.a,s);
+  else if(d.f)X.fout(d.a,s,'w');
   else{var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);o.pos+=s.length;X.putStr(o.name,t)}
   return n;
 });
@@ -1645,9 +1670,9 @@ lib('vfprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2
 lib('vsprintf','i',function(a,X){var s=format(X.M.str(V(a,1)),memWords(X.M,V(a,2)),X.M);X.M.put(V(a,0),s);return s.length});
 function fw(a,n){var A=Words(a);A.skip(1+(n||0));if(n)A.skip(0);return A}
 lib('puts','i',function(a,X){X.out(1,X.M.str(V(a,0))+'\n');return 0});
-lib('fputs','i',function(a,X){var s=X.M.str(V(a,0));return X.fout(V(a,1),s)?s.length:-1}); /* the number of characters written */
+lib('fputs','i',function(a,X){var s=X.M.str(V(a,0));return X.fout(V(a,1),s,'s')?s.length:-1}); /* the number of characters written */
 lib('putchar','i',function(a,X){X.out(1,String.fromCharCode(V(a,0)&255));return V(a,0)&255});
-lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255))?V(a,0)&255:-1});
+lib('putc fputc','i',function(a,X){return X.fout(V(a,1),String.fromCharCode(V(a,0)&255),'c')?V(a,0)&255:-1});
 lib('getchar','i',function*(a,X){return yield* X.getc(X.iob(0))},true);
 lib('getc fgetc','i',function*(a,X){return yield* X.getc(V(a,0))},true);
 lib('ungetc','i',function(a,X){var f=X.file(V(a,1));if(!f||(V(a,0)|0)===-1)return -1;f.buf=String.fromCharCode(V(a,0)&255)+f.buf;f.eof=false;return V(a,0)&255});
@@ -1669,13 +1694,14 @@ lib('clearerr','v',function(a,X){var f=X.file(V(a,0));if(f)f.eof=false});
 function ftellOf(X,f){
   if(f.fd<3){if(f.fd===1&&X.piped){X.errno=29;return X.held()-1}return 0}
   if(f.at!==undefined)return f.at;
+  if(f.lost)return f.text.length-BUFSZ;
   if(f.ap!==undefined)return f.ap;
   return (f.wr?f.text:f.src).length-f.buf.length;
 }
 function fseekTo(X,a,off,wh){
   var f=X.file(a);
   if(!f)throw new Sig(11,a);
-  f.eof=false;
+  f.eof=false;delete f.rs;delete f.q;delete f.wrt;delete f.lost; /* what was put into the read buffer is lost (fseek.c) */
   if(f.fd<3){if(f.fd===1&&X.piped){X.errno=29;return -1}return 0}
   var to=wh===0?off:wh===1?ftellOf(X,f)+off:wh===2?(f.wr?f.text:f.src).length+off:-1;
   if(to<0){X.errno=22;if(!f.wr&&f.buf!==f.src)f.buf='';return -1}
@@ -1690,9 +1716,11 @@ lib('ftell','i',function(a,X){var f=X.file(V(a,0));if(!f)throw new Sig(11,V(a,0)
 lib('rewind','v',function(a,X){fseekTo(X,V(a,0),0,0)});
 lib('fgetpos','i',function(a,X){var f=X.file(V(a,0));if(!f)throw new Sig(11,V(a,0));var p=ftellOf(X,f);X.M.st(T.int)(V(a,1),p);return p===-1?-1:0});
 lib('fsetpos','i',function(a,X){return fseekTo(X,V(a,0),X.M.ld(T.int)(V(a,1)),0)});
-/* setbuf(stdout, NULL) and setvbuf(stdout, ...) with _IONBF or _IOLBF: what it writes into a pipe goes as it is written */
-lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(o)X.lbuf=false;if(t!==0&&t!==4&&t!==64)return -1;if(o)X.lbuf=t!==0;return 0}); /* a type it does not know leaves it fully buffered */
-lib('setbuf','v',function(a,X){if(V(a,0)===X.iob(1))X.lbuf=!V(a,1)});
+/* setbuf(stdout, NULL) and setvbuf(stdout, ...) with _IONBF or _IOLBF: what it writes into a pipe goes as it is written; _IOFBF holds even a
+   terminal's lines. Both set stdio's pointer back to the start of its buffer: what it held and had not written is lost (the real one into a
+   pipe or a file; libc-port setbuf.c, setvbuf.c). A type it does not know leaves it fully buffered, with what it held */
+lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(o){X.lbuf=X.nbf=false;X.fbf=true}if(t!==0&&t!==4&&t!==64)return -1;if(o){X.drop();X.lbuf=t!==0;X.fbf=t===0;X.nbf=t===4}return 0});
+lib('setbuf','v',function(a,X){if(V(a,0)===X.iob(1)){X.drop();X.lbuf=X.nbf=!V(a,1);X.fbf=false}}); /* a buffer of its own: a terminal's line-buffered still */
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
 lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
 lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));X.fout(V(a,3),s);return V(a,2)});
@@ -2130,10 +2158,12 @@ function run(prog,words,node){
   X.out=function(fd,s){
     var k=fd===2?1:0;outb[k]+=s;
     if(k===0&&pout&&X.lbuf){toPipe(outb[0]);outb[0]='';return} /* setbuf or setvbuf made it unbuffered */
+    if(k===0&&X.nbf){outPart();return} /* unbuffered (setbuf(stdout, NULL), _IONBF): each write goes out as it is made */
     if(k===0&&pout){while(outb[0].length>=BUFSZ){var t=outb[0].slice(0,BUFSZ);outb[0]=outb[0].slice(BUFSZ);toPipe(t)}return} /* the stdio buffer, each time it is full */
     var cut=outb[k].lastIndexOf('\n');
     if(cut<0)return;
     if(k===0&&piped&&!X.lbuf&&outb[0].length<BUFSZ)return; /* a pipe or a file gets the stdio buffer when it is full */
+    if(k===0&&!piped&&X.fbf&&outb[0].length<BUFSZ)return; /* a terminal's too, after setvbuf(stdout, ..., _IOFBF, ...) */
     var L=outb[k].slice(0,cut).split('\n');outb[k]=outb[k].slice(cut+1);
     L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
   };
@@ -2143,12 +2173,13 @@ function run(prog,words,node){
     if(pout){toPipe(s);return}
     var held=outb[0];outb[0]=s;lines(0);outb[0]+=held;
   };
-  X.held=function(){return outb[0].length};X.atexit=[];
+  function outPart(){if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}return}lines(0);if(outb[0]){P.typeLine(outb[0],undefined,null,{open:true});outb[0]=''}} /* stdout's buffer written out, a line left open */
+  X.held=function(){return outb[0].length};X.atexit=[];X.drop=function(){outb[0]=''};
   X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
   function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
   function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
     lines(1);var s=outb[1];outb[1]='';
-    if(!piped){lines(0);s=outb[0]+s;outb[0]=''}
+    if(!piped&&!X.fbf){lines(0);s=outb[0]+s;outb[0]=''} /* reading the terminal writes out the line-buffered streams (filbuf.c) */
     return s;
   }
   function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)P.typeLine(s,k?'err':undefined)}
@@ -2159,11 +2190,20 @@ function run(prog,words,node){
     if(a===X.iob(2))return X.files[2]||(X.files[2]={fd:2,wr:true});
     return X.files[a]||null;
   };
-  X.fout=function(a,s){
+  X.fout=function(a,s,how){ /* how: 's' fputs, 'c' putc and fputc, 'w' write(2) on the stream's descriptor */
     var f=X.file(a);
     if(!f)throw new Sig(11,a);
     if(!f.wr)return false;
     if(f.fd===1||f.fd===2){X.out(f.fd,s);return true}
+    if(f.rs!==undefined&&how!=='w'){ /* an "r+", "w+" or "a+" stream written after a read with no fseek between: stdio puts it into its read buffer
+      where the reading stands (fputs's memccpy its NUL after it too), and fflush writes the buffer from its start up to there at the file's
+      offset, the end of what was read: the end of a file this small. putc and fputc do not mark the stream as writing: theirs is never
+      written (libc-port fputs.c, flsbuf.c; the real one under qemu-irix) */
+      if(f.q===undefined)f.q=f.text.slice(f.rs,f.text.length-f.buf.length);
+      f.q+=s;if(how!=='c')f.wrt=true;
+      f.buf=how==='s'&&f.buf.length>s.length?'\0'+f.buf.slice(s.length+1):f.buf.slice(s.length);
+      return true;
+    }
     if(f.at!==undefined){f.text+='\0'.repeat(f.at-f.text.length);f.buf='';f.ov=true;delete f.at} /* after a seek past the end: zero bytes up to there */
     if(f.ov){var p=f.text.length-f.buf.length;f.text=f.text.slice(0,p)+s+f.text.slice(p+s.length);f.buf=f.text.slice(p+s.length);return true} /* r+: over the file from where it has been read to */
     f.text+=s;if(f.ap!==undefined)f.ap+=s.length;return true;
@@ -2175,7 +2215,7 @@ function run(prog,words,node){
     if(f.fd>=3)f.filled=true; /* stdio's first read takes in the whole of a small file */
     while(!f.buf.length){
       if(f.eof||f.str)return -1;
-      if(f.fd!==0){f.eof=true;return -1}
+      if(f.fd!==0){f.eof=true;delete f.rs;delete f.q;delete f.wrt;return -1} /* the end: stdio's buffer is empty again */
       if(f.fd===0&&X.raw0){f.buf=X.raw0;X.raw0='';if(IN)f.inFill=true;continue} /* what read(2) left of the line */
       if(pin){if(pin.data.length){f.buf=pin.data.slice(0,BUFSZ);pin.data=pin.data.slice(BUFSZ);continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
       if(IN){if(!IN.length){f.eof=true;return -1}f.inFill=true;var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
@@ -2186,7 +2226,9 @@ function run(prog,words,node){
       if(got===null){f.eof=true;return -1}
       f.buf=got+'\n';
     }
-    var c=f.buf.charCodeAt(0)&255;f.buf=f.buf.slice(1);return c;
+    var c=f.buf.charCodeAt(0)&255;
+    if(f.rd&&f.wr&&f.fd>=3){if(f.rs===undefined)f.rs=f.text.length-f.buf.length;if(f.q!==undefined)f.q+=f.buf.charAt(0)} /* rs: where stdio's read buffer begins */
+    f.buf=f.buf.slice(1);return c;
   };
   X.scan=function*(a,fmt,A){ /* SVR3's doscan, for the common conversions */
     var f=typeof a==='object'?a:X.file(a),n=0,i=0,pend=-2;
@@ -2268,14 +2310,23 @@ function run(prog,words,node){
     var a=null;for(var si=3;si<20;si++)if(!X.files[X.iob(si)]){a=X.iob(si);break} /* the first free stream, and the lowest free descriptor */
     var fd=X.freeFd();
     if(!a||fd<0){X.errno=24;return 0}
-    var F=X.files[a]={fd:fd,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
-    F.src=F.buf;F.app=/^a/.test(mode); /* src: the file as it was read; app: it writes at the end */
+    var F=X.files[a]={fd:fd,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r|^a.*\+/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
+    F.src=F.buf;F.app=/^a/.test(mode); /* src: the file as it was read; app: it writes at the end; "a+" reads from the start (the real one) */
     X.fds[fd]={f:F,a:a};
     return a;
   };
   function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}
-  X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];if(X.fds[f.fd]&&X.fds[f.fd].f===f)delete X.fds[f.fd];return 0};
-  X.flushAll=function(a){if(!a||a===X.iob(1)){if(pout&&outb[0]){toPipe(outb[0]);outb[0]=''}else if(piped)lines(0)}Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
+  function qflush(f){ /* fflush of a stream written into its read buffer (fout): what it holds from the buffer's start, at the end; ftell then
+                        counts a whole empty buffer (BUFSIZ) back from there */
+    if(!f||f.q===undefined)return;
+    f.buf='';if(!f.wrt)return;
+    f.text+=f.q;f.lost=true;delete f.q;delete f.rs;delete f.wrt;
+  }
+  X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;qflush(f);flushFile(f);delete X.files[a];if(X.fds[f.fd]&&X.fds[f.fd].f===f)delete X.fds[f.fd];return 0};
+  X.flushAll=function(a){ /* fflush: stdout's line so far too, the next output going on in it */
+    if(!a||a===X.iob(1))outPart();
+    Object.keys(X.files).forEach(function(k){if(!a||X.files[k]===X.file(a))qflush(X.files[k]);flushFile(X.files[k])});
+  };
   var main;
   try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
   var gen=main([words[0]].concat(words.slice(1))),input;
@@ -2286,7 +2337,7 @@ function run(prog,words,node){
       if(wq.length&&!pout.readers){killed(new Sig(13));return}
       if(!fits()){me.state='blocked';me.pb=room(wq[0].length);me.want='w';me.fin=code;return}
     }
-    Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});
+    Object.keys(X.files).forEach(function(k){qflush(X.files[k]);flushFile(X.files[k])});
     lines(0);lines(1);
     var t0=outb[0],t1=outb[1];outb[0]=outb[1]='';
     if(t0)P.typeLine(t0);
@@ -2621,7 +2672,7 @@ function writeBin(name,o,size){
 }
 /* one source file through acpp and accom; its text and the files it included are kept, to be built again when the program runs */
 function compileFile(f,opts,say,nowarn,E,real,onCpp){
-  var keep={},diag=Diag(say,f);diag.nowarn=nowarn;
+  var keep={},diag=Diag(say,f);diag.nowarn=nowarn;diag.kr=!!opts.kr;
   function files(name,sys,from,main){
     if(main){var L=P.text(P.find(f));keep[f]=L.slice();return {name:f,lines:L}}
     var dirs=sys?opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(opts.inc,['/usr/include']);
@@ -2646,7 +2697,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi,kr:!!opts.kr}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
 }
 function rebuild(src,say){ /* a unit again from what was kept */
-  var diag=Diag(say||function(){},src.name);diag.nowarn=true;
+  var diag=Diag(say||function(){},src.name);diag.nowarn=true;diag.kr=!!src.opts.kr;
   function files(name,sys,from,main){
     if(main)return {name:src.name,lines:src.files[src.name]||[]};
     var dirs=sys?src.opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(src.opts.inc,['/usr/include']);
