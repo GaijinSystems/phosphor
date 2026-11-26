@@ -46,12 +46,12 @@ var HDR={
     'char *fgets(char *,int,FILE *);int puts(const char *);int fputs(const char *,FILE *);int ungetc(int,FILE *);FILE *fopen(const char *,const char *);int fclose(FILE *);int fflush(FILE *);int feof(FILE *);int ferror(FILE *);'+
     'void clearerr(FILE *);void rewind(FILE *);void perror(const char *);size_t fread(void *,size_t,size_t,FILE *);size_t fwrite(const void *,size_t,size_t,FILE *);int fileno(FILE *);'+
     'void setbuf(FILE *,char *);int setvbuf(FILE *,char *,int,size_t);int fseek(FILE *,long int,int);long int ftell(FILE *);int fgetpos(FILE *,fpos_t *);int fsetpos(FILE *,const fpos_t *);int remove(const char *);int rename(const char *,const char *);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n'+
-    '#define L_ctermid 9\n#define L_cuserid 9\n#define P_tmpdir _P_tmpdir\n#endif\n#endif',
+    'FILE *popen(const char *,const char *);int pclose(FILE *);int system(const char *);\n#define L_ctermid 9\n#define L_cuserid 9\n#define P_tmpdir _P_tmpdir\n#endif\n#endif',
   'stdlib.h':'#ifndef __STDLIB_H__\n#define __STDLIB_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#define EXIT_FAILURE 1\n#define EXIT_SUCCESS 0\n#define RAND_MAX 32767\n#define MB_CUR_MAX 1\ntypedef struct __div_s {int quot, rem;} div_t;\n'+
     'typedef struct __ldiv_s {long int quot, rem;} ldiv_t;\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\n#ifndef _WCHAR_T_\n#define _WCHAR_T_\ntypedef unsigned char wchar_t;\n#endif\n'+
     'int atoi(const char *);long atol(const char *);double atof(const char *);long strtol(const char *,char **,int);unsigned long strtoul(const char *,char **,int);double strtod(const char *,char **);void *malloc(size_t);'+
     'void *calloc(size_t,size_t);void *realloc(void *,size_t);void free(void *);void exit(int);void abort(void);int abs(int);long labs(long);int rand(void);void srand(unsigned);char *getenv(const char *);int system(const char *);'+
-    'void qsort(void *,size_t,size_t,int (*)(const void *,const void *));void *bsearch(const void *,const void *,size_t,size_t,int (*)(const void *,const void *));int atexit(void (*)(void));\n#endif',
+    'void qsort(void *,size_t,size_t,int (*)(const void *,const void *));void *bsearch(const void *,const void *,size_t,size_t,int (*)(const void *,const void *));int atexit(void (*)(void));\n#if defined(__EXTENSIONS__) || defined(_POSIX_SOURCE)\nint putenv(const char *);\n#endif\n#endif',
   'string.h':'#ifndef __STRING_H__\n#define __STRING_H__\n#ifndef NULL\n#define NULL 0\n#endif\n#ifndef _SIZE_T_\n#define _SIZE_T_\ntypedef unsigned int size_t;\n#endif\n'+
     'size_t strlen(const char *);char *strcpy(char *,const char *);char *strncpy(char *,const char *,size_t);char *strcat(char *,const char *);char *strncat(char *,const char *,size_t);int strcmp(const char *,const char *);'+
     'int strncmp(const char *,const char *,size_t);char *strchr(const char *,int);char *strrchr(const char *,int);char *strstr(const char *,const char *);char *strdup(const char *);void *memset(void *,int,size_t);'+
@@ -87,7 +87,7 @@ var HDR={
     '#define _SC_NGROUPS_MAX _INT_NGROUPS_MAX\n#define _SC_OPEN_MAX _INT_OPEN_MAX\n#define _SC_JOB_CONTROL _INT_JOB_CONTROL\n#define _SC_SAVED_IDS _INT_SAVED_IDS\n#define _SC_VERSION _INT_VERSION\n#define _PC_LINK_MAX _INT_LINK_MAX\n'+
     '#define _PC_MAX_CANON _INT_MAX_CANON\n#define _PC_MAX_INPUT _INT_MAX_INPUT\n#define _PC_NAME_MAX _INT_NAME_MAX\n#define _PC_PATH_MAX _INT_PATH_MAX\n#define _PC_PIPE_BUF _INT_PIPE_BUF\n#define _PC_CHOWN_RESTRICTED _INT_CHOWN_RESTRICTED\n'+
     '#define _PC_NO_TRUNC _INT_NO_TRUNC\n#define _PC_VDISABLE _INT_VDISABLE\n#ifdef __EXTENSIONS__\n#define _DF_NOFORK 0x1\n#define _DF_NOCHDIR 0x2\n#define _DF_NOCLOSE 0x4\n#endif\n'+
-    'unsigned sleep(unsigned);int getpid(void);int getppid(void);int getuid(void);int geteuid(void);int getgid(void);char *getlogin(void);int isatty(int);int unlink(const char *);\n#endif',
+    'unsigned alarm(unsigned);int pause(void);unsigned sleep(unsigned);char *getenv(const char *);int access(const char *,int);int dup(int);int dup2(int,int);int close(int);int read(int,void *,unsigned int);int write(int,const void *,unsigned int);off_t lseek(int,off_t,int);int getpid(void);int getppid(void);int getuid(void);int geteuid(void);int getgid(void);char *getlogin(void);int isatty(int);int unlink(const char *);\n#endif',
   'sys/types.h':'#ifndef __SYS_TYPES_H__\n#define __SYS_TYPES_H__\ntypedef struct { int r[1]; } *physadr;\ntypedef long daddr_t;\ntypedef char *caddr_t;\ntypedef unsigned char unchar;\ntypedef unsigned short ushort;\ntypedef unsigned int uint;\n'+
     'typedef unsigned long ulong;\ntypedef ulong ino_t;\ntypedef short cnt_t;\n#ifndef _TIME_T_\n#define _TIME_T_\ntypedef long time_t;\n#endif\ntypedef int label_t[12];\ntypedef short dev_t;\ntypedef long off_t;\n'+
     'typedef unsigned long paddr_t;\ntypedef int key_t;\ntypedef unsigned char use_t;\ntypedef short sysid_t;\ntypedef short index_t;\ntypedef unsigned int lock_t;\ntypedef signed char cpuid_t;\n#ifndef _SIZE_T_\n#define _SIZE_T_\n'+
@@ -108,8 +108,8 @@ var HDR={
     '#define LDBL_EPSILON DBL_EPSILON\n'+'\n'.repeat(54)+'#define FLT_DIG 6\n#define DBL_DIG 15\n#define LDBL_DIG DBL_DIG\n#define FLT_MIN_EXP -125\n#define DBL_MIN_EXP -1021\n#define LDBL_MIN_EXP DBL_MIN_EXP\n'+'\n'.repeat(10)+'#define DBL_MIN 2.2250738585072014e-308\n'+
     '#define LDBL_MIN DBL_MIN\n#define FLT_MIN_10_EXP -37\n#define DBL_MIN_10_EXP -307\n#define LDBL_MIN_10_EXP DBL_MIN_10_EXP\n#define FLT_MAX_EXP 128\n#define DBL_MAX_EXP 1024\n#define LDBL_MAX_EXP DBL_MAX_EXP\n'+
     '\n'.repeat(12)+'#define DBL_MAX 1.7976931348623157e+308\n#define LDBL_MAX DBL_MAX\n#define FLT_MAX_10_EXP 38\n#define DBL_MAX_10_EXP 308\n#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n#endif',
-  'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\n#endif',
-  'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n#endif\n#endif',
+  'errno.h':'#ifndef __ERRNO_H__\n#define __ERRNO_H__\n#include <sys/errno.h>\nextern int errno;\n#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\nextern char *sys_errlist[];\nextern int sys_nerr;\n#endif\n#endif',
+  'signal.h':'#ifndef __SIGNAL_H__\n#define __SIGNAL_H__\n#include <sys/signal.h>\nint raise(int);\n#if (defined(__EXTENSIONS__) || defined(_POSIX_SOURCE))\n#define ADDSIGS 1\n#define DELSIGS 2\n#endif\n#endif',
   'sys/signal.h':'#ifndef __SYS_SIGNAL_H__\n#define __SYS_SIGNAL_H__\n#define SIGHUP 1\n#define SIGINT 2\n#define SIGQUIT 3\n#define SIGILL 4\n#define SIGTRAP 5\n#define SIGIOT 6\n#define SIGABRT 6\n#define SIGEMT 7\n#define SIGFPE 8\n#define SIGKILL 9\n'+
     '#define SIGBUS 10\n#define SIGSEGV 11\n#define SIGSYS 12\n#define SIGPIPE 13\n#define SIGALRM 14\n#define SIGTERM 15\n#define SIGUSR1 16\n#define SIGUSR2 17\n#define SIGCLD 18\n#define SIGPWR 19\n#define SIGSTOP 20\n#define SIGTSTP 21\n'+
     '#define SIGPOLL 22\n#define SIGIO 23\n#define SIGURG 24\n#define SIGWINCH 25\n#define SIGVTALRM 26\n#define SIGPROF 27\n#define SIGCONT 28\n#define SIGTTIN 29\n#define SIGTTOU 30\n#define SIGXCPU 31\n#define SIGXFSZ 32\n'+
@@ -117,7 +117,7 @@ var HDR={
     '#define SIG_UNBLOCK 2\n#define SIG_SETMASK 3\n#endif\ntypedef void (*SIG_PF)();\n#define SIG_ERR ((SIG_PF)-1)\n#define SIG_IGN ((SIG_PF)1)\n#define SIG_HOLD ((SIG_PF)2)\n#define SIG_DFL ((SIG_PF)0)\ntypedef int sig_atomic_t;\n'+
     '#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define NSIG 33\n#define MAXSIG (NSIG-1)\n#define NUMSIGS (NSIG-1)\n#define sigmask(sig) (1L << ((sig)-1))\n#define BRK_USERBP 0\n#define BRK_KERNELBP 1\n#define BRK_ABORT 2\n'+
     '#define BRK_BD_TAKEN 3\n#define BRK_BD_NOTTAKEN 4\n#define BRK_SSTEPBP 5\n#define BRK_OVERFLOW 6\n#define BRK_DIVZERO 7\n#define BRK_RANGE 8\n#define BRK_MULOVF 1023\n#define MINSIGSTKSZ 512\n#define SIGSTKSZ 8192\n'+
-    '#define SS_ONSTACK 0x00000001\n#define SS_DISABLE 0x00000002\n#endif\n#endif',
+    '#define SS_ONSTACK 0x00000001\n#define SS_DISABLE 0x00000002\n#include <sys/types.h>\nint kill(pid_t,int);\n#endif\nvoid (*signal(int,void (*)()))();\n#endif',
   'sys/errno.h':'#ifndef __SYS_ERRNO_H__\n#define __SYS_ERRNO_H__\n#define EPERM 1\n#define ENOENT 2\n#define ESRCH 3\n#define EINTR 4\n#define EIO 5\n#define ENXIO 6\n#define E2BIG 7\n#define ENOEXEC 8\n#define EBADF 9\n#define ECHILD 10\n'+
     '#define EAGAIN 11\n#define ENOMEM 12\n#define EACCES 13\n#define EFAULT 14\n#define ENOTBLK 15\n#define EBUSY 16\n#define EEXIST 17\n#define EXDEV 18\n#define ENODEV 19\n#define ENOTDIR 20\n#define EISDIR 21\n#define EINVAL 22\n'+
     '#define ENFILE 23\n#define EMFILE 24\n#define ENOTTY 25\n#define ETXTBSY 26\n#define EFBIG 27\n#define ENOSPC 28\n#define ESPIPE 29\n#define EROFS 30\n#define EMLINK 31\n#define EPIPE 32\n#define EDOM 33\n#define ERANGE 34\n'+
@@ -133,6 +133,14 @@ var HDR={
     '#define ENAMETOOLONG (2+ENAMI_EBASE)\n#define ENAMI_ELIMIT ENAMETOOLONG\n#define ENFS_EBASE ENAMI_ELIMIT\n#define ENOTEMPTY (1+ENFS_EBASE)\n#define EDQUOT (2+ENFS_EBASE)\n#define ESTALE (3+ENFS_EBASE)\n#define ENFSREMOTE (4+ENFS_EBASE)\n'+
     '#define ENFS_ELIMIT ENFSREMOTE\n#define ELASTERRNO ENFS_ELIMIT\n#if (defined(__EXTENSIONS__) && !defined(_POSIX_SOURCE))\n#define TCP_EBASE ETCP_EBASE\n#define TCP_ELIMIT ETCP_ELIMIT\n#define NAMI_EBASE ENAMI_EBASE\n'+
     '#define NAMI_ELIMIT ENAMI_ELIMIT\n#define NFS_EBASE ENFS_EBASE\n#define NFS_ELIMIT ENFS_ELIMIT\n#define LASTERRNO ELASTERRNO\n#endif\n#endif',
+  /* <setjmp.h>: a jmp_buf of 28 words (setjmp.s stores up to word 26); <fcntl.h> and <sys/fcntl.h>: the open(2) flags */
+  'setjmp.h':'#ifndef __SETJMP_H__\n#define __SETJMP_H__\n#define _JBLEN 28\ntypedef int jmp_buf[_JBLEN];\nint setjmp(jmp_buf);\nvoid longjmp(jmp_buf,int);\n#endif',
+  'fcntl.h':'#ifndef __FCNTL_H__\n#define __FCNTL_H__\n#include <sys/fcntl.h>\nint open(const char *,int,...);\nint creat(const char *,mode_t);\n#endif',
+  'sys/fcntl.h':'#ifndef __SYS_FNCTL_H__\n#define __SYS_FNCTL_H__\n#include <sys/types.h>\n#define FNDELAY 0x04\n#define FAPPEND 0x08\n#define FSYNC 0x10\n#define FRCACH 0x20\n#define FASYNC 0x40\n#define FNONBLK 0x80\n#define FCREAT 0x100\n#define FTRUNC 0x200\n#define FEXCL 0x400\n#define FNOCTTY 0x800\n'+
+    '#define O_RDONLY 0\n#define O_WRONLY 1\n#define O_RDWR 2\n#define O_ACCMODE 0x3\n#define O_NDELAY FNDELAY\n#define O_APPEND FAPPEND\n#define O_SYNC FSYNC\n#define O_NONBLOCK FNONBLK\n#define O_CREAT FCREAT\n#define O_TRUNC FTRUNC\n#define O_EXCL FEXCL\n#define O_NOCTTY FNOCTTY\n'+
+    '#define F_DUPFD 0\n#define F_GETFD 1\n#define F_SETFD 2\n#define F_GETFL 3\n#define F_SETFL 4\n#define F_GETLK 5\n#define F_SETLK 6\n#define F_SETLKW 7\n#define F_CHKFL 8\n#define F_ALLOCSP 10\n#define F_FREESP 11\n#define F_SETBSDLK 12\n#define F_SETBSDLKW 13\n#define F_RGETLK 20\n#define F_RSETLK 21\n#define F_RSETLKW 22\n#define F_GETOWN 10\n#define F_SETOWN 11\n'+
+    'struct flock {short l_type;short l_whence;off_t l_start;off_t l_len;short l_sysid;short l_pid;};\n#define F_RDLCK 01\n#define F_WRLCK 02\n#define F_UNLCK 03\n#define FD_CLOEXEC 0x1\n#define FD_NODUP_FORK 0x2\n#endif',
+
   'assert.h':'#define assert(e) ((e)?(void)0:__assert(#e,__FILE__,__LINE__))\nvoid __assert(const char *,const char *,int);',
   'malloc.h':'#ifndef __MALLOC_H__\n#define __MALLOC_H__\n#define M_MXFAST 1\n#define M_NLBLKS 2\n#define M_GRAIN 3\n#define M_KEEP 4\n#define M_BLKSZ 5\n#define M_MXCHK 6\n#define M_FREEHD 7\n#define M_DEBUG 100\n#define M_LOG 101\n'+
     '#define M_LOGFILE 102\n#define M_LOGDEPTH 103\n#define MEM_SHARED 0x0001\n#define MEM_GROWABLE 0x0002\nvoid *malloc(unsigned);void free(void *);void *realloc(void *,unsigned);void *calloc(unsigned,unsigned);\n#endif',
@@ -1129,6 +1137,13 @@ function compileUnit(toks,diag,unitName){
 /* ---------- the program: memory, the library, and the code ---------- */
 function Sig(n,a){this.sig=n;this.addr=a}
 function Exit(c){this.code=c}
+function LJump(to,at,v){this.to=to;this.at=at;this.v=v} /* longjmp: back to the frame (to) and the statement (at) of its setjmp */
+/* the signals by default (IRIX 4.0.5's <sys/signal.h> numbers): those that leave a core; those that do nothing (SIGCLD, SIGPWR, SIGIO,
+   SIGURG, SIGWINCH, SIGCONT; the stop signals too, as a program here cannot be stopped); what csh says for the others (its own words) and
+   what sh says (its sysmsg[]) */
+var CORE={3:1,4:1,5:1,6:1,7:1,8:1,10:1,11:1,12:1},SIGNONE={18:1,19:1,20:1,21:1,23:1,24:1,25:1,28:1,29:1,30:1};
+var CSHSIG={1:'Hangup',9:'Killed',14:'Alarm clock',15:'Terminated',16:'User defined signal 1',17:'User defined signal 2',22:'I/O possible',26:'Virtual timer expired',27:'Profiling timer expired',31:'Cputime limit exceeded',32:'Filesize limit exceeded'};
+var SHSIG={1:'Hangup',9:'Killed',14:'Alarm call',15:'Terminated'};
 function cvt(v,t){ /* a number made the given type's; a long long is a BigInt */
   if(typeof v==='bigint'){
     if(t.k==='i'&&t.sz===8)return t.u?BigInt.asUintN(64,v):BigInt.asIntN(64,v);
@@ -1363,26 +1378,161 @@ lib('abort','v',function(){throw new Sig(6)});
 lib('__assert','v',function(a,X){X.err('Assertion failed: '+X.M.str(V(a,0))+', file '+X.M.str(V(a,1))+', line '+V(a,2)+'\n');throw new Sig(6)});
 lib('rand','i',function(a,X){X.seed=(Math.imul(X.seed,1103515245)+12345)>>>0;return (X.seed>>>16)&32767}); /* SVR3's rand */
 lib('srand','v',function(a,X){X.seed=V(a,0)>>>0});
-lib('getenv','p',function(a,X){var k=X.M.str(V(a,0)),v=P.env[k];if(v===undefined){if(k==='HOME')v=P.st.home;else if(k==='LOGNAME'||k==='USER')v=P.st.user;else return 0}var p=X.M.malloc(v.length+1);X.M.put(p,v);return p});
-lib('system','i',function*(a,X){return yield {sys:X.M.str(V(a,0))}},true);
-lib('qsort','v',function*(a,X){
-  var base=V(a,0),n=V(a,1),sz=V(a,2),f=V(a,3),items=[];
-  for(var i=0;i<n;i++){var B=[];for(var j=0;j<sz;j++)B.push(X.M.L8(base+i*sz+j));items.push(B)}
-  var tmp=X.M.malloc(sz*2);
-  /* a merge sort, calling the program's own comparison */
-  function* ms(L){if(L.length<2)return L;var h=L.length>>1,A=yield* ms(L.slice(0,h)),Bs=yield* ms(L.slice(h)),o=[];
-    while(A.length&&Bs.length){for(var k=0;k<sz;k++){X.M.S8(tmp+k,A[0][k]);X.M.S8(tmp+sz+k,Bs[0][k])}var r=yield* X.callPtr(f,[{v:tmp,t:ptr(T.void)},{v:tmp+sz,t:ptr(T.void)}]);o.push((r|0)<=0?A.shift():Bs.shift())}
-    return o.concat(A,Bs)}
-  var S=yield* ms(items);
-  S.forEach(function(B,i){for(var j=0;j<sz;j++)X.M.S8(base+i*sz+j,B[j])});
-  X.M.free(tmp);
-},true);
 lib('bsearch','p',function*(a,X){ /* SVR3's: the middle of what is left, (last - base) / (2 * width) elements on */
   var key=V(a,0),base=V(a,1),w=V(a,3),f=V(a,4),lo=0,hi=V(a,2)-1;
   while(hi>=lo){var m=lo+Math.floor((hi-lo)/2),p=base+m*w,r=(yield* X.callPtr(f,[{v:key,t:ptr(T.void)},{v:p,t:ptr(T.void)}]))|0;if(!r)return p;if(r<0)hi=m-1;else lo=m+1}
   return 0;
 },true);
 lib('atexit','i',function(a,X){X.atexit.push(V(a,0));return 0}); /* called at exit, the last first, before stdio's buffers are written */
+/* signal(2), System V's: the handler a signal now has, the old one given back (SIG_DFL 0, SIG_IGN 1, SIG_HOLD 2); a caught signal is set back to
+   SIG_DFL as it is delivered, but for SIGILL, SIGTRAP and SIGPWR; sigset's handler stays. SIGKILL and SIGSTOP, and numbers outside 1 to 32: EINVAL.
+   raise and kill(getpid(), sig): delivered there and then; kill of a process that is not there: ESRCH */
+function sigOk(s){return s>=1&&s<=32&&s!==9&&s!==20}
+function setSig(a,X,keep){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return -1}var o=X.sigs[s]||0;X.sigs[s]=V(a,1)>>>0;X.sset[s]=keep;return o}
+lib('signal','p',function(a,X){return setSig(a,X,false)});
+lib('sigset','p',function(a,X){return setSig(a,X,true)});
+lib('raise','i',function*(a,X){var s=V(a,0)|0;if(s<0||s>32){X.errno=22;return -1}if(s)yield* X.deliver(s);return 0},true);
+lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=22;return -1}if(pid!==X.pid&&pid!==0&&pid!==-1){X.errno=3;return -1}if(s)yield* X.deliver(s);return 0},true);
+/* alarm(2): SIGALRM after so many seconds, what was left of the last one given back; pause(2): until a caught signal, then -1 with EINTR.
+   sleep(3C), alarm and pause underneath: what is left unslept when a caught signal (or an earlier alarm) ends it */
+function clockMs(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now()} /* the time alarms and sleeps run by: the machine's own */
+function alarmLeft(X){return X.alarmAt?Math.max(1,Math.ceil((X.alarmAt-clockMs())/1000)):0}
+lib('alarm','i',function(a,X){var left=alarmLeft(X),n=V(a,0)>>>0;X.alarmAt=n?clockMs()+n*1000:0;return left});
+lib('pause','i',function*(a,X){X.woke=false;while(!X.woke)yield {sleep:X.alarmAt?Math.max(1,Math.min(250,X.alarmAt-clockMs())):250};X.errno=4;return -1},true);
+lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()+n*1000;X.woke=false;
+  while(!X.woke&&clockMs()<end)yield {sleep:Math.max(1,Math.min(250,end-clockMs(),X.alarmAt?X.alarmAt-clockMs():250))};
+  return X.woke?Math.max(0,Math.ceil((end-clockMs())/1000)):0},true);
+/* setjmp(3C) and longjmp: setjmp.s keeps the caller's stack pointer and return address (words 2 and 3 of the jmp_buf); longjmp returns from
+   that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer */
+lib('setjmp _setjmp','i',function(){return 0});
+lib('longjmp _longjmp','v',function(a,X){X.longjmp(V(a,0),V(a,1)|0)});
+/* getopt(3C), System V's (libc-port gen/getopt.c): its messages written to file 2 as "argv0: illegal option -- c" and
+   "argv0: option requires an argument -- c" unless opterr is 0; optopt the option letter each time, optarg left as it was after an error */
+lib('getopt','i',function(a,X){
+  var M=X.M,argc=V(a,0)|0,argv=V(a,1),opts=M.str(V(a,2)),ip=X.dataAt('optind'),I=M.ld(T.int);
+  function arg(i){return M.ld(T.uint)(argv+4*i)}
+  function err(s,c){if(I(X.dataAt('opterr')))X.wout(2,M.str(arg(0))+s+String.fromCharCode(c)+'\n')}
+  var oi=I(ip),sp=X.optsp||1;
+  if(sp===1){if(oi>=argc||M.L8(arg(oi))!==45||!M.L8(arg(oi)+1))return -1;if(M.str(arg(oi))==='--'){M.st(T.int)(ip,oi+1);return -1}}
+  var c=M.L8(arg(oi)+sp),k=c?opts.indexOf(String.fromCharCode(c)):-1;M.st(T.int)(X.dataAt('optopt'),c);
+  if(c===58||k<0){err(': illegal option -- ',c);if(!M.L8(arg(oi)+ ++sp)){M.st(T.int)(ip,oi+1);sp=1}X.optsp=sp;return 63}
+  if(opts.charAt(k+1)===':'){
+    if(M.L8(arg(oi)+sp+1)){M.st(T.uint)(X.dataAt('optarg'),arg(oi)+sp+1);M.st(T.int)(ip,oi+1)}
+    else if(oi+1>=argc){M.st(T.int)(ip,oi+1);err(': option requires an argument -- ',c);X.optsp=1;return 63}
+    else{M.st(T.uint)(X.dataAt('optarg'),arg(oi+1));M.st(T.int)(ip,oi+2)}
+    X.optsp=1;
+  }else{if(!M.L8(arg(oi)+ ++sp)){sp=1;M.st(T.int)(ip,oi+1)}X.optsp=sp;M.st(T.uint)(X.dataAt('optarg'),0)}
+  return c;
+});
+/* the system calls on file descriptors: 0, 1 and 2, the files open(2) and creat(2) open (the lowest free number, as fopen's streams take theirs),
+   dup(2) and dup2 sharing the offset. read and write go to the file there and then; stdio's own buffers are its own (a stream that has read
+   has its whole small file in its buffer: the descriptor is at its end) */
+function fdOf(X,fd){return fd>=0&&fd<20?X.fds[fd]:undefined}
+function openFd(a,X,fl){
+  var path=X.M.str(V(a,0)),acc=fl&3,n=P.find(path),fd=X.freeFd();
+  if(fd<0){X.errno=24;return -1}
+  if(n&&(fl&0x500)===0x500){X.errno=17;return -1}
+  if(!n&&!(fl&0x100)){X.errno=2;return -1}
+  if(n&&n.type==='d'){if(acc){X.errno=21;return -1}X.fds[fd]={o:{name:path,pos:0,rd:true,dir:true}};return fd}
+  if(n&&(P.unread(n).prot||acc!==1&&!P.may(n,'r'))){X.errno=13;return -1}
+  if(!n||fl&0x200&&acc){if(!P.writeFile(path,[],false)){X.errno=n?13:P.find(P.dirOf(P.norm(path)))?13:2;return -1}}
+  else if(acc&&!P.may(n,'w')){X.errno=13;return -1}
+  X.fds[fd]={o:{name:path,pos:0,rd:acc!==1,wr:acc!==0,app:!!(fl&8)}};return fd;
+}
+lib('open','i',function(a,X){return openFd(a,X,V(a,1)|0)});
+lib('creat','i',function(a,X){return openFd(a,X,0x301)}); /* O_WRONLY|O_CREAT|O_TRUNC */
+lib('close','i',function(a,X){var fd=V(a,0)|0;if(!fdOf(X,fd)){X.errno=9;return -1}delete X.fds[fd];return 0});
+lib('dup','i',function(a,X){var d=fdOf(X,V(a,0)|0),fd=X.freeFd();if(!d){X.errno=9;return -1}if(fd<0){X.errno=24;return -1}X.fds[fd]=d;return fd});
+lib('dup2','i',function(a,X){var d=fdOf(X,V(a,0)|0),to=V(a,1)|0;if(!d||to<0||to>=20){X.errno=9;return -1}X.fds[to]=d;return to});
+lib('read','i',function*(a,X){
+  var d=fdOf(X,V(a,0)|0),b=V(a,1),n=V(a,2)>>>0,s;
+  if(!d||d.o&&!d.o.rd||d.std>0||d.f&&!d.f.rd){X.errno=9;return -1}
+  if(d.o&&d.o.dir){X.errno=21;return -1}
+  if(d.std===0){s=yield* X.rawIn(n);if(s===null){X.errno=4;return -1}}
+  else if(d.f){var f=d.f;if(f.filled)s='';else{s=f.buf.slice(0,n);f.buf=f.buf.slice(s.length)}} /* under a stream: before stdio has read, from where it is */
+  else{var t=X.fileStr(d.o.name);s=t.slice(d.o.pos,d.o.pos+n);d.o.pos+=s.length}
+  X.M.put(b,s,false);return s.length;
+},true);
+lib('write','i',function(a,X){
+  var d=fdOf(X,V(a,0)|0),b=V(a,1),n=V(a,2)>>>0,s='';
+  if(!d||d.o&&!d.o.wr||d.std===0||d.f&&!d.f.wr){X.errno=9;return -1}
+  for(var i=0;i<n;i++)s+=String.fromCharCode(X.M.L8(b+i));
+  if(d.std)X.wout(d.std,s);
+  else if(d.f)X.fout(d.a,s);
+  else{var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);o.pos+=s.length;X.putStr(o.name,t)}
+  return n;
+});
+lib('lseek','i',function(a,X){
+  var d=fdOf(X,V(a,0)|0),off=V(a,1)|0,wh=V(a,2)|0;
+  if(!d){X.errno=9;return -1}
+  if(d.std!==undefined){if(d.std===1&&X.piped||d.std===0&&X.pin){X.errno=29;return -1}return 0}
+  if(d.f){var f=d.f,len=(f.wr?f.text:f.src).length;return f.filled||f.wr?len:len-f.buf.length}
+  var o=d.o,to=wh===0?off:wh===1?o.pos+off:wh===2?(o.dir?0:X.fileStr(o.name).length)+off:-1;
+  if(to<0){X.errno=22;return -1}
+  o.pos=to;return to;
+});
+lib('access','i',function(a,X){
+  var path=X.M.str(V(a,0)),m=V(a,1)|0,n=P.find(path);
+  if(m&~7){X.errno=22;return -1}
+  if(!n){X.errno=2;return -1}
+  if(m&4&&!P.may(n,'r')||m&2&&(n.prot||!P.may(n,'w'))||m&1&&!P.may(n,'x')){X.errno=13;return -1}
+  return 0;
+});
+/* getenv and putenv (libc-port gen/getenv.c, putenv.c) on environ, the program's own: putenv puts the string itself there, replacing the
+   entry whose name before its = is the same, or adding it at the end of a copy of the list; a name with no = is added and never found */
+lib('getenv','p',function(a,X){
+  var M=X.M,k=M.str(V(a,0)),p=M.ld(T.uint)(X.envAt());
+  for(;p&&M.ld(T.uint)(p);p+=4){var e=M.ld(T.uint)(p),s=M.str(e);if(s.slice(0,k.length+1)===k+'=')return e+k.length+1;if(k.indexOf('=')>=0&&s.slice(0,k.indexOf('=')+1)===k.slice(0,k.indexOf('=')+1))return e+k.indexOf('=')+1}
+  return 0;
+});
+lib('putenv','i',function(a,X){
+  var M=X.M,ch=V(a,0),s=M.str(ch),at=X.envAt(),env=M.ld(T.uint)(at),n=0;
+  for(;M.ld(T.uint)(env+4*n);n++){var e=M.str(M.ld(T.uint)(env+4*n)),i=0;while(i<e.length&&e.charAt(i)===s.charAt(i)&&e.charAt(i)!=='=')i++;if(i<e.length&&e.charAt(i)==='='&&s.charAt(i)==='='){M.st(T.uint)(env+4*n,ch);return 0}}
+  var nv=M.malloc(4*(n+2));M.copy(nv,env,4*n);M.st(T.uint)(nv+4*n,ch);M.st(T.uint)(nv+4*n+4,0);if(X.envMine)M.free(env);X.envMine=true;M.st(T.uint)(at,nv);
+  return 0;
+});
+/* system(3S): sh -c the command, its status as wait(2) gives it; system(NULL) 1. popen(3S): the command runs with its output read through
+   the stream ("r"), or with what was written to it as its input when it is closed ("w"); pclose: its status, -1 for a stream popen did not open */
+lib('system','i',function*(a,X){if(!V(a,0))return 1;return yield {sys:X.M.str(V(a,0))}},true);
+lib('popen','p',function*(a,X){
+  var cmd=X.M.str(V(a,0)),m=X.M.str(V(a,1));
+  if(m!=='r'&&m!=='w'){X.errno=22;return 0}
+  if(m==='w')return X.popen(cmd,null);
+  var r=yield {cap:cmd,input:null};return X.popen(cmd,r);
+},true);
+lib('pclose','i',function*(a,X){
+  var f=X.file(V(a,0));if(!f||!f.pcmd)return -1;
+  var st=f.pst;X.fclose(V(a,0));
+  if(f.wr){var r=yield {cap:f.pcmd,input:f.text?f.text.replace(/\n$/,'').split('\n'):[],show:true};st=r.st}
+  return st;
+},true);
+/* qsort(3C), System V's (libc-port gen/qsort.c): its quicker sort, the program's comparison called in its order; not a stable sort */
+lib('qsort','v',function*(a,X){
+  var M=X.M,es=V(a,2)>>>0,fc=V(a,3);
+  function* cmp(x,y){return (yield* X.callPtr(fc,[{v:x,t:ptr(T.void)},{v:y,t:ptr(T.void)}]))|0}
+  function exc(i,j){for(var k=0;k<es;k++){var c=M.L8(i+k);M.S8(i+k,M.L8(j+k));M.S8(j+k,c)}}
+  function texc(i,j,k){for(var n=0;n<es;n++){var c=M.L8(i+n);M.S8(i+n,M.L8(k+n));M.S8(k+n,M.L8(j+n));M.S8(j+n,c)}}
+  function* qs1(a,l){
+    for(;;){
+      var n=l-a;if(n<=es)return;
+      n=es*Math.floor(n/(2*es));
+      var lp=a+n,hp=lp,i=a,j=l-es,c,top=true;
+      for(;;){
+        if(top&&i<lp){c=yield* cmp(i,lp);if(c===0){exc(i,lp-=es);continue}if(c<0){i+=es;continue}}
+        top=true;
+        if(j>hp){
+          c=yield* cmp(hp,j);
+          if(c===0){exc(hp+=es,j);top=false;continue}
+          if(c>0){if(i===lp){texc(i,hp+=es,j);i=lp+=es;top=false;continue}exc(i,j);j-=es;i+=es;continue}
+          j-=es;top=false;continue;
+        }
+        if(i===lp){if(lp-a>=l-hp){yield* qs1(hp+es,l);l=lp}else{yield* qs1(a,lp);a=hp+es}break}
+        texc(j,lp-=es,i);j=hp-=es;
+      }
+    }
+  }
+  if(es)yield* qs1(V(a,0),V(a,0)+(V(a,1)>>>0)*es);
+},true);
 /* <ctype.h>'s is...(): ((_ctype + 1)[c] & mask), the class bits themselves (_U 1, _L 2, _N 4, _S 010, _P 020, _C 040, _B 0100, _X 0200).
    IRIX's table is ISO 8859-1's above 127: 128-159 control, 160 blank only, 161-191 punctuation, 192-223 upper, 224-255 lower case */
 /* after the 257 class bytes the real _ctype goes on with its case table, (_ctype + 258)[c], each character's other case, then libc's
@@ -1414,7 +1564,6 @@ lib('ldexp','d',function(a){return V(a,0)*Math.pow(2,V(a,1))});
 lib('time','i',function(a,X){var t=Math.floor(P.now().getTime()/1000);if(V(a,0))X.M.st(T.int)(V(a,0),t);return t});
 lib('clock','i',function(a,X){return Math.floor((Date.now()-X.t0)*1000)});
 lib('ctime','p',function(a,X){var s=asc(tmOf(new Date(X.M.ld(T.int)(V(a,0))*1000),false));if(!X.ctbuf)X.ctbuf=X.M.malloc(32);X.M.put(X.ctbuf,s);return X.ctbuf}); /* asctime(localtime(clock)) */
-lib('sleep','i',function*(a){yield {sleep:V(a,0)*1000};return 0},true);
 lib('getpid','i',function(a,X){return X.pid});
 lib('getppid','i',function(){return 244});
 lib('getuid geteuid','i',function(){var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===(P.isRoot()?'root':P.st.user)})[0];return r?+r[2]:1001});
@@ -1562,6 +1711,13 @@ function build(units,X){
     });
   });
   if(GL._iob)GL._iob.a=iob;
+  /* the C library's data a program may name: getopt's optind, opterr, optopt and optarg, sys_nerr and sys_errlist, crt1's environ */
+  var DAT={},CURF=null,CURST=null,SJN=0,SJS=[],SJLIVE={},SJSTMT=[];
+  [['optind',1],['opterr',1],['optopt',0],['optarg',0],['sys_nerr',136]].forEach(function(d){var a=GL[d[0]]?GL[d[0]].a:M.malloc(4);M.st(T.int)(a,d[1]);DAT[d[0]]=a});
+  if(GL.sys_errlist){var el=M.sbrk(4*136);for(var ei=0;ei<136;ei++){var es=errText(ei),ea=M.sbrk(es.length+1);M.put(ea,es);M.st(T.uint)(el+4*ei,ea)}GL.sys_errlist.a=el}
+  DAT.environ=GL.environ?GL.environ.a:M.malloc(4);
+  X.dataAt=function(n){return DAT[n]};X.envAt=function(){return DAT.environ};
+  X.longjmp=function(env,v){var me=SJLIVE[M.ld(T.int)(env+12)],at=SJSTMT[M.ld(T.int)(env+8)];if(!me||!at)throw new Sig(11,env);throw new LJump(me,at,v||1)}; /* a frame that has returned: undefined, here a fault */
   if(GL.errno){X.errnoAt=GL.errno.a;Object.defineProperty(X,'errno',{get:function(){return M.ld(T.int)(X.errnoAt)},set:function(v){M.st(T.int)(X.errnoAt,v)}})} /* the program's own errno */
   units.forEach(function(u){Object.keys(u.funcs).forEach(function(n){var F=u.funcs[n];var key=F.stat?u.name+'\u0000'+n:n;F.addr=TEXT+0x1a0+FLIST.length*0x60;FLIST.push(F);FADDR[F.addr]=F;if(!F.stat)FUN[n]=F;F.key=key;F.unit=u})});
   function fnFor(u,name){var s=u.funcs[name];return s||FUN[name]||null}
@@ -1664,6 +1820,16 @@ function build(units,X){
     var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty;
     var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
     function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
+    if(direct&&!F&&(direct==='setjmp'||direct==='_setjmp')&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
+      var sjAt=CURST,ea=args[0];CURF.sj=true;
+      return {g:function*(){
+        var env=ea?ea.s?ea.s():yield* ea.g():0,me=SJS[SJS.length-1];
+        if(me&&me.v!==undefined&&me.at===sjAt){var v=me.v;me.v=undefined;LAST=v;return v}
+        if(sjAt.sjid===undefined){sjAt.sjid=SJSTMT.length;SJSTMT.push(sjAt)}
+        if(me){M.st(T.int)(env+8,sjAt.sjid);M.st(T.int)(env+12,me.id)}
+        LAST=0;return 0;
+      }};
+    }
     if(direct&&!F){ /* the library */
       var L=libFn(direct),noProto=!e.fn.proto;
       return {g:function*(){
@@ -1685,6 +1851,7 @@ function build(units,X){
       return yield* invoke(f,vals,types);
     }};
   }
+  X.calls=calls;
   X.callPtr=function*(fa,vals){var f=FADDR[fa];if(!f)throw new Sig(11,fa);if(f.lib){var L=libFn(f.lib);return L.g?yield* L.f(vals,X):L.f(vals,X)}return yield* invoke(f,vals.map(function(x){return x.v}),vals.map(function(x){return x.t}))};
   function calls(g){ /* the program's calls on a stack of their own, not JavaScript's: a call yields {run}, its body runs here, and
                        what it returns or throws goes back to its caller */
@@ -1698,7 +1865,7 @@ function build(units,X){
         return r;
       }
     }
-    return {next:function(v){return step('next',v)}};
+    return {next:function(v){return step('next',v)},throw:function(e){return step('throw',e)}};
   }
   function* invoke(F,vals,types){
     if(!F.run)prepare(F);
@@ -1745,10 +1912,22 @@ function build(units,X){
     F.frame=Math.ceil((off+8)/8)*8;
     F.pst=F.params.map(function(p){return M.st(p.type)});
     if(F.type.ret.k==='s')F.retbuf=M.sbrk(F.type.ret.sz);
-    var body=cs(F.body,F.unit,{});
+    F.sj=!FUN.setjmp&&!FUN._setjmp&&callsSJ(F.body,new Set()); /* a setjmp anywhere in it, a switch's cases too (made when first entered) */
+    var oF=CURF;CURF=F;
+    try{var body=cs(F.body,F.unit,{})}finally{CURF=oF}
     F.run=body.g||function*(){return body.s()};
+    if(F.sj){ /* it calls setjmp: a longjmp to it unwinds the calls above, and the function goes on at that setjmp's statement, which gives
+                 longjmp's value (its locals keep what memory holds) */
+      var plain=F.run,memo=new Map();
+      F.run=function*(){
+        var me={id:++SJN,v:undefined,at:null},g=plain;SJS.push(me);SJLIVE[me.id]=me;
+        try{for(;;){try{return yield* g()}catch(e){if(!(e instanceof LJump)||e.to!==me)throw e;me.v=e.v;me.at=e.at;g=enterAt(F.body,e.at,F.unit,{},contains,memo,F)}}}
+        finally{delete SJLIVE[me.id];SJS.splice(SJS.lastIndexOf(me),1)}
+      };
+    }
   }
-  function cs(s,u,ctx){ /* a statement: undefined, or BRK, CNT, {ret}, {go} */
+  function cs(s,u,ctx){var o=CURST;CURST=s;try{return cs1(s,u,ctx)}finally{CURST=o}} /* CURST: the statement being made, where a setjmp in it returns again */
+  function cs1(s,u,ctx){ /* a statement: undefined, or BRK, CNT, {ret}, {go} */
     switch(s.o){
       case 'nop':return S(function(){});
       case 'expr':{var e=cx(s.e,u);return e.s?S(function(){e.s()}):{g:function*(){yield* e.g()}}}
@@ -1795,46 +1974,7 @@ function build(units,X){
           return c;
         };
         cset(s.s).forEach(function(x){if(x.o==='case')idx[x.v]=x;else def=x});
-        var loopRest=function(st,C2,BG,ST2,isDo){ /* a loop entered in its body: what is left of that pass, then on as ever */
-          return function*(r){
-            for(var first=true;;first=false){
-              if(!first){r=yield* BG()}
-              if(r===BRK)return;
-              if(r&&r!==CNT)return r;
-              if(ST2){if(ST2.s)ST2.s();else yield* ST2.g()}
-              var v=C2.s?C2.s():yield* C2.g();if(!v)return;
-              if(++TICK>=4000){TICK=0;yield 0}
-            }
-          };
-        };
-        var entry=function(st,T){ /* st, started at the label T inside it */
-          if(st===T)return G(cs(st,u,ctx));
-          var key=entered.get(st);if(!key){key=new Map();entered.set(st,key)}
-          if(key.has(T))return key.get(T);
-          var f;
-          if(st.o==='case'||st.o==='default'||st.o==='label')f=entry(st.s,T);
-          else if(st.o==='if')f=entry(cset(st.a).has(T)?st.a:st.b,T);
-          else if(st.o==='while'||st.o==='for'||st.o==='do'){
-            var EB=entry(st.s,T),rest=loopRest(st,st.c?cx(st.c,u):S(function(){return 1}),G(cs(st.s,u,ctx)),st.st?cx(st.st,u):null,st.o==='do');
-            f=function*(){var r=yield* EB();return yield* rest(r)};
-          }
-          else if(st.o==='block'){
-            var labs={},flat=[];
-            st.L.forEach(function(x){var y=x;while(y.o==='label'){labs[y.name]=flat.length;y=y.s}flat.push({top:x,st:y})});
-            var at=-1;flat.forEach(function(x,i){if(at<0&&(x.top===T||cset(x.top).has(T)))at=i});
-            var EN=entry(flat[at].top,T),R=flat.map(function(x){return G(cs(x.st,u,ctx))});
-            f=function*(){
-              var r=yield* EN();
-              for(var i=at+1;;i++){
-                if(r){if(r.go!==undefined&&Object.prototype.hasOwnProperty.call(labs,r.go)){i=labs[r.go];r=yield* R[i]();continue}return r}
-                if(i>=R.length)return;
-                r=yield* R[i]();
-              }
-            };
-          }
-          else f=G(cs(st,u,ctx));
-          key.set(T,f);return f;
-        };
+        var swF=CURF,entry=function(st,T){return enterAt(st,T,u,ctx,function(x,T){return cset(x).has(T)},entered,swF)};
         return {g:function*(){
           var v=E.s?E.s():yield* E.g(),T=Object.prototype.hasOwnProperty.call(idx,v)?idx[v]:def;
           if(!T)return;
@@ -1853,6 +1993,62 @@ function build(units,X){
       case 'goto':{var g={go:s.name};return S(function(){return g})}
     }
     throw new Error('statement '+s.o);
+  }
+  function loopRest(st,C2,BG,ST2,isDo){ /* a loop entered in its body: what is left of that pass, then on as ever */
+    return function*(r){
+      for(var first=true;;first=false){
+        if(!first){r=yield* BG()}
+        if(r===BRK)return;
+        if(r&&r!==CNT)return r;
+        if(ST2){if(ST2.s)ST2.s();else yield* ST2.g()}
+        var v=C2.s?C2.s():yield* C2.g();if(!v)return;
+        if(++TICK>=4000){TICK=0;yield 0}
+      }
+    };
+  }
+  function enterAt(st,T,u,ctx,has,entered,F){ /* st, started at the statement T inside it (a case label, or a setjmp's statement): has(x, T), x holds T */
+    var oF=CURF;CURF=F||CURF;try{return entry(st,T)}finally{CURF=oF}
+    function entry(st,T){
+      if(st===T)return G(cs(st,u,ctx));
+      var key=entered.get(st);if(!key){key=new Map();entered.set(st,key)}
+      if(key.has(T))return key.get(T);
+      var f;
+      if(st.o==='case'||st.o==='default'||st.o==='label')f=entry(st.s,T);
+      else if(st.o==='if')f=entry(has(st.a,T)?st.a:st.b,T);
+      else if(st.o==='while'||st.o==='for'||st.o==='do'){
+        var EB=entry(st.s,T),rest=loopRest(st,st.c?cx(st.c,u):S(function(){return 1}),G(cs(st.s,u,ctx)),st.st?cx(st.st,u):null,st.o==='do');
+        f=function*(){var r=yield* EB();return yield* rest(r)};
+      }
+      else if(st.o==='block'){
+        var labs={},flat=[];
+        st.L.forEach(function(x){var y=x;while(y.o==='label'){labs[y.name]=flat.length;y=y.s}flat.push({top:x,st:y})});
+        var at=-1;flat.forEach(function(x,i){if(at<0&&(x.top===T||has(x.top,T)))at=i});
+        var EN=entry(flat[at].top,T),R=flat.map(function(x){return G(cs(x.st,u,ctx))});
+        f=function*(){
+          var r=yield* EN();
+          for(var i=at+1;;i++){
+            if(r){if(r.go!==undefined&&Object.prototype.hasOwnProperty.call(labs,r.go)){i=labs[r.go];r=yield* R[i]();continue}return r}
+            if(i>=R.length)return;
+            r=yield* R[i]();
+          }
+        };
+      }
+      else f=G(cs(st,u,ctx));
+      key.set(T,f);return f;
+    }
+  }
+  function callsSJ(x,seen){ /* does the tree x call setjmp */
+    if(!x||typeof x!=='object'||seen.has(x))return false;seen.add(x);
+    if(x.o==='call'&&x.f&&x.f.o==='var'&&x.f.sym&&/^_?setjmp$/.test(x.f.sym.name))return true;
+    for(var k in x)if(!/^(sym|ty|type|fn|unit|tk)$/.test(k)&&callsSJ(x[k],seen))return true;
+    return false;
+  }
+  /* does statement x hold statement T, itself or in what it is made of */
+  function contains(x,T){
+    if(!x)return false;if(x===T)return true;
+    if(x.o==='block')return x.L.some(function(y){return contains(y,T)});
+    if(x.o==='if')return contains(x.a,T)||contains(x.b,T);
+    return /^(while|for|do|label|case|default|switch)$/.test(x.o)&&contains(x.s,T);
   }
   function seq(parts){
     if(parts.every(function(p){return p.s}))return S(function(){for(var i=0;i<parts.length;i++)parts[i].s()});
@@ -1884,15 +2080,20 @@ function build(units,X){
   function* start(argv){
     for(var i=0;i<inits.length;i++)yield* inits[i]();
     /* argc, argv and the environment, at the top of the stack */
-    var env=Object.keys(P.env).map(function(k){return k+'='+P.env[k]}),strs=argv.concat(env),at=STOP-16,ptrs=[];
+    var V=P.env,G0=['PATH','SHELL','MAIL','TZ'],has=function(k){return Object.prototype.hasOwnProperty.call(V,k)}; /* login's order (HOME, PATH, LOGNAME, SHELL, MAIL, TZ), then what was added */
+    var env=['HOME='+P.st.home].concat(has('PATH')?['PATH='+V.PATH]:[],['LOGNAME='+P.st.user],G0.slice(1).filter(has).map(function(k){return k+'='+V[k]}),
+      Object.keys(V).filter(function(k){return G0.indexOf(k)<0&&k!=='HOME'&&k!=='LOGNAME'}).map(function(k){return k+'='+V[k]})),strs=argv.concat(env),at=STOP-16,ptrs=[];
     strs.forEach(function(s){at-=s.length+1;ptrs.push(at)});
     at&=~7;
     var vec=at-4*(strs.length+2);
     SP=vec-64;
     strs.forEach(function(s,i){M.put(ptrs[i],s)});
     for(var j=0;j<argv.length;j++)M.st(T.uint)(vec+4*j,ptrs[j]);
+    for(var k=argv.length;k<strs.length;k++)M.st(T.uint)(vec+4*(k+1),ptrs[k]); /* the environment after argv's null */
+    M.st(T.uint)(vec+4*(strs.length+1),0);
     M.st(T.uint)(vec+4*argv.length,0);
     var envp=vec+4*(argv.length+1);
+    M.st(T.uint)(DAT.environ,envp);
     return yield* invoke(main,[argv.length,vec,envp],[T.int,ptr(ptr(T.char)),ptr(ptr(T.char))]);
   }
 }
@@ -1913,7 +2114,8 @@ function run(prog,words,node){
   function toPipe(t){if(!pout.readers)throw new Sig(13);wq.push(t)}
   function room(n){return {get data(){return {length:pout.data.length+n>PIPSIZ?Infinity:0}},get readers(){return pout.readers},get writers(){return pout.writers}}} /* what the writer waits on: the pipe has room for n */
   function fits(){while(wq.length&&pout.data.length+wq[0].length<=PIPSIZ)pout.data+=wq.shift();return !wq.length}
-  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false,wq:wq};
+  var X={M:M,libs:prog.libs||{},seed:1,pid:P.newPid(),t0:Date.now(),IN:IN,piped:piped,errno:0,files:{},gl:false,wq:wq,pin:pin,sigs:{},sset:{},pend:[],alarmAt:0,fds:{0:{std:0},1:{std:1},2:{std:2}}};
+  X.freeFd=function(){for(var i=0;i<20;i++)if(!X.fds[i])return i;return -1}; /* the lowest descriptor not open */
   var outb=['',''],nextFile=3;
   X.out=function(fd,s){
     var k=fd===2?1:0;outb[k]+=s;
@@ -1926,6 +2128,11 @@ function run(prog,words,node){
     L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
   };
   X.err=function(s){X.out(2,s)};
+  X.wout=function(fd,s){ /* write(2) on 1 or 2: past stdio's buffer, before what it still holds */
+    if(fd===2){X.out(2,s);return}
+    if(pout){toPipe(s);return}
+    var held=outb[0];outb[0]=s;lines(0);outb[0]+=held;
+  };
   X.held=function(){return outb[0].length};X.atexit=[];
   X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
   function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
@@ -1955,13 +2162,17 @@ function run(prog,words,node){
     var f=typeof a==='object'?a:X.file(a);
     if(!f)throw new Sig(11,a);
     if(!f.rd)return -1;
+    if(f.fd>=3)f.filled=true; /* stdio's first read takes in the whole of a small file */
     while(!f.buf.length){
       if(f.eof||f.str)return -1;
       if(f.fd!==0){f.eof=true;return -1}
+      if(f.fd===0&&X.raw0){f.buf=X.raw0;X.raw0='';if(IN)f.inFill=true;continue} /* what read(2) left of the line */
       if(pin){if(pin.data.length){f.buf=pin.data.slice(0,BUFSZ);pin.data=pin.data.slice(BUFSZ);continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
-      if(IN){if(!IN.length){f.eof=true;return -1}var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
+      if(IN){if(!IN.length){f.eof=true;return -1}f.inFill=true;var l=IN.shift();f.buf=l+(IN.length||!IN.open?'\n':'');continue}
       if(outb[0]&&outb[0].indexOf('\n')<0||outb[1]){} /* what is waiting on the line is the prompt */
       var got=yield {read:true};
+      if(got&&got.again)continue; /* ^C with SIGINT ignored: the read goes on */
+      if(got&&got.intr){X.errno=4;return -1} /* a caught signal: the read gives up, EINTR */
       if(got===null){f.eof=true;return -1}
       f.buf=got+'\n';
     }
@@ -2005,6 +2216,33 @@ function run(prog,words,node){
     if(pend>=0&&f.buf!==undefined)f.buf=String.fromCharCode(pend)+f.buf;
     return n;
   };
+  /* read(2) on 0: what the terminal or the pipe gives, a line at a time from the terminal; null for EINTR. Once stdio has read a file given
+     as input, its buffer holds up to BUFSZ of it */
+  X.rawIn=function*(n){
+    var f0=X.files[0];
+    if(f0&&f0.inFill&&IN){var k=f0.buf.length;while(IN.length&&k<BUFSZ){var l0=IN.shift()+(IN.length||!IN.open?'\n':'');f0.buf+=l0;k+=l0.length}}
+    while(!X.raw0){
+      if(pin){if(pin.data.length){X.raw0=pin.data;pin.data='';break}if(!pin.writers)return '';yield {pipe:pin,want:'r'};continue}
+      if(IN){if(!IN.length)return '';X.raw0=IN.shift()+(IN.length||!IN.open?'\n':'');break}
+      var got=yield {read:true};
+      if(got&&got.again)continue;
+      if(got&&got.intr)return null;
+      if(got===null)return '';
+      X.raw0=got+'\n';
+    }
+    var s=X.raw0.slice(0,n);X.raw0=X.raw0.slice(s.length);return s;
+  };
+  /* a file as the bytes read(2) and write(2) see, and back */
+  X.fileStr=function(name){var n=P.find(name);if(!n||n.type!=='f')return '';var L=P.text(n),t=P.joined(L);return t+(t&&!/\n$/.test(t)&&!L.open?'\n':'')};
+  X.putStr=function(name,t){var L=t.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(name,L,false)};
+  /* popen's stream: "r" reads what the command printed, "w" keeps what is written for the command */
+  X.popen=function(cmd,r){
+    var a=null;for(var i=3;i<20;i++)if(!X.files[X.iob(i)]){a=X.iob(i);break}
+    var fd=X.freeFd();if(!a||fd<0){X.errno=24;return 0}
+    var text=r?r.lines.map(function(l){return l+'\n'}).join(''):'';
+    var F=X.files[a]={fd:fd,rd:!!r,wr:!r,buf:text,src:text,text:'',eof:false,pcmd:cmd,pst:r?r.st:0};
+    X.fds[fd]={f:F,a:a};return a;
+  };
   X.fopen=function(name,mode){
     var n=P.find(name);
     if(/^r/.test(mode)){
@@ -2017,19 +2255,22 @@ function run(prog,words,node){
       if(n&&n.type==='d'){X.errno=21;return 0}
       if(!P.writeFile(name,mode.charAt(0)==='a'&&n?P.text(n):[],false)){X.errno=13;return 0}
     }
-    var a=X.iob(nextFile++);
-    if(nextFile>20){X.errno=24;return 0}
-    var F=X.files[a]={fd:nextFile-1,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
+    var a=null;for(var si=3;si<20;si++)if(!X.files[X.iob(si)]){a=X.iob(si);break} /* the first free stream, and the lowest free descriptor */
+    var fd=X.freeFd();
+    if(!a||fd<0){X.errno=24;return 0}
+    var F=X.files[a]={fd:fd,name:name,rd:/^r|\+/.test(mode),wr:/^[wa]|\+/.test(mode),buf:/^r/.test(mode)?(text+(text&&!/\n$/.test(text)&&n&&!P.text(n).open?'\n':'')):'',all:text,text:/^a|^r.*\+/.test(mode)?text:'',ov:/^r.*\+/.test(mode),eof:false};
     F.src=F.buf;F.app=/^a/.test(mode); /* src: the file as it was read; app: it writes at the end */
+    X.fds[fd]={f:F,a:a};
     return a;
   };
   function flushFile(f){if(f&&f.wr&&f.name!==undefined&&f.text!==undefined){var L=f.text.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(f.name,L,false)}}
-  X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];return 0};
+  X.fclose=function(a){var f=X.file(a);if(!f||f.fd<3)return -1;flushFile(f);delete X.files[a];if(X.fds[f.fd]&&X.fds[f.fd].f===f)delete X.fds[f.fd];return 0};
   X.flushAll=function(a){if(!a||a===X.iob(1)){if(pout&&outb[0]){toPipe(outb[0]);outb[0]=''}else if(piped)lines(0)}Object.keys(X.files).forEach(function(k){flushFile(X.files[k])})};
   var main;
   try{main=build(prog.units,X)}catch(e){if(e instanceof Sig){killed(e);return}throw e}
   var gen=main([words[0]].concat(words.slice(1))),input;
   function finish(code){
+    if(RUNNING===me)RUNNING=null;
     if(pout){ /* exit's flush: its write waits for room in the pipe like any other, and the reader's going gives SIGPIPE */
       if(outb[0]){wq.push(outb[0]);outb[0]=''}
       if(wq.length&&!pout.readers){killed(new Sig(13));return}
@@ -2045,8 +2286,16 @@ function run(prog,words,node){
     P.status((code|0)&255);
   }
   function killed(e){ /* the process ends on a signal: what stdio still held is lost; the shell says how it ended, and the kernel leaves a core */
+    if(RUNNING===me)RUNNING=null;
     if(e.sig===13){outb[0]='';wq.length=0;drain(1);Object.keys(X.files).forEach(function(k){flushFile(X.files[k])});if(me.g){shut();me.g.exited(me,{code:141,sig:13});return}P.status(141);return} /* SIGPIPE: no core, and the shells say nothing */
     var names={4:'Illegal instruction',6:'Abort',8:'Floating exception',10:'Bus error',11:csh?'Segmentation fault':'Memory fault'};
+    if(!CORE[e.sig]){ /* one that leaves no core: csh's words for it (none for SIGINT), sh's sysmsg[] */
+      outb[0]='';drain(1);var say=e.sig===2?'':csh?CSHSIG[e.sig]||'Signal '+e.sig:SHSIG[e.sig]||'Signal '+e.sig;
+      if(say)P.typeLine(say,'err');
+      if(me.g){shut();me.g.exited(me,{code:128+e.sig,sig:e.sig});return}
+      P.status(128+e.sig);return;
+    }
+    names[3]='Quit';names[5]='Trace/BPT trap';names[7]='EMT trap';names[12]='Bad system call';
     outb[0]=''; /* stdout's buffer: a terminal's unfinished line, or a pipe's whole buffer */
     drain(1);
     var core=P.writeFile('core',[],false),cn=core&&P.find('core',true);
@@ -2055,26 +2304,57 @@ function run(prog,words,node){
     if(me.g){shut();me.g.exited(me,{code:128+e.sig,sig:e.sig});return}
     P.status(128+e.sig);
   }
+  /* a signal delivered while the program runs (alarm's SIGALRM, a ^C it catches): its handler is called where the program is, and the
+     program goes on; a longjmp or exit from the handler goes on in the program, as from there */
+  function* sigRun(g,s,inp){
+    var th=null,r;
+    try{yield* X.deliver(s)}catch(e){if(!(e instanceof LJump)&&!(e instanceof Exit))throw e;th=e}
+    r=th?g.throw(th):g.next(inp);
+    for(;;){if(r.done)return r.value;inp=yield r.value;r=g.next(inp)}
+  }
+  X.deliver=function*(s){
+    var h=X.sigs[s]>>>0;
+    if(h===1||h===2)return; /* ignored, or held */
+    if(h===0){if(SIGNONE[s])return;throw new Sig(s)}
+    if(!X.sset[s]&&s!==4&&s!==5&&s!==19)X.sigs[s]=0;
+    yield* X.callPtr(h,[{v:s,t:T.int}]);
+    X.woke=true;
+  };
+  function intTrap(){return (X.sigs[2]>>>0)!==0}
+  var ALRM={alarm:true};
   function slice(){
-    var t=Date.now(),n=0;
+    var t=Date.now(),n=0;RUNNING=me;
     if(me.state==='done')return;
     if(me.fin!==undefined){finish(me.fin);return} /* exit waiting for room for its flush */
     if(piped&&!pout&&P.pipeGone&&P.pipeGone()){killed(new Sig(13));return} /* the command it writes into has read what it wants and gone: SIGPIPE */
     try{
       for(;;){
+        if(X.alarmAt&&clockMs()>=X.alarmAt){X.alarmAt=0;X.pend.push(14)}
+        if(X.pend.length){gen=X.calls(sigRun(gen,X.pend.shift(),input));input=undefined}
         var r=gen.next(input);input=undefined;
         if(r.done){finish(r.value===undefined?0:r.value);return}
         var y=r.value;
         if(y&&y.pipe){me.state='blocked';me.pb=y.pipe;me.want=y.want;return} /* its pipe is empty: it waits for the program before it */
         if(y&&y.read){
           var pr=partial();me.state='ask';
-          P.ask(pr,function(l){if(l===P.INT)return;input=l;more()});
+          var tok=me.tok=(me.tok||0)+1; /* an alarm that comes while it waits for the line ends the read */
+          if(X.alarmAt)setTimeout(function(){if(me.state==='ask'&&me.tok===tok&&X.alarmAt)P.endRead(ALRM)},Math.max(0,X.alarmAt-clockMs()));
+          P.ask(pr,function(l){
+            if(l===ALRM){X.alarmAt=0;X.pend.push(14);input=(X.sigs[14]>>>0)===1?{again:true}:{intr:true};more();return}
+            if(l===P.INT){if(!intTrap())return;if((X.sigs[2]>>>0)===1)input={again:true};else{X.pend.push(2);input={intr:true}}more();return} /* ^C at the read, SIGINT caught or ignored */
+            input=l;more();
+          },intTrap());
           return;
         }
         if(y&&y.sleep){if(me.g){me.g.wait(me,y.sleep);return}P.queue(function(){return P.sleep(y.sleep)});more();return}
+        if(y&&y.cap){ /* popen: the command run as a child, its output read (or shown) */
+          me.state='ask';
+          P.capture('sh -c '+P.shQuote(y.cap),y.input,function(out){var s=(P.statusNow()&255)<<8;if(y.show)P.say(out);input={lines:out,st:s};more()});
+          return;
+        }
         if(y&&y.sys){
           var back=P.keep();me.state='ask';
-          P.exec(y.sys);
+          P.exec('sh -c '+P.shQuote(y.sys)); /* system(3S): execl("/bin/sh", "sh", "-c", string) in a child */
           P.queue(function(){var s=P.statusNow();back();input=(s&255)<<8;more()},true);
           return;
         }
@@ -2091,7 +2371,7 @@ function run(prog,words,node){
     }
   }
   function more(){if(!me.g){P.queue(slice);return}if(me.state!=='done'){me.state='ready';me.g.kick()}}
-  me.step=slice;me.catches=function(){return false};me.interrupt=function(){};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
+  me.step=slice;me.catches=intTrap;me.interrupt=function(t){if(!t&&(X.sigs[2]>>>0)!==1)X.pend.push(2)};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
   var g=GRP?GRP.g:pout?P.pipeGroup(function(order,alone){ /* all have ended: the status, as csh's pjwait takes it (the last that is not 0, in
                                                               the pipeline's order) or sh's await (the first that is not 0, as they ended) */
     var rc=0;
@@ -2104,6 +2384,16 @@ function run(prog,words,node){
   if(pout){me.h.lost=function(){pout.readers=0;g.alone=true;g.kick()};return} /* it starts with the next program */
   g.kick();
 }
+/* ^C while a program computes: one that catches SIGINT has its handler run where it is, and goes on; one that ignores it, only the echo */
+var RUNNING=null,I0=P.onInterrupt;
+P.onInterrupt=function(t){
+  var R=RUNNING;
+  if(R&&!t&&R.state!=='done'){
+    if(R.g){if(R.g.progs.some(function(p){return p.state!=='done'&&p.catches()})){R.g.intr(t);return {says:'^C',fresh:true,take:true}}}
+    else if(R.catches()){R.interrupt(false);return {says:'^C',fresh:true,take:true}}
+  }
+  return I0?I0.apply(this,arguments):null;
+};
 function ccProg(word){ /* a program cc made, that a command's name finds and may run */
   var n=word.indexOf('/')>=0?P.find(word,true):(P.pathFind(word,function(x){return x.type==='f'})||{}).n;
   var o=n&&n.type==='f'&&unpack(n);return !!o&&o.kind==='exe'&&P.may(n,'x');
@@ -2368,7 +2658,7 @@ function link(srcUnits,libs){
   units.forEach(function(U){Object.keys(U.refs).forEach(function(n){
     if(defined[n]||undef.indexOf(n)>=0)return;
     if(U.funcs[n])return;
-    if(n==='_iob'||n==='errno')return;
+    if(n==='_iob'||n==='errno'||/^(optarg|optind|opterr|optopt|sys_errlist|sys_nerr|environ)$/.test(n))return;
     if(!libOf(n,libs))undef.push(n);
   })});
   return {units:units,undef:undef};
