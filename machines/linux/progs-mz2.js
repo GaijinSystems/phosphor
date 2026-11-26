@@ -1603,8 +1603,14 @@ HOOK['systemd-run']=function(a){
     for(var j=1;j<x.length;j++)o[x.charAt(j)]=true;
   }
   var c=a.slice(i);
+  /* the system manager, asked by the guest: the program is looked for first, then polkit's agent (unless --no-ask-password) and the
+     manager's refusal of the transient unit (real trixie, booted, as the guest: g2-deb/real/vm1.txt u216-u225) */
+  if(!o.user&&!o.system&&c.length&&P.st.user!=='root'&&!(o.help||o.version||o.h||o.H||o.M||o.host||o.machine)){
+    if(!cmdExists(c[0])){D.sdErr('Failed to find executable '+c[0]+': No such file or directory');st(1);return true}
+    if(!o['no-ask-password'])D.sdAgent();
+    D.sdErr('Failed to start transient '+(o.scope?'scope':Object.keys(o).some(function(k){return /^on-/.test(k)})?'timer':'service')+' unit: Access denied');st(1);return true}
   if(!o.user||!c.length||o.help||o.version||o.h||o.H||o.M||o.host||o.machine||o.json||o.r||o['remain-after-exit']||/^(no|false|0)$/.test(o['expand-environment']||'x'))return false;
-  if(!cmdExists(c[0])){err('Failed to find executable '+c[0]+': No such file or directory');st(1);return true}
+  if(!cmdExists(c[0])){D.sdErr('Failed to find executable '+c[0]+': No such file or directory');st(1);return true}
   var pid=P.newPid?P.newPid():40000,timer=Object.keys(o).some(function(k){return /^on-/.test(k)}),scope=!!o.scope,quiet=o.q||o.quiet,pty=o.t||o.pty,pipe=o.P||o.pipe,wait=o.wait||pty||pipe;
   var name=o.u||o.unit;name=name?(/\.\w+$/.test(name)?name:name+(scope?'.scope':'.service')):'run-p'+pid+'-i'+(pid+300)+(scope?'.scope':'.service');
   if(timer){var tn=name.replace(/\.service$/,'.timer');if(!quiet)say(['Running timer as unit: '+tn,'Will run service as unit: '+name]);st(0);return true}

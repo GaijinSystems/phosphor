@@ -188,6 +188,7 @@ function span(u){ /* format_timespan() to the millisecond: truncated, and a whol
 }
 function sdAnalyze(a){
   var W=a.filter(function(x){return x.charAt(0)!=='-'}),c=W[0]||'time';
+  if(P.has(SDV,c)&&(W.length>SDV[c][1]||W.length<SDV[c][0])){D.sdErr(W.length<SDV[c][0]?'Too few arguments.':'Too many arguments.');st(1);return} /* dispatch_verb() first (g2-deb/real/vm1.txt u174, u175) */
   if(c==='time'){say(['Startup finished in '+span(SDK)+' (kernel) + '+span(SDU)+' (userspace) = '+span(SDK+SDU)+' ',SDT+' reached after '+span(SDR)+' in userspace.']);return}
   if(c==='blame'){var w=Math.max.apply(null,BLAME.map(function(b){return span(b[1]).length}));say(BLAME.map(function(b){return span(b[1]).padStart(w)+' '+b[0]}));return}
   if(c==='critical-chain'){
@@ -195,12 +196,164 @@ function sdAnalyze(a){
     if(!U.length)U=[SDT];
     for(var i=0;i<U.length;i++){
       var R=CHAIN[U[i]];
-      if(!R){if(/\.(service|target|socket|mount|slice|device|timer|path|scope|swap|automount)$/.test(U[i]))continue;err('Unit '+U[i]+' not loaded.');st(1);return}
+      if(!R){if(/\.(service|target|socket|mount|slice|device|timer|path|scope|swap|automount)$/.test(U[i]))continue;say(L);D.sdErr('Failed to get ID: Unit name '+U[i]+' is neither a valid invocation ID nor unit name.');st(0);return} /* g2-deb/real/vm1.txt u173 */
       R.forEach(function(x){L.push((x[0]?'  '.repeat(x[0]-1)+'\u2514\u2500':'')+x[1]+(x[2]!==null?' @'+span(x[2]):'')+(x[3]!==null?' +'+span(x[3]):''))});
     }
     say(L);return;
   }
+  return sdVerbs(c,W.slice(1),a);
+}
+/* systemd-analyze's other verbs (analyze.c's table: the words each takes), as the guest gets them on this server (real trixie, booted:
+   g2-deb/real/vm1.txt u117-u182, g1-deb/real/vm1.txt s90-s94). Errors in bold on the terminal; the tables' headings underlined there */
+var SDV={help:[0,1/0],time:[0,1],blame:[0,1],'critical-chain':[0,1/0],plot:[0,1],dot:[0,1/0],'log-level':[0,2],'log-target':[0,2],'set-log-level':[2,2],'get-log-level':[0,1],
+  'set-log-target':[2,2],'get-log-target':[0,1],'service-watchdogs':[0,2],dump:[0,1/0],'cat-config':[2,1/0],'unit-files':[0,1/0],'unit-paths':[1,1],'exit-status':[0,1/0],
+  'syscall-filter':[0,1/0],capability:[0,1/0],filesystems:[0,1/0],condition:[0,1/0],'compare-versions':[3,4],verify:[2,1/0],calendar:[2,1/0],timestamp:[2,1/0],timespan:[2,1/0],
+  security:[0,1/0],'inspect-elf':[2,1/0],malloc:[0,1/0],fdstore:[2,1/0],'image-policy':[2,2],'has-tpm2':[0,1],pcrs:[0,1/0],srk:[0,1],architectures:[0,1/0],smbios11:[0,1]};
+var EXITS='SUCCESS 0 libc|FAILURE 1 libc|INVALIDARGUMENT 2 LSB|NOTIMPLEMENTED 3 LSB|NOPERMISSION 4 LSB|NOTINSTALLED 5 LSB|NOTCONFIGURED 6 LSB|NOTRUNNING 7 LSB|USAGE 64 BSD|DATAERR 65 BSD|NOINPUT 66 BSD|NOUSER 67 BSD|NOHOST 68 BSD|UNAVAILABLE 69 BSD|SOFTWARE 70 BSD|OSERR 71 BSD|OSFILE 72 BSD|CANTCREAT 73 BSD|IOERR 74 BSD|TEMPFAIL 75 BSD|PROTOCOL 76 BSD|NOPERM 77 BSD|CONFIG 78 BSD|CHDIR 200 systemd|NICE 201 systemd|FDS 202 systemd|EXEC 203 systemd|MEMORY 204 systemd|LIMITS 205 systemd|OOM_ADJUST 206 systemd|SIGNAL_MASK 207 systemd|STDIN 208 systemd|STDOUT 209 systemd|CHROOT 210 systemd|IOPRIO 211 systemd|TIMERSLACK 212 systemd|SECUREBITS 213 systemd|SETSCHEDULER 214 systemd|CPUAFFINITY 215 systemd|GROUP 216 systemd|USER 217 systemd|CAPABILITIES 218 systemd|CGROUP 219 systemd|SETSID 220 systemd|CONFIRM 221 systemd|STDERR 222 systemd|PAM 224 systemd|NETWORK 225 systemd|NAMESPACE 226 systemd|NO_NEW_PRIVILEGES 227 systemd|SECCOMP 228 systemd|SELINUX_CONTEXT 229 systemd|PERSONALITY 230 systemd|APPARMOR 231 systemd|ADDRESS_FAMILIES 232 systemd|RUNTIME_DIRECTORY 233 systemd|CHOWN 235 systemd|SMACK_PROCESS_LABEL 236 systemd|KEYRING 237 systemd|STATE_DIRECTORY 238 systemd|CACHE_DIRECTORY 239 systemd|LOGS_DIRECTORY 240 systemd|CONFIGURATION_DIRECTORY 241 systemd|NUMA_POLICY 242 systemd|CREDENTIALS 243 systemd|BPF 244 systemd|KSM 245 systemd|EXCEPTION 255 systemd'.split('|').map(function(x){return x.split(' ')});
+var CAPS='cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid cap_setpcap cap_linux_immutable cap_net_bind_service cap_net_broadcast cap_net_admin cap_net_raw cap_ipc_lock cap_ipc_owner cap_sys_module cap_sys_rawio cap_sys_chroot cap_sys_ptrace cap_sys_pacct cap_sys_admin cap_sys_boot cap_sys_nice cap_sys_resource cap_sys_time cap_sys_tty_config cap_mknod cap_lease cap_audit_write cap_audit_control cap_setfcap cap_mac_override cap_mac_admin cap_syslog cap_wake_alarm cap_block_suspend cap_audit_read cap_perfmon cap_bpf cap_checkpoint_restore'.split(' ');
+var USEC={us:1,usec:1,'\u00b5s':1,'\u03bcs':1,ms:1e3,msec:1e3,s:1e6,sec:1e6,second:1e6,seconds:1e6,'':1e6,m:6e7,min:6e7,minute:6e7,minutes:6e7,h:36e8,hr:36e8,hour:36e8,hours:36e8,
+  d:864e8,day:864e8,days:864e8,w:6048e8,week:6048e8,weeks:6048e8,M:26298e8,month:26298e8,months:26298e8,y:315576e8,year:315576e8,years:315576e8};
+function tspan(x){ /* parse_time(): a number and a unit, again and again; null if it is not one */
+  var r=/\s*(\d+(?:\.\d+)?)\s*([a-zA-Z\u00b5\u03bc]*)/y,t=0,m,i=0,n=0;x=String(x).trim();if(!x)return null;
+  while(i<x.length){r.lastIndex=i;m=r.exec(x);if(!m||!P.has(USEC,m[2]))return null;t+=Math.round(parseFloat(m[1])*USEC[m[2]]);i=r.lastIndex;n++;while(x.charAt(i)===' ')i++}
+  return n?t:null;
+}
+function fspan(t){ /* format_timespan() to the microsecond */
+  if(!t)return '0';
+  var U=[['y',315576e8],['month',26298e8],['w',6048e8],['d',864e8],['h',36e8],['min',6e7],['s',1e6],['ms',1e3],['us',1]],o=[];
+  for(var i=0;i<U.length&&t>0;i++){if(t<U[i][1])continue;
+    if(U[i][0]==='s'&&t%1e6&&t<6e7){o.push(Math.floor(t/1e6)+'.'+String(t%1e6).padStart(6,'0').replace(/0+$/,'')+'s');t=0;break}
+    o.push(Math.floor(t/U[i][1])+U[i][0]);t%=U[i][1]}
+  return o.join(' ');
+}
+function frel(ms){ /* format_timestamp_relative(): how far from now, " ago" or " left" */
+  var d=Math.abs(ms)*1000,s=ms<=0?' ago':' left',Y=315576e8,MO=26298e8,W=6048e8,DY=864e8,H=36e8,MI=6e7,F=Math.floor;
+  if(d>=Y)return F(d/Y)+(F(d/Y)===1?' year ':' years ')+F(d%Y/MO)+(F(d%Y/MO)===1?' month':' months')+s;
+  if(d>=MO)return F(d/MO)+(F(d/MO)===1?' month ':' months ')+F(d%MO/DY)+(F(d%MO/DY)===1?' day':' days')+s;
+  if(d>=W)return F(d/W)+(F(d/W)===1?' week ':' weeks ')+F(d%W/DY)+(F(d%W/DY)===1?' day':' days')+s;
+  if(d>=2*DY)return F(d/DY)+' days'+s;if(d>=25*H)return '1 day '+F((d-DY)/H)+'h'+s;if(d>=6*H)return F(d/H)+'h'+s;
+  if(d>=H)return F(d/H)+'h '+F(d%H/MI)+'min'+s;if(d>=5*MI)return F(d/MI)+'min'+s;if(d>=MI)return F(d/MI)+'min '+F(d%MI/1e6)+'s'+s;
+  if(d>=1e6)return F(d/1e6)+'s'+s;if(d>=1e3)return F(d/1e3)+'ms'+s;return d>0?F(d)+'us'+s:'now';
+}
+D.sdRel=frel;
+var DOWS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function calParse(x){ /* a calendar event as systemd.time(7) writes it (weekdays, date, time; lists, ranges a..b, *), or the shorthands */
+  var S={minutely:'*-*-* *:*:00',hourly:'*-*-* *:00:00',daily:'*-*-* 00:00:00',weekly:'Mon *-*-* 00:00:00',monthly:'*-*-01 00:00:00',yearly:'*-01-01 00:00:00',annually:'*-01-01 00:00:00',
+    quarterly:'*-01,04,07,10-01 00:00:00',semiannually:'*-01,07-01 00:00:00'}[x.trim()];
+  var w=(S||x).trim().split(/\s+/),o={dow:null},dow,dt=null,tm=null;
+  if(w.length&&/^[A-Za-z]/.test(w[0])){dow=w.shift();o.dow=[];var ok=dow.split(',').every(function(p){var r=p.split('..').map(function(d){return DOWS.map(function(n){return n.toLowerCase()}).indexOf(d.slice(0,3).toLowerCase())});
+    if(r.some(function(i){return i<0})||r.length>2)return false;for(var i=r[0];;i=(i+1)%7){if(o.dow.indexOf(i)<0)o.dow.push(i);if(i===r[r.length-1])break}return true});if(!ok)return null}
+  w.forEach(function(p){if(p.indexOf('-')>0&&dt===null)dt=p;else if(p.indexOf(':')>0&&tm===null)tm=p;else dt=tm=false});
+  if(dt===false||!w.length&&!dow)return null;
+  function list(v,lo,hi){if(v==='*')return null;var L=[];if(!v.split(',').every(function(p){var m=/^(\d+)(?:\.\.(\d+))?$/.exec(p);if(!m)return false;for(var i=+m[1];i<=+(m[2]||m[1]);i++){if(i<lo||i>hi)return false;L.push(i)}return true}))return undefined;return L.sort(function(a,b){return a-b})}
+  var D3=(dt||'*-*-*').split('-');if(D3.length===2)D3.unshift('*');if(D3.length!==3)return null;
+  var T3=(tm||'00:00:00').split(':');if(T3.length===2)T3.push('00');if(T3.length!==3)return null;
+  o.y=list(D3[0],1970,2199);o.mo=list(D3[1],1,12);o.d=list(D3[2],1,31);o.h=list(T3[0],0,23);o.mi=list(T3[1],0,59);o.s=list(T3[2],0,59);
+  if([o.y,o.mo,o.d,o.h,o.mi,o.s].some(function(v){return v===undefined}))return null;
+  function fmt(v,n){return v?v.map(function(i){return String(i).padStart(n,'0')}).join(','):'*'}
+  o.norm=(o.dow?(dow.split(',').map(function(p){return p.split('..').map(function(d){return DOWS[DOWS.map(function(n){return n.toLowerCase()}).indexOf(d.slice(0,3).toLowerCase())]}).join('..')}).join(',')+' '):'')+
+    fmt(o.y,4)+'-'+fmt(o.mo,2)+'-'+fmt(o.d,2)+' '+fmt(o.h,2)+':'+fmt(o.mi,2)+':'+fmt(o.s,2);
+  return o;
+}
+function calNext(o,from){ /* the first time after from (a Date) that the event matches; null within four years if none */
+  var d=new Date(from.getTime()+1000);d.setMilliseconds(0);
+  function ok(v,x){return !v||v.indexOf(x)>=0}
+  for(var k=0;k<1461;k++){var day=new Date(d.getFullYear(),d.getMonth(),d.getDate()+k);
+    if(!ok(o.y,day.getFullYear())||!ok(o.mo,day.getMonth()+1)||!ok(o.d,day.getDate())||o.dow&&o.dow.indexOf(day.getDay())<0)continue;
+    for(var h=0;h<24;h++){if(!ok(o.h,h))continue;for(var mi=0;mi<60;mi++){if(!ok(o.mi,mi))continue;for(var s=0;s<60;s++){if(!ok(o.s,s))continue;
+      var t=new Date(day.getFullYear(),day.getMonth(),day.getDate(),h,mi,s);if(t>=d)return t}}}}
+  return null;
+}
+D.sdCal=function(x){return calParse(x)};D.sdCalNext=calNext;
+function stampParse(x){ /* parse_timestamp() for the forms a visitor is likely to give; null if not one */
+  var n=P.now(),m,t;x=x.trim();
+  if(x==='now')return new Date(n.getTime()-1);
+  if(x==='today'||x==='yesterday'||x==='tomorrow'){t=new Date(n.getFullYear(),n.getMonth(),n.getDate()+(x==='today'?0:x==='tomorrow'?1:-1));return t}
+  if((m=/^@(\d+)$/.exec(x)))return new Date(+m[1]*1000);
+  if((m=/^([+-])(.+)$/.exec(x))&&tspan(m[2])!==null)return new Date(n.getTime()+(m[1]==='-'?-1:1)*tspan(m[2])/1000);
+  if((m=/^(.+) (ago|left)$/.exec(x))&&tspan(m[1])!==null)return new Date(n.getTime()+(m[2]==='ago'?-1:1)*tspan(m[1])/1000);
+  if((m=/^(?:(\d{4})-(\d\d)-(\d\d))?(?: ?(\d\d):(\d\d)(?::(\d\d))?)?$/.exec(x))&&(m[1]||m[4])){
+    t=m[1]?new Date(+m[1],m[2]-1,+m[3]):new Date(n.getFullYear(),n.getMonth(),n.getDate());if(m[4])t.setHours(+m[4],+m[5],+(m[6]||0));return isNaN(t)?null:t}
+  return null;
+}
+function tbl(H,R,right){ /* a table of systemd's: each column as wide as its widest cell, the heading underlined on the terminal */
+  var W=H.map(function(h,i){return Math.max(h.length,Math.max.apply(null,R.map(function(r){return String(r[i]).length}).concat(0)))});
+  function row(r){return r.map(function(c,i){c=String(c);return right[i]?c.padStart(W[i]):i<r.length-1?c.padEnd(W[i]):c}).join(' ')}
+  var h=H.map(function(c,i){return right[i]?c.padStart(W[i]):c.padEnd(W[i])}).join(' ');
+  return [D.sdTty()?'\u00054'+h+'\u0005z':h.replace(/ +$/,'')].concat(R.map(row));
+}
+function sdVerbs(c,A,a){
+  var V=SDV[c],bad=function(t){D.sdErr(t);st(1)};
+  if(!V){D.unknownVerb(c,Object.keys(SDV));return}
+  var now=P.now(),tty=D.sdTty(),B=function(x){return tty?'\u00051'+x+'\u0005z':x};
+  if(c==='help'){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText('systemd-analyze','h')});return}
+  if((c==='verify'||c==='security')&&!D.sdKnown){P.queue(function(){return P.load(['sdunits.js'])});P.queue(function(){if(D.sdKnown&&sdVerbs(c,A,a)===false)D.progFirst('systemd-analyze',a)});return} /* the unit files */
+  if(c==='verify'){var nf=A.filter(function(u){return !/\.(service|socket|target|device|mount|automount|swap|timer|path|slice|scope)$/.test(u)})[0];
+    if(nf!==undefined){bad('Failed to prepare filename '+nf+': Invalid argument');return}
+    var miss=A.filter(function(u){return !D.sdKnown(u)})[0];if(miss){bad('Unit '+miss+' not found.');return}st(0);return}
+  if(c==='calendar'){var L=[];
+    for(var i=0;i<A.length;i++){var o=calParse(A[i]);if(!o){bad("Failed to parse calendar specification '"+A[i]+"': Invalid argument");return}
+      var nx=calNext(o,now);if(i)L.push('');L.push('  Original form: '+A[i],'Normalized form: '+o.norm);
+      if(nx)L.push('    Next elapse: '+B(D.sdStamp(nx)),'       From now: '+frel(nx-now));else L.push('    Next elapse: never')}
+    say(L);st(0);return}
+  if(c==='timespan'){var L2=[];
+    for(var j=0;j<A.length;j++){var us=tspan(A[j]);if(us===null){bad("Failed to parse time span '"+A[j]+"': Invalid argument");return}
+      var hu=fspan(us),wd=Math.max(hu.length,String(us).length);if(j)L2.push('');L2.push('Original: '+A[j],'      \u03bcs: '+us,'   Human: '+B(hu.padEnd(wd)))}
+    say(L2);st(0);return}
+  if(c==='timestamp'){var L3=[];
+    for(var k=0;k<A.length;k++){var ts=stampParse(A[k]);if(!ts){bad('Failed to parse "'+A[k]+'": Invalid argument');return}
+      if(k)L3.push('');L3.push('  Original form: '+A[k],'Normalized form: '+B(D.sdStamp(ts)),'   UNIX seconds: @'+(A[k]==='now'?(ts.getTime()/1000).toFixed(6):Math.floor(ts.getTime()/1000)),'       From now: '+frel(ts-now))}
+    say(L3);st(0);return}
+  if(c==='unit-paths'){say(['/etc/systemd/system.control','/run/systemd/system.control','/run/systemd/transient','/run/systemd/generator.early','/etc/systemd/system','/etc/systemd/system.attached',
+    '/run/systemd/system','/run/systemd/system.attached','/run/systemd/generator','/usr/local/lib/systemd/system','/usr/lib/systemd/system','/run/systemd/generator.late']);st(0);return}
+  if(/^(get-|set-)?log-(level|target)$/.test(c)){var lv=/level/.test(c);
+    if(A.length){if(lv&&!/^(emerg|alert|crit|err|warning|notice|info|debug|[0-7])$/.test(A[0])){bad('"'+A[0]+'" is not a valid log level.');return}
+      bad('Failed to set log '+(lv?'level':'target')+' of org.freedesktop.systemd1 to '+A[0]+': Access denied');return}
+    say([lv?'info':'journal-or-kmsg']);st(0);return}
+  if(c==='service-watchdogs'){if(A.length){if(!/^(1|yes|y|true|t|on|0|no|n|false|f|off)$/i.test(A[0])){bad('Failed to parse service-watchdogs argument: Invalid argument');return}
+    bad('Failed to set service-watchdog state: Access denied');return}say(['yes']);st(0);return}
+  if(c==='exit-status'){var R=A.length?[]:EXITS;
+    for(var e=0;e<A.length;e++){var x=EXITS.filter(function(r){return r[0]===A[e].toUpperCase()||r[1]===A[e]})[0];if(!x){bad('Invalid exit status "'+A[e]+'".');return}R.push(x)}
+    say(tbl(['NAME','STATUS','CLASS'],R,[0,1,0]));st(0);return}
+  if(c==='capability'){var C2=[];
+    for(var q=0;q<A.length;q++){var ci=/^\d+$/.test(A[q])?+A[q]:CAPS.indexOf(A[q].toLowerCase());if(ci<0||ci>=CAPS.length){bad('Capability "'+A[q]+'" not known.');return}C2.push([CAPS[ci],ci])}
+    say(tbl(['NAME','NUMBER'],A.length?C2:CAPS.map(function(n,i){return [n,i]}),[0,1]));st(0);return}
+  if(c==='condition'){if(!A.length){bad('Too few arguments for condition');return}
+    var okAll=true,LL=[];
+    for(var z=0;z<A.length;z++){var cm=/^(Condition|Assert)(PathExists|PathIsDirectory|PathIsSymbolicLink|FileNotEmpty|FileIsExecutable|DirectoryNotEmpty|Virtualization|Host|Architecture)=(!?)(.*)$/.exec(A[z]);
+      if(!cm){bad('Cannot parse "'+A[z]+'".');return}
+      var v=cm[4],f=cm[2]==='Host'?null:P.find(v),r0;
+      r0=cm[2]==='PathExists'?!!f:cm[2]==='PathIsDirectory'?!!f&&f.type==='d':cm[2]==='PathIsSymbolicLink'?!!f&&f.type==='l':cm[2]==='FileNotEmpty'?!!f&&f.type!=='d'&&(P.text(f)||[]).join('').length>0:
+        cm[2]==='FileIsExecutable'?!!f&&f.type!=='d'&&/x/.test(f.mode||'x'):cm[2]==='DirectoryNotEmpty'?!!f&&f.type==='d'&&Object.keys(f.kids||{}).length>0:
+        cm[2]==='Virtualization'?/^(yes|true|1|vm|kvm)$/.test(v):cm[2]==='Host'?v===P.st.hostname:/^(x86-64|native)$/.test(v);
+      if(cm[3])r0=!r0;if(!r0)okAll=false;LL.push('test.service: '+A[z]+' '+(r0?'succeeded':'failed')+'.')}
+    LL.forEach(function(l){P.typeLine(l,'err')});P.typeLine(B('Conditions '+(okAll?'succeeded':'failed')+'.'),'err');st(okAll?0:1);return}
+  if(c==='compare-versions'){var cmp=vcmp(A[0],A[1]);
+    if(A.length===2){say([(A[0]||"''")+' '+(cmp<0?'<':cmp>0?'>':'==')+' '+(A[1]||"''")]);st(cmp<0?12:cmp>0?11:0);return}
+    var op={lt:'<',le:'<=',eq:'==',ne:'!=',ge:'>=',gt:'>','<':'<','<=':'<=','==':'==','!=':'!=','>=':'>=','>':'>'}[A[1]];if(!op){bad('Unknown operator "'+A[1]+'".');return}
+    cmp=vcmp(A[0],A[2]);st({'<':cmp<0,'<=':cmp<=0,'==':cmp===0,'!=':cmp!==0,'>=':cmp>=0,'>':cmp>0}[op]?0:1);return}
+  if(c==='malloc'){bad("Failed to call GetMallocInfo on 'org.freedesktop.systemd1': Access denied");return}
+  if(c==='fdstore'){bad('Failed to call DumpUnitFileDescriptorStore: Access denied');return}
+  if(c==='srk'){bad('TPM device not usable as it does not support the required functionality (AES-128-CFB missing?).');return}
+  if(c==='image-policy'){if(!/^([a-z-]+=[a-z+]+(:[a-z-]+=[a-z+]+)*|[*~=+-])$/.test(A[0])){bad("Failed to parse image policy '"+A[0]+"': Invalid argument");return}return false}
+  if(c==='smbios11'){P.typeLine('No SMBIOS Type #11 strings passed.','err');st(0);return}
+  if(c==='inspect-elf'){var pth=P.norm(A[0]).replace(/^\/(bin|sbin|lib)\//,'/usr/$1/');bad('Parsing "'+pth+'" as ELF object failed: Operation not supported');return}
+  if(c==='security'&&A.length&&A.some(function(u){return !D.bootUnit(/\./.test(u)?u:u+'.service')})){var nu=A.filter(function(u){return !D.bootUnit(/\./.test(u)?u:u+'.service')})[0];bad('Unit '+(/\./.test(nu)?nu:nu+'.service')+' not found, cannot analyze.');return}
+  if(c==='syscall-filter'&&A.some(function(f){return /^@/.test(f)&&!/^@(default|aio|basic-io|chown|clock|cpu-emulation|debug|file-system|io-event|ipc|keyring|known|memfd|memlock|module|mount|network-io|obsolete|pkey|privileged|process|raw-io|reboot|resources|sandbox|setuid|signal|swap|sync|system-service|timer)$/.test(f)})){
+    bad('Filter set "'+A.filter(function(f){return /^@/.test(f)})[0]+'" not found.');return}
   return false;
+}
+function vcmp(a,b){ /* strverscmp_improved(), for the usual version strings: numbers as numbers, ~ before anything, letters after numbers */
+  var x=String(a).match(/~|\d+|[A-Za-z]+|[^~\dA-Za-z]+/g)||[],y=String(b).match(/~|\d+|[A-Za-z]+|[^~\dA-Za-z]+/g)||[];
+  x=x.filter(function(s){return /^(~|\d+|[A-Za-z]+)$/.test(s)});y=y.filter(function(s){return /^(~|\d+|[A-Za-z]+)$/.test(s)});
+  for(var i=0;i<Math.max(x.length,y.length);i++){var p=x[i],q=y[i];
+    if(p===undefined)return q==='~'?1:-1;if(q===undefined)return p==='~'?-1:1;
+    if(p==='~'||q==='~'){if(p!==q)return p==='~'?-1:1;continue}
+    var pn=/^\d/.test(p),qn=/^\d/.test(q);
+    if(pn&&qn){var d=parseInt(p,10)-parseInt(q,10);if(d)return d<0?-1:1;continue}
+    if(pn!==qn)return pn?1:-1;
+    if(p!==q)return p<q?-1:1}
+  return 0;
 }
 
 /* ---------- ssh-keygen: keys in OpenSSH's own file format (openssh-key-v1), their fingerprints and randomart ---------- */

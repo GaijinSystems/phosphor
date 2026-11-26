@@ -1600,19 +1600,14 @@ D.progArgs.chfn=function(a){return chUser('chfn',a,{arg:'frwhoR',long:{'full-nam
 /* systemd 257's systemd-detect-virt on this KVM guest: a VM (kvm), no container, no confidential VM, no chroot or user namespace */
 var VIRTS='none kvm amazon qemu bochs xen uml vmware oracle microsoft zvm parallels bhyve qnx acrn powervm apple sre google vm-other systemd-nspawn lxc-libvirt lxc openvz docker podman rkt wsl proot pouch container-other'.split(' ');
 D.progArgs['systemd-detect-virt']=function(a){
-  var mode='any',q=false,ops=[];
-  for(var i=0;i<a.length;i++){
-    var x=a[i];
-    if(x==='--')continue;
-    if(/^--/.test(x)){
-      if(x==='--container')mode='c';else if(x==='--vm')mode='v';else if(x==='--chroot')mode='r';else if(x==='--private-users')mode='u';else if(x==='--cvm')mode='cvm';
-      else if(x==='--quiet')q=true;else if(x==='--list'){say(VIRTS);st(0);return}else if(x==='--list-cvm'){say(['none','sev','sev-es','sev-snp','tdx','protvirt']);st(0);return}
-      else return false;
-      continue;
-    }
-    if(/^-./.test(x)){for(var j=1;j<x.length;j++){var c=x.charAt(j);if(c==='c')mode='c';else if(c==='v')mode='v';else if(c==='r')mode='r';else if(c==='q')q=true;else return false}continue}
-    ops.push(x);
-  }
+  var mode='any',q=false,list=null; /* getopt_long as detect-virt.c has it: the options in turn, the last mode given wins; --list at once */
+  var r=D.sdGetopt('systemd-detect-virt',a,function(k){
+    var m={c:'c',container:'c',v:'v',vm:'v',r:'r',chroot:'r','private-users':'u',cvm:'cvm'}[k];
+    if(m)mode=m;else if(k==='q'||k==='quiet')q=true;else if(k==='list'||k==='list-cvm'){list=k;return false}
+    return true});
+  if(list){say(list==='list'?VIRTS:['none','sev','sev-es','sev-snp','tdx','protvirt']);st(0);return}
+  if(!r)return;
+  var ops=r.ops;
   if(ops.length){err('systemd-detect-virt takes no arguments.');st(1);return}
   if(mode==='r'||mode==='u'){st(1);return}
   var v=mode==='c'||mode==='cvm'?'none':'kvm';

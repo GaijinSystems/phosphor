@@ -74,6 +74,14 @@ HOOK.localectl=function(a){var o=a.filter(function(x){return x.charAt(0)!=='-'})
     if(a.indexOf('--no-ask-password')<0&&D.sdAgent)D.sdAgent();
     sdErr('Failed to set keymap: '+(o[0]==='set-keymap'?'Keymap '+o[1]+' is not installed.':'Access denied'));st(1);return true}
   if(/^set-/.test(o[0]||'')&&o.length>1&&P.st.user!=='root'&&a.indexOf('--no-ask-password')<0&&D.sdAgent)D.sdAgent();return false};
+/* busctl's verbs and how many words each takes (busctl.c's table); status takes one bus name at most, and a word that is no bus name has
+   no credentials to get (real trixie, booted, as the guest: g2-deb/real/vm1.txt u226-u230) */
+HOOK.busctl=function(a){
+  var o=a.filter(function(x){return x.charAt(0)!=='-'}),V={list:[0,1],status:[0,2],monitor:[0,1/0],capture:[0,1/0],tree:[0,1/0],introspect:[3,4],call:[5,1/0],emit:[4,1/0],wait:[4,5],'get-property':[5,1/0],'set-property':[6,1/0],help:[0,1/0]}[o[0]||'list'];
+  if(!V||a.some(function(x){return /^-/.test(x)}))return false;
+  if(o.length<V[0]||o.length>V[1]){sdErr(o.length<V[0]?'Too few arguments.':'Too many arguments.');st(1);return true}
+  if(o[0]==='status'&&o.length===2&&!/^(:\d+\.\d+|[A-Za-z_-][\w-]*(\.[A-Za-z_-][\w-]*)+)$/.test(o[1])){sdErr('Failed to get credentials: Invalid argument');st(1);return true}
+  return false};
 var SDLOG=/^(init|telinit|runlevel)$/,GETOPT=/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/; /* systemd's own: its errors and warnings in colour on a terminal (log.c), not getopt's */
 function sdErr(s){if(D.sdErr)D.sdErr(s);else err(s)}
 var CAPKIND={nosuchfile:'missing',f:'file',d:'dir','/dev/vda':'dev','/dev/vda1':'dev',guest:'user',root:'user','1':'num',x:'word',users:'group'};

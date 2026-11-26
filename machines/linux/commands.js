@@ -128,7 +128,7 @@ P.setup(function(){
   var sh=P.bourne.wrapSh(); /* /bin/sh is dash: sh at the terminal starts one, which exit or ^D ends; sh file, sh -c and #!/bin/sh scripts run theirs with it */
   if(sh){
     P.cmds.bash=function(a,raw,w){
-      if(!a.length&&!P.stdin()){ /* bash on its own, at the terminal: a new one, a child process, until its exit or ^D */
+      if((!a.length||a.length===1&&a[0]==='-i')&&!P.stdin()){ /* bash on its own (or -i), at the terminal: a new one, a child process, until its exit or ^D */
         if(P.subshell()||P.inScript())return;
         var d=P.bourne.depth(),pf=childStart(P.profile.aliases.slice());P.bourne.start(true);pf(d);
         unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
@@ -394,6 +394,25 @@ var SDH={};'busctl hostnamectl journalctl kernel-install localectl loginctl netw
 function sdTty(){var E=envAll();return !P.piped()&&(!P.errTty||P.errTty())&&!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||'')}
 function sdErr(s){err(sdTty()?'\u00051'+s+'\u0005z':s)}
 D.sdTty=sdTty;D.sdErr=sdErr;
+/* systemd's tools' getopt_long: their option string and long options (systemd 257.13's systemctl.c, journalctl.c, loginctl.c,
+   timedatectl.c, detect-virt.c); an option they do not take is glibc's complaint, plain, and status 1 before anything else (real trixie,
+   booted, as the guest: g1-deb/real/vm1.txt s01 s02 s40 s52 s68 s80 s101). "c::" takes its argument only joined to it. gopts's result (ops: the operands), or null */
+var SDOPT={systemctl:['hC:t:p:P:alqfs:H:M:n:o:iTr.::','help version type= property= all reverse after before show-types failed full job-mode= fail irreversible ignore-dependencies ignore-inhibitors check-inhibitors= value user system global capsule= wait no-block legend= no-legend no-pager no-wall dry-run quiet no-warn root= image= image-policy= force no-reload kill-whom= kill-value= signal= no-ask-password host= machine= runtime lines= output= plain state= recursive with-dependencies preset-mode= firmware-setup boot-loader-menu= boot-loader-entry= now message= show-transaction what= reboot-argument= timestamp= read-only mkdir marked drop-in= when= stdin'],
+  journalctl:['hefo:aln::qmb::kD:p:g:c:S:U:t:T:u:INF:xrM:i:','help version no-pager pager-end follow force output= all full no-full lines? truncate-newline no-tail new-id128 quiet merge this-boot boot? list-boots list-invocations dmesg system user directory= file= root= image= image-policy= header identifier= exclude-identifier= priority= facility= grep= case-sensitive? setup-keys interval= verify verify-key= disk-usage cursor= cursor-file= after-cursor= show-cursor since= until= unit= user-unit= invocation= field= fields catalog list-catalog dump-catalog update-catalog reverse machine= utc flush relinquish-var smart-relinquish-var sync rotate vacuum-size= vacuum-files= vacuum-time= no-hostname output-fields= namespace= list-namespaces'],
+  loginctl:['hp:P:als:H:M:n:o:j','help version property= all value full no-pager no-legend json= kill-whom= signal= host= machine= no-ask-password lines= output='],
+  timedatectl:['hH:M:p:P:a','help version no-pager host= machine= no-ask-password adjust-system-clock monitor property= value all'],
+  'systemd-detect-virt':['hqcvr','help version container vm chroot private-users quiet cvm list list-cvm']};
+function sdGetopt(me,a,each){
+  var s=SDOPT[me][0],sh='',req='',opt='',W=[],i,j,c,x;
+  for(i=0;i<s.length;i++){c=s.charAt(i);if(c===':')continue;sh+=c;if(s.charAt(i+1)===':')(s.charAt(i+2)===':'?opt+=c:req+=c)}
+  for(i=0;i<a.length;i++){x=a[i];if(x==='--'){W=W.concat(a.slice(i));break}
+    if(/^-[^-]/.test(x))for(j=1;j<x.length;j++){c=x.charAt(j);if(opt.indexOf(c)>=0){
+      if(me==='journalctl'&&j===x.length-1&&(c==='n'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(a[i+1]||''))i++; /* -b -1, -n 5: journalctl takes the next word as theirs when it is one */
+      x=x.slice(0,j+1);break}if(req.indexOf(c)>=0)break}
+    W.push(x)}
+  return gopts(me,W,sh,SDOPT[me][1].split(' '),req,each,function(t){err(me+': '+t);P.queue(function(){P.status(1)});return null});
+}
+D.sdGetopt=sdGetopt;
 /* polkit's text agent, which systemctl's unit verbs (and logind's, timedated's ... clients) fork and which is not installed: the child's
    complaint comes on the terminal itself, in colour, wherever systemctl's own output and errors go (real trixie, booted, as the guest:
    systemctl start cron 2>f, >/dev/null, | cat: g1-deb/real/vm2.txt t023-t026) */
@@ -403,7 +422,7 @@ D.sdAgent=sdAgent;
 /* the lines of the systemd programs' captured answers that are their log_error()s, in colour on a terminal like the rest (real trixie,
    booted, as the guest: g1-deb/real/vm1.txt s85-s122; their usage texts and what they print before setting up the log stay plain) */
 var SDPROG=/^(busctl|localectl|kernel-install|udevadm|networkctl|systemd-[\w-]+)$/,
-  SDLINE=/^(Unknown command verb '[^']*'(, did you mean '[^']*'\?|\.)|Too (few|many) arguments\.|Not enough arguments\.|Path .* not known\.|No status data could be sent: \$NOTIFY_SOCKET was not set|systemd-socket-activate: command to execute is missing\.|At least one argument required\.|Failed to make path .* absolute: .*|Failed to issue method call: .*|Failed to set keymap: .*)$/;
+  SDLINE=/^(Unknown command verb '[^']*'(, did you mean '[^']*'\?|\.)|Too (few|many) arguments\.|Not enough arguments\.|Path .* not known\.|No status data could be sent: \$NOTIFY_SOCKET was not set|systemd-socket-activate: command to execute is missing\.|At least one argument required\.|Failed to make path .* absolute: .*|Failed to issue method call: .*|Failed to set keymap: .*|Command line to execute required\.)$/;
 D.unknownVerb=function(v,verbs){unknownVerb(v,verbs)};
 D.sdLine=function(n,l){return SDPROG.test(n)&&SDLINE.test(l)};
 /* the compatibility programs systemd-sysv links to systemctl (systemctl-compat-halt.c, -shutdown.c, -sysv.c): their --help, anywhere among the
@@ -600,7 +619,7 @@ P.shellVar=function(k){
     case 'HOSTTYPE':return 'x86_64';
     case 'MACHTYPE':return 'x86_64-pc-linux-gnu';
     case 'OSTYPE':return 'linux-gnu';
-    case '-':return P.inScript()?'hB':'himBHs'; /* the flags: an interactive login shell's, and a script's */
+    case '-':return P.inScript()?'h'+(SETO.nounset?'u':'')+'B':'him'+(SETO.nounset?'u':'')+'BHs'; /* the flags: an interactive login shell's, and a script's; u after set -u (real trixie bash: himuBHs) */
   }
   return null;
 };
@@ -626,6 +645,7 @@ function setOpt(name,on){ /* set -o name, set +o name: false if there is no such
   return true;
 }
 P.pipefail=function(){return !!SETO.pipefail}; /* set -o pipefail: a pipeline's status is the last command's that is not 0 (the engine's pipeStatus) */
+P.nounset=function(on){if(on!==undefined)SETO.nounset=on?1:0;return !!SETO.nounset}; /* set -u / set -o nounset, for the engine's expansions */
 /* dash 0.5.12-12's set -o, as trixie has it (Debian's dash has pipefail too): its own options in its own order, "%-16s%s" under its heading;
    set +o as the commands that would set them; a name it does not have: Illegal option, status 2, which ends a script. The flags bash has
    too are the same here; interactive and stdin are on in a dash at the terminal, and vi, emacs and debug are dash's own (off) */
@@ -1106,6 +1126,7 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
     if(decl&&!V.make(m[1],decl==='A')){err((P.bourne.dash()?'bash: ':P.bashAt())+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
     if(int!==undefined)V.int(m[1],int);
     if(m[3]!==undefined&&V.asg(x,decl)===false)ok=false;
+    if(m[3]===undefined&&m[1]==='PATH'&&(name==='declare'||name==='typeset')&&P.pathAssigned)P.pathAssigned(); /* declare PATH with no value empties the command hash table, as an assignment does (real trixie bash 5.2.37) */
   });
   return ok;
 }
@@ -1312,12 +1333,15 @@ cmd('unset','','unset values and attributes of shell variables and functions','u
     var uc=/[^fvn]/.exec(w[ui].slice(1));if(uc){err(P.bashAt()+'unset: -'+uc[0]+': invalid option');err('unset: usage: unset [-f] [-v] [-n] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: unset -Z */
   }
   var fl=(dash?w.slice(1).filter(function(x){return /^-[fvn]+$/.test(x)}):w.slice(1,ui)).join(''); /* -f: functions; none: a variable, else (bash) the function of that name */
+  var stop=false;
   (dash?w.slice(1).filter(function(x){return !/^-[fvn]+$/.test(x)}):w.slice(ui)).forEach(function(k){
+    if(stop)return;
     if(/f/.test(fl)){P.fn.unset(k);return}
+    if(dash&&!/^[A-Za-z_]\w*$/.test(k)){stop=true;P.failed(P.bashAt()+'unset: '+k+': bad variable name',2);if(!P.subExit(['2'])&&P.inScript())P.loop('exit');P.queue(function(){P.status(2)});return} /* dash's unsetvar: a name that is no variable name is sh_error's, status 2, which ends a script and the line (real trixie dash 0.5.12) */
     if(!/v/.test(fl)&&!P.bourne.dash()&&P.fn.has(k)&&P.bashVars.value(k)===null&&!P.bashVars.kind(k)){P.fn.unset(k);return}
     if(!dash&&!/v/.test(fl)&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(k))return; /* bash: a name that is no identifier is taken for a function's, silently, unless -v (real trixie: unset 1abc, unset x --help: status 0; unset -v 1abc: not a valid identifier) */
     if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
-  if(bad)P.status(1);
+  if(bad&&!stop)P.status(1);
 });
 cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... [-] [NAME=VALUE]... [COMMAND [ARG]...]',['sets each NAME to VALUE in the environment and runs COMMAND. with no command, prints the resulting environment, one NAME=value to a line.','',
   '-i, --ignore-environment   start with an empty environment',
@@ -2858,6 +2882,7 @@ var VERBS={loginctl:['help','list-sessions','session-status','show-session','act
   timedatectl:['status','show','set-time','set-timezone','list-timezones','set-local-rtc','set-ntp','timesync-status','show-timesync','ntp-servers','revert'],
   systemctl:['list-units','list-sockets','list-timers','list-jobs','list-unit-files','list-dependencies','list-machines','list-paths','list-automounts','stop','start','reload','restart','try-restart','reload-or-restart','isolate','kill','clean','is-active','is-failed','status','show','cat','set-property','help','reset-failed','enable','disable','reenable','preset','is-enabled','mask','unmask','link','edit','daemon-reload','daemon-reexec','default','rescue','emergency','halt','poweroff','reboot','kexec','exit','suspend','hibernate','hybrid-sleep','get-default','set-default','show-environment','freeze','thaw']};
 cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OPTIONS...] COMMAND ...',['with no command, shows the local and universal time, the time zone, and whether the clock is synchronized. setting any of them needs root.'],function(a){
+  if(!sdGetopt('timedatectl',a))return;
   var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'status',n=P.now(),u=new Date(n.getTime()+n.getTimezoneOffset()*6e4);
   if(v==='status'){if(a.filter(function(x){return x.charAt(0)!=='-'}).length>1){sdErr('Too many arguments.');P.status(1);return}
     lines(['               Local time: '+stamp(n),'           Universal time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u)+' UTC','                 RTC time: '+P.days[u.getDay()]+' '+ymd(u)+' '+hms(u),
@@ -2885,9 +2910,23 @@ cmd('timedatectl','/usr/bin','Control the system time and date','timedatectl [OP
     return;
   }
   if(v==='show'){lines(['Timezone='+D.zone(),'LocalRTC=no','CanNTP=yes','NTP=yes','NTPSynchronized=yes','TimeUSec='+stamp(n),'RTCTimeUSec='+stamp(n)]);return}
+  /* systemd-timesyncd's state, a few minutes after the boot, from a pool server (real trixie, booted: g2-deb/real/vm1.txt u073-u080); the
+     per-link servers are systemd-networkd's, which this server does not run (g1-deb/real/vm2.txt t090, t091) */
+  var ops2=a.filter(function(x){return x.charAt(0)!=='-'}).slice(1),poll=stamp(new Date(n.getTime()-(n.getTime()-BOOT.getTime())%64000));
+  if(v==='timesync-status'){if(ops2.length){sdErr('Too many arguments.');P.status(1);return}
+    lines(['       Server: 192.231.84.118 (2.debian.pool.ntp.org)','Poll interval: 1min 4s (min: 32s; max 34min 8s)','         Leap: normal','      Version: 4','      Stratum: 2','    Reference: C0E75472',
+      '    Precision: 1us (-24)','Root distance: 35.995ms (max: 5s)','       Offset: -71.212ms','        Delay: 25.988ms','       Jitter: 79.505ms',' Packet count: 3','    Frequency: -194.218ppm']);return}
+  if(v==='show-timesync'){if(ops2.length){sdErr('Too many arguments.');P.status(1);return}
+    lines((a.some(function(x){return /^-(a|-all)$/.test(x)})?['LinkNTPServers=','SystemNTPServers=','RuntimeNTPServers=']:[]).concat(['FallbackNTPServers=0.debian.pool.ntp.org 1.debian.pool.ntp.org 2.debian.pool.ntp.org 3.debian.pool.ntp.org',
+      'ServerName=2.debian.pool.ntp.org','ServerAddress=192.231.84.118','RootDistanceMaxUSec=5s','PollIntervalMinUSec=32s','PollIntervalMaxUSec=34min 8s','PollIntervalUSec=1min 4s',
+      'NTPMessage={ Leap=0, Version=4, Mode=4, Stratum=2, Precision=-24, RootDelay=152us, RootDispersion=35.919ms, Reference=C0E75472, OriginateTimestamp='+poll+', ReceiveTimestamp='+poll+', TransmitTimestamp='+poll+', DestinationTimestamp='+poll+', Ignored=no, PacketCount=3, Jitter=79.505ms }',
+      'Frequency=-12728271']));return}
+  if(v==='ntp-servers'||v==='revert'){if(ops2.length<(v==='revert'?1:2)){sdErr('Too few arguments.');P.status(1);return}
+    sdErr('Failed to get ifindex of interfaces '+ops2[0]+': Unit dbus-org.freedesktop.network1.service not found.');P.status(1);return}
   unknownVerb(v,VERBS.timedatectl);
 });
 cmd('loginctl','/usr/bin','Control the systemd login manager','loginctl [OPTIONS...] COMMAND ...',['with no command, lists the login sessions: here the one on the serial console. list-users lists who is logged in.'],function(a){
+  if(!sdGetopt('loginctl',a))return;
   var v=a.filter(function(x){return x.charAt(0)!=='-'})[0]||'list-sessions',g=P.profile.user;
   if(v==='list-sessions'){lines(['SESSION  UID USER  SEAT LEADER CLASS   TTY   IDLE SINCE','      1 1001 '+g.padEnd(5)+' -    553    user    ttyS0 no   -','      2 1001 '+g.padEnd(5)+' -    844    manager -     no   -','','2 sessions listed.']);return} /* systemd 257: the user's service manager has a session of its own, of class manager (checked on trixie) */
   if(v==='list-users'){lines([' UID USER  LINGER STATE','1001 '+g.padEnd(5)+' no     active','','1 users listed.']);return}
@@ -2898,8 +2937,15 @@ cmd('loginctl','/usr/bin','Control the systemd login manager','loginctl [OPTIONS
   if(/^(show-session|session-status)$/.test(v)&&ops.length&&!/^(1|2|self|auto)$/.test(me)){sdErr("Failed to get path for session '"+me+"': No session '"+me+"' known");P.status(1);return}
   if(/^(show-user|user-status)$/.test(v)&&ops.length&&!idOf(me)){sdErr('Failed to look up user '+me+': No such process');P.status(1);return}
   if(/^(session|user)-status$/.test(v)){P.queue(function(){return D.loginStatus?0:P.load(['progs-mz4s.js'])});P.queue(function(){if(D.loginStatus)D.loginStatus(v,a)});return} /* the session's processes, as systemd-logind shows them */
+  var pk=function(){if(P.st.user!=='root'&&!P.has(opts(a).L,'no-ask-password'))D.sdAgent()};
+  /* logind lets a user end their own session, or all of theirs: the session on the console ends, and the getty logs the guest in again;
+     the manager's session has no scope of its own to end. attach takes a seat and a device under /sys (real trixie, booted, as the
+     guest: g2-deb/real/vm1.txt u081-u086, u232-u238) */
+  if(/^(terminate|kill)-session$/.test(v)&&/^(1|self|auto)$/.test(me)||/^(terminate|kill)-user$/.test(v)&&ops.length&&idOf(me)&&idOf(me).uid===idOf(P.profile.user).uid){pk();P.queue(function(){P.logout()});return}
+  if(/^(terminate|kill)-session$/.test(v)&&me==='2'){pk();sdErr('Could not '+v.replace(/-.*/,'')+" session: Session '2' has no associated scope");P.status(1);return}
+  if(v==='attach'){if(ops.length<2){sdErr('Too few arguments.');P.status(1);return}
+    pk();sdErr('Could not attach device: '+(/^\/sys\//.test(ops[1])?'Access denied':'Path '+ops[1]+' is not in /sys'));P.status(1);return}
   if(P.st.user!=='root'){
-    var pk=function(){if(!P.has(opts(a).L,'no-ask-password'))D.sdAgent()};
     if(/^(enable|disable)-linger$/.test(v)){pk();sdErr('Could not enable linger: Access denied');P.status(1);return} /* "enable" for both (loginctl.c) */
     if(v==='lock-sessions'||v==='unlock-sessions'){pk();sdErr('Could not '+v.replace(/-.*/,'')+' sessions: Access denied');P.status(1);return}
     if(v==='flush-devices'){pk();sdErr('Could not flush devices: Access denied');P.status(1);return}
@@ -3647,13 +3693,32 @@ var UNITS=[ /* name, description, pid, command, memory, docs, [6] see below, its
 /* systemd 257's status of a running unit (trixie, booted): its invocation's id (a random 128-bit one, the same for the boot here), each
    of its Docs on a line of its own, exim4's ExecStartPre (update-exim4.conf, which ran before the daemon's long-lived process, early in
    its start), and its memory with the peak it reached */
-D.invocation=function(n){return invocation(n)};D.sdStamp=function(d){return stamp(d)};D.sdAgo=function(ms){return ago(ms)}; /* for systemd-cgls -x and loginctl's status (progs-mz2.js, progs-mz4s.js) */
+D.sdBoot=function(){return BOOT};D.sdUnit=function(n){return unit(n)};D.invocation=function(n){return invocation(n)};D.sdStamp=function(d){return stamp(d)};D.sdAgo=function(ms){return ago(ms)}; /* for systemd-cgls -x and loginctl's status (progs-mz2.js, progs-mz4s.js) */
 function invocation(n){var h=2166136261,o='';for(var r=0;r<4;r++){for(var i=0;i<n.length;i++){h^=n.charCodeAt(i)+r;h=Math.imul(h,16777619)>>>0}o+=('0000000'+h.toString(16)).slice(-8)}return o}
 function docs(d){return d?d.split(' ').map(function(x,i){return (i?'             ':'       Docs: ')+x}):[]}
 function unit(x){
   var n=/\.\w+$/.test(x)?x:x+'.service';
   if(n==='sshd.service')n='ssh.service';
   return UNITS.filter(function(u){return u[0]===n})[0];
+}
+/* systemctl status PID: the unit the process is in. PID 1 is the manager's own scope; the console's login and what runs from it are
+   the session's scope (real trixie, booted, as the guest: g2-deb/real/vm1.txt u064-u068, g1-deb/real/vm2.txt t049; its times scaled as
+   systemd-analyze's are). True when it was one of those; a service's process is its service's status */
+function pidStatus(x,i){
+  var n=+x,u=UNITS.filter(function(v){return v[2]===n&&v[2]!==553})[0],g=P.profile.user;
+  if(u){P.cmds.systemctl(['status',u[0]]);return true}
+  var sh=(P.bourne&&P.bourne.shells?P.bourne.shells():[]).map(function(t){return t.pid}),jb=(P.jobs?P.jobs():[]).map(function(j){return j.pid});
+  if(n!==1&&[553,868].concat(sh,jb).indexOf(n)<0)return false;
+  if(i)P.typeLine('');
+  if(n===1){lines(['● init.scope - System and Service Manager','     Loaded: loaded','  Transient: yes','     Active: active (running) since '+stamp(BOOT)+'; '+ago(since()),'       Docs: man:systemd(1)',
+    '      Tasks: 1 (limit: 2315)','     Memory: 2.3M (peak: 2.7M)','        CPU: 1.158s','     CGroup: /init.scope','             └─1 /sbin/init']);
+    if(P.st.user!=='root')lines(['','Warning: some journal files were not opened due to insufficient permissions.']);return true}
+  var me=P.newPid?P.newPid():9999,R=[[553,'"login -- '+g+'"'],[868,'-bash']].concat((P.bourne&&P.bourne.shells?P.bourne.shells():[]).map(function(t){return [t.pid,t.bash?'bash':'sh']}),
+    (P.jobs?P.jobs():[]).map(function(j){return [j.pid,j.cmd]}),[[me,'systemctl status '+x]]),w=String(Math.max.apply(null,R.map(function(r){return r[0]}))).length;
+  lines(['● session-1.scope - Session 1 of User '+g,'     Loaded: loaded (/run/systemd/transient/session-1.scope; transient)','  Transient: yes',
+    '     Active: active (running) since '+stamp(P.st.login)+'; '+ago(P.now()-P.st.login),' Invocation: '+invocation('session-1.scope'),'      Tasks: '+R.length,'     Memory: 9M (peak: 16.5M)',
+    '        CPU: 3.798s','     CGroup: /user.slice/user-1001.slice/session-1.scope'].concat(R.map(function(r,k){return '             '+(k===R.length-1?'└─':'├─')+String(r[0]).padStart(w)+' '+r[1]})));
+  return true;
 }
 cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','systemctl [OPTIONS...] COMMAND [UNIT...]',[
   'asks systemd about the services it runs, and tells it what to do with them. status shows one, or the whole machine; list-units lists them. starting, stopping and enabling need root.','',
@@ -3665,6 +3730,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   'daemon-reload   reload the systemd manager configuration; needs root',
   'reboot, poweroff, halt, suspend   shut down and reboot, power off or halt the system, or suspend it; they need root',
   'hibernate, hybrid-sleep   hibernate the system; they fail, as there is no swap space'],function(a,raw,w){
+  if(!sdGetopt('systemctl',a))return;
   /* getopt_long's options that take an argument (-t TYPE, -p NAME, -P NAME, -s SIGNAL, -o MODE, -n LINES, -H HOST, -M MACHINE): the next
      word is theirs. -n's must be a number, -t's a unit type or load state (real trixie, booted: g1-deb/real/vm1.txt s28, vm2.txt t047, t048) */
   var a2=[];
@@ -3680,6 +3746,11 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   if(typeof o.L.type==='string'&&o.L.type.split(',').some(function(t){return !/^(service|mount|swap|socket|target|device|automount|timer|path|slice|scope|stub|loaded|not-found|bad-setting|error|merged|masked|help)$/.test(t)})){
     sdErr("Unknown unit type or load state '"+o.L.type.split(',').filter(function(t){return !/^(service|mount|swap|socket|target|device|automount|timer|path|slice|scope|stub|loaded|not-found|bad-setting|error|merged|masked|help)$/.test(t)})[0]+"'.");
     err('Use -t help to see a list of allowed values.');P.status(1);return}
+  /* -t help and --state=help list what they take, whatever else was asked (real trixie, booted: g2-deb/real/vm1.txt u056, u057) */
+  if(typeof o.L.type==='string'&&o.L.type.split(',').indexOf('help')>=0){lines(['Available unit types:','service','mount','swap','socket','target','device','automount','timer','path','slice','scope']);return}
+  if(o.L.state==='help'||/^(cat|show|help|list-unit-files|list-timers|list-dependencies|list-sockets|list-paths|list-automounts|list-machines)$/.test(verb)){ /* sdunits.js: the unit files, their states and dependencies */
+    P.queue(function(){if(!D.sdVerb)return P.load(['sdunits.js'])});
+    P.queue(function(){if(!D.sdVerb)return;if(o.L.state==='help')lines(D.sdStates());else D.sdVerb(verb,names,o)});return}
   /* the unit a word names (unit_name_mangle): a path is its mount's, a word without a unit type's suffix a service */
   function mangle(x){return x.charAt(0)==='/'?(x.replace(/^\/+|\/+$/g,'').replace(/\/+/g,'-')||'-')+'.mount':/\.(service|socket|target|device|mount|automount|swap|timer|path|slice|scope)$/.test(x)?x:x+'.service'}
   /* the states one word each, as systemd 257 answers them: 0 when one of the units is what was asked, else 4 when none of them is
@@ -3712,8 +3783,9 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
       ['           └─user.slice','             └─user-1001.slice','               ├─session-1.scope','               │ ├─553 "login -- '+P.profile.user+'"','               │ └─868 -bash','               └─user@1001.service','                 └─init.scope','                   ├─844 /usr/lib/systemd/systemd --user','                   └─848 "(sd-pam)"']));
     return;
   }
-  if(verb==='status'||verb==='is-active'||verb==='show'){
+  if(verb==='status'||verb==='is-active'){
     names.forEach(function(x,i){
+      if(verb==='status'&&/^\d+$/.test(x)&&pidStatus(x,i))return;
       var u=unit(mangle(x));
       if(!u&&/^\d+$/.test(x)&&verb==='status'&&!P.procs().some(function(p){return String(p.pid)===x})){sdErr('PID '+x+" doesn't exist or is already gone.");P.queue(function(){P.status(1)});return}
       if(!u){if(verb==='is-active')P.typeLine('inactive');else sdErr('Unit '+mangle(x)+' could not be found.');P.queue(function(){P.status(verb==='is-active'?3:4)});return} /* after the line, which sets 1 */
@@ -3738,8 +3810,13 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     return;
   }
   if(/^(list-units|list)$/.test(verb)){
-    var R=UNITS.filter(function(u){return u[2]||u[6]}),wd=R.reduce(function(m,u){return Math.max(m,u[0].length)},0)+1;
-    lines(['  '+'UNIT'.padEnd(wd)+' LOAD   ACTIVE SUB     DESCRIPTION'].concat(R.map(function(u){return '  '+u[0].padEnd(wd)+' loaded active '+(u[6]?'exited ':'running')+' '+u[1]}),
+    /* -t, --state= and --failed pick the units by type and by their load, active or sub state; none picked, the heading alone
+       (real trixie, booted, as the guest: g2-deb/real/vm1.txt u055, u058-u062) */
+    var TY=typeof o.L.type==='string'?o.L.type.split(','):null,SS=o.L.failed?['failed']:typeof o.L.state==='string'?o.L.state.split(','):null;
+    var R=UNITS.filter(function(u){return (u[2]||u[6])&&(!TY||TY.some(function(t){return t==='loaded'||u[0].slice(-t.length-1)==='.'+t}))&&(!SS||SS.some(function(t){return ['loaded','active',u[6]?'exited':'running'].indexOf(t)>=0}))}),wd=R.reduce(function(m,u){return Math.max(m,u[0].length)},0)+1;
+    var ul=function(h){return sdTty()?'\u00054'+h+'\u0005z':h};
+    if(!R.length){lines([ul('  UNIT LOAD ACTIVE SUB DESCRIPTION'),'','0 loaded units listed.']);return}
+    lines([ul('  '+'UNIT'.padEnd(wd)+' LOAD   ACTIVE SUB     DESCRIPTION')].concat(R.map(function(u){return '  '+u[0].padEnd(wd)+' loaded active '+(u[6]?'exited ':'running')+' '+u[1]}),
       ['','Legend: LOAD   → Reflects whether the unit definition was properly loaded.','        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.','        SUB    → The low-level unit activation state, values depend on unit type.','',
        R.length+' loaded units listed. Pass --all to see loaded but inactive units, too.',"To show all installed unit files use 'systemctl list-unit-files'."]));
     return;
@@ -3918,12 +3995,30 @@ function compat(v,a,w){
     '-h   the same as --poweroff',
     '-c   cancel a pending shutdown']),function(a,raw,w){compat(v,a,w)});
 });
+function E0(){return ['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
+    'Starting dbus.socket - D-Bus User Message Bus Socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
+    'Reached target default.target - Main User Target.','Startup finished in 84ms.']} /* the guest's own journal: its user manager's start */
+function pcreErr(p){ /* PCRE2's complaint about a pattern it will not compile, for the mistakes likely here; null when it compiles */
+  var depth=0,cls=false,prev=null;
+  for(var i=0;i<p.length;i++){var c=p.charAt(i);
+    if(c==='\\'){if(i===p.length-1)return '\\ at end of pattern';i++;prev='x';continue}
+    if(cls){if(c===']'&&prev!=='['&&prev!=='^[')cls=false;prev=prev==='['&&c==='^'?'^[':'c';continue}
+    if(c==='['){cls=true;prev='[';continue}
+    if(c==='('){depth++;prev='(';continue}
+    if(c===')'){if(!depth)return 'unmatched closing parenthesis';depth--;prev='x';continue}
+    if(/[*+?]/.test(c)){if(prev===null||prev==='('||prev==='|')return 'quantifier does not follow a repeatable item';prev='q';continue}
+    if(c==='{'){var m=/^\{(\d+),(\d+)\}/.exec(p.slice(i));if(m&&+m[1]>+m[2])return 'numbers out of order in {} quantifier'}
+    prev=c==='|'?'|':'x';
+  }
+  return cls?'missing terminating ] for character class':depth?'missing closing parenthesis':null;
+}
 cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journalctl [OPTIONS...] [MATCHES...]',[
   'prints the system journal, oldest first. ordinary users see only their own entries; the system\'s are for the groups adm and systemd-journal.','',
   '-k, --dmesg   show only kernel messages',
   '-n, --lines   show the most recent journal events and limit the number of events shown, 10 by default: -n 5',
   '-q, --quiet   suppresses all informational messages',
   '-u, --unit=UNIT   show messages for the specified systemd unit'],function(a){
+  if(!sdGetopt('journalctl',a))return;
   /* getopt_long (journalctl 257): the options that take a word take the next one; -n and -b
      take it only when it is a count or a boot (else it is a match). Their values are checked before anything is read; the matches and the
      boot after the hint (real trixie, booted, as the guest: g1-deb/real/vm1.txt s52-s66, vm2.txt t107-t129) */
@@ -3947,19 +4042,48 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   for(i=0;i<2;i++)if(typeof TS[i]==='string'&&!/^(now|today|yesterday|tomorrow|[+-]?\d+ ?[a-z]*( ago)?|\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?|\d\d:\d\d(:\d\d)?|@\d+)$/.test(TS[i])){sdErr('Failed to parse timestamp: '+TS[i]);P.status(1);return}
   if(typeof OF==='string'&&!/^(short|short-full|short-iso|short-iso-precise|short-precise|short-monotonic|short-delta|short-unix|verbose|export|json|json-pretty|json-sse|json-seq|cat|with-unit)$/.test(OF)){sdErr("Unknown output format '"+OF+"'.");P.status(1);return}
   if(typeof L['vacuum-time']==='string'&&!/^\d+ ?[a-z]*$/.test(L['vacuum-time'])){sdErr('Failed to parse vacuum time: '+L['vacuum-time']);P.status(1);return}
+  if(typeof L['vacuum-size']==='string'&&!/^\d+(\.\d+)?[KMGTPE]?$/i.test(L['vacuum-size'])){sdErr('Failed to parse vacuum size: '+L['vacuum-size']);P.status(1);return}
+  if(typeof L['vacuum-files']==='string'&&!/^\d+$/.test(L['vacuum-files'])){sdErr('Failed to parse vacuum files: '+L['vacuum-files']);P.status(1);return}
+  /* -g: a PCRE2 pattern for the messages, caseless unless it has a capital letter or --case-sensitive says otherwise; one PCRE2 will not
+     compile is refused with its words before anything else (real trixie, booted, as the guest: g2-deb/real/vm1.txt u087-u100) */
+  var GP=typeof L.g==='string'?L.g:L.grep,re=null;
+  if(typeof GP==='string'){var pe=pcreErr(GP),cs=L['case-sensitive'];if(pe){sdErr('Bad pattern "'+GP+'": '+pe);P.status(1);return}
+    try{re=new RegExp(GP,(cs===undefined?/[A-Z]/.test(GP):cs===true||/^(1|yes|y|true|t|on)$/i.test(cs))?'':'i')}catch(e){re=/(?!)/}}
+  /* what journald is asked to do over Varlink, which the guest may not reach; --flush (and --smart-relinquish-var) quietly done; no notice
+     first (real trixie, booted, as the guest: g2-deb/real/vm1.txt u183, u184, u195-u198, u212-u215) */
+  if(L.rotate||L.sync||L['relinquish-var']){sdErr('Failed to connect to Varlink socket: Permission denied');P.status(1);return}
+  if(L.flush||L['smart-relinquish-var']||L['list-namespaces']){P.status(0);return}
+  if(L['update-catalog']){['Failed to open database for writing: /var/lib/systemd/catalog/database: Permission denied','Failed to write /var/lib/systemd/catalog/database: Permission denied','Failed to update catalog: Permission denied'].forEach(sdErr);P.status(1);return}
+  if(L['setup-keys']){sdErr('Failed to generate key pair: Operation not supported');P.status(1);return}
   var t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,pfx=jstamp(t)+' '+h+' systemd[844]: ',all=P.st.user==='root',quiet=has('q','quiet');
   if(!all&&!quiet)['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing */
+  /* the journal's own upkeep and reports, after the notice: the guest's journal file is its own (user-1001.journal) and there are no
+     archived files to vacuum; --vacuum-* and --verify tell it on standard error, which -q silences (g2-deb/real/vm1.txt u185-u194, u199-u211) */
+  var MID='3f9c2e4b7a1d48e6b5c0d9a2e7f1c843';
+  if(L['vacuum-size']!==undefined||L['vacuum-files']!==undefined||L['vacuum-time']!==undefined){
+    if(!quiet)['/run/log/journal','/var/log/journal','/var/log/journal/'+MID].forEach(function(d){err('Vacuuming done, freed 0B of archived journals from '+d+'.')});P.queue(function(){P.status(0)});return}
+  if(L.verify){if(!quiet)err('PASS: /var/log/journal/'+MID+'/user-1001.journal');P.queue(function(){P.status(0)});return}
+  if(L['disk-usage']){P.typeLine('Archived and active journals take up 8M in the file system.');P.queue(function(){P.status(0)});return}
+  if(L['list-boots']){var w0=stamp(t),R0=[(quiet?'0':'  0'),bootId(),w0,w0].join(' ');
+    if(quiet)lines([R0]);else{var H0='IDX '+'BOOT ID'.padEnd(32)+' '+'FIRST ENTRY'.padEnd(w0.length)+' '+'LAST ENTRY'.padEnd(w0.length);lines([sdTty()?'\u00054'+H0+'\u0005z':H0.replace(/ +$/,''),R0])}
+    P.queue(function(){P.status(0)});return}
+  var FD=typeof L.F==='string'?L.F:L.field;
+  if(typeof FD==='string'){
+    if(!/^[A-Z_][A-Z0-9_]{0,63}$/.test(FD)){sdErr('Failed to query unique data objects: Invalid argument');P.status(1);return}
+    var FV={_UID:['1001'],SYSLOG_IDENTIFIER:['systemd'],PRIORITY:['6'],_PID:['844'],_SYSTEMD_UNIT:['user@1001.service'],_HOSTNAME:[h],_COMM:['systemd'],_TRANSPORT:['journal'],_MACHINE_ID:[MID],_BOOT_ID:[bootId()]}[FD];
+    if(FD==='MESSAGE')FV=E0().slice().reverse();
+    if(FV)lines(FV);P.queue(function(){P.status(0)});return}
+  if(fl.indexOf('N')>=0||L.fields){lines('_PID CODE_FILE PRIORITY MESSAGE _UID SYSLOG_FACILITY _SELINUX_CONTEXT _SYSTEMD_USER_UNIT JOB_TYPE _HOSTNAME USERSPACE_USEC _SYSTEMD_USER_SLICE CODE_LINE _CMDLINE _GID USER_INVOCATION_ID _BOOT_ID _SOURCE_REALTIME_TIMESTAMP USER_UNIT _SYSTEMD_CGROUP _SYSTEMD_SLICE SYSLOG_IDENTIFIER _EXE _AUDIT_SESSION MESSAGE_ID _SYSTEMD_OWNER_UID _SYSTEMD_UNIT JOB_ID _COMM _TRANSPORT CODE_FUNC JOB_RESULT _RUNTIME_SCOPE _MACHINE_ID _AUDIT_LOGINUID _CAP_EFFECTIVE TID'.split(' '));P.queue(function(){P.status(0)});return}
   var bad=ops.filter(function(m){return !/^([A-Z0-9_]+=|\+$|\/)/.test(m)})[0];
   if(bad!==undefined){sdErr("Failed to add match '"+bad+"': Invalid argument");P.status(1);return}
   var BT=P.has(L,'b')?L.b:L.boot;
   if(typeof BT==='string'&&/^[+-]?\d+$/.test(BT)&&+BT!==0){sdErr('No journal boot entry found for the specified boot ('+(+BT>0?'+':'')+(+BT)+').');P.status(1);return} /* the guest's journal has only this boot */
-  function none(){if(!quiet)P.typeLine('-- No entries --');P.queue(function(){P.status(0)})} /* after the hint, which sets 1 */
-  var E=['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
-    'Starting dbus.socket - D-Bus User Message Bus Socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
-    'Reached target default.target - Main User Target.','Startup finished in 84ms.'];
+  function none(){if(!quiet)P.typeLine('-- No entries --');P.queue(function(){P.status(re?1:0)})} /* after the hint, which sets 1; nothing a pattern matched is status 1 */
+  var E=E0();
   var unitW=typeof L.unit==='string'?L.unit:typeof L.u==='string'?L.u:null;
   if(all){E=sysJournal(unitW,has('k','dmesg'));pfx=''}
   else if(unitW!==null||has('k','dmesg')||ops.length){none();return}
+  if(re)E=E.filter(function(e){return re.test(all?e.replace(/^\w+ \d+ [\d:]+ \S+ [^:]+: /,''):e)});
   if(!E.length){none();return}
   if(LN!==undefined){ /* -n N, -nN or --lines=N: the last N; all, or none given: 10 */
     var N=typeof LN==='string'?LN:'10';

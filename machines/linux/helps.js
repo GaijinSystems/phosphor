@@ -24,26 +24,28 @@ function sd(name,k,L,np){ /* systemd 257: colours and OSC 8 links only on a term
   the terminal (TERM not dumb) what does not fit on the screen goes through the pager unless $SYSTEMD_PAGER (or else $PAGER) is empty or cat: less
   with LESS=FRSXMK, its prompt "lines 1-23" (the length is known once it has read to the end: "lines 184-206/206 (END)"). The VT220 shows bold and
   underline, its colours as plain text, and a link as its text */
-  var E=D.envAll?D.envAll():P.env,dumb=!E.TERM||E.TERM==='dumb',pg=E.SYSTEMD_PAGER!==undefined?E.SYSTEMD_PAGER:E.PAGER;
+  var E=D.envAll?D.envAll():P.env,dumb=!E.TERM||E.TERM==='dumb';
   var link=/\u001b\]8;;[^\u001b]*\u001b\\/g,sgr=/\u001b\[([0-9;]*)m/g;
   if(P.piped()||dumb||E.NO_COLOR!==undefined||/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||''))L=L.map(function(l){return l.replace(link,'').replace(sgr,'')});
   if(P.piped()||dumb)P.say(L);
   else{
     var M=L.map(function(l){return l.replace(link,'').replace(sgr,function(m,p){p=p.split(';');return p.indexOf('1')>=0?'\u00051':p.indexOf('4')>=0?'\u00054':'\u0005z'})});
-    var rows=(D.TT&&D.TT.rows)||24;
-    if(k!=='h'||SDN[name]!==2||np||pg===''||pg==='cat'||M.length<rows)P.say(M);
-    else{
-      var B=[],t=0,te=new TextEncoder();L.forEach(function(l){t+=te.encode(l).length+1;B.push(t)});
-      P.queue(function(){if(!D.lessView)return P.load(['tools.js'])});
-      P.queue(function(){
-        if(!D.lessView){P.say(M);return}
-        D.lessView({name:'',L:M,pipe:true,prompt:function(top,bot,n,end,known){ /* -M: the bottom line's place in the bytes read (prompt.c, %pB) */
-          return 'lines '+(top+1)+'-'+bot+(known?'/'+n:'')+(end?' (END)':known?' '+Math.floor((bot>0?B[bot-1]:0)*100/Math.max(1,t))+'%':'')}});
-      });
-    }
+    if(k!=='h'||SDN[name]!==2)P.say(M);else sdPage(M,L,np);
   }
   P.queue(function(){P.status(0)});
 }
+function sdPage(M,L,np){ /* the pager of sd() above, for any systemd program's output: M as the VT220 shows it, L its bytes as written */
+  var E=D.envAll?D.envAll():P.env,pg=E.SYSTEMD_PAGER!==undefined?E.SYSTEMD_PAGER:E.PAGER,rows=(D.TT&&D.TT.rows)||24;
+  if(P.piped()||!E.TERM||E.TERM==='dumb'||np||pg===''||pg==='cat'||M.length<rows){P.say(M);return}
+  var B=[],t=0,te=new TextEncoder();L.forEach(function(l){t+=te.encode(l).length+1;B.push(t)});
+  P.queue(function(){if(!D.lessView)return P.load(['tools.js'])});
+  P.queue(function(){
+    if(!D.lessView){P.say(M);return}
+    D.lessView({name:'',L:M,pipe:true,prompt:function(top,bot,n,end,known){ /* -M: the bottom line's place in the bytes read (prompt.c, %pB) */
+      return 'lines '+(top+1)+'-'+bot+(known?'/'+n:'')+(end?' (END)':known?' '+Math.floor((bot>0?B[bot-1]:0)*100/Math.max(1,t))+'%':'')}});
+  });
+}
+D.sdPage=sdPage;
 SDN.systemd=2; /* systemd itself pages its --help as systemctl does (real trixie) */
 D.sdText=sd; /* systemd's other help texts (halt, runlevel ...), in the same way */
 })(window.Phosphor);
