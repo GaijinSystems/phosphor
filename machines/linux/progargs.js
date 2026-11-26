@@ -220,12 +220,22 @@ var VTNUM={cols:80,lines:24,it:8,colors:-1,pairs:-1,lm:0,vt:-1},VTBOOL={am:1,mir
   dch:function(n){return '\x1b['+n+'P'},dl:function(n){return '\x1b['+n+'M'},il:function(n){return '\x1b['+n+'L'},ech:function(n){return '\x1b['+n+'X'},
   csr:function(a,b){return '\x1b['+(+a+1)+';'+(+b+1)+'r'}};
 var CUP='\x1b[%i%p1%d;%p2%dH';
-function tput(a){
+function tput(a,raw,w){
   var term=(D.envAll().TERM||'vt220'),i=0;
+  /* tput.c check_aliases: run as reset, init or clear (a link or a copy by that name), it is that command, getopt "T:Vvx" (no -S),
+     its usage only the options it takes, status 2; it does that command first, then each word after the options as a capability */
+  var me=w&&w[0]?String(w[0]).replace(/^.*\//,''):'tput',alias=/^(reset|init|clear)$/.test(me)?me:null;
   while(i<a.length&&/^-/.test(a[i])){
     if(a[i]==='-T'){term=a[i+1];i+=2;continue}if(/^-T./.test(a[i])){term=a[i].slice(2);i++;continue}
     if(a[i]==='-x'||a[i]==='-v'){i++;continue}if(a[i]==='-V'){P.typeLine('ncurses 6.5.20250216');return}
+    if(alias){var bc=/^-(?:[Vvx]*)(.)/.exec(a[i]);err("tput: invalid option -- '"+(bc?bc[1]:'-')+"'");
+      ['Usage: '+alias+' [options] [command]','','Options:','  -T TERM     use this instead of $TERM','  -V          print curses-version','  -x          do not try to clear scrollback'].forEach(function(l){err(l)});st(2);return}
     P.exec('tput --bogus');return;
+  }
+  if(alias){
+    if(alias!=='clear'&&P.stdin()){err(alias+': terminal attributes: No such device or address');err('');st(10);return} /* reset and init need the terminal on their input */
+    if(alias!=='init'){if(!P.piped())P.clear();else open(alias==='clear'?VT220.clear.replace(/\$<[^>]*>/g,''):VT220.rs1);}
+    if(i>=a.length)return;
   }
   var cap=a[i],args=a.slice(i+1);
   if(cap===undefined){P.exec('tput');return}
@@ -1599,6 +1609,7 @@ D.progArgs['systemd-detect-virt']=function(a){
 /* ncurses 6.5's infocmp: a terminal's description (terminfo.js), or two of them compared (-d, the default for two: what differs, the
    booleans as T:F, numbers and strings as the first's and the second's, NULL for one it lacks, each kind in the order of its names) */
 D.progArgs.infocmp=function(a){
+  var a1=a.filter(function(x){return x!=='-T'});if(!a1.length)return false;a=a1; /* -T (no limit on the size of the entries) takes no value: the names after it are the terminals */
   if(a.some(function(x){return /^-/.test(x)}))return false;
   if(a.length>2)return false;
   P.queue(function(){if(!D.terminfo)return P.load(['terminfo.js'])});

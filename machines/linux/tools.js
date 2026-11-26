@@ -1413,9 +1413,25 @@ function fileUsage(){err(['Usage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--exte
 /* ---------- less 668, on the whole screen ---------- */
 var LESSHELP=null;
 function lessMain(a,raw,w){lessRun(w,null)}
+/* less 668's long option names (opttbl.c), and those whose name may also be given in capitals (its TRIPLE options) */
+var LESSLONG='search-skip-screen buffers auto-buffers clear-screen dumb color quit-at-eof force quit-if-one-screen hilite-search max-back-scroll ignore-case jump-target status-column lesskey-file lesskey-src lesskey-content quit-on-intr no-lessopen long-prompt line-numbers log-file LOG-FILE pattern prompt quiet silent raw-control-chars squeeze-blank-lines chop-long-lines tag tag-file underline-special version hilite-unread tabs no-init max-forw-scroll window quotes tilde help shift no-keypad old-bot follow-name use-backslash rscroll no-histdups mouse wheel-lines save-marks line-num-width status-col-width incsearch use-color file-size status-line header no-number-headers no-search-headers no-search-header-lines no-search-header-columns redraw-on-quit search-options exit-follow-on-close modelines no-vbell intr wordwrap show-preproc-errors proc-backspace proc-tab proc-return match-shift tty'.split(' '),
+  LESSUP=/^(search-skip-screen|clear-screen|quit-at-eof|hilite-search|ignore-case|long-prompt|line-numbers|quiet|silent|raw-control-chars|underline-special|hilite-unread|mouse|proc-backspace|proc-tab|proc-return)$/;
+function lessLong(t){ /* option.c scan_option and opttbl.c findopt_name: a name, or the start of one, up to a character that is not a letter or -. [complaint, full name] */
+  function pre(ps,s,up){var n=0;for(var k=0;k<s.length;k++){var c=ps.charAt(k),sc=s.charAt(k);if(up){if(!n&&/[a-z]/.test(c))return 0;c=c.toLowerCase()}if(n&&/[A-Z]/.test(sc))sc=sc.toLowerCase();if(c!==sc)break;n++}return n} /* main.c sprefix */
+  var best=null,max=0,amb=false,exact=false;
+  LESSLONG.forEach(function(nm){for(var up=0;up<=1;up++){
+    var n=pre(t,nm,up);
+    if(n&&!/[A-Za-z-]/.test(t.charAt(n))){if(!exact&&n===max)amb=true;else if(n>max){best=nm;max=n;amb=false;exact=n===nm.length}}
+    if(!LESSUP.test(nm))break;
+  }});
+  if(amb)return [t+' is an ambiguous abbreviation ("less --help" for help)'];
+  if(!best||t.charAt(max)&&t.charAt(max)!=='=')return ['There is no '+t+' option ("less --help" for help)'];
+  return [null,best];
+}
 function lessRun(w,given){ /* given: a document another program pipes to it, as man does (D.lessView) */
   var W=w.slice(1),files=[],num=false,chop=false,quitEnd=false,i;
   for(i=0;i<W.length;i++){var x=W[i];
+    if(/^--./.test(x)){var ln=lessLong(x.slice(2));if(ln[0]){err(ln[0]);P.queue(function(){P.status(0)});continue} /* said, and less goes on */if(ln[1]==='help'||ln[1]==='version')x='--'+ln[1]}
     if(x==='--version'||x==='-V'){say(['less 668 (GNU regular expressions)','Copyright (C) 1984-2024  Mark Nudelman','','less comes with NO WARRANTY, to the extent permitted by law.','For information about the terms of redistribution,','see the file named README in the less distribution.','Home page: https://greenwoodsoftware.com/less']);return}
     if(x==='--help'){files=null;break}
     if(x.charAt(0)==='-'&&x.length>1){if(/N/.test(x))num=true;if(/S/.test(x))chop=true;if(/[eE]/.test(x))quitEnd=true;continue}

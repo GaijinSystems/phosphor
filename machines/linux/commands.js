@@ -351,9 +351,41 @@ P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its ow
   if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return 'bash: '+by+': write error: '+E; /* a builtin's: the shell names itself first */
   return by+': write error: '+E;
 };
-P.versionOf=function(name,args){ /* --version given to a program (not a builtin, and before any --): what it prints, and true; false for one that has none here */
-  var at=args.indexOf('--version'),dd=args.indexOf('--');
-  if(at<0||dd>=0&&dd<at||P.builtin(name))return false;
+/* the programs whose --help (and --version) trixie's own texts answer (helps.js): 1 where getopt finds --help among the operands too,
+   0 where options end at the first operand (a command it runs, a script, or a program that reads its options first) */
+var HELPN={},VERN={};
+('apropos apt apt-cache apt-get arch b2sum base32 base64 basename:0 basenc bash:0 cat chgrp chmod chown chroot:0 cksum clear cmp colrm column comm cp csplit cut dash:0 '+
+  'date dd:0 df dir dircolors dirname dmesg dpkg env:0 expand expr:0 factor fastfetch:0 findmnt fmt fold fortune free fuser:0 getopt:0 groups hd head hexdump hostid:0 id '+
+  'install ip:0 ischroot join killall last:0 link:0 ln locale logger logname:0 look ls lsblk lscpu mcookie md5sum mkdir mkfifo mknod mktemp mount mv namei nice:0 nl nohup:0 '+
+  'nproc numfmt od paste pathchk perl:0 perl5.40-x86_64-linux-gnu:0 perl5.40.1:0 pgrep pidof ping:0 pinky pkill pr printenv ps:0 pwdx python3:0 python3.13:0 readlink '+
+  'realpath rev rm rmdir run-parts seq:0 sh:0 sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep:0 sort split ss:0 stat stdbuf:0 stty su:0 sudo:0 sum sync '+
+  'tac tail tee tempfile timeout:0 top touch tr truncate tsort:0 tty uname unexpand uniq unlink:0 users:0 vdir vmstat watch:0 wc whatis whereis who whoami:0 xxd:0 yes:0 '+
+  /* and programs of their own here whose --help said less than the real one, or something else */
+  'file:0 getent:0 lsipc:0 lslocks:0 lsns:0 fincore:0 querybts:0 reportbug:0 gunzip:0 zcat:0 uncompress:0 zstd:0 zstdcat:0 zstdmt:0 unzstd:0 dpkg-realpath:0 '+
+  'dpkg-statoverride:0 chvt:0 deallocvt:0 dumpkeys:0 fgconsole:0 getkeycodes:0 kbd_mode:0 kbdinfo:0 loadkeys:0 loadunimap:0 mapscrn:0 openvt:0 screendump:0 '+
+  'setkeycodes:0 setleds:0 setlogcons:0 setmetamode:0 setvtrgb:0 showconsolefont:0 showkey:0 setupcon:0 ctstat:0 lnstat:0 rtstat:0 dbus-run-session:0 pzstd:0 ucfr:0 '+
+  'crontab:0 host:0 lsof:0 scp:0 ssh:0 ssh-agent:0 sftp:0 strfile:0 unstr:0 bsd-mailx:0 nc.traditional:0 dig:0 debconf:0 debconf-communicate:0 debconf-copydb:0 '+
+  'debconf-escape:0 mailtest:0 pod2text:0 pod2usage:0 podchecker:0 prove:0 perlivp:0 pl2pm:0 splain:0 encguess:0 mk_modmap:0 which.debianutils:0 nisdomainname:0 '+
+  'ypdomainname:0 xdg-user-dir:0 dotlockfile:0 prtstat:0 traceroute.db:0 bzexe:0').split(' ').forEach(function(w){var p=w.split(':');HELPN[p[0]]=p[1]==='0'?0:1});
+('dd gunzip zcat uncompress zgrep zegrep zless zmore xzgrep xzegrep xzless xzmore bzgrep bzegrep bzfgrep hd killall fuser prtstat pslog pzstd traceroute.db lsb_release '+
+  'json_pp getent tempfile bzip2 bunzip2 bzcat ischroot ptx realpath stdbuf timeout truncate querybts reportbug xdg-user-dirs-update xdg-user-dir grub-menulst2cfg '+
+  'encguess pl2pm splain perlivp wget perl run-parts dig lsinitramfs host scp ssh ssh-agent sftp strfile unstr nc.traditional bsd-mailx lsof dotlockfile '+
+  'which.debianutils mk_modmap debconf xxd zstdcat').split(' ').forEach(function(w){VERN[w]=1});
+function helpsSay(name,k){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText(name,k)})} /* helps.js, loaded the first time */
+P.versionOf=function(name,args){ /* --version or --help given to a program (before any --): what it prints, and true; false for one that has none here.
+  A builtin given --help as its first word (bash's CHECK_HELPOPT) prints what help says of it, status 2; echo, true, false, test, [ and : take none */
+  var at=args.indexOf('--version'),hp=args.indexOf('--help'),dd=args.indexOf('--');
+  if(dd>=0){if(at>dd)at=-1;if(hp>dd)hp=-1}
+  if(P.builtin(name)){
+    if(args[0]==='--help'&&!/^(:|\[|echo|true|false|test|help)$/.test(name)&&!(P.bourne&&P.bourne.dash&&P.bourne.dash())&&P.cmds.help){
+      P.cmds.help([name],name,['help',name]);P.queue(function(){P.status(2)});return true}
+    if(hp>=0&&/^(:|true|false)$/.test(name)||name==='test'&&args.length===1&&hp===0){var s=name==='false'?1:0;P.queue(function(){P.status(s)});return true} /* they take no options: a word is ignored (test: one word is true) */
+    return false;
+  }
+  function opt(i,any){if(any)return true;for(var j=0;j<i;j++)if(args[j].charAt(0)!=='-')return false;return true} /* only options before it */
+  if(hp>=0&&(at<0||hp<at)&&P.has(HELPN,name)&&opt(hp,HELPN[name])){helpsSay(name,'h');return true}
+  if(at<0||hp>=0&&hp<at&&P.has(HELPN,name))return false;
+  if(P.has(VERN,name)&&opt(at,HELPN[name]!==0)){helpsSay(name,'v');return true}
   var v=P.has(CORE,name)?[name+' (GNU coreutils) 9.7','Packaged by Debian (9.7-3)','Copyright (C) 2025 Free Software Foundation, Inc.','License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.',
     'This is free software: you are free to change and redistribute it.','There is NO WARRANTY, to the extent permitted by law.',''].concat(CORE[name]):P.has(VERSION,name)?VERSION[name]:null;
   if(!v)return false;
@@ -1380,12 +1412,14 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
     if(/^-[ag]+$/.test(x)&&x.length>2){W.splice.apply(W,[i,1].concat(x.slice(1).split('').map(function(c){return '-'+c})));i--;continue}
     S.push(x);
   }
+  if(style&&S.length){err('stty: when specifying an output style, modes may not be set');P.queue(function(){P.status(1)});return}
+  var noTty=null; /* stty.c main: the settings are checked (apply_settings' checking pass) before the device is opened and read, so a bad one is named first */
   if(dev!==null){ /* this terminal (its own name, or /dev/tty) is the one it sets; another is not the guest's to open */
     var dn=P.find(dev);
-    if(!dn||!dn.dev||dn.prot||!/^\/dev\/(tty|ttyS0)$/.test(P.norm(dev))){err('stty: '+dev+': '+(!dn?'No such file or directory':dn.prot||/^\/dev\/(tty|console)/.test(P.norm(dev))?'Permission denied':'Inappropriate ioctl for device'));P.queue(function(){P.status(1)});return}
+    if(!dn||!dn.dev||dn.prot||!/^\/dev\/(tty|ttyS0)$/.test(P.norm(dev)))noTty='stty: '+dev+': '+(!dn?'No such file or directory':dn.prot||/^\/dev\/(tty|console)/.test(P.norm(dev))?'Permission denied':'Inappropriate ioctl for device');
   }
-  else if(P.stdin()){err("stty: 'standard input': Inappropriate ioctl for device");P.queue(function(){P.status(1)});return} /* a pipe is no terminal */
-  if(style&&S.length){err('stty: when specifying an output style, modes may not be set');P.queue(function(){P.status(1)});return}
+  else if(P.stdin())noTty="stty: 'standard input': Inappropriate ioctl for device"; /* a pipe is no terminal */
+  if(noTty&&(style||!S.length)){err(noTty);P.queue(function(){P.status(1)});return}
   if(style==='g'){P.typeLine(ttySave());return}
   if(style==='a'||!S.length){P.say(ttyShow(style==='a'));return}
   var was=JSON.stringify(TT),num=function(v){var x=big(v);return x===null?NaN:Number(x)},
@@ -1429,7 +1463,7 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
         else if(s==='line'){ /* any uintmax_t, then ckd_add into the one-byte c_line: one too large for that is said (on stty's checking pass and again
                                 when it sets) and kept modulo 256, and stty goes on */
           if(big(v)>0xffffffffffffffffn){over(v);return}
-          if(k>255){err("stty: invalid line discipline '"+v+"': Value too large for defined data type");err("stty: invalid line discipline '"+v+"': Value too large for defined data type");warned=true} /* error (0, ...): status 0 */
+          if(k>255){err("stty: invalid line discipline '"+v+"': Value too large for defined data type");if(!noTty)err("stty: invalid line discipline '"+v+"': Value too large for defined data type");warned=true} /* error (0, ...): status 0 */
           TT.line=Number(big(v)%256n);
         }
         else if(s==='min'||s==='time'){if(k>255){over(v);return}TT.cc[s]=k}
@@ -1438,8 +1472,8 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
       }
       continue;
     }
-    if(s==='size'){P.typeLine(TT.rows+' '+TT.cols);continue}
-    if(s==='speed'){P.typeLine(String(TT.speed));continue}
+    if(s==='size'){if(!noTty)P.typeLine(TT.rows+' '+TT.cols);continue}
+    if(s==='speed'){if(!noTty)P.typeLine(String(TT.speed));continue}
     if(/^\d+$/.test(s)&&TSPEEDS.indexOf(+s)>=0){TT.speed=+s;continue}
     if(/^[0-9a-f]+(:[0-9a-f]+){35}$/i.test(s)){ /* what -g printed */
       var g=s.split(':').map(function(x){return parseInt(x,16)}),bd=g[2]&0x100f;
@@ -1451,6 +1485,7 @@ cmd('stty','/usr/bin','change and print terminal line settings','stty [-F DEVICE
     }
     if(!set(s)){undo("invalid argument '"+s+"'",true);return}
   }
+  if(noTty){TT=JSON.parse(was);err(noTty);P.queue(function(){P.status(1)});return} /* all good: then the device could not be read */
   P.baud(TT.speed&&TT.speed<115200?TT.speed:0);
   if(warned)P.queue(function(){P.status(0)});
 });
@@ -1761,6 +1796,63 @@ P.setup(function(){
     if(n.prot||shut||n.parent===up&&n.name===key&&!P.mayAlter(n)||!P.mayPut(up)||P.inUse(abs)&&!wreck){err("rm: cannot remove '"+x+"': Permission denied");P.status(1);return false}
     delete up.kids[key];return true;
   }
+});
+P.setup(function(){ /* /usr/bin/kill, run by its path, is procps-ng 4.0.4's kill.c, not the shell's: its own options (getopt_long "l::Ls:hVq:", with opterr 0)
+  and its own usage, after a -SIGNAL word is taken out (skill_sig_option). Signals sent go as the shell's kill sends them */
+  var k=P.cmds.kill;if(!k)return;
+  P.cmds.kill=function(a,raw,w){
+    if(!w||String(w[0]).indexOf('/')<0)return k.apply(this,arguments);
+    var U=['','Usage:',' kill [options] <pid> [...]','','Options:',' <pid> [...]            send signal to every <pid> listed',' -<signal>, -s, --signal <signal>',
+      '                        specify the <signal> to be sent',' -q, --queue <value>    integer value to be sent with the signal',' -l, --list=[<signal>]  list all signal names, or convert one to a name',
+      ' -L, --table            list all signal names in a nice table','',' -h, --help     display this help and exit',' -V, --version  output version information and exit','','For more details see kill(1).'];
+    function bad(t){if(t!==null)err(w[0]+': invalid argument '+t);U.forEach(function(l){err(l)});P.queue(function(){P.status(1)})}
+    if(!a.length){bad(null);return}
+    var A=a.slice(),LONG=['list','table','signal','help','version','queue'];
+    for(var i=0;i<A.length;i++)if(A[i].charAt(0)==='-'&&/^(?:SIG)?(?:\d+|HUP|INT|QUIT|ILL|TRAP|ABRT|IOT|BUS|FPE|KILL|USR1|SEGV|USR2|PIPE|ALRM|TERM|STKFLT|CHLD|CLD|CONT|STOP|TSTP|TTIN|TTOU|URG|XCPU|XFSZ|VTALRM|PROF|WINCH|IO|POLL|PWR|SYS|EXIT|RTMIN|RTMAX)$/i.test(A[i].slice(1))){A.splice(i,1);break}
+    for(i=0;i<A.length;i++){var x=A[i],o=null;
+      if(x==='--')break;
+      if(/^--./.test(x)){var nm=x.slice(2).split('=')[0],M=LONG.filter(function(l){return l.indexOf(nm)===0}),eq=x.indexOf('=')>0;
+        if(LONG.indexOf(nm)>=0)M=[nm];
+        if(M.length!==1){bad('\u0000');return} /* optopt is 0 for a long option it does not know: %c prints a NUL */
+        o=M[0]==='table'?'L':M[0]==='version'?'V':M[0].charAt(0);
+        if((o==='s'||o==='q')&&!eq&&++i>=A.length){bad(o);return}
+      }
+      else if(/^-./.test(x)){
+        for(var j=1;j<x.length;j++){var c=x.charAt(j);
+          if('lLshVq'.indexOf(c)<0){if(/\d/.test(c))return k.apply(this,arguments);bad(c);return} /* a digit: a negative process number, sent to */
+          if(c==='s'||c==='q'){if(j===x.length-1&&++i>=A.length){bad(c);return}o=o||c;break}
+          o=o||c;if(/[lLhV]/.test(c)){if(c==='l'&&j<x.length-1)o='l=';break}
+        }
+      }
+      if(o==='l'&&(x.indexOf('=')>0||i+1<A.length&&A[i+1].charAt(0)!=='-'))o='l='; /* -l with a signal to name or number: as the shell's */
+      if(o==='h'){lines(U);return}
+      if(o==='V'){P.typeLine('kill from procps-ng 4.0.4');return}
+      if(o==='l'){lines(['HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT','CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH POLL PWR SYS']);return}
+      if(o==='L'){var N='HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH POLL PWR SYS'.split(' '),T=[];
+        N.forEach(function(n,q){if(q%7===0)T.push('');T[T.length-1]+=String(q+1).padStart(2)+' '+n.padEnd(8)});lines(T);return} /* pretty_print_signals: "%2d %-8s", seven a line */
+      if(o==='l=')break;
+    }
+    return k.apply(this,arguments);
+  };
+});
+P.setup(function(){ /* Debian's clear is ncurses 6.5's clear.c: getopt "T:Vx"; a bad option, or any word that is not one, gets its usage on standard error,
+  status 1, and the glass is not cleared; -V its version */
+  var c0=P.cmds.clear;if(!c0)return;
+  P.cmds.clear=function(a){
+    var ops=0;
+    function use(t){if(t)err('clear: '+t);['Usage: clear [options]','','Options:','  -T TERM     use this instead of $TERM','  -V          print curses-version','  -x          do not try to clear scrollback'].forEach(function(l){err(l)});P.queue(function(){P.status(1)})}
+    for(var i=0;i<a.length;i++){var x=a[i];
+      if(x==='--'){ops+=a.length-i-1;break}
+      if(x.charAt(0)!=='-'||x==='-'){ops++;continue}
+      for(var j=1;j<x.length;j++){var c=x.charAt(j);
+        if(c==='T'){if(j===x.length-1&&++i>=a.length){use("option requires an argument -- 'T'");return}break}
+        if(c==='V'){P.typeLine('ncurses 6.5.20250216');return}
+        if(c!=='x'){use("invalid option -- '"+c+"'");return}
+      }
+    }
+    if(ops){use(null);return}
+    return c0.apply(this,arguments);
+  };
 });
 cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['makes each directory named. -p makes any parents that are missing too, and does not mind if it is there already.','',
   '-m, --mode=MODE   set file mode (as in chmod), not a=rwx - umask',
@@ -2982,6 +3074,38 @@ function comm(c){return c.replace(/^-/,'').split(' ')[0].replace(/^.*\//,'').rep
 function self(c){return [P.st.user,P.pidNow()||P.newPid(),868,11076,4224,'ttyS0','R+',hm(P.now()),'0:00',c]}
 function bgRows(me){return P.jobs().filter(function(j){return j.pid!==me}).map(function(j){return [P.st.user,j.pid,868,5476,1792,'ttyS0',j.stopped?'T':'S',hm(j.start),'0:00',j.cmd]})} /* what was started with &: sleeping, or stopped */
 function shRows(){var up=868;return P.bourne.shells().map(function(t){var r=t.bash?[P.st.user,t.pid,up,8084,4864,'ttyS0','S',hm(t.start),'0:00','bash']:[P.st.user,t.pid,up,2580,1536,'ttyS0','S',hm(t.start),'0:00','sh'];up=t.pid;return r})} /* the shells started at the terminal: dash (sh), bash */
+function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are read as System V (-ef), BSD (aux) and GNU (--sort) options; when that
+  fails they are read again, each as BSD letters, and only when that fails too is the first reading's complaint said. A letter that takes a value
+  takes the rest of its word, or the next word. null: the words are good */
+  var GA=/^(Group|User|cols|columns|date-format|format|group|lines|pid|ppid|quick-pid|rows|sid|sort|tty|user|width)$/;
+  function pass(bsd){
+    for(var i=0;i<a.length;i++){
+      var x=a[i],m;
+      if(/^--[A-Za-z]/.test(x)){var k=x.slice(2).split(/[:=]/)[0];if(!GNU.test(k))return 'unknown gnu long option';if(GA.test(k)&&!/[:=]/.test(x.slice(2)))i++;continue}
+      var sysv=/^-[A-Za-z]/.test(x);
+      if(!sysv&&!/^[A-Za-z]/.test(x))continue; /* process numbers */
+      if(bsd&&!sysv)return 'second chance parse failed, not BSD or SysV';
+      var L=sysv?x.slice(1):x;
+      for(var j=0;j<L.length;j++){var c=L.charAt(j);
+        if(sysv&&!bsd){
+          if(c==='x')return 'must set personality to get -x option';
+          if(c==='-')return "embedded '-' among SysV options makes no sense";
+          if('ACDFGHLMNOPTUVZacdefgjlmopqrstuwy'.indexOf(c)<0)return 'unsupported SysV option';
+          m='CDGOUgopqstu'.indexOf(c)>=0;
+        }else{
+          if(c==='W')return 'obsolete W option not supported (you have a /dev/drum?)';
+          if(c==='-')return "embedded '-' among BSD options makes no sense";
+          if('0123456789HLMOSTUVXZacefghjklmnopqrstuvwx'.indexOf(c)<0)return 'unsupported option (BSD syntax)';
+          m=/[0-9OUkopqt]/.test(c);
+        }
+        if(m){if(j===L.length-1&&i+1<a.length&&!/\d/.test(c))i++;break} /* a process number is the rest of its word */
+      }
+    }
+    return null;
+  }
+  var e=pass(false);
+  return e&&pass(true)?e:null;
+}
 cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]',[
   'lists processes. with no options, those on your terminal. ps aux lists everyone\'s, with the user, cpu, memory and start time of each; ps -ef the same in the System V style.','',
   'a   with x, lift the BSD-style "only yourself" restriction too: every process',
@@ -2990,8 +3114,9 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
   '-A, -e   select all processes',
   '-f   do full-format listing'],function(a,raw,w){
   var GNU=/^(Group|User|cols|columns|context|cumulative|date-format|deselect|forest|format|group|header|headers|heading|headings|help|info|lines|no-headers?|no-headings?|noheaders?|noheadings?|pid|ppid|quick-pid|rows|sid|signames|sort|tty|user|version|width)$/;
-  if(a.some(function(x){return /^--/.test(x)&&!GNU.test(x.slice(2).split(/[:=]/)[0])})){ /* procps-ng 4.0.4 ps/parser.c: its long options are matched whole */
-    ['error: unknown gnu long option','','Usage:',' ps [options]','',' Try \'ps --help <simple|list|output|threads|misc|all>\'','  or \'ps --help <s|l|o|t|m|a>\'',' for additional help text.','',
+  var psBad=psArgs(a,GNU);
+  if(psBad){ /* procps-ng 4.0.4 ps/parser.c: its long options are matched whole */
+    ['error: '+psBad,'','Usage:',' ps [options]','',' Try \'ps --help <simple|list|output|threads|misc|all>\'','  or \'ps --help <s|l|o|t|m|a>\'',' for additional help text.','',
       'For more details see ps(1).'].forEach(function(l){err(l)});
     P.status(1);return;
   }
@@ -4253,7 +4378,7 @@ D.progs=function(R){Object.keys(R).forEach(function(n){P.command({names:[n],noHe
   if(/sbin$/.test(P.paths[n]||'')&&w0&&w0.indexOf('/')<0&&!inPath(n)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return}
   var V=R[n],X=V[3]||{},k=!a.length?0:a.length===1&&a[0]==='--help'?1:a.length===1&&a[0]==='--version'?2:0;
   /* the few that do more with their arguments (progargs.js), for any line but the captured ones */
-  if(ROFF.test(n)||(a.length||NOARG.test(n))&&!(a.length===1&&(k||n!=='wall'&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&(P.find(a[0])||VIMS.test(n)))))&&ARGP.test(n)){ /* wall's words are its message, whatever they are */ /* those read their input, or say more, with none */
+  if(ROFF.test(n)||n==='tput'&&/^(reset|init|clear)$/.test(w0.replace(/^.*\//,''))||(a.length||NOARG.test(n))&&!(a.length===1&&(k||n!=='wall'&&P.has(X,a[0])&&!(a[0]==='nosuchfile'&&(P.find(a[0])||VIMS.test(n)))))&&ARGP.test(n)){ /* wall's words are its message, whatever they are */ /* those read their input, or say more, with none; tput run as reset, init or clear is that command, whatever it is given */
     var IN=P.stdin(); /* a pipe's lines, kept: by the time the files have loaded the pipe is no longer to be had */
     P.queue(function(){if(!D.progArgs||!D.sysArgs)return P.load(['progargs.js','sysargs.js'])});P.queue(function(){D.progIn=IN;D.progW={n:n,w:w};try{if(D.progArgs&&D.progArgs[n])D.progArgs[n](a,raw,w);else first(V,a,n,w0)}finally{D.progW=null}});return}
   first(V,a,n,w0);
