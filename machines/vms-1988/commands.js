@@ -37,12 +37,14 @@ function newProcess(){ /* a login: the process's and the job's own names, and th
   LNM.process={'SYS$COMMAND':'_'+t+':','SYS$DISK':DEFDEV,'SYS$ERROR':'_'+t+':','SYS$INPUT':'_'+t+':','SYS$OUTPUT':'_'+t+':','TT':t+':'};
   LNM.job={'SYS$LOGIN':home,'SYS$LOGIN_DEVICE':dev,'SYS$SCRATCH':home};
   ST={v:null,cur:null,msgs:null};
+  OPENF={};
 }
 function lnm(name){ /* the translation, or null */
   var n=up(name).replace(/:$/,'');
   var t=TABLES.filter(function(x){return P.has(LNM[x],n)})[0];
   return t?t==='process'&&n==='SYS$DISK'?DEFDEV:LNM[t][n]:null;
 }
+function lnmVal(t,n){return t==='process'&&n==='SYS$DISK'?DEFDEV:t==='process'&&n==='SYS$INPUT'&&procTop()?'_DUA0:':LNM[t][n]} /* as SHOW LOGICAL shows it: in a command procedure SYS$INPUT is the procedure's file, on the disk (VAX/VMS V4.6: "_DUA0:", r7-vms/vax/f17a.txt); a file spec SYS$INPUT there is still its data lines */
 /* devices that are there but hold no files: the null device, the line printer, the console terminal, the tape drive (no
    tape mounted) and the terminal lines. What RMS says of a file on each, or on a device that is not there at all (VAX/VMS
    V4.6: DIRECTORY NL: and LPA0: "-SYSTEM-F-NOTFILEDEV, device is not file structured", OPA0: -RMS-E-PRV, the console being
@@ -287,6 +289,7 @@ verb('type',2,function(a,q,raw,after){ /* after: how many were typed before thes
       var F=Object.assign({},S,{name:e.name,typ:e.typ,ver:String(e.ver)}),head=n++>0||wild;
       function one(){
         if(e.node.prot){err('%TYPE-W-OPENIN, error opening '+fullSpec(F)+' as input',PRV);return}
+        if(locked(e.node)){err('%TYPE-W-OPENIN, error opening '+fullSpec(F)+' as input',FLK);return} /* a file DCL has open for writing (VAX/VMS V4.6) */
         if(head)say([' ',fullSpec(F),' ']);
         if(e.node.bin){typeBinary(e);return}
         say(P.text(e.node));
@@ -385,6 +388,7 @@ verb('copy',2,function(a,q,raw){
   if(r.S.bad){err('%COPY-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; (VAX/VMS V4.6) */
   if(!r.e){err(/[*%]/.test(a[0])?'%COPY-E-SEARCHFAIL, error searching for '+fullSpec(r.S):'%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);return} /* a file named outright: OPENIN (VAX/VMS V4.6) */
   if(r.e.node.prot){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return}
+  if(locked(r.e.node)){err('%COPY-E-OPENIN, error opening '+dirName(r.S.abs,r.S.dev)+show(r.e)+' as input',FLK);return} /* DUA0:[GUEST]LOCK.TXT;1 (VAX/VMS V4.6) */
   if(O.nl||O.kind==='lp')return; /* COPY to NL:, or to the printer, says nothing (VAX/VMS V4.6) */
   if(O.kind==='tt'){say(P.text(r.e.node));return} /* to the terminal: typed (VAX/VMS V4.6) */
   if(O.kind==='mt'){var T=from(O,r.e);err('%COPY-E-OPENOUT, error opening '+fullSpec(Object.assign(T,{ver:O.ver||(!O.name||O.name==='*'?String(r.e.ver):'')}))+' as output',O.bad,'%COPY-W-NOTCOPIED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not copied');return} /* MUA0:[GUEST]A.TXT;1, the input's name and version; a name given has none, MUA0:[GUEST]B.TXT; (VAX/VMS V4.6) */
@@ -760,7 +764,7 @@ var SHOWK=[
 /* SHOW LOGICAL [name[,...]]: a name (three columns in, as VAX/VMS V4.6 shows it), its translation and its table; with none, every table's names, process table first
    (the VMS 5.0 DCL Dictionary, SHOW LOGICAL) */
 var TABNAME={process:'LNM$PROCESS_TABLE',job:JOBTAB,group:GRPTAB,system:'LNM$SYSTEM_TABLE'};
-function lnmLine(t,n){return '   "'+n+'" = "'+(t==='process'&&n==='SYS$DISK'?DEFDEV:LNM[t][n])+'"'}
+function lnmLine(t,n){return '   "'+n+'" = "'+lnmVal(t,n)+'"'}
 function showLogical(names,q){
   var tabs=TABLES.filter(function(t){return has(q,t)});
   if(!tabs.length)tabs=TABLES;
@@ -770,7 +774,10 @@ function showLogical(names,q){
     tabs.forEach(function(t,i){
       if(i)L.push('');
       L.push('('+TABNAME[t]+')');
-      Object.keys(LNM[t]).sort().forEach(function(n){L.push(lnmLine(t,n))});
+      Object.keys(LNM[t]).sort().forEach(function(n){ /* two blanks in, here; SYS$OUTPUT in both its modes (VAX/VMS V4.6, r7-vms/vax/f17a.txt) */
+        var x=lnmLine(t,n).slice(1);
+        if(t==='process'&&n==='SYS$OUTPUT')L.push(x.replace('" =','" [super] ='),x.replace('" =','" [exec] ='));else L.push(x);
+      });
     });
     say(L);return;
   }
@@ -824,21 +831,187 @@ verb('show',2,function(a,q,raw){
   var k=showKey((a[0]||'').toLowerCase());
   return k&&typeof k!=='string'?k[2]:null;
 });
-/* WRITE SYS$OUTPUT expression[,...]: each a string expression (strings, symbols, numbers, + and -, * and /), the values put
-   together as one record (the VMS 5.0 DCL Dictionary, WRITE). Its qualifiers come before the expressions, so a / after
-   them is division */
+/* DCL's own files. OPEN name file gives the file a logical name in the process table, whose translation is the device ("_DUA0",
+   "_NLA0", "_TXA2": SHOW LOGICAL, F$TRNLNM), and READ, WRITE and CLOSE take that name; it stays open, after the procedure that
+   opened it too, until CLOSE or LOGOUT, which keeps what was written. OPEN reads (/READ, the default), writes a new version
+   (/WRITE), adds to the newest (/APPEND) or updates (/READ/WRITE); the file type is DAT unless given. A file written stays as it
+   was until it is closed (DIRECTORY shows 0 blocks), and no one else may open it meanwhile (-RMS-E-FLK), unless /SHARE. A name open
+   already, or one of the process-permanent files (SYS$INPUT, SYS$OUTPUT, SYS$ERROR, SYS$COMMAND: the terminal, and in a command
+   procedure SYS$INPUT is the procedure's data lines), is left as it is by OPEN and CLOSE. /ERROR=label (and READ's
+   /END_OF_FILE=label) takes the place of the message: a procedure goes to the label, at the prompt nothing more is done. CLOSE has
+   no /DISPOSITION in this version. INQUIRE asks at the terminal, in a procedure too. The messages, prompts and $STATUS values are
+   VAX/VMS V4.6's (r7-vms/vax/f17a.txt, f17b.txt) */
+var OPENF={}; /* each open file by its name: {node, path, mode r, w, a or rw, kind (disk, nl, tt, lp), R: its records, at: the next one READ gets, cur: the one it got last (WRITE/UPDATE's), dirty, share} */
+var PPF=/^SYS\$(INPUT|OUTPUT|ERROR|COMMAND)$/;
+var UNDFIL='%DCL-W-UNDFIL, file has not been opened by DCL - check logical name',RMSEOF='%RMS-E-EOF, end of file detected',FLK='-RMS-E-FLK, file currently locked by another user';
+function lname(w){return up(String(w||'')).replace(/:$/,'')}
+function dclParts(raw){ /* a command's qualifiers ({k: the name typed, in small letters; v: its value as typed, or null}) and parameters as typed, the verb off */
+  var s=raw.replace(/^\s*\$?\s*/,'').replace(/^[^\s\/]*/,''),Q=[],A=[],cur=null,isq=false,inq=false;
+  function end(){if(cur===null)return;if(isq){var i=cur.indexOf('=');Q.push({k:(i<0?cur:cur.slice(0,i)).toLowerCase(),v:i<0?null:cur.slice(i+1)})}else A.push(cur);cur=null;isq=false}
+  for(var i=0;i<s.length;i++){
+    var c=s.charAt(i);
+    if(c==='"'){inq=!inq;cur=(cur||'')+c;continue}
+    if(!inq&&c==='!')break;
+    if(!inq&&c==='/'){end();cur='';isq=true;continue}
+    if(!inq&&/\s/.test(c)){end();continue}
+    cur=(cur||'')+c;
+  }
+  end();
+  return {q:Q,a:A};
+}
+function qv(Q,name){var x=null;Q.forEach(function(e){if(e.k&&name.indexOf(e.k)===0)x=e});return x} /* the qualifier, cut short or not; the last one typed */
+function unq(v){v=String(v==null?'':v);return /^".*"$/.test(v)?v.slice(1,-1).replace(/""/g,'"'):up(v)}
+function maxParm(w){err('%DCL-W-MAXPARM, too many parameters - reenter command with fewer parameters',' \\'+up(w)+'\\')}
+function fileFail(code,label,msgs){ /* a failure: said, unless a label is given for it, which a procedure goes to; $STATUS code */
+  if(label==null&&msgs)err.apply(null,msgs);
+  ST.msgs=[];stOk(code>>>0);
+  var fr=label!=null&&procTop();if(fr)fr.go=unq(label);
+}
+function getF(n){ /* the file DCL opened under the name, while the name is still OPEN's: a DEFINE or DEASSIGN of it leaves the file open, but out of reach (VAX/VMS V4.6, r7-vms/vax/f17c.txt) */
+  var f=OPENF[n];if(!f)return null;
+  if(LNM.process[n]===f.val)return f;
+  delete OPENF[n];OPENF['\u0000'+n+Math.random()]=f;return null;
+}
+function locked(n){return Object.keys(OPENF).some(function(k){var f=OPENF[k];return f.node===n&&f.mode!=='r'&&!f.share})} /* open for writing, by DCL, and not shared */
+function closeFile(n){var f=OPENF[n];delete OPENF[n];if(f&&LNM.process[n]===f.val)delete LNM.process[n];if(f&&f.dirty&&f.path)P.writeFile(f.path,f.R,false)}
+function closeAll(){Object.keys(OPENF).forEach(closeFile);OPENF={}}
+function dataLine(){ /* in a command procedure: its next line, when it is data (no $), read as SYS$INPUT's next record; null at the next command */
+  var fr=procTop();if(!fr||fr.pc>=fr.L.length||/^\s*\$/.test(String(fr.L[fr.pc])))return null;
+  return String(fr.L[fr.pc++]); /* SET VERIFY does not show it (VAX/VMS V4.6, r7-vms/vax/f17c.txt) */
+}
+verb('open',2,function(a,q,raw){
+  var X=dclParts(raw),Q=X.q,A=X.a;
+  if(!A.length){need(raw,'_Log name: ');return}
+  if(A.length<2){need(raw,'_File: ');return}
+  if(A.length>2){maxParm(A[2]);return}
+  var w=qv(Q,'write'),ap=qv(Q,'append'),rd=qv(Q,'read'),sh=qv(Q,'share'),el=qv(Q,'error'),lab=el&&el.v;
+  if(w&&ap){err('%DCL-W-CONFLICT, illegal combination of command elements - check documentation',' \\WRITE\\');return}
+  if(sh&&sh.v!==null&&!(sh.v&&['read','write'].some(function(k){return k.indexOf(sh.v.toLowerCase())===0}))){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(sh.v)+'\\');return}
+  var n=lname(A[0]);
+  if(PPF.test(n)||getF(n)){stOk(0x30001);return} /* open already: nothing is done, even with other qualifiers */
+  var mode=ap?'a':w&&rd?'rw':w?'w':'r',S=parse(A[1]),dir,e=null,path=null,R=[],kind=S.kind;
+  if(!S.dot&&!S.dirx&&kind==='disk'){S.typ='dat';S.dot=true} /* NOSUCH is NOSUCH.DAT */
+  var how=mode==='w'?'output':'input',fail=function(second){var L=['%DCL-E-OPEN'+(mode==='w'?'OUT':'IN')+', error opening '+fullSpec(S)+' as '+how].concat(second);fileFail(0x10000000|rmsVal(second[0]),lab,L)};
+  if(kind==='nl'||kind==='lp'||kind==='tt'){}
+  else if(S.dirx||S.bad){fail([S.bad]);return}
+  else if(/[*%]/.test(S.name+'.'+S.typ+';'+(S.ver||''))){fail([WLD]);return}
+  else if(!(dir=folder(S.abs))){fail(['-RMS-E-DNF, directory not found','-SYSTEM-W-NOSUCHFILE, no such file']);return}
+  else if(mode==='w'){
+    var v=S.ver&&S.ver!=='*'?+S.ver:nextVersion(dir,S);path=(S.abs==='/'?'':S.abs)+'/'+S.name+'.'+S.typ+';'+v;
+    if(mfdShut(S)||!P.canWrite(path)||!P.writeFile(path,[],false)){fail([PRV]);return}
+    e=P.find(path,true);if(e)e.vfc=true; /* DCL writes VFC records, print file carriage control (F$FILE_ATTRIBUTES RFM VFC, RAT PRN; VAX/VMS V4.6) */
+  }else{
+    e=versions(matches(S,dir),S).filter(function(x){return x.node.type!=='d'})[0];
+    if(!e){fail([FNF]);return}
+    if(e.node.prot||mfdShut(S)){fail([PRV]);return}
+    if(locked(e.node)){fail([FLK]);return}
+    e=e.node;path=P.pathOf(e);R=e.bin?[]:P.text(e).slice(); /* an image's records are not read here (unverified) */
+  }
+  var had=P.has(LNM.process,n);
+  var val='_'+(kind==='nl'?'NLA0':kind==='tt'?tt():kind==='lp'?'LPA0':'DUA0'); /* the device, with no colon */
+  LNM.process[n]=val;
+  OPENF[n]={val:val,node:e,path:path,mode:mode,kind:kind,R:R,at:mode==='a'?R.length:0,cur:-1,dirty:false,share:!!sh};
+  stOk(had?0x631:1); /* SS$_SUPERSEDE over a name the process had, said no more (DEFINE F2 ZZZ, then OPEN F2) */
+},['read','write','append','share','error']);
+function rmsVal(line){var m=/^-RMS-([A-Z])-([A-Z]+),/.exec(line||'');return m&&RMS[m[2]]!==undefined?RMS[m[2]]|'WSEIF'.indexOf(m[1]):0}
+verb('close',2,function(a,q,raw){
+  var X=dclParts(raw),el=qv(X.q,'error');
+  if(!X.a.length){need(raw,'_Log name: ');return}
+  if(X.a.length>1){maxParm(X.a[1]);return}
+  var n=lname(X.a[0]);
+  if(PPF.test(n)){stOk(0x30001);return}
+  if(!getF(n)){fileFail(CLI.UNDFIL,el&&el.v,[UNDFIL]);return}
+  closeFile(n);stOk(0x10001);
+},['error']);
+function readTerm(prompt,done,eof){ /* a record from the terminal: READ's prompt, Data: and a tab unless /PROMPT; CTRL/Z is its end of file */
+  P.ask(prompt==null?'Data:\t':prompt,function(l){if(l===P.INT){stOk(0,'keep');return}if(l===null){eof();return}done(l)},true);
+}
+verb('read',3,function(a,q,raw){
+  var X=dclParts(raw),Q=X.q,A=X.a;
+  if(!A.length){need(raw,'_Log name: ');return}
+  if(A.length<2){need(raw,'_Symbol: ');return}
+  if(A.length>2){maxParm(A[2]);return}
+  if(!/^[A-Za-z_$][\w$]*$/.test(A[1])){err('%DCL-W-IVSYMB, invalid symbol name - start name with an alphabetic character',' \\'+up(A[1])+'\\');return}
+  var n=lname(A[0]),sym=up(A[1]),ee=qv(Q,'end_of_file'),el=qv(Q,'error'),pr=qv(Q,'prompt'),prompt=pr?unq(pr.v):null,f=getF(n);
+  function got(l){SYM.local[sym]=l;stOk(0x30001)}
+  function eof(){fileFail(0x1827A,ee?ee.v:el?el.v:null,[RMSEOF])}
+  if(PPF.test(n)){
+    if(n==='SYS$INPUT'&&procTop()){ /* the procedure's data lines; at their end the procedure ends there, with no message, unless
+                                        /END_OF_FILE or /ERROR names a label it has: a label not found ends it too (VAX/VMS V4.6, r7-vms/vax/f17a.txt, f17c.txt) */
+      var l=dataLine(),fr=procTop(),lb=ee||el;if(l!==null){got(l);return}
+      ST.msgs=[];stOk(0x30001);
+      if(!(lb&&jump(fr,unq(lb.v))))fr.exit=true;
+      return;
+    }
+    readTerm(prompt,got,eof);return; /* SYS$COMMAND, SYS$OUTPUT, SYS$ERROR, and SYS$INPUT at the prompt: the terminal (VAX/VMS V4.6) */
+  }
+  if(!f){fileFail(CLI.UNDFIL,el&&el.v,[UNDFIL]);return}
+  if(qv(Q,'key')&&f.kind==='disk'){fileFail(0x18644,el&&el.v,['%RMS-F-RAC, invalid record access mode']);return} /* a sequential file has no keys */
+  if(f.kind==='tt'){readTerm(prompt,got,eof);return}
+  if(f.kind==='lp'){fileFail(0x1C10C,el&&el.v,['%RMS-F-SYS, QIO system service request failed','-NONAME-W-NOMSG, Message number 00000000']);return} /* the printer cannot be read (VAX/VMS V4.6) */
+  if(f.kind!=='disk'||f.mode==='w'||f.mode==='a'||f.at>=f.R.length){eof();return} /* the null device is at its end at once; so is a file being written */
+  f.cur=f.at++;got(String(f.R[f.cur]));
+},['end_of_file','error','prompt','key','index','match','nolock','delete','time_out']);
+/* WRITE name expression[,...]: each a string expression (strings, symbols, numbers, + and -, * and /), the values put together
+   as one record (the VMS 5.0 DCL Dictionary, WRITE); each no longer than 255 characters unless /SYMBOL (VAX/VMS V4.6: TKNOVF).
+   Its qualifiers come before the expressions, so a / after them is division. SYS$OUTPUT, SYS$ERROR, SYS$COMMAND and SYS$INPUT are
+   the terminal; any other name a file OPEN gave it */
 var WRITEQ=['symbol','error','update'];
 verb('write',2,function(a,q,raw){
-  var m=raw.trim().replace(/^\$\s*/,'').match(/^[^\s\/]*((?:\s*\/[^\s\/]*)*)\s+sys\$output((?:\s*\/[^\s\/]*)*)\s+(\S[\s\S]*)$/i);
-  if(!m&&/^[^\s\/]*(?:\s*\/[^\s\/]*)*\s+sys\$output(?:\s*\/[^\s\/]*)*\s*$/i.test(raw.trim().replace(/^\$\s*/,''))){need(raw,'_Expression: ');return} /* asked for, till given (VAX/VMS V4.6) */
+  var m=raw.trim().replace(/^\$\s*/,'').match(/^[^\s\/]*((?:\s*\/[^\s\/]*)*)\s+([^\s\/"]+)((?:\s*\/[^\s\/]*)*)\s+(\S[\s\S]*)$/i);
+  if(!m&&/^[^\s\/]*(?:\s*\/[^\s\/]*)*\s+[^\s\/"]+(?:\s*\/[^\s\/]*)*\s*$/i.test(raw.trim().replace(/^\$\s*/,''))){need(raw,'_Expression: ');return} /* asked for, till given (VAX/VMS V4.6) */
+  if(!m&&/^[^\s\/]*(?:\s*\/[^\s\/]*)*\s*$/.test(raw.trim().replace(/^\$\s*/,''))){need(raw,'_Log name: ');return} /* WRITE alone: the name, then the expression (VAX/VMS V4.6) */
   if(!m){err('%DCL-W-INSFPRM, missing command parameters - supply all required parameters');return}
-  var badQ=(m[1]+m[2]).split('/').map(function(x){return x.trim().split('=')[0].toLowerCase()}).slice(1).filter(function(k){return !k||!WRITEQ.some(function(n){return n.indexOf(k)===0})})[0];
+  var QS=(m[1]+m[3]).split('/').slice(1).map(function(x){var i=x.indexOf('=');return {k:(i<0?x:x.slice(0,i)).trim().toLowerCase(),v:i<0?null:x.slice(i+1).trim()}});
+  var badQ=QS.map(function(x){return x.k}).filter(function(k){return !k||!WRITEQ.some(function(n){return n.indexOf(k)===0})})[0];
   if(badQ!==undefined){err('%DCL-W-IVQUAL, unrecognized qualifier - check validity, spelling, and placement',' \\'+up(badQ)+'\\');return}
-  var o='',items=[''],dq=false,dp=0; /* split at the commas outside quotes and parentheses (F$EXTRACT(1,2,"ABC")); an unclosed string runs to the end, for evaluate() to refuse */
-  m[3].split('').forEach(function(ch){if(ch==='"')dq=!dq;else if(!dq&&ch==='(')dp++;else if(!dq&&ch===')')dp--;else if(!dq&&dp<=0&&ch===','){items.push('');return}items[items.length-1]+=ch});
-  for(var i=0;i<items.length;i++){var v=evaluate(items[i]);if(v===undefined)return;o+=v}
-  String(o).split('\n').forEach(function(l){P.typeLine(l)}); /* a new line in it (F$FAO's !/) starts another */
+  var o='',items=[''],dq=false,dp=0,symQ=qv(QS,'symbol'); /* split at the commas outside quotes and parentheses (F$EXTRACT(1,2,"ABC")); an unclosed string runs to the end, for evaluate() to refuse */
+  m[4].split('').forEach(function(ch){if(ch==='"')dq=!dq;else if(!dq&&ch==='(')dp++;else if(!dq&&ch===')')dp--;else if(!dq&&dp<=0&&ch===','){items.push('');return}items[items.length-1]+=ch});
+  for(var i=0;i<items.length;i++){
+    var v=evaluate(items[i]);if(v===undefined)return;
+    if(!symQ&&String(v).length>255){err('%DCL-W-TKNOVF, command element is too long - shorten',(' \\'+v+'\\').slice(0,255));return}
+    o+=v;
+  }
+  var n=lname(m[2]),f=getF(n),el=qv(QS,'error'),lab=el&&el.v;
+  if(PPF.test(n)||f&&f.kind==='tt'){String(o).split('\n').forEach(function(l){P.typeLine(l)});return} /* a new line in it (F$FAO's !/) starts another */
+  if(!f){fileFail(CLI.UNDFIL,lab,[UNDFIL]);return}
+  if(f.mode==='r'){fileFail(0x18514,lab,['%RMS-F-FAC, record operation not permitted by specified file access (FAC)']);return}
+  if(f.kind!=='disk')return; /* the null device takes it, and keeps nothing */
+  if(qv(QS,'update')){ /* the record READ got last, rewritten: as long as it was */
+    if(f.cur<0){fileFail(0x184B4,lab,['%RMS-F-CUR, no current record (operation not preceded by $GET/$FIND)']);return}
+    if(String(o).length!==String(f.R[f.cur]).length){fileFail(0x186A4,lab,['%RMS-F-RSZ, invalid record size']);return}
+    f.R[f.cur]=String(o);f.dirty=true;return;
+  }
+  if(f.at<f.R.length){fileFail(0x185E4,lab,['%RMS-F-NEF, not positioned to EOF on $PUT (sequential organization only)']);return}
+  f.R.push(String(o));f.at=f.R.length;f.cur=-1;f.dirty=true;
 },function(){return null}); /* WRITEQ, checked above */
+/* INQUIRE symbol [prompt]: the prompt as given (in quotes, as it is; else in capitals), or the symbol's name, then a colon and a
+   blank unless /NOPUNCTUATION. The answer is taken as a command line is: 'NAME's put in, capitals and single blanks outside quotes,
+   no comment (inqSubst). CTRL/Z is an empty answer. SET VERIFY shows the answer as typed (VAX/VMS V4.6) */
+function inqSubst(s){ /* the symbols in INQUIRE's answer: outside quotes ' and a name, the closing ' left off or not, is its value ('' and an
+  undefined name nothing: ''Y' is Y, a''Y'b is AY, '''Y' the value); in quotes ''NAME' (VAX/VMS V4.6, r7-vms/vax/f17a.txt, f17c.txt) */
+  var o='',q=false,m,y;
+  for(var i=0;i<s.length;i++){
+    var c=s.charAt(i);
+    if(c==='"'){q=!q;o+=c;continue}
+    if(c==="'"&&(m=(q?/^''([A-Za-z_$][\w$]*)'/:/^'([A-Za-z_$][\w$]*)?'?/).exec(s.slice(i)))){y=m[1]?lookupSym(m[1]):null;o+=y?String(y.v):'';i+=m[0].length-1;continue}
+    o+=c;
+  }
+  return o;
+}
+verb('inquire',3,function(a,q,raw){
+  var X=dclParts(raw),A=X.a;
+  if(!A.length){err('%DCL-W-PARMDEL, invalid parameter delimiter - check use of special characters');return}
+  if(!/^[A-Za-z_$][\w$]*$/.test(A[0])){err('%DCL-W-IVSYMB, invalid symbol name - start name with an alphabetic character',' \\ '+up(A[0])+'\\');return}
+  if(A.length>2){err('%DCL-W-PARMDEL, invalid parameter delimiter - check use of special characters',' \\'+A[1]+' \\');return}
+  var sym=up(A[0]),np=X.q.filter(function(x){return /^(no)?pu/.test(x.k)}).pop(),g=X.q.filter(function(x){return /^(gl|lo)/.test(x.k)}).pop(),tab=g&&/^gl/.test(g.k)?'global':'local';
+  var prompt=(A.length>1?literal(A[1]):sym)+(np&&/^no/.test(np.k)?'':': '),fr=procTop();
+  P.ask(prompt,function(l){
+    if(l===P.INT){stOk(0,'keep');return}
+    if(l!==null&&VERIFY&&fr)P.typeLine(l);
+    SYM[tab][sym]=literal(l===null?'':inqSubst(l));ST.msgs=[];stOk(1);
+  },true);
+},['punctuation','global','local']);
 verb('exit',3,function(a){ /* the end of a command procedure; at the prompt, nothing but $STATUS: EXIT n makes it n, and says what a failure
                               that has not been said is (44 %SYSTEM-F-ABORT; 2 %NONAME-E-NOMSG); EXIT alone, the last one's, as said (VAX/VMS V4.6) */
   var n=a.length?num(String(evaluate(a[0].replace(/^%X([0-9A-F]+)$/i,'"%X$1"'))||0)):((ST.v===null?1:ST.v)|0x10000000);
@@ -883,7 +1056,7 @@ verb('continue',1,function(){
 verb('logout',2,function(a,q){
   if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
   P.say(['  '+(WHO?WHO.user:up(P.st.user)).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
-  procAbort();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false; /* the process's symbols go with it, its procedures, and its prompt, and its logical names */
+  procAbort();closeAll();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false; /* the process's symbols go with it, its procedures, and its prompt, and its logical names; its files are closed, what was written kept (VAX/VMS V4.6, r7-vms/vax/f17b.txt) */
   promptBack();
   LNM.process={};LNM.job={};
   if(P.vmsConsoleOut&&P.vmsConsoleOut())return; /* at the console, OPA0: its line is idle again (wreck.js) */
@@ -1232,8 +1405,9 @@ var SYM={local:{},global:{}};
 var WHO=null;
 P.vmsWho=function(w){WHO=w};
 P.vmsProcess=function(s){ /* what a process has of its own, to put aside while the visitor is at the other terminal (wreck.js), and to give back */
-  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO,st:ST};
+  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO,st:ST,of:OPENF};
   if(s.st)ST=s.st;
+  OPENF=s.of||{};
   SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;WHO=s.who||null;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
 };
 P.vmsNewProcess=function(){procAbort();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false;promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
@@ -1259,9 +1433,9 @@ P.setup(function(){ /* (the engine's own are in place by now) */
 /* the message numbers, as F$MESSAGE gives them on VAX/VMS V4.6 (severity 0): DCL's (the CLI facility, 3), the system's (0), RMS's (1);
    the shared messages a utility gives in its own facility's number, and those facilities' numbers. PURGE's are DELETE's, as
    its image is. A message's value is the number with its severity, and %X10000000 (STS$M_INHIB_MSG) when the utility has said it */
-var CLI={USGOTO:0x38148,ONERR:0x380F8,PARMDEL:0x38110,STKOVF:0x38128,ONLEVL:0x38100,DEFOVF:0x38028,ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVCHAR:0x38050,IVKEYW:0x38060,IVOPER:0x38068,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,SYMDEL:0x38130,UNDSYM:0x38140,IVFNAM:0x381C0,NOTHEN:0x38210,IVQUAL:0x38240,ARGREQ:0x38268,IMGNAME:0x388A8,IMAGEFNF:0x388B0,STRTOOLNG:0x388F8,NOTDISCON:0x38928,NOQUAL:0x380C8,NOLBLS:0x381E0,INVRANGE:0x38228,IVATIME:0x38290,IVDTIME:0x38298,TKNOVF:0x382A0,ABFNAM:0x381B8},
+var CLI={UNDFIL:0x38188,IVSYMB:0x38080,CONFLICT:0x38258,USGOTO:0x38148,ONERR:0x380F8,PARMDEL:0x38110,STKOVF:0x38128,ONLEVL:0x38100,DEFOVF:0x38028,ABVERB:0x38008,ABKEYW:0x38010,DIRECT:0x38030,EXPSYN:0x38038,INSFPRM:0x38048,IVCHAR:0x38050,IVKEYW:0x38060,IVOPER:0x38068,IVVERB:0x38090,MAXPARM:0x38098,NOVALU:0x380D0,SYMDEL:0x38130,UNDSYM:0x38140,IVFNAM:0x381C0,NOTHEN:0x38210,IVQUAL:0x38240,ARGREQ:0x38268,IMGNAME:0x388A8,IMAGEFNF:0x388B0,STRTOOLNG:0x388F8,NOTDISCON:0x38928,NOQUAL:0x380C8,NOLBLS:0x381E0,INVRANGE:0x38228,IVATIME:0x38290,IVDTIME:0x38298,TKNOVF:0x382A0,ABFNAM:0x381B8},
   SS={DEVNOTMOUNT:0x78,ILLIOFUNC:0xF0,NOLOGNAM:0x1B8,QFNOTACT:0x3D0,EXDISKQUOTA:0x3E8,NONEXPR:0x8E8,NOSUCHDEV:0x908,UNREACHABLE:0x2090,NOSYSNAM:0x2810,NOPRIV:0x20,NOSUCHFILE:0x910,ACCVIO:0x8,BADPARAM:0x10,NOSUCHNODE:0x288,IVLOGNAM:0x150,IVDEVNAM:0x140},
-  RMS={DNR:0x18270,FNF:0x18290,PRV:0x18298,DEV:0x184C0,DIR:0x184C8,FNM:0x18528,IOP:0x18570,WLD:0x18740,MKD:0x1C030,DNF:0x1C048,SYS:0x1C108},
+  RMS={FLK:0x18288,EOF:0x18278,FAC:0x18510,CUR:0x184B0,RSZ:0x186A0,NEF:0x185E0,RAC:0x18640,DNR:0x18270,FNF:0x18290,PRV:0x18298,DEV:0x184C0,DIR:0x184C8,FNM:0x18528,IOP:0x18570,WLD:0x18740,MKD:0x1C030,DNF:0x1C048,SYS:0x1C108},
   SHR={DEVMOUNT:0x68,NOPRIV:0x20,VOLINV:0x250,NOSUCHDEV:0x908,OPENIN:0x1098,OPENOUT:0x10A0,READERR:0x10B0,NOTCOPIED:0x11B8,NOTCMPLT:0x11C0,FILNOTDEL:0x11F0,DELVER:0x1208,SEARCHFAIL:0x1238,DIRNOTCRE:0x12C0},
   FAC={COPY:0x67,DIFF:0x6C,APPEND:0x71,INIT:0x75,HELP:0x76,SET:0x77,SHOW:0x78,EDT:0x85,RENAME:0x90,CREATE:0x91,DELETE:0x93,PURGE:0x93,TYPE:0x95,PRINT:0xBF,SEARCH:0xD7},
   /* as seen after the command: DIRECTORY's NOFILES is RMS's FNF as a warning; SHOW DEVICES says NOSUCHDEV itself */
@@ -1303,7 +1477,7 @@ function num(v){ /* a string where a number is wanted: its digits, or true (T or
    IF's expression ends at the word THEN after an operand (VAX/VMS V4.6, r7-vms/vax/f12a.txt) */
 var CMPOP=/^\.(EQ|NE|LT|LE|GT|GE)S?\.$/;
 function evaluate(src,ifs){ /* the value, or undefined after saying why; ifs: IF's, {v, rest: what follows THEN} */
-  var T=[],i=0,m,re=/\s*(?:(\d+)|%X([0-9A-F]+)|"((?:[^"]|"")*)"|([A-Za-z_$][\w$]*)|(\.[A-Za-z]+\.)|([-+*\/(),]))/iy,stop=null,rest='';
+  var T=[],i=0,m,re=/\s*(?:(\d+)|%X([0-9A-F]+)|"((?:[^"]|"")*)"|([A-Za-z_$][\w$]*)|(\.[A-Za-z]+\.)|([-+*\/(),])|''([A-Za-z_$][\w$]*)')/iy,stop=null,rest='';
   src=src.replace(/^([^"!]*(?:"[^"]*"[^"!]*)*)!.*$/,'$1'); /* a comment, outside quotes */
   function bad(t){if(t)err('%DCL-W-EXPSYN, invalid expression syntax - check operators and operands',' \\'+t+'\\');else err('%DCL-W-EXPSYN, invalid expression syntax - check operators and operands');return undefined}
   function noThen(){err('%DCL-W-NOTHEN, IF or ON statement syntax error - check placement of THEN keyword');return undefined}
@@ -1314,6 +1488,7 @@ function evaluate(src,ifs){ /* the value, or undefined after saying why; ifs: IF
     var x=m[0].trim(),op=m[5]&&up(m[5]),last=T[T.length-1];
     if(m[4]&&up(m[4])==='THEN'&&last&&(last.op===undefined||last.op===')')){stop=x;rest=src.slice(re.lastIndex);break} /* elsewhere too the expression ends there: IF 1 THEN WRITE SYS$OUTPUT "C" THEN writes C (VAX/VMS V4.6) */
     if(op&&!CMPOP.test(op)&&!/^\.(NOT|AND|OR)\.$/.test(op)){err('%DCL-W-IVOPER, unrecognized operator in expression - check spelling and syntax',' \\'+op+'\\');return undefined}
+    if(m[7]!==undefined){var y7=lookupSym(m[7]);T.push({s:y7?String(y7.v):'',x:x});i=re.lastIndex;continue} /* ''NAME' outside quotes: its value, a string (VAX/VMS V4.6: Y = "SUBST", X = ''Y' gives X = "SUBST"; WRITE SYS$OUTPUT ''Y' SUBST, r7-vms/vax/f17c.txt) */
     T.push(m[1]!==undefined?{n:parseInt(m[1],10)|0}:m[2]!==undefined?{n:parseInt(m[2],16)|0}:m[3]!==undefined?{s:m[3].replace(/""/g,'"')}:m[4]!==undefined?{id:m[4]}:{op:op||m[6]});
     T[T.length-1].x=x;
     i=re.lastIndex;
@@ -1583,6 +1758,7 @@ function fatOf(e,dir){
   R.GRP=u[0];R.MBM=u[1];R.UIC='['+up(own)+']';
   if(isDir){R.CTG='TRUE';R.MRS=512;R.RAT=''}
   else if(idx)Object.assign(R,lexTab('BKS=5|CBT=TRUE|DEQ=15|MRS=2048|NOA=3|NOK=2|ORG=IDX|PVN=3|RAT='));
+  else if(n.vfc){R.RFM='VFC';R.RAT='PRN'}
   else if(bin){R.RFM='FIX';R.MRS=512;R.RAT='';R.CBT=e.typ==='exe'||e.typ==='hlb'?'TRUE':'FALSE';R.KNOWN=e.typ==='exe'&&/^\/sys0\/sys(exe|lib)\//.test(P.pathOf(n))&&KNOWNIMG.indexOf(e.name)>=0?'TRUE':'FALSE'}
   R.PRO=protWords(n.vprot||(isDir?'(S:RWE,O:RWE,G:RE,W:E)':idx?'(S:RW,O:RW,G,W)':own==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)'));
   return R;
@@ -1898,7 +2074,7 @@ Object.assign(LEX,{
 });
 /* F$MESSAGE's texts, for the values the commands here leave in $STATUS: the CLI's, the system's, RMS's, and the shared ones
    a utility gives in its own facility (VAX/VMS V4.6's message file, read with F$MESSAGE: f11-vms/dump.txt), and the facilities' names */
-var MSGTXT={"38008":"ABVERB, ambiguous command verb - supply more characters","38010":"ABKEYW, ambiguous qualifier or keyword - supply more characters","38030":"DIRECT, invalid directory syntax - check brackets and other delimiters","38038":"EXPSYN, invalid expression syntax - check operators and operands","38048":"INSFPRM, missing command parameters - supply all required parameters","38050":"IVCHAR, invalid numeric value - check for invalid digits","38060":"IVKEYW, unrecognized keyword - check validity and spelling","38068":"IVOPER, unrecognized operator in expression - check spelling and syntax","38090":"IVVERB, unrecognized command verb - check validity and spelling","38098":"MAXPARM, too many parameters - reenter command with fewer parameters","380D0":"NOVALU, value not allowed - remove value specification","38130":"SYMDEL, invalid symbol or value delimiter - check command syntax","38140":"UNDSYM, undefined symbol - check validity and spelling","381C0":"IVFNAM, invalid lexical function name - check validity and spelling","38210":"NOTHEN, IF or ON statement syntax error - check placement of THEN keyword","38240":"IVQUAL, unrecognized qualifier - check validity, spelling, and placement","38268":"ARGREQ, missing argument - supply all required arguments","388A8":"IMGNAME, image file !AS","388B0":"IMAGEFNF, image file not found !AS","388F8":"STRTOOLNG, string argument is too long - shorten","38928":"NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT","380C8":"NOQUAL, qualifiers not allowed - supply only verb and parameters","381E0":"NOLBLS, label ignored - use only within command procedures","38228":"INVRANGE, field specification is out of bounds - check sign and size","38290":"IVATIME, invalid absolute time - use DD-MMM-YYYY:HH:MM:SS.CC format","38298":"IVDTIME, invalid delta time - use DDDD-HH:MM:SS.CC format","382A0":"TKNOVF, command element is too long - shorten","381B8":"ABFNAM, ambiguous lexical function name - supply more characters","28":"ABORT, abort","78":"DEVNOTMOUNT, device is not mounted","F0":"ILLIOFUNC, illegal I/O function code","1B8":"NOLOGNAM, no logical name match","3D0":"QFNOTACT, disk quotas not enabled on this volume","3E8":"EXDISKQUOTA, disk quota exceeded","8E8":"NONEXPR, nonexistent process","908":"NOSUCHDEV, no such device available","910":"NOSUCHFILE, no such file","8":"ACCVIO, access violation, reason mask=!XB, virtual address=!XL, PC=!XL, PSL=!XL","10":"BADPARAM, bad parameter value","288":"NOSUCHNODE, remote node is unknown","150":"IVLOGNAM, invalid logical name","140":"IVDEVNAM, invalid device name","2090":"UNREACHABLE, remote node is not currently reachable","2810":"NOSYSNAM, operation requires SYSNAM privilege","20":"NOPRIV, no privilege for attempted operation","18270":"DNR, device not ready, not mounted, or unavailable","18290":"FNF, file not found","18298":"PRV, insufficient privilege or file protection violation","184C0":"DEV, error in device name or inappropriate device type for operation","184C8":"DIR, error in directory name","18528":"FNM, error in file name","18570":"IOP, operation invalid for file organization or device","18740":"WLD, invalid wildcard operation","1C030":"MKD, ACP could not mark file for deletion","1C048":"DNF, directory not found","1C108":"SYS, QIO system service request failed","1098":"OPENIN, error opening !AS as input","10A0":"OPENOUT, error opening !AS as output","10B0":"READERR, error reading !AS","11B8":"NOTCOPIED, !AS not copied","11C0":"NOTCMPLT, !AS not completely copied","11F0":"FILNOTDEL, error deleting !AS","1208":"DELVER, explicit version number or wild card required","1238":"SEARCHFAIL, error searching for !AS","12C0":"DIRNOTCRE, !AS directory file not created"},
+var MSGTXT={"38188":"UNDFIL, file has not been opened by DCL - check logical name","38080":"IVSYMB, invalid symbol name - start name with an alphabetic character","38258":"CONFLICT, illegal combination of command elements - check documentation","18288":"FLK, file currently locked by another user","18278":"EOF, end of file detected","18510":"FAC, record operation not permitted by specified file access (FAC)","184B0":"CUR, no current record (operation not preceded by $GET/$FIND)","186A0":"RSZ, invalid record size","185E0":"NEF, not positioned to EOF on $PUT (sequential organization only)","18640":"RAC, invalid record access mode","38008":"ABVERB, ambiguous command verb - supply more characters","38010":"ABKEYW, ambiguous qualifier or keyword - supply more characters","38030":"DIRECT, invalid directory syntax - check brackets and other delimiters","38038":"EXPSYN, invalid expression syntax - check operators and operands","38048":"INSFPRM, missing command parameters - supply all required parameters","38050":"IVCHAR, invalid numeric value - check for invalid digits","38060":"IVKEYW, unrecognized keyword - check validity and spelling","38068":"IVOPER, unrecognized operator in expression - check spelling and syntax","38090":"IVVERB, unrecognized command verb - check validity and spelling","38098":"MAXPARM, too many parameters - reenter command with fewer parameters","380D0":"NOVALU, value not allowed - remove value specification","38130":"SYMDEL, invalid symbol or value delimiter - check command syntax","38140":"UNDSYM, undefined symbol - check validity and spelling","381C0":"IVFNAM, invalid lexical function name - check validity and spelling","38210":"NOTHEN, IF or ON statement syntax error - check placement of THEN keyword","38240":"IVQUAL, unrecognized qualifier - check validity, spelling, and placement","38268":"ARGREQ, missing argument - supply all required arguments","388A8":"IMGNAME, image file !AS","388B0":"IMAGEFNF, image file not found !AS","388F8":"STRTOOLNG, string argument is too long - shorten","38928":"NOTDISCON, terminal is not disconnectable - explicitly specify LOGOUT","380C8":"NOQUAL, qualifiers not allowed - supply only verb and parameters","381E0":"NOLBLS, label ignored - use only within command procedures","38228":"INVRANGE, field specification is out of bounds - check sign and size","38290":"IVATIME, invalid absolute time - use DD-MMM-YYYY:HH:MM:SS.CC format","38298":"IVDTIME, invalid delta time - use DDDD-HH:MM:SS.CC format","382A0":"TKNOVF, command element is too long - shorten","381B8":"ABFNAM, ambiguous lexical function name - supply more characters","28":"ABORT, abort","78":"DEVNOTMOUNT, device is not mounted","F0":"ILLIOFUNC, illegal I/O function code","1B8":"NOLOGNAM, no logical name match","3D0":"QFNOTACT, disk quotas not enabled on this volume","3E8":"EXDISKQUOTA, disk quota exceeded","8E8":"NONEXPR, nonexistent process","908":"NOSUCHDEV, no such device available","910":"NOSUCHFILE, no such file","8":"ACCVIO, access violation, reason mask=!XB, virtual address=!XL, PC=!XL, PSL=!XL","10":"BADPARAM, bad parameter value","288":"NOSUCHNODE, remote node is unknown","150":"IVLOGNAM, invalid logical name","140":"IVDEVNAM, invalid device name","2090":"UNREACHABLE, remote node is not currently reachable","2810":"NOSYSNAM, operation requires SYSNAM privilege","20":"NOPRIV, no privilege for attempted operation","18270":"DNR, device not ready, not mounted, or unavailable","18290":"FNF, file not found","18298":"PRV, insufficient privilege or file protection violation","184C0":"DEV, error in device name or inappropriate device type for operation","184C8":"DIR, error in directory name","18528":"FNM, error in file name","18570":"IOP, operation invalid for file organization or device","18740":"WLD, invalid wildcard operation","1C030":"MKD, ACP could not mark file for deletion","1C048":"DNF, directory not found","1C108":"SYS, QIO system service request failed","1098":"OPENIN, error opening !AS as input","10A0":"OPENOUT, error opening !AS as output","10B0":"READERR, error reading !AS","11B8":"NOTCOPIED, !AS not copied","11C0":"NOTCMPLT, !AS not completely copied","11F0":"FILNOTDEL, error deleting !AS","1208":"DELVER, explicit version number or wild card required","1238":"SEARCHFAIL, error searching for !AS","12C0":"DIRNOTCRE, !AS directory file not created"},
   FACNAME={"0":"SYSTEM","1":"RMS","3":"CLI","67":"COPY","6C":"DIFF","71":"APPEND","75":"INIT","76":"HELP","77":"SET","78":"SHOW","85":"EDT","90":"RENAME","91":"CREATE","93":"DELETE","95":"TYPE","BF":"PRINT","D7":"SEARCH"};
 function message(c){
   var id=(c&0x0FFFFFF8)>>>0,f=id>>>16,lo=id&0xFFFF,s='WSEIF'.charAt(c&7),t=MSGTXT[id.toString(16).toUpperCase()];
@@ -1936,6 +2112,7 @@ function substitute(s){
   for(var i=0;i<s.length;i++){
     var c=s.charAt(i);
     if(c==='"'){q=!q;o+=c;continue}
+    if(!q&&(m=/^''[A-Za-z_$][\w$]*'/.exec(s.slice(i)))){o+=m[0];i+=m[0].length-1;continue} /* outside quotes ''NAME' is left for the expression, where it is the value as a string (evaluate) */
     if(c==="'"&&(m=(q?/^''([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/:/^'([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/).exec(s.slice(i)))){
       var y=m[2]?{v:evaluate(m[1]+m[2])}:lookupSym(m[1]),v=y&&y.v!==undefined?String(y.v):''; /* 'F$LENGTH("ABC")': the function's value (VAX/VMS V4.6) */
       if(m[2]&&y.v===undefined)return null; /* 'F$NOSUCH()': said, and the line goes no further */
