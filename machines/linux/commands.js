@@ -366,11 +366,22 @@ var HELPN={},VERN={};
   'setkeycodes:0 setleds:0 setlogcons:0 setmetamode:0 setvtrgb:0 showconsolefont:0 showkey:0 setupcon:0 ctstat:0 lnstat:0 rtstat:0 dbus-run-session:0 pzstd:0 ucfr:0 '+
   'crontab:0 host:0 lsof:0 scp:0 ssh:0 ssh-agent:0 sftp:0 strfile:0 unstr:0 bsd-mailx:0 nc.traditional:0 dig:0 debconf:0 debconf-communicate:0 debconf-copydb:0 '+
   'debconf-escape:0 mailtest:0 pod2text:0 pod2usage:0 podchecker:0 prove:0 perlivp:0 pl2pm:0 splain:0 encguess:0 mk_modmap:0 which.debianutils:0 nisdomainname:0 '+
-  'ypdomainname:0 xdg-user-dir:0 dotlockfile:0 prtstat:0 traceroute.db:0 bzexe:0').split(' ').forEach(function(w){var p=w.split(':');HELPN[p[0]]=p[1]==='0'?0:1});
+  'ypdomainname:0 xdg-user-dir:0 dotlockfile:0 prtstat:0 traceroute.db:0 bzexe:0 '+
+  /* and systemd's, whose texts on the terminal are not those to a file */
+  'busctl hostnamectl journalctl kernel-install localectl loginctl networkctl run0:0 systemctl systemd-ac-power systemd-analyze '+
+  'systemd-ask-password:0 systemd-cat:0 systemd-cgls systemd-cgtop systemd-confext systemd-creds systemd-cryptenroll systemd-cryptsetup '+
+  'systemd-delta systemd-detect-virt systemd-escape systemd-firstboot systemd-hwdb systemd-id128 systemd-inhibit:0 systemd-machine-id-setup '+
+  'systemd-mount systemd-notify systemd-path systemd-run:0 systemd-socket-activate:0 systemd-stdio-bridge systemd-sysext systemd-sysusers '+
+  'systemd-tmpfiles systemd-tty-ask-password-agent systemd-umount systemd-vpick timedatectl udevadm:0 varlinkctl').split(' ').forEach(function(w){var p=w.split(':');HELPN[p[0]]=p[1]==='0'?0:1});
 ('dd gunzip zcat uncompress zgrep zegrep zless zmore xzgrep xzegrep xzless xzmore bzgrep bzegrep bzfgrep hd killall fuser prtstat pslog pzstd traceroute.db lsb_release '+
   'json_pp getent tempfile bzip2 bunzip2 bzcat ischroot ptx realpath stdbuf timeout truncate querybts reportbug xdg-user-dirs-update xdg-user-dir grub-menulst2cfg '+
   'encguess pl2pm splain perlivp wget perl run-parts dig lsinitramfs host scp ssh ssh-agent sftp strfile unstr nc.traditional bsd-mailx lsof dotlockfile '+
-  'which.debianutils mk_modmap debconf xxd zstdcat').split(' ').forEach(function(w){VERN[w]=1});
+  'which.debianutils mk_modmap debconf xxd zstdcat '+
+  'busctl hostnamectl journalctl kernel-install localectl loginctl networkctl run0 systemctl systemd-ac-power systemd-analyze '+
+  'systemd-ask-password systemd-cat systemd-cgls systemd-cgtop systemd-confext systemd-creds systemd-cryptenroll systemd-cryptsetup '+
+  'systemd-delta systemd-detect-virt systemd-escape systemd-firstboot systemd-hwdb systemd-id128 systemd-inhibit systemd-machine-id-setup '+
+  'systemd-mount systemd-notify systemd-path systemd-run systemd-socket-activate systemd-stdio-bridge systemd-sysext systemd-sysusers '+
+  'systemd-tmpfiles systemd-tty-ask-password-agent systemd-umount systemd-vpick timedatectl udevadm varlinkctl').split(' ').forEach(function(w){VERN[w]=1});
 function helpsSay(name,k){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText(name,k)})} /* helps.js, loaded the first time */
 P.versionOf=function(name,args){ /* --version or --help given to a program (before any --): what it prints, and true; false for one that has none here.
   A builtin given --help as its first word (bash's CHECK_HELPOPT) prints what help says of it, status 2; echo, true, false, test, [ and : take none */
