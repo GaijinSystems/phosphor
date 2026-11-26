@@ -147,6 +147,7 @@ Phosphor.setup(function(P){
   ALT.split('|').forEach(function(e){var m=/^(.*)>(.*)@(\d+)$/.exec(e);sys('/etc/alternatives/'+m[1],'s',{sym:m[2],size:m[2].length,mode:'lrwxrwxrwx',date:when(m[3])})});
   ['/usr/bin','/usr/sbin','/usr/games'].forEach(function(dir){var n=P.find(dir,true);Object.keys(n.kids).forEach(function(k){if(!REAL[dir+'/'+k]){delete n.kids[k];if(P.paths[k]===dir)delete P.paths[k]}})});
   /* ---- end of the program files ---- */
+  sys('/usr/lib/systemd/systemd','f',{bin:true,size:133504,mode:'-rwxr-xr-x',date:new Date(2026,3,13,19,38,5)}); /* systemd itself: /usr/sbin/init links to it (real trixie) */
   var V=['/boot/vmlinuz-'+D.krel,'/boot/initrd.img-'+D.krel];
   sys(V[0],'f',{bin:true,size:11829952,date:UPG,mode:'-rw-r--r--'});
   sys(V[1],'f',{bin:true,size:33415023,date:UPG,mode:'-rw-r--r--'});

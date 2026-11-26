@@ -55,6 +55,14 @@ var HOOK={kmod:function(a,w){ /* kmod list is this machine's lsmod; by a name th
     var c=m[2].toLowerCase();if(CAPS.indexOf(c)<0){P.typeLine('cap['+m[2]+'] not recognized by library','err');P.queue(function(){P.status(1)});return true}
     if(m[1]==='supports'||m[1]==='has-b')return true;
     P.typeLine('cap['+c+'] not '+(m[1]==='has-p'?'permitted':m[1]==='has-i'?'inheritable':'in ambient vector'),'err');P.queue(function(){P.status(1)});return true}};
+/* init and telinit (systemd 257's telinit_parse_argv): after the options, one command of one character, or it says why not before it
+   goes near the init daemon (real trixie: init foo, init 3 4, telinit x) */
+HOOK.init=HOOK.telinit=function(a){
+  var pos=[],i,t;
+  for(i=0;i<a.length;i++){if(a[i]==='--'){pos=pos.concat(a.slice(i+1));break}if(a[i]==='--no-wall')continue;if(isOpt(a[i]))return false;pos.push(a[i])}
+  t=pos.length>1?'Too many arguments.':pos.length===1&&pos[0].length!==1?'Expected single character argument.':pos.length===1&&'0623451sSqQuU'.indexOf(pos[0])<0?"Unknown command '"+pos[0]+"'.":null;
+  if(!t)return false;err(t);st(1);return true;
+};
 var CAPKIND={nosuchfile:'missing',f:'file',d:'dir','/dev/vda':'dev','/dev/vda1':'dev',guest:'user',root:'user','1':'num',x:'word',users:'group'};
 var COMPAT={missing:['missing','word','user'],word:['word','missing','user'],user:['user','missing','word'],num:['num','word','missing'],file:['file','missing'],
   dir:['dir','file'],dev:['dev','file'],group:['group','user','word','missing']};

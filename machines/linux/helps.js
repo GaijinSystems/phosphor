@@ -44,5 +44,6 @@ function sd(name,k,L,np){ /* systemd 257: colours and OSC 8 links only on a term
   }
   P.queue(function(){P.status(0)});
 }
+SDN.systemd=2; /* systemd itself pages its --help as systemctl does (real trixie) */
 D.sdText=sd; /* systemd's other help texts (halt, runlevel ...), in the same way */
 })(window.Phosphor);

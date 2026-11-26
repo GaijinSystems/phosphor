@@ -130,14 +130,14 @@ P.setup(function(){
     P.cmds.bash=function(a,raw,w){
       if(!a.length&&!P.stdin()){ /* bash on its own, at the terminal: a new one, a child process, until its exit or ^D */
         if(P.subshell()||P.inScript())return;
-        var d=P.bourne.depth(),pf=childStart();P.bourne.start(true);pf(d);
+        var d=P.bourne.depth(),pf=childStart(P.profile.aliases.slice());P.bourne.start(true);pf(d);
         unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
         level();pwd();return;
       }
       var back=P.keep(),last=P.lastArg(),ec=envChild('bash');
       if(a[0]==='-c'&&a.length>1){var t=execLast(a[1]);if(t!==null){a=a.slice();a[1]=t}}
       level();pwd();P.lastArg(ec?ec.clear?w[0]:'/usr/bin/env':P.bourne.dash()?last:'/usr/bin/bash'); /* its $_ starts as the _ its parent put in its environment (from bash the program's path, from dash dash's own $_), or argv[0] when there is none */
-      var pf=childStart();P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true);pf(P.bourne.depth()); /* bash -c and bash file: a process of its own */
+      var pf=childStart([]);P.bourne.bash(function(){sh(a,raw,w)});P.queue(function(){back();P.lastArg(last)},true);pf(P.bourne.depth()); /* bash -c and bash file: a process of its own */
     };
     P.bashLevel=level;
     P.cmds[EXECD]=function(a,raw,w){ /* the program bash -c execs: the shell's level one less (adjust_shell_level(-1)), then the program in its place */
@@ -149,7 +149,7 @@ P.setup(function(){
     P.cmds.sh=function(a,raw,w){ /* dash started with no PATH sets its own default, a variable it does not export (dash's var.c: defpathvar); and PWD, exported */
       var path=!P.has(P.env,'PATH');
       var X=exported(),was=X.PATH,d=P.bourne.depth(),had=!path&&P.has(P.env,'PWD');
-      var pf=childStart();dsh(a,raw,w);pf(d);
+      var pf=childStart([]);dsh(a,raw,w);pf(d);
       if(P.bourne.depth()>d&&P.bourne.top()==='sh')unexported(Object.keys(P.env)).forEach(function(k){delete P.env[k]}); /* a dash at the terminal has only what was exported */
       if(had)return;
       pwd();
@@ -405,7 +405,7 @@ function compatHelp(base,args,hp){
       '  -P --poweroff  Power-off the machine','  -r --reboot    Reboot the machine','  -h             Equivalent to --poweroff, overridden by --halt',
       "  -k             Don't halt/power-off/reboot, just send warnings",wall,'  -c             Cancel a pending shutdown','     --show      Show pending shutdown','',
       E+"0;1;31mThis is a compatibility interface, please use the more powerful 'systemctl halt',","'systemctl poweroff', 'systemctl reboot' commands instead."+E+'0m','',see('shutdown(8)')];
-  else if(base==='telinit')L=['telinit [OPTIONS...] COMMAND','',hi('Send control commands to the init daemon.'),'','Commands:','  0              Power-off the machine','  6              Reboot the machine',
+  else if(base==='telinit'||base==='init')L=[base+' [OPTIONS...] COMMAND','',hi('Send control commands to the init daemon.'),'','Commands:','  0              Power-off the machine','  6              Reboot the machine',
       '  2, 3, 4, 5     Start runlevelX.target unit','  1, s, S        Enter rescue mode','  q, Q           Reload init daemon configuration','  u, U           Reexecute init daemon','',
       'Options:','     --help      Show this help',wall,'',see('telinit(8)')];
   else if(base==='runlevel')L=['runlevel [OPTIONS...]','',hi('Prints the previous and current runlevel of the init system.'),'','Options:','     --help      Show this help','',see('runlevel(8)')];
@@ -413,6 +413,39 @@ function compatHelp(base,args,hp){
   P.queue(function(){if(!D.sdText)return P.load(['helps.js'])});P.queue(function(){if(D.sdText)D.sdText(base,'h',L)});
   return true;
 }
+/* systemd 257 itself, /usr/lib/systemd/systemd, run by the guest (it is not PID 1): -h or --help (paged on the terminal), --version, and
+   what it says to the rest. Real trixie, systemd 257.13-1~deb13u1. (/usr/sbin/init, a link to it, is init: telinit under that name) */
+P.command({names:['systemd'],path:'/usr/lib/systemd',noHelpFlag:true,run:function(a,raw,w){
+  var w0=w&&w[0]||'systemd',E='\u001b[',i,x,pos=[];
+  if(w0.indexOf('/')<0&&!P.pathFind(w0,function(n){return n.type==='f'})){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return} /* not in PATH */
+  function fail(t){err(t);P.queue(function(){P.status(1)})}
+  function bad(x){fail(x.charAt(1)==='-'?w0+": unrecognized option '"+x+"'":w0+": invalid option -- '"+x.charAt(1)+"'")}
+  for(i=0;i<a.length;i++){x=a[i]; /* parse_argv(): getopt_long "hDbsz:" and the long options */
+    if(x==='--')break;
+    if(x==='-h'||x==='--help'){
+      var L=['systemd [OPTIONS...]','',E+'0;1;39mStarts and monitors system and user services.'+E+'0m','','This program takes no positional arguments.','',E+'0;4mOptions'+E+'0m:',
+        '  -h --help                      Show this help','     --version                   Show version','     --test                      Determine initial transaction, dump it and exit',
+        '     --system                    Combined with --test: operate in system mode','     --user                      Combined with --test: operate in user mode',
+        '     --dump-configuration-items  Dump understood unit configuration items','     --dump-bus-properties       Dump exposed bus properties',
+        '     --bus-introspect=PATH       Write XML introspection data','     --unit=UNIT                 Set default unit','     --dump-core[=BOOL]          Dump core on crash',
+        '     --crash-vt=NR               Change to specified VT on crash','     --crash-action=ACTION       Specify what to do on crash','     --crash-shell[=BOOL]        Run shell on crash',
+        '     --confirm-spawn[=BOOL]      Ask for confirmation when spawning processes','     --show-status[=BOOL]        Show status updates on the console during boot',
+        '     --log-target=TARGET         Set log target (console, journal, kmsg,','                                                 journal-or-kmsg, null)',
+        '     --log-level=LEVEL           Set log level (debug, info, notice, warning,','                                                err, crit, alert, emerg)',
+        '     --log-color[=BOOL]          Highlight important log messages','     --log-location[=BOOL]       Include code location in log messages',
+        '     --log-time[=BOOL]           Prefix log messages with current time','     --default-standard-output=  Set default standard output for services',
+        '     --default-standard-error=   Set default standard error output for services','     --no-pager                  Do not pipe output into a pager','',
+        'See the \u001b]8;;man:systemd(1)\u001b\\systemd(1) man page\u001b]8;;\u001b\\ for details.'],np=a.slice(0,i).indexOf('--no-pager')>=0;
+      P.queue(function(){if(!D.sdText)return P.load(['helps.js'])});P.queue(function(){if(D.sdText)D.sdText('systemd','h',L,np)});return;
+    }
+    if(x==='--version'){lines(['systemd 257 (257.13-1~deb13u1)','+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +SYSVINIT +LIBARCHIVE']);return}
+    if(/^--(no-pager|user|system)$/.test(x))continue;
+    if(x.charAt(0)==='-'&&x.length>1){bad(x);return}
+    pos.push(x);
+  }
+  if(pos.length||i<a.length-1){fail('Excess arguments.');return}
+  fail(a.indexOf('--user')>=0?'Trying to run as user instance, but the system has not been booted with systemd.':a.indexOf('--system')>=0?"Can't run system mode unless PID 1.":'Explicit --user argument required to run as user manager.');
+}});
 P.versionOf=function(name,args,own){ /* --version or --help given to a program (before any --): what it prints, and true; false for one that has none here (own: the program asks it itself).
   A builtin given --help as its first word (bash's CHECK_HELPOPT) prints what help says of it, status 2; echo, true, false, test, [ and : take none */
   var at=args.indexOf('--version'),hp=args.indexOf('--help'),dd=args.indexOf('--');
@@ -424,11 +457,13 @@ P.versionOf=function(name,args,own){ /* --version or --help given to a program (
     return false;
   }
   function opt(i,any){if(any)return true;for(var j=0;j<i;j++)if(args[j].charAt(0)!=='-')return false;return true} /* only options before it */
-  var s0=String(P.source()||'').trim().split(/\s+/)[0].replace(/['"\\\uE036]/g,''),w0=s0.indexOf('/')>=0&&!/[$`]/.test(s0)?s0:name,sh=P.has(SDH,name)&&w0.replace(/.*\//,'')===name?args.indexOf('-h'):-1; /* the word it was run by */
+  var s0=String(P.source()||'').trim().split(/\s+/)[0].replace(/['"\\\uE036]/g,'');
+  if(/^\$(\w+|\{\w+\})$/.test(s0))s0=String(P.vars(s0)).trim().split(/\s+/)[0]||name; /* $c: the word it gave (c=/usr/bin/cat is a path, which the shell does not look up) */
+  var w0=s0.indexOf('/')>=0&&!/[$`]/.test(s0)?s0:name,sh=P.has(SDH,name)&&w0.replace(/.*\//,'')===name?args.indexOf('-h'):-1; /* the word it was run by */
   if(sh>=0&&!(dd>=0&&sh>dd)&&(hp<0||sh<hp))hp=sh;
   if(!own&&w0.indexOf('/')<0&&/sbin$/.test(P.paths[w0]||'')&&!inPath(w0)&&(hp>=0||at>=0)){err(P.profile.notFound.replace('%s',w0));P.queue(function(){P.status(127)});return true} /* not in the guest's PATH: not found, --help or not */
   if(!own&&hashRun(w0,args))return true;
-  if(hp>=0&&(name==='systemctl'||name===w0.replace(/.*\//,''))&&compatHelp(w0.replace(/.*\//,''),args,hp))return true;
+  if(hp>=0&&(name==='systemctl'||name===w0.replace(/.*\//,'')||name==='systemd'&&args.slice(0,hp).every(function(x){return x==='--no-wall'||!/^-./.test(x)}))&&compatHelp(w0.replace(/.*\//,''),args,hp))return true; /* systemd run as init: telinit's --help, after no other option */
   if(hp>=0&&(at<0||hp<at)&&P.has(HELPN,name)&&opt(hp,HELPN[name])){helpsSay(name,'h',P.has(SDH,name)&&args.slice(0,hp).indexOf('--no-pager')>=0);return true}
   if(hp>=0&&at<0&&P.has(HELPN,name))return 'run'; /* after its first operand: the program's own (env ls --help runs ls --help) */
   if(at<0||hp>=0&&hp<at&&P.has(HELPN,name))return false;
@@ -453,8 +488,10 @@ BUILTIN.add('hash');
    A PATH other than the one the table was filled under empties it (an assignment to PATH, as sv_path's phash_flush). Each shell at the
    terminal has its own table, and so has a script or bash -c, starting empty (real trixie: f16-deb/real/c1.out, c3.out) */
 var HT={},NOHASH=0;
+function htKey(){var S=P.bourne.shells();return P.inScript()?'s'+P.bourne.depth():S.length?'t'+S[S.length-1].pid:'login'}
+P.pathAssigned=function(){var t=P.subshell()?HT.fork:HT[htKey()];if(t)t.m.clear()}; /* PATH=..., its own value too (sv_path's phash_flush), for the shell to call as it assigns PATH */
 function htab(){
-  var S=P.bourne.shells(),k=P.inScript()?'s'+P.bourne.depth():S.length?'t'+S[S.length-1].pid:'login',path=P.has(P.env,'PATH')?String(P.env.PATH):'';
+  var k=htKey(),path=P.has(P.env,'PATH')?String(P.env.PATH):'';
   if(!P.inScript())Object.keys(HT).forEach(function(q){if(q.charAt(0)==='s')delete HT[q]});
   if(!P.subshell())delete HT.fork;
   if(!HT[k]||HT[k].path!==path)HT[k]={path:path,m:new Map()};
@@ -584,14 +621,15 @@ function dashOpt(name,on){
 }
 var SETO0=Object.create(null),DOWN0=Object.assign({},DOWN); /* the options a shell starts with (-x is the engine's) */
 Object.keys(SETO).forEach(function(k){if(k!=='xtrace')SETO0[k]=SETO[k]});
-function childStart(){ /* a bash or dash starting has its own options, as a shell starts (pipefail off), and what NAME=value put before it is
+function childStart(al){ /* a bash or dash starting has its own options, as a shell starts (pipefail off), and what NAME=value put before it is
   in its environment, so exported in it; done(d), once it has started from depth d: its parent's come back when it ends (at the terminal:
-  when it exits) */
-  var O=Object.keys(SETO0),was0=O.map(function(k){return SETO[k]}),dw=Object.assign({},DOWN),
+  when it exits). al: the aliases it starts with (aliases are not inherited: dash and a bash not at the terminal have none, a bash at the
+  terminal those of its ~/.bashrc; real trixie: sh -c 'type ls', bash -c 'type zz', bash -i) */
+  var O=Object.keys(SETO0),was0=O.map(function(k){return SETO[k]}),dw=Object.assign({},DOWN),al0=P.aliases,
     X=exported(),K=P.prefixed().filter(function(k){return X[k]!==true}),was=K.map(function(k){return X[k]});
-  O.forEach(function(k){SETO[k]=SETO0[k]});Object.assign(DOWN,DOWN0);K.forEach(function(k){X[k]=true});
+  O.forEach(function(k){SETO[k]=SETO0[k]});Object.assign(DOWN,DOWN0);K.forEach(function(k){X[k]=true});if(al)P.aliases=al;
   return function(d){
-    function back(){O.forEach(function(k,j){SETO[k]=was0[j]});Object.assign(DOWN,dw);K.forEach(function(k,j){if(was[j]===undefined)delete X[k];else X[k]=was[j]})}
+    function back(){O.forEach(function(k,j){SETO[k]=was0[j]});Object.assign(DOWN,dw);K.forEach(function(k,j){if(was[j]===undefined)delete X[k];else X[k]=was[j]});if(al)P.aliases=al0}
     if(!(P.bourne.depth()>d&&P.bourne.later(d,null,back)))P.queue(back,true);
   };
 }
@@ -1996,6 +2034,7 @@ cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['mak
   o.ops.forEach(function(x){
     var abs=P.norm(x),ex=P.find(abs,true);
     if(x===''){err('mkdir: cannot create directory '+lq('')+': No such file or directory');P.status(1);return} /* mkdir(2) of an empty name: ENOENT, -p or not */
+    if(par&&/(^|\/)\.\.?(\/|$)|\/\/|.\/$/.test(x)){walk(x);return} /* . or .. among its parts, // or a / at the end */
     if(ex){if(!par||ex.type!=='d'){err('mkdir: cannot create directory '+lq(x)+': File exists');P.status(1)}return}
     var up=abs,todo=[];
     while(!P.find(up,true)){todo.unshift(up);up=P.dirOf(up)}
@@ -2011,6 +2050,30 @@ cmd('mkdir','/usr/bin','make directories','mkdir [OPTION]... DIRECTORY...',['mak
       if(verb){var parts=x.replace(/\/+$/,'').split('/');P.typeLine("mkdir: created directory '"+parts.slice(0,parts.length-(todo.length-1-i)).join('/').replace(/'/g,"'\\''")+"'")}
     });
   });
+  function walk(x){ /* -p (mkancesdirs): each part as typed, in turn, from where it is; . and .. are gone through, not made, and each message
+                       names the parts up to there as typed (real trixie: mkdir -pv u/../v/w makes u, u/../v and u/../v/w; a//b/ makes a and a//b/) */
+    var cs=x.replace(/\/+$/,'').split('/'),pre,pa,pn,k;
+    function no(t,why){err('mkdir: cannot create directory '+lq(t)+': '+why);P.status(1)}
+    for(k=0;k<cs.length-1;k++){
+      if(cs[k]===''||cs[k]==='.'||cs[k]==='..')continue;
+      pre=cs.slice(0,k+1).join('/');pa=P.norm(pre);pn=P.find(pa,true);
+      if(pn){
+        if(pn.type!=='d'){no(pre,'Not a directory');return}
+        if(pn!==P.root&&(pn.prot||!P.may(pn,'x'))){no(pre,'Permission denied');return} /* it cannot go into it */
+        continue;
+      }
+      if(P.immutable(pa)){P.notPermitted('mkdir',x);P.status(1);return}
+      if(!P.canWrite(pa)){no(pre,'Permission denied');return}
+      P.put(pa,'d',{owner:P.st.user,date:P.now(),mode:P.newMode('d')});
+      if(verb)P.typeLine("mkdir: created directory '"+pre.replace(/'/g,"'\\''")+"'");
+    }
+    pa=P.norm(x);pn=P.find(pa,true);
+    if(pn){if(pn.type!=='d')no(x,'File exists');return}
+    if(P.immutable(pa)){P.notPermitted('mkdir',x);P.status(1);return}
+    if(!P.canWrite(pa)){no(x,'Permission denied');return}
+    P.put(pa,'d',{owner:P.st.user,date:P.now(),mode:mode!==null?P.modeText(mode,'d'):P.newMode('d')});
+    if(verb)P.typeLine("mkdir: created directory '"+x.replace(/'/g,"'\\''")+"'");
+  }
 });
 function mkMode(spec){ /* mkdir -m: modechange.c on a=rwx, the umask only where no who is given; octal as it is, set-id and sticky bits too */
   if(/^[0-7]+$/.test(spec))return parseInt(spec,8)>4095?null:parseInt(spec,8);
@@ -4664,6 +4727,7 @@ P.setup(function(){
 });
 /* the packages' /etc/init.d scripts, run by their path or with sh: what lsb-base's 40-systemd hook makes of them under systemd (progargs.js) */
 P.scriptFile=function(n,w){
+  if(String(w[0]||'').indexOf('/')<0&&hashRun(w[0],w.slice(1)))return true; /* a script of one's own the shell found in PATH: in its table, as a program is */
   var b=String(w[0]||'').replace(/^.*\//,''),t=P.text(n),z=/^skip=(49|23)$/.exec(t[1]||'');
   if(t[0]==='#!/bin/sh'&&z&&(z[1]==='49'?t[8]==='umask=`umask`':t[2]==='set -C')){ /* a program gzexe or bzexe packed: its script unpacks it into /tmp and runs it there with the words
                                                                                    (dash reads such a script a line at a time and exits before the packed data) */
