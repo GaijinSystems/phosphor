@@ -3064,20 +3064,43 @@ function procs(){ /* user, pid, ppid, vsz, rss, tty, stat, start, time, command 
     ['root',541,1,11788,7552,'?','Ss',b,'0:00','sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups'],['root',552,1,5872,1920,'tty1','Ss+',b,'0:00','/sbin/agetty -o -- \\u --noreset --noclear - linux'],
     ['root',553,1,10480,6584,'?','Ss',b,'0:00','login -- '+P.profile.user] /* login, once the session is open: the title it gives itself, the terminal left to the shell (as a booted trixie shows it) */,['Debian-+',820,1,40380,24052,'?','Ss',b,'0:00','/usr/sbin/exim4 -bdf -q30m'],[P.st.user,844,1,19648,10752,'?','Ss',l,'0:00','/usr/lib/systemd/systemd --user'],
     [P.st.user,848,844,21308,3428,'?','S',l,'0:00','(sd-pam)'],[P.st.user,868,553,8084,4864,'ttyS0','Ss',l,'0:00','-bash']];
+  R.forEach(function(r){var t=(PSX[r[1]]||{}).t||0;r[10]=new Date(t<0||r[1]===868?P.st.login.getTime()+t*1e3:BOOT.getTime()+t*1e3);r[7]=hm(r[10])}); /* when each started */
   return R;
+}
+/* what /proc/PID/stat and status give for each of them, from a booted trixie with the guest at its serial console (as the visitor is):
+   f the flags ps shows (4: used root's rights, 5: and forked without exec, 1: a kernel thread), p the processor it last ran on,
+   t when it started (seconds after the boot; less than 0: before the login), m its major page faults, r a real-time priority,
+   l its threads, s its signals pending, blocked, ignored and caught (hex). Others' WCHAN is hidden from the guest: "-" */
+var PSX={1:{f:4,m:112,s:'0 7fefc1fe28014a03 1000 4ec'},14:{p:1},15:{r:99},97:{p:1},181:{p:1,t:3},
+  236:{f:4,p:1,t:14,m:4,s:'0 8000400004a02 1000 100000040'},268:{f:4,p:1,t:18,m:1,s:'10000 8000000014003 1000 0'},
+  418:{f:4,t:17,m:2,l:2,s:'0 8000000004002 1000 100000000'},497:{f:4,p:1,t:34,m:4,s:'0 0 1000 4001'},498:{f:4,p:1,t:34,m:1,s:'0 0 0 10001'},
+  503:{f:4,t:35,m:2,s:'0 8000200014003 400001000 0'},541:{f:4,t:37,s:'0 0 1000 14005'},552:{f:4,t:37,m:1,s:'0 0 6 0'},553:{f:4,p:1,t:37,m:11,s:'0 0 80006 4001'},
+  820:{f:4,t:40,m:8,s:'0 0 1000 16603'},844:{f:4,p:1,t:-2,s:'0 7fefc1fe28014a03 1000 0'},848:{f:5,t:-1,s:'0 0 1000 0'},868:{f:4,p:1,s:'0 10000 384004 4b813efb'}};
+var PSWIDE=true,PSSIG={bash:'0 10000 384004 4b813efb',sh:'0 0 284004 10002',ps:'0 0 0 7391fef9'},PSFG=0; /* the shells' and ps's own signals (dash: f14-deb/real/c1.out); the terminal's foreground: ps */
+function psx(r){ /* a row's flags, processor, priority, scheduling, threads, faults, code size, signals, wait channel, process group and session */
+  var X=PSX[r[1]]||{},k=r[1]===2||r[2]===2,c=comm(r[9]),me=r[0]===P.st.user&&r[5]==='ttyS0',sh=c==='bash'||c==='sh';
+  var o={f:X.f!==undefined?X.f:k?1:0,p:X.p!==undefined?X.p:k||r[1]<868?0:r[1]%2,pri:X.r?-1-X.r:/</.test(r[6])?0:20,cls:X.r?1:0,rt:X.r||0,l:X.l||1,m:X.m||0,
+    s:(X.s||(k?'0 0 ffffffffffffffff 0':PSSIG[c]||'0 0 0 0')).split(' '),trs:me?{bash:803,sh:79,sleep:19,ps:65}[c]||19:0};
+  o.w=!me?'-':sh?'do_wait':/T/.test(r[6])?'do_signal_stop':/R/.test(r[6])?'-':c==='sleep'?'hrtimer_nanosleep':'-';
+  o.pg=k?0:/s/.test(r[6])||me?r[1]:r[1]===848?844:r[1];o.sid=k?0:me?868:o.pg;o.tp=r[5]==='?'?-1:r[5]==='tty1'?552:PSFG;
+  return o;
 }
 P.procs=function(){return procs().map(function(r){return {pid:r[1],mine:r[0]===P.st.user,cmd:r[9],rss:r[4]}})}; /* for kill and $$ (and choom: rss in kB) */
 D.procRows=function(){ /* for lsof: [user, pid, command, its directory, its program] */
   return procs().concat(shRows(),bgRows(),[self('lsof')]).map(function(r){var c=comm(r[9]),mine=r[0]===P.st.user;
     return [r[0],r[1],c,mine&&r[5]==='ttyS0'?P.st.cwd:'/',c==='bash'||c==='sh'?'/usr/bin/'+(c==='sh'?'dash':c):r[9].charAt(0)==='/'?r[9].split(' ')[0]:'/usr/bin/'+c]});
 };
-function comm(c){return /^\[.*\]$/.test(c)?c.slice(1,-1):c.replace(/^-/,'').split(' ')[0].replace(/:$/,'').replace(/^.*\//,'').slice(0,15)} /* the command's name, as ps and top show it: a kernel thread's whole, else 15 letters at most (f13-deb/real/p3.out) */
-function self(c){return [P.st.user,P.pidNow()||P.newPid(),868,11076,4224,'ttyS0','R+',hm(P.now()),'0:00',c]}
-function bgRows(me){return P.jobs().filter(function(j){return j.pid!==me}).map(function(j){return [P.st.user,j.pid,868,5476,1792,'ttyS0',j.stopped?'T':'S',hm(j.start),'0:00',j.cmd]})} /* what was started with &: sleeping, or stopped */
-function shRows(){var up=868;return P.bourne.shells().map(function(t){var r=t.bash?[P.st.user,t.pid,up,8084,4864,'ttyS0','S',hm(t.start),'0:00','bash']:[P.st.user,t.pid,up,2580,1536,'ttyS0','S',hm(t.start),'0:00','sh'];up=t.pid;return r})} /* the shells started at the terminal: dash (sh), bash */
+function comm(c){return c==='/sbin/init'?'systemd':/^\[.*\]$/.test(c)?c.slice(1,-1):c.replace(/^-/,'').split(' ')[0].replace(/:$/,'').replace(/^.*\//,'').slice(0,15)} /* the command's name, as ps and top show it: a kernel thread's whole, else 15 letters at most (f13-deb/real/p3.out); init is systemd's link, and the name is the program's */
+function self(c){var t=P.now();return [P.st.user,P.pidNow()||P.newPid(),868,11076,4224,'ttyS0','R+',hm(t),'0:00',c,t]}
+function bgRows(me){return P.jobs().filter(function(j){return j.pid!==me}).map(function(j){return [P.st.user,j.pid,868,5476,1792,'ttyS0',j.stopped?'T':'S',hm(j.start),'0:00',j.cmd,j.start]})} /* what was started with &: sleeping, or stopped */
+function shRows(){var up=868;return P.bourne.shells().map(function(t){var r=t.bash?[P.st.user,t.pid,up,8084,4864,'ttyS0','S',hm(t.start),'0:00','bash',t.start]:[P.st.user,t.pid,up,2580,1536,'ttyS0','S',hm(t.start),'0:00','sh',t.start];up=t.pid;return r})} /* the shells started at the terminal: dash (sh), bash */
 var PSUSER={'systemd+':'systemd-timesync','message+':'messagebus','Debian-+':'Debian-exim'}; /* the table's names, as ps cuts them to 8 */
 function psUid(r){var u=idOf(PSUSER[r[0]]||r[0]);return u?u.uid:0}
-function psNi(r){return /</.test(r[6])?-20:0}
+function psNi(r){var x=psx(r);return x.cls?'-':x.pri-20} /* the nice value; none for a real-time thread */
+function psT(r){return Math.max(0,Math.floor((P.now()-r[10])/1e3))} /* seconds since it started */
+function psSig(i){return function(r){var v=psx(r).s[i].padStart(16,'0'),n=v.replace(/^0+/,'').length;return PSWIDE?v:n>8?'<'+v.slice(-8):v.slice(-8)}} /* output.c help_pr_sig */
+function psGrp(r){var u=idOf(PSUSER[r[0]]||r[0]);return u?u.G[0]:[0,'root']}
+var PSSHORT={C:'pcpu',G:'tpgid',P:'ppid',T:'start_time',U:'uid',c:'cmd',f:'flags',g:'pgrp',o:'session',p:'pid',r:'rss',t:'tty',u:'user',v:'vsize',y:'priority'}; /* output.c shortsort_array: O's letters */
 /* procps-ng 4.0.4 ps/output.c format_array, the columns this ps fills: header, width, R(ight), L(eft), U(ser: cut with a + when it is not
    the last column) or X (a command: as wide as it needs when last, else cut to its width), value */
 var PSK={pid:['PID',7,'R',function(r){return r[1]}],ppid:['PPID',7,'R',function(r){return r[2]}],
@@ -3089,7 +3112,25 @@ var PSK={pid:['PID',7,'R',function(r){return r[1]}],ppid:['PPID',7,'R',function(
   vsz:['VSZ',6,'R',3],vsize:['VSZ',6,'R',3],rss:['RSS',5,'R',4],rsz:['RSZ',5,'R',4],
   comm:['COMMAND',15,'X',function(r){return comm(r[9])}],ucomm:['COMMAND',15,'X',function(r){return comm(r[9])}],ucmd:['CMD',15,'X',function(r){return comm(r[9])}],
   args:['COMMAND',27,'X',9],command:['COMMAND',27,'X',9],cmd:['CMD',27,'X',9],stime:['STIME',5,'R',7],start_time:['START',5,'R',7],
-  c:['C',2,'R',function(){return 0}],ni:['NI',3,'R',psNi],nice:['NI',3,'R',psNi]};
+  c:['C',2,'R',function(){return 0}],ni:['NI',3,'R',psNi],nice:['NI',3,'R',psNi],
+  f:['F',1,'R',function(r){return psx(r).f}],sz:['SZ',5,'R',function(r){return Math.floor(r[3]/4)}],addr:['ADDR',4,'R',function(){return '-'}],addr_1:['ADDR',1,'L',function(){return '-'}],
+  wchan:['WCHAN',6,'W',function(r){return psx(r).w}],psr:['PSR',3,'R',function(r){return psx(r).p}],sgi_p:['P',1,'R',function(r){var x=psx(r);return /^R/.test(r[6])?x.p:'*'}],
+  pri:['PRI',3,'R',function(r){return 39-psx(r).pri}],opri:['PRI',3,'R',function(r){return 60+psx(r).pri}],priority:['PRI',3,'R',function(r){return psx(r).pri}],
+  cls:['CLS',3,'R',function(r){return psx(r).cls?'FF':'TS'}],class:['CLS',3,'L',function(r){return psx(r).cls?'FF':'TS'}],sched:['SCH',3,'R',function(r){return psx(r).cls}],
+  rtprio:['RTPRIO',6,'R',function(r){var x=psx(r);return x.cls?x.rt:'-'}],nlwp:['NLWP',4,'R',function(r){return psx(r).l}],
+  pgid:['PGID',7,'R',function(r){return psx(r).pg}],sid:['SID',7,'R',function(r){return psx(r).sid}],tpgid:['TPGID',7,'R',function(r){return psx(r).tp}],
+  lwp:['LWP',7,'R',function(r){return r[1]}],spid:['SPID',7,'R',function(r){return r[1]}],tid:['TID',7,'R',function(r){return r[1]}],
+  etime:['ELAPSED',11,'R',function(r){var t=psT(r),d=Math.floor(t/86400),h=Math.floor(t/3600)%24;return (d?d+'-':'')+(d||h?p2(h)+':':'')+p2(Math.floor(t/60)%60)+':'+p2(t%60)}],
+  etimes:['ELAPSED',7,'R',psT],start:['STARTED',8,'R',function(r){var d=r[10];return P.now()-d<864e5?hm(d)+':'+p2(d.getSeconds()):'  '+MON[d.getMonth()].slice(0,3)+' '+p2(d.getDate())}],
+  lstart:['STARTED',24,'R',function(r){var d=r[10];return WDAY[d.getDay()].slice(0,3)+' '+MON[d.getMonth()].slice(0,3)+' '+String(d.getDate()).padStart(2)+' '+hm(d)+':'+p2(d.getSeconds())+' '+d.getFullYear()}],
+  group:['GROUP',8,'U',function(r){return psGrp(r)[1]}],gid:['GID',5,'R',function(r){return psGrp(r)[0]}],
+  maj_flt:['MAJFL',6,'R',function(r){return psx(r).m}],majflt:['MAJFLT',6,'R',function(r){return psx(r).m}],
+  m_trs:['TRS',5,'R',function(r){return psx(r).trs}],trs:['TRS',4,'R',function(r){return psx(r).trs}],m_drs:['DRS',5,'R',function(r){return r[3]-psx(r).trs}],
+  pending:['PENDING',9,'S',psSig(0)],sig_block:['BLOCKED',9,'S',psSig(1)],sig_ignore:['IGNORED',9,'S',psSig(2)],caught:['CAUGHT',9,'S',psSig(3)]};
+['flag','flags'].forEach(function(k){PSK[k]=PSK.f});PSK.pgrp=['PGRP',7,'R',PSK.pgid[3]];PSK.sess=PSK.session=['SESS',7,'R',PSK.sid[3]];PSK.intpri=PSK.opri;PSK.policy=['POL',3,'L',PSK.class[3]];
+PSK.thcount=['THCNT',5,'R',PSK.nlwp[3]];PSK.egroup=['EGROUP',8,'U',PSK.group[3]];PSK.rgroup=['RGROUP',8,'U',PSK.group[3]];PSK.egid=['EGID',5,'R',PSK.gid[3]];PSK.rgid=['RGID',5,'R',PSK.gid[3]];
+PSK.pagein=['PAGEIN',6,'R',PSK.maj_flt[3]];PSK.tsiz=['TSIZ',4,'R',PSK.trs[3]];PSK.drs=PSK.m_drs;PSK.sig=PSK.pending;PSK.blocked=PSK.sigmask=PSK.sig_block;PSK.ignored=PSK.sigignore=PSK.sig_ignore;
+PSK.sigcatch=PSK.caught;PSK.cputimes=PSK.times=['TIME',8,'R',function(r){return +r[8].slice(-1)}];
 PSK[' uid']=['UID',8,'U']; /* -f's (uid_hack): the user's name */
 function psCol(k,h,w){var s=PSK[k];return {k:k,h:h===undefined?s[0]:h,w:w||Math.max(s[1],h===undefined?0:h.length),j:s[2],v:s[3]}}
 function psFormat(x){ /* sortformat.c format_parse: "pid,user:12,comm=Name"; the last item's header is the rest of the list */
@@ -3116,10 +3157,15 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
   var BV={O:'format or sort specification must follow O',U:'list of users must follow U',k:"long sort specification must follow 'k'",o:'format specification must follow o',
     p:'list of process IDs must follow p',q:'List of process IDs must follow q.'};
   function pass(bsd){
-    var S={pref:bsd,all:false,ss:{},pid:[],user:[],comm:[],ppid:[],o:[],ff:{},forest:'',noh:false,sort:[],run:false};
+    var S={pref:bsd,all:false,ss:{},pid:[],user:[],comm:[],ppid:[],o:[],ff:{},fm:{},forest:'',noh:false,sort:[],run:false};
     function pids(v,to){var L=v.split(/[ ,]+/).filter(String);for(var i=0;i<L.length;i++){if(!/^\d+$/.test(L[i]))return 'process ID list syntax error';if(+L[i]<1)return 'process ID out of range';to.push(+L[i])}return null}
     function users(v){var L=v.split(/[ ,]+/).filter(String);for(var i=0;i<L.length;i++){if(/^\d+$/.test(L[i]))S.user.push(+L[i]);else{var u=idOf(L[i]);if(!u)return 'user name does not exist';S.user.push(u.uid)}}return null}
     function fmt(v){var f=psFormat(v);if(typeof f==='string')return f;S.o=S.o.concat(f);return null}
+    function preO(v,U){ /* sortformat.c parse_O_option: -O is -o with the default columns round it; O is a sort order of short keys if it can be, else as -O */
+      if(!U&&/^[CGJKMNPRSTUcfgjkmnoprstuvy+-]+$/.test(v)&&!/[+-]([+-]|$)/.test(v)&&!/([^+-]).*\1/.test(v)){
+        v.replace(/([+-]?)(.)/g,function(_,d,k){k=PSSHORT[k];if(PSK[k])S.sort.push([k,d==='-'?-1:1])});return null}
+      if(S.o.length)return U?'option -O can not follow other format options':'option O is neither first format nor sort order';
+      var f=psFormat(v);if(typeof f==='string')return f;S.o=[psCol('pid')].concat(f,(U?'state,tname,time,command':'state,tname,cputime,comm').split(',').map(function(k){return psCol(k)}));return null}
     function sort(v){var L=v.split(',');for(var i=0;i<L.length;i++){var k=L[i].replace(/^[-+]/,'');if(!PSK[k]||k===' uid')return 'unknown sort specifier';S.sort.push([k,L[i].charAt(0)==='-'?-1:1])}return null}
     for(var i=0;i<a.length;i++){
       var x=a[i],m,e=null;
@@ -3139,7 +3185,8 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
           if(c==='-')return "embedded '-' among SysV options makes no sense";
           if('ACDFGHLMNOPTUVZacdefgjlmopqrstuwy'.indexOf(c)<0)return 'unsupported SysV option';
           m='CDGOUgopqstu'.indexOf(c)>=0;
-          if(c==='A'||c==='e')S.all=true;else if(c==='a'||c==='d')S.ss['U'+c]=1;else if(c==='H')S.forest='u';else if('fljF'.indexOf(c)>=0)S.ff['U'+c]=1;
+          if(c==='A'||c==='e')S.all=true;else if(c==='a'||c==='d')S.ss['U'+c]=1;else if(c==='H')S.forest='u';else if(c==='f'||c==='l')S.ff['U'+c]=1;
+          else if(c==='F'){S.ff.Uf=1;S.fm.F=1}else if('Pcjy'.indexOf(c)>=0)S.fm[c]=1; /* -F: -f and more columns; -j, -y, -c, -P change the list */
         }else{
           if(c==='W')return 'obsolete W option not supported (you have a /dev/drum?)';
           if(c==='-')return "embedded '-' among BSD options makes no sense";
@@ -3151,7 +3198,7 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
           var v=j<L.length-1?L.slice(j+(/\d/.test(c)?0:1)):/\d/.test(c)?c:a[i+1];
           if(j===L.length-1&&!/\d/.test(c))i++;
           if(v===undefined){var msg=(sysv&&!bsd?SVV:BV)[c];if(msg)return msg;break}
-          if(c==='o')e=fmt(v);else if(c==='p'||c==='q'||/\d/.test(c))e=pids(v,S.pid);else if(c==='u'||c==='U')e=users(v);else if(c==='C'&&!bsd)S.comm=S.comm.concat(v.split(/[ ,]+/));
+          if(c==='o')e=fmt(v);else if(c==='O')e=preO(v,sysv&&!bsd);else if(c==='p'||c==='q'||/\d/.test(c))e=pids(v,S.pid);else if(c==='u'||c==='U')e=users(v);else if(c==='C'&&!bsd)S.comm=S.comm.concat(v.split(/[ ,]+/));
           else if(c==='k')e=sort(v);
           if(e)return e;
           break;
@@ -3160,7 +3207,9 @@ function psArgs(a,GNU){ /* procps-ng 4.0.4 ps/parser.c arg_parse: the words are 
     }
     var F=Object.keys(S.ff).sort().join(' ');
     if(S.o.length&&F)return 'conflicting format options';
-    if(F&&!/^(Uf|Uf Ul|Ul|Uj|Bj|Bl|Bs|Bu|Bv)$/.test(F))return 'conflicting format options';
+    if(S.o.length&&Object.keys(S.fm).length)return 'can not use output modifiers with user-defined output';
+    if(F&&!/^(Uf|Uf Ul|Ul|Bj|Bl|Bs|Bu|Bv)$/.test(F))return 'conflicting format options';
+    if(S.fm.y&&!S.ff.Ul&&!/B/.test(F))return 'modifier -y without format -l makes no sense';
     var ss=S.ss,U=ss.Ua||ss.Ud,sw=(ss.Ua?'a':'')+(ss.Ud?'d':'')+(ss.Bg||!U?'G':'')+(ss.Ba?'A':'')+(ss.Bx?'X':''); /* select.c select_bits_setup */
     if(!S.all){
       if(!U&&!ss.Ba&&!ss.Bx&&!ss.Bg&&!S.pref)S.bits=0xaa00; /* ps's own user on its own terminal */
@@ -3186,6 +3235,21 @@ function psForest(R,type){ /* display.c show_forest/show_tree and output.c fores
   for(var i=S.length-1;i>=0;i--)if(!S.some(function(p){return p[1]===S[i][2]}))tree(S[i],'',false,true);
   return L;
 }
+function psList(o){ /* sortformat.c: the BSD formats j, l, s, u, v (output.c's OL_ lists), else generate_sysv_list: the default, -f, -l, and -F, -j, -y, -c, -P */
+  var B={Bj:'ppid,pid,pgid,sid,tname,tpgid,stat,uid,bsdtime,args',Bl:'flags,uid,pid,ppid,priority,nice,vsz,rss,wchan,stat,tname,bsdtime,args',
+    Bs:'uid,pid,pending,sig_block,sig_ignore,caught,stat,tname,bsdtime,args',Bu:'user,pid,pcpu,pmem,vsz,rss,tname,stat,start_time,bsdtime,args',
+    Bv:'pid,tname,stat,bsdtime,maj_flt,m_trs,m_drs,rss,pmem,args'}[o.F];
+  if(B)return B;
+  var f=o.ff.Uf,l=o.ff.Ul,m=o.fm,L=[];function p(k){L.unshift(k)} /* each one goes in front of those before it */
+  if(o.pref){p(f||l?'cmd':'args');p('bsdtime');if(!l)p('stat')}else{p(f?'cmd':'ucmd');p('time')}
+  p('tname');if(f)p('stime');
+  if(m.F){if(!m.P)p('psr');if(!(l&&m.y))p('rss')}
+  if(l)p('wchan');if(m.F||l)p('sz');if(l)p(m.y?'rss':'addr_1');
+  if(m.c){p('pri');p('class')}else if(l){p('ni');p('opri')}
+  if((f||l)&&!m.c)p('c');if(m.P)p('psr');if(m.j){p('sid');p('pgid')}
+  if(f||l)p('ppid');p('pid');if(f)p(' uid');else if(l)p('uid');if(l){p('s');if(!m.y)p('f')}
+  return L.join(',');
+}
 cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]',[
   'lists processes. with no options, those on your terminal. ps aux lists everyone\'s, with the user, cpu, memory and start time of each; ps -ef the same in the System V style.','',
   'a   with x, lift the BSD-style "only yourself" restriction too: every process',
@@ -3201,7 +3265,7 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
     P.status(1);return;
   }
   if(a.indexOf('--help')>=0){helpsSay('ps','h');return} /* parser.c: --help after BSD words too (ps aux --help: f13-deb/real/p7.out) */
-  var mine=self('ps '+a.join(' ')),sh=shRows(),R=procs().concat(sh,bgRows(mine[1]),[mine]),T=P.st.user,lists=o.pid.length||o.user.length||o.comm.length||o.ppid.length;
+  var mine=self('ps '+a.join(' ')),sh=shRows(),R=procs().concat(sh,bgRows(mine[1]),[mine]),T=P.st.user;PSFG=mine[1];var lists=o.pid.length||o.user.length||o.comm.length||o.ppid.length;
   if(sh.length)mine[2]=sh[sh.length-1][1]; /* its parent: the shell it was typed at */
   R=R.filter(function(r){ /* select.c want_this_proc: everything (-e, ax), or by the table (own user, session leader, no terminal, this terminal), or by the lists */
     var ok=o.all;
@@ -3209,18 +3273,21 @@ cmd('ps','/usr/bin','report a snapshot of the current processes.','ps [options]'
     if(!ok&&lists)ok=o.pid.indexOf(r[1])>=0||o.ppid.indexOf(r[2])>=0||o.user.indexOf(psUid(r))>=0||o.comm.some(function(n){var m=comm(r[9]);return m===n||m===n.slice(0,15)});
     return ok&&(!o.run||/^[RD]/.test(r[6]));
   });
-  var K={Bu:'user,pid,pcpu,pmem,vsz,rss,tname,stat,start_time,bsdtime,args',Uf:o.pref?' uid,pid,ppid,c,stime,tname,stat,bsdtime,cmd':' uid,pid,ppid,c,stime,tname,time,cmd'}[o.F]||
-    (o.pref?'pid,tname,stat,bsdtime,args':'pid,tname,time,ucmd'); /* sortformat.c: the BSD u format, -f and the defaults (generate_sysv_list); -l, -F, -j, j, l, s, v not here */
-  var F=o.o.length?o.o:K.split(',').map(function(k){return psCol(k)});
+  var F=o.o.length?o.o:psList(o).split(',').map(function(k){return psCol(k)});
   function val(c,r){var v=c.v;return typeof v==='function'?v(r):v===undefined?PSUSER[r[0]]||r[0]:r[v]}
   if(o.sort.length&&!o.forest)R.sort(function(x,y){for(var i=0;i<o.sort.length;i++){var c=psCol(o.sort[i][0]),p=val(c,x),q=val(c,y),d=c.j==='R'?parseFloat(String(p).replace(/:/g,''))-parseFloat(String(q).replace(/:/g,'')):p<q?-1:p>q?1:0;if(d)return d*o.sort[i][1]}return 0});
   var T2=o.forest?psForest(R,o.forest):R.map(function(r){return [r,'']});
-  function line(get){return F.map(function(c,i){var v=String(get(c)),last=i===F.length-1;
-    if(c.j==='R')return v.padStart(c.w);
-    if(!last){if(v.length>c.w)v=c.j==='U'?v.slice(0,c.w-1)+'+':c.j==='X'?v.slice(0,c.w):v;v=v.padEnd(c.w)}
-    return v}).join(' ')}
+  var tot=F.length-1,sigs=0,cols=P.piped()?Infinity:Math.max(80,P.columns());
+  F.forEach(function(c,i){tot+=c.j==='X'&&i===F.length-1?3:c.w;if(c.j==='S')sigs++});
+  PSWIDE=tot+sigs*7<=(cols===Infinity?cols:cols*Math.max(1,Math.ceil(tot/cols))); /* check_header_width: signals 16 wide when there is room, else 9 */
+  function line(get){var cor=0,act=0,s=''; /* output.c show_one_proc: a value too wide pushes the rest along, and the next column's padding takes it back */
+    F.forEach(function(c,i){var v=String(get(c)),w=c.j==='S'?(PSWIDE?16:9):c.w,lp=0;
+      if(c.j==='R'||c.j==='S')lp=Math.max(0,w-v.length);else if(i<F.length-1&&v.length>w&&c.j!=='L')v=c.j==='U'?v.slice(0,w-1)+'+':v.slice(0,w);
+      var sp=cor-act+lp;if(sp<1)sp=i?1:0;s+=' '.repeat(sp)+v;act+=sp+v.length;cor+=w+1});
+    return s}
   var L=o.noh||!F.some(function(c){return c.h})?[]:[line(function(c){return c.h})];
-  out(L.concat(T2.map(function(t){return line(function(c){return (c.j==='X'?t[1]:'')+val(c,t[0])})})));
+  var cut=cols===Infinity?0:cols*Math.max(1,Math.ceil(tot/cols)); /* the rows are cut to the terminal's width, or to as many widths as the columns need */
+  P.say(L.concat(T2.map(function(t){return line(function(c){return (c.j==='X'?t[1]:'')+val(c,t[0])})})).map(function(l){return cut&&l.length>cut?l.slice(0,cut):l}));
   if(!T2.length)P.queue(function(){P.status(1)});
 });
 cmd('top','/usr/bin','display Linux processes','top [options]',[
