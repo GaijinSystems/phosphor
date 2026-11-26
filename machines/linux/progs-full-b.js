@@ -56,13 +56,17 @@ var HOOK={kmod:function(a,w){ /* kmod list is this machine's lsmod; by a name th
     if(m[1]==='supports'||m[1]==='has-b')return true;
     P.typeLine('cap['+c+'] not '+(m[1]==='has-p'?'permitted':m[1]==='has-i'?'inheritable':'in ambient vector'),'err');P.queue(function(){P.status(1)});return true}};
 /* init and telinit (systemd 257's telinit_parse_argv): after the options, one command of one character, or it says why not before it
-   goes near the init daemon (real trixie: init foo, init 3 4, telinit x) */
-HOOK.init=HOOK.telinit=function(a){
+   goes near the init daemon (real trixie: init foo, init 3 4, telinit x). systemd run as init by the guest (not PID 1) runs systemctl as
+   telinit (main.c): init's commands get telinit's answers (real trixie, booted: init 0, init 3, init q as telinit 0, 3, q) */
+HOOK.init=HOOK.telinit=function(a,w){
   var pos=[],i,t;
   for(i=0;i<a.length;i++){if(a[i]==='--'){pos=pos.concat(a.slice(i+1));break}if(a[i]==='--no-wall')continue;if(isOpt(a[i]))return false;pos.push(a[i])}
   t=pos.length>1?'Too many arguments.':pos.length===1&&pos[0].length!==1?'Expected single character argument.':pos.length===1&&'0623451sSqQuU'.indexOf(pos[0])<0?"Unknown command '"+pos[0]+"'.":null;
-  if(!t)return false;err(t);st(1);return true;
+  if(!t&&pos.length===1&&String(w&&w[0]||'').replace(/^.*\//,'')==='init'&&!P.has(ANS.init,a.join(' '))){P.exec('/usr/sbin/telinit '+a.join(' '));return true} /* a command of one character, and --no-wall or -- */
+  if(!t)return false;sdErr(t);st(1);return true;
 };
+var SDLOG=/^(init|telinit|runlevel)$/,GETOPT=/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/; /* systemd's own: its errors and warnings in colour on a terminal (log.c), not getopt's */
+function sdErr(s){if(D.sdErr)D.sdErr(s);else err(s)}
 var CAPKIND={nosuchfile:'missing',f:'file',d:'dir','/dev/vda':'dev','/dev/vda1':'dev',guest:'user',root:'user','1':'num',x:'word',users:'group'};
 var COMPAT={missing:['missing','word','user'],word:['word','missing','user'],user:['user','missing','word'],num:['num','word','missing'],file:['file','missing'],
   dir:['dir','file'],dev:['dev','file'],group:['group','user','word','missing']};
@@ -181,8 +185,9 @@ function show(t,pairs){
     var e=l.charAt(0)==='\u0002';if(e)l=l.slice(1);
     l=clock(subst(l.replace(/\u0001C/g,function(){return P.st.cwd}).replace(/\u0001H/g,function(){return home}),pairs).replace(/\u0001U/g,unameLine),now); /* as functions: a $& in a folder's name stays as it is */
     if(ARGV0&&WHOLE.test(me))l=l.replace(new RegExp('^(Usage: )?'+esc(me)+'(?=[: ])'),function(m,u){return (u||'')+ARGV0});
-    else if(ARGV0&&l.indexOf(me+': ')===0&&/^[^:]+: (invalid option|unrecognized option|option requires an argument|option '[^']*' (is ambiguous|requires an argument|doesn't allow an argument))/.test(l))l=ARGV0+l.slice(me.length);
-    P.typeLine(l,e?'err':undefined);
+    else if(ARGV0&&l.indexOf(me+': ')===0&&GETOPT.test(l))l=ARGV0+l.slice(me.length);
+    if(e&&SDLOG.test(me)&&!GETOPT.test(l))sdErr(l); /* real trixie, booted: telinit 0 at the terminal, and 2>f */
+    else P.typeLine(l,e?'err':undefined);
   });
   if(rc<0){P.input([],function(){});return} /* it waits until ^C */
   st(rc);

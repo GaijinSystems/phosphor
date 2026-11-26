@@ -387,6 +387,13 @@ function helpsSay(name,k,np){P.queue(function(){if(!D.helpText)return P.load(['h
 /* systemd's programs take -h as --help (getopt_long's "h" with "help"): the same text, paged the same (real trixie: -h and --help
    the same for all 41 of them), and --no-pager before it keeps it off the pager */
 var SDH={};'busctl hostnamectl journalctl kernel-install localectl loginctl networkctl run0 systemctl systemd-ac-power systemd-analyze systemd-ask-password systemd-cat systemd-cgls systemd-cgtop systemd-confext systemd-creds systemd-cryptenroll systemd-cryptsetup systemd-delta systemd-detect-virt systemd-escape systemd-firstboot systemd-hwdb systemd-id128 systemd-inhibit systemd-machine-id-setup systemd-mount systemd-notify systemd-path systemd-run systemd-socket-activate systemd-stdio-bridge systemd-sysext systemd-sysusers systemd-tmpfiles systemd-tty-ask-password-agent systemd-umount systemd-vpick timedatectl udevadm varlinkctl'.split(' ').forEach(function(w){SDH[w]=1});
+/* systemd's errors and warnings (log.c, write_to_console): \e[0;1;31m, a warning \e[0;1;38:5:185m, up to \e[0m, when its standard output and
+   standard error are both the terminal (on_tty()), TERM is set and not dumb, and there is no $NO_COLOR or SYSTEMD_COLORS=0; plain into a
+   file or a pipe (real trixie, systemd 257 booted, as the guest: telinit x, telinit 0, systemctl start cron; telinit 0 2>f, | cat). The
+   VT220 shows either as bold */
+function sdTty(){var E=envAll();return !P.piped()&&(!P.errTty||P.errTty())&&!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||'')}
+function sdErr(s){err(sdTty()?'\u00051'+s+'\u0005z':s)}
+D.sdTty=sdTty;D.sdErr=sdErr;
 /* the compatibility programs systemd-sysv links to systemctl (systemctl-compat-halt.c, -shutdown.c, -sysv.c): their --help, anywhere among the
    words as getopt_long permutes them; halt's names the action the options before it chose. As systemd 257 prints them on a terminal */
 function compatHelp(base,args,hp){
@@ -778,6 +785,7 @@ cmd('ulimit','','modify shell resource limits','ulimit [-SHabcdefiklmnpqrstuvxPR
     var x=W[i];
     if(x==='--'){W=W.slice(i+1);i=-1;break}
     if(!/^-./.test(x))break;
+    if(P.bashHelpOpt('ulimit',x))return;
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(c==='a')all=true;else if(c==='H')hard=true;else if(c==='S'){}
       else if(ULIM.some(function(r){return r[0]===c}))pick.push(c);
@@ -884,6 +892,7 @@ cmd('type','','display information about command type','type [-afptP] name [name
   var W=w.slice(1),fl='',i=0,dash=P.bourne.dash();
   for(;i<W.length&&/^-./.test(W[i])&&!dash;i++){
     if(W[i]==='--'){i++;break}
+    if(P.bashHelpOpt('type',W[i]))return;
     var bad1=W[i].slice(1).replace(/[afptP]/g,'');
     if(bad1){err(P.bashAt()+'type: -'+bad1.charAt(0)+': invalid option');err('type: usage: type [-afptP] name [name ...]');P.queue(function(){P.status(2)});return}
     fl+=W[i].slice(1);
@@ -918,8 +927,8 @@ cmd('type','','display information about command type','type [-afptP] name [name
 cmd('command','','execute a simple command or display information about commands','command [-pVv] command [arg ...]',['runs the command with its arguments, passing over any alias or shell function of that name. -v says how the name would be read (the alias, the builtin, or the path), -V says it in words, as type does; -p uses a default PATH.'],function(a,raw,w){
   var W=w.slice(1),v=false,V=false,i=0;
   for(;i<W.length&&/^-[pvV]+$/.test(W[i]);i++){if(/v/.test(W[i]))v=true;if(/V/.test(W[i]))V=true} /* bash's command.def: -p, -v, -V, then the name */
-  if(i<W.length&&W[i]==='--')i++;
-  if(i<W.length&&/^-./.test(W[i])){err((P.bourne.dash()?'bash: ':P.bashAt())+'command: '+W[i].slice(0,2)+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.status(2);return}
+  if(i<W.length&&W[i]==='--')i++; /* after --, the command's name even if it starts with - (real trixie: command -V -- --help, "command: --help: not found") */
+  else if(i<W.length&&/^-./.test(W[i])){if(P.bashHelpOpt('command',W[i]))return;err((P.bourne.dash()?'bash: ':P.bashAt())+'command: -'+(/[^pvV]/.exec(W[i].slice(1))||[W[i].charAt(1)])[0]+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.queue(function(){P.status(2)});return}
   var N=W.slice(i);
   if(!N.length)return;
   if(v||V){ /* bash: -V wins over -v */
@@ -1088,9 +1097,10 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
   return ok;
 }
 cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [name ...]','gives each name the value after its =; -a makes an indexed array, -A an associative one, and name=( ... ) gives an array its elements. -p shows each name as a declare command; with no name, lists the variables. -i makes each name an integer: whatever it is set to is worked out as arithmetic first, and += adds; +i takes that away. the other attributes are not kept here.',function(a,raw,w){
-  var o='',off='',args=[];
-  w.slice(1).forEach(function(x){if(!args.length&&/^[-+][A-Za-z]+$/.test(x)){if(x.charAt(0)==='-')o+=x.slice(1);else off+=x.slice(1)}else args.push(x)});
+  var o='',off='',args=[],help=false;
+  w.slice(1).forEach(function(x){if(help)return;if(!args.length&&x==='--help'){help=true;return}if(!args.length&&/^[-+][A-Za-z]+$/.test(x)){if(x.charAt(0)==='-')o+=x.slice(1);else off+=x.slice(1)}else args.push(x)});
   var bo=w[0]==='declare'&&/[^aAfFgiIlnrtuxp]/.exec(o);if(bo){err(P.bashAt()+'declare: -'+bo[0]+': invalid option');err('declare: usage: declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: declare -Z */
+  if(help&&P.bashHelpOpt(w[0],'--help'))return; /* --help among the options, after any bad one (real trixie: declare -i --help, declare -Z --help) */
   var int=o.indexOf('i')>=0?true:off.indexOf('i')>=0?false:undefined;
   var decl=o.indexOf('A')>=0?'A':o.indexOf('a')>=0?'a':null,E=envAll();
   if(/[fF]/.test(o)){ /* -f: each function (or those named) as bash prints it; -F: just the names. A name that is no function: status 1, nothing said */
@@ -1114,10 +1124,12 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   if(!assigns(w[0],args,decl,int))P.status(1);
 });
 cmd('readonly','','mark shell variables as unchangeable','readonly [-aAf] [name[=value] ...] or readonly -p','gives each name the value after its =; that it may not be changed is not kept here.',function(a,raw,w){
-  if(!assigns('readonly',w.slice(1).filter(function(x){return x.charAt(0)!=='-'}),null))P.status(1);
+  var W=w.slice(1);if(!P.bourne.dash()&&!P.bashOpts('readonly',W,'aAfp','readonly [-aAf] [name[=value] ...] or readonly -p'))return; /* readonly.def's options: --help, a bad letter (real trixie: readonly -p --help, readonly -Z) */
+  if(!assigns('readonly',W.filter(function(x){return x.charAt(0)!=='-'}),null))P.status(1);
 });
 cmd('local','','define local variables','local [option] name[=value] ...','makes each name a variable of the shell function running, giving it the value after its =; the one it had before comes back when the function returns. with no name, lists them.',function(a,raw,w){
   if(!P.fn.depth()){if(P.bourne.dash()){err(P.bashAt()+'local: not in a function');P.status(2);return}err(P.bashAt()+'local: can only be used in a function');return}
+  for(var li=1;li<w.length&&/^[-+]./.test(w[li])&&w[li]!=='--';li++)if(P.bashHelpOpt('local',w[li]))return; /* --help among its options (real trixie: local -i --help in a function) */
   var W=w.slice(1).filter(function(x){return !/^[-+][A-Za-z]+$/.test(x)});
   if(!W.length){if(!P.bourne.dash())P.fn.locals().forEach(function(n){var t=declared(n);P.typeLine(t===null?'declare -- '+n:t)});return} /* bash: the function's own, as declare -p shows them */
   W.forEach(function(x){var m=/^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?=|$)/.exec(x);if(m)P.fn.local(m[1])});
@@ -1280,12 +1292,17 @@ cmd('printf','','formats and prints ARGUMENTS under control of the FORMAT','prin
     else if(warned&&!vbad)P.queue(function(){P.status(0)}); /* the warning's red line set it to 1 */
   });
 cmd('unset','','unset values and attributes of shell variables and functions','unset [-f] [-v] [-n] [name ...]','removes each variable named, or one element of an array: unset \'x[1]\'.',function(a,raw,w){
-  var bad=false;
-  var uo=!P.bourne.dash()&&/^-(.)/.exec(w[1]||''),uc=uo&&w[1]!=='--'&&/[^fvn]/.exec(w[1].slice(1));if(uc){err(P.bashAt()+'unset: -'+uc[0]+': invalid option');err('unset: usage: unset [-f] [-v] [-n] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: unset -Z */
-  var fl=w.slice(1).filter(function(x){return /^-[fvn]+$/.test(x)}).join(''); /* -f: functions; none: a variable, else (bash) the function of that name */
-  w.slice(1).filter(function(x){return !/^-[fvn]+$/.test(x)}).forEach(function(k){
+  var bad=false,dash=P.bourne.dash(),ui=1;
+  if(!dash)for(;ui<w.length&&/^-./.test(w[ui]);ui++){ /* bash: the options before the first name, up to -- (internal_getopt) */
+    if(w[ui]==='--'){ui++;break}
+    if(P.bashHelpOpt('unset',w[ui]))return; /* real trixie: unset -f --help */
+    var uc=/[^fvn]/.exec(w[ui].slice(1));if(uc){err(P.bashAt()+'unset: -'+uc[0]+': invalid option');err('unset: usage: unset [-f] [-v] [-n] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: unset -Z */
+  }
+  var fl=(dash?w.slice(1).filter(function(x){return /^-[fvn]+$/.test(x)}):w.slice(1,ui)).join(''); /* -f: functions; none: a variable, else (bash) the function of that name */
+  (dash?w.slice(1).filter(function(x){return !/^-[fvn]+$/.test(x)}):w.slice(ui)).forEach(function(k){
     if(/f/.test(fl)){P.fn.unset(k);return}
     if(!/v/.test(fl)&&!P.bourne.dash()&&P.fn.has(k)&&P.bashVars.value(k)===null&&!P.bashVars.kind(k)){P.fn.unset(k);return}
+    if(!dash&&!/v/.test(fl)&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(k))return; /* bash: a name that is no identifier is taken for a function's, silently, unless -v (real trixie: unset 1abc, unset x --help: status 0; unset -v 1abc: not a valid identifier) */
     if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
   if(bad)P.status(1);
 });
@@ -3644,7 +3661,7 @@ var GUEST=/^(try-reload-or-restart|reload-or-try-restart|condrestart|condreload|
 function guestVerb(verb,names,o){
   if(!D.bootUnit){P.queue(function(){return P.load(['progargs.js','sysargs.js'])});P.queue(function(){guestVerb(verb,names,o)});return} /* the boot's units are in sysargs.js */
   var tty=P.stdin()==null&&!o.L['no-ask-password'],asked=false;
-  function pk(){if(tty)err('Failed to execute /usr/bin/pkttyagent: No such file or directory')} /* each time systemctl asks */
+  function pk(){if(tty)sdErr('Failed to execute /usr/bin/pkttyagent: No such file or directory')} /* each time systemctl asks */
   function once(){if(!asked){asked=true;pk()}}
   function u(x){return /\.\w+$/.test(x)?x:x+'.service'}
   function known(x){return !!unit(x)||D.bootUnit(x)||!!sysv(x)}
@@ -3652,16 +3669,16 @@ function guestVerb(verb,names,o){
   function fail(rc){P.queue(function(){P.status(rc)})} /* after the lines, which set 1 */
   var T={default:'default.target',rescue:'rescue.target',emergency:'emergency.target',exit:'exit.target'}[verb];
   if(T)names=[T];
-  if(verb==='daemon-reload'||verb==='daemon-reexec'){pk();err((verb==='daemon-reload'?'Reload':'Reexecute')+' daemon failed: Access denied');fail(1);return}
-  if(verb==='reset-failed'){pk();err('Failed to execute operation: Access denied');fail(1);return}
+  if(verb==='daemon-reload'||verb==='daemon-reexec'){pk();sdErr((verb==='daemon-reload'?'Reload':'Reexecute')+' daemon failed: Access denied');fail(1);return}
+  if(verb==='reset-failed'){pk();sdErr('Failed to execute operation: Access denied');fail(1);return}
   if(/^(set|unset|import)-environment$/.test(verb)){
     if(verb==='import-environment'&&!names.length)err('Calling import-environment without a list of variable names is deprecated.');
-    else if(!names.length){err('Too few arguments.');fail(1);return}
-    pk();err('Failed to '+(verb==='import-environment'?'import':'set')+' environment: Access denied');fail(1);return;
+    else if(!names.length){sdErr('Too few arguments.');fail(1);return}
+    pk();sdErr('Failed to '+(verb==='import-environment'?'import':'set')+' environment: Access denied');fail(1);return;
   }
-  if(!names.length){err('Too few arguments.');fail(1);return}
-  if(verb==='set-default'){pk();err('Failed to set default target: Access denied');fail(1);return}
-  if(/^add-(wants|requires)$/.test(verb)){if(names.length<2){err('Too few arguments.');fail(1);return}pk();err('Failed to add dependency: Access denied');fail(1);return}
+  if(!names.length){sdErr('Too few arguments.');fail(1);return}
+  if(verb==='set-default'){pk();sdErr('Failed to set default target: Access denied');fail(1);return}
+  if(/^add-(wants|requires)$/.test(verb)){if(names.length<2){sdErr('Too few arguments.');fail(1);return}pk();sdErr('Failed to add dependency: Access denied');fail(1);return}
   if(verb==='edit'){
     if(!tty&&P.stdin()!=null){err('Cannot edit units interactively if not on a tty.');fail(1);return}
     var e=u(names[0]);
@@ -3672,29 +3689,29 @@ function guestVerb(verb,names,o){
     var x=u(names[0]),S=/^(enable|disable|reenable)$/.test(verb)&&sysv(x);
     if(S){
       err('Synchronizing state of '+x+' with SysV service script with /usr/lib/systemd/systemd-sysv-install.');err('Executing: /usr/lib/systemd/systemd-sysv-install '+(verb==='disable'?'disable':'enable')+' '+S);
-      pk();err('Reload daemon failed: Access denied');
+      pk();sdErr('Reload daemon failed: Access denied');
       if(verb==='disable'){err('update-rc.d: error: Permission denied');fail(1);return}
-      pk();err('Reload daemon failed: Access denied');
+      pk();sdErr('Reload daemon failed: Access denied');
     }
     if(/mask/.test(verb)&&!known(x))err('Unit '+x+' does not exist, proceeding anyway.');
-    pk();err('Failed to '+verb+' unit: Access denied');fail(1);return;
+    pk();sdErr('Failed to '+verb+' unit: Access denied');fail(1);return;
   }
   if(verb==='kill'||verb==='set-property'||/^(freeze|thaw|clean)$/.test(verb)){
     var k=u(names[0]);
     pk();
-    if(verb==='set-property'){err('Failed to set unit properties on '+k+': Access denied');fail(1);return}
-    if(verb!=='kill'){err('Failed to add reference to unit '+k+': Access denied');fail(1);return}
-    err('Failed to kill unit '+k+': '+(unit(k)||D.bootUnit(k)&&k!=='sudo.service'?'Access denied':'Unit '+k+' not loaded.'));fail(1);return; /* sudo's unit is masked */
+    if(verb==='set-property'){sdErr('Failed to set unit properties on '+k+': Access denied');fail(1);return}
+    if(verb!=='kill'){sdErr('Failed to add reference to unit '+k+': Access denied');fail(1);return}
+    sdErr('Failed to kill unit '+k+': '+(unit(k)||D.bootUnit(k)&&k!=='sudo.service'?'Access denied':'Unit '+k+' not loaded.'));fail(1);return; /* sudo's unit is masked */
   }
   var V={isolate:'start',default:'start',rescue:'start',emergency:'start',exit:'start','force-reload':'reload-or-try-restart',condrestart:'try-restart',condreload:'reload-or-try-restart',condstop:'stop','reload-or-try-restart':'reload-or-try-restart','try-reload-or-restart':'try-reload-or-restart'}[verb]||verb;
   once();
-  names.forEach(function(n){var x=u(n);err('Failed to '+V+' '+x+': Access denied');err("See system logs and 'systemctl status "+x+"' for details.")});
+  names.forEach(function(n){var x=u(n);sdErr('Failed to '+V+' '+x+': Access denied');sdErr("See system logs and 'systemctl status "+x+"' for details.")});
   fail(4);
 }
 function power(v){
   var call='Call to '+{poweroff:'PowerOff',reboot:'Reboot',halt:'Halt',suspend:'Suspend',hibernate:'Hibernate','hybrid-sleep':'HybridSleep'}[v]+' failed: '; /* logind's D-Bus method */
-  if(v==='hibernate'||v==='hybrid-sleep'){err(call+'Not enough suitable swap space for hibernation available on compatible block devices and file systems.');P.status(1);return} /* it has no swap, and logind looks before it asks who you are */
-  if(P.st.user!=='root'){if(P.stdin()==null)err('Failed to execute /usr/bin/pkttyagent: No such file or directory');err(call+'Access denied');P.status(1);return} /* no polkit, as for systemctl's own verbs */
+  if(v==='hibernate'||v==='hybrid-sleep'){sdErr(call+'Not enough suitable swap space for hibernation available on compatible block devices and file systems.');P.status(1);return} /* it has no swap, and logind looks before it asks who you are */
+  if(P.st.user!=='root'){if(P.stdin()==null)sdErr('Failed to execute /usr/bin/pkttyagent: No such file or directory');sdErr(call+'Access denied');P.status(1);return} /* no polkit, as for systemctl's own verbs */
   var s=(since()/1000).toFixed(6).padStart(12); /* since() counts from the boot */
   if(v==='suspend'){P.powerOff(['[  OK  ] Reached target sleep.target - Sleep.','         Starting systemd-suspend.service - System Suspend...','['+s+'] PM: suspend entry (deep)']);return} /* a key wakes it, as a reload */
   var T={halt:['systemd-halt.service - System Halt','halt.target - System Halt','System halted'],poweroff:['systemd-poweroff.service - System Power Off','poweroff.target - System Power Off','Power down'],

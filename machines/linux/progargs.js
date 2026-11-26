@@ -794,8 +794,9 @@ D.initScript=function(S,a){
   if(!V){usage();return}
   var unit=S.replace(/\.sh$/,'')+'.service',m=V+' '+S+(/reload/.test(A)?' configuration':A==='try-restart'?' if running':'')+' (via systemctl): '+unit;
   if(root){P.typeLine(m+'.');st(0);return}
-  P.typeLine(m+'Failed to execute /usr/bin/pkttyagent: No such file or directory');
-  err('Failed to '+(A==='force-reload'?'reload-or-try-restart':A)+' '+unit+': Access denied');err("See system logs and 'systemctl status "+unit+"' for details.");
+  var pk='Failed to execute /usr/bin/pkttyagent: No such file or directory',se=D.sdErr||err; /* systemctl's errors, in colour on a terminal */
+  P.typeLine(m+(D.sdTty&&D.sdTty()?'\u00051'+pk+'\u0005z':pk));
+  se('Failed to '+(A==='force-reload'?'reload-or-try-restart':A)+' '+unit+': Access denied');se("See system logs and 'systemctl status "+unit+"' for details.");
   P.typeLine(' failed!');st(4);
 };
 function shq(x){return /^[\w.@:\/=+-]+$/.test(x)?x:"'"+x.replace(/'/g,"'\\''")+"'"}
