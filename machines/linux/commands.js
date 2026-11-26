@@ -68,7 +68,8 @@ P.setup(function(){
   if(bye)P.cmds.exit=P.cmds.logout=function(a,raw,w){
     if(RUN&&!P.subshell()&&!P.inScript()){P.status(parseInt(a[0],10)||0);P.loop('exit');return} /* in su -c's line: only that shell ends */
     var nb=P.bourne.top()==='bash'&&!P.subshell()&&!P.inScript(); /* a bash started at the terminal: exit says so, and logout is not its */
-    if(nb&&w&&w[0]==='logout'){err('bash: logout: not login shell: use `exit\'');P.status(1);return}
+    if(nb&&w&&w[0]==='logout'){err(P.bashAt()+'logout: not login shell: use `exit\'');P.status(1);return}
+    if(w&&w[0]==='logout'&&P.inScript()&&!P.bourne.dash()&&!/^-/.test(P.args()[0]||'')){err(P.bashAt()+'logout: not login shell: use `exit\'');P.status(1);return} /* bash -c and a script are no login shell (real trixie: bash -c logout, "bash: line 1: logout: not login shell: use `exit'"); a file sourced by the login shell is */
     if(P.bourne.canLeave()){ /* dash at the terminal: back to the shell it was started from, saying nothing */
       var st=a[0]===undefined?P.lastStatus():parseInt(a[0],10)||0;
       if(nb)P.typeLine('exit');
@@ -78,7 +79,7 @@ P.setup(function(){
     }
     if(!P.subshell()&&!P.inScript()){
       var top=STK[STK.length-1];
-      if(top&&top.say==='exit'&&w&&w[0]==='logout'){err('bash: logout: not login shell: use `exit\'');P.status(1);return}
+      if(top&&top.say==='exit'&&w&&w[0]==='logout'){err(P.bashAt()+'logout: not login shell: use `exit\'');P.status(1);return}
       P.typeLine(top?top.say:'logout');
       if(top&&top.um!==undefined)P.umask(top.um); /* the shell that ran su has its own */
       if(top&&top.path!==undefined)P.env.PATH=top.path; /* and its own PATH */
@@ -348,7 +349,7 @@ P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its ow
   if(by==='tee'&&nm)return 'tee: '+nm+': '+E;
   if(by==='sort')return "sort: write failed: 'standard output': "+E+'\nsort: write error';
   if(by==='head')return "head: error writing 'standard output': "+E;
-  if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return 'bash: '+by+': write error: '+E; /* a builtin's: the shell names itself first */
+  if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return (P.bourne.dash()?'bash: ':P.bashAt())+by+': write error: '+E; /* a builtin's: the shell names itself first */
   return by+': write error: '+E;
 };
 /* the programs whose --help (and --version) trixie's own texts answer (helps.js): 1 where getopt finds --help among the operands too,
@@ -661,7 +662,7 @@ cmd('cd','','change the shell working directory','cd [-L|[-P [-e]] [-@]] [dir]',
        with O_XATTR, so on Linux it is an invalid option, as any other is */
     var W=w.slice(1),phys=false;
     if(!P.bashOpts('cd',W,'PLe','cd [-L|[-P [-e]] [-@]] [dir]',function(c){if(c!=='e')phys=c==='P'}))return;
-    if(W.length>1){err(P.bashAt()+'cd: too many arguments');return}
+    if(W.length>1&&!P.bourne.dash()){err(P.bashAt()+'cd: too many arguments');return} /* dash's cd takes the first and leaves the rest (real trixie: sh: 2: cd: can't cd to a, for cd a b) */
     var h=W.length?null:P.homeVar(); /* no dir: $HOME. Unset, bash says so and dash does nothing; empty, neither does anything */
     if(!W.length&&h===null&&!P.bourne.dash()){err(P.bashAt()+'cd: HOME not set');return}
     if(!W.length&&!h)return;
@@ -674,7 +675,7 @@ cmd('cd','','change the shell working directory','cd [-L|[-P [-e]] [-@]] [dir]',
       t=o;
     }
     var n=P.find(t);
-    if((!n||n.type!=='d'||n.prot||!P.may(n,'x'))&&P.bourne.dash()){err(P.bashAt()+"cd: can't cd to "+t);P.status(2);return} /* dash's */
+    if((!n||n.type!=='d'||n.prot||!P.may(n,'x'))&&P.bourne.dash()){err(P.bashAt()+"cd: can't cd to "+t);P.queue(function(){P.status(2)});return} /* dash's, status 2 (real trixie: sh s, with cd /nonexist; echo $?: 2) */
     if(!n||n.type!=='d'||n.prot||!P.may(n,'x')){err(P.bashAt()+'cd: '+t+': '+(!n&&!P.shut(t)?'No such file or directory':n&&n.type!=='d'?'Not a directory':'Permission denied'));return}
     if(P.bourne.dash())P.env.OLDPWD=P.st.cwd; /* dash: the directory it was in (cd.c's curdir) */
     else if(P.has(P.env,'PWD'))P.env.OLDPWD=String(P.env.PWD);else delete P.env.OLDPWD; /* bash's bindpwd: $PWD as it is, even one assigned; none, and OLDPWD is unset too */
@@ -896,7 +897,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
   if(!W.length){var E=envAll();lines(Object.keys(E).sort().map(function(k){return 'declare -x '+k+'="'+E[k]+'"'}));return}
   W.forEach(function(x){
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
-    if(!m){err("bash: export: `"+x+"': not a valid identifier");return}
+    if(!m){err((P.bourne.dash()?'bash: ':P.bashAt())+"export: `"+x+"': not a valid identifier");return}
     if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
     exported()[m[1]]=!un;P.bashVars.asg(x);
   });
@@ -925,8 +926,8 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
   var ok=true,V=P.bashVars;
   w.forEach(function(x){
     var m=x.match(/^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?=[\s\S]*)?$/);
-    if(!m||m[2]&&m[3]===undefined){err('bash: '+name+": `"+x+"': not a valid identifier");ok=false;return}
-    if(decl&&!V.make(m[1],decl==='A')){err('bash: '+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
+    if(!m||m[2]&&m[3]===undefined){err((P.bourne.dash()?'bash: ':P.bashAt())+name+": `"+x+"': not a valid identifier");ok=false;return}
+    if(decl&&!V.make(m[1],decl==='A')){err((P.bourne.dash()?'bash: ':P.bashAt())+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
     if(int!==undefined)V.int(m[1],int);
     if(m[3]!==undefined&&V.asg(x,decl)===false)ok=false;
   });
@@ -935,6 +936,7 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
 cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [name ...]','gives each name the value after its =; -a makes an indexed array, -A an associative one, and name=( ... ) gives an array its elements. -p shows each name as a declare command; with no name, lists the variables. -i makes each name an integer: whatever it is set to is worked out as arithmetic first, and += adds; +i takes that away. the other attributes are not kept here.',function(a,raw,w){
   var o='',off='',args=[];
   w.slice(1).forEach(function(x){if(!args.length&&/^[-+][A-Za-z]+$/.test(x)){if(x.charAt(0)==='-')o+=x.slice(1);else off+=x.slice(1)}else args.push(x)});
+  var bo=w[0]==='declare'&&/[^aAfFgiIlnrtuxp]/.exec(o);if(bo){err(P.bashAt()+'declare: -'+bo[0]+': invalid option');err('declare: usage: declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: declare -Z */
   var int=o.indexOf('i')>=0?true:off.indexOf('i')>=0?false:undefined;
   var decl=o.indexOf('A')>=0?'A':o.indexOf('a')>=0?'a':null,E=envAll();
   if(/[fF]/.test(o)){ /* -f: each function (or those named) as bash prints it; -F: just the names. A name that is no function: status 1, nothing said */
@@ -945,7 +947,7 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   }
   if(o.indexOf('p')>=0){
     var bad=false;
-    (args.length?args:Object.keys(E).concat(P.bashVars.names()).filter(function(k,i,L){return L.indexOf(k)===i}).sort()).forEach(function(n){var t=declared(n);if(t===null){err('bash: '+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
+    (args.length?args:Object.keys(E).concat(P.bashVars.names()).filter(function(k,i,L){return L.indexOf(k)===i}).sort()).forEach(function(n){var t=declared(n);if(t===null){err((P.bourne.dash()?'bash: ':P.bashAt())+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
     if(bad)P.status(1);
     return;
   }
@@ -1125,11 +1127,12 @@ cmd('printf','','formats and prints ARGUMENTS under control of the FORMAT','prin
   });
 cmd('unset','','unset values and attributes of shell variables and functions','unset [-f] [-v] [-n] [name ...]','removes each variable named, or one element of an array: unset \'x[1]\'.',function(a,raw,w){
   var bad=false;
+  var uo=!P.bourne.dash()&&/^-(.)/.exec(w[1]||''),uc=uo&&w[1]!=='--'&&/[^fvn]/.exec(w[1].slice(1));if(uc){err(P.bashAt()+'unset: -'+uc[0]+': invalid option');err('unset: usage: unset [-f] [-v] [-n] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: unset -Z */
   var fl=w.slice(1).filter(function(x){return /^-[fvn]+$/.test(x)}).join(''); /* -f: functions; none: a variable, else (bash) the function of that name */
   w.slice(1).filter(function(x){return !/^-[fvn]+$/.test(x)}).forEach(function(k){
     if(/f/.test(fl)){P.fn.unset(k);return}
     if(!/v/.test(fl)&&!P.bourne.dash()&&P.fn.has(k)&&P.bashVars.value(k)===null&&!P.bashVars.kind(k)){P.fn.unset(k);return}
-    if(!P.bashVars.unset(k)){err("bash: unset: `"+k+"': not a valid identifier");bad=true}});
+    if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
   if(bad)P.status(1);
 });
 cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... [-] [NAME=VALUE]... [COMMAND [ARG]...]',['sets each NAME to VALUE in the environment and runs COMMAND. with no command, prints the resulting environment, one NAME=value to a line.','',
