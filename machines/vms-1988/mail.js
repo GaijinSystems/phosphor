@@ -322,7 +322,7 @@ function spawn(cmd,then){
 function leave(purge){
   if(purge&&S.set.purge){S.all=S.all.filter(function(m){return m.f!==S.set.wb})}
   save();
-  if(S.printed)X.print('MAIL',S.printed);
+  if(S.printed)X.print('MAIL',S.printed,S.plines);
   S=null;
 }
 function command(line,then){
@@ -396,7 +396,7 @@ function command(line,then){
     case 'print':
       var pm=current();
       if(!pm){err('%MAIL-E-NOTREADIN, you aren\'t reading a message');then();return}
-      S.printed=(S.printed||0)+1;then();return;
+      S.printed=(S.printed||0)+1;S.plines=(S.plines||[]).concat([head(pm).concat(text(pm))]);then();return;
     case 'send':case 'mail': /* SEND [file]: a file's text is the message; /SUBJECT gives Subj: without asking */
       var sq=q.filter(function(x){return x[0].length>=2&&'subject'.indexOf(x[0])===0})[0],sf=null;
       if(arg){

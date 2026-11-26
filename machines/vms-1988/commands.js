@@ -26,7 +26,12 @@ function sysLogicals(){
   var T={'SYS$SYSDEVICE':'DUA0:','SYS$SYSROOT':'DUA0:[SYS0.]','SYS$NODE':'VAXA::','SYS$SYSTEM':'SYS$SYSROOT:[SYSEXE]','SYS$HELP':'SYS$SYSROOT:[SYSHLP]',
     'SYS$MANAGER':'SYS$SYSROOT:[SYSMGR]','SYS$LIBRARY':'SYS$SYSROOT:[SYSLIB]','SYS$MESSAGE':'SYS$SYSROOT:[SYSMSG]','SYS$UPDATE':'SYS$SYSROOT:[SYSUPD]',
     'SYS$TEST':'SYS$SYSROOT:[SYSTEST]','SYS$ERRORLOG':'SYS$SYSROOT:[SYSERR]','SYS$MAINTENANCE':'SYS$SYSROOT:[SYSMAINT]','SYS$INSTRUCTION':'SYS$SYSROOT:[SYSCBI]',
-    'SYS$SHARE':'SYS$SYSROOT:[SYSLIB]'};
+    'SYS$SHARE':'SYS$SYSROOT:[SYSLIB]',
+    /* and the rest of VAX/VMS V4.6's own (SHOW LOGICAL/TABLE=LNM$SYSTEM_TABLE, r7-vms/vax/f18b.txt); DISK$USERDISK as MOUNT/SYSTEM
+       names a volume (DISK$label), DUA1: being mounted so (unverified: source) */
+    'ACP$BADBLOCK_MBX':'MBA3:','DBG$INPUT':'SYS$INPUT:','DBG$OUTPUT':'SYS$OUTPUT:','DISK$VAXVMSRL4':'DUA0:','DISK$USERDISK':'DUA1:',
+    'MOM$LOAD':'DUA0:[SYS0.][MOM$SYSTEM]','MTHRTL':'SYS$SHARE:MTHRTL.EXE','SYS$COMMON':'DUA0:[SYS0.]','SYS$DISK':'DUA0:',
+    'SYS$EXAMPLES':'SYS$SYSROOT:[SYSHLP.EXAMPLES]','SYS$SPECIFIC':'DUA0:[SYS0.]','SYS$SYSDISK':'SYS$SYSROOT:','SYS$TOPSYS':'SYS0'};
   return T;
 }
 LNM.system=sysLogicals();
@@ -379,17 +384,19 @@ function typeBinary(e){
 verb('copy',2,function(a,q,raw){
   if(a.length<2){need(raw,a.length?'_To: ':'_From: ');return}
   var r=pick(a[0]),O=parse(a[1]);
+  if(r.S.kind==='tt'&&O.kind==='lp'){readTT(null,function(L){lpWrite(L)});return}
   if(r.S.kind==='tt'){if(!O.bad)readTT(null,function(L){writeNew(from(parse(a[1]),{name:r.S.name,typ:r.S.typ}),L)});return} /* the lines typed, until CTRL/Z (VAX/VMS V4.6) */
   if(rec(r.S)){ /* from the null device, an empty file; from the printer, which cannot be read, an empty one too, after the error (VAX/VMS V4.6) */
     if(r.S.kind==='lp')err.apply(null,['%COPY-E-READERR, error reading _'+r.S.dev+'[].;'].concat(QIO,['%COPY-W-NOTCMPLT, _'+r.S.dev+'[].; not completely copied']));
-    if(!O.nl&&!O.bad)writeNew(from(parse(a[1]),{name:r.S.name,typ:r.S.typ}),[]);
+    if(!O.nl&&O.kind!=='lp'&&!O.bad)writeNew(from(parse(a[1]),{name:r.S.name,typ:r.S.typ}),[]);
     return;
   }
   if(r.S.bad){err('%COPY-'+(r.S.dirx?'F':'E')+'-OPENIN, error opening '+inSpec(r.S)+' as input',r.S.bad);return} /* NOSUCHDEV:[GUEST]X.TXT; (VAX/VMS V4.6) */
   if(!r.e){err(/[*%]/.test(a[0])?'%COPY-E-SEARCHFAIL, error searching for '+fullSpec(r.S):'%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',FNF);return} /* a file named outright: OPENIN (VAX/VMS V4.6) */
   if(r.e.node.prot){err('%COPY-E-OPENIN, error opening '+fullSpec(r.S)+' as input',PRV);return}
   if(locked(r.e.node)){err('%COPY-E-OPENIN, error opening '+dirName(r.S.abs,r.S.dev)+show(r.e)+' as input',FLK);return} /* DUA0:[GUEST]LOCK.TXT;1 (VAX/VMS V4.6) */
-  if(O.nl||O.kind==='lp')return; /* COPY to NL:, or to the printer, says nothing (VAX/VMS V4.6) */
+  if(O.kind==='lp'){lpWrite(P.text(r.e.node));return} /* to the printer: printed, nothing said (VAX/VMS V4.6, r7-vms/vax/f9a.lpt) */
+  if(O.nl)return; /* COPY to NL: says nothing (VAX/VMS V4.6) */
   if(O.kind==='tt'){say(P.text(r.e.node));return} /* to the terminal: typed (VAX/VMS V4.6) */
   if(O.kind==='mt'){var T=from(O,r.e);err('%COPY-E-OPENOUT, error opening '+fullSpec(Object.assign(T,{ver:O.ver||(!O.name||O.name==='*'?String(r.e.ver):'')}))+' as output',O.bad,'%COPY-W-NOTCOPIED, '+dirName(r.S.abs,r.S.dev)+show(r.e)+' not copied');return} /* MUA0:[GUEST]A.TXT;1, the input's name and version; a name given has none, MUA0:[GUEST]B.TXT; (VAX/VMS V4.6) */
   if(O.bad){err('%COPY-'+(O.dirx?'F':'E')+'-OPENOUT, error opening '+fullSpec(O)+' as output',O.bad);return} /* the output spec as given: NOSUCHDEV: alone is NOSUCHDEV:[GUEST].; */
@@ -419,7 +426,8 @@ verb('delete',3,function(a,q,raw){
     if(!P.has(T,up(a[0]))){err('%DCL-W-UNDSYM, undefined symbol - check validity and spelling');return} /* no symbol named after it (VAX/VMS V4.6) */
     delete T[up(a[0])];return;
   }
-  if(has(q,'entry')||has(q,'key'))return; /* no queue entries and no key definitions here */
+  if(has(q,'entry')){var j=lpEntry(q,a);if(j)QUEUE.splice(QUEUE.indexOf(j),1);return} /* DELETE/ENTRY=n SYS$PRINT: a job taken off the queue */
+  if(has(q,'key'))return; /* no key definitions here */
   if(!a.length){need(raw,'_File: ');return}
   list(a).forEach(function(spec){
     var S=parse(spec);
@@ -468,7 +476,7 @@ verb('dismount',4,function(a,q,raw){
   if(d==='DUA0:'||d==='DUA1:'&&!DUA1OFF){ /* both mounted /SYSTEM: SYSNAM is needed first (VAX/VMS V4.6) */
     if(!bypass()){err('%SYSTEM-F-NOSYSNAM, operation requires SYSNAM privilege');return} /* FIELD has no SYSNAM either */
     if(d==='DUA0:'){err('%DISM-F-SYSDEV, The system device cannot be dismounted');return}
-    DUA1OFF=true;return; /* USERDISK, whose files are not kept here, until the next start */
+    DUA1OFF=true;delete LNM.system['DISK$USERDISK'];return; /* USERDISK, whose files are not kept here, until the next start; its DISK$ name goes with it */
   }
   if(d==='MUA0:'||d==='DUA1:'){err('%SYSTEM-F-DEVNOTMOUNT, device is not mounted');return}
   err('%SYSTEM-W-NOSUCHDEV, no such device available');
@@ -497,7 +505,7 @@ verb('create',2,function(a,q,raw){
   }
   var C=parse(a[0]);
   if(C.kind==='tt'){readTT(function(l){P.typeLine(l)});return} /* to the terminal: each line typed back as it is written (VAX/VMS V4.6) */
-  if(rec(C)){P.input([],function(){});return} /* to the null device, or the printer: read and gone (VAX/VMS V4.6) */
+  if(rec(C)){P.input([],function(L){if(C.kind==='lp'&&Array.isArray(L))lpWrite(L)});return} /* to the null device, or the printer: read and gone, or printed (VAX/VMS V4.6, r7-vms/vax/f9a.lpt) */
   if(C.bad){err('%CREATE-E-OPENOUT, error opening '+fullSpec(C)+' as output',C.bad);return} /* before any line is read (VAX/VMS V4.6) */
   P.input([],function(L){writeNew(a[0],L)});
 },['directory','log','owner_uic','protection','volume','version_limit']);
@@ -569,7 +577,7 @@ verb('edit',2,function(a,q,raw,buf){ /* EDT, in its line mode. buf: a buffer for
       var c=up(text.trim()),m;
       if(/^(EXIT|EX|QUIT|QUI)$/.test(c))jend();
       if(buf&&(c==='EXIT'||c==='EX'||c==='QUIT'||c==='QUI')){buf.done(c.charAt(0)==='E'?B.map(function(x){return x.t}):null);return}
-      if((c==='EXIT'||c==='EX')&&none&&!tty){P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'));return} /* the null device or the printer: written there, NL:[]A.TXT; 1 line (VAX/VMS V4.6) */
+      if((c==='EXIT'||c==='EX')&&none&&!tty){if(r.S.kind==='lp')lpWrite(B.map(function(x){return x.t}));P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'));return} /* the null device or the printer: written there, NL:[]A.TXT; 1 line (VAX/VMS V4.6) */
       if((c==='EXIT'||c==='EX')&&tty){
         P.say(B.map(function(x){return x.t}));
         rest(function(i){P.typeLine(B[i].t)},function(){P.typeLine(recSpec(r.S)+' '+(B.length?plural(B.length,'line'):'No lines'))});
@@ -624,8 +632,14 @@ verb('set',3,function(a,q,raw){
   if(w==='on'||w==='noon'){var fr=procTop();if(fr)fr.noon=w==='noon';return} /* the level's ON checks on or off */
   if(abbr(w,'control',3)||abbr(w,'nocontrol',5)){if(/Y/i.test(val||'Y'))NOCTLY=w.charAt(0)==='n';return} /* SET NOCONTROL=Y: CTRL/Y is echoed, and a procedure goes on (VAX/VMS V4.6, r7-vms/vax/f16b.txt) */
   if(abbr(w,'terminal',3))return;
+  if(abbr(w,'queue',1)){ /* SET QUEUE/ENTRY=n/RELEASE: a held job printed; /HOLD: held again, if it waits (VAX/VMS V4.6, r7-vms/vax/f18a.txt) */
+    if(!has(q,'entry'))return;
+    var j=lpEntry(q,a.slice(1));if(!j)return;
+    if(has(q,'release')&&j.state==='Holding')lpRun(j);else if(has(q,'hold')&&j.state)j.state='Holding';
+    return;
+  }
   err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+up(a[0]||'')+'\\');
-},function(a){var w=(a[0]||'').toLowerCase().split('=')[0];return abbr(w,'terminal',3)?null:abbr(w,'prompt',3)?['carriage_control']:abbr(w,'password',3)?['generate','secondary','system']:abbr(w,'protection',4)?['default','confirm','log','backup','before','by_owner','created','exclude','expired','modified','since']:[]});
+},function(a){var w=(a[0]||'').toLowerCase().split('=')[0];return abbr(w,'terminal',3)?null:abbr(w,'prompt',3)?['carriage_control']:abbr(w,'password',3)?['generate','secondary','system']:abbr(w,'protection',4)?['default','confirm','log','backup','before','by_owner','created','exclude','expired','modified','since']:abbr(w,'queue',1)?['entry','release','hold','after','burst','characteristics','copies','flag','form','job_count','lowercase','name','parameters','passall','priority','requeue','setup','spool','trailer']:[]});
 /* SET PROTECTION=(S:RWED,O:RWED,G:RE,W) file-spec[,...]: the newest version of each file, unless a version is given;
    /DEFAULT sets the process's default protection, and takes no file */
 var DEFPROT='(S:RWED,O:RWED,G:RE,W)';
@@ -777,6 +791,7 @@ function showLogical(names,q){
       Object.keys(LNM[t]).sort().forEach(function(n){ /* two blanks in, here; SYS$OUTPUT in both its modes (VAX/VMS V4.6, r7-vms/vax/f17a.txt) */
         var x=lnmLine(t,n).slice(1);
         if(t==='process'&&n==='SYS$OUTPUT')L.push(x.replace('" =','" [super] ='),x.replace('" =','" [exec] ='));else L.push(x);
+        L.push.apply(L,lnmMore(t,n));
       });
     });
     say(L);return;
@@ -784,7 +799,7 @@ function showLogical(names,q){
   names.forEach(function(n){
     var re=wild(n),hit=false;
     tabs.forEach(function(t){
-      Object.keys(LNM[t]).sort().filter(function(k){return re.test(k)}).forEach(function(k){hit=true;P.typeLine(lnmLine(t,k)+' ('+TABNAME[t]+')')});
+      Object.keys(LNM[t]).sort().filter(function(k){return re.test(k)}).forEach(function(k){hit=true;P.typeLine(lnmLine(t,k)+' ('+TABNAME[t]+')');lnmMore(t,k).forEach(function(l){P.typeLine(l)})});
     });
     if(!hit)err('%SHOW-S-NOTRAN, no translation for logical name '+n);
   });
@@ -796,12 +811,27 @@ function lnmTable(q){
   if((t==='system'||t==='group')&&!rootish()){err('%SYSTEM-F-NOPRIV, no privilege for attempted operation');return null}
   return t;
 }
+/* a name's equivalences and attributes, beside the table's NAME -> first equivalence (out of sight of Object.keys): {v: the
+   first, as the table has it (the rest stand only while it does), vals, mode, conc, term}. DEFINE "a","b" makes two
+   equivalences, SHOW LOGICAL listing the second as a TAB and "= " (VAX/VMS V4.6, r7-vms/vax/f18b.txt) */
+function lnmX(t){var T=LNM[t];if(!T.$a)Object.defineProperty(T,'$a',{value:{}});return T.$a}
+function equivs(value){ /* "aa","bbb" or A,B: each, as DEFINE takes it */
+  var V=[],cur='',q=false;
+  for(var i=0;i<value.length;i++){var c=value.charAt(i);if(c==='"')q=!q;if(c===','&&!q){V.push(cur);cur='';continue}cur+=c}
+  V.push(cur);
+  V=V.filter(function(x){return x.trim()!==''});
+  return V.length?V.map(literal):[literal(value)];
+}
+function lnmMore(t,n){var x=lnmX(t)[n];return x&&x.v===LNM[t][n]?x.vals.slice(1).map(function(v){return '\t= "'+v+'"'}):[]}
 function defineName(name,value,q){
   var t=lnmTable(q);if(!t)return;
-  var n=up(name).replace(/:$/,''),v=literal(value);
+  var n=up(name).replace(/:$/,''),V=equivs(value),v=V[0];
   if(!/^[A-Z0-9$_]{1,255}$/.test(n)){err('%DCL-W-IVKEYW, unrecognized keyword - check validity and spelling',' \\'+n+'\\');return}
   if(P.has(LNM[t],n))P.typeLine('%DCL-I-SUPERSEDE, previous value of '+n+' has been superseded');
   LNM[t][n]=v;
+  var tr=up(q.filter(function(x){var k=x.split('=')[0];return k&&'translation_attributes'.indexOf(k)===0}).map(function(x){return x.split('=').slice(1).join('=')}).join(','));
+  lnmX(t)[n]={v:v,vals:V,conc:/CONCEALED/.test(tr),term:/TERMINAL/.test(tr), /* /EXECUTIVE_MODE without CMEXEC: supervisor, nothing said (VAX/VMS V4.6, f18b.txt) */
+    mode:has(q,'user_mode')?'USER':has(q,'executive_mode')&&bypass()?'EXECUTIVE':'SUPERVISOR'};
   if(t==='process'&&n==='SYS$DISK')DEFDEV=/:$/.test(v)?v:v+':';
 }
 var LNMQ=['group','job','process','system','table','user_mode','supervisor_mode','executive_mode','log','translation_attributes'];
@@ -976,6 +1006,7 @@ verb('write',2,function(a,q,raw){
   if(PPF.test(n)||f&&f.kind==='tt'){String(o).split('\n').forEach(function(l){P.typeLine(l)});return} /* a new line in it (F$FAO's !/) starts another */
   if(!f){fileFail(CLI.UNDFIL,lab,[UNDFIL]);return}
   if(f.mode==='r'){fileFail(0x18514,lab,['%RMS-F-FAC, record operation not permitted by specified file access (FAC)']);return}
+  if(f.kind==='lp'){lpWrite([String(o)]);return} /* the printer prints it (VAX/VMS V4.6, r7-vms/vax/f17c.lpt) */
   if(f.kind!=='disk')return; /* the null device takes it, and keeps nothing */
   if(qv(QS,'update')){ /* the record READ got last, rewritten: as long as it was */
     if(f.cur<0){fileFail(0x184B4,lab,['%RMS-F-CUR, no current record (operation not preceded by $GET/$FIND)']);return}
@@ -1088,42 +1119,114 @@ function rootish(){return P.st.user===P.profile.rootName||P.st.user===P.profile.
    S:D allows, not the directories (RWE) nor SYSUAF.DAT (RWE,RWE,RWE,) */
 function bypass(){return P.st.user===P.profile.rootName}
 function systemD(e){return bypass()||!(e.node.type==='d'||e.typ==='dir'||e.name==='sysuaf'&&e.typ==='dat')}
-/* PRINT: a job on the queue SYS$PRINT, printing on LPA0: its entry number, and SHOW QUEUE lists it for a while
-   (the messages and the queue's heading as VAX/VMS V4.6 gives them; the job lines from the VMS 5.0 DCL Dictionary). The
-   default file type is LIS */
+/* the line printer, LPA0:, an LP11: capitals only, 132 columns, 66 lines a page (SHOW PRINTER: Uppercase, No Tab, Truncate;
+   VAX/VMS V4.6, r7-vms/vax/f18a.txt). What it has printed is kept in this browser, as the paper would be, and SET-UP's FILES
+   page offers it as LPA0.LIS: the bytes the printer was sent, as SIMH's printer file has them. Written to as a device
+   (COPY, CREATE, APPEND, EDIT's EXIT, OPEN/WRITE onto LPA0:) each record goes as a line feed and the record (r7-vms/vax/f9a.lpt,
+   f10a.lpt, f17c.lpt); a PRINT job's file starts on a new page, a form feed, with a line feed between records and a form feed
+   in place of one after every 60 lines (the form DEFAULT's 66 less its bottom margin of 6), none with /NOFEED, a blank line
+   between records with /SPACE, each file /COPIES times over; a tab is blanks to the next eighth column, a record is cut at
+   132 (r7-vms/vax/f18a.lpt). Not done: /FLAG, /BURST and /TRAILER pages (their letters, file names drawn large, are not
+   all known: r7-vms/vax/f18a.lpt, f18d.lpt) */
+var LPKEY='vms/lpa0',LPMAX=262144,LP=null;
+function lpText(){if(LP===null){var s=P.saved(LPKEY);LP=typeof s==='string'?s:''}return LP}
+function lpOut(s){
+  LP=lpText()+s;
+  if(LP.length>LPMAX){var j=LP.indexOf('\f',LP.length-LPMAX);LP=LP.slice(j>=0?j:LP.length-LPMAX)} /* the oldest pages go, past what the browser is asked to keep */
+  if(P.profile.persist!==false)P.save(LPKEY,LP);
+}
+function lpLine(r){
+  var o='';for(var i=0;i<r.length;i++){var c=r.charAt(i);if(c==='\t'){do o+=' ';while(o.length%8)}else o+=c}
+  return o.replace(/[a-z]/g,function(c){return c.toUpperCase()}).slice(0,132);
+}
+function lpWrite(L){if(L.length)lpOut(L.map(function(r){return '\n'+lpLine(String(r))}).join(''))} /* records written to the device */
+function lpFile(f,o){ /* a file as a PRINT job prints it; /HEADER: at the top of each page the file's name, its date and the
+                          page's number, a blank line and a carriage return, in 60 lines a page, or 66 with /NOFEED (with no
+                          form feed: r7-vms/vax/f18d.lpt; with /SPACE the blank line doubled, f18a.lpt, the lines a page unverified) */
+  var s='\f',n=0,pg=0,per=o.feed?60:66;
+  function head(){pg++;n=o.space?4:2;return (f.spec+' '.repeat(42)+f.date).padEnd(122)+('PAGE '+pg).padEnd(10)+(o.space?'\n\n\n\n':'\n\n')+'\r'}
+  if(o.header)s+=head();
+  f.L.forEach(function(r,i){
+    if(i){n+=o.space?2:1;s+=n>=per&&(o.feed||o.header)?(o.feed?'\f':'\n')+(o.header?head():(n=0,'')):o.space?'\n\n':'\n'}
+    s+=lpLine(String(r));
+  });
+  return s;
+}
+if(P.offerDownload)P.offerDownload({name:'LPA0.LIS',about:'what the line printer has printed',get:function(){return lpText()||null}});
+/* PRINT: a job on the queue SYS$PRINT, printing on LPA0: its entry number, and SHOW QUEUE lists it for a while. The messages,
+   SHOW QUEUE's lines, /HOLD's "holding", /LOWERCASE's "pending" (no printer here has lower case, so it waits), /NOTIFY's
+   "completed", /DELETE, a file not there said and the rest printed, and /QUEUE's CREJOB, as VAX/VMS V4.6 gives them
+   (r7-vms/vax/f18a.txt). The default file type is LIS. /NOTIFY's message comes with the next command once the job is done */
 var QUEUE=[],ENTRY=212;
-function queuePrint(name,blocks){ /* a job of so many blocks on SYS$PRINT, and the job controller's message */
-  QUEUE.push({name:name,user:up(P.st.user),entry:++ENTRY,blocks:blocks,at:now().getTime()});
-  P.typeLine('Job '+name+' (queue SYS$PRINT, entry '+ENTRY+') started on SYS$PRINT');
+function qval(q,name){var v=null;q.forEach(function(x){var k=x.split('=')[0];if(k&&name.indexOf(k.toLowerCase())===0)v=x.split('=').slice(1).join('=')});return v}
+function lpDone(t){ /* the jobs LPA0: has printed by now gone from the queue, and their /NOTIFY messages */
+  QUEUE=QUEUE.filter(function(j){
+    if(j.state||t-j.at<blocksTime(j))return true;
+    if(j.notify&&j.user===up(P.st.user))P.say(['','Job '+j.name+' (queue SYS$PRINT, entry '+j.entry+') completed']);
+    return false;
+  });
+}
+function lpRun(j){ /* the job printed, on the paper at once; on the queue until LPA0: has done the jobs before it, and it */
+  var t=now().getTime();QUEUE.forEach(function(x){if(x!==j&&!x.state)t=Math.max(t,x.at+blocksTime(x))});
+  j.state=null;j.at=t;
+  lpOut(j.files.map(function(f){var s=lpFile(f,j);return new Array(j.copies+1).join(s)}).join(''));
+  if(j.del)j.files.forEach(function(f){var d=f.e.dir;if(d&&d.kids[f.e.key]===f.e.node&&!f.e.node.prot&&P.canWrite(f.path)){gone(f.e.node);delete d.kids[f.e.key]}}); /* /DELETE: the file goes once printed */
+  return t>now().getTime(); /* waits its turn */
 }
 verb('print',2,function(a,q,raw){
   if(!a.length){need(raw,'_File: ');return}
-  var L=[],bad=false;
+  var qn=qval(q,'queue');
+  if(qn!==null&&!/^sys\$print:?$/i.test(qn.trim())){err('%PRINT-F-CREJOB, error creating job','-JBC-E-NOSUCHQUE, no such queue');return} /* LPA0: too */
+  var L=[];
   list(a).forEach(function(spec){
     var S=parse(spec);
     if(!S.dot){S.typ='lis';S.dot=true}
-    if(S.bad){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',S.bad);bad=true;return} /* as its FNF (unverified: the V4.6 seen had no queue manager running) */
+    if(S.bad){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',S.bad);return} /* as its FNF (unverified) */
     var dir=folder(S.abs),M=dir?versions(matches(S,dir),S).filter(function(e){return e.node.type!=='d'}):[];
-    if(!M.length){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',FNF);bad=true;return}
-    if(M.some(function(e){return e.node.prot})){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',PRV);bad=true;return}
-    L=L.concat(M);
+    if(!M.length){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',FNF);return}
+    if(M.some(function(e){return e.node.prot})){err('%PRINT-E-OPENIN, error opening '+fullSpec(S)+' as input',PRV);return}
+    M.forEach(function(e){e.dir=dir});L=L.concat(M);
   });
-  if(bad||!L.length)return;
-  var name=up(L[0].name).slice(0,39)||'JOB',blocks=L.reduce(function(n,e){return n+(Math.ceil(P.fsize(e.node)/512)||1)},0);
-  queuePrint(name,blocks);
+  if(!L.length)return;
+  var nm=qval(q,'name'),cp=parseInt(qval(q,'copies'),10);
+  var j={name:(nm?up(nm.replace(/^"|"$/g,'')):up(L[0].name)).slice(0,39)||'JOB',user:up(P.st.user),entry:++ENTRY,at:now().getTime(),
+    blocks:L.reduce(function(n,e){return n+(Math.ceil(P.fsize(e.node)/512)||1)},0),copies:cp>0?Math.min(cp,255):1,
+    feed:!has(q,'nofeed'),space:has(q,'space'),notify:has(q,'notify'),del:has(q,'delete'),header:has(q,'header'),
+    files:L.map(function(e){var p=P.pathOf(e.node);return {e:e,path:p,L:e.node.bin?[]:P.text(e.node).slice(),spec:'_'+dirName(p.replace(/\/[^\/]*$/,'')||'/','DUA0:')+show(e),date:stamp(new Date(e.node.date||now()))}}),
+    state:has(q,'hold')?'Holding':has(q,'lowercase')?'Pending':null};
+  lpSubmit(j);
 },['after','burst','characteristics','copies','delete','feed','flag','form','header','hold','identify','job_count','lowercase','name','note','notify','operator','pages','parameters','passall','priority','queue','remote','restart','setup','space','trailer','user']);
+function lpSubmit(j){ /* the job on the queue, and the job controller's message */
+  QUEUE.push(j);
+  if(j.state){P.typeLine('Job '+j.name+' (queue SYS$PRINT, entry '+j.entry+') '+j.state.toLowerCase());return}
+  var wait=lpRun(j); /* behind a job LPA0: is still printing: "pending" (VAX/VMS V4.6, r7-vms/vax/f18d.txt) */
+  P.typeLine('Job '+j.name+' (queue SYS$PRINT, entry '+j.entry+') '+(wait?'pending':'started on SYS$PRINT'));
+}
+function queuePrint(name,blocks,L){ /* MAIL's PRINT, as MAIL leaves: the messages printed, a page each (their layout unverified) */
+  lpSubmit({name:name,user:up(P.st.user),entry:++ENTRY,at:now().getTime(),blocks:blocks,copies:1,feed:true,
+    files:(L||[]).map(function(m){return {e:{},L:m}}),state:null});
+}
 function showQueue(name){
   if(name&&!/^sys\$print:?$/i.test(name)&&!/^lpa0:?$/i.test(name)){err('%JBC-E-NOSUCHQUE, no such queue');return}
-  var t=now().getTime();
-  QUEUE=QUEUE.filter(function(j){return t-j.at<blocksTime(j)}); /* a job is done once LPA0 has printed it */
+  lpDone(now().getTime());
   var L=['Printer queue SYS$PRINT, on LPA0:, mounted form DEFAULT'];
   if(QUEUE.length){
-    L.push('Jobname         Username        Entry      Blocks Status','');
-    QUEUE.forEach(function(j,i){L.push(j.name.padEnd(16)+j.user.padEnd(16)+String(j.entry).padStart(5)+String(j.blocks).padStart(12)+' '+(i?'Pending':'Printing'))});
+    L.push('','  Jobname         Username     Entry  Blocks  Status','  -------         --------     -----  ------  ------');
+    var t=now().getTime();
+    QUEUE.forEach(function(j){L.push('  '+j.name.padEnd(16)+j.user.padEnd(13)+String(j.entry).padStart(5)+String(j.blocks).padStart(8)+'  '+(j.state||(j.at>t?'Pending':'Printing')))}); /* "Printing", and "Pending" for one waiting its turn: unverified (SIMH's printer had printed each at once) */
   }
   say(L);
 }
 function blocksTime(j){return 20000+j.blocks*3000}
+/* DELETE/ENTRY=n [queue] and SET QUEUE/ENTRY=n/RELEASE (or /HOLD) [queue]: a job of the visitor's still on the queue; no such:
+   JBC-E-NOSUCHJOB (VAX/VMS V4.6, r7-vms/vax/f18a.txt) */
+function lpEntry(q,a){
+  var n=parseInt(qval(q,'entry'),10),j=QUEUE.filter(function(x){return x.entry===n&&(x.user===up(P.st.user)||rootish())})[0];
+  if(a[0]&&!/^sys\$print:?$/i.test(a[0])){err('%JBC-E-NOSUCHQUE, no such queue');return null}
+  lpDone(now().getTime());
+  if(!j||QUEUE.indexOf(j)<0){err('%JBC-E-NOSUCHJOB, no such job');return null}
+  return j;
+}
 /* SEARCH file-spec[,...] string[,...]: the lines with any of the strings in them, in capitals or not (/NOEXACT); for more
    than one file, each file's lines under a row of asterisks and its name. No line: SEARCH-I-NOMATCHES, as VAX/VMS V4.6
    says */
@@ -1176,7 +1279,7 @@ verb('append',2,function(a,q,raw,typed){ /* typed: lines read from the terminal 
   var T=parse(a[1]),dir=!T.bad&&folder(T.abs),o=dir&&versions(matches(T,dir),T)[0];
   if(tty&&!T.bad){readTT(null,function(L){V.append.run(a.map(function(x,i){return i?x:'NL:'}),q,raw,L)});return} /* then as from a file */
   if(T.kind==='tt'){say(add);return} /* onto the terminal: typed (VAX/VMS V4.6) */
-  if(rec(T))return; /* onto the null device, or the printer: nothing said (VAX/VMS V4.6) */
+  if(rec(T)){if(T.kind==='lp')lpWrite(add);return} /* onto the null device, or the printer (printed): nothing said (VAX/VMS V4.6, r7-vms/vax/f9a.lpt) */
   if(T.bad){err('%APPEND-'+(T.dirx?'F':'E')+'-OPENOUT, error opening '+fullSpec(T)+' as output',T.bad);return} /* VAX/VMS V4.6 */
   if(!o||o.node.type==='d'){
     if(has(q,'new_version')){writeNew(T,add);return}
@@ -1439,7 +1542,7 @@ var CLI={UNDFIL:0x38188,IVSYMB:0x38080,CONFLICT:0x38258,USGOTO:0x38148,ONERR:0x3
   SHR={DEVMOUNT:0x68,NOPRIV:0x20,VOLINV:0x250,NOSUCHDEV:0x908,OPENIN:0x1098,OPENOUT:0x10A0,READERR:0x10B0,NOTCOPIED:0x11B8,NOTCMPLT:0x11C0,FILNOTDEL:0x11F0,DELVER:0x1208,SEARCHFAIL:0x1238,DIRNOTCRE:0x12C0},
   FAC={COPY:0x67,DIFF:0x6C,APPEND:0x71,INIT:0x75,HELP:0x76,SET:0x77,SHOW:0x78,EDT:0x85,RENAME:0x90,CREATE:0x91,DELETE:0x93,PURGE:0x93,TYPE:0x95,PRINT:0xBF,SEARCH:0xD7},
   /* as seen after the command: DIRECTORY's NOFILES is RMS's FNF as a warning; SHOW DEVICES says NOSUCHDEV itself */
-  STV={'DIRECT-NOFILES':0x10018290,'SHOW-NOTRAN':0x10788019,'SET-PRONOTCHG':0x10778062,'RENAME-NOTRENAMED':0x1090800A,'SYSTEM-NOSUCHDEV':0x10000908},
+  STV={'PRINT-CREJOB':0x10BF800C,'DIRECT-NOFILES':0x10018290,'SHOW-NOTRAN':0x10788019,'SET-PRONOTCHG':0x10778062,'RENAME-NOTRENAMED':0x1090800A,'SYSTEM-NOSUCHDEV':0x10000908},
   STSEC={'DIRECT-OPENIN':1,'DCL-OPENIN':1,'DCL-ACTIMAGE':1}; /* the value is the message after it: RMS's, or the CLI's (DIRECTORY [NOSUCH]: %X1001C04A, RUN NOSUCH: %X100388B2) */
 function stFrom(M,ok){ /* the first message the command gave: its value (COPY's OPENOUT, not the NOTCOPIED after it) */
   var i=0;while(i<M.length&&!M[i].p)i++;
@@ -1598,7 +1701,7 @@ var LEX={
   MESSAGE:{min:1,max:1,run:function(a){return message(num(a[0]))}},
   USER:{min:0,max:0,run:function(){return '['+up(P.st.user)+']'}}, /* the UIC */
   PROCESS:{min:0,max:0,run:function(){return WHO?WHO.proc:up(P.st.user).slice(0,15)}},
-  TRNLNM:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
+  TRNLNM:{min:1,max:6,run:trnlnm},
   LOGICAL:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
   TYPE:{min:1,max:1,sym:true,run:function(a){var y=lookupSym(a[0]);return !y?'':typeof y.v==='number'?'INTEGER':'STRING'}},
   VERIFY:{min:0,max:2,run:function(a){var was=VERIFY?1:0;if(a.length&&a[0]!==undefined&&a[0]!=='')VERIFY=!!(num(a[0])&1);return was}} /* the old setting; F$VERIFY(0) turns it off as the line it is in is read, before it is shown (VAX/VMS V4.6) */
@@ -1610,6 +1713,82 @@ var LEX={
 function lexTab(s){var T={};s.split('|').forEach(function(x){var i=x.indexOf('='),v=x.slice(i+1);T[x.slice(0,i)]=/^-?(0|[1-9]\d*)$/.test(v)?+v:v});return T}
 function lexFail(v){if(ST.msgs&&!ST.lock){ST.msgs=[];ST.cur=v}} /* a lexical function's failure is DCL's to say: its value, not a utility's (NOSUCHDEV %X00000908, r7-vms/vax/f15b.txt) */
 function lexKey(T,w,f){if(P.has(T,w)||f&&P.has(f,w))return true;keyErr(w);return false}
+/* F$TRNLNM(name[,table[,index[,mode[,case[,item]]]]]): the name looked up in the tables the table name stands for (by
+   default LNM$DCL_LOGICAL: LNM$FILE_DEV, the process, job, group and system tables), the name as it is in capitals unless
+   CASE_SENSITIVE, with no colon taken off; the equivalence at index (0 to 127), or the item asked for; "" for a name not
+   there. With EXECUTIVE (or KERNEL) mode only executive-mode names count, and LNM$DCL_LOGICAL, a supervisor-mode name, is not
+   seen at all. As VAX/VMS V4.6 gives them (r7-vms/vax/f18b.txt); unverified (source, the V4 DCL Dictionary): a table named
+   outright with EXECUTIVE mode, the attributes of TT, SYS$COMMAND, SYS$ERROR, SYS$LOGIN_DEVICE, SYS$SCRATCH, SYS$COMMON
+   and SYS$SPECIFIC, the access mode of the directories' own names, the attributes of an index past the last */
+var LNMDIR={ /* the two directories: name -> its equivalences, or null for a table; [exec] the executive-mode ones that differ */
+  p:function(){return {'LNM$GROUP':[GRPTAB],'LNM$JOB':[JOBTAB],'LNM$PROCESS':['LNM$PROCESS_TABLE'],'LNM$PROCESS_DIRECTORY':null,'LNM$PROCESS_TABLE':null}},
+  s:function(){var D={'LNM$DCL_LOGICAL':['LNM$FILE_DEV'],'LNM$DIRECTORIES':['LNM$PROCESS_DIRECTORY','LNM$SYSTEM_DIRECTORY'],
+    'LNM$FILE_DEV':['LNM$PROCESS','LNM$JOB','LNM$GROUP','LNM$SYSTEM'],'LNM$PERMANENT_MAILBOX':['LNM$SYSTEM'],'LNM$SYSTEM':['LNM$SYSTEM_TABLE'],
+    'LNM$SYSTEM_DIRECTORY':null,'LNM$SYSTEM_TABLE':null,'LNM$TEMPORARY_MAILBOX':['LNM$JOB'],'LOG$GROUP':['LNM$GROUP'],'LOG$PROCESS':['LNM$PROCESS','LNM$JOB'],
+    'LOG$SYSTEM':['LNM$SYSTEM'],'TRNLOG$_GROUP_SYSTEM':['LOG$GROUP','LOG$SYSTEM'],'TRNLOG$_PROCESS_GROUP':['LOG$PROCESS','LOG$GROUP'],
+    'TRNLOG$_PROCESS_GROUP_SYSTEM':['LOG$PROCESS','LOG$GROUP','LOG$SYSTEM'],'TRNLOG$_PROCESS_SYSTEM':['LOG$PROCESS','LOG$SYSTEM']};
+    ['LNM$GROUP_000001','LNM$GROUP_000010',GRPTAB,JOBTAB,'LNM$JOB_8053F450','LNM$JOB_805440B0','LNM$JOB_8054AB20','LNM$JOB_8055B670'].forEach(function(t){D[t]=null}); /* the other jobs' and groups' tables */
+    return D},
+  exec:{'LNM$FILE_DEV':['LNM$SYSTEM'],'LNM$DCL_LOGICAL':undefined}
+};
+function lnmTables(name,exec,depth){ /* a table name -> the tables it stands for: 'process' ... or a directory's name */
+  var P_=LNMDIR.p(),S_=LNMDIR.s();
+  for(var t in TABNAME)if(TABNAME[t]===name)return [t];
+  if(name==='LNM$PROCESS_DIRECTORY'||name==='LNM$SYSTEM_DIRECTORY')return [name];
+  if(P.has(P_,name)&&P_[name]===null||P.has(S_,name)&&S_[name]===null)return []; /* another job's table: nothing of this process's in it */
+  var to=exec&&P.has(LNMDIR.exec,name)?LNMDIR.exec[name]:P.has(P_,name)?P_[name]:P.has(S_,name)?S_[name]:undefined;
+  if(!to||(depth|0)>9)return [];
+  return to.reduce(function(L,x){return L.concat(lnmTables(x,exec,(depth|0)+1))},[]);
+}
+function lnmAttr(t,n){ /* {vals, mode, conc, term, conf} of a name in table t */
+  var x=lnmX(t)[n],v=lnmVal(t,n);
+  if(x&&x.v===LNM[t][n])return Object.assign({},x,{vals:[v].concat(x.vals.slice(1))});
+  var a={vals:[v],mode:'SUPERVISOR',conc:false,term:false};
+  if(t==='process'&&n==='SYS$OUTPUT')a={vals:[v],mode:'SUPERVISOR',conc:true,term:true,conf:true,exec:true,ppf:true}; /* and an executive-mode one */
+  else if(t==='process'&&/^SYS\$(INPUT|COMMAND|ERROR)$/.test(n))a={vals:[v],mode:'EXECUTIVE',conc:true,term:true,ppf:true}; /* ppf: a process-permanent file's, whose equivalence has the file's four bytes in front, which LENGTH counts and VALUE does not show (SYS$OUTPUT: 10) */
+  else if(t==='process'&&/^(SYS\$DISK|TT)$/.test(n)||t==='job'&&/^SYS\$(LOGIN|LOGIN_DEVICE|SCRATCH)$/.test(n))a.mode='EXECUTIVE';
+  else if(t==='system'&&P.has(sysLogicals(),n)){a.mode='EXECUTIVE';a.conc=a.term=/^SYS\$(SYSROOT|COMMON|SPECIFIC)$/.test(n)}
+  return a;
+}
+function trnlnm(a){
+  var name=a[0],tab=a[1]===undefined?'LNM$DCL_LOGICAL':a[1],idx=a[2]===undefined?0:num(a[2]),mode='USER',cs=false,item='VALUE';
+  if(a[3]!==undefined){mode=up(String(a[3]));if(!lexKey({USER:1,SUPERVISOR:1,EXECUTIVE:1,KERNEL:1},mode))return undefined}
+  if(a[4]!==undefined){var c=up(String(a[4]));if(!lexKey({CASE_BLIND:1,CASE_SENSITIVE:1},c))return undefined;cs=c==='CASE_SENSITIVE'}
+  if(a[5]!==undefined){item=up(String(a[5]));if(!lexKey({VALUE:1,ACCESS_MODE:1,CONCEALED:1,CONFINE:1,CRELOG:1,LENGTH:1,MAX_INDEX:1,NO_ALIAS:1,TABLE:1,TABLE_NAME:1,TERMINAL:1},item))return undefined}
+  if(typeof name==='number'||typeof tab==='number')return ''; /* not a string: no such name (F$TRNLNM(1), F$TRNLNM("X",1)) */
+  if(name===''||tab===''){err('%SYSTEM-F-IVLOGNAM, invalid logical name');return undefined}
+  if(idx>127){err('%SYSTEM-F-BADPARAM, bad parameter value');return undefined}
+  if(idx<0)idx=0;
+  var exec=mode==='EXECUTIVE'||mode==='KERNEL',n=cs?name:up(name),hit=null;
+  if(mode!=='KERNEL')lnmTables(up(tab),exec).some(function(t){
+    if(t==='LNM$PROCESS_DIRECTORY'||t==='LNM$SYSTEM_DIRECTORY'){
+      var D=t==='LNM$PROCESS_DIRECTORY'?LNMDIR.p():LNMDIR.s();
+      if(!P.has(D,n))return false;
+      var to=exec&&P.has(LNMDIR.exec,n)?LNMDIR.exec[n]:D[n];
+      if(to===undefined)return false;
+      hit={t:t,a:{vals:to||[''],mode:/^LNM\$(DCL_LOGICAL|FILE_DEV)$/.test(n)&&!exec?'SUPERVISOR':to?'EXECUTIVE':'KERNEL',conc:false,term:false,table:!to}};return true;
+    }
+    if(!P.has(LNM[t],n))return false;
+    var A=lnmAttr(t,n);
+    if(exec&&A.mode!=='EXECUTIVE'&&!A.exec)return false;
+    if(exec&&A.exec)A=Object.assign({},A,{mode:'EXECUTIVE',conf:false});
+    hit={t:TABNAME[t],a:A};return true;
+  });
+  if(!hit)return '';
+  var A=hit.a,v=A.vals[idx];
+  switch(item){
+    case 'VALUE':return v===undefined?'':v;
+    case 'LENGTH':return v===undefined?0:v.length+(A.ppf?4:0);
+    case 'MAX_INDEX':return A.vals.length-1;
+    case 'ACCESS_MODE':return A.mode;
+    case 'TABLE_NAME':return hit.t;
+    case 'CONCEALED':return A.conc?'TRUE':'FALSE';
+    case 'TERMINAL':return A.term?'TRUE':'FALSE';
+    case 'CONFINE':return A.conf?'TRUE':'FALSE';
+    case 'TABLE':return A.table?'TRUE':'FALSE';
+    default:return 'FALSE'; /* CRELOG, NO_ALIAS */
+  }
+}
 var SYI=lexTab('ARCHFLAG=0|CHARACTER_EMULATED=FALSE|CPU=1|DECIMAL_EMULATED=FALSE|D_FLOAT_EMULATED=FALSE|F_FLOAT_EMULATED=FALSE|G_FLOAT_EMULATED=FALSE|'+
   'PAGEFILE_FREE=17840|PAGEFILE_PAGE=20000|SID=20448466|SWAPFILE_FREE=5120|SWAPFILE_PAGE=6400|CLUSTER_FSYSID=000000000000|CLUSTER_FTIME=17-NOV-1858 00:00:00.00|'+
   'CLUSTER_MEMBER=FALSE|CLUSTER_NODES=0|CLUSTER_QUORUM=0|CLUSTER_VOTES=0|NODE_AREA=0|NODE_CSID=00000000|NODE_HWTYPE=V780|NODE_HWVERS=000000000C12010C013804D2|'+
@@ -2321,6 +2500,7 @@ function imageVerb(n,a){
 /* a command: a verb from the table, @file, or a question for the operator */
 P.fallback=function(word,raw){
   if(P.vmsDropped&&P.vmsDropped(raw))return true; /* a failed login: the line is a user name (wreck.js) */
+  if(QUEUE.length)lpDone(now().getTime()); /* PRINT/NOTIFY's message, once its job is done */
   raw=raw.replace(/^([^"!]*(?:"[^"]*"[^"!]*)*)!.*$/,'$1'); /* a comment, outside quotes: no parameter or qualifier */
   var W=raw.trim().split(/\s+/);
   if(/^\$/.test(W[0])){W[0]=W[0].replace(/^\$+/,'');if(!W[0])W.shift()}

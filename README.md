@@ -294,7 +294,9 @@ ending in a newline (LF), in UTF-8, on every machine: on MS-DOS, CP/M, VMS and T
 keeps it, not as their disks held it (CR LF, records). A program whose bytes the machine does not keep, only its size (a
 copy of one of the system's own programs, a 4.3BSD `a.out`), is left out, and the page says so; with no files of the
 visitor's, the page says that instead. The file is made in the page and handed to the browser's own download: nothing
-is sent anywhere. The machines that keep their files their own way (the TRS-80, the Apple, the Commodore, VM/370,
+is sent anywhere. A machine file can list more there with `Phosphor.offerDownload({name, about, get})`, `get()` giving
+the bytes as a string, or null for nothing (VMS offers what its line printer has printed, `LPA0.LIS`). The machines that
+keep their files their own way (the TRS-80, the Apple, the Commodore, VM/370,
 Multics and the bulletin board) have no FILES key, nor has any machine when the site sets `persist: no`.
 
 What CONNECT offers can be changed by a machine or site file, before or after the terminal starts:
