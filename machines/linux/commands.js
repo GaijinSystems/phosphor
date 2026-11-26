@@ -517,7 +517,7 @@ P.versionOf=function(name,args,own){ /* --version or --help given to a program (
 };
 
 /* ---------- the shell ---------- */
-var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','eval','exec','exit','export','false','fg','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
+var BUILTIN=new Set(['.',':','[','alias','bg','break','builtin','cd','command','continue','declare','echo','eval','exec','exit','export','false','fg','getopts','help','history','jobs','kill','let','local','logout','printf','pwd','read','readonly','return','set','shift','shopt','source','test','trap','true','type','typeset','ulimit','umask','unalias','unset','wait']);
 P.builtin=function(w){return BUILTIN.has(w)}; /* the shell's own commands: it forks for none of them */
 BUILTIN.add('hash');
 /* the shells' tables of programs found in PATH (bash 5.2's hashcmd.c and hash.def; dash's exec.c): the name typed, the file a search of PATH
@@ -1130,6 +1130,20 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
   });
   return ok;
 }
+function namerefs(name,W,off){ /* declare -n, typeset -n, local -n: each name made a nameref to the name after its = (none: one to be given later); +n: a variable again, keeping the name as its value (real trixie bash 5.2.37) */
+  var ok=true;
+  W.forEach(function(x){
+    var m=/^([A-Za-z_]\w*)(?:=([\s\S]*))?$/.exec(x);
+    if(!m){err(P.bashAt()+name+": `"+x+"': not a valid identifier");ok=false;return}
+    if(off){P.bashVars.nameref(m[1],false);if(m[2]!==undefined&&P.bashVars.asg(x)===false)ok=false;return}
+    if(m[2]===undefined&&/n/.test(P.bashVars.kind(m[1])||''))return;
+    var t=m[2]===undefined?'':m[2];
+    if(t!==''&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(t)){err(P.bashAt()+name+": `"+t+"': invalid variable name for name reference");ok=false;return}
+    if(t===m[1]){err(P.bashAt()+name+': '+m[1]+': nameref variable self references not allowed');ok=false;return}
+    P.bashVars.nameref(m[1],t);
+  });
+  return ok;
+}
 cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [name ...]','gives each name the value after its =; -a makes an indexed array, -A an associative one, and name=( ... ) gives an array its elements. -p shows each name as a declare command; with no name, lists the variables. -i makes each name an integer: whatever it is set to is worked out as arithmetic first, and += adds; +i takes that away. the other attributes are not kept here.',function(a,raw,w){
   var o='',off='',args=[],help=false;
   w.slice(1).forEach(function(x){if(help)return;if(!args.length&&x==='--help'){help=true;return}if(!args.length&&/^[-+][A-Za-z]+$/.test(x)){if(x.charAt(0)==='-')o+=x.slice(1);else off+=x.slice(1)}else args.push(x)});
@@ -1155,6 +1169,7 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
     lines(Object.keys(E).concat(arr).filter(function(k,i,L){return L.indexOf(k)===i}).sort().filter(function(k){return arr.indexOf(k)<0||P.bashVars.value(k)!==null}).map(function(k){return k+'='+(arr.indexOf(k)>=0?P.bashVars.value(k):E[k])}));
     return;
   }
+  if(/n/.test(o+off)){if(!namerefs(w[0],args,off.indexOf('n')>=0&&o.indexOf('n')<0))P.status(1);return}
   if(!assigns(w[0],args,decl,int))P.status(1);
 });
 cmd('readonly','','mark shell variables as unchangeable','readonly [-aAf] [name[=value] ...] or readonly -p','gives each name the value after its =; that it may not be changed is not kept here.',function(a,raw,w){
@@ -1167,6 +1182,7 @@ cmd('local','','define local variables','local [option] name[=value] ...','makes
   var W=w.slice(1).filter(function(x){return !/^[-+][A-Za-z]+$/.test(x)});
   if(!W.length){if(!P.bourne.dash())P.fn.locals().forEach(function(n){var t=declared(n);P.typeLine(t===null?'declare -- '+n:t)});return} /* bash: the function's own, as declare -p shows them */
   W.forEach(function(x){var m=/^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?=|$)/.exec(x);if(m)P.fn.local(m[1])});
+  if(!P.bourne.dash()&&w.slice(1).some(function(x){return /^-[A-Za-z]*n/.test(x)})){if(!namerefs('local',W))P.status(1);return}
   if(!assigns('local',W,null))P.status(1);
 });
 /* bash's printf builtin (printf.def): the format's backslash escapes, %s %b %q %c %d %i %o %u %x %X %e %f %g and %%, with flags, widths and
@@ -1340,6 +1356,7 @@ cmd('unset','','unset values and attributes of shell variables and functions','u
     if(dash&&!/^[A-Za-z_]\w*$/.test(k)){stop=true;P.failed(P.bashAt()+'unset: '+k+': bad variable name',2);if(!P.subExit(['2'])&&P.inScript())P.loop('exit');P.queue(function(){P.status(2)});return} /* dash's unsetvar: a name that is no variable name is sh_error's, status 2, which ends a script and the line (real trixie dash 0.5.12) */
     if(!/v/.test(fl)&&!P.bourne.dash()&&P.fn.has(k)&&P.bashVars.value(k)===null&&!P.bashVars.kind(k)){P.fn.unset(k);return}
     if(!dash&&!/v/.test(fl)&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(k))return; /* bash: a name that is no identifier is taken for a function's, silently, unless -v (real trixie: unset 1abc, unset x --help: status 0; unset -v 1abc: not a valid identifier) */
+    if(!dash&&/n/.test(fl)&&/n/.test(P.bashVars.kind(k)||'')){P.bashVars.nameref(k,null);return} /* unset -n: the nameref itself */
     if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
   if(bad&&!stop)P.status(1);
 });
