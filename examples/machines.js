@@ -20,7 +20,7 @@ Phosphor.machines({
   starter:{name:'starter machine, five commands',year:1984,dir:'examples/starter',files:['machine.js','commands.js','shell.js']},
   tops20:{name:'decsystem-2060, tops-20 v6.1',year:1986,dir:'examples/tops20-1986',files:['shell.js','later.js','machine.js','fs.js','commands.js','wreck.js']},
   c128:{name:'commodore 128, basic 7.0',year:1986,saves:'own',dir:'examples/c128-1986',files:['shell.js','c128.css','machine.js','font.js','editor.js','basic.js','disk.js','games.js','files.js','screen.js']},
-  bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},
+  bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['shell.js','unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},
   dos:{name:'ibm pc/at, ms-dos 3.30',year:1988,dir:'examples/dos-1988',files:['shell.js','machine.js','games/zork.js','fcb.js','fs.js','commands.js']},
   vms:{name:'vax-11/785, vax/vms v4.6',year:1988,dir:'examples/vms-1988',files:['shell.js','later.js','machine.js','fs.js','commands.js','banner.js','wreck.js']},
   bbs:{name:'dial-up bulletin board, 2400 bps',year:1990,saves:'own',dir:'examples/bbs-1990',files:['shell.js','machine.js','modem.js','bbs.js','dialer.js']},
