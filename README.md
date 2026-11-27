@@ -41,7 +41,7 @@ examples/             the example machines: machines.js lists them, one folder f
                         and on some machines bigger programs too
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
-  shared/             games and helpers more than one machine uses
+    unix/               helpers its Unix programs load (diff, pr, more, the manual pages)
 engine/               the terminal itself; you should not need to touch it
   phosphor.css
   phosphor.js
@@ -734,7 +734,7 @@ catalog and offers all of them; with one machine in the list CONNECT is off.
    `name` is what CONNECT shows. `year` is the machine's clock and `{year}`; its
    `installed:` date must fall before that year starts, or on January 1. A machine of today
    can take the visitor's own year with `year:new Date().getFullYear()`, as `linux` does. `files` load in
-   this order, from the folder (a path like `../shared/zork.js` reaches another folder). A `.css`
+   this order, from the folder (a path like `games/zork.js` reaches a folder inside it). A `.css`
    file in `files` is added as a stylesheet before `site/theme.css`, so the site's colours still win.
    Machines are listed oldest first, and CONNECT always lists them by year, whatever order
    a site's `machines:` gives. With no `machine:` setting, the oldest allowed machine is the
@@ -768,8 +768,8 @@ catalog and offers all of them; with one machine in the list CONNECT is off.
 ### Removing a machine
 
 To keep a machine off your site, leave it out of `machines:`. To take it out of the
-template, delete its line from `examples/machines.js` and its folder (not `shared/`, which
-other machines use). `?machine=` with a name that is not in the catalog starts the default
+template, delete its line from `examples/machines.js` and its folder: each machine
+keeps its own copies of what it uses, so no other machine needs it. `?machine=` with a name that is not in the catalog starts the default
 machine.
 
 ### Keeping Linux current
@@ -931,7 +931,7 @@ A game is a file that defines a command, and an entry that names it:
    ```
 
    The first argument is the file, or a list of files that load in order, relative to the
-   machine's folder (`'../shared/x.js'` for a shared one). On V7, 4.3BSD and Linux the `game`
+   machine's folder. On V7, 4.3BSD and Linux the `game`
    helper, defined at the top of that `later.js`, gives the program file its path
    (`/usr/games`), so it shows in `ls` and `which`; a new `later.js` defines its own or calls
    `Phosphor.later` directly.
@@ -955,8 +955,7 @@ game is on every machine.
 
 ### Removing a game
 
-Delete its line from the machine's `later.js` and its file from `games/` (or from `shared/`,
-if no other machine's `later.js` names it). Its entry in `fs.js`, if it has one, keeps the
+Delete its line from the machine's `later.js` and its file from `games/`. Its entry in `fs.js`, if it has one, keeps the
 program file listed; delete that too if you want no trace.
 
 Zork on DOS and CP/M is not a command, so `commands:` can't switch it off: it runs when its

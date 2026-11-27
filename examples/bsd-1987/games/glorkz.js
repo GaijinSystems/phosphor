@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/glorkz.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the game adventure, its cave: the file called glorkz, as NetBSD has it, except that the
    credits at the end of the instructions are in the words 4.3BSD shipped.
    Ported to JavaScript for this terminal from the C in NetBSD's games/adventure, with the

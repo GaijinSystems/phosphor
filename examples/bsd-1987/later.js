@@ -16,7 +16,7 @@ game('rogue.js','rogue',{what:'Exploring The Dungeons of Doom',syn:'rogue [ -r ]
     '',
     'by michael c. toy, kenneth c. r. c. arnold and glenn wichman.'],bugs:[
     'probably infinite (although countably infinite). however, that ice monsters sometimes transfix you permanently is not a bug. it\'s a feature.']},true);
-game(['../shared/glorkz.js','../shared/adventure.js'],'adventure',{what:'an exploration game',syn:'adventure [ savedgame ]',desc:[
+game(['games/glorkz.js','games/adventure.js'],'adventure',{what:'an exploration game',syn:'adventure [ savedgame ]',desc:[
     'the object of the game is to locate and explore colossal cave, find the treasures hidden there, and bring them back to the building with you. the program is your eyes and hands. direct it with commands of one or two words. only the first five letters of each word count.',
     '',
     'written in fortran by will crowther and don woods, and translated to c by jim gillogly. ctrl-c quits, after asking. suspend keeps your game in this browser, under a name you choose, and adventure name resumes it, if you wait.']},true);
