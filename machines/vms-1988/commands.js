@@ -2828,7 +2828,7 @@ function rmsLayout(e){ /* {B: the bytes, to the end of the last block; R: the re
   }
   var MM=n.bin&&e.typ==='mai'&&(P.vmsMailbox.parse(n)||(Array.isArray(n.body)&&!n.body.length?[]:null)); /* (its messages all deleted: the buckets empty) */
   if(MM){B=mailLayout(MM);return {B:B,R:null,used:B.length/512,eof:B.length/512+1,ffb:0,longest:0,idx:{bks:5,mrs:2048,deq:15,map:7,pieces:true}}} /* a mail file: indexed (mailLayout) */
-  if(n.bin&&P.pathOf(n).replace(/;\d+$/,'')==='/sys0/sysexe/sysuaf.dat'&&realBlock(e,0)){ /* SYSUAF.DAT as installed: indexed (VAX/VMS V4.6, r7-vms/vax/g3ve.txt) */
+  if(n.bin&&P.pathOf(n).replace(/;\d+$/,'')==='/sys0/sysexe/sysuaf.dat'&&(!P.vmsBlocks||realBlock(e,0))){ /* SYSUAF.DAT as installed: indexed (VAX/VMS V4.6, r7-vms/vax/g3ve.txt); blocks.js not loaded yet: the report and FDL need only this layout, not its blocks (g4v1.txt) */
     var ku=vblocks(n);for(var iu=0;iu<ku;iu++)B=B.concat(record(e,iu));return {B:B,R:null,used:ku,eof:ku+1,ffb:0,longest:0,idx:{bks:3,mrs:1412,deq:3,map:2,uaf:true}}}
   if(n.bin){var k=vblocks(n);for(var i=0;i<k;i++)B=B.concat(record(e,i));return {B:B,R:null,used:k,eof:k+1,ffb:0,longest:512,fixed:true}} /* EOF in the block after the last, at byte 0 (VAX/VMS V4.6: TYPE.EXE's End-of-File VBN 56, EDT.EXE's End of file block 6, r7-vms/vax/g2ve.txt, g3vb.txt) */
   var longest=0;
@@ -2948,8 +2948,11 @@ function anlRms(e,S,q,raw){
     prot=['System','Owner','Group','World'].map(function(w,i){return w+': '+(pc[i]||'').slice(2)}).join(', '),
     alq=F.ALQ,d=absTime(n.date||P.systemDate),
     fmt=X.fixed?'fixed':X.vfc?'variable-with-fixed-control':'variable',att=X.fixed||n.type==='d'?'':X.vfc?'print':'carriage-return'; /* (VAX/VMS V4.6, r7-vms/vax/g2ve.txt: V.DAT, TYPE.EXE) */
-  if(has(q,'fdl')){ /* NAME.FDL, nothing said */
-    var u=uicOf(n.owner||'guest'),T=parse(e.name+'.fdl');
+  if(has(q,'fdl')){ /* NAME.FDL (or /OUTPUT's file, type FDL), nothing said (VAX/VMS V4.6, r7-vms/vax/g4v1.txt) */
+    var u=uicOf(n.owner||'guest'),io=outSpec(q),T=parse(io||e.name+'.fdl');if(io&&!T.dot){T.typ='fdl';T.dot=true}
+    if(X.idx&&X.idx.uaf){writeNew(T,['IDENT\t"'+stamp(now())+':'+P.p2(now().getSeconds())+'\tVAX/VMS ANALYZE/RMS_FILE Utility"','','SYSTEM','\tSOURCE                  VAX/VMS',''].concat(
+      UAFFDL.map(function(l){return l.replace('@A@',alq).replace('@N@',function(){return spec}).replace('@O@','['+u[0].toString(8)+','+u[1].toString(8)+']').replace('@P@','('+prot.toLowerCase().replace(/(\w+): /g,'$1:').replace(/:([a-z]*)/g,function(x,r){return ':'+r.toUpperCase()})+')')})));
+      stOk(0x103B886A);return} /* SYSUAF.DAT: its four keys, and the SIDR error ends the file; $STATUS an error, nothing said */
     if(X.idx&&!X.idx.uaf){writeNew(T,['IDENT\t"'+stamp(now())+':'+P.p2(now().getSeconds())+'\tVAX/VMS ANALYZE/RMS_FILE Utility"','','SYSTEM','\tSOURCE                  VAX/VMS',''].concat(
       mailFdl(X.B.st,spec,'['+u[0].toString(8)+','+u[1].toString(8)+']','('+prot.toLowerCase().replace(/(\w+): /g,'$1:').replace(/:([a-z]*)/g,function(x,r){return ':'+r.toUpperCase()})+')',alq)));stOk(0x103B8009);return}
     writeNew(T,['IDENT\t"'+stamp(now())+':'+P.p2(now().getSeconds())+'\tVAX/VMS ANALYZE/RMS_FILE Utility"','','SYSTEM','\tSOURCE                  VAX/VMS','','FILE',
@@ -3315,6 +3318,35 @@ var UAFANL=(
   'ts: 1|\tNull Character: %X\'00\'|\tKey Size: 8|\tMinimum Record Size: 52|\tIndex Fill Quantity: 1024, Data Fill Quantity: 1024|\tSegment Positions:      44|\tSe'+
   'gment Sizes:           8|\tData Type: unsigned quadword|\tName: "Owner Identifier"|\tFirst Data Bucket VBN: 21|***  VBN 21:  SIDR pointer extends past end of SI'+
   'DR record.|Unrecoverable error encountered in structure of file.').split('|');
+/* ANALYZE/RMS_FILE/FDL of SYSUAF.DAT as installed, after its IDENT and SYSTEM: the analysis stops at key 3's SIDR error, which ends the
+   file (VAX/VMS V4.6, r7-vms/vax/g4v1.txt); @A@ @N@ @O@ @P@ its allocation, name, owner and protection */
+var UAFFDL=(
+  'FILE|\tALLOCATION              @A@|\tBEST_TRY_CONTIGUOUS     yes|\tBUCKET_SIZE             3|\tCLUSTER_SIZE            2|\tCONTIGUOUS              no|\tEXTE'+
+  'NSION               3|\tGLOBAL_BUFFER_COUNT     0|\tNAME                    "@N@"|\tORGANIZATION            indexed|\tOWNER                   @O@|\tPROTECT'+
+  'ION              @P@||RECORD|\tBLOCK_SPAN              yes|\tCARRIAGE_CONTROL        none|\tFORMAT                  variable|\tSIZE                    141'+
+  '2||AREA 0|\tALLOCATION              9|\tBUCKET_SIZE             3|\tEXTENSION               3||AREA 1|\tALLOCATION              3|\tBUCKET_SIZE            '+
+  ' 3|\tEXTENSION               3||AREA 2|\tALLOCATION              12|\tBUCKET_SIZE             2|\tEXTENSION               12||KEY 0|\tCHANGES              '+
+  '   no|\tDATA_KEY_COMPRESSION    yes|\tDATA_RECORD_COMPRESSION yes|\tDATA_AREA               0|\tDATA_FILL               100|\tDUPLICATES              no|\tI'+
+  'NDEX_AREA              1|\tINDEX_COMPRESSION       yes|\tINDEX_FILL              100|\tLEVEL1_INDEX_AREA       1|\tNAME                    "Username"|\tNUL'+
+  'L_KEY                no|\tPROLOG                  3|\tSEG0_LENGTH             32|\tSEG0_POSITION           4|\tTYPE                    string||KEY 1|\tCHAN'+
+  'GES                 yes|\tDATA_KEY_COMPRESSION    no|\tDATA_AREA               2|\tDATA_FILL               100|\tDUPLICATES              yes|\tINDEX_AREA  '+
+  '            2|\tINDEX_COMPRESSION       no|\tINDEX_FILL              100|\tLEVEL1_INDEX_AREA       2|\tNAME                    "UIC"|\tNULL_KEY            '+
+  '    no|\tSEG0_LENGTH             4|\tSEG0_POSITION           36|\tTYPE                    bin4||KEY 2|\tCHANGES                 yes|\tDATA_KEY_COMPRESSION '+
+  '   no|\tDATA_AREA               2|\tDATA_FILL               100|\tDUPLICATES              yes|\tINDEX_AREA              2|\tINDEX_COMPRESSION       no|\tIND'+
+  'EX_FILL              100|\tLEVEL1_INDEX_AREA       2|\tNAME                    "Extended User Identifier"|\tNULL_KEY                no|\tSEG0_LENGTH      '+
+  '       8|\tSEG0_POSITION           36|\tTYPE                    bin8||KEY 3|\tCHANGES                 yes|\tDATA_KEY_COMPRESSION    no|\tDATA_AREA         '+
+  '      2|\tDATA_FILL               100|\tDUPLICATES              yes|\tINDEX_AREA              2|\tINDEX_COMPRESSION       no|\tINDEX_FILL              100|'+
+  '\tLEVEL1_INDEX_AREA       2|\tNAME                    "Owner Identifier"|\tNULL_KEY                yes|\tNULL_VALUE              0|\tSEG0_LENGTH           '+
+  '  8|\tSEG0_POSITION           44|\tTYPE                    bin8||ANALYSIS_OF_AREA 0|\tRECLAIMED_SPACE         0||ANALYSIS_OF_AREA 1|\tRECLAIMED_SPACE     '+
+  '    0||ANALYSIS_OF_AREA 2|\tRECLAIMED_SPACE         0||ANALYSIS_OF_KEY 0|\tDATA_FILL               99|\tDATA_KEY_COMPRESSION    73|\tDATA_RECORD_COMPRESSI'+
+  'ON 67|\tDATA_RECORD_COUNT       7|\tDATA_SPACE_OCCUPIED     3|\tDEPTH                   1|\tINDEX_COMPRESSION       85|\tINDEX_FILL              1|\tINDEX_S'+
+  'PACE_OCCUPIED    3|\tLEVEL1_RECORD_COUNT     1|\tMEAN_DATA_LENGTH        644|\tMEAN_INDEX_LENGTH       34||ANALYSIS_OF_KEY 1|\tDATA_FILL               9|\t'+
+  'DATA_KEY_COMPRESSION    0|\tDATA_RECORD_COUNT       6|\tDATA_SPACE_OCCUPIED     2|\tDEPTH                   1|\tDUPLICATES_PER_SIDR     0|\tINDEX_COMPRESSI'+
+  'ON       0|\tINDEX_FILL              2|\tINDEX_SPACE_OCCUPIED    2|\tLEVEL1_RECORD_COUNT     1|\tMEAN_DATA_LENGTH        14|\tMEAN_INDEX_LENGTH       6||AN'+
+  'ALYSIS_OF_KEY 2|\tDATA_FILL               11|\tDATA_KEY_COMPRESSION    0|\tDATA_RECORD_COUNT       6|\tDATA_SPACE_OCCUPIED     2|\tDEPTH                   '+
+  '1|\tDUPLICATES_PER_SIDR     0|\tINDEX_COMPRESSION       0|\tINDEX_FILL              2|\tINDEX_SPACE_OCCUPIED    2|\tLEVEL1_RECORD_COUNT     1|\tMEAN_DATA_LE'+
+  'NGTH        18|\tMEAN_INDEX_LENGTH       10|***  VBN 21:  SIDR pointer extends past end of SIDR record.|Unrecoverable error encountered in structure of'+
+  ' file.').split('|');
 function mailBlocks(L){return mailPack(L).blocks} /* the file's size, in blocks: 34 for a few messages (VAX/VMS V4.6), more past three buckets' worth (unverified) */
 function mailWrite(u,L){
   var p=mailPath(u);if(!p)return;
