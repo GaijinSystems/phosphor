@@ -14,7 +14,7 @@ Phosphor.machines({
   v7:{name:'pdp-11/70, version 7 unix',year:1979,default:true,teletype:true,dir:'examples/v7-1979',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
   vm370:{name:'ibm system/370, vm/370 release 6',year:1980,saves:'own',dir:'examples/vm370-1980',files:['shell.js','machine.js','disk.js','cp.js','edit.js','exec.js','sys.js','cms.js','wreck.js']},
   trs80:{name:'trs-80 model iii, trsdos 1.3',year:1981,saves:'own',dir:'examples/trs80-1981',files:['trs80.css','machine.js','basic.js','disk.js','trs80.js']},
-  multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
+  multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['shell.js','machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
   cpm:{name:'s-100 z80, cp/m 2.2',year:1982,dir:'examples/cpm-1982',files:['machine.js','games/zork.js','fcb.js','fs.js','commands.js','wreck.js']},
   apple2:{name:'apple iie, dos 3.3',year:1984,saves:'own',dir:'examples/apple2-1984',files:['machine.js','cpu.js','basic.js','disk.js','apple.js']},
   starter:{name:'starter machine, five commands',year:1984,dir:'examples/starter',files:['machine.js','commands.js','shell.js']},
