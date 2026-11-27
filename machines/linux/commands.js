@@ -3737,12 +3737,12 @@ function unit(x){
 /* systemctl status PID: the unit the process is in. PID 1 is the manager's own scope; the console's login and what runs from it are
    the session's scope (real trixie, booted, as the guest: g2-deb/real/vm1.txt u064-u068, g1-deb/real/vm2.txt t049; its times scaled as
    systemd-analyze's are). True when it was one of those; a service's process is its service's status */
-function pidStatus(x,i){
-  var n=+x,u=UNITS.filter(function(v){return v[2]===n&&v[2]!==553})[0],g=P.profile.user;
+function pidStatus(x,i,say,n0){
+  var n=n0||+x,lines=say||P.say,u=UNITS.filter(function(v){return v[2]===n&&v[2]!==553})[0],g=P.profile.user;
   if(u){P.cmds.systemctl(['status',u[0]]);return true}
   var sh=(P.bourne&&P.bourne.shells?P.bourne.shells():[]).map(function(t){return t.pid}),jb=(P.jobs?P.jobs():[]).map(function(j){return j.pid});
   if(n!==1&&[553,868].concat(sh,jb).indexOf(n)<0)return false;
-  if(i)P.typeLine('');
+  if(i)lines(['']);
   if(n===1){lines(['● init.scope - System and Service Manager','     Loaded: loaded','  Transient: yes','     Active: active (running) since '+stamp(BOOT)+'; '+ago(since()),'       Docs: man:systemd(1)',
     '      Tasks: 1 (limit: 2315)','     Memory: 2.3M (peak: 2.7M)','        CPU: 1.158s','     CGroup: /init.scope','             └─1 /sbin/init']);
     if(P.st.user!=='root')lines(['','Warning: some journal files were not opened due to insufficient permissions.']);return true}
@@ -3764,6 +3764,12 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
   'reboot, poweroff, halt, suspend   shut down and reboot, power off or halt the system, or suspend it; they need root',
   'hibernate, hybrid-sleep   hibernate the system; they fail, as there is no swap space'],function(a,raw,w){
   if(!sdGetopt('systemctl',a))return;
+  /* '.' is in its option string so that a unit beginning with a dash (-.mount, -.slice) given without "--" gets getopt's complaint and a
+     hint, the optional argument after the dot as the unit's type (systemctl.c, case '.'; real trixie: g9-deb/vm/out/out.tsv s06, s11) */
+  for(var di=0;di<a.length&&a[di]!=='--';di++){var dw=a[di];if(!/^-[^-]/.test(dw))continue;
+    for(var dk=1;dk<dw.length;dk++){var dc=dw.charAt(dk);
+      if(dc==='.'){sdErr("systemctl: invalid option -- '.'");sdErr('Hint: to specify units starting with a dash, use "--":');sdErr('      systemctl [OPTIONS...] COMMAND -- -.'+(dw.slice(dk+1)||'mount')+' ...');P.status(1);return}
+      if('CtpPsHMno'.indexOf(dc)>=0){if(dk===dw.length-1)di++;break}}}
   /* getopt_long's options that take an argument (-t TYPE, -p NAME, -P NAME, -s SIGNAL, -o MODE, -n LINES, -H HOST, -M MACHINE): the next
      word is theirs. -n's must be a number, -t's a unit type or load state (real trixie, booted: g1-deb/real/vm1.txt s28, vm2.txt t047, t048) */
   var a2=[];
@@ -3821,13 +3827,33 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     return;
   }
   if(verb==='status'||verb==='is-active'){
-    names.forEach(function(x,i){
-      if(verb==='status'&&/^\d+$/.test(x)&&pidStatus(x,i))return;
-      var u=unit(mangle(x));
-      if(!u&&/^\d+$/.test(x)&&verb==='status'&&!P.procs().some(function(p){return String(p.pid)===x})){sdErr('PID '+x+" doesn't exist or is already gone.");P.queue(function(){P.status(1)});return}
-      if(!u){if(verb==='is-active')P.typeLine('inactive');else sdErr('Unit '+mangle(x)+' could not be found.');P.queue(function(){P.status(verb==='is-active'?3:4)});return} /* after the line, which sets 1 */
+    /* the other units (devices, sockets, mounts, targets, timers, slices, the other services) are sdunits.js's (D.sdStatus); a pattern is
+       mangled as a name (a .service suffix when it has none) and matched against the loaded units; a template is an error that ends it
+       (real trixie, booted: g9-deb/vm/out/out.tsv s20, m01, m02, B1, R0; systemctl-show.c: the first unit's nonzero status is the command's) */
+    if(verb==='status'&&names.some(function(x){return !/^\d+$/.test(x)&&!unit(mangle(x))})&&(!D.sdStatus||!D.sdCal)){
+      P.queue(function(){var L=(D.sdStatus?[]:['sdunits.js']).concat(D.sdCal?[]:['progargs.js','sysargs.js']);return P.load(L)});P.queue(statusOf);return}
+    statusOf();return;
+  }
+  function statusOf(){
+    var rc=0,stop=false,lines=P.say,C={full:!!(o.L.full||o.has('l')),lines:typeof o.L.lines==='string'?parseInt(o.L.lines,10):10,root:P.st.user==='root',np:o.L['no-pager']},OUT=null;
+    var N2=[];names.forEach(function(x){var m=mangle(x);if(D.sdStatusGlob&&/[*?[]/.test(m))N2=N2.concat(D.sdStatusGlob(m));else N2.push(x)});
+    if(D.sdStatus&&D.sdPagerOn(C.np)&&N2.some(function(x){var m=mangle(x),al=D.sdStatusAlias(m);return !/^\d+$/.test(x)&&!unit(m)&&!unit(al||'')&&D.sdStatusHas(al||m)})){OUT=[];lines=function(L){OUT=OUT.concat(L)}} /* through the pager */
+    var g=P.profile.user,SS=null;
+    C.sess=function(){if(SS)return SS;var me=P.newPid?P.newPid():9999;return SS=[[553,'"login -- '+g+'"'],[868,'-bash']].concat((P.bourne&&P.bourne.shells?P.bourne.shells():[]).map(function(t){return [t.pid,t.bash?'bash':'sh']}),(P.jobs?P.jobs():[]).map(function(j){return [j.pid,j.cmd]}),
+      [[me,'systemctl '+a.map(function(w){return /[\s"]/.test(w)?'"'+w+'"':w}).join(' ')]],OUT?[[me+1,'pager']]:[])}; /* the session's processes, for a slice's tree */
+    N2.forEach(function(x,i){
+      if(stop)return;
+      if(verb==='status'&&/^\d+$/.test(x)&&pidStatus(x,i,lines))return;
+      var u=unit(mangle(x)),n=mangle(x);
+      if(!u&&/^(init|session-1)\.scope$/.test(n)&&pidStatus(x,i,lines,n==='init.scope'?1:868))return;
+      if(!u&&D.sdStatusAlias&&D.sdStatusAlias(n)){n=D.sdStatusAlias(n);u=unit(n)}
+      if(!u&&/@\.\w+$/.test(n)&&D.sdStatus){sdErr('Failed to get properties: Unit name '+n+' is neither a valid invocation ID nor unit name.');rc=1;stop=true;return}
+      var S=!u&&D.sdStatus?D.sdStatus(n,C):null;
+      if(S){if(i)lines(['']);lines(S);if(!rc)rc=S.rc;return}
+      if(!u&&/^\d+$/.test(x)&&verb==='status'&&!P.procs().some(function(p){return String(p.pid)===x})){sdErr('PID '+x+" doesn't exist or is already gone.");if(!rc)rc=1;return}
+      if(!u){if(verb==='is-active')P.typeLine('inactive');else sdErr('Unit '+n+' could not be found.');if(!rc)rc=verb==='is-active'?3:4;return}
       if(verb==='is-active'){P.typeLine(u[2]||u[6]?'active':'inactive');return}
-      if(i)P.typeLine('');
+      if(i)lines(['']);
       var on=!!u[2],t=stamp(BOOT),X=u[6];
       if(X){ /* a oneshot that has done its work: active (exited), and what it ran */
         var last=X.run[X.run.length-1];
@@ -3844,7 +3870,9 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
         if(P.st.user!=='root'&&verb==='status')lines(['','Warning: some journal files were not opened due to insufficient permissions.']);
       }
     });
-    return;
+    if(C.hint)lines(['Hint: Some lines were ellipsized, use -l to show in full.']);
+    if(OUT&&OUT.length)D.sdPg(OUT,C.np);
+    if(rc)P.queue(function(){P.status(rc)}); /* after the lines, which set 1 */
   }
   if(/^(start|stop|restart|reload|enable|disable|mask|unmask|kill|try-restart|reload-or-restart|daemon-reload|edit)$/.test(verb)){
     var x=names[0]?(/\.\w+$/.test(names[0])?names[0]:names[0]+'.service'):'';
@@ -4217,6 +4245,7 @@ var BOOTMORE=['Started exim4.service - exim Mail Transport Agent.','Reached targ
 var BOOTT={'Created slice system-getty.slice - Slice /system/getty.':1758.258,'Created slice system-serial\\x2dgetty.slice - Slice /system/serial-getty.':1761.12,'Reached target cryptsetup.target - Local Encrypted Volumes.':1765.815,'Mounted tmp.mount - Temporary Directory /tmp.':1960.009,'Finished systemd-fsck-root.service - File System Check on Root Device.':1982.692,'Started systemd-journald.service - Journal Service.':2066.212,'Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.':2160.509,'Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.':2209.739,'Started systemd-timesyncd.service - Network Time Synchronization.':2295.508,'Started systemd-udevd.service - Rule-based Manager for Device Events and Files.':2322.819,'Mounted boot-efi.mount - /boot/efi.':2549.839,'Reached target local-fs.target - Local File Systems.':2551.069,'Finished apparmor.service - Load AppArmor profiles.':3902.121,'Started ifup@ens3.service - ifup for ens3.':3937.63,'Started cron.service - Regular background program processing daemon.':3957.898,'Started dbus.service - D-Bus System Message Bus.':4121.36,'Finished networking.service - Raise network interfaces.':4132.073,'Reached target network.target - Network.':4135.224,'Reached target network-online.target - Network is Online.':4136.314,'Starting exim4.service - exim Mail Transport Agent...':4141.486,'Started getty@tty1.service - Getty on tty1.':4224.068,'Started serial-getty@ttyS0.service - Serial Getty on ttyS0.':4234.072,'Started systemd-logind.service - User Login Management.':4234.572,'Started ssh.service - OpenBSD Secure Shell server.':4290.515,'Started exim4.service - exim Mail Transport Agent.':4515.717,'Reached target multi-user.target - Multi-User System.':4517.878,'Reached target graphical.target - Graphical Interface.':4519.006,'Startup finished in 1.311s (kernel) + 3.208s (userspace) = 4.520s.':4520.071,'Starting ssh.service - OpenBSD Secure Shell server...':4147.384,'Server listening on 0.0.0.0 port 22.':4289.472,'Server listening on :: port 22.':4289.758};
 var BOOTSSH={'Started getty@tty1.service - Getty on tty1.':['systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...'],
   'Started ssh.service - OpenBSD Secure Shell server.':['sshd[541]: Server listening on 0.0.0.0 port 22.','sshd[541]: Server listening on :: port 22.']}; /* each before the line named */
+D.sdUnitJournal=function(u,guest){return jFormat(guest?jGuest():sysJournal(u,false,true).map(jRoot),'short',{})};
 function sysJournal(u,kern,ms){ /* the whole journal, as root sees it: the kernel's messages from the boot, systemd's as it started each unit, and the login
                                  on the console (pam_unix, logind, the user's own systemd); -k only the kernel's, -u one unit's */
   var h=P.st.hostname,K=[],S=[],L=[],at=function(t){return (ms?'\u0000'+t+'\u0000':'')+jstamp(new Date(BOOT.getTime()+t))+' '+h+' '},n=0; /* ms: each line with its time in milliseconds in front, for jRoot */
