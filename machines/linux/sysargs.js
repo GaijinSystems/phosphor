@@ -196,7 +196,7 @@ function sdAnalyze(a){
     var U=W.slice(1),L=['The time when unit became active or started is printed after the "@" character.','The time the unit took to start is printed after the "+" character.',''];
     if(!U.length)U=[SDT];
     for(var i=0;i<U.length;i++){
-      var R=CHAIN[U[i]];
+      var R=P.has(CHAIN,U[i])?CHAIN[U[i]]:null; /* P.has: a unit called constructor is not Object's */
       if(!R){if(/\.(service|target|socket|mount|slice|device|timer|path|scope|swap|automount)$/.test(U[i]))continue;say(L);D.sdErr('Failed to get ID: Unit name '+U[i]+' is neither a valid invocation ID nor unit name.');st(0);return} /* g2-deb/real/vm1.txt u173 */
       R.forEach(function(x){L.push((x[0]?'  '.repeat(x[0]-1)+'\u2514\u2500':'')+x[1]+(x[2]!==null?' @'+span(x[2]):'')+(x[3]!==null?' +'+span(x[3]):''))});
     }
@@ -284,7 +284,7 @@ function tbl(H,R,right){ /* a table of systemd's: each column as wide as its wid
   return [D.sdTty()?'\u00054'+h+'\u0005z':h.replace(/ +$/,'')].concat(R.map(row));
 }
 function sdVerbs(c,A,a){
-  var V=SDV[c],bad=function(t){D.sdErr(t);st(1)};
+  var V=P.has(SDV,c)?SDV[c]:null,bad=function(t){D.sdErr(t);st(1)}; /* P.has: toString is an unknown verb, not Object's */
   if(!V){D.unknownVerb(c,Object.keys(SDV));return}
   var now=P.now(),tty=D.sdTty(),B=function(x){return tty?'\u00051'+x+'\u0005z':x};
   if(c==='help'){P.queue(function(){if(!D.helpText)return P.load(['helps.js'])});P.queue(function(){if(D.helpText)D.helpText('systemd-analyze','h')});return}
@@ -331,7 +331,7 @@ function sdVerbs(c,A,a){
     LL.forEach(function(l){P.typeLine(l,'err')});P.typeLine(B('Conditions '+(okAll?'succeeded':'failed')+'.'),'err');st(okAll?0:1);return}
   if(c==='compare-versions'){var cmp=vcmp(A[0],A[1]);
     if(A.length===2){say([(A[0]||"''")+' '+(cmp<0?'<':cmp>0?'>':'==')+' '+(A[1]||"''")]);st(cmp<0?12:cmp>0?11:0);return}
-    var op={lt:'<',le:'<=',eq:'==',ne:'!=',ge:'>=',gt:'>','<':'<','<=':'<=','==':'==','!=':'!=','>=':'>=','>':'>'}[A[1]];if(!op){bad('Unknown operator "'+A[1]+'".');return}
+    var OPS={lt:'<',le:'<=',eq:'==',ne:'!=',ge:'>=',gt:'>','<':'<','<=':'<=','==':'==','!=':'!=','>=':'>=','>':'>'},op=P.has(OPS,A[1])?OPS[A[1]]:null;if(!op){bad('Unknown operator "'+A[1]+'".');return}
     cmp=vcmp(A[0],A[2]);st({'<':cmp<0,'<=':cmp<=0,'==':cmp===0,'!=':cmp!==0,'>=':cmp>=0,'>':cmp>0}[op]?0:1);return}
   if(c==='malloc'){bad("Failed to call GetMallocInfo on 'org.freedesktop.systemd1': Access denied");return}
   if(c==='fdstore'){bad('Failed to call DumpUnitFileDescriptorStore: Access denied');return}

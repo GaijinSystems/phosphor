@@ -412,10 +412,18 @@ function sdGetopt(me,a,each){
   for(i=0;i<s.length;i++){c=s.charAt(i);if(c===':')continue;sh+=c;if(s.charAt(i+1)===':')(s.charAt(i+2)===':'?opt+=c:req+=c)}
   for(i=0;i<a.length;i++){x=a[i];if(x==='--'){W=W.concat(a.slice(i));break}
     if(/^-[^-]/.test(x))for(j=1;j<x.length;j++){c=x.charAt(j);if(opt.indexOf(c)>=0){
-      if(me==='journalctl'&&j===x.length-1&&(c==='n'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(a[i+1]||''))i++; /* -b -1, -n 5: journalctl takes the next word as theirs when it is one */
+      if(nextTheirs(x,j,a[i+1]))i++;
       x=x.slice(0,j+1);break}if(req.indexOf(c)>=0)break}
     W.push(x)}
-  return gopts(me,W,sh,SDOPT[me][1].split(' '),req,each,function(t){err(me+': '+t);P.queue(function(){P.status(1)});return null});
+  var LO=SDOPT[me][1].split(' '),r=gopts(me,W,sh,LO,req,each,function(t){err(me+': '+t);P.queue(function(){P.status(1)});return null});
+  /* getopt_long takes any unique beginning of a long option (--lin=2, --no-pag); the tools read the words again after this, by the
+     full names, so each long option is written out in full in a itself. The words that are an option's argument are left as they are */
+  if(r)for(i=0;i<a.length;i++){x=a[i];if(x==='--')break;var m=/^--([^=]+)(=[\s\S]*)?$/.exec(x);
+    if(m){var nm=function(l){return l.replace(/[=?]$/,'')},L=LO.filter(function(l){return nm(l)===m[1]});if(!L.length)L=LO.filter(function(l){return nm(l).indexOf(m[1])===0});
+      if(L.length===1){a[i]='--'+nm(L[0])+(m[2]||'');if(/=$/.test(L[0])&&m[2]===undefined)i++}continue}
+    if(/^-[^-]/.test(x))for(j=1;j<x.length;j++){c=x.charAt(j);if(opt.indexOf(c)>=0){if(nextTheirs(x,j,a[i+1]))i++;break}if(req.indexOf(c)>=0){if(j===x.length-1)i++;break}}}
+  return r;
+  function nextTheirs(x,j,y){return me==='journalctl'&&j===x.length-1&&(x.charAt(j)==='n'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(y||'')} /* -b -1, -n 5: journalctl takes the next word as theirs when it is one */
 }
 D.sdGetopt=sdGetopt;
 /* polkit's text agent, which systemctl's unit verbs (and logind's, timedated's ... clients) fork and which is not installed: the child's
@@ -4197,7 +4205,7 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
      compile is refused with its words before anything else (real trixie, booted, as the guest: g2-deb/real/vm1.txt u087-u100) */
   var GP=typeof L.g==='string'?L.g:L.grep,re=null;
   if(typeof GP==='string'){var pe=pcreErr(GP),cs=L['case-sensitive'];if(pe){sdErr('Bad pattern "'+GP+'": '+pe);P.status(1);return}
-    try{re=new RegExp(GP,(cs===undefined?/[A-Z]/.test(GP):cs===true||/^(1|yes|y|true|t|on)$/i.test(cs))?'':'i')}catch(e){re=/(?!)/}}
+    try{re=D.safeRe(GP,(cs===undefined?/[A-Z]/.test(GP):cs===true||/^(1|yes|y|true|t|on)$/i.test(cs))?'':'i')}catch(e){re=/(?!)/}} /* D.safeRe: (a+)+$ cannot freeze the page */
   /* what journald is asked to do over Varlink, which the guest may not reach; --flush (and --smart-relinquish-var) quietly done; no notice
      first (real trixie, booted, as the guest: g2-deb/real/vm1.txt u183, u184, u195-u198, u212-u215) */
   if(L.rotate||L.sync||L['relinquish-var']){sdErr('Failed to connect to Varlink socket: Permission denied');P.status(1);return}

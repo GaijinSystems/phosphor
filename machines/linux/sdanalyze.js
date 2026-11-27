@@ -17,7 +17,7 @@ function st(n){P.queue(function(){P.status(n)})}
 function tty(){return D.sdTty()}
 function B(s){return tty()?'\u00051'+s+'\u0005z':s}
 function UL(s){return tty()?'\u00054'+s+'\u0005z':s}
-function glob(p){return new RegExp('^'+p.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$')}
+function glob(p){try{return P.globRe(p)}catch(e){return /(?!)/}} /* a unit name pattern, as fnmatch has it: * ? and [...], and a [ nothing closes is itself; the engine's, which matches through its safe matcher */
 function mangle(x){return /[*?[]/.test(x)||/\.(service|mount|swap|socket|target|device|automount|timer|path|slice|scope)$/.test(x)?x:x+'.service'}
 function fill(L,unit){var boot=D.sdBoot();return L.map(function(l){return l.replace(/\u0001T(\d+)\u0001/g,function(m,us){return D.sdStamp(new Date(boot.getTime()+Math.floor(us/1000)))})
   .replace(/\u0001U/g,P.profile.user).replace(/\u0001I/g,function(){return unit?D.invocation(unit):''})})}

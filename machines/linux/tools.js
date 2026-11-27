@@ -702,6 +702,7 @@ function lzmaOf(u,lv,extreme){
   var o=xzOptions(lv===undefined?6:lv,!!extreme);
   return concat([new Uint8Array([0x5D].concat(le32(Math.pow(2,o.dictPow)),[255,255,255,255,255,255,255,255])),xzLzma1(u,o)]);
 }
+var LZMAX=128<<20; /* the most unlzmaOf gives out, as zstd's OUTMAX */
 function isLzma(u){ /* xz's is_format_lzma: lc/lp/pb that can be, a dictionary of 2^n or 2^n+2^(n-1) bytes, a size unknown or under 256 GiB */
   if(u.length<13||u[0]>224)return false;
   var lc=u[0]%9,lp=Math.floor(u[0]/9)%5;if(lc+lp>4)return false;
@@ -710,12 +711,15 @@ function isLzma(u){ /* xz's is_format_lzma: lc/lp/pb that can be, a dictionary o
   var unk=true;for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
   return unk||(u[12]===0&&u[11]===0&&u[10]===0&&u[9]<64);
 }
-function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt */
+function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt, 'mem'
+  past LZMAX bytes of output (and none of it), where the real program would go on: what the page cannot hold */
   if(!isLzma(u))return {bad:'magic'};
   var pr=u[0],lc=pr%9,lp=Math.floor(pr/9)%5,pb=Math.floor(pr/45),unk=true,size=0;
   for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
   if(!unk)for(k=12;k>=5;k--)size=size*256+u[k];
-  var i=13,over=0,range=0xFFFFFFFF,code=0,D=[];
+  var i=13,over=0,range=0xFFFFFFFF,code=0,D=new Uint8Array(65536),nD=0;
+  function put(b){if(nD===D.length){if(nD>=LZMAX)throw 'mem';var N=new Uint8Array(nD*2);N.set(D);D=N}D[nD++]=b} /* the output, doubled as it fills */
+  function data(){return D.subarray(0,nD)}
   function byte(){if(i>=u.length){over++;i++;return 0}return u[i++]}
   function bit(p,x){
     if(range<16777216){range=range*256;code=code*256+byte()}
@@ -731,37 +735,39 @@ function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' no
   function lend(L,ps){if(!bit(L.c,0))return 2+tree(L.lo,ps*8,3);if(!bit(L.c,1))return 10+tree(L.mid,ps*8,3);return 18+tree(L.hi,0,8)}
   var isMatch=a(192),isRep=a(12),g0=a(12),g1=a(12),g2=a(12),rep0Long=a(192),lit=a(0x300<<(lc+lp)),slot=a(256),spec=a(114),align=a(16),ML=lenc(),RL=lenc();
   var state=0,rep=[0,0,0,0],pm=(1<<pb)-1,lm=(1<<lp)-1;
-  if(byte()!==0)return {bad:'data',data:new Uint8Array(D)};
+  if(byte()!==0)return {bad:'data',data:data()};
   for(k=0;k<4;k++)code=code*256+byte();
+  try{
   for(;;){
-    if(over)return {bad:'eof',data:new Uint8Array(D)};
-    if(!unk&&D.length>=size)break;
-    var pos=D.length,ps=pos&pm,st=state;
+    if(over)return {bad:'eof',data:data()};
+    if(!unk&&nD>=size)break;
+    var pos=nD,ps=pos&pm,st=state;
     if(!bit(isMatch,st*16+ps)){
       var prev=pos?D[pos-1]:0,base=0x300*(((pos&lm)<<lc)+(prev>>(8-lc))),sym=1;
       if(st<7){while(sym<0x100)sym=sym<<1|bit(lit,base+sym)}
       else{var mb=(D[pos-rep[0]-1]||0)<<1,off=0x100;while(sym<0x100){var mbit=mb&off;mb<<=1;var b=bit(lit,base+off+mbit+sym);sym=sym<<1|b;off=b?mbit:off&~mbit}}
-      D.push(sym&255);state=st<4?0:st<10?st-3:st-6;continue;
+      put(sym&255);state=st<4?0:st<10?st-3:st-6;continue;
     }
     var len;
     if(bit(isRep,st)){
-      if(pos===0)return {bad:'data',data:new Uint8Array(D)};
-      if(!bit(g0,st)){if(!bit(rep0Long,st*16+ps)){state=st<7?9:11;D.push(D[pos-rep[0]-1]);continue}}
+      if(pos===0)return {bad:'data',data:data()};
+      if(!bit(g0,st)){if(!bit(rep0Long,st*16+ps)){state=st<7?9:11;put(D[pos-rep[0]-1]);continue}}
       else{var dd;if(!bit(g1,st))dd=rep[1];else{if(!bit(g2,st))dd=rep[2];else{dd=rep[3];rep[3]=rep[2]}rep[2]=rep[1]}rep[1]=rep[0];rep[0]=dd}
       len=lend(RL,ps);state=st<7?8:11;
     }else{
       rep=[0,rep[0],rep[1],rep[2]];len=lend(ML,ps);state=st<7?7:10;
       var sl=tree(slot,Math.min(len-2,3)*64,6),d=sl;
       if(sl>=4){var fb=(sl>>>1)-1;d=(2|(sl&1))*Math.pow(2,fb);if(sl<14)d+=rtree(spec,d-sl-1,fb);else d+=direct(fb-4)*16+rtree(align,0,4)}
-      if(d===0xFFFFFFFF){if(over)return {bad:'eof',data:new Uint8Array(D)};if(!unk&&D.length!==size)return {bad:'data',data:new Uint8Array(D)};break} /* the end-of-payload marker */
+      if(d===0xFFFFFFFF){if(over)return {bad:'eof',data:data()};if(!unk&&nD!==size)return {bad:'data',data:data()};break} /* the end-of-payload marker */
       rep[0]=d;
     }
-    if(rep[0]>=pos)return {bad:'data',data:new Uint8Array(D)};
-    for(var q=0;q<len&&(unk||D.length<size);q++)D.push(D[D.length-rep[0]-1]);
+    if(rep[0]>=pos)return {bad:'data',data:data()};
+    for(var q=0;q<len&&(unk||nD<size);q++)put(D[nD-rep[0]-1]);
   }
-  if(over)return {bad:'eof',data:new Uint8Array(D)};
+  }catch(e){if(e!=='mem')throw e;return {bad:'mem',data:new Uint8Array(0)}}
+  if(over)return {bad:'eof',data:data()};
   if(range<16777216){range=range*256;code=code*256+byte()} /* the range coder's last normalization: where the stream ends (end), and code 0 if it ended right */
-  return over?{bad:'eof',data:new Uint8Array(D)}:{data:new Uint8Array(D),end:i,code:code};
+  return over?{bad:'eof',data:data()}:{data:data(),end:i,code:code};
 }
 
 /* ---------- xz --format=raw: one LZMA2 stream and nothing around it; what follows its end marker is corrupt data ---------- */
@@ -952,7 +958,7 @@ function packMain(kind,me,a,raw,w){
       else if(c==='V'){packVersion(kind,me);return}else if(c==='h'){packHelp(kind,me,false,w[0]);return}
       else{badOpt(kind,me,'-'+c,w[0]);return}}
   }
-  function setFmt(v){var f={auto:'auto',xz:'xz',lzma:'lzma',alone:'lzma',lzip:'lzip',raw:'raw'}[v];if(!f){err(p0()+': '+v+': Unknown file format type');st(1);return false}fmt=f;return true}
+  function setFmt(v){var F={auto:'auto',xz:'xz',lzma:'lzma',alone:'lzma',lzip:'lzip',raw:'raw'},f=P.has(F,v)?F[v]:'';if(!f){err(p0()+': '+v+': Unknown file format type');st(1);return false}fmt=f;return true}
   function xzSet(c,v){if(c==='F')return setFmt(v);if(c==='S')suf=v;else t1=+v===1;return true}
   function needArg(m){err(p0()+': '+m);err(p0()+": Try '"+p0()+" --help' for more information.");st(1)}
   var p=kind==='xz'?p0():me;
@@ -1035,7 +1041,7 @@ function packMain(kind,me,a,raw,w){
         if(kind==='bzip2')err(res.bad==='magic'?me+': '+nm+' is not a bzip2 file.':me+': Data integrity error when decompressing.');
         else if(kind==='xz'){if(res.data&&res.data.length&&!test&&(out||x==='-'))emit(res.data); /* what it decoded before it found the fault is written first */
           var part=res.data&&verbose&&errTty;if(part)xzProg('99.9 %',u.length,res.data.length); /* -v: where it had got to, before and after the message */
-          err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':res.bad==='eof'?'Unexpected end of input':'Compressed data is corrupt'));
+          err(p+': '+(x==='-'?'(stdin)':x)+': '+(res.bad==='magic'?'File format not recognized':res.bad==='lzma'?'Unsupported options':res.bad==='eof'?'Unexpected end of input':res.bad==='mem'?'Cannot allocate memory':'Compressed data is corrupt')); /* mem: liblzma's LZMA_MEM_ERROR (xz 5.8.1 under ulimit -v) */
           if(part)xzProg('99.9 %',u.length,res.data.length)}
         else if(res.bad==='magic')err('zstd: '+nm+': unsupported format');
         else err(nm+' : Decoding error (36) : '+(res.bad==='checksum'?"Restored data doesn't match checksum":res.bad==='dst'?'Destination buffer is too small':res.bad==='mem'?'Allocation error : not enough memory':'Data corruption detected')+' ');

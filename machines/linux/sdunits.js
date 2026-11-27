@@ -21,7 +21,7 @@ function user(t){return t.replace(/\u0001H/g,U.h).replace(/\u0001U/g,P.profile.u
 function page(M,np){P.queue(function(){if(!D.sdPage)return P.load(['helps.js'])});P.queue(function(){if(D.sdPage)D.sdPage(M,M.map(function(l){return l.replace(/\u0005./g,'')}),np);else P.say(M)})}
 var TYPES=['service','mount','swap','socket','target','device','automount','timer','path','slice','scope'];
 function mangle(x){return x.charAt(0)==='/'?(x.replace(/^\/+|\/+$/g,'').replace(/\/+/g,'-')||'-')+'.mount':new RegExp('\\.('+TYPES.join('|')+')$').test(x)||/[*?[]/.test(x)?x:x+'.service'}
-function glob(p){return new RegExp('^'+p.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$')}
+function glob(p){try{return P.globRe(p)}catch(e){return /(?!)/}} /* a unit name pattern, as fnmatch has it: * ? and [...], and a [ nothing closes is itself; the engine's, which matches through its safe matcher */
 function files(n){ /* a unit's files: its own, or its template's for an instance */
   if(P.has(U.c,n))return U.c[n];
   var t=n.replace(/@[^.]*\./,'@.');return t!==n&&P.has(U.c,t)?U.c[t]:null;
