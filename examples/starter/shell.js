@@ -1,9 +1,10 @@
 /* PHOSPHOR-9 terminal: machine "starter", its shell: what a line typed at its prompt does.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
 
-   A machine may bring its own shell, as this one does: Phosphor.shell(factory). The terminal calls factory(K) once, as
-   the machine starts, and the object it returns is the machine's shell. Leave this file out and the machine gets the
-   terminal's built-in shell (the Unix one the examples use, with pipes, variables and scripts).
+   A machine brings its own shell, as this one does: Phosphor.shell(factory). The terminal calls factory(K) once, as
+   the machine starts, and the object it returns is the machine's shell. Leave this file out and the machine has no
+   shell: the glass says "no system installed." The other examples each have a copy of a Unix-like one, with pipes,
+   variables and scripts, in their shell.js.
 
    K is what the terminal lends a shell. This one uses:
      K.CMDS          the commands, by name: what commands.js defines (each run(args, raw, words))

@@ -35,6 +35,7 @@ live/                 YOURS, optional: your own machine, which then runs instead
 examples/             the example machines: machines.js lists them, one folder for each
   machines.js         the catalog: each machine's name, year, folder and files
   v7-1979/            one machine (the default):
+    shell.js            its shell: what a typed line does (a copy of the one the examples share)
     machine.js          its settings and text: self-test, boot log, dmesg, ps
     fs.js               its system folders and files
     commands.js         commands of its own (not every machine has one)
@@ -750,7 +751,8 @@ start is the starter machine, `examples/starter/`: a prompt, five commands (`hel
    not load, is named on the glass.
 4. Change `machine.js` (its settings, banner, boot lines and files), `commands.js` (one
    `Phosphor.command({...})` for each command) and, if you like, `shell.js` (what a typed line does), and reload.
-   Leave `shell.js` out and the machine gets the terminal's built-in Unix-like shell, the one the examples use.
+   Leave `shell.js` out and the machine has no shell: the glass says "no system installed." and SET-UP still
+   works. For the Unix-like shell the examples use, take one of their `shell.js` files instead.
 
 The id (`mine`) is what the browser keeps the visitor's files and saves under, so choose it once. `?machine=` and
 `machines:` still reach the examples (see [Choosing machines](#choosing-machines)).
@@ -762,7 +764,7 @@ The id (`mine`) is what the browser keeps the visitor's files and saves under, s
 2. Add a line for it to `examples/machines.js`:
 
    ```js
-   pdp:{name:'pdp-11/45, sixth edition',year:1975,dir:'examples/pdp-1975',files:['later.js','machine.js','fs.js']},
+   pdp:{name:'pdp-11/45, sixth edition',year:1975,dir:'examples/pdp-1975',files:['shell.js','later.js','machine.js','fs.js']},
    ```
 
    `name` is what CONNECT shows. `year` is the machine's clock and `{year}`; its
@@ -774,6 +776,8 @@ The id (`mine`) is what the browser keeps the visitor's files and saves under, s
    a site's `machines:` gives. `default:true` marks the machine that runs when the site has none of
    its own in `live/` (V7 in the template); with none marked, the oldest is the default.
 3. Change its files:
+   - `shell.js` is its shell, a copy of the one every example has (see [Copies](#copies)): keep it in `files`, or
+     the machine has no shell.
    - `machine.js` is text in the same format as `site/`: settings first, then sections
      (`== banner ==`, `== boot ==`, `== dmesg ==` and the rest). The settings a machine can
      set besides the site's are `installed`, `user`, `homes` or `home`, `case`, `offline`,
@@ -819,6 +823,9 @@ on its own. Every copy starts with a line saying where it came from:
 ```js
 /* origin: phosphor:machines/shared/zmachine.js @ v1.0.0 */
 ```
+
+The shell is one of them: each example's `shell.js` (the starter's aside) is a copy of the shell that was built into
+the engine, with the origin `phosphor:engine/phosphor.js`, so the engine holds only the terminal.
 
 `sh tools/copies.sh` lists every origin and its copies; `sh tools/copies.sh examples/dos-1988/games/zmachine.js`
 lists that file's siblings and shows how each differs from it. Check every copy: a bug found in one may be in
