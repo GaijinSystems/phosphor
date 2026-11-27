@@ -15,7 +15,7 @@ Phosphor.machines({
   vm370:{name:'ibm system/370, vm/370 release 6',year:1980,saves:'own',dir:'examples/vm370-1980',files:['shell.js','machine.js','disk.js','cp.js','edit.js','exec.js','sys.js','cms.js','wreck.js']},
   trs80:{name:'trs-80 model iii, trsdos 1.3',year:1981,saves:'own',dir:'examples/trs80-1981',files:['trs80.css','machine.js','basic.js','disk.js','trs80.js']},
   multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['shell.js','machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
-  cpm:{name:'s-100 z80, cp/m 2.2',year:1982,dir:'examples/cpm-1982',files:['machine.js','games/zork.js','fcb.js','fs.js','commands.js','wreck.js']},
+  cpm:{name:'s-100 z80, cp/m 2.2',year:1982,dir:'examples/cpm-1982',files:['shell.js','machine.js','games/zork.js','fcb.js','fs.js','commands.js','wreck.js']},
   apple2:{name:'apple iie, dos 3.3',year:1984,saves:'own',dir:'examples/apple2-1984',files:['machine.js','cpu.js','basic.js','disk.js','apple.js']},
   starter:{name:'starter machine, five commands',year:1984,dir:'examples/starter',files:['machine.js','commands.js','shell.js']},
   tops20:{name:'decsystem-2060, tops-20 v6.1',year:1986,dir:'examples/tops20-1986',files:['shell.js','later.js','machine.js','fs.js','commands.js','wreck.js']},
