@@ -4034,6 +4034,25 @@ function jRoot(r){ /* one of sysJournal's lines, with the milliseconds after the
   var us=+m[1]*1000;
   return {rt:B+us,mono:us,src:B+us,smono:us,host:m[3],id:m[4],pid:m[5]||'',msg:m[6],line:r.slice(r.indexOf('\u0000',1)+1)};
 }
+/* root's entries with their fields, for -o verbose, export, JSON and with-unit (sdjournal.js: the real root journal's, by program, process and
+   the message or its start; one this machine's journal has that the real one has not keeps the short line): each arrives as it did there,
+   scaled to this boot; with-unit names the process's unit (and its user unit), else the program (journalctl's output_short:
+   unverified (source) for root) */
+function jFields(E){
+  var R=D.sdJournal;if(!R)return E;
+  var h=P.st.hostname,bid=bootId(),g=P.profile.user;
+  E.forEach(function(e){
+    var r=null;for(var i=0;i<R.e.length&&!r;i++){var x=R.e[i];if(x[0]===e.id&&x[1]===e.pid&&e.msg.indexOf(x[2])===0)r=x}
+    if(!r)return;
+    var F=r[7].map(function(k){var s=R.d[k],q=s.indexOf('=');return [s.slice(0,q),s.slice(q+1)]}),H={};F.forEach(function(f){H[f[0]]=f[1]});
+    var V={M:e.msg,H:h,B:bid,S:String(e.src),T:String(e.smono),Y:jstamp(new Date(Math.floor(e.src/1000))).replace(/^(\S+) 0/,'$1  ')+' ',
+      I:invocation(H.UNIT||''),J:invocation(H._SYSTEMD_UNIT||''),U:g}; /* syslog's time: glibc's "%h %e %T " */
+    e.seq=r[3];e.x=r[4];e.mono=r[6]?Math.max(r[6],e.smono):e.smono+r[5];e.rt=e.src+e.mono-e.smono;
+    e.F=F.map(function(f){return [f[0],f[1].replace(/\u0001(.)/g,function(m,c){return V[c]})]});e.J=r[8].map(function(k){return R.d[k]});
+    if(H._SYSTEMD_UNIT)e.unit=H._SYSTEMD_UNIT+(H._SYSTEMD_USER_UNIT?'/'+H._SYSTEMD_USER_UNIT:'');
+  });
+  return E;
+}
 /* the formats: the short ones' time as each asks (the time it was logged; the monotonic one less the delay, -o short-delta's gaps never
    below 0, as with -r), the host left out with --no-hostname, the unit with -o with-unit; verbose, export and JSON with every field or those
    --output-fields names (the cursor, times, numbers and boot always in export and JSON), in the journal's order (JSON's its own), the
@@ -4056,10 +4075,12 @@ function jFormat(J,of,o){
       var w=of==='short-precise'?jstamp(d)+'.'+u6(e.src):of==='short-iso'?iso(d):of==='short-iso-precise'?iso(d).replace(/([+-]\d\d:\d\d)$/,'.'+u6(e.src)+'$1'):
         of==='short-full'||of==='with-unit'?P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+(zone(d)?' '+zone(d):''):of==='short-unix'?Math.floor(e.src/1e6)+'.'+u6(e.src):
         of==='short-monotonic'?'['+mono(e.smono)+']':of==='short-delta'?'['+mono(e.smono)+(prev===null?' '.repeat(16):' <'+mono(Math.max(0,e.smono-prev))+' >')+']':jstamp(d);
-      prev=e.smono;L.push(!e.F&&!o.noHost&&/^(short)?$/.test(of)?e.line:w+' '+who+e.msg);return}
-    if(of==='cat'){if(!want)L.push(e.msg);else pick(e.F).forEach(function(f){L.push(f[1])});return} /* other fields' values: unverified (journalctl.c's output_cat) */
+      prev=e.smono;L.push(e.line!==undefined&&!o.noHost&&/^(short)?$/.test(of)?e.line:w+' '+who+e.msg);return}
+    if(of==='cat'){if(!want||!e.F)L.push(e.msg);else pick(e.F).forEach(function(f){L.push(f[1])});return} /* other fields' values: unverified (journalctl.c's output_cat) */
     if(of==='verbose'){
-      var hd=P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+'.'+u6(e.src)+(zone(d)?' '+zone(d):'');L.push((tty?'\u00054'+hd+'\u0005z':hd)+' ['+cursor(e)+']');
+      /* the time it was logged, or for the kernel's (no _SOURCE_REALTIME_TIMESTAMP) the time it arrived (g4-deb/vm/out/cap/root-verbose.txt) */
+      var vs=e.F.some(function(f){return f[0]==='_SOURCE_REALTIME_TIMESTAMP'})?e.src:e.rt,vd=dt(vs);
+      var hd=P.days[vd.getDay()]+' '+ymd(vd)+' '+hms(vd)+'.'+u6(vs)+(zone(vd)?' '+zone(vd):'');L.push((tty?'\u00054'+hd+'\u0005z':hd)+' ['+cursor(e)+']');
       pick(e.F).forEach(function(f){var l=f[0]+'='+f[1].replace(/\n$/,'');L.push('    '+(tty&&f[0]==='MESSAGE'?'\u00051'+l+'\u0005z':l))});return}
     if(of==='export'){
       head(e).concat(pick(e.F).filter(function(f){return f[0]!=='_BOOT_ID'})).forEach(function(f){
@@ -4168,7 +4189,10 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
     E=N==='all'?E:E.slice(E.length-Math.min(E.length,parseInt(N,10)));
   }
   if(has('r','reverse'))E=E.slice().reverse(); /* -r: newest first (g3-deb/real/vm.txt j07; with -n the newest N, g4-deb/real/vm.txt o21) */
-  lines(jFormat(E,typeof OF==='string'?OF:'short',{utc:!!L.utc,noHost:!!L['no-hostname'],fields:L['output-fields']}));P.queue(function(){P.status(0)});
+  var of=typeof OF==='string'?OF:'short';
+  function out(){lines(jFormat(all?jFields(E):E,of,{utc:!!L.utc,noHost:!!L['no-hostname'],fields:L['output-fields']}));P.queue(function(){P.status(0)})}
+  if(all&&!D.sdJournal&&(!/^short|^cat$/.test(of)||of==='cat'&&L['output-fields'])){P.queue(function(){return P.load(['sdjournal.js'])});P.queue(out);return} /* root's fields, loaded the first time */
+  out();
 });
 /* what the console cuts to its 80 columns (systemd's ellipsizing) the journal keeps whole; and what systemd logged after the console's
    serial getty took the console over, which the console does not show (a real boot of the machine, debian:trixie under QEMU) */
