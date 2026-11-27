@@ -1106,11 +1106,15 @@ function envKeys(E,me){
   return buckets(tmp,function(k){return fnv(k)&3},true).concat(buckets(vars,function(k){return fnv(k)&1023},true),
     buckets(K.filter(fn),function(k){return fnv(k.slice(10,-2))&511},true),K.indexOf('_')>=0?['_']:[]);
 }
-function envAll(){ /* the environment: what is set, less what export -n took out of it */
+function shellVars(){ /* every variable that is set */
   var E=Object.assign(Object.create(null),{HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user}); /* no prototype: any name, __proto__ too */
   Object.keys(P.env).forEach(function(k){E[k]=P.env[k]});
+  return E;
+}
+function envAll(){ /* the environment: the variables exported (or given for the one command), less what export -n took out of it */
+  var E=shellVars();
   var NR=P.bashVars.refs();Object.keys(NR).forEach(function(k){if(NR[k]&&exported()[k]===true)E[k]=NR[k]}); /* declare -nx r=x: r=x */
-  Object.keys(E).forEach(function(k){if(exported()[k]===false)delete E[k]});
+  Object.keys(E).forEach(function(k){if(exported()[k]===false||!P.exportedVar(k))delete E[k]}); /* x=5 alone is not in env's list (real g7-eng/real/o6.out) */
   return E;
 }
 cmd('export','','set export attribute for shell variables','export [-fn] [name[=value] ...] or export -p',['marks each name for the environment of the commands run from now on, giving it the value after the = if there is one. with no name, lists what is exported.','',
@@ -1189,7 +1193,7 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   var bo=w[0]==='declare'&&/[^aAfFgiIlnrtuxp]/.exec(o);if(bo){err(P.bashAt()+'declare: -'+bo[0]+': invalid option');err('declare: usage: declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]');P.queue(function(){P.status(2)});return} /* real trixie: declare -Z */
   if(help&&P.bashHelpOpt(w[0],'--help'))return; /* --help among the options, after any bad one (real trixie: declare -i --help, declare -Z --help) */
   var int=o.indexOf('i')>=0?true:off.indexOf('i')>=0?false:undefined;
-  var decl=o.indexOf('A')>=0?'A':o.indexOf('a')>=0?'a':null,E=envAll();
+  var decl=o.indexOf('A')>=0?'A':o.indexOf('a')>=0?'a':null,E=shellVars(); /* its lists: every variable, exported or not */
   if(/[fF]/.test(o)){ /* -f: each function (or those named) as bash prints it; -F: just the names. A name that is no function: status 1, nothing said */
     var only=o.indexOf('F')>=0,fb=false;
     (args.length?args:P.fn.names()).forEach(function(n){if(!P.fn.has(n)){fb=true;return}if(only)P.typeLine(args.length?n:'declare -f'+(P.fn.exported(n)?'x':'')+' '+n);else lines(P.fn.text(n))});
