@@ -1,0 +1,9 @@
+/* PHOSPHOR-9 terminal: machine "bsd-1987", the glass as the VAX's VT100 (with the advanced video option) shows the
+   character attributes a program asks for with SGR (termcap's so, us, md, mb): bold, underline, reverse and blink.
+   The engine marks the runs .k1 .k4 .k2 .k5 (VT100 User Guide, SGR; termcap vt100).
+   Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
+.line .k1{font-weight:bold}
+.line .k2{background:var(--phos);color:#020603;text-shadow:none}
+.line .k4{text-decoration:underline;text-underline-offset:.15em}
+.line .k5{animation:blink 1.06s steps(1) infinite}
+@media (prefers-reduced-motion:reduce){.line .k5{animation:none}}
