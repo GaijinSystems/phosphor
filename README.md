@@ -311,7 +311,9 @@ keeps it, not as their disks held it (CR LF, records). A program whose bytes the
 copy of one of the system's own programs, a 4.3BSD `a.out`), is left out, and the page says so; with no files of the
 visitor's, the page says that instead. The file is made in the page and handed to the browser's own download: nothing
 is sent anywhere. A machine file can list more there with `Phosphor.offerDownload({name, about, get})`, `get()` giving
-the bytes as a string, or null for nothing (VMS offers what its line printer has printed, `LPA0.LIS`). The machines that
+the bytes as a string, or null for nothing (VMS offers what its line printer has printed, `LPA0.LIS`). A machine that keeps
+some files' bytes its own way gives them through `Phosphor.exportBytes = function(file){...}`, returning a `Uint8Array`,
+null to leave the file out, or undefined for a file that is not one of those (V7's `later.js` does it for its a.out). The machines that
 keep their files their own way (the TRS-80, the Apple, the Commodore, VM/370,
 Multics and the bulletin board) have no FILES key, nor has any machine when the site sets `persist: no`.
 

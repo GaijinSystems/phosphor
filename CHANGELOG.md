@@ -23,6 +23,8 @@ The engine is the terminal; every machine is an example beside it, and a site's 
 - The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
   IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their
   `files`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for its shell and files.
+- SET-UP's FILES key no longer knows about V7's a.out: a machine gives the bytes of files it keeps its own way through
+  `Phosphor.exportBytes`, as V7's `later.js` now does.
 - A command that a file of the site's defines with `Phosphor.command` wins over the machine's own of the same name, as
   it already did over the shared Unix commands; the machine's files are taken first, whatever order they load in.
 - A machine's file that starts with `site/` (a game of the site's own, say) is loaded from the page, whatever folder
