@@ -448,19 +448,21 @@ E.sda=function(P){
     if(!best)return hx(a);
     var off=a-(SYM[best]>>>0);return off?best+'+'+hx(off,3):best;
   }
-  /* an expression: numbers in hexadecimal, symbols, + - * / @ ( ), unary - */
+  /* an expression: numbers in hexadecimal, symbols, + - * / @ ( ), unary -. Its first 71 tokens are read, the rest passed over;
+     one cut short or a ( not closed is SYNTAX, naming the expression's first token, and what is
+     left after it SYNTAX naming that (VAX/VMS V4.6, r7-vms/vax/bsv2.txt, bsv4.txt, bsv5.txt: 1+1+... with 61 or 91 ones is 36,
+     35 ( in a row are taken and 36 not, 70 - and not 75) */
   function evalx(s,cur){
-    var t=String(s).toUpperCase().match(/[A-Z_$][A-Z0-9_$]*|[0-9][0-9A-F]*|\S/g)||[],i=0,bad=null;
+    var t=(String(s).toUpperCase().match(/[A-Z_$][A-Z0-9_$]*|[0-9][0-9A-F]*|\S/g)||[]).slice(0,71),i=0,bad=null,first=t[0]||'';
     function prim(){
       var x=t[i++];
-      if(x===undefined){bad=bad||{syn:''};return 0}
-      if(x==='('){var v=sum();if(t[i]===')')i++;return v}
+      if(x===undefined){bad=bad||{syn:first};return 0}
+      if(x==='('){var v=sum();if(t[i]===')')i++;else bad=bad||{syn:first};return v}
       if(x==='-')return -prim();
       if(x==='@'){var a=prim()>>>0,m=peek(a);if(m===undefined){bad=bad||{phys:a}; return 0}return m}
       if(x==='.')return cur;
-      if(/^[0-9]/.test(x))return parseInt(x,16);
+      if(/^[0-9]/.test(x)||SYM[x]===undefined&&/^[0-9A-F]+$/.test(x)){var h=parseInt(x,16);if(h>0xFFFFFFFF){bad=bad||{sym:x};return 0}return h} /* past 32 bits: no number, so no such symbol (VAX/VMS V4.6, r7-vms/vax/bsv2.txt: 100000000) */
       if(SYM[x]!==undefined)return SYM[x];
-      if(/^[0-9A-F]+$/.test(x))return parseInt(x,16);
       bad=bad||{sym:x};return 0;
     }
     function prod(){var v=prim();while(t[i]==='*'||t[i]==='/'){var o=t[i++],w=prim();v=o==='*'?Math.imul(v,w):w?(v/w|0):0}return v}
@@ -472,13 +474,17 @@ E.sda=function(P){
   P.vmsSda=function(o){
     /* o: procs (SHOW SYSTEM's, [{pid, user, name, tt, me}]), tt (this terminal), user, st(v) to set $STATUS, write(spec,
        lines) for SET OUTPUT's file (false if it could not), now() and absTime(d) */
-    var T=null,cur=null,dot=0,last='',fmtOK=false,OUTF=null,lastRun=null,LOG=null,CMDQ=[],RMSOPT=null;
+    var T=null,cur=null,dot=0,last='',fmtOK=false,OUTF=null,lastRun=null,LOG=null,CMDQ=[],INFILE=false,RMSOPT=null; /* CMDQ: a command file's lines to come; INFILE: the one running is one of them */
     function say(L){P.say(L);if(LOG)LOG.L.push.apply(LOG.L,L)} /* SET LOG's file gets a copy (VAX/VMS V4.6, r7-vms/vax/g5v1.txt SDA.LOG) */
     function err(m){say([m])}
     function syntax(w){err('%CLI-W-SYNTAX, error parsing \''+up(w||'')+'\'')}
     function finish(){closeOut();closeLog();o.st(0x08018009)}
     function ask(){ /* the next command: a command file's (@file), else SDA> */
-      if(CMDQ.length){command(CMDQ.shift());return}
+      if(CMDQ.length){ /* one at a time, each a step of its own (a long file, or one that calls itself, would otherwise nest without end) */
+        var ran=false;P.queue(function(){ran=true;var l=CMDQ.shift();INFILE=true;
+          if(l.length>80){err('%RMS-W-RTB, '+l.length+" byte record too large for user's buffer");l=l.slice(0,80)} /* its buffer is 80 bytes: the rest of a longer line is lost (VAX/VMS V4.6, r7-vms/vax/bsv4.txt, bsv5.txt) */
+          command(l)});P.queue(function(){if(!ran){CMDQ=[];INFILE=false;finish()}},true);return} /* (a ^C between them: SDA ends, as at its prompt) */
+      INFILE=false;
       P.ask('SDA> ',function(l){if(l===null||l===P.INT){finish();return}command(l)});
     }
     function blankBack(){P.clear();P.say(['','']);ask()} /* a display left at its pager */
@@ -570,11 +576,13 @@ E.sda=function(P){
       if(!raw){ask();return}
       if(LOG)LOG.L.push('SDA> '+raw);
       if(raw.charAt(0)==='@'){ /* a file of SDA commands (default type COM), done in turn with nothing echoed; none: OPENIN with the name
-        as typed (VAX/VMS V4.6, r7-vms/vax/g5v1.txt) */
+        as typed (VAX/VMS V4.6, r7-vms/vax/g5v1.txt). An @ in such a file does nothing, nothing said: not another file, nor the file
+        itself again (VAX/VMS V4.6, r7-vms/vax/bsv2.txt: @D1 whose second line is @D2, @MA and MB.COM calling each other, @SELF) */
+        if(INFILE){ask();return}
         var fs0=raw.slice(1).trim();if(!fs0){syntax('');ask();return}
         var FL=o.read?o.read(fs0):null;
         if(!FL){err('%SDA-W-OPENIN, error opening '+up(fs0)+' as input');err('-RMS-W-FNF, file not found');ask();return}
-        CMDQ=FL.map(String).filter(function(x){return x.trim()}).concat(CMDQ);ask();return;
+        CMDQ=FL.map(String).filter(function(x){return x.trim()});ask();return;
       }
       var c=parse(raw),v=kw(c.w[0]&&c.w[0].replace(/[^A-Za-z_$].*$/,''),VERBS);
       if(!v){syntax(c.w[0]||(c.q[0]||''));ask();return}
@@ -808,7 +816,7 @@ E.sda=function(P){
           });
         }
         req1(req||'');askT();
-      });
+      },false,ask);
     }
     P.queue(function(){return data()});
     P.queue(function(){

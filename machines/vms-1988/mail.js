@@ -49,7 +49,7 @@ function refuse(u){err(/::/.test(u)?P.profile.offline:'%MAIL-E-NOSUCHUSR, no suc
 
 /* a message, sent: into each one's NEWMAIL (forwarded on where they asked), and their terminal told if it is this one */
 function deliver(me,pname,to,subj,body,copyMe){
-  var sent=[];
+  var sent=[];subj=String(subj).slice(0,255); /* no longer than DCL lets MAIL/SUBJECT be (VAX/VMS V4.6, r7-vms/vax/bsv6.txt; the Subj: prompt's own limit unverified) */
   to.forEach(function(u){sent.push(where(u))});
   if(copyMe)sent.push(me);
   sent.forEach(function(who){
@@ -416,7 +416,7 @@ function command(line,then){
     case 'set':setShow(true,rest,then);return;
     case 'show':setShow(false,rest,then);return;
     case 'help':
-      X.helpLib('MAILHELP',['help.js','mailhelp.js'],function(tree){P.vmsHelp.session(tree,rest.trim(),then,false,true)});return;
+      X.helpLib('MAILHELP',['help.js','mailhelp.js'],function(tree){P.vmsHelp.session(tree,rest.trim(),then,false,true)},false,then);return;
     case 'exit':leave(true);return;
     case 'define':then();return; /* DEFINE/KEY: the keypad's keys are not this terminal's */
     case 'spawn':spawn(arg,then);return;
