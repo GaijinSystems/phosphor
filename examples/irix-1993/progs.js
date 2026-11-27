@@ -212,7 +212,7 @@ cmd('diff','/bin',function(a,raw,words){
   }
   lines(f1,function(L0){lines(f2,function(L1){
     [[L0,f1],[L1,f2]].forEach(function(x){if(x[0].open)err('Warning: missing newline at end of file '+x[1])});
-    var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0); /* ../shared/unix.js */
+    var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0); /* unix/unix.js */
   })});
 });
 

@@ -125,7 +125,7 @@ cmd('diff','/bin',function(a,raw,words){
     if(!n||n.prot||n.type==='d'){err('diff: '+f+': '+(n&&n.type==='d'?'Is a directory':n?'Permission denied':P.why(f)));P.status(2);return}
     var T=P.text(n);then(T.open?T.slice(0,-1):T);
   }
-  lines(f1,function(L0){lines(f2,function(L1){var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0)})}); /* ../shared/unix.js */
+  lines(f1,function(L0){lines(f2,function(L1){var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0)})}); /* unix/unix.js */
 });
 
 /* ---------- od: bin/od.c. 16 bytes a line, each conversion asked for on a line of its own (the first after the address, in octal),
@@ -2294,8 +2294,8 @@ function fastfind(pat){ /* find name: the nightly list of every path (/usr/lib/f
   P.say(L.filter(function(q){return glob?amatch(q,0,pat,0):q.indexOf(pat)>=0}));
 }
 
-/* pr: bin/pr.c, V7's, as ../shared/unix.js has it */
-cmd('pr','/bin',function(a,raw,words){P.unixPr(a,raw,words)}); /* ../shared/unix.js */
+/* pr: bin/pr.c, V7's, as unix/unix.js has it */
+cmd('pr','/bin',function(a,raw,words){P.unixPr(a,raw,words)}); /* unix/unix.js */
 
 
 /* ---------- programs whose first answer is all there is to them here: what each says when run as a visitor would first run it, as
