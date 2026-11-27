@@ -19,6 +19,10 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   4.3BSD's shared games, `unix.js`, adventure). Every copy starts with an `origin:` line, and `tools/copies.sh`
   lists the copies of each file and how they differ.
 - A starter machine, `examples/starter/`: a prompt, five commands and one file, commented, to copy for your own.
+- A machine may bring its own shell, what a line typed at its prompt does: `Phosphor.shell(factory)` in one of its
+  files, as the starter's `shell.js` does. Without one the machine gets the built-in shell, which the examples use;
+  a factory that returns nothing leaves the machine with no system (the glass says so, and SET-UP still works). What
+  the terminal lends a shell, and asks of it, is internal and may change.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
 - The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
   IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their

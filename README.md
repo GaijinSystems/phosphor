@@ -384,7 +384,7 @@ too). The files of another site on the same host, in another folder, are left al
 | `multics` | Honeywell Level 68, Multics MR8.0 | 1981 | none |
 | `cpm` | S-100 Z80, CP/M 2.2 | 1982 | `ZORK1` in user area 0, `ZORK2` in user area 3 |
 | `apple2` | Apple IIe, DOS 3.3 | 1984 | `ZORK I`, `ZORK II`, `ZORK III` and four BASIC games on the disk, started with `RUN` |
-| `starter` | The starter machine: a prompt, five commands and one file, to copy for your own (see [Making your own machine](#making-your-own-machine)) | 1984 | none |
+| `starter` | The starter machine: a prompt, five commands, one file and a small shell of its own, to copy for your own (see [Making your own machine](#making-your-own-machine)) | 1984 | none |
 | `tops20` | DECSYSTEM-2060, TOPS-20 V6.1 | 1986 | `<GAMES>`, started by name |
 | `c128` | Commodore 128 with a 1571 drive, BASIC 7.0; `GO 64` makes it a Commodore 64 | 1986 | on its disk: `DIRECTORY` lists them |
 | `bsd` | VAX-11/780, 4.3BSD | 1987 | `/usr/games` |
@@ -733,23 +733,24 @@ default).
 
 Your own machine lives in `live/`, outside `examples/`, so upgrading the template never touches it. The quickest
 start is the starter machine, `examples/starter/`: a prompt, five commands (`help`, `hello`, `date`, `ls`,
-`cat`) and one file, in two short files that explain themselves.
+`cat`), one file and a small shell of its own, in three short files that explain themselves.
 
-1. Copy `examples/starter/machine.js` and `examples/starter/commands.js` into a new folder `live/` (or copy
-   the files of any other example, as they are listed in `examples/machines.js`).
+1. Copy `examples/starter/machine.js`, `examples/starter/commands.js` and `examples/starter/shell.js` into a new
+   folder `live/` (or copy the files of any other example, as they are listed in `examples/machines.js`).
 2. Make `live/live.js`, which registers it, as the catalog does:
 
    ```js
    Phosphor.machines({
-     mine:{name:'my own machine',year:1984,dir:'live',files:['machine.js','commands.js']}
+     mine:{name:'my own machine',year:1984,dir:'live',files:['machine.js','commands.js','shell.js']}
    });
    ```
 
 3. Reload. The engine looks for `live/live.js` by itself (nothing to add to `index.html`), and the machine it
    registers runs instead of V7. Without `live/live.js` nothing is said; one that registers no machine, or does
    not load, is named on the glass.
-4. Change `machine.js` (its settings, banner, boot lines and files) and `commands.js` (one
-   `Phosphor.command({...})` for each command), and reload.
+4. Change `machine.js` (its settings, banner, boot lines and files), `commands.js` (one
+   `Phosphor.command({...})` for each command) and, if you like, `shell.js` (what a typed line does), and reload.
+   Leave `shell.js` out and the machine gets the terminal's built-in Unix-like shell, the one the examples use.
 
 The id (`mine`) is what the browser keeps the visitor's files and saves under, so choose it once. `?machine=` and
 `machines:` still reach the examples (see [Choosing machines](#choosing-machines)).
