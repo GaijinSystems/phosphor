@@ -225,8 +225,20 @@ function tiOut(term,reset){ /* tput init and reset: reset_cmd.c's strings (rs1 o
   P.queue(function(){if(!D.tiInit)return P.load(['progs-mz.js'])});
   P.queue(function(){if(D.tiInit&&!D.terminfo)return P.load(['terminfo.js'])});
   P.queue(function(){
-    var o=D.tiInit?D.tiInit(term,reset):null;if(o===null){err('tput: unknown terminal "'+term+'"');st(3);return}if(!o)return; /* a description terminfo.js does not have */
+    var o=D.tiInit?D.tiInit(term,reset):null;if(o===null){err('tput: unknown terminal "'+term+'"');st(3);return}
+    D.tiTty(D.tiFind(term),reset);if(!o)return; /* a description terminfo.js does not have */
     var tty=!P.piped(),L=o.split('\n'),last=L.pop();
+    if(tty){ /* send_init_strings() sends them with the tty's opost off: a LF goes down in the same column, where the VT220's autowrap left
+                the cursor (real trixie console: tput reset leaves the prompt 40 columns in at 80 columns, g8-deb/vm/out/dec.txt c01) */
+      var W=P.columns()||80,c=0,wr=false;
+      L=o.split('\n').map(function(l,k){var s=(k&&c?'\x1b['+(c+1)+'G':'')+l;
+        for(var j=0;j<l.length;j++){var x=l.charAt(j);
+          if(x==='\x1b'){var m=/^\x1b(\[[0-?]*[ -\/]*[@-~]?|\][^\x07\x1b]*\x07?|[ -\/]*.)/.exec(l.slice(j));j+=(m?m[0].length:1)-1;if(m&&m[0]==='\x1bc'){c=0;wr=false}continue}
+          if(x==='\r'){c=0;wr=false}else if(x==='\b'){if(c)c--;wr=false}else if(x==='\t'){c=Math.min(W-1,(Math.floor(c/8)+1)*8)}
+          else if(x>=' '){if(wr){c=0;wr=false}if(c===W-1)wr=true;else c++}}
+        wr=false;return s});
+      last=L.pop();
+    }
     L.forEach(function(l){P.typeLine(l,null,null,tty?{glass:true}:{raw:true})});
     if(last)P.typeLine(last,null,null,tty?{glass:true,open:true}:{raw:true,open:true});
   });

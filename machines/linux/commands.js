@@ -3787,15 +3787,19 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
      loaded (real trixie, booted, as the guest: vm1.txt s08-s10, vm2.txt t038-t044) */
   if(/^is-(active|failed|enabled)$/.test(verb)){
     if(!names.length){sdErr('Too few arguments.');P.status(1);return}
+    if(verb!=='is-enabled'&&!D.sdActive&&names.some(function(x){return !unit(mangle(x))})){P.queue(function(){if(!D.sdActive)return P.load(['sdunits.js'])});P.queue(isState);return}
+    isState();return;
+  }
+  function isState(){
     var hit=false,none=true;
-    names.forEach(function(x){var u=unit(mangle(x)),st;
-      if(u)none=false;
+    names.forEach(function(x){var u=unit(mangle(x)),st,la=!u&&verb!=='is-enabled'&&D.sdActive?D.sdActive(mangle(x)):null; /* la: a unit only list-units has (a device, a socket) */
+      if(u||la)none=false;
       if(verb==='is-enabled')st=!u?'not-found':u[6]&&u[6].fixed?'static':'enabled'; /* as status shows them */
-      else st=u&&(u[2]||u[6])?'active':'inactive';
+      else st=la||(u&&(u[2]||u[6])?'active':'inactive');
       if(verb==='is-enabled'?u:verb==='is-active'?st==='active':st==='failed')hit=true;
       P.typeLine(st);
     });
-    P.status(hit?0:none?4:verb==='is-active'?3:1);return;
+    P.status(hit?0:none?4:verb==='is-active'?3:1);
   }
   if(/^(is-system-running|get-default|show-environment|list-jobs)$/.test(verb)){
     if(names.length&&verb!=='list-jobs'){sdErr('Too many arguments.');P.status(1);return}

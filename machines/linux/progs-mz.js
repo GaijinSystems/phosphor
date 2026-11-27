@@ -1359,11 +1359,13 @@ function tsetRun(me,W,z){ /* z: the word it was run by, which getopt's complaint
     var ti=tiFind(term);
     if(!ti){err(me+": unknown terminal type '"+term+"'");st(1);return}
     if(q||show===true){P.typeLine(term);return}
+    tiTty(ti,init,{c:cw.c||!cw.w,w:cw.w||!cw.c}); /* tset.c main(): -c alone sets no size, -w alone no characters */
     var o=noinit||!cw.c&&cw.w?'':tiInit(ti,init);
     if(o)o+='\r'; /* main(): after send_init_strings() has sent anything */
     var L=o.split('\n'),last=L.pop();
     L.forEach(function(l){P.typeLine(l,tty?null:'err',null,tty?{glass:true}:{raw:true})});
     if(last)P.typeLine(last,tty?null:'err',null,tty?{glass:true,open:true}:{raw:true,open:true});
+    if(o)P.queue(function(){return P.sleep(1000)}); /* napms(1000) after the \r, "Settle the terminal" (tset.c main(); the login's terminal is a real tty) */
     if(erase==='^H')err('Erase set to backspace.');
     if(show==='r')err('Terminal type is '+term+'.');
     if(s)say(['TERM='+term+';']);
@@ -1377,6 +1379,30 @@ var TABSET={'/usr/share/tabset/vt100':'\r\n\x1b[3g\n\x1bH'+'        \x1bH'.repea
 function tiInit(ti,reset){var S=ti.str;
   return (reset&&S.rs1?S.rs1:S.is1||'')+(reset&&S.rs2?S.rs2:S.is2||'')+(S.mgc||'')+(TABSET[reset&&S.rf?S.rf:S['if']]||'')+(reset&&S.rs3?S.rs3:S.is3||'')}
 D.tiInit=function(term,reset){var ti=D.terminfo&&tiFind(term);return ti?tiInit(ti,reset):null}; /* for tput init and reset, once terminfo.js is loaded */
+D.tiFind=function(term){return D.terminfo?tiFind(term):null}; /* and the description itself, for the settings they change */
+function tiTty(ti,reset,cw){ /* the terminal's settings, as tput.c's tput_cmd() and tset.c's main() leave them (reset_cmd.c, ncurses 6.5): reset_tty_settings() for reset
+                             (the control characters only where unset; clocal kept, the serial port answers TIOCMGET), then for both
+                             set_control_chars() (erase, intr, kill where unset), set_conversions() and set_window_size() (a terminal with
+                             no size gets the description's); real trixie: g8-deb/vm/out/dec.txt c20-c23 (tput: -echoe back on, intr ^X kept); tset's
+                             from tset.c alone, unverified (source) */
+  var T=D.TT;if(!T||!ti)return;var f=T.f,cc=T.cc,dft={discard:15,eof:4,erase:127,intr:3,kill:21,lnext:22,quit:28,rprnt:18,start:17,stop:19,susp:26,werase:23};
+  if(reset){
+    Object.keys(dft).forEach(function(k){if(!(cc[k]>0))cc[k]=dft[k]});
+    f.i=f.i&~(1|8|0x10|0x20|0x40|0x80|0x200|0x800|0x1000)|2|4|0x100|0x400|0x2000;
+    f.o=f.o&~(2|8|0x10|0x20|0x40|0x80|0x100|0x600|0x1800|0x2000|0x4000|0x8000)|1|4;
+    f.c=f.c&~(0x30|0x40|0x100|0x200)|0x30|0x80;
+    f.l=f.l&~(0x40|0x80|0x100|0x400|4)|1|2|8|0x10|0x20|0x200|0x800;
+  }
+  if(!cw||cw.c){ /* tset -w alone: not these */
+  ['erase','intr','kill'].forEach(function(k){if(!(cc[k]>0))cc[k]=dft[k]}); /* default_erase(): no description here overstrikes */
+  f.o|=4|0x1800;f.i|=0x100;f.l|=8;
+  if(ti.str.nel==='\n'){f.o&=~4;f.i&=~0x100}
+  if(ti.str.hts&&ti.str.tbc)f.o&=~0x1800;
+  f.l|=0x10|0x20;
+  }
+  if((!cw||cw.w)&&!T.rows&&!T.cols&&ti.num.lines>0&&ti.num.cols>0){T.rows=ti.num.lines;T.cols=ti.num.cols}
+}
+D.tiTty=tiTty;
 var TSETUSE='Usage: tset [options] [terminal]\n\nOptions:\n  -c          set control characters\n  -e ch       erase character\n  -I          no initialization strings\n  -i ch       interrupt character\n  -k ch       kill character\n  -m mapping  map identifier to type\n  -Q          do not output control key settings\n  -q          display term only, do no changes\n  -r          display term on stderr\n  -s          output TERM set command\n  -V          print curses-version\n  -w          set window-size\n\nIf neither -c/-w are given, both are assumed.';
 prog(['tset','reset'],function(W,n,w){var z=w&&w[0]||n;tsetRun(z.replace(/^.*\//,''),W,z)});
 /* util-linux 2.41's setterm: what it writes is the terminal's strings; the console's own settings are the console's */
