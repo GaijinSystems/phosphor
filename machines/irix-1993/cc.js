@@ -421,12 +421,12 @@ function preprocess(mainName,files,opts,diag){
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
   var krNoP=null,krLast=''; /* /usr/lib/cpp: a macro with arguments named with no ( after it (where), the last macro it replaced */
-  var depth=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
+  var depth=0,entered=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
      krEat: that #if's text, its macros replaced; krUnt: an unterminated call */
   function openQ(x){var q=null;for(var k=0;k<x.length;k++){var c=x.charAt(k);if(q){if(c==='\\')k++;else if(c===q)q=null}else if(c==='"'||c==="'")q=c;else if(c==='/'&&x.charAt(k+1)==='*'){var e=x.indexOf('*/',k+2);if(e<0)return false;k=e+1}}return !!q} /* the line ends in a string or character constant */
   function cmtEnd(x,c){var q=null;for(var k=0;k<x.length;k++){var ch=x.charAt(k);if(c){if(x.substr(k,2)==='*/'){c=false;k++}}else if(q){if(ch==='\\')k++;else if(ch===q)q=null}else if(ch==='"'||ch==="'")q=ch;else if(x.substr(k,2)==='/*'){c=true;k++}}return c} /* the line ends inside a comment (one open at its start: c) */
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
-    if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
+    ++depth;entered++;
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){var X=expand(chunk,{}),bl=-1,ba=0,bu=0;if(opts.kr)X.forEach(function(t){var o=t.line;if(o!==bl){bl=o;ba=bu}t.line+=ba;if(t.mx&&t.t==='str'&&t.v.indexOf('\x01')>=0)bu+=t.v.split('\x01').length-1});lnOff+=bu;out.push.apply(out,X);chunk=[]}} /* -cckr: a
@@ -509,6 +509,11 @@ function preprocess(mainName,files,opts,diag){
           var hm=/^<([^>]+)>/.exec(rest)||/^"([^"]+)"/.exec(rest);
           if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),{}).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
           if(!hm){if(opts.kr)diag.kre(kn,rest?ln:ln+1,'bad include syntax');else diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
+          if(depth>=(opts.kr?40:200)||entered>=1000){diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* acpp: 200 files deep, the
+            message at the #include's line (realout/inc.out: a file that includes itself). One that includes itself twice the real acpp goes
+            through 2^200 times, the message at each; here no more than 1000 files are read in all, an #include after that given the
+            message (unverified (source): a number of our own). -cckr: /usr/lib/cpp goes 30 deep and says "too much pushback" and
+            "Unreasonable include nesting" (realout/inc2.out); not modelled, the depth kept at 40 */
           var got=files(hm[1],hm[0].charAt(0)==='<',path);
           if(!got){if(opts.kr)diag.kre(kn,ln+1,"Can't find include file "+hm[1]);else diag.cpp(name,ln,hm[1]+': No such file or directory');continue} /* /usr/lib/cpp: the line after the #include */
           var kf=(got.dot?'./':'')+got.name,sf=opts.kr?kf:got.name; /* /usr/lib/cpp names one found beside its includer "./x.h" in its listing, and so does ccom (f19-irix/realout/a5.out) */
@@ -2012,8 +2017,15 @@ lib('write','i',function*(a,X){
   for(var i=0;i<n;i++)s+=String.fromCharCode(X.M.L8(b+i));
   if(d.p)return yield* pipeWrite(X,d.p,s);
   if(d.std)X.wout(d.std,s);
-  else if(d.f)X.fout(d.a,s,'w');
-  else{var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);o.pos+=s.length;X.putStr(o.name,t)}
+  else if(d.f){if(!X.fout(d.a,s,'w'))return -1} /* past what the file holds: ENOSPC (fout) */
+  else{ /* the file: a gap before where it writes filled with zero bytes; what goes past FMAX does not fit: what does is written (the count),
+           none of it -1 and ENOSPC, as on a full disk; the engine refusing it (the file made read-only since): -1, ENOSPC too */
+    var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;
+    if(o.pos+s.length>FMAX){s=s.slice(0,Math.max(0,FMAX-o.pos));n=s.length;if(!n){X.errno=28;return -1}}
+    if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);
+    if(!X.putStr(o.name,t)){X.errno=28;return -1}
+    o.pos+=s.length;
+  }
   return n;
 },true);
 lib('lseek','i',function(a,X){
@@ -2132,6 +2144,13 @@ lib('rename','i',function(a,X){
   if(n.prot||!P.canWrite(f)||!P.canWrite(t)){X.errno=13;return -1}
   if(there&&there.type==='d'&&n.type!=='d'){X.errno=21;return -1}
   if(there===n)return 0;
+  if(n.type==='d'){ /* a directory: not into itself or one under it (EINVAL), not onto a file (ENOTDIR) or onto a directory with entries
+    (EEXIST); nothing is moved. 4.3BSD's rename(2) and POSIX.1 (EEXIST or ENOTEMPTY; IRIX 4.0.5's <errno.h> has both); unverified (source):
+    IRIX's own rename(2) page is not among those here, and under qemu-irix the answers are the host's */
+    for(var p=up,k=0;p&&k<256;p=p.parent,k++){if(p===n){X.errno=22;return -1}if(!p.parent||p.parent===p)break}
+    if(there&&there.type!=='d'){X.errno=20;return -1}
+    if(there&&Object.keys(there.kids||{}).length){X.errno=17;return -1}
+  }
   var was=P.pathOf(n);P.unlink(f);if(there)P.unlink(t);up.kids[nm]=n;
   if(f===was){n.name=nm;n.parent=up;P.moved(was,t)}
   return 0;
@@ -2688,8 +2707,8 @@ function build(units,X){
   if(GL._iob)GL._iob.a=iob;
   /* the C library's data a program may name: getopt's optind, opterr, optopt and optarg, sys_nerr and sys_errlist, crt1's environ */
   var DAT={},CURF=null,CURST=null,SJN=0,SJS=[],SJLIVE={},SJSTMT=[];
-  var FRS=[],REPLAY=[],RING={f:[],e:[],v:[],l:[],n:0}; /* the calls under way, main's first; a forked child's calls still to be made again
-                                                           (X.forkChain); the last 64 calls made and what they gave (rec) */
+  var FRS=[],REPLAY=[],RF=new WeakMap(); /* the calls under way, main's first (each with what was done in it, rec); a forked child's calls
+                                           still to be made again (X.forkChain); RF: whether a statement can fork (forky) */
   [['optind',1],['opterr',1],['optopt',0],['optarg',0],['sys_nerr',136]].forEach(function(d){var a=GL[d[0]]?GL[d[0]].a:M.malloc(4);M.st(T.int)(a,d[1]);DAT[d[0]]=a});
   if(GL.sys_errlist){var el=M.sbrk(4*136);for(var ei=0;ei<136;ei++){var es=errText(ei),ea=M.sbrk(es.length+1);M.put(ea,es);M.st(T.uint)(el+4*ei,ea)}GL.sys_errlist.a=el}
   DAT.environ=GL.environ?GL.environ.a:M.malloc(4);
@@ -2741,6 +2760,13 @@ function build(units,X){
   }
   function cx(e,u){ /* the value of an expression */
     var t=e.ty;
+    function once(x){ /* an assignment, ++ or -- in a statement that can fork: what it gave is kept (rec), and a forked child going through the
+                         statement again to where it forked gets that, the store not made again (X.forkChain) */
+      if(!forky(u))return x;
+      var st0=CURST;
+      if(x.s){var xs=x.s;return S(function(){if(REPLAY.length){var rv=replayed(e);if(rv)return rv.v}return rec(e,xs(),st0)})}
+      var xg=x.g;return {g:function*(){if(REPLAY.length){var rv=replayed(e);if(rv)return rv.v}return rec(e,yield* xg(),st0)}};
+    }
     switch(e.o){
       case 'num':{var v=e.v;return S(function(){return v})}
       case 'var':case 'deref':case 'mem':case 'str':{
@@ -2771,38 +2797,38 @@ function build(units,X){
       case 'comma':return lift([cx(e.a,u),cx(e.b,u)],function(a,b){return b});
       case 'asg':{
         var st=M.st(t),tt=t;
-        if(e.a.o==='var'&&e.a.sym.local&&t.k!=='s'){var o3=e.a.sym.off,R=cx(e.b,u);return lift([R],function(v){st(FP+o3,v);return v})}
-        if(e.a.bits){var sb=ST(e.a);return lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){return sb(a,v)})}
-        return lift([addrOf(e.a,u),cx(e.b,u)],tt.k==='s'?function(a,v){st(a,v);return a}:function(a,v){st(a,v);return v});
+        if(e.a.o==='var'&&e.a.sym.local&&t.k!=='s'){var o3=e.a.sym.off,R=cx(e.b,u);return once(lift([R],function(v){st(FP+o3,v);return v}))}
+        if(e.a.bits){var sb=ST(e.a);return once(lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){return sb(a,v)}))}
+        return once(lift([addrOf(e.a,u),cx(e.b,u)],tt.k==='s'?function(a,v){st(a,v);return a}:function(a,v){st(a,v);return v}));
       }
       case 'opasg':{
         var ld2=LD(e.a),st2=ST(e.a),op3=e.op,ct=e.ct;
-        return lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){
+        return once(lift([addrOf(e.a,u),cx(e.b,u)],function(a,v){
           var cur=ld2(a),r;
           if(t.k==='p')r=op3==='+'?(cur+v)>>>0:(cur-v)>>>0;
           else r=cvt(arith(op3,cvt(cur,ct),v,ct),t);
           var r2=st2(a,r);return e.a.bits?r2:r;
-        });
+        }));
       }
       case 'incdec':{
         var ld3=LD(e.a),st3=ST(e.a),d=e.d,post=e.post;
         if(t.k==='i'&&t.sz===8)d=BigInt(d);
-        var bits=!!e.a.bits;return lift([addrOf(e.a,u)],function(a){var cur=ld3(a),n=t.k==='p'?(cur+d)>>>0:cvt(cur+d,t),r=st3(a,n);return post?cur:bits?r:n});
+        var bits=!!e.a.bits;return once(lift([addrOf(e.a,u)],function(a){var cur=ld3(a),n=t.k==='p'?(cur+d)>>>0:cvt(cur+d,t),r=st3(a,n);return post?cur:bits?r:n}));
       }
       case 'call':return callx(e,u);
     }
     throw new Error('expression '+e.o);
   }
   function callx(e,u){
-    var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty;
+    var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty,cst=CURST,rk=forky(u);
     var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
     function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
     if(direct==='fork'&&!F&&CURF){ /* fork: run's scheduler makes the child from the calls under way (X.forkChain); in the parent this gives
                                       the child's process ID (or -1), in the child, whose calls are made again up to here (REPLAY), 0 */
       var fkSt=CURST;
       return {g:function*(){
-        if(REPLAY.length){var rp=REPLAY[0],rv=replayed(e);if(rp.fork&&rp.site===e&&rp.fr===FRS[FRS.length-1]){REPLAY.shift();LAST=0;return 0}if(rv)return rv.v}
-        LAST=yield {fork:{site:e,st:fkSt}};return rec(e,LAST);
+        if(REPLAY.length){var rp=REPLAY[0],rv=replayed(e);if(rp.fork&&rp.site===e&&rp.fr===FRS[FRS.length-1]){REPLAY.shift();LAST=0;return rec(e,0,fkSt)}if(rv)return rv.v}
+        LAST=yield {fork:{site:e,st:fkSt}};return rec(e,LAST,fkSt);
       }};
     }
     if(direct&&!F&&/^(_?setjmp|_sigsetjmp|BSDsetjmp)$/.test(direct)&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
@@ -2819,25 +2845,25 @@ function build(units,X){
     if(direct&&!F){ /* the library */
       var L=libFn(direct),noProto=!e.fn.proto;
       return {g:function*(){
-        if(REPLAY.length){var rv=replayed(e);if(rv)return rv.v}
+        if(rk&&REPLAY.length){var rv=replayed(e);if(rv)return rv.v}
         var vals=[];for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
         if(++TICK>=4000){TICK=0;yield 0}
         var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);
         if(X.wq.length)yield* X.pwait();
-        if(noProto&&L.r==='d'&&ret.k==='i')return rec(e,LAST); /* a double where an int was expected: the register the caller reads has none of it */
+        if(noProto&&L.r==='d'&&ret.k==='i')return rk?rec(e,LAST,cst):LAST; /* a double where an int was expected: the register the caller reads has none of it */
         if(L.r!=='v'&&L.r!=='d')LAST=r|0;
-        return rec(e,ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret));
+        r=ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret);return rk?rec(e,r,cst):r;
       }};
     }
-    var fe=F?null:cx(e.f,u),cst=CURST;
+    var fe=F?null:cx(e.f,u);
     return {g:function*(){
       if(REPLAY.length){ /* a forked child: the call it was in goes on into the next of its calls; one made before it gives what it gave */
         var rp=REPLAY[0],rv=replayed(e);if(!rp.fork&&rp.site===e&&rp.fr===FRS[FRS.length-1]){REPLAY.shift();return yield* resume(rp.ch,rp.j,rp.st)}if(rv)return rv.v}
       var f=F,vals=[];
       if(!f){var fa=fe.s?fe.s():yield* fe.g();f=FADDR[fa];if(!f)throw new Sig(fa<TEXT||fa>LNEXT?11:4,fa)}
       for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
-      if(f.lib){var L=libFn(f.lib);var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);if(L.r!=='v'&&L.r!=='d')LAST=r|0;return rec(e,ret.k==='v'?r:cvt(r===undefined?LAST:r,ret))}
-      return rec(e,yield* invoke(f,vals,types,e,cst));
+      if(f.lib){var L=libFn(f.lib);var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);if(L.r!=='v'&&L.r!=='d')LAST=r|0;return rec(e,ret.k==='v'?r:cvt(r===undefined?LAST:r,ret),cst)}
+      return rec(e,yield* invoke(f,vals,types,e,cst),cst);
     }};
   }
   X.calls=calls;
@@ -2897,13 +2923,30 @@ function build(units,X){
   }
   /* fork: the child's calls are the parent's (ch, a copy of FRS, main's first), each entered again at the statement its call was in, with its
      frame where it was (the child's copy of the memory); the calls the child meets there that are the ones under way (REPLAY, in order)
-     go on into the next frame of ch, and the fork itself gives 0; a call made there before it gives what it gave in the parent, without
-     being made again (vals), but the rest of what the statement did before it (an i++) is done again. A fork under a call the program did not make itself (a signal's handler, qsort's comparison, atexit's
-     function) is refused: EAGAIN */
-  function rec(e,v){var R=RING,i=R.n++&63;R.f[i]=FRS[FRS.length-1];R.e[i]=e;R.v[i]=v;R.l[i]=LAST;return v} /* the last calls made, what each gave */
+     go on into the next frame of ch, and the fork itself gives 0; a call made there before it, and an assignment, ++ or -- (asg, opasg,
+     incdec), gives what it gave in the parent without being made or stored again (vals: what each frame's statement under way did, rec). Not
+     done again either way: a plain read of what the statement changed before the fork (i < n && (a[i++] = fork())) reads the changed value.
+     A fork under a call the program did not make itself (a signal's handler, qsort's comparison, atexit's function) is refused: EAGAIN */
+  function rec(e,v,st){var f=FRS[FRS.length-1];if(f)(f.rv||(f.rv=new Map())).set(e,{v:v,l:LAST,st:st});return v} /* what e gave last in this call, in statement st */
+  function holds(x,y,seen){ /* is expression y part of expression x */
+    if(x===y)return true;if(!x||typeof x!=='object')return false;seen=seen||new Set();if(seen.has(x))return false;seen.add(x);
+    for(var k in x)if(!/^(sym|ty|type|fn|unit|tk)$/.test(k)&&holds(x[k],y,seen))return true;
+    return false;
+  }
+  function forky(u){ /* can the statement being made (CURST) fork: its own expressions call fork, or anything but the library */
+    var s=CURST;if(!s)return false;if(RF.has(s))return RF.get(s);
+    var seen=new Set(),r=false,E=s.o==='init'?s.ini.items.map(function(it){return it.e}):[s.o==='if'||s.o==='while'||s.o==='for'||s.o==='do'?s.c:null,s.o==='for'?s.i:null,s.o==='for'?s.st:null,/^(expr|switch|return)$/.test(s.o)?s.e:null];
+    function walk(x){
+      if(r||!x||typeof x!=='object'||seen.has(x))return;seen.add(x);
+      if(x.o==='call'&&!(x.f&&x.f.o==='var'&&x.f.sym&&x.f.sym.kind==='fn'&&x.f.sym.name!=='fork'&&!fnFor(u,x.f.sym.name))){r=true;return}
+      for(var k in x)if(!/^(sym|ty|type|fn|unit|tk)$/.test(k))walk(x[k]);
+    }
+    E.forEach(walk);
+    RF.set(s,r);return r;
+  }
   function replayed(e){var rp=REPLAY[0];if(rp.fr!==FRS[FRS.length-1]||!rp.vals.has(e))return null;var x=rp.vals.get(e);LAST=x.l;return x}
   function* resume(ch,j,fkSt){
-    var fr=ch[j],F=fr.F,at=j+1<ch.length?ch[j+1].st:fkSt,nf={F:F,fp:fr.fp,sp:fr.sp,ofp:fr.ofp,osp:fr.osp,site:fr.site,st:fr.st,me:null},r;
+    var fr=ch[j],F=fr.F,at=j+1<ch.length?ch[j+1].st:fkSt,nf={F:F,fp:fr.fp,sp:fr.sp,ofp:fr.ofp,osp:fr.osp,site:fr.site,st:fr.st,me:null,rv:new Map(fr.vals)},r;
     FP=fr.fp;SP=fr.sp;FRS.push(nf);if(REPLAY.length)REPLAY[0].fr=nf;
     try{r=yield {run:function(){return F.runAt(at,fr.me?fr.me.id:0)}}}finally{FP=fr.ofp;SP=fr.osp;FRS.splice(FRS.lastIndexOf(nf),1)}
     return retOf(F,r);
@@ -2911,17 +2954,19 @@ function build(units,X){
   X.forkChain=function(fk){
     if(!FRS.length||!fk.st||FRS.some(function(f,i){return i>0&&(!f.site||!f.st)}))return null;
     FLIST.forEach(function(f){if(!f.run)prepare(f)}); /* each function's own data (a struct's return buffer) in both */
-    var R=RING,ch=FRS.map(function(f){ /* each frame's calls made so far, the last of each (in the statement under way) */
-      var m=new Map();for(var i=Math.max(0,R.n-64);i<R.n;i++){var k=i&63;if(R.f[k]===f)m.set(R.e[k],{v:R.v[k],l:R.l[k]})}
-      return Object.assign({},f,{vals:m});
+    var ch=FRS.map(function(f,i){ /* what each frame's statement under way has done so far: its calls, assignments, ++ and -- */
+      var at=i+1<FRS.length?FRS[i+1].st:fk.st,site=i+1<FRS.length?FRS[i+1].site:fk.site,m=new Map();
+      if(f.rv)f.rv.forEach(function(x,e){if(x.st===at&&!holds(e,site))m.set(e,x)}); /* not one the call under way is part of: what that gave was
+                                                                                         an earlier time through the statement (a loop's) */
+      return Object.assign({},f,{vals:m,rv:null});
     }),rp=[];
     for(var j=1;j<ch.length;j++)rp.push({site:ch[j].site,ch:ch,j:j,st:fk.st,vals:ch[j-1].vals,fr:null});
     rp.push({site:fk.site,fork:true,vals:ch[ch.length-1].vals,fr:null});
-    return {gen:calls(atExit(resume(ch,0,fk.st))),b:{FP:FP,SP:SP,LAST:0,TICK:0,SJS:[],SJLIVE:{},FRS:[],REPLAY:rp,RING:{f:[],e:[],v:[],l:[],n:0}}};
+    return {gen:calls(atExit(resume(ch,0,fk.st))),b:{FP:FP,SP:SP,LAST:0,TICK:0,SJS:[],SJLIVE:{},FRS:[],REPLAY:rp}};
   };
   X.bctx=function(c){ /* the running process's registers and calls, put aside and given back as run's scheduler switches */
-    if(!c)return {FP:FP,SP:SP,LAST:LAST,TICK:TICK,SJS:SJS,SJLIVE:SJLIVE,FRS:FRS,REPLAY:REPLAY,RING:RING};
-    FP=c.FP;SP=c.SP;LAST=c.LAST;TICK=c.TICK;SJS=c.SJS;SJLIVE=c.SJLIVE;FRS=c.FRS;REPLAY=c.REPLAY;RING=c.RING;
+    if(!c)return {FP:FP,SP:SP,LAST:LAST,TICK:TICK,SJS:SJS,SJLIVE:SJLIVE,FRS:FRS,REPLAY:REPLAY};
+    FP=c.FP;SP=c.SP;LAST=c.LAST;TICK=c.TICK;SJS=c.SJS;SJLIVE=c.SJLIVE;FRS=c.FRS;REPLAY=c.REPLAY;
   };
   function prepare(F){
     var off=0;
@@ -3120,6 +3165,8 @@ function build(units,X){
 }
 
 /* ---------- running a.out ---------- */
+var FMAX=4194304; /* the most a file holds here: the engine's DISK (what fits goes in, the way a full disk takes it); a write past it ENOSPC.
+                     Unverified (source): the real EFS would keep a file with a hole far past its end (unless the ulimit, EFBIG), and its disk is larger */
 var BUFSZ=8192,PIPSIZ=10240; /* stdio's buffer for a pipe or a file (<stdio.h> BUFSIZ; the real libc's _bufsiz(stdout)); what a pipe holds (<limits.h> PIPE_BUF, PIPE_MAX) */
 function run(prog,words,node){
   var M=Machine(),IN=P.stdin(),piped=P.piped(),csh=!P.bourne.sh||!P.bourne.sh();
@@ -3304,6 +3351,12 @@ function run(prog,words,node){
       f.buf=how==='s'&&f.buf.length>s.length?'\0'+f.buf.slice(s.length+1):f.buf.slice(s.length);
       return true;
     }
+    if((f.at!==undefined?f.at:f.ov?f.text.length-f.buf.length:f.text.length)+s.length>FMAX){ /* past what a file holds here (FMAX): stdio's
+      write of its buffer fails (ENOSPC), what was in it lost; the call gives EOF and fclose -1. Unverified (source): the real one's putc takes
+      the character into its buffer and only the write that empties it fails */
+      if(f.at===undefined&&!f.ov&&f.text.length<=FMAX)f.text+=s.slice(0,FMAX+1-f.text.length); /* the engine's own "No space left on device" when it is written */
+      f.bad=true;X.errno=28;return false;
+    }
     if(f.at!==undefined){f.text+='\0'.repeat(f.at-f.text.length);f.buf='';f.ov=true;delete f.at} /* after a seek past the end: zero bytes up to there */
     if(f.ov){var p=f.text.length-f.buf.length;f.text=f.text.slice(0,p)+s+f.text.slice(p+s.length);f.buf=f.text.slice(p+s.length);return true} /* r+: over the file from where it has been read to */
     f.text+=s;if(f.ap!==undefined)f.ap+=s.length;return true;
@@ -3387,7 +3440,7 @@ function run(prog,words,node){
   };
   /* a file as the bytes read(2) and write(2) see, and back */
   X.fileStr=function(name){var n=P.find(name);if(!n||n.type!=='f')return '';var L=P.text(n),t=P.joined(L);return t+(t&&!/\n$/.test(t)&&!L.open?'\n':'')};
-  X.putStr=function(name,t){var L=t.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;P.writeFile(name,L,false)};
+  X.putStr=function(name,t){var L=t.split('\n'),open=L[L.length-1]!=='';if(!open)L.pop();if(open)L.open=true;return P.writeFile(name,L,false)}; /* false: the engine would not */
   /* popen's stream: "r" reads what the command printed, "w" keeps what is written for the command */
   X.popen=function(cmd,r){
     var a=null;for(var i=3;i<20;i++)if(!X.files[X.iob(i)]){a=X.iob(i);break}
@@ -3561,15 +3614,18 @@ function run(prog,words,node){
         }
         if(y&&y.exec){ /* exec: the program as a command, its input and output what descriptors 0 and 1 are */
           var sp=y.exec,bx=childEnv(sp.env,sp.cwd),inL=null;me.state='ask';
+          M.restore({buf:new ArrayBuffer(0),sv:new ArrayBuffer(0),brk:DB,dsz:0,free:[]}); /* exec replaces the image: this process's memory is let go
+            while the program runs (it only ends with that program's status after); its signals' handlers and alarm go with it */
+          var gone=function(){X.pend=[];X.psig=0;X.alarmAt=0;X.files={}};
           if(sp.inp){if(sp.inp.pipe){inL=P.lines(sp.inp.pipe.data);sp.inp.pipe.data=''}else inL=sp.inp.lines}
           if(inL||sp.out){
             P.capture(sp.line,inL||[],function(out){
               var s=P.statusNow(),txt=out.map(function(l){return l+'\n'}).join('');bx();
               if(!sp.out)P.say(out);else if(sp.out.pipe)sp.out.pipe.data+=txt;
               else if(sp.out.o){var o=sp.out.o,ft=X.fileStr(o.name);X.putStr(o.name,ft.slice(0,o.pos)+txt+ft.slice(o.pos+txt.length));o.pos+=txt.length}
-              input=s&255;more();
+              gone();input=s&255;more();
             });
-          }else{P.exec(sp.line);P.queue(function(){var s=P.statusNow();bx();input=s&255;more()},true)}
+          }else{P.exec(sp.line);P.queue(function(){var s=P.statusNow();bx();gone();input=s&255;more()},true)}
           return;
         }
         if(Date.now()-t>40||++n>=64){
