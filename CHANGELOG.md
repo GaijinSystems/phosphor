@@ -20,6 +20,8 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   lists the copies of each file and how they differ.
 - A starter machine, `examples/starter/`: a prompt, five commands and one file, commented, to copy for your own.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
+- A command that a file of the site's defines with `Phosphor.command` wins over the machine's own of the same name, as
+  it already did over the shared Unix commands; the machine's files are taken first, whatever order they load in.
 - A machine's file that starts with `site/` (a game of the site's own, say) is loaded from the page, whatever folder
   the machine is in; `../../site/...` still works from `examples/`, and now from `live/` too.
 
