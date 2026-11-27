@@ -19,7 +19,7 @@ Phosphor.setup(function(P){
   /* TERM's dialing directory, TERM.DIR, and the owner's logon script for his own board, BBS.SCR, plain text as
      Procomm's and Qmodem's were: an entry a line (name, number, speed, line settings, script), and a script that waits
      for the board's prompts and sends his handle and password, in the manner of Procomm's ASPECT. Made as they are
-     read, from the board's settings (../shared/bbs.js, loaded as the PC starts) */
+     read, from the board's settings (bbs.js, loaded as the PC starts) */
   function board(f){return P.bbs&&P.bbs.conf?f(P.bbs.conf(),P.bbs.directory()):[]}
   sys('/comm/term.dir',{body:function(){return board(function(C,D){
     return ['; TERM 2.3 dialing directory','; name               number     baud  line   script'].concat(D.map(function(d,i){
@@ -30,7 +30,7 @@ Phosphor.setup(function(P){
     return ['; '+C.name+', '+C.number+': log on as the sysop','waitfor "Handle: "','transmit "'+C.sysop+'^M"',
       'waitfor "Password: "','transmit "'+C.password+'^M"'];
   })}});
-  P.queue(function(){return P.load(['../shared/bbs.js'])});
+  P.queue(function(){return P.load(['bbs.js'])});
   P.sys('/zork','d');
   [['zork1',86838],['zork2',92524],['zork3',87984]].forEach(function(f){sys('/zork/'+f[0]+'.com',{bin:true,size:8704});sys('/zork/'+f[0]+'.dat',{bin:true,size:f[1]})});
   sys('/zork/leaflet.txt',{body:P.zork.leaflet});

@@ -340,12 +340,12 @@ cmd(['ed'],null,function(a,raw,w){ /* a small ED: nA to bring lines in (#A all),
     });
   })();
 });
-/* TERM.COM: a terminal program for the modem on the second serial port, which can call the board (../shared/modem.js, bbs.js) */
+/* TERM.COM: a terminal program for the modem on the second serial port, which can call the board (modem.js, bbs.js) */
 cmd(['term'],null,term);
 function term(){
   if(!get('term.com')){P.typeLine('TERM?');return}
   var ok=false;
-  P.queue(function(){return P.load(['../shared/modem.js','../shared/bbs.js']).then(function(x){ok=x})});
+  P.queue(function(){return P.load(['modem.js','bbs.js']).then(function(x){ok=x})});
   P.queue(function(){
     if(!ok){P.typeLine('BAD LOAD');return}
     P.modem.terminal({speed:1200,banner:['TERM V1.1  MODEM ON PORT 2, 1200 BAUD','TYPE AT COMMANDS FOR THE MODEM. ^C RETURNS TO CP/M.','',

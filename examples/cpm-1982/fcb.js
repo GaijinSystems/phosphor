@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/fcb.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: eight-dot-three file names, for the machines that have them.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){

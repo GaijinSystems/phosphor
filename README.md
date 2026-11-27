@@ -660,7 +660,7 @@ no disk (the text files can be shown with ASCII), a graffiti wall, the user list
 never there when paged, an hour a call, and two doors, Star Haul and Deep Mine. `?` lists the board's commands,
 and `+++` on a line by itself talks to the modem: `ATH` hangs up, `ATO` goes back on line. Goodbye ends in
 `NO CARRIER`, and after it, or a hang-up, the terminal goes back to the machine the visitor came from. What a caller adds (handle, posts, wall, comments, door games) is kept in the
-browser only. The sysop is `{owner}`, and the password is set by `var PASSWORD` in `examples/shared/bbs.js` (or `password:` in
+browser only. The sysop is `{owner}`, and the password is set by `var PASSWORD` in each copy of `bbs.js` (or `password:` in
 `== board ==`, or, on the bbs machine, a `root password:` in site/); someone left it in a log in the file area, and
 the owner's own logon for the board is in his terminal program's files: `C:\COMM\TERM.DIR` and its script on MS-DOS,
 `TERM.PHN` on CP/M.
@@ -670,8 +670,8 @@ and passes AT commands to the modem; ^C goes back to the prompt. On DOS it is `C
 `TERM` runs it from anywhere, as does its path (`C:\COMM\TERM`, with or without `.EXE`); on CP/M it is `TERM.COM` in
 user area 0, where `TERM` or `A:TERM` runs it. The PC's
 modem is a 2400 and the CP/M machine's a 1200, so the board comes up at that speed, in that machine's year: in
-1982 it talks plain ASCII. The board, modem and doors are in `examples/shared/` (`bbs.js`, `modem.js`,
-`bbs-doors.js`, `bbs.css`); its board, text, callers and files are all invented for this terminal. The colours are
+1982 it talks plain ASCII. The board, modem and doors are in `examples/bbs-1990/` (`bbs.js`, `modem.js`,
+`bbs-doors.js`, `bbs.css`), and the DOS and CP/M machines each have their own copy for `TERM`; its board, text, callers and files are all invented for this terminal. The colours are
 the machine's to ask for: `\u0005` and a hex digit in a line types the rest of it in that colour, which the
 machine's CSS gives as `.k0` to `.kf`, and `\u0005` with anything else goes back to plain. A few words the main
 menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).

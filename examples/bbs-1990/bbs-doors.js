@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/bbs-doors.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the dial-up board's doors, loaded the first time one opens. Two small games written for
    this board: Star Haul, a trading run between five stations with ten jumps a day, and Deep Mine, how deep you
    dare dig before the roof comes down. Each keeps its players in this browser (phosphor-9/bbs/haul, bbs/mine).

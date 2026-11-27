@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/bbs.css @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the colours of the dial-up board's ANSI mode, the sixteen of a PC's colour card, each with
    its own glow (one smaller glow in lite effects). The engine marks the runs (.k0 to .kf); bbs.js loads this file
    when a board session starts, on whichever machine dialled.

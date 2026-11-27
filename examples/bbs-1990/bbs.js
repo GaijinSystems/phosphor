@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/bbs.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: a dial-up bulletin board, reached through modem.js: from the bbs machine, or with TERM on
    MS-DOS and CP/M. Everything on it comes from the site: the letter, the about section and the home folder's files
    are its messages, files and bulletins, so another site's board fills itself. What a caller adds (a handle and a
@@ -578,7 +579,7 @@ function doorMenu(){
     if(!(n>=1&&n<=DOORS.length)){prompt();return}
     var d=DOORS[n-1],ok=false;
     put('|7Opening '+d[1]+'...'+(year()>=1988?' writing DOOR.SYS':''));
-    P.queue(function(){return P.load(['../shared/bbs-doors.js']).then(function(x){ok=x})},true);
+    P.queue(function(){return P.load(['bbs-doors.js']).then(function(x){ok=x})},true);
     P.queue(function(){
       if(off())return;
       if(!ok||!P.bbsDoors||!P.bbsDoors[d[0]]){put('|cThe door is stuck. Try again later.');doorMenu();return}
@@ -767,7 +768,7 @@ P.bbs={
 };
 (function(){ /* the colours, next to the machine's own styles: the site's theme still wins */
   var M=P.catalog[P.machine],el=document.createElement('link');
-  el.rel='stylesheet';el.href=(M?M.dir+'/':'')+'../shared/bbs.css';
+  el.rel='stylesheet';el.href=(M?M.dir+'/':'')+'bbs.css';
   document.head.insertBefore(el,document.querySelector('link[href^="site/"]'));
 })();
 P.setup(function(){}); /* notes the file as loaded */

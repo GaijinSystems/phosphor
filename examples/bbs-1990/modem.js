@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/modem.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: a Hayes-style modem, for the dial-up board. It takes AT commands, dials with
    tones or pulses through its little speaker (dial tone, the digits, the ring, the answer tone and the
    handshake, all made here with WebAudio, and only while the terminal's sound is on), and gives the

@@ -9,7 +9,7 @@ Phosphor.setup(function(P){
   });
   /* TERM's phone list, TERM.PHN, plain text in capitals as the CP/M programs' were: a board a line, its name and number,
      and for the owner's own board his logon, what to wait for and what to send, in pairs, as a UUCP chat script has
-     them (\s a space). Made as it is read, from the board's settings (../shared/bbs.js, loaded as the machine starts) */
+     them (\s a space). Made as it is read, from the board's settings (bbs.js, loaded as the machine starts) */
   P.sys('/term.phn','f',{body:function(){
     if(!P.bbs||!P.bbs.conf)return [];
     var C=P.bbs.conf();
@@ -17,7 +17,7 @@ Phosphor.setup(function(P){
       return (d[0].slice(0,19).padEnd(19)+' '+d[1].padEnd(10)+(i?'':' HANDLE: '+C.sysop.replace(/ /g,'\\s')+' PASSWORD: '+C.password.replace(/ /g,'\\s'))).toUpperCase().trimEnd();
     }));
   }});
-  P.queue(function(){return P.load(['../shared/bbs.js'])});
+  P.queue(function(){return P.load(['bbs.js'])});
   [['zork1.com',8704,0],['zork1.dat',76032,0],['zork2.com',8704,3],['zork2.dat',82688,3]].forEach(function(f){ /* the .DATs: Zork I release 28, Zork II release 19, in whole records */
     P.sys('/'+f[0],'f',{bin:true,size:f[1],user:f[2]}); /* user: the CP/M user area it lives in */
   });
