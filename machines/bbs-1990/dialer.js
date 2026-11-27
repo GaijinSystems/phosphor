@@ -5,14 +5,13 @@
 (function(P){
 'use strict';
 var M=null;
-function origin(){ /* where connect came from: the page before, else this tab's random pick, else the site's first machine */
+function origin(){ /* where connect came from: the page before, else the site's default machine, else the first other one it allows */
   var ok=function(m){m=String(m||'').toLowerCase();return m&&m!==P.machine&&P.allowed.indexOf(m)>=0?m:''},m;
   try{
     var r=new URL(document.referrer);
     if(r.origin===location.origin&&r.pathname===location.pathname&&(m=ok(r.searchParams.get('machine'))))return m;
   }catch(e){}
-  try{if((m=ok(sessionStorage.getItem('phosphor-9/machine'))))return m}catch(e){}
-  return ok(P.profile.machine)||P.allowed.filter(function(x){return x!==P.machine})[0]||'';
+  return ok(P.defaultMachine)||P.allowed.filter(function(x){return x!==P.machine})[0]||'';
 }
 function hungUp(){
   var to=origin();
