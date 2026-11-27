@@ -3765,7 +3765,7 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
     err('Use -t help to see a list of allowed values.');P.status(1);return}
   /* -t help and --state=help list what they take, whatever else was asked (real trixie, booted: g2-deb/real/vm1.txt u056, u057) */
   if(typeof o.L.type==='string'&&o.L.type.split(',').indexOf('help')>=0){lines(['Available unit types:','service','mount','swap','socket','target','device','automount','timer','path','slice','scope']);return}
-  if(o.L.state==='help'||/^(cat|show|help|list-unit-files|list-timers|list-dependencies|list-sockets|list-paths|list-automounts|list-machines)$/.test(verb)){ /* sdunits.js: the unit files, their states and dependencies */
+  if(o.L.state==='help'||/^(list-units|list|cat|show|help|list-unit-files|list-timers|list-dependencies|list-sockets|list-paths|list-automounts|list-machines)$/.test(verb)){ /* sdunits.js: the unit files, their states and dependencies */
     P.queue(function(){if(!D.sdVerb)return P.load(['sdunits.js'])});
     P.queue(function(){if(!D.sdVerb)return;if(o.L.state==='help')lines(D.sdStates());else D.sdVerb(verb,names,o)});return}
   /* the unit a word names (unit_name_mangle): a path is its mount's, a word without a unit type's suffix a service */
@@ -3824,18 +3824,6 @@ cmd(['systemctl'],'/usr/bin','Control the systemd system and service manager','s
         if(P.st.user!=='root'&&verb==='status')lines(['','Warning: some journal files were not opened due to insufficient permissions.']);
       }
     });
-    return;
-  }
-  if(/^(list-units|list)$/.test(verb)){
-    /* -t, --state= and --failed pick the units by type and by their load, active or sub state; none picked, the heading alone
-       (real trixie, booted, as the guest: g2-deb/real/vm1.txt u055, u058-u062) */
-    var TY=typeof o.L.type==='string'?o.L.type.split(','):null,SS=o.L.failed?['failed']:typeof o.L.state==='string'?o.L.state.split(','):null;
-    var R=UNITS.filter(function(u){return (u[2]||u[6])&&(!TY||TY.some(function(t){return t==='loaded'||u[0].slice(-t.length-1)==='.'+t}))&&(!SS||SS.some(function(t){return ['loaded','active',u[6]?'exited':'running'].indexOf(t)>=0}))}),wd=R.reduce(function(m,u){return Math.max(m,u[0].length)},0)+1;
-    var ul=function(h){return sdTty()?'\u00054'+h+'\u0005z':h};
-    if(!R.length){lines([ul('  UNIT LOAD ACTIVE SUB DESCRIPTION'),'','0 loaded units listed.']);return}
-    lines([ul('  '+'UNIT'.padEnd(wd)+' LOAD   ACTIVE SUB     DESCRIPTION')].concat(R.map(function(u){return '  '+u[0].padEnd(wd)+' loaded active '+(u[6]?'exited ':'running')+' '+u[1]}),
-      ['','Legend: LOAD   → Reflects whether the unit definition was properly loaded.','        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.','        SUB    → The low-level unit activation state, values depend on unit type.','',
-       R.length+' loaded units listed. Pass --all to see loaded but inactive units, too.',"To show all installed unit files use 'systemctl list-unit-files'."]));
     return;
   }
   if(/^(start|stop|restart|reload|enable|disable|mask|unmask|kill|try-restart|reload-or-restart|daemon-reload|edit)$/.test(verb)){
@@ -4013,8 +4001,8 @@ function compat(v,a,w){
     '-c   cancel a pending shutdown']),function(a,raw,w){compat(v,a,w)});
 });
 function E0(){return ['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
-    'Starting dbus.socket - D-Bus User Message Bus Socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
-    'Reached target default.target - Main User Target.','Startup finished in 84ms.']} /* the guest's own journal: its user manager's start */
+    'Starting dbus.socket - D-Bus User Message Bus Socket...','Starting ssh-agent.socket - OpenSSH Agent socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Listening on ssh-agent.socket - OpenSSH Agent socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
+    'Reached target default.target - Main User Target.','Startup finished in 84ms.']} /* the guest's own journal: its user manager's start (real trixie, booted, a fresh login: g3-deb/real/vm.txt j00, j01) */
 function pcreErr(p){ /* PCRE2's complaint about a pattern it will not compile, for the mistakes likely here; null when it compiles */
   var depth=0,cls=false,prev=null;
   for(var i=0;i<p.length;i++){var c=p.charAt(i);
@@ -4073,7 +4061,7 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   if(L['update-catalog']){['Failed to open database for writing: /var/lib/systemd/catalog/database: Permission denied','Failed to write /var/lib/systemd/catalog/database: Permission denied','Failed to update catalog: Permission denied'].forEach(sdErr);P.status(1);return}
   if(L['setup-keys']){sdErr('Failed to generate key pair: Operation not supported');P.status(1);return}
   var t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,pfx=jstamp(t)+' '+h+' systemd[844]: ',all=P.st.user==='root',quiet=has('q','quiet');
-  if(!all&&!quiet)['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing */
+  if(!all&&!quiet&&!L.user)['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing; --user, the guest's own journal, is not told either (g3-deb/real/vm.txt j01) */
   /* the journal's own upkeep and reports, after the notice: the guest's journal file is its own (user-1001.journal) and there are no
      archived files to vacuum; --vacuum-* and --verify tell it on standard error, which -q silences (g2-deb/real/vm1.txt u185-u194, u199-u211) */
   var MID='3f9c2e4b7a1d48e6b5c0d9a2e7f1c843';
@@ -4132,7 +4120,7 @@ function sysJournal(u,kern){ /* the whole journal, as root sees it: the kernel's
     lg+'systemd[1]: Finished user-runtime-dir@1001.service - User Runtime Directory /run/user/1001.',lg+'systemd[1]: Starting user@1001.service - User Manager for UID 1001...',
     lg+'(systemd)[844]: pam_unix(systemd-user:session): session opened for user '+g+'(uid=1001) by '+g+'(uid=0)'].concat(
     ['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
-    'Starting dbus.socket - D-Bus User Message Bus Socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
+    'Starting dbus.socket - D-Bus User Message Bus Socket...','Starting ssh-agent.socket - OpenSSH Agent socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Listening on ssh-agent.socket - OpenSSH Agent socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
     'Reached target default.target - Main User Target.','Startup finished in 84ms.'].map(function(e){return lg+'systemd[844]: '+e}),
     [lg+'systemd[1]: Started user@1001.service - User Manager for UID 1001.',lg+'systemd[1]: Started session-1.scope - Session 1 of User '+g+'.']);
   if(u!=null){ /* one unit: what systemd said about it, and what it said itself */

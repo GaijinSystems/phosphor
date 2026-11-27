@@ -36,12 +36,15 @@ function sd(name,k,L,np){ /* systemd 257: colours and OSC 8 links only on a term
 }
 function sdPage(M,L,np){ /* the pager of sd() above, for any systemd program's output: M as the VT220 shows it, L its bytes as written */
   var E=D.envAll?D.envAll():P.env,pg=E.SYSTEMD_PAGER!==undefined?E.SYSTEMD_PAGER:E.PAGER,rows=(D.TT&&D.TT.rows)||24;
-  if(P.piped()||!E.TERM||E.TERM==='dumb'||np||pg===''||pg==='cat'||M.length<rows){P.say(M);return}
+  if(P.piped()||!E.TERM||E.TERM==='dumb'||np||pg===''||pg==='cat'){P.say(M);return}
+  var cols=(D.TT&&D.TT.cols)||80;
+  if(M.length<rows){if(M.every(function(l){return l.replace(/\u0005[\s\S]?/g,'').length<=Math.min(80,cols)})){P.say(M);return}
+    P.queue(function(){if(!D.lessChop)return P.load(['tools.js'])});P.queue(function(){P.say(D.lessChop?M.map(function(l){return D.lessChop(l,Math.min(80,cols))}):M)});return} /* less -F: on one screen and gone, its lines chopped as -S has them */
   var B=[],t=0,te=new TextEncoder();L.forEach(function(l){t+=te.encode(l).length+1;B.push(t)});
   P.queue(function(){if(!D.lessView)return P.load(['tools.js'])});
   P.queue(function(){
     if(!D.lessView){P.say(M);return}
-    D.lessView({name:'',L:M,pipe:true,prompt:function(top,bot,n,end,known){ /* -M: the bottom line's place in the bytes read (prompt.c, %pB) */
+    D.lessView({name:'',L:M,pipe:true,chop:true,prompt:function(top,bot,n,end,known){ /* -M: the bottom line's place in the bytes read (prompt.c, %pB) */
       return 'lines '+(top+1)+'-'+bot+(known?'/'+n:'')+(end?' (END)':known?' '+Math.floor((bot>0?B[bot-1]:0)*100/Math.max(1,t))+'%':'')}});
   });
 }

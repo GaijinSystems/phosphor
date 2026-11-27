@@ -1474,7 +1474,7 @@ function lessRun(w,given){ /* given: a document another program pipes to it, as 
         for(var k=0;k<h;k++){var t=L[top+k];if(t===undefined){if(d.L.length>=h||!first&&!end)V.push('~');continue}
           t=t.replace(/\t/g,function(){return '        '});
           if(HL&&pat){t=t.replace(/\u0005[\s\S]|[^\u0005]+/g,function(x){return x.charAt(0)==='\u0005'?x:x.replace(HL,function(m){return R+m+B})})} /* not inside the bold and underline marks */
-          V.push(chop?t.slice(0,S.cols):t)}
+          V.push(d.chop?lessChop(t,S.cols):chop?t.slice(0,S.cols):t)}
         if(end&&d.L.length<h){V=V.filter(function(x){return x!=='~'})}
         var p;
         if(mode)p=mode+ans;
@@ -1573,6 +1573,15 @@ function helpText(){
   return LESSHELP;
 }
 cmd(['less','pager'],lessMain);
+/* -S (LESS=FRSXMK, as systemd's programs set it): a line wider than the screen shows what fits but its last column, which has a ">" in
+   reverse video (less 668's --rscroll default; real trixie, booted: g3-deb/real/vm.txt l01). t may have bold and underline marks */
+function lessChop(t,w){
+  var n=0,i,o='',k='';
+  if(t.replace(/\u0005[\s\S]?/g,'').length<=w)return t;
+  for(i=0;i<t.length&&n<w-1;i++){var c=t.charAt(i);if(c==='\u0005'){k=t.charAt(i+1);o+=c+k;i++;continue}o+=c;n++}
+  return o+(k&&k!=='z'?'\u0005z':'')+'\u00052>\u0005z';
+}
+D.lessChop=lessChop;
 D.lessView=function(d){lessRun(['less'],d)}; /* d: {name, L: its lines (bold and underline marked as the terminal marks them), pipe, prompt(top, bottom, lines, end, endRead), icase} */
 
 /* ---------- more: util-linux 2.41's (text-utils/more.c), on the serial console: TERM=vt220 and no window size, so 24 lines of 80.

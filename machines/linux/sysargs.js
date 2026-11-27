@@ -186,8 +186,9 @@ function span(u){ /* format_timespan() to the millisecond: truncated, and a whol
   if(u>=1e6){var a=Math.floor(u/1e6),b=u%1e6;return b?a+'.'+String(Math.floor(b/1000)).padStart(3,'0')+'s':a+'s'}
   return Math.floor(u/1000)+'ms';
 }
+D.sdTimeLines=function(){return ['Startup finished in '+span(SDK)+' (kernel) + '+span(SDU)+' (userspace) = '+span(SDK+SDU)+' ',SDT+' reached after '+span(SDR)+' in userspace.']};
 function sdAnalyze(a){
-  var W=a.filter(function(x){return x.charAt(0)!=='-'}),c=W[0]||'time';
+  var dd=a.indexOf('--'),W=(dd<0?a:a.slice(0,dd)).filter(function(x){return x.charAt(0)!=='-'}).concat(dd<0?[]:a.slice(dd+1)),c=W[0]||'time'; /* after --, words all (dump -- -.mount: g3-deb/real/vm.txt a07) */
   if(P.has(SDV,c)&&(W.length>SDV[c][1]||W.length<SDV[c][0])){D.sdErr(W.length<SDV[c][0]?'Too few arguments.':'Too many arguments.');st(1);return} /* dispatch_verb() first (g2-deb/real/vm1.txt u174, u175) */
   if(c==='time'){say(['Startup finished in '+span(SDK)+' (kernel) + '+span(SDU)+' (userspace) = '+span(SDK+SDU)+' ',SDT+' reached after '+span(SDR)+' in userspace.']);return}
   if(c==='blame'){var w=Math.max.apply(null,BLAME.map(function(b){return span(b[1]).length}));say(BLAME.map(function(b){return span(b[1]).padStart(w)+' '+b[0]}));return}
@@ -338,9 +339,9 @@ function sdVerbs(c,A,a){
   if(c==='image-policy'){if(!/^([a-z-]+=[a-z+]+(:[a-z-]+=[a-z+]+)*|[*~=+-])$/.test(A[0])){bad("Failed to parse image policy '"+A[0]+"': Invalid argument");return}return false}
   if(c==='smbios11'){P.typeLine('No SMBIOS Type #11 strings passed.','err');st(0);return}
   if(c==='inspect-elf'){var pth=P.norm(A[0]).replace(/^\/(bin|sbin|lib)\//,'/usr/$1/');bad('Parsing "'+pth+'" as ELF object failed: Operation not supported');return}
-  if(c==='security'&&A.length&&A.some(function(u){return !D.bootUnit(/\./.test(u)?u:u+'.service')})){var nu=A.filter(function(u){return !D.bootUnit(/\./.test(u)?u:u+'.service')})[0];bad('Unit '+(/\./.test(nu)?nu:nu+'.service')+' not found, cannot analyze.');return}
-  if(c==='syscall-filter'&&A.some(function(f){return /^@/.test(f)&&!/^@(default|aio|basic-io|chown|clock|cpu-emulation|debug|file-system|io-event|ipc|keyring|known|memfd|memlock|module|mount|network-io|obsolete|pkey|privileged|process|raw-io|reboot|resources|sandbox|setuid|signal|swap|sync|system-service|timer)$/.test(f)})){
-    bad('Filter set "'+A.filter(function(f){return /^@/.test(f)})[0]+'" not found.');return}
+  if(/^(dump|unit-files|security|dot|plot|syscall-filter|filesystems|architectures|has-tpm2|pcrs)$/.test(c)){ /* the long outputs, captured: sdanalyze.js */
+    P.queue(function(){if(!D.sdBig)return P.load(['sdunits.js','sdanalyze.js'])});
+    P.queue(function(){if(!D.sdBig||D.sdBig(c,A,a)===false)D.progFirst('systemd-analyze',a)});return}
   return false;
 }
 function vcmp(a,b){ /* strverscmp_improved(), for the usual version strings: numbers as numbers, ~ before anything, letters after numbers */
