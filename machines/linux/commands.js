@@ -410,20 +410,27 @@ var SDOPT={systemctl:['hC:t:p:P:alqfs:H:M:n:o:iTr.::','help version type= proper
 function sdGetopt(me,a,each){
   var s=SDOPT[me][0],sh='',req='',opt='',W=[],i,j,c,x;
   for(i=0;i<s.length;i++){c=s.charAt(i);if(c===':')continue;sh+=c;if(s.charAt(i+1)===':')(s.charAt(i+2)===':'?opt+=c:req+=c)}
+  var LO=SDOPT[me][1].split(' ');
   for(i=0;i<a.length;i++){x=a[i];if(x==='--'){W=W.concat(a.slice(i));break}
     if(/^-[^-]/.test(x))for(j=1;j<x.length;j++){c=x.charAt(j);if(opt.indexOf(c)>=0){
       if(nextTheirs(x,j,a[i+1]))i++;
       x=x.slice(0,j+1);break}if(req.indexOf(c)>=0)break}
+    if(longTheirs(x,a[i+1]))i++;
     W.push(x)}
-  var LO=SDOPT[me][1].split(' '),r=gopts(me,W,sh,LO,req,each,function(t){err(me+': '+t);P.queue(function(){P.status(1)});return null});
+  var r=gopts(me,W,sh,LO,req,each,function(t){err(me+': '+t);P.queue(function(){P.status(1)});return null});
   /* getopt_long takes any unique beginning of a long option (--lin=2, --no-pag); the tools read the words again after this, by the
      full names, so each long option is written out in full in a itself. The words that are an option's argument are left as they are */
   if(r)for(i=0;i<a.length;i++){x=a[i];if(x==='--')break;var m=/^--([^=]+)(=[\s\S]*)?$/.exec(x);
     if(m){var nm=function(l){return l.replace(/[=?]$/,'')},L=LO.filter(function(l){return nm(l)===m[1]});if(!L.length)L=LO.filter(function(l){return nm(l).indexOf(m[1])===0});
-      if(L.length===1){a[i]='--'+nm(L[0])+(m[2]||'');if(/=$/.test(L[0])&&m[2]===undefined)i++}continue}
+      if(L.length===1){a[i]='--'+nm(L[0])+(m[2]||'');if(/=$/.test(L[0])&&m[2]===undefined||longTheirs(a[i],a[i+1]))i++}continue}
     if(/^-[^-]/.test(x))for(j=1;j<x.length;j++){c=x.charAt(j);if(opt.indexOf(c)>=0){if(nextTheirs(x,j,a[i+1]))i++;break}if(req.indexOf(c)>=0){if(j===x.length-1)i++;break}}}
   return r;
   function nextTheirs(x,j,y){return me==='journalctl'&&j===x.length-1&&(x.charAt(j)==='n'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(y||'')} /* -b -1, -n 5: journalctl takes the next word as theirs when it is one */
+  function longTheirs(x,y){ /* --lines 5, --boot -1 (or a unique beginning of either): the same, as they are -n and -b in journalctl.c */
+    var m=me==='journalctl'&&/^--([^=]+)$/.exec(x);if(!m)return false;
+    var nm=function(l){return l.replace(/[=?]$/,'')},L=LO.filter(function(l){return nm(l)===m[1]});if(!L.length)L=LO.filter(function(l){return nm(l).indexOf(m[1])===0});
+    return L.length===1&&/^(lines|boot)\?$/.test(L[0])&&nextTheirs(L[0]==='lines?'?'-n':'-b',1,y);
+  }
 }
 D.sdGetopt=sdGetopt;
 /* polkit's text agent, which systemctl's unit verbs (and logind's, timedated's ... clients) fork and which is not installed: the child's
@@ -4184,6 +4191,7 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
     if(x==='--'){ops=ops.concat(a.slice(i+1));break}
     if(/^--./.test(x)){var m=x.slice(2).split('='),k=m[0];val=m.length>1?m.slice(1).join('='):undefined;
       if(val===undefined&&/^(unit|user-unit|identifier|priority|since|until|output|directory|machine|grep|field|facility|cursor|after-cursor|vacuum-size|vacuum-time|vacuum-files)$/.test(k)){val=a[++i];if(val===undefined){err("journalctl: option '--"+k+"' requires an argument");P.status(1);return}}
+      if(val===undefined&&(k==='lines'||k==='boot')&&a[i+1]!==undefined&&(k==='lines'?/^(\+?\d+|all)$/:/^([+-]?\d+|[0-9a-f]{32})$/).test(a[i+1]))val=a[++i]; /* --lines 5, --boot -1: the next word, as for -n and -b */
       L[k]=val===undefined?true:val;continue}
     if(x.charAt(0)==='-'&&x.length>1){
       for(j=1;j<x.length;j++){c=x.charAt(j);

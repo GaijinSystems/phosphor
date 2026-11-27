@@ -182,9 +182,11 @@ function lzProbs(){ /* every probability at its start, 1024 of 2048 */
   function len(){return {c1:a(1),c2:a(1),lo:[a(8),a(8),a(8),a(8)],mid:[a(8),a(8),a(8),a(8)],hi:a(256)}}
   return {isMatch:a(192),isRep:a(12),g0:a(12),g1:a(12),g2:a(12),rep0Long:a(192),lit:a(0x300*8),slot:[a(64),a(64),a(64),a(64)],spec:a(115),align:a(16),len:len(),rep:len()};
 }
-function unlzma2(u,i,part){ /* {data, end} from the LZMA2 chunks at i, or throws ('eof': the input ends first); part.D: what came out so far */
-  var D=[],p=null,S=null,lc=3,lp=0,pb=2;if(part)part.D=D;
-  function grow(b){D.push(b)}
+function unlzma2(u,i,part,lim){ /* {data, end} from the LZMA2 chunks at i, or throws ('eof': the input ends first; 'mem': more than lim,
+  by default LZMAX, bytes come out); part.data(): what came out so far */
+  lim=lim===undefined?LZMAX:lim;var D=new Uint8Array(Math.min(65536,lim)),nD=0,p=null,S=null,lc=3,lp=0,pb=2;
+  if(part)part.data=function(){return D.slice(0,nD)};
+  function grow(b){if(nD===D.length){if(nD>=lim)throw 'mem';var N=new Uint8Array(Math.min(nD*2,lim));N.set(D);D=N}D[nD++]=b} /* the output, doubled as it fills */
   for(;;){
     var c=u[i++];if(c===undefined)throw 'eof';
     if(c===0)break;
@@ -195,12 +197,12 @@ function unlzma2(u,i,part){ /* {data, end} from the LZMA2 chunks at i, or throws
     if(c>=0xC0){var pr=u[i++];lc=pr%9;pr=Math.floor(pr/9);lp=pr%5;pb=Math.floor(pr/5);if(lc+lp>4)throw 'lzma'}
     if(c>=0xA0||!S){p=lzProbs();if(lc!==3||lp!==0){p.lit=new Uint16Array(0x300<<(lc+lp)).fill(1024)}S={state:0,rep:[0,0,0,0]}}
     if(i+pk>u.length)throw 'eof';
-    var rc=new RcDec(u,i),end=D.length+un,pm=(1<<pb)-1;
+    var rc=new RcDec(u,i),end=nD+un,pm=(1<<pb)-1;
     function tree(pr,n){var m=1;for(var k=0;k<n;k++)m=m<<1|rc.bit(pr,m);return m-(1<<n)}
     function rtree(pr,base,n){var m=1,r=0;for(var k=0;k<n;k++){var b=rc.bit(pr,base+m);m=m<<1|b;r|=b<<k}return r}
     function lend(L,ps){if(!rc.bit(L.c1,0))return 2+tree(L.lo[ps],3);if(!rc.bit(L.c2,0))return 10+tree(L.mid[ps],3);return 18+tree(L.hi,8)}
-    while(D.length<end){
-      var pos=D.length,ps=pos&pm,st=S.state;
+    while(nD<end){
+      var pos=nD,ps=pos&pm,st=S.state;
       if(!rc.bit(p.isMatch,st*4+ps)){
         var prev=pos?D[pos-1]:0,base=0x300*(((pos&((1<<lp)-1))<<lc)+(prev>>(8-lc))),sym=1;
         if(st<7){while(sym<0x100)sym=sym<<1|rc.bit(p.lit,base+sym)}
@@ -219,12 +221,12 @@ function unlzma2(u,i,part){ /* {data, end} from the LZMA2 chunks at i, or throws
         S.rep[0]=d;
       }
       if(S.rep[0]>=pos)throw 'data';
-      for(var q=0;q<len;q++)grow(D[D.length-S.rep[0]-1]);
+      for(var q=0;q<len;q++)grow(D[nD-S.rep[0]-1]);
     }
-    if(D.length!==end)throw 'data';
+    if(nD!==end)throw 'data';
     i+=pk;
   }
-  return {data:new Uint8Array(D),end:i};
+  return {data:D.slice(0,nD),end:i};
 }
 /* ---------- zstd: libzstd 1.5.7's own compressor and a decoder for any frame, in zstd.js, loaded when first needed ---------- */
 function zstdJs(fn){return P.load(['zstd.js']).then(function(ok){if(!ok||!D.zstdFrame)throw new Error('zstd.js did not load');return fn()})}
@@ -666,21 +668,21 @@ function xzOf(u,lv,extreme,mt){ /* lv 0 to 9 (-e extreme); mt: the threaded mode
 }
 function unxzOf(u){
   if(u.length<12||u[0]!==0xFD||u[1]!==0x37||u[2]!==0x7A||u[3]!==0x58||u[4]!==0x5A||u[5])return {bad:'magic'};
-  var i=12,out=[],blocks=0,chk=u[7]&15,csz={0:0,1:4,4:8,10:32}[chk];
+  var i=12,out=[],tot=0,blocks=0,chk=u[7]&15,csz={0:0,1:4,4:8,10:32}[chk];
   try{
     while(u[i]){ /* a block; 0 starts the index */
       blocks++;var hs=(u[i]+1)*4,st=i,fl=u[i+1];i+=2;
       if(fl&0x40)while(u[i++]&0x80);if(fl&0x80)while(u[i++]&0x80); /* the sizes it may give */
       if((fl&3)!==0||u[i]!==0x21)throw 'lzma'; /* LZMA2 alone, no other filter */
       i=st+hs;
-      var part={},r=unlzma2(u,i,part);i=r.end;out.push(r.data);part=null;
+      var part={},r=unlzma2(u,i,part,LZMAX-tot);i=r.end;out.push(r.data);tot+=r.data.length;part=null;
       while(i%4)i++;i+=csz||0;
     }
     if(i>=u.length)throw 'eof';
     var n=0,sh=0,k=i+1;do{if(k>=u.length)throw 'eof';n+=(u[k]&0x7F)*Math.pow(2,sh);sh+=7}while(u[k++]&0x80); /* the index: its records, padding and CRC32, then the 12-byte footer, all there */
     for(var q=0;q<2*n;q++)do{if(k>=u.length)throw 'eof'}while(u[k++]&0x80);
     while((k-i)%4)k++;if(k+4+12>u.length)throw 'eof';
-  }catch(e){if(part&&part.D)out.push(new Uint8Array(part.D));return {bad:e==='lzma'?'lzma':e==='eof'?'eof':'data',data:concat(out)}} /* the data so far comes out first */
+  }catch(e){if(e==='mem')return {bad:'mem',data:new Uint8Array(0)};if(part&&part.data)out.push(part.data());return {bad:e==='lzma'?'lzma':e==='eof'?'eof':'data',data:concat(out)}} /* the data so far comes out first */
   return {data:concat(out),blocks:blocks};
 }
 /* ---------- lzma (xz --format=lzma): the old .lzma file, liblzma's alone_encoder.c and alone_decoder.c: a 13-byte header (lc, lp
@@ -711,14 +713,15 @@ function isLzma(u){ /* xz's is_format_lzma: lc/lp/pb that can be, a dictionary o
   var unk=true;for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
   return unk||(u[12]===0&&u[11]===0&&u[10]===0&&u[9]<64);
 }
-function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt, 'mem'
-  past LZMAX bytes of output (and none of it), where the real program would go on: what the page cannot hold */
-  if(!isLzma(u))return {bad:'magic'};
-  var pr=u[0],lc=pr%9,lp=Math.floor(pr/9)%5,pb=Math.floor(pr/45),unk=true,size=0;
-  for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
+function unlzmaOf(u,lim,at){ /* {data, end}, or {bad} (and the data so far): 'magic' not a .lzma file, 'eof' it ends too soon, 'data' corrupt, 'mem'
+  past lim (by default LZMAX) bytes of output (and none of it), where the real program would go on: what the page cannot hold.
+  at: an lzip member's stream starts there, with lzip's lc 3, lp 0, pb 2 and no size (end is then where it ends in u) */
+  if(at===undefined&&!isLzma(u))return {bad:'magic'};
+  var pr=at===undefined?u[0]:0x5D,lc=pr%9,lp=Math.floor(pr/9)%5,pb=Math.floor(pr/45),unk=true,size=0;
+  if(at===undefined)for(var k=5;k<13;k++)if(u[k]!==255)unk=false;
   if(!unk)for(k=12;k>=5;k--)size=size*256+u[k];
-  var i=13,over=0,range=0xFFFFFFFF,code=0,D=new Uint8Array(65536),nD=0;
-  function put(b){if(nD===D.length){if(nD>=LZMAX)throw 'mem';var N=new Uint8Array(nD*2);N.set(D);D=N}D[nD++]=b} /* the output, doubled as it fills */
+  lim=lim===undefined?LZMAX:lim;var i=at===undefined?13:at,over=0,range=0xFFFFFFFF,code=0,D=new Uint8Array(Math.min(65536,lim)),nD=0;
+  function put(b){if(nD===D.length){if(nD>=lim)throw 'mem';var N=new Uint8Array(Math.min(nD*2,lim));N.set(D);D=N}D[nD++]=b} /* the output, doubled as it fills */
   function data(){return D.subarray(0,nD)}
   function byte(){if(i>=u.length){over++;i++;return 0}return u[i++]}
   function bit(p,x){
@@ -774,7 +777,7 @@ function unlzmaOf(u){ /* {data, end}, or {bad} (and the data so far): 'magic' no
 function unrawOf(u){ /* {data}, or {bad} and the data so far */
   var part={};
   try{var r=unlzma2(u,0,part);return r.end<u.length?{bad:'data',data:r.data}:{data:r.data}}
-  catch(e){return {bad:e==='eof'?'eof':'data',data:new Uint8Array(part.D||[])}} /* a control byte LZMA2 has not is corrupt data here (lzma2_decoder.c) */
+  catch(e){return e==='mem'?{bad:'mem',data:new Uint8Array(0)}:{bad:e==='eof'?'eof':'data',data:part.data?part.data():new Uint8Array(0)}} /* a control byte LZMA2 has not is corrupt data here (lzma2_decoder.c) */
 }
 /* ---------- lzip (xz --format=lzip, and auto): liblzma 5.8.1's lzip_decoder.c, which only decodes. A member: "LZIP", version 0 or 1,
    the dictionary size in a byte (2^n less n/16ths of it, 4 KiB to 512 MiB), an LZMA stream (lc 3, lp 0, pb 2) ended by its marker,
@@ -782,7 +785,7 @@ function unrawOf(u){ /* {data}, or {bad} and the data so far */
    one is ignored ---------- */
 function isLzip(u){return u.length>=4&&u[0]===0x4C&&u[1]===0x5A&&u[2]===0x49&&u[3]===0x50}
 function unlzipOf(u){ /* {data}, or {bad} and the data so far */
-  var out=[],i=0,first=true;
+  var out=[],tot=0,i=0,first=true;
   function le(k,n){var v=0;for(var q=n-1;q>=0;q--)v=v*256+u[k+q];return v}
   function done(bad){var d=concat(out);return bad?{bad:bad,data:d}:{data:d}}
   for(;;){
@@ -792,11 +795,12 @@ function unlzipOf(u){ /* {data}, or {bad} and the data so far */
     var ver=u[i++];if(ver>1)return done('lzma');
     if(i>=u.length)return done('eof');
     var ds=u[i++],b2=ds&31,fr=ds>>5;if(b2<12||b2>29||b2===12&&fr>0)return done('data');
-    var r=unlzmaOf(concat([new Uint8Array([0x5D,0,0,0x80,0,255,255,255,255,255,255,255,255]),u.subarray(i)])); /* the stream, as a .lzma file of unknown size */
+    var r=unlzmaOf(u,LZMAX-tot,i); /* the stream, as a .lzma one of unknown size; the members together give out at most LZMAX bytes */
+    if(r.bad==='mem')return {bad:'mem',data:new Uint8Array(0)};
     if(r.bad){out.push(r.data||new Uint8Array(0));return done(r.bad==='magic'?'data':r.bad)}
-    out.push(r.data);
+    out.push(r.data);tot+=r.data.length;
     if(r.code!==0)return done('data');
-    i+=r.end-13;var fs=ver?20:12;
+    i=r.end;var fs=ver?20:12;
     if(i+fs>u.length)return done('eof');
     if(le(i,4)!==crc32(r.data)>>>0||le(i+4,8)!==r.data.length||ver&&le(i+12,8)!==i+fs-at)return done('data');
     i+=fs;first=false;
@@ -1098,12 +1102,19 @@ function packHelp(kind,me,bad,w0){
     '  -f, --force                   Disable input and output checks. Allows overwriting existing files,','                                receiving input from the console, printing output to STDOUT, and','                                operating on links, block devices, etc. Unrecognized formats will be','                                passed-through through as-is.','',
     '  -h                            Display short usage and exit.','  -H, --help                    Display full help and exit.','  -V, --version                 Display the program version and exit.','']);
 }
+function xzIndex(u){ /* {blocks, size} from a .xz file's index, found from its footer's backward size; null if there is none */
+  var f=u.length-12;if(f<12||u[f+10]!==0x59||u[f+11]!==0x5A)return null;
+  var k=f-((u[f+4]|u[f+5]<<8|u[f+6]<<16|u[f+7]<<24)>>>0)*4-4;if(k<12||u[k]!==0)return null;k++;
+  function vli(){var v=0,m=1,b;do{if(k>=f)throw 0;b=u[k++];v+=(b&0x7F)*m;m*=128}while(b&0x80);return v}
+  try{var n=vli(),size=0;for(var q=0;q<n;q++){vli();size+=vli()}return {blocks:n,size:size}}catch(e){return null}
+}
 function xzList(me,ops){
   var R=[];
   ops.forEach(function(x){P.queue(function(){
     var n=P.unread(P.find(x));
     if(!n||n.prot||n.type==='d'){err(me+': '+x+': '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory, skipping'));return}
-    var u=rawBytes(n),r=unxzOf(u);
+    var u=rawBytes(n),r=unxzOf(u),ix;
+    if(r.bad==='mem'&&(ix=xzIndex(u)))r={blocks:ix.blocks,data:{length:ix.size}}; /* too big to decode here: the sizes as the index gives them, as xz -l reads them */
     if(r.bad){err(me+': '+x+': File format not recognized');return}
     R.push([r.blocks,u.length,r.data.length,x]);
   })});
