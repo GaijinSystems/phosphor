@@ -4022,16 +4022,17 @@ function E0(){return ['Queued start job for default target default.target.','Cre
    \u0001B the boot. t: each entry's arrival (microseconds after the boot), how much later than it was logged, its number and the cursor's hash;
    the times are that boot's, with the manager's start shortened to this machine's 84ms */
 var JG={"s":"43e8e60c4b53484d901adf94d0a42c3a","t":[[48528271,3074,796,"af5559a95987899f"],[48711183,141538,797,"c137a570a7095da7"],[48712809,142619,798,"709f3e60f0d5fe6c"],[48713559,142525,799,"b2ca5a8c91969f5"],[48714183,116845,800,"c68450f22988565e"],[48714983,89159,801,"51611e282c4baebd"],[48829639,2094,802,"6ad03aa2670c0725"],[48928630,4564,803,"8221c8c45f3cb2"],[48930200,334,804,"dc3309bb56977ead"],[48931026,271,805,"d121b3691d7e637a"],[48936664,4783,806,"3533db2c45299e54"],[48947713,9873,808,"37b1843f67eb3676"]],"d":["PRIORITY=6","SYSLOG_FACILITY=3","TID=\u0001P","CODE_FILE=src/core/main.c","CODE_LINE=2631","CODE_FUNC=do_queue_default_job","SYSLOG_IDENTIFIER=systemd","MESSAGE=\u0001M","_TRANSPORT=journal","_PID=\u0001P","_UID=1001","_GID=1001","_COMM=systemd","_EXE=/usr/lib/systemd/systemd","_CMDLINE=/usr/lib/systemd/systemd --user","_CAP_EFFECTIVE=800000000","_SELINUX_CONTEXT=unconfined\n","_AUDIT_SESSION=2","_AUDIT_LOGINUID=1001","_SYSTEMD_CGROUP=/user.slice/user-1001.slice/user@1001.service/init.scope","_SYSTEMD_OWNER_UID=1001","_SYSTEMD_UNIT=user@1001.service","_SYSTEMD_USER_UNIT=init.scope","_SYSTEMD_SLICE=user-1001.slice","_SYSTEMD_USER_SLICE=-.slice","_SOURCE_REALTIME_TIMESTAMP=\u0001S","_BOOT_ID=\u0001B","_MACHINE_ID=3f9c2e4b7a1d48e6b5c0d9a2e7f1c843","_HOSTNAME=\u0001H","_RUNTIME_SCOPE=system","_SYSTEMD_USER_UNIT","_RUNTIME_SCOPE","PRIORITY","_AUDIT_SESSION","__SEQNUM_ID","_COMM","_CMDLINE","__SEQNUM","_SYSTEMD_SLICE","_SOURCE_REALTIME_TIMESTAMP","_UID","CODE_LINE","TID","_MACHINE_ID","SYSLOG_IDENTIFIER","_PID","_BOOT_ID","_SYSTEMD_USER_SLICE","_TRANSPORT","SYSLOG_FACILITY","_CAP_EFFECTIVE","CODE_FUNC","_HOSTNAME","_AUDIT_LOGINUID","_SYSTEMD_OWNER_UID","__MONOTONIC_TIMESTAMP","CODE_FILE","_SYSTEMD_CGROUP","_SYSTEMD_UNIT","_GID","__REALTIME_TIMESTAMP","__CURSOR","MESSAGE","_SELINUX_CONTEXT","_EXE","CODE_FILE=src/core/job.c","CODE_LINE=818","CODE_FUNC=job_emit_done_message","JOB_ID=8","JOB_TYPE=start","JOB_RESULT=done","USER_INVOCATION_ID=674931af6778432b836d010a2d55a627","MESSAGE_ID=39f53479d3a045ac8e11786248231fbf","USER_UNIT=app.slice","MESSAGE_ID","USER_INVOCATION_ID","USER_UNIT","JOB_TYPE","JOB_ID","JOB_RESULT","JOB_ID=3","USER_INVOCATION_ID=b6878bd2ed604913a204a1b442f3b117","USER_UNIT=paths.target","JOB_ID=5","USER_INVOCATION_ID=ba6c9278fb4a40789c3bfd2795998dc0","USER_UNIT=timers.target","CODE_LINE=627","CODE_FUNC=job_emit_start_message","JOB_ID=10","USER_INVOCATION_ID=92952eedac074c3fbba0d823be44e5d0","MESSAGE_ID=7d4958e842da4a758f6c1cdc7b36dcc5","USER_UNIT=dbus.socket","JOB_ID=7","USER_INVOCATION_ID=33a26a1e584d4915919ec777e8d42f76","USER_UNIT=ssh-agent.socket","JOB_ID=6","USER_INVOCATION_ID=8af98e82330446e2a38869d4b95e6604","USER_UNIT=sockets.target","JOB_ID=2","USER_INVOCATION_ID=c3365f0393d34f0bb98867795bfd8654","USER_UNIT=basic.target","JOB_ID=1","USER_INVOCATION_ID=d187436c609f466faa5055c75ff4de16","USER_UNIT=default.target","CODE_FILE=src/core/manager.c","CODE_LINE=3972","CODE_FUNC=manager_notify_finished","MESSAGE_ID=eed00a68ffd84e31882105fd973abdd1","USERSPACE_USEC=\u0001E","USERSPACE_USEC"],"f":[[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,7,68,69,70,71,72,73,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,80,81,82,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,83,84,85,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,69,86,87,7,88,89,90,91,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,69,86,87,90,7,92,93,94,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,88,89,91,7,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,92,93,94,7,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,95,96,97,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,98,99,100,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,101,102,103,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,104,105,106,107,108,7,25]],"j":[[30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64],[63,74,42,46,32,62,40,37,45,30,36,54,39,43,75,33,64,76,49,60,35,58,31,61,56,77,52,44,78,57,34,41,79,59,53,51,47,50,38,48,55],[36,60,50,51,53,35,39,56,40,42,32,64,76,38,58,77,74,46,62,59,37,78,31,30,75,45,41,48,55,57,63,33,79,54,49,44,34,61,47,43,52],[57,32,52,34,56,64,35,42,36,46,62,74,77,59,45,30,76,38,63,43,53,54,79,47,48,40,49,58,51,75,37,39,31,55,33,41,78,44,60,61,50],[74,76,53,38,41,30,31,34,48,43,40,57,36,54,58,35,59,39,45,37,46,50,32,63,75,44,60,51,64,42,61,56,78,62,55,49,77,33,52,47],[45,61,56,78,75,59,42,50,76,41,77,44,58,46,60,37,64,57,49,52,39,33,62,32,36,53,31,74,51,43,30,38,54,35,55,34,40,48,63,47],[40,38,49,47,62,51,75,36,59,30,57,41,35,32,79,34,78,63,33,60,31,77,76,56,48,53,58,61,52,45,37,54,44,55,43,64,46,74,50,42,39],[33,61,46,59,30,62,31,45,79,32,44,50,39,54,55,52,51,47,40,74,34,37,49,58,36,78,77,76,63,60,41,53,48,57,35,42,38,43,64,75,56],[39,38,33,42,31,64,54,30,57,50,58,78,77,36,40,46,62,75,34,59,49,63,52,47,45,48,60,32,56,43,76,51,55,74,37,61,44,35,79,41,53],[76,63,50,36,64,79,32,49,61,48,55,74,30,58,43,37,44,45,47,41,56,51,57,78,60,52,77,35,31,46,62,38,75,33,53,40,39,42,54,59,34],[39,30,58,34,79,35,36,46,50,76,42,60,44,51,52,33,59,49,57,56,32,40,64,38,75,43,78,31,48,53,41,77,62,37,54,61,74,55,63,45,47],[60,48,47,54,38,57,44,41,35,61,46,45,32,63,62,58,39,36,50,37,59,55,64,40,56,31,109,34,49,42,43,30,52,74,33,53,51]]};
+function jUser(s){var f=84317/1367706,m0=JG.t[0][0];return [Math.round(m0+(s[0]-m0)*f),Math.round(s[1]*f)]} /* an entry's arrival and delay, on this machine's scale */
 function jGuest(){
-  var B=BOOT.getTime()*1000,f=84317/1367706,m0=JG.t[0][0],h=P.st.hostname,bid=bootId();
-  return E0().map(function(msg,k){var s=JG.t[k],mono=Math.round(m0+(s[0]-m0)*f),dl=Math.round(s[1]*f),V={P:'844',H:h,S:String(B+mono-dl),M:msg,E:'84317',B:bid};
+  var B=BOOT.getTime()*1000,h=P.st.hostname,bid=bootId();
+  return E0().map(function(msg,k){var s=JG.t[k],t=jUser(s),mono=t[0],dl=t[1],V={P:'844',H:h,S:String(B+mono-dl),M:msg,E:'84317',B:bid};
     return {rt:B+mono,mono:mono,src:B+mono-dl,smono:mono-dl,seq:s[2],x:s[3],host:h,id:'systemd',pid:'844',unit:'user@1001.service/init.scope',msg:msg,
       F:JG.f[k].map(function(i){var x=JG.d[i],e=x.indexOf('=');return [x.slice(0,e),x.slice(e+1).replace(/\u0001(.)/g,function(m,c){return V[c]})]}),J:JG.j[k].map(function(i){return JG.d[i]})}});
 }
 function jRoot(r){ /* one of sysJournal's lines, with the milliseconds after the boot it carries in front: its parts */
-  var m=/^\u0000(\d+)\u0000(\S+ +\S+ \S+) (\S+) ([^:\[]+)(?:\[(\d+)\])?: ([\s\S]*)$/.exec(r),B=BOOT.getTime()*1000;
-  if(!m){var l=r.replace(/^\u0000\d+\u0000/,'');return {rt:B,mono:0,src:B,smono:0,host:'',id:'',pid:'',msg:l,line:l}}
-  var us=+m[1]*1000;
+  var m=/^\u0000([\d.]+)\u0000(\S+ +\S+ \S+) (\S+) ([^:\[]+)(?:\[(\d+)\])?: ([\s\S]*)$/.exec(r),B=BOOT.getTime()*1000;
+  if(!m){var l=r.replace(/^\u0000[\d.]+\u0000/,'');return {rt:B,mono:0,src:B,smono:0,host:'',id:'',pid:'',msg:l,line:l}}
+  var us=Math.round(+m[1]*1000);
   return {rt:B+us,mono:us,src:B+us,smono:us,host:m[3],id:m[4],pid:m[5]||'',msg:m[6],line:r.slice(r.indexOf('\u0000',1)+1)};
 }
 /* root's entries with their fields, for -o verbose, export, JSON and with-unit (sdjournal.js: the real root journal's, by program, process and
@@ -4040,7 +4041,7 @@ function jRoot(r){ /* one of sysJournal's lines, with the milliseconds after the
    unverified (source) for root) */
 function jFields(E){
   var R=D.sdJournal;if(!R)return E;
-  var h=P.st.hostname,bid=bootId(),g=P.profile.user;
+  var h=P.st.hostname,bid=bootId(),g=P.profile.user,G=jGuest(),E1=E0();
   E.forEach(function(e){
     var r=null;for(var i=0;i<R.e.length&&!r;i++){var x=R.e[i];if(x[0]===e.id&&x[1]===e.pid&&e.msg.indexOf(x[2])===0)r=x}
     if(!r)return;
@@ -4048,6 +4049,7 @@ function jFields(E){
     var V={M:e.msg,H:h,B:bid,S:String(e.src),T:String(e.smono),Y:jstamp(new Date(Math.floor(e.src/1000))).replace(/^(\S+) 0/,'$1  ')+' ',
       I:invocation(H.UNIT||''),J:invocation(H._SYSTEMD_UNIT||''),U:g}; /* syslog's time: glibc's "%h %e %T " */
     e.seq=r[3];e.x=r[4];e.mono=r[6]?Math.max(r[6],e.smono):e.smono+r[5];e.rt=e.src+e.mono-e.smono;
+    var k=e.id==='systemd'&&e.pid==='844'?E1.indexOf(e.msg):-1;if(k>=0){e.seq=G[k].seq;e.x=G[k].x;e.mono=G[k].mono;e.rt=G[k].rt} /* the user manager's: as the guest's journal has them */
     e.F=F.map(function(f){return [f[0],f[1].replace(/\u0001(.)/g,function(m,c){return V[c]})]});e.J=r[8].map(function(k){return R.d[k]});
     if(H._SYSTEMD_UNIT)e.unit=H._SYSTEMD_UNIT+(H._SYSTEMD_USER_UNIT?'/'+H._SYSTEMD_USER_UNIT:'');
   });
@@ -4202,29 +4204,35 @@ var BOOTFULL={'Created slice system-serial\\x2dget\u2026slice - Slice /system/se
   'Started systemd-udevd.service - Ru\u2026anager for Device Events and Files.':'Started systemd-udevd.service - Rule-based Manager for Device Events and Files.'};
 var BOOTMORE=['Started exim4.service - exim Mail Transport Agent.','Reached target multi-user.target - Multi-User System.','Reached target graphical.target - Graphical Interface.',
   'Startup finished in 1.311s (kernel) + 3.208s (userspace) = 4.520s.'];
+/* when systemd logged each of those (milliseconds after the boot), and ssh's lines the console does not show: a real boot's times
+   (g4-deb/vm/out/cap/root-export.txt), between this boot's "Queued start job" and "Startup finished" as far apart as there; logind's start
+   just after serial-getty's, as this console has it (a race: there it came first). Generated by .scratch/review/g6-deb/gen/mktimes.py */
+var BOOTT={'Created slice system-getty.slice - Slice /system/getty.':1758.258,'Created slice system-serial\\x2dgetty.slice - Slice /system/serial-getty.':1761.12,'Reached target cryptsetup.target - Local Encrypted Volumes.':1765.815,'Mounted tmp.mount - Temporary Directory /tmp.':1960.009,'Finished systemd-fsck-root.service - File System Check on Root Device.':1982.692,'Started systemd-journald.service - Journal Service.':2066.212,'Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.':2160.509,'Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.':2209.739,'Started systemd-timesyncd.service - Network Time Synchronization.':2295.508,'Started systemd-udevd.service - Rule-based Manager for Device Events and Files.':2322.819,'Mounted boot-efi.mount - /boot/efi.':2549.839,'Reached target local-fs.target - Local File Systems.':2551.069,'Finished apparmor.service - Load AppArmor profiles.':3902.121,'Started ifup@ens3.service - ifup for ens3.':3937.63,'Started cron.service - Regular background program processing daemon.':3957.898,'Started dbus.service - D-Bus System Message Bus.':4121.36,'Finished networking.service - Raise network interfaces.':4132.073,'Reached target network.target - Network.':4135.224,'Reached target network-online.target - Network is Online.':4136.314,'Starting exim4.service - exim Mail Transport Agent...':4141.486,'Started getty@tty1.service - Getty on tty1.':4224.068,'Started serial-getty@ttyS0.service - Serial Getty on ttyS0.':4234.072,'Started systemd-logind.service - User Login Management.':4234.572,'Started ssh.service - OpenBSD Secure Shell server.':4290.515,'Started exim4.service - exim Mail Transport Agent.':4515.717,'Reached target multi-user.target - Multi-User System.':4517.878,'Reached target graphical.target - Graphical Interface.':4519.006,'Startup finished in 1.311s (kernel) + 3.208s (userspace) = 4.520s.':4520.071,'Starting ssh.service - OpenBSD Secure Shell server...':4147.384,'Server listening on 0.0.0.0 port 22.':4289.472,'Server listening on :: port 22.':4289.758};
+var BOOTSSH={'Started getty@tty1.service - Getty on tty1.':['systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...'],
+  'Started ssh.service - OpenBSD Secure Shell server.':['sshd[541]: Server listening on 0.0.0.0 port 22.','sshd[541]: Server listening on :: port 22.']}; /* each before the line named */
 function sysJournal(u,kern,ms){ /* the whole journal, as root sees it: the kernel's messages from the boot, systemd's as it started each unit, and the login
                                  on the console (pam_unix, logind, the user's own systemd); -k only the kernel's, -u one unit's */
   var h=P.st.hostname,K=[],S=[],L=[],at=function(t){return (ms?'\u0000'+t+'\u0000':'')+jstamp(new Date(BOOT.getTime()+t))+' '+h+' '},n=0; /* ms: each line with its time in milliseconds in front, for jRoot */
   (P.profile.raw.boot||[]).forEach(function(r){
     var l=String(r).replace(/\s*@\d+$/,''),m;
-    if((m=/^\[\s*(\d+)\.(\d+)\] (.*)$/.exec(l))){if(!/^systemd\[1\]: /.test(m[3]))K.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+'kernel: '+m[3]);else S.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+m[3]);return}
-    if((m=/^(?:\[  OK  \] | {9})([A-Z].*)$/.exec(l))){n++;S.push(at(1400+n*130)+'systemd[1]: '+(BOOTFULL[m[1]]||m[1]))}
+    if((m=/^\[\s*(\d+)\.(\d+)\] (.*)$/.exec(l))){var t=+m[1]*1e3+ +m[2]/1e3;if(!/^systemd\[1\]: /.test(m[3]))K.push(at(t)+'kernel: '+m[3]);else S.push(at(t)+m[3]);return} /* to the microsecond, as the kernel stamped it */
+    if((m=/^(?:\[  OK  \] | {9})([A-Z].*)$/.exec(l))){n++;var e=BOOTFULL[m[1]]||m[1];(BOOTSSH[e]||[]).forEach(function(x){S.push(at(BOOTT[x.slice(x.indexOf(': ')+2)])+x)});S.push(at(BOOTT[e]||1400+n*130)+'systemd[1]: '+e)}
   });
-  BOOTMORE.forEach(function(e){n++;S.push(at(1400+n*130)+'systemd[1]: '+e)});
+  BOOTMORE.forEach(function(e){n++;S.push(at(BOOTT[e]||1400+n*130)+'systemd[1]: '+e)});
   if(kern)return K;
-  var g=P.profile.user,lg=at(48e3);
-  L=[lg+'login[553]: pam_unix(login:session): session opened for user '+g+'(uid=1001) by LOGIN(uid=0)',lg+'systemd-logind[503]: New session 1 of user '+g+'.',
-    lg+'systemd[1]: Created slice user-1001.slice - User Slice of UID 1001.',lg+'systemd[1]: Starting user-runtime-dir@1001.service - User Runtime Directory /run/user/1001...',
-    lg+'systemd[1]: Finished user-runtime-dir@1001.service - User Runtime Directory /run/user/1001.',lg+'systemd[1]: Starting user@1001.service - User Manager for UID 1001...',
-    lg+'(systemd)[844]: pam_unix(systemd-user:session): session opened for user '+g+'(uid=1001) by '+g+'(uid=0)'].concat(
-    ['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
-    'Starting dbus.socket - D-Bus User Message Bus Socket...','Starting ssh-agent.socket - OpenSSH Agent socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Listening on ssh-agent.socket - OpenSSH Agent socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
-    'Reached target default.target - Main User Target.','Startup finished in 84ms.'].map(function(e){return lg+'systemd[844]: '+e}),
-    [lg+'systemd[1]: Started user@1001.service - User Manager for UID 1001.',lg+'systemd[1]: Started session-1.scope - Session 1 of User '+g+'.']);
-  if(u!=null){ /* one unit: what systemd said about it, and what it said itself */
-    var x=unit(u),nm=x?x[0]:/\.\w+$/.test(u)?u:u+'.service',R=S.filter(function(l){return l.indexOf(' '+nm+' ')>=0});
-    if(nm==='ssh.service'&&R.length){var ts=R[0].slice(0,R[0].indexOf(h)+h.length+1);R=[ts+'systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...',ts+'sshd[541]: Server listening on 0.0.0.0 port 22.',ts+'sshd[541]: Server listening on :: port 22.'].concat(R)}
-    return R;
+  /* the login, in the real journal's order and at its times, those after the login (48 s) as far apart as there up to the user manager's
+     first entry, which with the manager's own are where the guest's journal has them (jGuest), and the rest on its scale (gen/mktimes.py) */
+  var g=P.profile.user,lt=[48000,48076.675,48084.079,48151.519,48175.405,48186.742,48238.436,48553.405,48557.169],
+    U=E0().map(function(e,k){var t=jUser(JG.t[k]);return at((t[0]-t[1])/1000)+'systemd[844]: '+e});
+  L=[at(lt[0])+'login[553]: pam_unix(login:session): session opened for user '+g+'(uid=1001) by LOGIN(uid=0)',
+    at(lt[1])+'systemd[1]: Created slice user-1001.slice - User Slice of UID 1001.',at(lt[2])+'systemd[1]: Starting user-runtime-dir@1001.service - User Runtime Directory /run/user/1001...',
+    at(lt[3])+'systemd-logind[503]: New session 1 of user '+g+'.',
+    at(lt[4])+'systemd[1]: Finished user-runtime-dir@1001.service - User Runtime Directory /run/user/1001.',at(lt[5])+'systemd[1]: Starting user@1001.service - User Manager for UID 1001...',
+    at(lt[6])+'(systemd)[844]: pam_unix(systemd-user:session): session opened for user '+g+'(uid=1001) by '+g+'(uid=0)'].concat(U.slice(0,11),
+    [at(lt[7])+'systemd[1]: Started user@1001.service - User Manager for UID 1001.'],U.slice(11),[at(lt[8])+'systemd[1]: Started session-1.scope - Session 1 of User '+g+'.']);
+  if(u!=null){ /* one unit: what systemd said about it, and what it said itself (sshd's for ssh) */
+    var x=unit(u),nm=x?x[0]:/\.\w+$/.test(u)?u:u+'.service';
+    return S.filter(function(l){return l.indexOf(' '+nm+' ')>=0||nm==='ssh.service'&&l.indexOf(' sshd[541]: ')>=0});
   }
   return K.concat(S,L);
 }
