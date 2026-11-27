@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: nods to Zork at the prompt, on the machines that have the game on disk, and what starts it.
    The game itself is in zmachine.js and the story files, loaded when first run.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
@@ -55,7 +56,7 @@ var HELLOS=['Hello.','Good day.',"Nice weather we've been having lately.",'Goodb
 function play(game){ /* game: zork1, zork2 or zork3, or an earlier release such as zork1-r28 (zork1-r28-story.js).
   Callers have checked it is on the disk where they are */
   var ok=false;
-  P.queue(function(){return P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(x){ok=x})});
+  P.queue(function(){return P.load(['games/zmachine.js','games/'+game+'-story.js']).then(function(x){ok=x})});
   P.queue(function(){
     if(ok)P.zmachine.play(game);
     else P.typeLine(game.replace(/-r\d+$/,'').toUpperCase()+': cannot execute','err');

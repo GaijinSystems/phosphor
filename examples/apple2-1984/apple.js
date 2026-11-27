@@ -876,7 +876,7 @@ function zret(then){zput('\rPress [RETURN] to continue.\r>');zchoose(function(c)
 function zork(game){ /* RUN ZORK I and the like: the game, booted, takes the whole Apple. The releases of 1984: Zork I
   release 88, Zork II release 48 and Zork III release 17 */
   mode='busy';game={zork1:'zork1-r88',zork2:'zork2-r48',zork3:'zork3-r17'}[game];
-  P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
+  P.load(['games/zmachine.js','games/'+game+'-story.js']).then(function(ok){
     var q='80-COLUMN DISPLAY? (Y/N) >';textMode();home();mem[CV]=10;mem[CH]=5;for(var i=0;i<q.length;i++)screenOut(q.charCodeAt(i));
     waitKey(function k(c){
       if(c!==89&&c!==78){bell();waitKey(k);return}

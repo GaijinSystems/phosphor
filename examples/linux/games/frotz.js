@@ -1,6 +1,6 @@
-/* PHOSPHOR-9 terminal: frotz, the command that starts a story file on the Z-machine in examples/shared/zmachine.js.
+/* PHOSPHOR-9 terminal: frotz, the command that starts a story file on the Z-machine in games/zmachine.js.
    Written for this terminal; its usage, version and error texts are Frotz 2.55's (Stefan Jokisch, David Griffith and others,
-   GNU GPL v2 or later). Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. The stories have their own notices, in examples/shared/zork*-story.js. */
+   GNU GPL v2 or later). Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. The stories have their own notices, in games/zork*-story.js. */
 (function(P){
 'use strict';
 function usage(){ /* Frotz 2.55's usage (ux_init.c), as Debian's curses build prints it */
@@ -53,7 +53,7 @@ P.command({names:['frotz'],run:function(a,raw,w){
   if(!n||n.type==='d'||n.prot){fatal('Cannot open story file');return}
   if(!n.story){fatal('Story file read error');return}
   var story=n.story,ok=false;
-  P.queue(function(){return P.load(['../shared/'+story+'-story.js']).then(function(x){ok=x})});
+  P.queue(function(){return P.load(['games/'+story+'-story.js']).then(function(x){ok=x})});
   P.queue(function(){
     if(ok&&P.zmachine)P.zmachine.play(story);
     else P.typeLine('frotz: cannot execute','err');

@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork1-r15-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork I, release 15, serial UG3AU5 (Z-machine version 2), 78566 bytes, as
    base64, unchanged. It comes from https://eblong.com/infocom/gamefiles/zork1-r15-sUG3AU5.z2 (The Obsessively Complete
    Infocom Catalog), SHA-256 c500586e6c68299acf345560fad574c80ae9cbf2ea37b2366d3a955dcca4b113. Its header has no length

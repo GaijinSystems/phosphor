@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork2-r7-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork II, release 7, serial UG3AU5 (Z-machine version 2), 85260 bytes, as
    base64, unchanged. It comes from https://eblong.com/infocom/gamefiles/zork2-r7-sUG3AU5.z2 (The Obsessively Complete
    Infocom Catalog), SHA-256 279ed9950bf5b261fc0fa01a265d88061bd603a45578d819d68a5a77f0ef0ccb. Its header has no length

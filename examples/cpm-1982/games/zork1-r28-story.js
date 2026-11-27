@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork1-r28-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork I, release 28, serial 821013 (Z-machine version 3), 76018 bytes, as
    base64, unchanged. It comes from https://eblong.com/infocom/gamefiles/zork1-r28-s821013.z3 (The Obsessively Complete
    Infocom Catalog), SHA-256 9c5d4d132e940ebb8516250b23d9c57286c504679b071c0303a362c7591ceab2. The length and checksum

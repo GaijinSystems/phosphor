@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork2-r19-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork II, release 19, serial 820721 (Z-machine version 3), 82586 bytes, as
    base64, unchanged. It comes from https://eblong.com/infocom/gamefiles/zork2-r19-s820721.z3 (The Obsessively Complete
    Infocom Catalog), SHA-256 6ca521bb3d1c1025b054040a9ff5424bcc367ccc2513a7f23fa0e36cf9616a7e. The length and checksum

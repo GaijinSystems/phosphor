@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork3-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork III, release 25, serial 860811, 87984 bytes, as base64, unchanged. It comes
    from COMPILED/zork3.z3 in Infocom's source (github.com/historicalsource/zork3), under this licence:
 

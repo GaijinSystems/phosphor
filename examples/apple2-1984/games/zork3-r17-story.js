@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork3-r17-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork III, release 17, serial 840727 (Z-machine version 3), 82714 bytes, as
    base64, unchanged. It comes from https://eblong.com/infocom/gamefiles/zork3-r17-s840727.z3 (The Obsessively Complete
    Infocom Catalog), SHA-256 62ced461c650265ea55b17e7f0e368724e0b43bf92af6f1a3d566e82c7608be2. The length and checksum

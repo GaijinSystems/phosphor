@@ -796,7 +796,7 @@ function znamed(kind,then){
 }
 function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game in it */
   mode='busy';game={zork1:'zork1-r15',zork2:'zork2-r7'}[game];
-  P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
+  P.load(['games/zmachine.js','games/'+game+'-story.js']).then(function(ok){
     cls();
     Z={game:game,row:1,col:0,said:'',file:game.replace(/-r\d+$/,'').toUpperCase()+'/SAV'};zat();
     if(ok&&P.zmachine.onScreen(game,{cols:61,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,

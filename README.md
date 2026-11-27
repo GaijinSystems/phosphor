@@ -962,7 +962,7 @@ program file listed; delete that too if you want no trace.
 Zork on DOS and CP/M is not a command, so `commands:` can't switch it off: it runs when its
 `.COM` file is there. To remove it, delete its files from that machine's `fs.js` (on DOS,
 the `/zork` folder line and the three after it; on CP/M, the three-line `forEach` statement
-that puts the `zork` files), then `'../shared/zork.js'` from its `files` in
+that puts the `zork` files), then `'games/zork.js'` from its `files` in
 `examples/machines.js`.
 
 On the Apple IIe, the games are files on its disk: delete their entries from `examples/apple2-1984/disk.js` (a

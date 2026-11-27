@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zork2-story.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: the story file of Zork II, release 63, serial 860811, 92524 bytes, as base64, unchanged. It comes
    from COMPILED/zork2.z3 in Infocom's source (github.com/historicalsource/zork2), under this licence:
 

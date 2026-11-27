@@ -208,7 +208,7 @@ function files(R){return entries(R).filter(function(k){return R.dir.kids[k].type
    them). The programs that came on the disk are made up here, the same each time for the same name and size: 8086 code
    of the usual kinds, with the program's messages in it, an EXE header for an .EXE and none for a .COM, which is only
    code. A copy keeps where it came from (store), so it holds the same bytes. ZORK1.DAT and the rest are the real story
-   files (../shared/zork*-story.js) */
+   files (games/zork*-story.js) */
 var MSG={
   'command.com':['Bad command or file name','Duplicate file name or File not found','Insufficient disk space','Invalid drive specification',
     'Specified COMMAND search directory bad','Insert disk with \\COMMAND.COM in drive C','and strike any key when ready','File not found',
@@ -258,7 +258,7 @@ function bytesOf(n,then){ /* then(bytes) once they are to hand: a story file loa
   var z=n.bin&&!n.body&&story(n);
   if(z){
     var ok=false;
-    P.queue(function(){return P.load(['../shared/'+z+'-story.js']).then(function(x){ok=x})});
+    P.queue(function(){return P.load(['games/'+z+'-story.js']).then(function(x){ok=x})});
     P.queue(function(){
       if(!ok||!P.zstory||!P.zstory[z]){P.typeLine('Program too big to fit in memory');return}
       var s=atob(P.zstory[z]),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);
@@ -987,7 +987,7 @@ ext(['fdisk'],'fdisk.com',function(){later(['fdisk.js'],function(){P.dos.fdisk()
 });
 ext(['debug'],'debug.com',function(a,raw,w){later(['x86.js','debug.js'],function(){P.dos.debug(names(args(w)),rest(raw))})});
 P.dos.restart=function(){location.reload()}; /* FDISK's restart: a reload is a reboot here */
-/* ZORK\ZORK1 reaches here as ZORK with \ZORK1 after it (the zork joke in ../shared/zork.js): any path that is not a
+/* ZORK\ZORK1 reaches here as ZORK with \ZORK1 after it (the zork joke in games/zork.js): any path that is not a
    program on the disk is not found */
 P.command({names:['zork'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
   if(/^[\\\/]/.test(w[1]||'')){if(!P.fallback('zork'+w[1],raw,a))P.typeLine(P.profile.notFound);return}
@@ -995,7 +995,7 @@ P.command({names:['zork'],hidden:true,noHelpFlag:true,run:function(a,raw,w){
 }});
 
 /* COMMAND.COM's own commands come first, then a program on the disk (MS-DOS 2.0's TCODE): the words this PC answers
-   that are no command of COMMAND's (Zork's, ../shared/zork.js) give way to a program or batch file of that name */
+   that are no command of COMMAND's (Zork's, games/zork.js) give way to a program or batch file of that name */
 P.defs.forEach(function(d){
   if(!/zork\.js$/.test(d.from||'')&&(d.names||[]).indexOf('zork')<0)return;
   var run=d.run;

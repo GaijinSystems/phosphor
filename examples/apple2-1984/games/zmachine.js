@@ -1,3 +1,4 @@
+/* origin: phosphor:machines/shared/zmachine.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: a Z-machine, versions 1 to 3, to the Z-Machine Standard 1.1, and the screen it plays on.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. The stories it runs have their own notice,
    in zork1-story.js, zork2-story.js and zork3-story.js, and in the files of the earlier releases (zork1-r15-story.js
