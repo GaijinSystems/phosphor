@@ -1,3 +1,4 @@
+/* origin: phosphor:engine/commands/csh.js @ v1.0.0 */
 /* PHOSPHOR-9 terminal: what csh and Berkeley brought (history, finger, w), on machines with "csh: yes".
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){

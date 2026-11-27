@@ -42,22 +42,23 @@ examples/             the example machines: machines.js lists them, one folder f
                         and on some machines bigger programs too
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
-    unix/               helpers its Unix programs load (diff, pr, more, the manual pages)
+    unix/               its Unix commands (ls, cat, ed, vi, mail, ps, grep and the rest, a few
+                        per file, the same on V7, 4.3BSD, IRIX and Linux), and the helpers
+                        its Unix programs load (diff, pr, more, the manual pages)
 tools/                copies.sh: the copies of shared code, and how they differ (see Copies)
 engine/               the terminal itself; you should not need to touch it
   phosphor.css
   phosphor.js
   export.js           SET-UP's FILES key: the visitor's files, downloaded
-  commands/           the built-in commands, a few per file
 ```
 
-`index.html` loads the engine, the commands, SET-UP's FILES key, the catalog of example machines and
+`index.html` loads the engine, SET-UP's FILES key, the catalog of example machines and
 your site; the engine then looks for `live/live.js` and loads the chosen machine. Anything you set wins
 over the machine.
 
 ## What loads when
 
-1. **The page.** `index.html` loads the engine, the shared Unix commands (`engine/commands/`),
+1. **The page.** `index.html` loads the engine,
    SET-UP's FILES key (`engine/export.js`), the catalog (`examples/machines.js`) and your `site/`
    files. No machine yet.
 2. **Your machine, if there is one.** The engine tries `live/live.js`. If it is not there, nothing
@@ -66,7 +67,7 @@ over the machine.
 3. **The machine.** The engine picks one (see [Choosing machines](#choosing-machines)): the one
    `?machine=` in the address asks for, else yours from `live/`, else the catalog's default (V7,
    marked `default:true`), else the oldest. It loads the files its catalog entry lists, in the order
-   listed: usually `later.js` first, where
+   listed: on the Unix machines, their Unix commands (`unix/files.js` and the rest) first; then usually `later.js`, where
    there is one (it names the games and the programs that load when first run, and holds their
    manual pages), then its settings and text
    (`machine.js`), its commands (`commands.js`) and its file tree (`fs.js`), in whichever order
@@ -118,7 +119,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `teletype:` | `yes` offers visitors of the V7 machine a Teletype Model 33 instead of the video terminal, on SET-UP's Teletype row (off until they turn it on, and their browser remembers): paper speed, capitals only and its sounds; see [Version 7 Unix](#version-7-unix). The other machines ignore it. Without this line, `no`. |
 | `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice in SET-UP wins in their browser. |
 | `source:` | Where SET-UP's SOURCE page points. Must start with `http://` or `https://`. See [Licence](#licence). |
-| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the built-in commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are SET-UP's pages, not commands, so it does not touch them: delete one to remove it. |
+| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the shared Unix commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are SET-UP's pages, not commands, so it does not touch them: delete one to remove it. |
 | `protected:` | Locked files and folders: listed (by `ls`, `DIR` and the like), but they will not open, and each machine says so in its own words: `cat: can't open secrets` on V7, `secrets: Permission denied` on 4.3BSD, `cat: secrets: Permission denied` on Debian, `-RMS-E-PRV` on VMS, `Access denied` on MS-DOS. Paths work (`.trash/core`); a trailing `/` makes a locked folder. |
 | `guest files:` | Files and folders in the home that are the guest's own: `guest files: .profile, .trash`. On the Unix machines they belong to the guest, with ordinary modes (`-rw-r--r--`): the guest can change them and `chmod` them, and add to a folder named here (which covers everything in it); what they change is kept like the rest of their files (see [Saves](#saves)). One named at the top of the home, and anything under a folder named here, the guest can also rename or remove. One named inside a folder that stays the site owner's (`notes/todo`) the guest can change but not rename or remove, since that folder is not theirs, as on Unix. A locked file stays the site owner's, even in one of these folders. The shell startup files (`.profile`, `.bashrc`, `.cshrc` and so on) are the guest's already. Unset, everything else the site gives is the site owner's and read-only; see [Commands](#commands). |
 | `persist:` | `yes` (the default) keeps what visitors do to the files in their browser, so their next visit finds it; see [Saves](#saves). `no`: a reload puts every file back as the site gave it. |
@@ -248,8 +249,8 @@ once it has finished typing. Tab stays in the terminal on every machine; to move
 
 To add a command that prints text, use a `== command: ==` section in the machine's own
 files (as V7's `sudo` in `examples/v7-1979/machine.js`); in `site/` the same section is a SET-UP page instead. To add one that does
-something, write a small file like the ones in `engine/commands/` and add a `<script>`
-tag for it in `index.html`, after the other commands:
+something, write a small file like the ones in a machine's `unix/` folder and add a `<script>`
+tag for it in `index.html`, after the `site/` lines; a command of the site's wins over the machine's of the same name:
 
 ```js
 Phosphor.command({names:['roll'],help:'roll a die',
@@ -258,7 +259,7 @@ Phosphor.command({names:['roll'],help:'roll a die',
 ```
 
 `man` may also be a function of the machine's settings that returns the page, for a page that differs by machine
-(see `ls` in `engine/commands/files.js`).
+(see `ls` in `examples/v7-1979/unix/files.js`).
 
 ## SET-UP and the power button
 
@@ -773,7 +774,8 @@ The id (`mine`) is what the browser keeps the visitor's files and saves under, s
    - `machine.js` is text in the same format as `site/`: settings first, then sections
      (`== banner ==`, `== boot ==`, `== dmesg ==` and the rest). The settings a machine can
      set besides the site's are `installed`, `user`, `homes` or `home`, `case`, `offline`,
-     `shell` (`dos`, `dcl` or `bash`), `unix: no` (leave out the Unix commands), `csh`, `perror`,
+     `shell` (`dos`, `dcl` or `bash`), `unix: no` (not a Unix system: the shell and the files leave out
+     Unix's ways, such as `( )` subshells and owners and modes), `csh`, `perror`,
      `login`, `login prompt`, `login failed`, `root login`, `root prompt`, `root password`, `also root`,
      `backdoor`, `closed door`, `not found`, `mail notice`, `ls columns`, `disk full`, `signals`
      (`irix`: IRIX's signal numbers and names), `sysv` (System V's sh and the ways of its tools),
@@ -785,12 +787,15 @@ The id (`mine`) is what the browser keeps the visitor's files and saves under, s
      (normally `# `), and the Unix machines' `su` takes the same password; at the login prompt it
      counts case unless the machine has `case: ignore`. `also root: name/password` adds a second
      such account, and `disk full` is what a write says when a file passes 4 MB.
-     `commands: -vi, -whoami` leaves out the engine's commands the real system did not have.
+     `commands: -vi, -whoami` leaves out the shared Unix commands the real system did not have.
    - `fs.js` builds the system folders with `P.sys(path,'d')` for a folder and
      `P.sys(path,'f',{body:[...]})` for a file, and `P.programs(...)` makes a program file for
      every command that has a `path`.
    - `commands.js`, if it has one, adds the machine's own commands with
-     `Phosphor.command({...})`, written like the ones in `engine/commands/`.
+     `Phosphor.command({...})`, written like the ones in its `unix/` folder. A Unix machine's
+     `unix/` folder holds the Unix commands it shares with the others (each file a copy, with an
+     `origin:` line; see [Copies](#copies)): list them first in its `files`, as V7 does, or leave out
+     the ones it should not have.
    - `later.js` lists its games, and any other program that loads when first run; see
      [Games](#games). An empty one is fine; or take `later.js` out of `files`.
 4. Open the page with `?machine=pdp`. A file that fails to load is named on the glass.
@@ -1090,7 +1095,7 @@ how. If you built the Debian machine's optional files, replace `examples/linux/_
   help texts in `bashhelp.js`, the unit files in `sdunits.js`, the programs' texts captured in `helps.js` and the
   `progs-*.js` files, the `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences:
   GPL-family, Artistic or compatible, as each package's `/usr/share/doc/*/copyright` says; bsd-mailx's `mail.help`, which its `mail` prints for `help`
-  (in `engine/commands/people.js`), is under its BSD licence. The terminal descriptions in `terminfo.js` are ncurses'
+  (in `examples/linux/unix/people.js`), is under its BSD licence. The terminal descriptions in `terminfo.js` are ncurses'
   terminfo.src, under its licence (`/usr/share/doc/ncurses-base/copyright`). The word list in `examples/linux/dict.js` is wamerican's,
   from SCOWL, under SCOWL's own permissive licence.
 - **The Debian machine's zstd** (`examples/linux/zstd.js`) is a port of zstd 1.5.7's compressor, whose C source is

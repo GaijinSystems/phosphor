@@ -11,7 +11,7 @@
    teletype:true: a machine that can drive a Teletype Model 33 ("teletype: yes" in site/config.js); the others ignore that setting.
    Listed oldest first; CONNECT lists them by year whatever order a site gives. */
 Phosphor.machines({
-  v7:{name:'pdp-11/70, version 7 unix',year:1979,default:true,teletype:true,dir:'examples/v7-1979',files:['v7.css','later.js','machine.js','fs.js','wreck.js']},
+  v7:{name:'pdp-11/70, version 7 unix',year:1979,default:true,teletype:true,dir:'examples/v7-1979',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
   vm370:{name:'ibm system/370, vm/370 release 6',year:1980,saves:'own',dir:'examples/vm370-1980',files:['machine.js','disk.js','cp.js','edit.js','exec.js','sys.js','cms.js','wreck.js']},
   trs80:{name:'trs-80 model iii, trsdos 1.3',year:1981,saves:'own',dir:'examples/trs80-1981',files:['trs80.css','machine.js','basic.js','disk.js','trs80.js']},
   multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
@@ -20,10 +20,10 @@ Phosphor.machines({
   starter:{name:'starter machine, five commands',year:1984,dir:'examples/starter',files:['machine.js','commands.js']},
   tops20:{name:'decsystem-2060, tops-20 v6.1',year:1986,dir:'examples/tops20-1986',files:['later.js','machine.js','fs.js','commands.js','wreck.js']},
   c128:{name:'commodore 128, basic 7.0',year:1986,saves:'own',dir:'examples/c128-1986',files:['c128.css','machine.js','font.js','editor.js','basic.js','disk.js','games.js','files.js','screen.js']},
-  bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},
+  bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},
   dos:{name:'ibm pc/at, ms-dos 3.30',year:1988,dir:'examples/dos-1988',files:['machine.js','games/zork.js','fcb.js','fs.js','commands.js']},
   vms:{name:'vax-11/785, vax/vms v4.6',year:1988,dir:'examples/vms-1988',files:['later.js','machine.js','fs.js','commands.js','banner.js','wreck.js']},
   bbs:{name:'dial-up bulletin board, 2400 bps',year:1990,saves:'own',dir:'examples/bbs-1990',files:['machine.js','modem.js','bbs.js','dialer.js']},
-  irix:{name:'silicon graphics crimson, irix 4.0.5',year:1993,dir:'examples/irix-1993',files:['irix.css','machine.js','commands.js','fs.js','wreck.js']},
-  linux:{name:'kvm virtual server, debian 13',year:new Date().getFullYear(),dir:'examples/linux',files:['later.js','machine.js','commands.js','fs.js','wreck.js']}
+  irix:{name:'silicon graphics crimson, irix 4.0.5',year:1993,dir:'examples/irix-1993',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','irix.css','machine.js','commands.js','fs.js','wreck.js']},
+  linux:{name:'kvm virtual server, debian 13',year:new Date().getFullYear(),dir:'examples/linux',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','later.js','machine.js','commands.js','fs.js','wreck.js']}
 });

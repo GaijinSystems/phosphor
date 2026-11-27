@@ -15,8 +15,9 @@ Phosphor.content(String.raw`
 # January 1, so that the clock is never earlier than the machine.
 installed: 1984-01-01 09:00
 
-# unix: no leaves out the terminal's Unix commands (ls, cat, vi and the rest): this machine brings its own,
-# in commands.js. Without the line, the machine has them all, as V7 does.
+# unix: no: this is not a Unix system, so the shell and the files leave out Unix's ways (subshells, owners and
+# modes). Its commands are its own, in commands.js; the Unix ones (ls, cat, vi and the rest) come only with a
+# machine that lists them, as V7 lists the files in its unix/ folder.
 unix:      no
 
 # login: no boots straight to the prompt; leave it out and the machine asks for a login (guest, as user: says).
