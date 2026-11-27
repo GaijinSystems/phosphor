@@ -1086,7 +1086,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
   '-f   refer to shell functions; this shell has none, so it says so',
   '-n   remove the export property from each name',
   '-p   display a list of all exported variables and functions'],function(a,raw,w){
-  var W=w.slice(1),fn=false,un=false;
+  var W=w.slice(1),fn=false,un=false,xbad=false;
   if(P.bourne.dash()){for(var o;W.length&&/^-./.test(W[0])&&W[0]!=='--';W.shift())for(var j=1;j<W[0].length;j++)if((o=W[0].charAt(j))!=='p'){P.failed(P.bashAt()+'export: Illegal option -'+o,2);P.queue(function(){P.status(2)});return} /* dash's export: -p only (var.c exportcmd, nextopt("p")); another is an error of a special builtin */
     if(W[0]==='--')W.shift()}
   else if(!P.bashOpts('export',W,'fnp','export [-fn] [name[=value] ...] or export -p',function(c){if(c==='f')fn=true;else if(c==='n')un=true}))return; /* bash's export.def: -f, -n and -p, then names */
@@ -1096,8 +1096,11 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
     if(!m){err((P.bourne.dash()?'bash: ':P.bashAt())+"export: `"+x+"': not a valid identifier");return}
     if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
-    var en=P.bashVars.xref(m[1]);if(en!==null)exported()[en]=!un;P.bashVars.asg(x); /* through a nameref: the variable it names (real trixie bash 5.2.37, g3-eng/real/c1.out, c6.out) */
+    var en=P.bashVars.xref(m[1]);
+    if(en===null){if(x!==m[1]){P.bashVars.asg(x);xbad=true}return} /* a circle of namerefs: xref's two warnings; with a value the assignment's third, and status 1 (real trixie bash 5.2.37, g3-eng/real/c6.out, c7.out) */
+    exported()[en]=!un;if(un)delete XU[en];else XU[en]=true;P.bashVars.asg(x); /* through a nameref: the variable it names (real trixie bash 5.2.37, g3-eng/real/c1.out, c6.out) */
   });
+  if(xbad)P.status(1);
 });
 /* PWD: the directory cd went to, or what was assigned to it since (bash's and dash's cd set it, unset or not) */
 var PWDO=null;
@@ -1109,13 +1112,14 @@ function pwd(){ /* a shell starting sets PWD: the one it was given if that is th
   pwdVar();PWDO=null;if(v!=null)P.env.PWD=v;
 }
 function level(){P.env.SHLVL=String((parseInt(P.env.SHLVL,10)||0)+1);exported().SHLVL=true} /* a bash starting: its SHLVL is one more than it was given, exported (variables.c's adjust_shell_level) */
+var XU=Object.create(null),RO=Object.create(null); /* the names export, declare -x or readonly gave the attribute, which declare -p shows even before they have a value */
 var EXP=null; /* the exported names, which declare -p shows with -x: the ones the session started with, and export's */
 function unexported(K){return K.filter(function(k){return !exported()[k]&&!/^(PWD|HOME|USER|LOGNAME)$/.test(k)})} /* those a new shell does not get */
 function exported(){if(!EXP){EXP=Object.create(null);Object.keys(P.env).concat(['HOME','LOGNAME','USER','TERM','SHELL','LANG','MAIL','INFOCOM_PATH']).forEach(function(k){EXP[k]=true})}return EXP}
 function declared(n){ /* declare -p's line for n, or null when it is not set */
   var V=P.bashVars,k=V.kind(n),v=V.value(n);
-  if(k===null&&v===null)return null; /* k '': a local with no value yet */
-  var f=(k||'')+(exported()[n]&&!/[aA]/.test(k||'')?'x':''); /* bash's order: a A i, then x */
+  if(k===null&&v===null){var g=(RO[n]?'r':'')+(XU[n]&&exported()[n]?'x':'');return g?'declare -'+g+' '+n:null} /* k '': a local with no value yet; export z: declare -x z (real trixie bash 5.2.37, g3-eng/real/c7.out, c6.out) */
+  var f=(k||'')+(RO[n]?'r':'')+(exported()[n]&&!/[aA]/.test(k||'')?'x':''); /* bash's order (setattr.def's var_attribute_string): a A i n, r, then x */
   return 'declare '+(f?'-'+f:'--')+' '+n+(v===null?'':'='+v);
 }
 function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value, name=( ... ), name[i]=value each; -a and -A make arrays, -i (int true) and +i (false)
@@ -1126,6 +1130,7 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
     if(!m||m[2]&&m[3]===undefined){err((P.bourne.dash()?'bash: ':P.bashAt())+name+": `"+x+"': not a valid identifier");ok=false;return}
     if(decl&&!V.make(m[1],decl==='A')){err((P.bourne.dash()?'bash: ':P.bashAt())+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
     if(int!==undefined)V.int(m[1],int);
+    if(m[3]!==undefined&&name!=='readonly'&&/n/.test(V.kind(m[1])||'')&&V.xref(m[1])===null)return; /* declare c1=5 on a circle of namerefs: xref's two warnings, status 0 (real g3-eng/real/c7.out) */
     if(m[3]!==undefined&&V.asg(x,decl)===false)ok=false;
     if(m[3]===undefined&&m[1]==='PATH'&&(name==='declare'||name==='typeset')&&P.pathAssigned)P.pathAssigned(); /* declare PATH with no value empties the command hash table, as an assignment does (real trixie bash 5.2.37) */
   });
@@ -1173,10 +1178,15 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   }
   if(/n/.test(o+off)){if(!namerefs(w[0],args,off.indexOf('n')>=0&&o.indexOf('n')<0))P.status(1);return}
   if(!assigns(w[0],args,decl,int))P.status(1);
+  if(/[xr]/.test(o)||/x/.test(off))varAttrs(args,o.indexOf('x')>=0?true:off.indexOf('x')>=0?false:undefined,o.indexOf('r')>=0); /* declare -x name[=v] exports it, +x no longer; -r marks it readonly (real g3-eng/real/c6.out, c7.out) */
 });
+function varAttrs(W,x,r){W.forEach(function(a){var m=/^([A-Za-z_]\w*)(?:\[[^\]]*\])?(?:\+?=[\s\S]*)?$/.exec(a);if(!m)return;var en=qref(m[1]);if(en===null)return;
+  if(x!==undefined){exported()[en]=x;if(x)XU[en]=true;else delete XU[en]}if(r)RO[en]=true})} /* export's and readonly's attributes, given through a nameref to the variable it names */
+function qref(n){var R=P.bashVars.refs(),seen=Object.create(null);while(R[n]&&!seen[n]){seen[n]=1;n=R[n]}return seen[n]?null:/\[/.test(n)?null:n} /* the name a nameref stands for, without bash's warnings; null for a circle (or an element) */
 cmd('readonly','','mark shell variables as unchangeable','readonly [-aAf] [name[=value] ...] or readonly -p','gives each name the value after its =; that it may not be changed is not kept here.',function(a,raw,w){
   var W=w.slice(1);if(!P.bourne.dash()&&!P.bashOpts('readonly',W,'aAfp','readonly [-aAf] [name[=value] ...] or readonly -p'))return; /* readonly.def's options: --help, a bad letter (real trixie: readonly -p --help, readonly -Z) */
-  if(!assigns('readonly',W.filter(function(x){return x.charAt(0)!=='-'}),null))P.status(1);
+  var RW=W.filter(function(x){return x.charAt(0)!=='-'});if(!assigns('readonly',RW,null))P.status(1);
+  varAttrs(RW,undefined,true); /* declare -p shows it with -r (real g3-eng/real/c6.out) */
 });
 cmd('local','','define local variables','local [option] name[=value] ...','makes each name a variable of the shell function running, giving it the value after its =; the one it had before comes back when the function returns. with no name, lists them.',function(a,raw,w){
   if(!P.fn.depth()){if(P.bourne.dash()){err(P.bashAt()+'local: not in a function');P.status(2);return}err(P.bashAt()+'local: can only be used in a function');return}
@@ -1359,6 +1369,7 @@ cmd('unset','','unset values and attributes of shell variables and functions','u
     if(!/v/.test(fl)&&!P.bourne.dash()&&P.fn.has(k)&&P.bashVars.value(k)===null&&!P.bashVars.kind(k)){P.fn.unset(k);return}
     if(!dash&&!/v/.test(fl)&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(k))return; /* bash: a name that is no identifier is taken for a function's, silently, unless -v (real trixie: unset 1abc, unset x --help: status 0; unset -v 1abc: not a valid identifier) */
     if(!dash&&/n/.test(fl)&&/n/.test(P.bashVars.kind(k)||'')){P.bashVars.nameref(k,null);return} /* unset -n: the nameref itself */
+    var ux=qref(k);if(ux)delete XU[ux];
     if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
   if(bad&&!stop)P.status(1);
 });
@@ -4005,6 +4016,65 @@ function compat(v,a,w){
 function E0(){return ['Queued start job for default target default.target.','Created slice app.slice - User Application Slice.','Reached target paths.target - Paths.','Reached target timers.target - Timers.',
     'Starting dbus.socket - D-Bus User Message Bus Socket...','Starting ssh-agent.socket - OpenSSH Agent socket...','Listening on dbus.socket - D-Bus User Message Bus Socket.','Listening on ssh-agent.socket - OpenSSH Agent socket.','Reached target sockets.target - Sockets.','Reached target basic.target - Basic System.',
     'Reached target default.target - Main User Target.','Startup finished in 84ms.']} /* the guest's own journal: its user manager's start (real trixie, booted, a fresh login: g3-deb/real/vm.txt j00, j01) */
+/* journalctl -o: the guest's entries as the journal keeps them, each with its fields in the journal's order and its JSON object's (real trixie,
+   booted, as the guest: g4-deb/real/vm.txt o01-o38, the fields from g4-deb/vm/out/cap/guest-export.txt, by g4-deb/gen/mkjournal.py). In the
+   fields \u0001P is the manager's process, \u0001H the host, \u0001S the time it was logged, \u0001M the message, \u0001E its start's length,
+   \u0001B the boot. t: each entry's arrival (microseconds after the boot), how much later than it was logged, its number and the cursor's hash;
+   the times are that boot's, with the manager's start shortened to this machine's 84ms */
+var JG={"s":"43e8e60c4b53484d901adf94d0a42c3a","t":[[48528271,3074,796,"af5559a95987899f"],[48711183,141538,797,"c137a570a7095da7"],[48712809,142619,798,"709f3e60f0d5fe6c"],[48713559,142525,799,"b2ca5a8c91969f5"],[48714183,116845,800,"c68450f22988565e"],[48714983,89159,801,"51611e282c4baebd"],[48829639,2094,802,"6ad03aa2670c0725"],[48928630,4564,803,"8221c8c45f3cb2"],[48930200,334,804,"dc3309bb56977ead"],[48931026,271,805,"d121b3691d7e637a"],[48936664,4783,806,"3533db2c45299e54"],[48947713,9873,808,"37b1843f67eb3676"]],"d":["PRIORITY=6","SYSLOG_FACILITY=3","TID=\u0001P","CODE_FILE=src/core/main.c","CODE_LINE=2631","CODE_FUNC=do_queue_default_job","SYSLOG_IDENTIFIER=systemd","MESSAGE=\u0001M","_TRANSPORT=journal","_PID=\u0001P","_UID=1001","_GID=1001","_COMM=systemd","_EXE=/usr/lib/systemd/systemd","_CMDLINE=/usr/lib/systemd/systemd --user","_CAP_EFFECTIVE=800000000","_SELINUX_CONTEXT=unconfined\n","_AUDIT_SESSION=2","_AUDIT_LOGINUID=1001","_SYSTEMD_CGROUP=/user.slice/user-1001.slice/user@1001.service/init.scope","_SYSTEMD_OWNER_UID=1001","_SYSTEMD_UNIT=user@1001.service","_SYSTEMD_USER_UNIT=init.scope","_SYSTEMD_SLICE=user-1001.slice","_SYSTEMD_USER_SLICE=-.slice","_SOURCE_REALTIME_TIMESTAMP=\u0001S","_BOOT_ID=\u0001B","_MACHINE_ID=3f9c2e4b7a1d48e6b5c0d9a2e7f1c843","_HOSTNAME=\u0001H","_RUNTIME_SCOPE=system","_SYSTEMD_USER_UNIT","_RUNTIME_SCOPE","PRIORITY","_AUDIT_SESSION","__SEQNUM_ID","_COMM","_CMDLINE","__SEQNUM","_SYSTEMD_SLICE","_SOURCE_REALTIME_TIMESTAMP","_UID","CODE_LINE","TID","_MACHINE_ID","SYSLOG_IDENTIFIER","_PID","_BOOT_ID","_SYSTEMD_USER_SLICE","_TRANSPORT","SYSLOG_FACILITY","_CAP_EFFECTIVE","CODE_FUNC","_HOSTNAME","_AUDIT_LOGINUID","_SYSTEMD_OWNER_UID","__MONOTONIC_TIMESTAMP","CODE_FILE","_SYSTEMD_CGROUP","_SYSTEMD_UNIT","_GID","__REALTIME_TIMESTAMP","__CURSOR","MESSAGE","_SELINUX_CONTEXT","_EXE","CODE_FILE=src/core/job.c","CODE_LINE=818","CODE_FUNC=job_emit_done_message","JOB_ID=8","JOB_TYPE=start","JOB_RESULT=done","USER_INVOCATION_ID=674931af6778432b836d010a2d55a627","MESSAGE_ID=39f53479d3a045ac8e11786248231fbf","USER_UNIT=app.slice","MESSAGE_ID","USER_INVOCATION_ID","USER_UNIT","JOB_TYPE","JOB_ID","JOB_RESULT","JOB_ID=3","USER_INVOCATION_ID=b6878bd2ed604913a204a1b442f3b117","USER_UNIT=paths.target","JOB_ID=5","USER_INVOCATION_ID=ba6c9278fb4a40789c3bfd2795998dc0","USER_UNIT=timers.target","CODE_LINE=627","CODE_FUNC=job_emit_start_message","JOB_ID=10","USER_INVOCATION_ID=92952eedac074c3fbba0d823be44e5d0","MESSAGE_ID=7d4958e842da4a758f6c1cdc7b36dcc5","USER_UNIT=dbus.socket","JOB_ID=7","USER_INVOCATION_ID=33a26a1e584d4915919ec777e8d42f76","USER_UNIT=ssh-agent.socket","JOB_ID=6","USER_INVOCATION_ID=8af98e82330446e2a38869d4b95e6604","USER_UNIT=sockets.target","JOB_ID=2","USER_INVOCATION_ID=c3365f0393d34f0bb98867795bfd8654","USER_UNIT=basic.target","JOB_ID=1","USER_INVOCATION_ID=d187436c609f466faa5055c75ff4de16","USER_UNIT=default.target","CODE_FILE=src/core/manager.c","CODE_LINE=3972","CODE_FUNC=manager_notify_finished","MESSAGE_ID=eed00a68ffd84e31882105fd973abdd1","USERSPACE_USEC=\u0001E","USERSPACE_USEC"],"f":[[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,7,68,69,70,71,72,73,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,80,81,82,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,83,84,85,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,69,86,87,7,88,89,90,91,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,69,86,87,90,7,92,93,94,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,88,89,91,7,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,92,93,94,7,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,95,96,97,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,98,99,100,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,65,66,67,69,70,72,7,101,102,103,25],[0,1,2,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,27,28,29,104,105,106,107,108,7,25]],"j":[[30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64],[63,74,42,46,32,62,40,37,45,30,36,54,39,43,75,33,64,76,49,60,35,58,31,61,56,77,52,44,78,57,34,41,79,59,53,51,47,50,38,48,55],[36,60,50,51,53,35,39,56,40,42,32,64,76,38,58,77,74,46,62,59,37,78,31,30,75,45,41,48,55,57,63,33,79,54,49,44,34,61,47,43,52],[57,32,52,34,56,64,35,42,36,46,62,74,77,59,45,30,76,38,63,43,53,54,79,47,48,40,49,58,51,75,37,39,31,55,33,41,78,44,60,61,50],[74,76,53,38,41,30,31,34,48,43,40,57,36,54,58,35,59,39,45,37,46,50,32,63,75,44,60,51,64,42,61,56,78,62,55,49,77,33,52,47],[45,61,56,78,75,59,42,50,76,41,77,44,58,46,60,37,64,57,49,52,39,33,62,32,36,53,31,74,51,43,30,38,54,35,55,34,40,48,63,47],[40,38,49,47,62,51,75,36,59,30,57,41,35,32,79,34,78,63,33,60,31,77,76,56,48,53,58,61,52,45,37,54,44,55,43,64,46,74,50,42,39],[33,61,46,59,30,62,31,45,79,32,44,50,39,54,55,52,51,47,40,74,34,37,49,58,36,78,77,76,63,60,41,53,48,57,35,42,38,43,64,75,56],[39,38,33,42,31,64,54,30,57,50,58,78,77,36,40,46,62,75,34,59,49,63,52,47,45,48,60,32,56,43,76,51,55,74,37,61,44,35,79,41,53],[76,63,50,36,64,79,32,49,61,48,55,74,30,58,43,37,44,45,47,41,56,51,57,78,60,52,77,35,31,46,62,38,75,33,53,40,39,42,54,59,34],[39,30,58,34,79,35,36,46,50,76,42,60,44,51,52,33,59,49,57,56,32,40,64,38,75,43,78,31,48,53,41,77,62,37,54,61,74,55,63,45,47],[60,48,47,54,38,57,44,41,35,61,46,45,32,63,62,58,39,36,50,37,59,55,64,40,56,31,109,34,49,42,43,30,52,74,33,53,51]]};
+function jGuest(){
+  var B=BOOT.getTime()*1000,f=84317/1367706,m0=JG.t[0][0],h=P.st.hostname,bid=bootId();
+  return E0().map(function(msg,k){var s=JG.t[k],mono=Math.round(m0+(s[0]-m0)*f),dl=Math.round(s[1]*f),V={P:'844',H:h,S:String(B+mono-dl),M:msg,E:'84317',B:bid};
+    return {rt:B+mono,mono:mono,src:B+mono-dl,smono:mono-dl,seq:s[2],x:s[3],host:h,id:'systemd',pid:'844',unit:'user@1001.service/init.scope',msg:msg,
+      F:JG.f[k].map(function(i){var x=JG.d[i],e=x.indexOf('=');return [x.slice(0,e),x.slice(e+1).replace(/\u0001(.)/g,function(m,c){return V[c]})]}),J:JG.j[k].map(function(i){return JG.d[i]})}});
+}
+function jRoot(r){ /* one of sysJournal's lines, with the milliseconds after the boot it carries in front: its parts */
+  var m=/^\u0000(\d+)\u0000(\S+ +\S+ \S+) (\S+) ([^:\[]+)(?:\[(\d+)\])?: ([\s\S]*)$/.exec(r),B=BOOT.getTime()*1000;
+  if(!m){var l=r.replace(/^\u0000\d+\u0000/,'');return {rt:B,mono:0,src:B,smono:0,host:'',id:'',pid:'',msg:l,line:l}}
+  var us=+m[1]*1000;
+  return {rt:B+us,mono:us,src:B+us,smono:us,host:m[3],id:m[4],pid:m[5]||'',msg:m[6],line:r.slice(r.indexOf('\u0000',1)+1)};
+}
+/* the formats: the short ones' time as each asks (the time it was logged; the monotonic one less the delay, -o short-delta's gaps never
+   below 0, as with -r), the host left out with --no-hostname, the unit with -o with-unit; verbose, export and JSON with every field or those
+   --output-fields names (the cursor, times, numbers and boot always in export and JSON), in the journal's order (JSON's its own), the
+   message bold and the time underlined on the terminal (the rest is in colours the VT220 does not show); export gives a value with a
+   newline as its length in 8 bytes and the bytes, which the terminal shows as a line feed; json-seq's record separator shows as nothing
+   (g4-deb/real/vm.txt o01-o34, o38) */
+function jFormat(J,of,o){
+  var tty=sdTty(),raw=P.piped(),L=[],bid=bootId(),prev=null,want=typeof o.fields==='string'?o.fields.split(','):null;
+  function u6(us){return String(us%1e6).padStart(6,'0')}
+  function dt(us){var d=new Date(Math.floor(us/1000));return o.utc?new Date(d.getTime()+d.getTimezoneOffset()*6e4):d}
+  function zone(d){return o.utc?'UTC':P.tz()}
+  function iso(d){var z=o.utc?'+0000':P.zoneNum(d);return ymd(d)+'T'+hms(d)+z.slice(0,3)+':'+z.slice(3)}
+  function mono(us){return String(Math.floor(us/1e6)).padStart(5,' ')+'.'+u6(us)}
+  function cursor(e){return 's='+JG.s+';i='+e.seq.toString(16)+';b='+bid+';m='+e.mono.toString(16)+';t='+e.rt.toString(16)+';x='+e.x}
+  function head(e){return [['__CURSOR',cursor(e)],['__REALTIME_TIMESTAMP',String(e.rt)],['__MONOTONIC_TIMESTAMP',String(e.mono)],['__SEQNUM',String(e.seq)],['__SEQNUM_ID',JG.s],['_BOOT_ID',bid]]}
+  function pick(F){return want?F.filter(function(f){return want.indexOf(f[0])>=0}):F}
+  J.forEach(function(e){
+    var d=dt(e.src),who=(o.noHost?'':e.host+' ')+(of==='with-unit'&&e.unit?e.unit:e.id)+(e.pid?'['+e.pid+']':'')+': ';
+    if(/^short|^with-unit$/.test(of)||!e.F&&of!=='cat'){
+      var w=of==='short-precise'?jstamp(d)+'.'+u6(e.src):of==='short-iso'?iso(d):of==='short-iso-precise'?iso(d).replace(/([+-]\d\d:\d\d)$/,'.'+u6(e.src)+'$1'):
+        of==='short-full'||of==='with-unit'?P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+(zone(d)?' '+zone(d):''):of==='short-unix'?Math.floor(e.src/1e6)+'.'+u6(e.src):
+        of==='short-monotonic'?'['+mono(e.smono)+']':of==='short-delta'?'['+mono(e.smono)+(prev===null?' '.repeat(16):' <'+mono(Math.max(0,e.smono-prev))+' >')+']':jstamp(d);
+      prev=e.smono;L.push(!e.F&&!o.noHost&&/^(short)?$/.test(of)?e.line:w+' '+who+e.msg);return}
+    if(of==='cat'){if(!want)L.push(e.msg);else pick(e.F).forEach(function(f){L.push(f[1])});return} /* other fields' values: unverified (journalctl.c's output_cat) */
+    if(of==='verbose'){
+      var hd=P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+'.'+u6(e.src)+(zone(d)?' '+zone(d):'');L.push((tty?'\u00054'+hd+'\u0005z':hd)+' ['+cursor(e)+']');
+      pick(e.F).forEach(function(f){var l=f[0]+'='+f[1].replace(/\n$/,'');L.push('    '+(tty&&f[0]==='MESSAGE'?'\u00051'+l+'\u0005z':l))});return}
+    if(of==='export'){
+      head(e).concat(pick(e.F).filter(function(f){return f[0]!=='_BOOT_ID'})).forEach(function(f){
+        if(f[1].indexOf('\n')<0){L.push(f[0]+'='+f[1]);return}
+        var n=f[1].length,b='';for(var i=0;i<8;i++){b+=String.fromCharCode(n%256);n=Math.floor(n/256)}
+        var v=f[1].split('\n');L.push(f[0]);if(raw)L.push(b+v[0]);else L.push('',v[0]);L=L.concat(v.slice(1))});
+      L.push('');return}
+    var H={};head(e).concat(e.F).forEach(function(f){H[f[0]]=f[1]});
+    var K=e.J.filter(function(k){return k.slice(0,2)==='__'||k==='_BOOT_ID'||!want||want.indexOf(k)>=0});
+    if(of==='json-pretty'){L.push('{');K.forEach(function(k,i){L.push('\t'+JSON.stringify(k)+' : '+JSON.stringify(H[k])+(i<K.length-1?',':''))});L.push('}');return}
+    var js='{'+K.map(function(k){return JSON.stringify(k)+':'+JSON.stringify(H[k])}).join(',')+'}';
+    if(of==='json-sse')L.push('data: '+js,'');else L.push((of==='json-seq'&&raw?'\u001e':'')+js);
+  });
+  return L;
+}
 function pcreErr(p){ /* PCRE2's complaint about a pattern it will not compile, for the mistakes likely here; null when it compiles */
   var depth=0,cls=false,prev=null;
   for(var i=0;i<p.length;i++){var c=p.charAt(i);
@@ -4062,8 +4132,8 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   if(L.flush||L['smart-relinquish-var']||L['list-namespaces']){P.status(0);return}
   if(L['update-catalog']){['Failed to open database for writing: /var/lib/systemd/catalog/database: Permission denied','Failed to write /var/lib/systemd/catalog/database: Permission denied','Failed to update catalog: Permission denied'].forEach(sdErr);P.status(1);return}
   if(L['setup-keys']){sdErr('Failed to generate key pair: Operation not supported');P.status(1);return}
-  var t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,pfx=jstamp(t)+' '+h+' systemd[844]: ',all=P.st.user==='root',quiet=has('q','quiet');
-  if(!all&&!quiet&&!L.user)['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing; --user, the guest's own journal, is not told either (g3-deb/real/vm.txt j01) */
+  var t=new Date(BOOT.getTime()+48e3),h=P.st.hostname,all=P.st.user==='root',quiet=has('q','quiet');
+  if(!all&&!quiet&&!L.user&&!/^(cat|export|json.*)$/.test(OF||''))['Hint: You are currently not seeing messages from other users and the system.',"      Users in groups 'adm', 'systemd-journal' can see all messages.",'      Pass -q to turn off this notice.'].forEach(sdErr); /* a notice, on standard error; root sees everything, and is told nothing; --user, the guest's own journal, is not told either (g3-deb/real/vm.txt j01) */
   /* the journal's own upkeep and reports, after the notice: the guest's journal file is its own (user-1001.journal) and there are no
      archived files to vacuum; --vacuum-* and --verify tell it on standard error, which -q silences (g2-deb/real/vm1.txt u185-u194, u199-u211) */
   var MID='3f9c2e4b7a1d48e6b5c0d9a2e7f1c843';
@@ -4086,17 +4156,19 @@ cmd('journalctl','/usr/bin','Print log entries from the systemd journal','journa
   var BT=P.has(L,'b')?L.b:L.boot;
   if(typeof BT==='string'&&/^[+-]?\d+$/.test(BT)&&+BT!==0){sdErr('No journal boot entry found for the specified boot ('+(+BT>0?'+':'')+(+BT)+').');P.status(1);return} /* the guest's journal has only this boot */
   function none(){if(!quiet)P.typeLine('-- No entries --');P.queue(function(){P.status(re?1:0)})} /* after the hint, which sets 1; nothing a pattern matched is status 1 */
-  var E=E0();
+  var E;
   var unitW=typeof L.unit==='string'?L.unit:typeof L.u==='string'?L.u:null;
-  if(all){E=sysJournal(unitW,has('k','dmesg'));pfx=''}
+  if(all)E=sysJournal(unitW,has('k','dmesg'),true).map(jRoot);
   else if(unitW!==null||has('k','dmesg')||ops.length){none();return}
-  if(re)E=E.filter(function(e){return re.test(all?e.replace(/^\w+ \d+ [\d:]+ \S+ [^:]+: /,''):e)});
+  else E=jGuest();
+  if(re)E=E.filter(function(e){return re.test(e.msg)});
   if(!E.length){none();return}
   if(LN!==undefined){ /* -n N, -nN or --lines=N: the last N; all, or none given: 10 */
     var N=typeof LN==='string'?LN:'10';
     E=N==='all'?E:E.slice(E.length-Math.min(E.length,parseInt(N,10)));
   }
-  lines(E.map(function(e){return pfx+e}));P.queue(function(){P.status(0)});
+  if(has('r','reverse'))E=E.slice().reverse(); /* -r: newest first (g3-deb/real/vm.txt j07; with -n the newest N, g4-deb/real/vm.txt o21) */
+  lines(jFormat(E,typeof OF==='string'?OF:'short',{utc:!!L.utc,noHost:!!L['no-hostname'],fields:L['output-fields']}));P.queue(function(){P.status(0)});
 });
 /* what the console cuts to its 80 columns (systemd's ellipsizing) the journal keeps whole; and what systemd logged after the console's
    serial getty took the console over, which the console does not show (a real boot of the machine, debian:trixie under QEMU) */
@@ -4106,9 +4178,9 @@ var BOOTFULL={'Created slice system-serial\\x2dget\u2026slice - Slice /system/se
   'Started systemd-udevd.service - Ru\u2026anager for Device Events and Files.':'Started systemd-udevd.service - Rule-based Manager for Device Events and Files.'};
 var BOOTMORE=['Started exim4.service - exim Mail Transport Agent.','Reached target multi-user.target - Multi-User System.','Reached target graphical.target - Graphical Interface.',
   'Startup finished in 1.311s (kernel) + 3.208s (userspace) = 4.520s.'];
-function sysJournal(u,kern){ /* the whole journal, as root sees it: the kernel's messages from the boot, systemd's as it started each unit, and the login
+function sysJournal(u,kern,ms){ /* the whole journal, as root sees it: the kernel's messages from the boot, systemd's as it started each unit, and the login
                                  on the console (pam_unix, logind, the user's own systemd); -k only the kernel's, -u one unit's */
-  var h=P.st.hostname,K=[],S=[],L=[],at=function(ms){return jstamp(new Date(BOOT.getTime()+ms))+' '+h+' '},n=0;
+  var h=P.st.hostname,K=[],S=[],L=[],at=function(t){return (ms?'\u0000'+t+'\u0000':'')+jstamp(new Date(BOOT.getTime()+t))+' '+h+' '},n=0; /* ms: each line with its time in milliseconds in front, for jRoot */
   (P.profile.raw.boot||[]).forEach(function(r){
     var l=String(r).replace(/\s*@\d+$/,''),m;
     if((m=/^\[\s*(\d+)\.(\d+)\] (.*)$/.exec(l))){if(!/^systemd\[1\]: /.test(m[3]))K.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+'kernel: '+m[3]);else S.push(at(+m[1]*1e3+Math.floor(+m[2]/1e3))+m[3]);return}
