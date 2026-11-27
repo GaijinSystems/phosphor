@@ -1830,7 +1830,8 @@ lib('raise','i',function*(a,X){var s=V(a,0)|0;if(s<0||s>32){X.errno=22;return -1
 lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=22;return -1}var r=X.sendSig(pid,s);if(r<0){X.errno=3;return -1}if(r&1&&s)yield* X.deliver(s);if(r&2)yield {resched:true};return 0},true);
 /* alarm(2): SIGALRM after so many seconds, what was left of the last one given back; pause(2): until a caught signal, then -1 with EINTR.
    sleep(3C), alarm and pause underneath: what is left unslept when a caught signal (or an earlier alarm) ends it */
-function clockMs(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now()} /* the time alarms and sleeps run by: the machine's own */
+var SKEW=0; /* the time skipped for the running program's orphans while they all sleep (run's slice sets it to that program's own) */
+function clockMs(){return (typeof performance!=='undefined'&&performance.now?performance.now():Date.now())+SKEW} /* the time alarms and sleeps run by: the machine's own */
 function alarmLeft(X){return X.alarmAt?Math.max(1,Math.ceil((X.alarmAt-clockMs())/1000)):0}
 lib('alarm','i',function(a,X){var left=alarmLeft(X),n=V(a,0)>>>0;X.alarmAt=n?clockMs()+n*1000:0;return left});
 lib('pause','i',function*(a,X){return yield* sigWait(X)},true);
@@ -3049,6 +3050,12 @@ function run(prog,words,node){
   var held=P.pipeHeld?P.pipeHeld():null,GRP=held&&!held.x.g.over?held.x:null,nx=P.pipeNext?P.pipeNext():null,pout=nx&&ccProg(nx.words[0])?{data:'',readers:1,writers:1}:null,pin=GRP?GRP.pb:null;
   if(pin)IN=null;
   var me={state:'ready',h:null,g:null,shut:false};
+  /* lone: not in a pipeline nor a background job, the shell waits for this process alone (SVR3 sh service.c await, csh's pjwait: its own
+     children); a child still running when it has ended (an orphan, init's now: 31-exit.c) does not hold the shell's prompt. The orphans
+     run on at once, their sleeps skipped (SKEW), and what they write to the terminal goes after the prompt (P.afterPrompt), no notice of
+     their end. unverified (source): qemu-irix loses the orphan's output (g3-irix realout/u12.out); there it comes as the time goes by */
+  var lone=!nx&&!GRP&&!(P.asideNow&&P.asideNow());me.skew=0;me.late='';
+  function tl(t,cls,cb,o){if(lone&&ROOT.done&&CUR!==ROOT&&!piped){me.late+=t+(o&&o.open?'':'\n');if(cb)cb();return}return P.typeLine(t,cls,cb,o)} /* a line on the terminal, an orphan's kept for after the prompt */
   function shut(){if(me.shut)return;me.shut=true;if(pout)pout.writers--;if(pin)pin.readers--} /* its ends of the pipes close as it ends */
   /* stdio's write(2) into the pipe: what does not fit waits (wq) until the reader has taken enough, as a write of PIPE_BUF bytes or
      less goes in whole; a pipe no one reads gives SIGPIPE, also to a writer waiting for room */
@@ -3069,7 +3076,7 @@ function run(prog,words,node){
     if(k===0&&piped&&!X.lbuf&&outb[0].length<BUFSZ)return; /* a pipe or a file gets the stdio buffer when it is full */
     if(k===0&&!piped&&X.fbf&&outb[0].length<BUFSZ)return; /* a terminal's too, after setvbuf(stdout, ..., _IOFBF, ...) */
     var L=outb[k].slice(0,cut).split('\n');outb[k]=outb[k].slice(cut+1);
-    L.forEach(function(l){P.typeLine(l,k?'err':undefined)});
+    L.forEach(function(l){tl(l,k?'err':undefined)});
   };
   X.err=function(s){X.out(2,s)};
   X.wout=function(fd,s){ /* write(2) on 1 or 2: past stdio's buffer, before what it still holds */
@@ -3077,7 +3084,7 @@ function run(prog,words,node){
     if(pout){toPipe(s);return}
     var held=outb[0];outb[0]=s;lines(0);outb[0]+=held;
   };
-  function outPart(){if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}return}lines(0);if(outb[0]){P.typeLine(outb[0],undefined,null,{open:true});outb[0]=''}} /* stdout's buffer written out, a line left open */
+  function outPart(){if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}return}lines(0);if(outb[0]){tl(outb[0],undefined,null,{open:true});outb[0]=''}} /* stdout's buffer written out, a line left open */
   X.held=function(){return outb[0].length};X.atexit=[];X.drop=function(){outb[0]=''};
   /* processes: the program's own (PT: this one, ROOT, then each child as it is forked). The one running (CUR) has its state in X, the memory,
      stdio's buffers (outb) and build's registers and calls; the others' are put aside (ctx) until it is their turn. zombies: a process's
@@ -3166,8 +3173,8 @@ function run(prog,words,node){
                            _exit, exec or a signal), its descriptors closed, a core, its status for its parent; true: the program is over */
     if(how.sig===undefined&&!X.raw){
       Object.keys(X.files).forEach(function(f){qflush(X.files[f]);flushFile(X.files[f])});
-      if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}}else{lines(0);if(outb[0]){P.typeLine(outb[0],undefined,null,{open:true});outb[0]=''}}
-      lines(1);if(outb[1]){P.typeLine(outb[1],'err',null,{open:true});outb[1]=''}
+      if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}}else{lines(0);if(outb[0]){tl(outb[0],undefined,null,{open:true});outb[0]=''}}
+      lines(1);if(outb[1]){tl(outb[1],'err',null,{open:true});outb[1]=''}
     }
     if(how.sig!==undefined&&CORE[how.sig]){var cp=pathIn(X,'core'),cn=P.writeFile(cp,[],false)&&P.find(cp,true);if(cn){cn.bin=true;cn.size=Math.max(65536,M.brk-DB+SSZ/4);cn.mode='-rw-r--r--'}}
     Object.keys(X.fds).forEach(function(fd){X.closeFd(+fd)});
@@ -3180,8 +3187,8 @@ function run(prog,words,node){
   }
   function rootEnd(code){ /* the program's own process has ended: true when it is over; otherwise its children run on, its stdio written and its
                              descriptors closed (a child reading its pipe gets the end), and the shell gets its status when they have ended
-                             too (unverified (source): there the shell's prompt comes first, and the children's output after it) */
-    ROOT.done=true;ROOT.code=code;
+                             too (lone: at once, as far as it can tell; see run) */
+    ROOT.done=true;ROOT.code=code;me.endT=clockMs();me.endR=me.endT-SKEW;
     if(PT.every(function(p){return p.done})){finish(code);return true}
     PT.forEach(function(q){if(q.ppid===ROOT.pid){q.ppid=1;px(q).ppid=1}}); /* its children go to init */
     if(!X.raw){Object.keys(X.files).forEach(function(k){qflush(X.files[k]);flushFile(X.files[k])});if(!pout)lines(0);lines(1)}
@@ -3189,13 +3196,13 @@ function run(prog,words,node){
     return false;
   }
   X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
-  function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
+  function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){tl(l,k?'err':undefined)})}
   function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
     lines(1);var s=outb[1];outb[1]='';
     if(!piped&&!X.fbf){lines(0);s=outb[0]+s;outb[0]=''} /* reading the terminal writes out the line-buffered streams (filbuf.c) */
     return s;
   }
-  function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)P.typeLine(s,k?'err':undefined)}
+  function drain(k){lines(k);var s=outb[k];outb[k]='';if(s)tl(s,k?'err':undefined)}
   X.iob=function(i){return X.iobBase+16*i};
   X.sout=function(s){if(X.badbuf[X.iob(1)])throw new Sig(11);if(moved(1)){X.fout(X.iob(1),s);return}X.out(1,s)}; /* printf, puts ...: stdout's stdio */
   function moved(k){var f=X.files[k];return !!f&&(f.name!==undefined||f.closed||!!f.pipe)} /* a standard stream freopen put on a file, or closed */
@@ -3368,9 +3375,10 @@ function run(prog,words,node){
     Object.keys(X.files).forEach(function(k){qflush(X.files[k]);flushFile(X.files[k])});
     lines(0);lines(1);
     var t0=outb[0],t1=outb[1];outb[0]=outb[1]='';
-    if(t0)P.typeLine(t0);
-    if(t1)P.typeLine(t1,'err');
-    if(t1||t0&&!piped)P.joinLast(); /* a last line with no newline: the shell's prompt follows it there */
+    if(t0)P.typeLine(t0,undefined,null,{open:!piped&&!t1});
+    if(t1)P.typeLine(t1,'err',null,{open:true}); /* a last line with no newline: the shell's prompt follows it there (csh sh.c printprompt, sh's prs(ps1): no
+                                                    newline before it; unverified (source)) */
+    if(me.late&&P.afterPrompt){var LL=me.late.split('\n');me.late='';if(LL[LL.length-1]==='')LL.pop();else LL.open=true;P.afterPrompt(LL)} /* the orphans' output */
     if(me.g){shut();me.g.exited(me,{code:(code|0)&255,sig:0});return}
     P.status((code|0)&255);
   }
@@ -3425,15 +3433,17 @@ function run(prog,words,node){
   function intTrap(){return (X.sigs[2]>>>0)!==0||!!(X.hold&2)}
   var ALRM={alarm:true};
   function slice(){
-    var t=Date.now(),n=0;RUNNING=me;
+    var t=Date.now(),n=0;RUNNING=me;SKEW=me.skew;
     if(me.state==='done')return;
     if(me.fin!==undefined){finish(me.fin);return} /* exit waiting for room for its flush */
     if(piped&&!pout&&P.pipeGone&&P.pipeGone()){killed(new Sig(13));return} /* the command it writes into has read what it wants and gone: SIGPIPE */
     try{
       for(;;){
         if(!runnable()){ /* all asleep: the time goes by; those left after the program's end sleeping for good are left */
-          if(stuck()){switchTo(ROOT);finish(ROOT.code);return}
-          var w=idle();if(me.g){me.g.wait(me,w);return}P.queue(function(){return P.sleep(w)});more();return;
+          if(stuck()||orphansOver()){switchTo(ROOT);finish(ROOT.code);return}
+          var w=idle();
+          if(lone&&ROOT.done){me.skew+=w;SKEW=me.skew;continue} /* only orphans are left, all asleep: their time skipped */
+          if(me.g){me.g.wait(me,w);return}P.queue(function(){return P.sleep(w)});more();return;
         }
         var y;
         try{
@@ -3447,6 +3457,7 @@ function run(prog,words,node){
         if(y&&y.fork){var kid=X.forkProc(y.fork);input=kid?kid.pid:-1;if(kid)switchTo(kid);continue} /* the child first */
         if(y&&y.resched)continue; /* kill woke one that sleeps: it runs (runnable) */
         if(y&&y.pipe){me.state='blocked';me.pb=y.pipe;me.want=y.want;return} /* its pipe is empty: it waits for the program before it */
+        if(y&&y.read&&lone&&ROOT.done){input=null;continue} /* an orphan reading the terminal: the end of the input (unverified (source)) */
         if(y&&y.read){
           var pr=partial();me.state='ask';
           var tok=me.tok=(me.tok||0)+1; /* an alarm that comes while it waits for the line ends the read */
@@ -3484,6 +3495,7 @@ function run(prog,words,node){
           return;
         }
         if(Date.now()-t>40||++n>=64){
+          if(orphansOver()){switchTo(ROOT);finish(ROOT.code);return}
           if(me.g){me.g.wait(me,1);return}
           P.queue(function(){return P.sleep(piped?1:0)});more();return; /* a slice of the program, then the terminal has its turn (a ^C), and a command it writes into reads what it has written */
         }
@@ -3495,6 +3507,8 @@ function run(prog,words,node){
       throw e;
     }
   }
+  function orphansOver(){return lone&&ROOT.done&&(clockMs()-me.endT>60000||clockMs()-SKEW-me.endR>2000)} /* orphans run on a minute of their time or two
+                                                                            seconds of the processor after the program's end, then are left */
   function more(){if(!me.g){P.queue(slice);return}if(me.state!=='done'){me.state='ready';me.g.kick()}}
   me.step=slice;me.catches=function(){return PT.some(function(p){if(p.done)return false;var x=px(p);return (x.sigs[2]>>>0)!==0||!!(x.hold&2)})}; /* ^C goes to all of them */
   me.interrupt=function(t){PT.forEach(function(p){if(p.done)return;var x=px(p);if(!t&&(x.sigs[2]>>>0)!==1)x.pend.push(2)})};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
