@@ -42,6 +42,7 @@ examples/             the example machines: machines.js lists them, one folder f
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
     unix/               helpers its Unix programs load (diff, pr, more, the manual pages)
+tools/                copies.sh: the copies of shared code, and how they differ (see Copies)
 engine/               the terminal itself; you should not need to touch it
   phosphor.css
   phosphor.js
@@ -771,6 +772,20 @@ To keep a machine off your site, leave it out of `machines:`. To take it out of 
 template, delete its line from `examples/machines.js` and its folder: each machine
 keeps its own copies of what it uses, so no other machine needs it. `?machine=` with a name that is not in the catalog starts the default
 machine.
+
+### Copies
+
+The example machines share no code: where several use the same thing (Zork and its Z-machine, the bulletin board,
+the games V7 and 4.3BSD both have), each keeps its own copy, so a machine folder can be copied, changed or deleted
+on its own. Every copy starts with a line saying where it came from:
+
+```js
+/* origin: phosphor:machines/shared/zmachine.js @ v1.0.0 */
+```
+
+`sh tools/copies.sh` lists every origin and its copies; `sh tools/copies.sh examples/dos-1988/games/zmachine.js`
+lists that file's siblings and shows how each differs from it. Check every copy: a bug found in one may be in
+its siblings too, so look at each and fix it where it applies. Copies may differ on purpose, as each machine needs.
 
 ### Keeping Linux current
 
