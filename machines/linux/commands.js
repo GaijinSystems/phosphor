@@ -131,7 +131,7 @@ P.setup(function(){
       if((!a.length||a.length===1&&a[0]==='-i')&&!P.stdin()){ /* bash on its own (or -i), at the terminal: a new one, a child process, until its exit or ^D */
         if(P.subshell()||P.inScript())return;
         var d=P.bourne.depth(),pf=childStart(P.profile.aliases.slice());P.bourne.start(true);pf(d);
-        unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
+        P.bashVars.fresh();unexported(Object.keys(P.env).concat(P.bashVars.names())).forEach(function(k){P.bashVars.unset(k)}); /* it has only what was exported */
         level();pwd();return;
       }
       var back=P.keep(),last=P.lastArg(),ec=envChild('bash');
@@ -1079,6 +1079,7 @@ function envKeys(E,me){
 function envAll(){ /* the environment: what is set, less what export -n took out of it */
   var E=Object.assign(Object.create(null),{HOME:P.st.home,LOGNAME:P.st.user,USER:P.st.user}); /* no prototype: any name, __proto__ too */
   Object.keys(P.env).forEach(function(k){E[k]=P.env[k]});
+  var NR=P.bashVars.refs();Object.keys(NR).forEach(function(k){if(NR[k]&&exported()[k]===true)E[k]=NR[k]}); /* declare -nx r=x: r=x */
   Object.keys(E).forEach(function(k){if(exported()[k]===false)delete E[k]});
   return E;
 }
@@ -1096,7 +1097,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
     if(!m){err((P.bourne.dash()?'bash: ':P.bashAt())+"export: `"+x+"': not a valid identifier");return}
     if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
-    var en=P.bashVars.xref(m[1]);
+    var en=P.bashVars.xref(m[1],'export');
     if(en===null){if(x!==m[1]){P.bashVars.asg(x);xbad=true}return} /* a circle of namerefs: xref's two warnings; with a value the assignment's third, and status 1 (real trixie bash 5.2.37, g3-eng/real/c6.out, c7.out) */
     exported()[en]=!un;if(un)delete XU[en];else XU[en]=true;P.bashVars.asg(x); /* through a nameref: the variable it names (real trixie bash 5.2.37, g3-eng/real/c1.out, c6.out) */
   });
@@ -1115,6 +1116,8 @@ function level(){P.env.SHLVL=String((parseInt(P.env.SHLVL,10)||0)+1);exported().
 var XU=Object.create(null),RO=Object.create(null); /* the names export, declare -x or readonly gave the attribute, which declare -p shows even before they have a value */
 var EXP=null; /* the exported names, which declare -p shows with -x: the ones the session started with, and export's */
 function unexported(K){return K.filter(function(k){return !exported()[k]&&!/^(PWD|HOME|USER|LOGNAME)$/.test(k)})} /* those a new shell does not get */
+P.exportedVar=function(k){return !unexported([k]).length||P.prefixed().indexOf(k)>=0}; /* for the engine's procVars */
+P.assigned=function(k){if(SETO.allexport&&exported()[k]!==true)exported()[k]=true}; /* set -a: each name given a value is exported (bash's and dash's allexport) */
 function exported(){if(!EXP){EXP=Object.create(null);Object.keys(P.env).concat(['HOME','LOGNAME','USER','TERM','SHELL','LANG','MAIL','INFOCOM_PATH']).forEach(function(k){EXP[k]=true})}return EXP}
 function declared(n){ /* declare -p's line for n, or null when it is not set */
   var V=P.bashVars,k=V.kind(n),v=V.value(n);
@@ -1176,7 +1179,7 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
     lines(Object.keys(E).concat(arr).filter(function(k,i,L){return L.indexOf(k)===i}).sort().filter(function(k){return arr.indexOf(k)<0||P.bashVars.value(k)!==null}).map(function(k){return k+'='+(arr.indexOf(k)>=0?P.bashVars.value(k):E[k])}));
     return;
   }
-  if(/n/.test(o+off)){if(!namerefs(w[0],args,off.indexOf('n')>=0&&o.indexOf('n')<0))P.status(1);return}
+  if(/n/.test(o+off)){if(!namerefs(w[0],args,off.indexOf('n')>=0&&o.indexOf('n')<0))P.status(1);if(o.indexOf('x')>=0&&o.indexOf('n')>=0)args.forEach(function(x){var n=x.split('=')[0];if(/n/.test(P.bashVars.kind(n)||''))exported()[n]=XU[n]=true});return} /* declare -nx r=x: r itself exported, its value the name it holds (real g7-eng/real/n1.out) */
   if(!assigns(w[0],args,decl,int))P.status(1);
   if(/[xr]/.test(o)||/x/.test(off))varAttrs(args,o.indexOf('x')>=0?true:off.indexOf('x')>=0?false:undefined,o.indexOf('r')>=0); /* declare -x name[=v] exports it, +x no longer; -r marks it readonly (real g3-eng/real/c6.out, c7.out) */
 });
