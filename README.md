@@ -4,6 +4,7 @@ A 1979 video terminal for your website. Visitors land at a glowing green screen 
 coiled cable, log in as `guest`, and poke around a small Version 7 Unix machine: `ls`,
 `cat`, `mail`, `man`, `who`, `ps`, a few secrets. You fill it with your own words. Twelve more
 machines can be plugged in, from an IBM mainframe, Multics, a TRS-80, an Apple IIe and a Commodore 128 to a Debian server of today, and a dial-up bulletin board too; most of them come with [their games](GAMES.md).
+They are examples: a starter machine shows how to make your own, which then runs in V7's place.
 [Try the live demo](https://phosphor.gaijin.systems/).
 
 Plain HTML, CSS and JavaScript. The terminal needs no build step, no frameworks, no server code,
@@ -121,7 +122,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `protected:` | Locked files and folders: listed (by `ls`, `DIR` and the like), but they will not open, and each machine says so in its own words: `cat: can't open secrets` on V7, `secrets: Permission denied` on 4.3BSD, `cat: secrets: Permission denied` on Debian, `-RMS-E-PRV` on VMS, `Access denied` on MS-DOS. Paths work (`.trash/core`); a trailing `/` makes a locked folder. |
 | `guest files:` | Files and folders in the home that are the guest's own: `guest files: .profile, .trash`. On the Unix machines they belong to the guest, with ordinary modes (`-rw-r--r--`): the guest can change them and `chmod` them, and add to a folder named here (which covers everything in it); what they change is kept like the rest of their files (see [Saves](#saves)). One named at the top of the home, and anything under a folder named here, the guest can also rename or remove. One named inside a folder that stays the site owner's (`notes/todo`) the guest can change but not rename or remove, since that folder is not theirs, as on Unix. A locked file stays the site owner's, even in one of these folders. The shell startup files (`.profile`, `.bashrc`, `.cshrc` and so on) are the guest's already. Unset, everything else the site gives is the site owner's and read-only; see [Commands](#commands). |
 | `persist:` | `yes` (the default) keeps what visitors do to the files in their browser, so their next visit finds it; see [Saves](#saves). `no`: a reload puts every file back as the site gave it. |
-| `machine:` `machines:` | Which machine the terminal starts on, and which ones SET-UP's CONNECT offers: `machines: v7, bsd`. Unset, the first and all of them. With one machine CONNECT is off. `machine: random` picks one of the allowed machines when the address doesn't name one, and keeps that pick for the rest of the browser tab, so a reload boots the same machine and a new tab picks again. The Commodore 128 and the bulletin board sit out the draw: give a machine `random:false` in `examples/machines.js` to leave it out the same way. The address, CONNECT and these settings still reach it, and if only such machines are allowed, random picks among them. |
+| `machines:` | The machines SET-UP's CONNECT offers: `machines: v7, bsd`, or `machines: all`. The machine that runs is your own (`live/`), else V7; it is always on the list. Unset, CONNECT says there are no machines to connect to. See [Choosing machines](#choosing-machines). (`machine:`, which chose the machine before 2.0, is gone; a line still setting it is reported on the glass.) |
 | `hostname:` | The machine's name. Most machines have their own (VMS's `vaxa`, IRIX's `crimson`); V7, 4.3BSD, Debian, the C128 and the bulletin board take it from your domain (`example.com` becomes `example`, cut to 8 characters). Set here, it is the name on every machine. |
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
@@ -149,7 +150,7 @@ A line like `== welcome ==` starts a section; the lines after it are printed as 
 | `== command: NAME \| HELP ==` | A page of your own in [SET-UP](#set-up-and-the-power-button): f6 shows it, titled with its name, and the HELP page (f1) lists it with its help text. The help text is optional. It is not a command: typed at a machine's prompt, the name gets whatever that machine makes of it (`source` is csh's and bash's own command, `source: not found` on V7). `NAME, OTHER` gives it two names; the first is its title. The bulletin board also shows the ones with help text among its bulletins. |
 | `== man: NAME ==` | The description part of a manual page. Replaces a built-in page or adds a new one. |
 | `== boot ==` | A machine coming up after power-on, a line at a time; `text @300` waits 300 ms after the line. |
-| `== boot: ID ==` | The boot for the machines named, by the ids `machine:` and `machines:` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
+| `== boot: ID ==` | The boot for the machines named, by the ids `machines:` and `?machine=` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
 | `== aliases ==` | Shortcuts, one per line: `ll = ls -l`, or `cl = clear ; ls`. Only useful on a machine whose shell had aliases; the 1979 machine has none. |
 | `== board ==` | The bulletin board's settings, one per line: `name:` (Afterglow BBS), `number:` (555-0142), `sysop:` ({owner}), `node:` (1, the node number in the box a caller sees first) and `password:` (the sysop's). Unset, the defaults in brackets. |
 
@@ -284,7 +285,7 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | Key | |
 |---|---|
 | f1 HELP | the terminal's help: the machine's commands that have a manual page or a few words here, and apart from them your own `== command: ==` pages, with their help text |
-| f2 CONNECT | the machines on the line (those `machines:` allows, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. Off when there is nowhere else to go |
+| f2 CONNECT | the machines on the line (those `machines:` lists, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. With none listed it says there are no machines to connect to |
 | f3 ABOUT | the `== about ==` section (off when there is none) |
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
@@ -380,6 +381,7 @@ too). The files of another site on the same host, in another folder, are left al
 | `multics` | Honeywell Level 68, Multics MR8.0 | 1981 | none |
 | `cpm` | S-100 Z80, CP/M 2.2 | 1982 | `ZORK1` in user area 0, `ZORK2` in user area 3 |
 | `apple2` | Apple IIe, DOS 3.3 | 1984 | `ZORK I`, `ZORK II`, `ZORK III` and four BASIC games on the disk, started with `RUN` |
+| `starter` | The starter machine: a prompt, five commands and one file, to copy for your own (see [Making your own machine](#making-your-own-machine)) | 1984 | none |
 | `tops20` | DECSYSTEM-2060, TOPS-20 V6.1 | 1986 | `<GAMES>`, started by name |
 | `c128` | Commodore 128 with a 1571 drive, BASIC 7.0; `GO 64` makes it a Commodore 64 | 1986 | on its disk: `DIRECTORY` lists them |
 | `bsd` | VAX-11/780, 4.3BSD | 1987 | `/usr/games` |
@@ -712,15 +714,17 @@ ROMs with nothing usable on the disk, as the real ones did.
 In `site/config.js`:
 
 ```
-machine:  bsd
 machines: v7, bsd, vms
 ```
 
-`machine:` is the one the terminal starts on; `machines:` is the list SET-UP's CONNECT offers and
-the only ones that can be reached. Unset, the terminal starts on the first machine in the
-catalog and offers all of them; with one machine in the list CONNECT is off.
-`?machine=vms` on the page's address starts on that machine instead, if it is in the list
-(anything else falls back to `machine:`), which is how CONNECT switches.
+The machine the terminal starts on is your own, if `live/live.js` registers one (see
+[Making your own machine](#making-your-own-machine)), else the catalog's default (V7, marked `default:true` in
+`examples/machines.js`), else the oldest machine. `machines:` is the list SET-UP's CONNECT offers, oldest first;
+the machine that runs is always on it, and `machines: all` offers every one. Unset, CONNECT says there are no
+machines to connect to.
+`?machine=vms` on the page's address starts on that machine instead, which is how CONNECT switches: with
+`machines:` set, only a machine on the list; unset, any machine in the catalog (anything else starts the
+default).
 
 ### Making your own machine
 
@@ -763,8 +767,8 @@ The id (`mine`) is what the browser keeps the visitor's files and saves under, s
    this order, from the folder (a path like `games/zork.js` reaches a folder inside it). A `.css`
    file in `files` is added as a stylesheet before `site/theme.css`, so the site's colours still win.
    Machines are listed oldest first, and CONNECT always lists them by year, whatever order
-   a site's `machines:` gives. With no `machine:` setting, the oldest allowed machine is the
-   default.
+   a site's `machines:` gives. `default:true` marks the machine that runs when the site has none of
+   its own in `live/` (V7 in the template); with none marked, the oldest is the default.
 3. Change its files:
    - `machine.js` is text in the same format as `site/`: settings first, then sections
      (`== banner ==`, `== boot ==`, `== dmesg ==` and the rest). The settings a machine can
@@ -1039,8 +1043,7 @@ Games that kept a save or a score file in their day keep them in the visitor's o
 VM/370 and Multics, and, unless `persist: no` is set, what visitors change in the files of the other machines. The
 bulletin board keeps the handle a caller picks, and what they post, there too. SET-UP's settings are remembered there as well, with a list of the keys each machine has used
 (so the power button's reset can clear them), and so are a wrecked machine's damage and what some machines keep of
-their own (VMS's printer output and its MAIL settings, for example); `machine: random` keeps its pick for the tab in
-the browser's session storage. Nothing is sent anywhere, and nothing else is stored.
+their own (VMS's printer output and its MAIL settings, for example). Nothing is sent anywhere, and nothing else is stored.
 
 ## Building
 

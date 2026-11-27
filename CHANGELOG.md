@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0 (unreleased)
+
+The engine is the terminal; every machine is an example beside it, and a site's own machine has a folder of its own.
+
+- The machines move from `machines/` to `examples/`, and the catalog to `examples/machines.js`. V7 is still the
+  default, marked `default:true` there rather than by being first.
+- A site's own machine goes in `live/`: `live/live.js` registers it with `Phosphor.machines({...})`, and the engine
+  finds it without a line in `index.html`. It runs instead of V7. Without `live/live.js` nothing is said; one that
+  registers no machine is named on the glass.
+- `machine:` and `machine: random` are gone; a line still setting `machine:` is reported on the glass. `machines:`
+  now only lists what SET-UP's CONNECT offers, and `machines: all` offers every machine; unset, CONNECT says there
+  are no machines to connect to. `?machine=` reaches the listed machines, or, with `machines:` unset, any machine.
+- After a hang-up the bulletin board goes back to the site's default machine when it cannot tell where the caller
+  came from.
+- `machines/shared/` is gone: each machine keeps its own copies of what it used from there (Zork and its Z-machine,
+  with only the story releases that machine has, the bulletin board and its modem, eight-dot-three names, V7's and
+  4.3BSD's shared games, `unix.js`, adventure). Every copy starts with an `origin:` line, and `tools/copies.sh`
+  lists the copies of each file and how they differ.
+- A starter machine, `examples/starter/`: a prompt, five commands and one file, commented, to copy for your own.
+- The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
+
 ## 1.0.0 (unreleased)
 
 First public release of PHOSPHOR-9 as a template, split out of the single-file terminal

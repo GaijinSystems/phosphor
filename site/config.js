@@ -12,14 +12,13 @@ Phosphor.content(String.raw`
 #   {hostname}  hostname: if set here, else the machine's own (most have one), else the first
 #               part of the page's address, else {owner}
 #   {site}      the address the page was served from (not set here); {hostname} from a file
-#   {year}      the connected machine's year, from machines/machines.js (not set here)
+#   {year}      the connected machine's year, from examples/machines.js (not set here)
 
-# The machine behind the glass, and which others SET-UP's CONNECT offers (see
-# machines/machines.js). Unset: the oldest one, and all of them. One machine: nowhere to connect.
-# machine: random picks one of them for each browser tab (the C128 and the bulletin board sit
-# out the draw).
-# machine:  v7
-# machines: v7
+# The machine behind the glass is your own, from live/live.js, else V7 (see "Making your own
+# machine" in README.md). machines: lists the ones SET-UP's CONNECT offers (see
+# examples/machines.js), or all of them; unset, it has no machines to connect to.
+# machines: v7, bsd
+# machines: all
 
 # Your name. The first word (up to 8 letters) is the owner's login, shown in ls -l,
 # who and on the mail. {owner} in any section's text becomes that word.
