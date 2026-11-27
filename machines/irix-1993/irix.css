@@ -1,0 +1,7 @@
+/* PHOSPHOR-9 terminal: machine "irix-1993", the glass as the IRIS's ANSI terminal window (iris-ansi: bold, smul, rev)
+   shows the character attributes a program asks for with SGR: bold, underline and reverse. It has no blink: SGR 5
+   shows plain. The engine marks the runs .k1 .k4 .k2 (terminfo iris-ansi).
+   Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
+.line .k1{font-weight:bold}
+.line .k2{background:var(--phos);color:#020603;text-shadow:none}
+.line .k4{text-decoration:underline;text-underline-offset:.15em}

@@ -450,7 +450,8 @@ function assemble(line,ip){
       if(w&&(B.v<=0x7F||B.v>=0xFF80))return emit([0x83],modrm(A,ai),[B.v&255]);
       return emit([0x80|w],modrm(A,ai),imm(B.v,w));
     }
-    if(A.k==='r'&&(B.k==='r'||B.k==='m')){var w2=A.w;if(B.k==='r'&&B.w!==w2||B.k==='m'&&B.w!=null&&B.w!==w2)bad(1);return emit([ai<<3|2|w2],modrm(B,A.n))}
+    if(A.k==='r'&&B.k==='r'){if(B.w!==A.w)bad(1);return emit([ai<<3|A.w],modrm(A,B.n))} /* two registers: the first in r/m, no D bit, as DEBUG's DEBASM.ASM builds it (ADD DL,BL is 00 DA) */
+    if(A.k==='r'&&B.k==='m'){var w2=A.w;if(B.w!=null&&B.w!==w2)bad(1);return emit([ai<<3|2|w2],modrm(B,A.n))}
     if(A.k==='m'&&B.k==='r'){if(A.w!=null&&A.w!==B.w)bad(0);return emit([ai<<3|B.w],modrm(A,B.n))}
     bad(0);
   }
@@ -462,7 +463,8 @@ function assemble(line,ip){
     if(A.k==='m'&&B.k==='i'){var w3=size(A,null);if(w3===null)bad(0);if(!w3&&B.v>0xFF)bad(1);return emit([0xC6|w3],modrm(A,0),imm(B.v,w3))}
     if(A.k==='r'&&A.n===0&&B.k==='m'&&B.dir&&(B.w==null||B.w===A.w))return emit([0xA0|A.w],[B.d&255,B.d>>8]);
     if(B.k==='r'&&B.n===0&&A.k==='m'&&A.dir&&(A.w==null||A.w===B.w))return emit([0xA2|B.w],[A.d&255,A.d>>8]);
-    if(A.k==='r'&&(B.k==='r'||B.k==='m')){if(B.k==='r'&&B.w!==A.w||B.k==='m'&&B.w!=null&&B.w!==A.w)bad(1);return emit([0x8A|A.w],modrm(B,A.n))}
+    if(A.k==='r'&&B.k==='r'){if(B.w!==A.w)bad(1);return emit([0x88|A.w],modrm(A,B.n))} /* MOV DL,BL is 88 DA, as MS-DOS 3.30's DEBUG assembles it */
+    if(A.k==='r'&&B.k==='m'){if(B.w!=null&&B.w!==A.w)bad(1);return emit([0x8A|A.w],modrm(B,A.n))}
     if(A.k==='m'&&B.k==='r'){if(A.w!=null&&A.w!==B.w)bad(0);return emit([0x88|B.w],modrm(A,B.n))}
     bad(0);
   }

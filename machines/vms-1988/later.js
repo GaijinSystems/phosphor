@@ -7,6 +7,6 @@ image(['../shared/glorkz.js','../shared/adventure.js'],'adventure');
 image('games/startrek.js','startrek');
 image('games/empire.js','empire');
 image('games/monster.js','monster');
-image('games/moria.js','moria');
+image(['help.js','games/moria.js'],'moria'); /* its HELP is DCL's HELP on its own library */
 image('games/conquest.js','conquest');
 })(window.Phosphor);

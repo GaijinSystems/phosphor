@@ -15,6 +15,8 @@ hostname:  crimson
 login prompt: {hostname} login:
 case:      sensitive
 root password: nedry
+# root may wreck it (rm -rf /, a write onto the disk, mkfs), and it then does not come up until reinstalled from the CD (wreck.js)
+destroy:   yes
 mail notice: You have mail.
 csh:       yes
 signals:   irix
@@ -54,15 +56,6 @@ et0: flags=63<UP,BROADCAST,NOTRAILERS,RUNNING>
 	inet 192.48.153.20 netmask 0xffffff00 broadcast 192.48.153.255
 lo0: flags=49<UP,LOOPBACK,RUNNING>
 	inet 127.0.0.1 netmask 0xff000000
-
-== file: .cshrc ==
-set path=(. /usr/sbin /usr/bsd /bin /usr/bin /etc /usr/etc /usr/demos/bin)
-set history=40
-alias cl 'clear ; ls'
-alias cll 'clear ; ls -l'
-alias la 'ls -a'
-alias ll 'ls -l'
-alias lla 'ls -l -a'
 
 == file: readme ==
 this is a phosphor-9 video terminal.

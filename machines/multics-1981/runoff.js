@@ -112,7 +112,11 @@ function Roff(seg,o,errs){
   }
   /* ---------- output ---------- */
   var saved=0;
+  /* a run that would put out more than a segment holds (255K words, 1044480 characters: a page length or indent of
+     millions) is cut short there, as a QUIT would cut it */
+  var OUTMAX=1044480,nout=0;
   function writeChar(c){
+    if(++nout>OUTMAX)return;
     if(G.Ft){G.Footbuf+=c;return}
     if(!G.Print)return;
     var cc=G.Conv[c]!==undefined?G.Conv[c]:c;
@@ -120,14 +124,14 @@ function Roff(seg,o,errs){
     if(cc==='\f'){out.push(cur+'\f');cur='';return}
     cur+=cc;
   }
-  function blank(n){for(var i=0;i<n;i++)writeChar(' ')}
+  function blank(n){for(var i=0;i<n&&nout<=OUTMAX;i++)writeChar(' ')}
   function width(c){
     if(c.length!==1){var w=0;for(var i=0;i<c.length;i++)w+=width(c.charAt(i));return w}
     var k=c.charCodeAt(0);return k>=32&&k<127?1:k===8?-1:0;
   }
   function newline(n){
-    for(var i=0;i<n;i++){
-      if(G.Ft){G.FootList.push(G.Footbuf);G.Footbuf='';G.Fl++}
+    for(var i=0;i<n&&nout<=OUTMAX;i++){
+      if(G.Ft){nout++;G.FootList.push(G.Footbuf);G.Footbuf='';G.Fl++}
       else{writeChar('\n');G.Nl++}
     }
     setLinesLeft();
@@ -162,7 +166,7 @@ function Roff(seg,o,errs){
   }
   function fill(){
     for(;;){
-      if(Nc<G.Ll-G.Un)return;
+      if(Nc<G.Ll-G.Un||nout>OUTMAX)return;
       var Ne=0,Nc1=0,Ne1=0,Nco=0,Usable=G.Ll-G.Un,Undent=G.In-G.Un;
       Char[Nc+1]=' ';
       for(var i=1;i<=Nc+1;i++){
@@ -245,7 +249,7 @@ function Roff(seg,o,errs){
     var F=G.OddPage?G.Of:G.Ef;
     newline(G.NoPaging?G.Ma3:G.Pl-G.Nl-G.Ma4-heads(F));
     for(var i=MAXHEADS;i>=1;i--)title(F[i]);
-    if(printersw&&!G.NoPaging){for(var k=0;k<G.Mp;k++)writeChar('\f')}
+    if(printersw&&!G.NoPaging){for(var k=0;k<G.Mp&&nout<=OUTMAX;k++)writeChar('\f')}
     else newline(G.NoPaging?G.Ma4:G.Pl-G.Nl);
     G.Nl=0;G.LinesLeft=G.Pl;
     if(G.Fr)G.Foot=1;
@@ -474,13 +478,13 @@ function Roff(seg,o,errs){
   setLinesLeft();
   open(seg.n,seg.name);
   var guard=0;
-  while(readline()){
+  while(nout<=OUTMAX&&readline()){
     if(++guard>200000)break;
     do{
       G.again=false;
       if(G.LIno===0&&Raw.charAt(0)==='.')control();
       else{text();if(!o.noControl&&G.LIno>0)G.LIno--}
-    }while(G.again);
+    }while(G.again&&++guard<=200000); /* a .ur whose expansion is itself counts against the same limit */
     Nr=0;
   }
   if(G.Ft)footEnd();

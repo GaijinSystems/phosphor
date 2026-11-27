@@ -9,13 +9,15 @@ Phosphor.content(String.raw`
 # Words in braces that any section's text can use, filled in when the terminal starts:
 #   {owner}     the first word of name: below (letters and digits, up to 8, lower case)
 #   {email}     email: below
-#   {hostname}  hostname: if set here, else the first part of the page's address, else {owner}
+#   {hostname}  hostname: if set here, else the machine's own (most have one), else the first
+#               part of the page's address, else {owner}
 #   {site}      the address the page was served from (not set here); {hostname} from a file
 #   {year}      the connected machine's year, from machines/machines.js (not set here)
 
-# The machine behind the glass, and which others the connect command offers (see
-# machines/machines.js). Unset: the first one, and all of them. One machine: no connect.
-# machine: random picks one of them for each browser tab (the C128 sits out the draw).
+# The machine behind the glass, and which others SET-UP's CONNECT offers (see
+# machines/machines.js). Unset: the oldest one, and all of them. One machine: nowhere to connect.
+# machine: random picks one of them for each browser tab (the C128 and the bulletin board sit
+# out the draw).
 machine:  v7
 machines: v7, vm370, trs80, multics, cpm, apple2, tops20, c128, bsd, dos, vms, bbs, irix, linux
 
@@ -30,27 +32,28 @@ badge:     PHOSPHOR-9
 # Typing speed: 1 = normal, 1.25 = 25% faster.
 speed:     1.25
 
-# yes = everything in capitals, like an uppercase-only teletype. Without this line: yes.
+# yes = everything in capitals, like an uppercase-only teletype. Without this line: no.
 uppercase: no
 
-# on = keyclicks from the first tap or keypress; off = silent until "sound on".
+# on = keyclicks from the first tap or keypress; off = silent until turned on in SET-UP.
 sound:     on
 
 # Tube effects. full: the double glow, rolling band, flicker and swaying cable. lite: the same
 # look for much less drawing. auto: lite when the browser draws without a graphics chip.
-# Visitors can switch with the effects command.
+# Visitors can switch in SET-UP.
 effects:   auto
 
-# yes = the V7 machine offers a teletype command: each visitor can have the V7 machine print
+# yes = SET-UP offers a Teletype on the V7 machine: each visitor can have the V7 machine print
 # as a Teletype Model 33 would (off until they turn it on). The other machines ignore it.
 teletype:  yes
 
-# Where the source command sends people. The licence (GNU AGPL) asks that anyone using
+# Where SET-UP's SOURCE page sends people. The licence (GNU AGPL) asks that anyone using
 # a changed copy can get its source: if you change the code, point this at your copy.
 source:    https://github.com/GaijinSystems/phosphor
 
 # Switch commands off (or back on): a comma list, minus to remove. Works on the built-in
-# commands, the machine's (sudo) and the games (rogue), not on your own == command: == sections.
+# commands, the machine's (sudo) and the games (rogue). Your own == command: == sections are SET-UP's
+# pages, not commands, so this leaves them alone.
 # e.g.  commands: -ping      (ping, on the machines that have it, is the only command that
 # makes network requests)
 commands:

@@ -296,7 +296,7 @@ function prim(){
     if(!f)E('UF');
     return callFn(f,num());
   }
-  if(c===T.SCRN){next();eat(40);num();eat(44);num();eat(41);return 0}
+  if(c===T['SCRN(']){next();var gx=byte(num());eat(44);var gy=byte(num());eat(41);if(gx>39||gy>47)E('FC');return M.scrn(gx,gy)} /* the colour of a block of the low-resolution picture */
   if(c>=T.SGN&&c<=T['MID$']){next();return func(c)}
   E('SN');
 }
@@ -502,10 +502,16 @@ S[T.HTAB]=function(){var n=byte(num());if(n<1)E('FC');M.htab(n)};
 S[T.VTAB]=function(){var n=byte(num());if(n<1||n>24)E('FC');M.vtab(n)};
 S[T.INVERSE]=function(){M.mode(63)};S[T.NORMAL]=function(){M.mode(255)};S[T.FLASH]=function(){M.mode(127)};
 S[T.TEXT]=function(){M.text()};
-S[T.GR]=S[T.HGR]=S[T.HGR2]=function(){M.graphics(true)};
-S[T['COLOR=']]=S[T['HCOLOR=']]=S[T['ROT=']]=S[T['SCALE=']]=function(){byte(num())};
-S[T.PLOT]=function(){byte(num());eat(44);byte(num())};
-S[T.HLIN]=S[T.VLIN]=function(){byte(num());eat(44);byte(num());eat(T.AT);byte(num())};
+/* the low-resolution picture: 40 blocks across and 40 down, with four lines of text under it (48 down counting the
+   blocks those four lines' bytes make: PLOT and the lines may reach them, as on the real machine); GR clears it and
+   sets the colour to black. HLIN and VLIN draw from either end. Out of range: ILLEGAL QUANTITY */
+S[T.GR]=function(){M.lores()};
+S[T.HGR]=S[T.HGR2]=function(){M.graphics(true)};
+S[T['COLOR=']]=function(){M.color(byte(num()))};
+S[T['HCOLOR=']]=S[T['ROT=']]=S[T['SCALE=']]=function(){byte(num())};
+S[T.PLOT]=function(){var x=byte(num());eat(44);var y=byte(num());if(x>39||y>47)E('FC');M.plot(x,y)};
+S[T.HLIN]=function(){var a=byte(num());eat(44);var b=byte(num());eat(T.AT);var y=byte(num());if(a>39||b>39||y>47)E('FC');M.hlin(Math.min(a,b),Math.max(a,b),y)};
+S[T.VLIN]=function(){var a=byte(num());eat(44);var b=byte(num());eat(T.AT);var x=byte(num());if(a>47||b>47||x>39)E('FC');M.vlin(Math.min(a,b),Math.max(a,b),x)};
 S[T.HPLOT]=function(){
   if(at()!==T.TO){num();eat(44);num()}
   while(at()===T.TO){next();num();eat(44);num()}
@@ -793,4 +799,505 @@ return {
 };
 P.applesoft.parse=parse;
 P.setup(function(){});
+})(window.Phosphor);
+
+/* ---------- Integer BASIC, as the DOS 3.3 System Master loads it into the language card ----------
+   A new interpreter, written for this terminal to behave as Apple's Integer BASIC does when the master's HELLO has
+   put it in the IIe's language card and INT is typed (checked against the January 1983 System Master on an emulated
+   IIe): the > prompt; a line checked when it is typed (*** SYNTAX ERR, and the line is not kept); whole numbers from
+   -32767 to 32767 (*** >32767 ERR past them, and for a division by zero); strings DIMmed to their greatest length,
+   with A$(I,J) for a part of one; the messages *** RANGE ERR, *** STR OVFL ERR, *** BAD BRANCH ERR, *** BAD RETURN ERR,
+   *** BAD NEXT ERR, *** 16 GOSUBS ERR, *** NO END ERR (a program that runs off its last line), each followed in a program by
+   STOPPED AT and the line; the bell after the message and its CR; Ctrl-C gives STOPPED AT; a number INPUT that is
+   not one gives *** SYNTAX ERR and RETYPE LINE. A line typed at the > prompt holds one statement (a colon in it is a
+   SYNTAX ERR), and when it ends without an error a CR follows, so a blank line comes after PRINT 1+2, LIST or a RUN
+   that reaches END; RND(-n) gives 0 to -(n-1). LIST prints the line number in five columns and the keywords with their blanks, carrying a line on at
+   column 6 once the cursor has passed column 32, but before an operator (inside a string or remark, column 37).
+   The commands AUTO, MAN, HIMEM:, LOMEM: and CLR are taken at the > prompt only (in a numbered line, SYNTAX ERR).
+   AUTO n,s puts each new line's number in the line as it is begun (Ctrl-X takes it away for that line, so a MAN can be
+   typed; the number moves on only when a line is kept); HIMEM: moves the program, which sits just below it, and keeps
+   the variables; LOMEM: clears them; either gives *** MEM FULL ERR when the program and the variables would overlap
+   (the sizes reckoned from the tokens, about as the real interpreter stores them). TRACE gives #n and a blank for
+   each line a running program comes to (again when NEXT goes back); DSP V shows V's line and new value whenever a
+   running program changes it (#n V=x and a CR; no #n while TRACE gives it; a blank, not a CR, when NEXT goes back),
+   until NODSP V, CLR or RUN. The low-resolution picture is the machine's (apple.js): COLOR=, PLOT, HLIN, VLIN
+   and SCRN( take 0 to 255 (else *** >255 ERR); PLOT 40 across or 48 down, a line drawn backwards, HLIN below 47 or
+   VLIN right of 39 are a RANGE ERR. No Apple code is in it. */
+(function(P){
+'use strict';
+var STMT=['LET','PRINT','INPUT','IF','GOTO','GOSUB','RETURN','FOR','NEXT','DIM','END','REM','POKE','CALL','VTAB','TAB',
+  'GR','TEXT','POP','CLR','NEW','RUN','LIST','DEL','COLOR=','PLOT','HLIN','VLIN','IN#','PR#','HIMEM:','LOMEM:','DSP',
+  'NODSP','TRACE','NOTRACE','AUTO','MAN'];
+var NOW={'HIMEM:':1,'LOMEM:':1,CLR:1,AUTO:1,MAN:1}; /* commands: at the > prompt, never in a numbered line */
+var SHOW={THEN:' THEN ',TO:' TO ',STEP:' STEP ',AT:' AT ',AND:' AND ',OR:' OR ',MOD:' MOD ',NOT:' NOT ','^':' ^ ',
+  ABS:' ABS ',SGN:' SGN ',PEEK:' PEEK ',RND:' RND ',PDL:' PDL ','SCRN(':' SCRN(','LEN(':' LEN(','ASC(':' ASC('};
+STMT.forEach(function(w){SHOW[w]=' '+w+(/[=#]$/.test(w)?'':' ')}); /* a statement's keyword: a blank before it (none after a blank) and after it */
+var BINARY={'+':1,'-':1,'*':1,'/':1,'^':1,MOD:1,AND:1,OR:1,'=':1,'#':1,'<>':1,'<':1,'>':1,'<=':1,'>=':1}; /* LIST carries a line on before anything but these */
+var FUNCS=['SCRN(','LEN(','ASC(','ABS','SGN','PEEK','RND','PDL'];
+var MSG={SN:'SYNTAX',OV:'>32767',RG:'RANGE',SO:'STR OVFL',BB:'BAD BRANCH',BR:'BAD RETURN',BN:'BAD NEXT',NE:'NO END',
+  GS:'16 GOSUBS',FS:'16 FORS',DM:'DIM',MF:'MEM FULL',BY:'>255'};
+function E(k){throw {ib:k}}
+
+/* ---------- the line as typed, into tokens: keywords where the line has room for them ---------- */
+function lex(text){
+  var s=text,i=0,n=s.length,o=[],ctx='stmt',stops=[];
+  function sp(){while(i<n&&s.charAt(i)===' ')i++}
+  function word(w){ /* w at i, blanks between its letters allowed; the end, or -1 */
+    var j=i;
+    for(var m=0;m<w.length;m++){while(j<n&&s.charAt(j)===' ')j++;if(s.charAt(j)!==w.charAt(m))return -1;j++}
+    return j;
+  }
+  function kw(list){for(var k=0;k<list.length;k++){var j=word(list[k]);if(j>=0)return {w:list[k],end:j}}return null}
+  while(true){
+    sp();if(i>=n)break;
+    var c=s.charAt(i),m;
+    if(ctx==='stmt'){
+      m=kw(STMT);
+      if(m){
+        o.push({t:'k',w:m.w});i=m.end;
+        if(m.w==='REM'){o.push({t:'r',v:s.slice(i)});break}
+        stops=m.w==='IF'?['THEN']:m.w==='FOR'?['TO','STEP']:m.w==='HLIN'||m.w==='VLIN'?['AT']:[];
+      }else stops=[];
+      ctx='expr';continue;
+    }
+    if(c===':'){o.push({t:'o',w:':'});i++;ctx='stmt';continue}
+    if(c==='"'){var q=s.indexOf('"',i+1);if(q<0)E('SN');o.push({t:'s',v:s.slice(i+1,q)});i=q+1;continue}
+    if(c>='0'&&c<='9'){
+      var v=0;while(i<n&&(s.charAt(i)>='0'&&s.charAt(i)<='9'||s.charAt(i)===' ')){if(s.charAt(i)!==' '){v=v*10+(+s.charAt(i));if(v>32767)E('OV')}i++}
+      o.push({t:'n',v:v});continue;
+    }
+    if(c>='A'&&c<='Z'){
+      m=kw(stops.concat(['AND','OR','MOD','NOT']).concat(FUNCS));
+      if(m){
+        o.push({t:FUNCS.indexOf(m.w)>=0?'f':'o',w:m.w});i=m.end;
+        if(m.w==='THEN'){sp();if(!(s.charAt(i)>='0'&&s.charAt(i)<='9'))ctx='stmt'}
+        continue;
+      }
+      var name='';
+      while(i<n){
+        sp();var d=s.charAt(i);
+        if(!(d>='A'&&d<='Z'||d>='0'&&d<='9'))break;
+        if(name&&kw(stops.concat(['AND','OR','MOD'])))break;
+        name+=d;i++;
+      }
+      sp();if(s.charAt(i)==='$'){name+='$';i++}
+      o.push({t:'v',w:name});continue;
+    }
+    var two=s.substr(i,2);
+    if(two==='<='||two==='>='||two==='<>'){o.push({t:'o',w:two});i+=2;continue}
+    if('=#<>+-*/^(),;'.indexOf(c)>=0){o.push({t:'o',w:c});i++;continue}
+    E('SN');
+  }
+  return o;
+}
+
+P.intbasic=function(M){
+var prog=[],byNum={},vars={},strs={},arrs={},gos=[],fors=[];
+var toks=null,pos=0,line=-1,running=false,want=null,listing=null,spent=0,X=true,jumped=false,last=' ';
+var auto=null,tracing=false,fresh=false,dsp={},lomem=2048,himem=38400; /* HIMEM: under DOS 3.3's three buffers */
+function reindex(){byNum={};prog.forEach(function(L,i){byNum[L.n]=i})}
+function ptrs(){M.poke(0x4A,lomem&255);M.poke(0x4B,lomem>>8);M.poke(0x4C,himem&255);M.poke(0x4D,himem>>8)} /* LOMEM and HIMEM, where PEEK finds them */
+ptrs();
+function lineSize(t){ /* its length, its number and its end, and the tokens: a number three bytes, a name its letters */
+  return t.reduce(function(a,k){return a+(k.t==='n'?3:k.t==='v'?k.w.length:k.t==='s'?k.v.length+2:k.t==='r'?k.v.length+1:1)},4);
+}
+function progBytes(){return prog.reduce(function(a,L){return a+lineSize(L.toks)},0)}
+function varBytes(){
+  var n=0;
+  Object.keys(vars).forEach(function(k){n+=k.length+5});
+  Object.keys(arrs).forEach(function(k){n+=k.length+3+2*arrs[k].length});
+  Object.keys(strs).forEach(function(k){n+=k.length+4+strs[k].max});
+  return n;
+}
+function room(more){if(lomem+varBytes()+more>himem-progBytes())E('MF')}
+function byteI(v){if(v<0||v>255)E('BY');return v}
+function dspOut(name,v,again){ /* DSP: the line (unless TRACE has given it), the name and the new value */
+  if(!running||!dsp[name])return;
+  if(!tracing)out('#'+prog[line].n+' ');
+  out(name+'='+v);
+  if(again)out(' ');else cr();
+}
+function out(s){for(var i=0;i<s.length;i++){M.out(s.charCodeAt(i));last=s.charAt(i)}spent+=s.length}
+function cr(){M.out(13);spent++;last=' '}
+
+/* ---------- reading the tokens ---------- */
+function tk(){return toks&&pos<toks.length?toks[pos]:null}
+function is(w){var t=tk();return !!t&&(t.t==='o'||t.t==='k'||t.t==='f')&&t.w===w}
+function eat(w){if(!is(w))E('SN');pos++}
+function endStmt(){var t=tk();return !t||t.t==='o'&&t.w===':'}
+function num(v){if(v>32767||v<-32767)E('OV');return v}
+function isStrStart(){var t=tk();return !!t&&(t.t==='s'||t.t==='v'&&/\$$/.test(t.w))}
+
+/* ---------- numbers ---------- */
+function expr(){var v=andE();while(is('OR')){pos++;var w=andE();v=(v||w)?1:0}return v}
+function andE(){var v=rel();while(is('AND')){pos++;var w=rel();v=(v&&w)?1:0}return v}
+function rel(){
+  if(isStrStart()){
+    var a=strE(),t=tk();
+    if(!t||t.t!=='o'||['=','#','<>'].indexOf(t.w)<0)E('SN');
+    pos++;var b=strE();return X?((a===b)===(t.w==='=')?1:0):0;
+  }
+  var v=add(),u=tk();
+  if(u&&u.t==='o'&&['=','#','<>','<','>','<=','>='].indexOf(u.w)>=0){
+    pos++;var w=add();
+    switch(u.w){case '=':return v===w?1:0;case '#':case '<>':return v!==w?1:0;case '<':return v<w?1:0;case '>':return v>w?1:0;case '<=':return v<=w?1:0;default:return v>=w?1:0}
+  }
+  return v;
+}
+function add(){
+  var v=mul();
+  for(;;){if(is('+')){pos++;v=num(v+mul())}else if(is('-')){pos++;v=num(v-mul())}else return v}
+}
+function mul(){
+  var v=pow();
+  for(;;){
+    if(is('*')){pos++;v=num(v*pow())}
+    else if(is('/')){pos++;var d=pow();if(X){if(!d)E('OV');v=num(Math.trunc(v/d))}}
+    else if(is('MOD')){pos++;var e=pow();if(X){if(!e)E('OV');v=v%e}}
+    else return v;
+  }
+}
+function pow(){
+  var v=unary();
+  while(is('^')){pos++;var e=unary();if(X){if(e<0)E('RG');var r=1;for(var k=0;k<e;k++){r=num(r*v);if(r===0||r===1&&v===1)break}v=r}}
+  return v;
+}
+function unary(){
+  if(is('-')){pos++;return -unary()}
+  if(is('+')){pos++;return unary()}
+  if(is('NOT')){pos++;return unary()?0:1}
+  return prim();
+}
+function prim(){
+  var t=tk();
+  if(!t)E('SN');
+  if(t.t==='n'){pos++;return t.v}
+  if(t.t==='o'&&t.w==='('){pos++;var v=expr();eat(')');return v}
+  if(t.t==='f'){
+    pos++;var w=t.w,a;
+    if(w==='LEN('){a=strE();eat(')');return X?a.length:0}
+    if(w==='ASC('){a=strE();eat(')');if(X&&!a.length)E('RG');return X?a.charCodeAt(0)|128:0} /* the characters are kept with their high bit set */
+    if(w==='SCRN('){var sx=expr();eat(',');var sy=expr();eat(')');return X?M.scrn(byteI(sx),byteI(sy)):0}
+    eat('(');a=expr();eat(')');
+    if(!X)return 0;
+    if(w==='ABS')return Math.abs(a);
+    if(w==='SGN')return a>0?1:a<0?-1:0;
+    if(w==='PEEK')return M.peek(a<0?a+65536:a);
+    if(w==='PDL'){if(a<0||a>3)E('RG');return 255} /* no paddles on the game port */
+    if(w==='RND'){if(a===0)E('OV');var r=Math.floor(Math.random()*Math.abs(a));return a<0?-r:r}
+  }
+  if(t.t==='v'&&!/\$$/.test(t.w)){
+    pos++;
+    if(is('(')){pos++;var ix=expr();eat(')');if(!X)return 0;var A=arr(t.w);if(ix<0||ix>=A.length)E('RG');return A[ix]}
+    return X?(vars[t.w]||0):0;
+  }
+  E('SN');
+}
+/* ---------- strings ---------- */
+function strE(){
+  var t=tk();
+  if(t&&t.t==='s'){pos++;return t.v}
+  if(t&&t.t==='v'&&/\$$/.test(t.w)){
+    pos++;var s=X?((strs[t.w]||{v:''}).v):'';
+    if(is('(')){
+      pos++;var a=expr(),b=null;if(is(',')){pos++;b=expr()}eat(')');
+      if(!X)return '';
+      if(b===null)b=s.length;
+      if(a<1||b>s.length||a>b+1)E('RG');
+      return s.slice(a-1,b);
+    }
+    return s;
+  }
+  E('SN');
+}
+function sref(){ /* a string variable to be given a value: A$ or A$(I) */
+  var t=tk();if(!t||t.t!=='v'||!/\$$/.test(t.w))E('SN');pos++;
+  var from=null;if(is('(')){pos++;from=expr();eat(')')}
+  return {set:function(v){
+    if(!X)return;
+    var S=strs[t.w]||(strs[t.w]={max:0,v:''});
+    var base=S.v;
+    if(from!==null){if(from<1||from>base.length+1)E('RG');base=base.slice(0,from-1)}else base='';
+    if(base.length+v.length>S.max)E('SO');
+    S.v=base+v;dspOut(t.w,S.v);
+  }};
+}
+function nref(){
+  var t=tk();if(!t||t.t!=='v'||/\$$/.test(t.w))E('SN');pos++;
+  var ix=null;if(is('(')){pos++;ix=expr();eat(')')}
+  return {name:t.w,set:function(v,quiet){
+      if(!X)return;
+      if(ix===null)vars[t.w]=v;else{var A=arr(t.w);if(ix<0||ix>=A.length)E('RG');A[ix]=v}
+      if(!quiet)dspOut(t.w,v);
+    },
+    get:function(){return ix===null?(vars[t.w]||0):arrs[t.w][ix]}};
+}
+
+/* ---------- statements ---------- */
+function lineNo(v){var i=byNum[v];if(i===undefined)E('BB');return i}
+function go(i){line=i;toks=prog[i].toks;pos=0;jumped=true;fresh=true;running=true} /* a GOTO typed at the > prompt runs the program on from there */
+function stmt(){
+  var t=tk();
+  if(t&&t.t==='o'&&t.w===':'){pos++;return}
+  if(!t||t.t!=='k')return assign();
+  pos++;
+  switch(t.w){
+  case 'LET':return assign();
+  case 'REM':pos=toks.length;return;
+  case 'PRINT':return print();
+  case 'INPUT':return input();
+  case 'IF':
+    var c=expr();eat('THEN');
+    if(tk()&&tk().t==='n'&&(pos+1>=toks.length||toks[pos+1].t==='o'&&toks[pos+1].w===':')){var n=tk().v;pos++;if(X&&c)go(lineNo(n));return}
+    if(!X)return stmt();
+    if(c)return stmt();
+    var was=X;X=false;try{stmt()}finally{X=was} /* the statement after THEN is passed over; the rest of the line still runs */
+    return;
+  case 'GOTO':var g=expr();if(X)go(lineNo(g));return;
+  case 'GOSUB':var h=expr();if(!X)return;if(gos.length>=16)E('GS');var at=lineNo(h);gos.push({line:line,pos:pos});go(at);return;
+  case 'RETURN':if(!X)return;if(!running)E('SN');if(!gos.length)E('BR');var r=gos.pop();jumped=true;
+    if(r.line<0){running=false;toks=null;return} /* back to a GOSUB typed at the > prompt */
+    line=r.line;toks=prog[line].toks;pos=r.pos;fresh=true;return;
+  case 'POP':if(X){if(!gos.length)E('BR');gos.pop()}return;
+  case 'FOR':
+    var vr=nref();eat('=');var a=expr();eat('TO');var b=expr(),st=1;if(is('STEP')){pos++;st=expr()}
+    if(!X)return;
+    vr.set(a);fors=fors.filter(function(f){return f.v!==vr.name});
+    if(fors.length>=16)E('FS');
+    fors.push({v:vr.name,ref:vr,to:b,st:st,line:line,pos:pos});return;
+  case 'NEXT':
+    for(;;){
+      var nv=tk();if(!nv||nv.t!=='v'||/\$$/.test(nv.w))E('SN');pos++;
+      if(X){
+        if(!running)E('SN');
+        var k=fors.length-1;while(k>=0&&fors[k].v!==nv.w)k--;
+        if(k<0)E('BN');
+        fors.length=k+1;var F=fors[k],nx=num(F.ref.get()+F.st),again=F.st>=0?nx<=F.to:nx>=F.to;F.ref.set(nx,true);dspOut(F.v,nx,again);
+        if(again){line=F.line;toks=prog[line].toks;pos=F.pos;jumped=true;fresh=true;return}
+        fors.pop();
+      }
+      if(!is(','))return;pos++;
+    }
+  case 'DIM':
+    for(;;){
+      var d=tk();if(!d||d.t!=='v')E('SN');pos++;eat('(');var sz=expr();eat(')');
+      if(X){if(sz<0)E('RG');if(/\$$/.test(d.w)){if(strs[d.w]&&strs[d.w].max)E('DM');room(d.w.length+4+sz);strs[d.w]={max:sz,v:''}}else{if(arrs[d.w])E('DM');room(d.w.length+3+2*(sz+1));arrs[d.w]=new Array(sz+1).fill(0)}}
+      if(!is(','))return;pos++;
+    }
+  case 'END':if(X){if(!running)E('SN');running=false;toks=null;cr()}return; /* the CR that ends an immediate line */
+  case 'POKE':var pa=expr();eat(',');var pv=expr();if(X){if(pv<0||pv>255)E('RG');M.poke(pa<0?pa+65536:pa,pv)}return;
+  case 'CALL':var ca=expr();if(X)return M.call(ca<0?ca+65536:ca);return;
+  case 'TAB':var tb=expr();if(X){if(tb<1||tb>255)E('RG');M.htab(tb)}return;
+  case 'VTAB':var vt=expr();if(X){if(vt<1||vt>24)E('RG');M.vtab(vt)}return;
+  case 'GR':if(X)M.lores();return;
+  case 'TEXT':if(X)M.text();return;
+  case 'COLOR=':var co=expr();if(X)M.color(byteI(co));return;
+  case 'PLOT':var px=expr();eat(',');var py=expr();if(X){byteI(px);byteI(py);if(px>39||py>47)E('RG');M.plot(px,py)}return;
+  case 'HLIN':case 'VLIN':
+    var la1=expr();eat(',');var la2=expr();eat('AT');var lat=expr();
+    if(!X)return;byteI(la1);byteI(la2);byteI(lat);
+    if(la1>la2||(t.w==='HLIN'?lat>47:lat>39))E('RG');
+    if(t.w==='HLIN')M.hlin(la1,la2,lat);else M.vlin(la1,la2,lat);
+    return;
+  case 'TRACE':if(X)tracing=true;return;
+  case 'NOTRACE':if(X)tracing=false;return;
+  case 'DSP':case 'NODSP':
+    var dv=tk();if(!dv||dv.t!=='v')E('SN');pos++;
+    if(X){if(t.w==='DSP')dsp[dv.w]=true;else delete dsp[dv.w]}
+    return;
+  case 'AUTO': /* AUTO n or AUTO n,s: the numbers as typed */
+    var an=tk();if(!an||an.t!=='n')E('SN');pos++;var as=10;
+    if(is(',')){pos++;var av=tk();if(!av||av.t!=='n')E('SN');pos++;as=av.v}
+    if(X)auto={n:an.v,step:as};
+    return;
+  case 'MAN':if(X)auto=null;return;
+  case 'HIMEM:':
+    var hv=expr();if(!X)return;hv=hv<0?hv+65536:hv;
+    if(hv-progBytes()<lomem+varBytes())E('MF');
+    himem=hv;ptrs();return;
+  case 'LOMEM:':
+    var lv=expr();if(!X)return;lv=lv<0?lv+65536:lv;
+    if(lv>=himem-progBytes())E('MF');
+    lomem=lv;clear();ptrs();return;
+  case 'IN#':case 'PR#':var sl=expr();if(!X)return;if(sl<0||sl>7)E('RG');return M.slot(t.w==='PR#'?'pr':'in',sl);
+  case 'CLR':if(X)clear();return;
+  case 'NEW':if(X){prog=[];reindex();clear();running=false;toks=null;cr()}return;
+  case 'RUN':
+    var rn=null;if(!endStmt())rn=expr();
+    if(!X)return;clear();
+    if(rn!==null){go(lineNo(rn))}else{if(!prog.length){running=false;toks=null;return}go(0)}
+    running=true;return;
+  case 'LIST':
+    var la=0,lb=32767;if(!endStmt()){la=lb=expr();if(is(',')){pos++;lb=expr()}}
+    if(X)listing={i:0,a:la,b:lb};return;
+  case 'DEL':
+    var da=expr(),db=da;if(is(',')){pos++;db=expr()}
+    if(X){prog=prog.filter(function(L){return L.n<da||L.n>db});reindex()}return;
+  }
+  E('SN');
+}
+function assign(){
+  if(isStrStart()){var r=sref();eat('=');r.set(strE());return}
+  var n=nref();eat('=');n.set(expr());
+}
+function print(){
+  var nl=true;
+  while(!endStmt()){
+    if(is(';')){pos++;nl=false;continue}
+    if(is(',')){pos++;nl=false;if(X){var h=M.ch();if(h>=32)cr();else M.tab((h+8)&~7)}continue}
+    if(isStrStart()){var s=strE();if(X)out(s)}else{var v=expr();if(X)out(String(v))}
+    nl=true;
+  }
+  if(nl&&X)cr();
+}
+function input(){
+  var prompt='?';
+  if(tk()&&tk().t==='s'){prompt=tk().v;pos++;eat(',')}
+  var refs=[];
+  for(;;){refs.push(isStrStart()?{s:sref()}:{n:nref()});if(!is(','))break;pos++}
+  if(!X)return;
+  if(!running)E('SN'); /* not at the > prompt */
+  var k=0;
+  function ask(p){return {wait:'line',prompt:p,then:take}}
+  function take(text){
+    if(refs[k].s){refs[k].s.set(text);k++;return k<refs.length?ask('?'):null}
+    var items=text.split(',');
+    while(items.length&&k<refs.length&&refs[k].n){
+      var it=items.shift().trim();
+      if(!/^[-+]?\d+$/.test(it)){out('*** ');out(MSG.SN+' ERR');cr();M.bell();out('RETYPE LINE');cr();return ask('?')}
+      var v=+it;if(v>32767||v<-32767){out('*** ');out(MSG.OV+' ERR');cr();M.bell();out('RETYPE LINE');cr();return ask('?')}
+      refs[k].n.set(v);k++;
+    }
+    return k<refs.length?ask('?'):null;
+  }
+  return ask(prompt);
+}
+function clear(){vars={};strs={};arrs={};gos=[];fors=[];dsp={}}
+function arr(n){return arrs[n]||(arrs[n]=[0])} /* an array never DIMmed has the one element, (0) */
+
+/* ---------- LIST ---------- */
+function shown(t){
+  if(t.t==='k'||t.t==='f'||t.t==='o')return SHOW[t.w]||t.w;
+  if(t.t==='n')return String(t.v);
+  if(t.t==='v')return t.w;
+  return null;
+}
+function put(s,lim,soft){ /* a token's text, carried to the next line at column 6 once the cursor is past lim; a soft blank before it is left out after a blank, or at the start of a line carried on */
+  for(var i=0;i<s.length;i++){
+    if(lim&&M.ch()>=lim){cr();M.tab(6);last=' '}
+    if(i===0&&soft&&last===' ')continue;
+    out(s.charAt(i));
+  }
+}
+function listLine(L){
+  out(String(L.n).padStart(5));out(' ');
+  L.toks.forEach(function(t){
+    if(M.ch()>=33&&!(t.t==='o'&&BINARY[t.w])){cr();M.tab(6);last=' '}
+    if(t.t==='s'){put('"'+t.v+'"',38);return}
+    if(t.t==='r'){put(t.v,38);return}
+    put(shown(t),0,t.t==='k'||t.t==='f'||t.w==='NOT');
+  });
+  cr();
+}
+
+/* ---------- the loop ---------- */
+function error(k){ /* the message, its CR, then the bell (before STOPPED AT) */
+  out('*** '+MSG[k]+' ERR');cr();M.bell();
+  if(running&&k!=='NE'){out('STOPPED AT '+prog[line].n);cr()}
+  running=false;toks=null;listing=null;want=null;
+}
+function step(budget){
+  spent=0;var n=0;
+  for(;;){
+    if(want)return 'wait';
+    try{
+      if(M.pending()){var dw=M.runDos();if(dw&&dw.wait){want=dw;return 'wait'}continue}
+      if(listing){
+        while(listing.i<prog.length&&prog[listing.i].n<listing.a)listing.i++;
+        if(listing.i>=prog.length||prog[listing.i].n>listing.b){listing=null;continue}
+        if(M.broken()){listing=null;return 'done'}
+        listLine(prog[listing.i++]);
+        if(spent>=budget)return 'more';
+        continue;
+      }
+      if(!toks)return 'done';
+      if(spent>=budget||n>=3000)return 'more';
+      if(pos>=toks.length){
+        if(!running){toks=null;cr();return 'done'} /* an immediate line that ends without an error: a CR, even at the start of a line */
+        if(line+1>=prog.length)E('NE');
+        go(line+1);continue;
+      }
+      if(running&&M.broken()){out('STOPPED AT '+prog[line].n);cr();running=false;toks=null;return 'done'}
+      if(is(':')){pos++;continue}
+      if(fresh&&running&&tracing)out('#'+prog[line].n+' ');
+      fresh=false;
+      jumped=false;n++;X=true;
+      var r=stmt();
+      if(r&&r.wait){want=r;return 'wait'}
+      if(toks&&!jumped&&!endStmt())E('SN');
+    }catch(x){
+      X=true;
+      if(x&&x.ib){error(x.ib);return 'done'}
+      if(x&&x.dos!==undefined){M.dosMessage(x.dos,running);running=false;toks=null;return 'done'}
+      throw x;
+    }
+  }
+}
+function check(t){ /* the line's statements read through without doing them: a syntax error now, not when it runs */
+  var s0=toks,p0=pos;toks=t;pos=0;X=false;
+  try{while(pos<toks.length){var b=pos;stmt();if(pos===b||!endStmt())E('SN');if(is(':'))pos++}}
+  finally{X=true;toks=s0;pos=p0}
+}
+function enter(text){
+  var i=0;while(text.charAt(i)===' ')i++;
+  try{
+    if(/[0-9]/.test(text.charAt(i))){
+      var n=0,j=i;
+      while(j<text.length&&/[0-9 ]/.test(text.charAt(j))){if(text.charAt(j)!==' '){n=n*10+(+text.charAt(j));if(n>32767)E('OV')}j++}
+      var src=text.slice(j),t=lex(src);
+      if(t.some(function(k){return k.t==='k'&&NOW[k.w]}))E('SN');
+      if(t.length)check(t);
+      store(n,src,t);
+      if(auto&&t.length)auto.n+=auto.step; /* AUTO's next number, once a line is kept */
+      return 'stored';
+    }
+    var u=lex(text.slice(i));check(u);
+    if(u.some(function(t){return t.t==='o'&&t.w===':'}))E('SN'); /* at the > prompt a line holds one statement: a colon is a SYNTAX ERR */
+    toks=u;pos=0;running=false;line=-1;
+    return 'run';
+  }catch(x){if(x&&x.ib){error(x.ib);return 'error'}throw x}
+}
+function store(n,src,t){
+  var k=byNum[n];
+  if(t.length)room(lineSize(t)-(k===undefined?0:lineSize(prog[k].toks))); /* no room between the variables and HIMEM: the line is not kept */
+  if(k!==undefined)prog.splice(k,1);
+  if(t.length){var j=0;while(j<prog.length&&prog[j].n<n)j++;prog.splice(j,0,{n:n,src:src,toks:t})}
+  reindex();gos=[];fors=[]; /* the variables stay: a line entered or deleted leaves them as they were, only RUN, CLR,
+    NEW and LOMEM: clear them (DOS 3.3 System Master's Integer BASIC on an Apple IIe in MAME: X=5, 10 PRINT X, PRINT X
+    gives 5) */
+}
+function brk(){ /* Ctrl-C: at an INPUT, back to > with nothing said */
+  var w=want;want=null;listing=null;
+  if(running&&!(w&&w.wait==='line')){out('STOPPED AT '+prog[line].n);cr()}
+  running=false;toks=null;
+}
+function answer(v){
+  var w=want;want=null;jumped=false;
+  try{var r=w&&w.then?w.then(v):null;if(r&&r.wait)want=r}
+  catch(x){if(x&&x.ib)error(x.ib);else if(x&&x.dos!==undefined){M.dosMessage(x.dos,running);running=false;toks=null}else throw x}
+}
+return {
+  lang:'I',step:step,enter:enter,answer:answer,want:function(){return want},
+  auto:function(){return auto?auto.n+' ':''}, /* AUTO's number, put in the line as it is begun */
+  running:function(){return running},speed:function(){return 255},spent:function(){return spent},
+  load:function(lines){prog=[];lines.forEach(function(L){try{var t=lex(L[1]);if(t.length)prog.push({n:L[0],src:L[1],toks:t})}catch(e){}});prog.sort(function(a,b){return a.n-b.n});reindex();clear();want=null;listing=null},
+  program:function(){return prog.map(function(L){return [L.n,L.src]})},
+  run:function(){clear();running=true;if(!prog.length){running=false;toks=null;return}go(0)},
+  chain:function(){running=true;gos=[];fors=[];if(!prog.length){running=false;toks=null;return}go(0)},
+  stop:function(){running=false;toks=null;want=null;listing=null},
+  fail:function(code){want=null;M.dosMessage(code,running);running=false;toks=null},
+  newProg:function(){prog=[];reindex();clear()},
+  errInfo:function(){return {code:0,line:0,on:false}},brk:brk,clearOnerr:function(){}
+};
+};
 })(window.Phosphor);

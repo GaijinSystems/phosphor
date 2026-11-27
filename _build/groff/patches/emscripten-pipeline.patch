@@ -1,0 +1,34 @@
+--- a/src/roff/groff/pipeline.c
++++ b/src/roff/groff/pipeline.c
+@@ -443,6 +443,22 @@
+ 
+ #else /* not __MSDOS__, not _WIN32 */
+ 
++#ifdef __EMSCRIPTEN__
++/* the terminal runs the commands itself, one after another, each with the
++   previous one's output as its input: here they are only handed over */
++#include <emscripten.h>
++EM_JS(int, em_pipeline, (int n, char ***commands, int no_pipe), {
++  var C=[];
++  for (var i=0;i<n;i++){var v=HEAPU32[(commands>>2)+i],a=[];for(var j=0;;j++){var p=HEAPU32[(v>>2)+j];if(!p)break;a.push(UTF8ToString(p))}C.push(a)}
++  Module['pipeline']={commands:C,noPipe:!!no_pipe};
++  return 0;
++});
++int run_pipeline(int ncommands, char ***commands, int no_pipe)
++{
++  return em_pipeline(ncommands, commands, no_pipe);
++}
++#else
++
+ int run_pipeline(int ncommands, char ***commands, int no_pipe)
+ {
+   int i;
+@@ -556,6 +572,8 @@
+   return ret;
+ }
+ 
++#endif /* __EMSCRIPTEN__ */
++
+ #endif /* not __MSDOS__, not _WIN32 */
+ 
+ static void sys_fatal(const char *s)

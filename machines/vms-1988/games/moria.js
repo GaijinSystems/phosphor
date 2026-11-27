@@ -406,107 +406,69 @@ function $zeros(hi){return new Array(hi+2).fill(0)}
    Moria 4.8 text, with the same notices: github.com/dungeons-of-moria/moria-ub, and vms50.tar.Z at ftp.funet.fi),
    whose topics but two (LOCATION and PRINT, where the library has '44' and '99' in quotes and fills its lines differently) have the same text, and whose blank lines fit every block's
    count; WEAPONS and ARMOR, which it lacks, follow the text's own layout (before a paragraph, a heading, a subtopic,
-   and at the end of a module). No undamaged copy of 4.8's own library or source has been found. ARMOR is the copy
-   the library's index points to. HELP as on VAX/VMS: the topic's keywords and text, "Additional information
-   available:" and its subtopics, "Topic?" and "<topic> Subtopic?", Return to go up a level, ^Z to leave, "?" for
-   the last text again, abbreviations and * matching every topic they fit, and a screen at a time (/PAGE). */
+   and at the end of a module). No undamaged copy of 4.8's own library has been found; the help source that DECUS's Moria 4.80
+   package carries ([.EXECUTE]MORIAHLP.HLP in MORIA_480's VMS_SHARE parts 10 to 15, the same file as vms-moria's 4.43 copy on
+   GitHub) has UB 5.00's text and blank lines but for LOCATION's fill, and no WEAPONS or ARMOR either. ARMOR is the copy
+   the library's index points to. The help itself is DCL's HELP on that library, the same utility as the machine's own
+   HELP (help.js, as VAX/VMS V4.6 shows it): every request on a cleared screen, the topic's keywords with a blank line
+   after each, its text two columns a level in with its trailing blanks dropped, two blank lines and "Additional
+   information available:" and its subtopics, "Topic?" and "<topic> Subtopic?", Return to go up a level, ^Z to leave,
+   "?" for the level's text again, abbreviations and * matching every topic they fit, and 20 lines a screen (/PAGE)
+   with two blank lines and "Press RETURN to continue ... " under them. */
 var $hlib=null;
-function $hlbtree(){
+function $hlbtree(){ /* the library as help.js keeps one: a key's name is the whole of its line, as the library has it */
   if($hlib)return $hlib;
-  var root={name:'',level:0,text:[],subs:[]},path=[root];
+  var root={name:'',lv:0,text:[],kids:[]},path=[root];
   $HLB.forEach(function(l){
     var m=/^([1-9]) +(\S.*)$/.exec(l);
     if(m&&+m[1]<=path.length){
-      var n={name:m[2].replace(/\s+$/,''),level:+m[1],text:[],subs:[]};
-      if(n.level===1)n.name=n.name.toUpperCase();
-      path.length=n.level;path[n.level-1].subs.push(n);path.push(n);
+      var n={name:m[2].replace(/\s+$/,''),lv:+m[1],text:[],kids:[]};
+      path.length=n.lv;path[n.lv-1].kids.push(n);path.push(n);
       return;
     }
-    path[path.length-1].text.push(l);
+    path[path.length-1].text.push(l.replace(/\s+$/,''));
   });
-  root.subs.sort(function(a,b){return a.name<b.name?-1:a.name>b.name?1:0}); /* a library's index is in key order */
+  root.kids.sort(function(a,b){a=a.name.toUpperCase();b=b.name.toUpperCase();return a<b?-1:a>b?1:0}); /* a library's index is in key order */
   return $hlib=root;
 }
-function $hmatch(node,word){ /* the subtopics a keyword names: an abbreviation of one, or a pattern with * and % */
-  var w=word.toUpperCase(),re=null;
-  if(/[*%]/.test(w))re=new RegExp('^'+w.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/%/g,'.')+'$');
-  return node.subs.filter(function(s){
-    var n=s.name.toUpperCase();
-    return re?re.test(n):n.indexOf(w)===0;
-  });
-}
 function* $help(topic){
-  var lib=$hlbtree(),lines=-1,quit=false,cur=[],last=null,blank=false;
-  function top(){$scr.forEach(function(r){r.fill(' ')});$cy=0;$cx=0;lines=0}
-  function* out(s){ /* a line, a page at a time (/PAGE), each page on a clear screen */
-    if(quit)return;
-    if(lines<0)top();
-    if(lines>=$R-1){
-      $write('Press RETURN to continue ...');
+  var H=P.vmsHelp,lib=$hlbtree(),at=[],o={w:80,b:2},quit=false;
+  function cls(){$scr.forEach(function(r){r.fill(' ')});$cy=0;$cx=0}
+  function* out(L,extra){ /* a request's lines on a cleared screen, 20 to a screen; what was typed at the pause, or null */
+    var i=0;
+    cls();
+    if(extra)$writeln('');
+    for(;;){
+      var n=Math.min(L.length,i+20);
+      for(;i<n;i++)$writeln(L[i]);
+      if(i>=L.length)return null;
+      $writeln('');$writeln('');
+      $write('Press RETURN to continue ... ');
       var r=yield* $hline();
-      if(r===null){quit=true;return}
-      top();
-    }
-    $writeln(s);lines++;blank=s==='';
-  }
-  function* list(node,ind){
-    var pad=' '.repeat(ind),row='';
-    if(!blank)yield* out('');
-    yield* out(pad+'Additional information available:');
-    yield* out('');
-    for(var i=0;i<node.subs.length;i++){
-      var n=node.subs[i].name,w=Math.ceil((n.length+1)/11)*11;
-      if(row&&ind+row.length+n.length>80){yield* out(pad+row.replace(/\s+$/,''));row=''}
-      row+=n.padEnd(w);
-    }
-    if(row)yield* out(pad+row.replace(/\s+$/,''));
-  }
-  function* show(p){ /* a topic: its keywords down from the top, its text, its subtopics */
-    yield* out('');
-    for(var i=0;i<p.length;i++){
-      yield* out(' '.repeat(2*i)+p[i].name);
-      yield* out('');
-    }
-    var t=p[p.length-1];
-    for(i=0;i<t.text.length&&!quit;i++)yield* out(t.text[i]);
-    if(t.subs.length)yield* list(t,2*p.length);
-  }
-  function words(s){return s.trim().split(/\s+/).filter(Boolean)}
-  function* ask(W){ /* keywords from where we are: descend while each names one topic, show what they name */
-    var at=cur.slice();
-    for(var i=0;i<W.length&&!quit;i++){
-      var node=at.length?at[at.length-1]:lib;
-      if(W[i]==='?'){if(last)yield* show(last);return}
-      var M=$hmatch(node,W[i]);
-      if(!M.length){
-        yield* out('');
-        yield* out('Sorry, no documentation on '+cur.map(function(n){return n.name}).concat(W.slice(0,i+1)).join(' ').toUpperCase());
-        if(node.subs.length)yield* list(node,2*at.length||2);
-        cur=at;return;
-      }
-      if(M.length>1||i===W.length-1){
-        for(var k=0;k<M.length&&!quit;k++){last=at.concat([M[k]]);yield* show(last)}
-        cur=M.length===1&&M[0].subs.length?at.concat([M[0]]):at;
-        return;
-      }
-      at=at.concat([M[0]]);
+      if(r===null){quit=true;return null}
+      if(r.trim())return r;
+      cls();
     }
   }
-  var W=words(topic);
-  if(W.length)yield* ask(W);
-  else{ /* HELP alone: the library's HELP topic, then everything it has */
-    var h=lib.subs.filter(function(s){return s.name==='HELP'})[0];
-    if(h){last=[h];yield* show(last)}
-    yield* list(lib,2);
+  function* request(r,extra){
+    for(;;){
+      var x=H.lookup(lib,at,r,o),typed=yield* out(x.lines,extra);
+      if(quit)return;
+      at=x.at;extra=false;
+      if(typed===null)return;
+      r=typed;
+    }
   }
+  if(!H||!H.lookup){$writeln('');$writeln('%HELP-E-OPENIN, error opening '+moria_hlp+' as input');put_qio();return}
+  yield* request(topic,false);
   while(!quit){
-    if(!blank)yield* out('');
-    $write(cur.length?cur.map(function(n){return n.name}).join(' ')+' Subtopic? ':'Topic? ');
+    $write(H.prompt(at));
     var l=yield* $hline();
-    lines=0;blank=false;
     if(l===null)break;
-    if(!l.trim()){if(!cur.length)break;cur.pop();continue}
-    yield* ask(words(l));
+    var t=l.trim();
+    if(!t){if(!at.length)break;at=at.slice(0,-1);continue}
+    if(t==='?'){yield* request('',true);continue}
+    yield* request(t,false);
   }
   put_qio();
 }

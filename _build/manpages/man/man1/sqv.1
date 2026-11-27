@@ -1,0 +1,159 @@
+.TH SQV 1 1.3.0 "Sequoia PGP" "User Commands"
+.SH NAME
+sqv \- An OpenPGP signature verification tool
+.SH SYNOPSIS
+.br
+\fBsqv\fR [\fIOPTIONS\fR] \fIFILE\fR
+.SH DESCRIPTION
+An OpenPGP signature verification tool.
+.PP
+sqv is a simple signature verification tool.  It checks that signatures are valid, and correctly issued by one of the certificates in the specified keyring.
+.PP
+sqv can verify detached signatures, inline\-signed messages, and
+messages using the Cleartext Signature Framework.
+.PP
+To verify detached signatures, use the `\-\-signature\-file` argument
+followed by the path to the detached signature file, and give the data
+file as first positional argument:
+.PP
+  $ sqv \-\-keyring=... \-\-signature\-file=image.iso.sig image.iso
+.PP
+To verify an inline\-signed message, use the `\-\-message` argument, and
+give the path to the inline\-signed message as first positional
+argument.  When verifying an inline\-signed `\-\-output` has to be given:
+.PP
+  $ sqv \-\-keyring=... \-\-output=authenticated.txt \\
+        \-\-message signed.pgp
+.PP
+To verify a message using the Cleartext Signature Framework, use the
+`\-\-cleartext` argument, and give the path to the message as first
+positional argument.  When verifying an inline\-signed `\-\-output` has
+to be given:
+.PP
+  $ sqv \-\-keyring=... \-\-output=authenticated.txt \\
+        \-\-cleartext message.txt
+.PP
+Finally, there is a legacy way to verify detached signatures, where
+the path to the signature file and the path to the data file are given
+as positional arguments.  This form is deprecated, prefer the explicit
+`\-\-signature\-file` form.
+.PP
+By default, one signature must be valid.  This can be changed using the `\-\-signatures` arguments.
+.PP
+A signature is valid if a signing\-capable key can verify the signature.  The signing\-capable key must be correctly bound to a certificate in the keyring, and it must not be revoked, or expired. The certificate must not be revoked or expired.  The signature, the signing\-capable key and the certificate must all be valid according to the cryptographic policy.
+.PP
+By default, sqv configures the cryptographic policy using </etc/crypto\-policies/back\-ends/sequoia.config>.  That can be overwritten by setting the SEQUOIA_CRYPTO_POLICY environment variable to an alternate file.  The path must be absolute.  The file's format is described here: <https://docs.rs/sequoia\-policy\-config/>.
+.PP
+In some cases, the user expects signatures to be made within a certain temporal window.  This can be enforced using the `\-\-not\-before` and `\-\-not\-after` arguments.  The TIMESTAMPs must be given in ISO 8601 format (e.g. `2017\-03\-04T13:25:35Z`, `2017\-03\-04T13:25`, `20170304T1325+0830`, `2017\-03\-04`, `2017031`, etc.).  If no timezone is specified, UTC is assumed.
+.PP
+Exits with a non\-zero status if the specified number of signatures could not be verified.
+.PP
+
+
+.SH OPTIONS
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+\fB\-\-cleartext\fR
+Verify a cleartext\-signed message
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with '\-h')
+.TP
+\fB\-\-keyring\fR=\fIFILE\fR
+A keyring
+.TP
+\fB\-\-message\fR
+Verify an inline signed message
+.TP
+\fB\-n\fR, \fB\-\-signatures\fR=\fIN\fR
+The number of valid signatures to return success.
+.IP
+Note: this counts the number of certificates, not signatures. Thus, if two signatures are issued by the same certificate, they only count once.
+.IP
+[default: \fB1\fR]
+.TP
+\fB\-\-not\-after\fR=\fITIMESTAMP\fR
+Consider signatures created after TIMESTAMP as invalid.
+.IP
+If only a date is given, 23:59:59 is used for the time. [default: now]
+.TP
+\fB\-\-not\-before\fR=\fITIMESTAMP\fR
+Consider signatures created before TIMESTAMP as invalid.
+.IP
+If only a date is given, 00:00:00 is used for the time. [default: no constraint]
+.TP
+\fB\-\-output\fR=\fIFILE\fR
+Write to FILE or stdout if omitted
+.TP
+\fB\-\-policy\-as\-of\fR=\fITIMESTAMP\fR
+Select the cryptographic policy as of the specified time
+.IP
+The time is expressed as an ISO 8601 formatted timestamp.  The policy determines what cryptographic constructs are allowed.
+.IP
+If you are working with a message that sq rejects, because it is protected by cryptographic constructs that are now considered broken, you can use this option to select a different cryptographic policy.  If you are relying on the cryptography, e.g., you are verifying a signature, then you should only do this if you are confident that the message hasn't been tampered with.
+.IP
+TIME is interpreted as an ISO 8601 timestamp.  To set the policy time to January 1, 2007 at midnight UTC, you can do:
+.IP
+$ sqv \-\-policy\-as\-of 20070101 \-\-message msg.pgp
+.IP
+Defaults to the current time.
+
+.TP
+\fB\-\-signature\-file\fR=\fISIG\fR
+Verify a detached signature file
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Be verbose
+.TP
+ \fIFILE\fR
+The inline\-signed message, message using the Cleartext Signature Framework, or data file
+.SH EXAMPLES
+.PP
+
+.PP
+Verify a detached signature.
+.PP
+.nf
+.RS
+sqv \-\-keyring=trusted.certs \-\-signature\-file=document.sig \\
+.RE
+.RS
+.RS
+document.txt
+.RE
+.RE
+.PP
+.fi
+
+.PP
+Verify a detached signature, legacy interface.
+.PP
+.nf
+.RS
+sqv \-\-keyring=trusted.certs document.sig document.txt
+.RE
+.PP
+.fi
+
+.PP
+Verify a signed message.
+.PP
+.nf
+.RS
+sqv \-\-keyring trusted.certs \-\-message document.pgp
+.RE
+.PP
+.fi
+
+.PP
+Verify a message using the Cleartext Signature Framework.
+.PP
+.nf
+.RS
+sqv \-\-keyring trusted.certs \-\-clearsign document.pgp
+.RE
+.fi
+.SH VERSION
+1.3.0

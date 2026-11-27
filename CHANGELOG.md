@@ -14,29 +14,28 @@ behind gaijin.systems.
 - `{site}`, `{hostname}`, `{owner}`, `{email}` and `{year}` placeholders in any section's text. On the machine that keeps
   the visitor's own time, a struck date followed by a `{year}` date (`~~2025-06-01~~ {year}-06-01`) shows only the real date.
 - New settings: `title`, `badge`, `source`, `commands`, `hostname`, `domain`, `prompt`; machine settings
-  `year`, `installed`, `user`, `offline`.
-- New `source` command, pointing at the terminal's source code (GNU AGPL).
+  `installed`, `user`, `offline`.
+- A SOURCE page in SET-UP (f5), pointing at the terminal's source code (GNU AGPL).
 - Files that fail to load (missing, or a stray backtick inside) are named on the screen
   at start, including when the page is opened from disk.
-- Text commands can replace a core command once it is switched off; `commands: -name`
-  also removes the machine's text commands, never the site's.
-- `about` disappears when there is no `== about ==` section; `man` works with `help` off.
+- A machine's text commands (`== command: ==` in its own files) never take a core command's name; `commands: -name`
+  removes them too. The site's own `== command: ==` sections are SET-UP pages (see below).
+- SET-UP's ABOUT key is off when there is no `== about ==` section.
 - Optional `site/theme.css` for colours, with an amber example.
 - Screen readers hear each finished line; links show a focus outline and open with Enter;
   reduced-motion settings also stop the cursor blink and the afterglow.
 - PageUp and PageDown scroll back through the output.
 - Some things to find, if you know where to look.
-- `fill` puts the cable away and makes the monitor, bezel and all, as big as the window allows; the
-  browser remembers. `help`
-  lists it, and VMS `HELP` has `FILL` and `RUN`.
+- SET-UP's Fill setting puts the cable away and makes the monitor, bezel and all, as big as the window allows; the
+  browser remembers.
 - `lite` tube effects for browsers that draw without a graphics chip: one small glow, a stepped,
   unblended band, a still flicker, a lighter inner shadow, no afterglow when scrolling. New setting `effects:` (`auto`,
-  `full`, `lite`); `auto` picks `lite` for a software or missing WebGL, or a slow warm-up. The
-  `effects` command shows or switches it and the browser remembers; `help` lists it, VMS `HELP`
-  has `EFFECTS`.
+  `full`, `lite`); `auto` picks `lite` for a software or missing WebGL, or a slow warm-up. Visitors
+  switch it in SET-UP's Effects row, and the browser remembers.
 - On touch screens, a small row of keys on the glass: esc, ^C, ^D, ^Z and tab.
 - Several machines: `machines/machines.js` lists them, `machine:` and `machines:` choose,
-  and the `connect` command or `?machine=name` switches. New machine setting `homes`.
+  and SET-UP's CONNECT (f2) or `?machine=name` switches; `Phosphor.connectOffer` can change what CONNECT lists.
+  New machine setting `homes`.
 - A real shell: pipes, `<` `>` `>>`, `2>` `2>&1`, `&&` `||`, quotes, `$VARIABLES`, wildcards, `#`
   comments, and shell scripts (`sh file`, or `chmod +x` and `./file`). Each command on a line runs
   after the one before has finished, and its backticks and variables are worked out when its turn
@@ -81,7 +80,7 @@ behind gaijin.systems.
   `-F`, `-s` and `-i`, `ps aux`, csh variables, `setenv`, one-line `if`, `which`, `whereis`, `last` and
   `limit`, and the real `/usr/games`. New machine setting `perror`.
 - Text tools: `grep`, `wc`, `sort`, `uniq`, `tail`, `tr`, `tee`, `cal`, `file`, `du` and others.
-- Each machine has only the commands its real system had; `help` lists just the essentials.
+- Each machine has only the commands its real system had; SET-UP's HELP page lists just the essentials.
 - Scripts and the prompt understand `for`, `while`, `until`, `if`, `case`, `test`, `expr`, `read`, `shift`, `$1` and
   backticks; on csh machines, `foreach`, `while`, `>&`, `$status`, `$#name`, `$z[2-]`, and `if` and `@` with 4.3BSD's
   expressions: `&&`, `||`, `!`, arithmetic, `=~`, `-r` `-w` `-x` `-e` `-d` `-f` `-z` `-o` and `{ command }` (right to
@@ -101,7 +100,8 @@ behind gaijin.systems.
   made with `ln` is kept as a link and comes back as one after a reload, and a moved file keeps what made it work (a
   story file, a device); one moved and not changed is kept by where it came from, and gives way as the file does.
   A folder of the visitor's where the site has since put a file is left out, and the machine's `mkdir` says so at
-  boot. Each machine keeps at most 256K characters; what does not fit is left out, largest first,
+  boot. Each machine keeps up to 2M characters (less when the site's other saves need the room, but never under
+  384K); what does not fit is left out, largest first,
   and the disk is said to be full once for it, naming the program that wrote it. A site keeps its own saves when other sites share its host
   (`https://example.github.io/`).
 - On the Unix machines the guest's home folder is the guest's, and so are the shell startup files in it (`.profile`,
@@ -115,7 +115,7 @@ behind gaijin.systems.
   in under a system account's name (`bin`, `daemon`, `nobody`) asks for its password and fails, as on the real systems;
   under a new name, the home and what the visitor made in it become that name's.
 - Ctrl-C, Ctrl-D, Ctrl-S, Ctrl-Q and Ctrl-U do what they should; `stty 9600` sets a real line speed.
-- `teletype: yes` gives the V7 machine a `teletype on|off` command (the visitor's choice, remembered in their browser;
+- `teletype: yes` gives the V7 machine a Teletype row in SET-UP (the visitor's choice, remembered in their browser;
   off at first) that puts a Teletype Model 33 on the machine: ten characters a second with the carriage's time at each
   line end, 72 columns, capitals only through V7's `lcase` mapping (`\!` for a pipe), `#` to erase a character and `@`
   to kill the line, the clack, carriage return and bell made in the browser, and `stty` that reports the line and
@@ -135,9 +135,8 @@ behind gaijin.systems.
   kept in the browser; `apt` and its history show `nethack-console` installed with the other games.
 - `machine: random` starts on a machine picked at random, the same one for the rest of the browser tab.
   The Commodore 128 is left out of the draw (`random:false` in the catalog).
-- `help` on the Unix machines lists the terminal's own commands apart, and their manual pages say the
-  terminal answers them. No machine has an about file (`about` is a command; the C128's ABOUT
-  program stays), and `mail` has no program file.
+- SET-UP's HELP page lists the terminal's own commands apart on the Unix machines, and their manual pages say the
+  terminal answers them. No machine has an about file (the C128's ABOUT program stays).
 - On phones, the monitor stays in view when the soft keyboard opens; on a short screen the cable is put
   away to make room, and a phone held sideways gets the whole width.
 - On a phone, a full-screen program wider than the glass (`rogue`, `backgammon`, `canfield`, NetHack, Empire,
@@ -193,7 +192,7 @@ behind gaijin.systems.
   and command levels, `>udd>Guest>Guest` with segments, ACLs and added names, `qedx`, `exec_com`, info segments,
   and the letter in `read_mail`; the guest's files are kept in the browser. A machine can now take Ctrl-C itself
   (`Phosphor.onInterrupt`).
-- And a dial-up bulletin board (`bbs`): `connect bbs` dials it on a 2400 bps modem, with the dial tone, digits, ring
+- And a dial-up bulletin board (`bbs`): connected from SET-UP's CONNECT, it dials on a 2400 bps modem, with the dial tone, digits, ring
   and handshake through the speaker, and `CONNECT 2400`. Its messages, bulletins and files are the site's own words;
   callers pick a handle, choose ANSI colour or ASCII, post, write on the wall and play two doors, Star Haul and
   Deep Mine, all kept in the browser. `+++` and `ATH` hang up, and the terminal goes back to the machine you came
@@ -309,8 +308,7 @@ behind gaijin.systems.
 - 4.3BSD's `sh` is the Bourne shell, as `/bin/sh` was there: `sh` at the `%` prompt starts one (`$`, V7's grammar and
   messages) until `exit` or ^D; `sh file`, `sh -c` and `#!/bin/sh` scripts run in it.
 - `x = 1` and `x=1` on VM/370, Multics and TOPS-20 are lines like any other for the machine to answer; only VMS takes
-  them as a symbol assignment. The terminal's own commands (`help`, `mail` and the rest) reach CMS as typed,
-  blanks and all.
+  them as a symbol assignment. Words such as `help` and `mail` reach CMS as typed, blanks and all.
 - `ls -R` lists folders inside folders as each system did: 4.3BSD (`notes:`), IRIX (`./notes:`) and Debian (`.:` first,
   `--recursive` too, `total` for each with `-l`, hidden folders only with `-a` or `-A`, never through a link); never
   `.` or `..`, not with `-d`, and not round a loop. V7's ls had no `-R` and skips any letter it does not know, `-F` too.
@@ -320,3 +318,48 @@ behind gaijin.systems.
   and elsewhere the line takes a tab, as the tty echoed it, to the next tab stop. Escape and then Tab (Shift-Tab to go back)
   moves the browser's focus out of the terminal. On 4.3BSD, `set filec` makes Escape complete a file name in csh and ^D
   list the choices.
+- The site's own `== command: ==` sections are no longer typed at any machine's prompt: each is one of SET-UP's pages
+  (f6, by its name, help text or not), and the HELP page (f1) lists them. At the prompt the word is the machine's, its own
+  command or its answer to a word it does not know.
+- SET-UP and a power button on the bezel (on a phone, in the row of keys on the glass). SET-UP draws the terminal's own
+  set-up screen: the Fill, Sound, Effects and Teletype settings, and labelled keys for HELP, CONNECT, ABOUT, MAIL,
+  SOURCE, the site's own pages (f6), the machine's keys (f7) and DEFAULTS. The terminal's controls and pages are no
+  longer typed: `help`, `fill`, `connect` and the rest are each machine's words again, answered as it answered them,
+  and the letter is delivered into the real mailboxes of V7, 4.3BSD, IRIX and Debian, and VMS MAIL, for their own
+  mail programs to read. A quick press of the power button switches the machine off and on; a long one opens the reset
+  menu, which erases this machine's or every machine's files, disks and damage, with or without the settings. A machine
+  can give SET-UP keys of its own (`Phosphor.setupKey`): DISKS on CP/M, the TRS-80, the Apple and the C128, RESET on
+  the C128, CONSOLE on VMS.
+- SET-UP's FILES key (f7, in the new `engine/export.js`): the visitor's own files on the machine, as one POSIX ustar tar
+  file or one file at a time, with their modes, owners and times, and programs byte for byte (a V7 `a.out` runs on a
+  real V7). A machine file can offer more with `Phosphor.offerDownload`: VMS offers what its line printer has printed,
+  `LPA0.LIS`. The machines that keep their files their own way, and any machine under `persist: no`, have no FILES key.
+- The machines can be wrecked as the real ones could be, by whoever had the power to do it there (root, SYSTEM, an
+  enabled OPERATOR, MAINT, Repair.SysAdmin, the sysop), and they stay wrecked across reloads until put right the
+  way their owners would have: V7's distribution tape, 4.3BSD's miniroot, IRIX's CD, Debian's DVD, VMS's stand-alone
+  BACKUP, TOPS-20's installation tape, and so on. The damage is kept in the browser. New machine setting `destroy:`;
+  it is on by default, and `destroy: no` in `site/config.js` turns it off.
+- Real compilers. V7 runs its own cc, cpp, c0, c1, c2, as and ld on an emulated PDP-11/70, with its headers,
+  libraries, size, nm and strip, and the a.outs they make run as on the real machine. IRIX 4.0.5's cc writes the `.s`
+  the real compiler writes (with -O2 and -O3 matched against the real 4.0.5F compiler), with acpp's and ccom's
+  messages and error recovery, and the a.out runs with most of the C library: stdio, signals, setjmp, fork, exec,
+  wait and pipes. 4.3BSD's cc, lint, as and f77 are ported from their sources (pcc's code generator, c2, f77's
+  passes), with real size, nm and strip against its real libraries, and Franz Lisp, liszt and fp.
+- Control characters and escape sequences written to the glass are taken as a VT100-class terminal takes them: BEL,
+  backspace, tabs, carriage return, the DEC line-drawing set, cursor movement along the line and clearing. Bold,
+  underline, reverse and blink, alone or together, show where the machine's terminal had them (V7, 4.3BSD, IRIX and
+  Debian), stay for the lines after them and the prompt as on a real terminal, and what is typed takes them too. A
+  machine's `files` in the catalog may now list `.css` files.
+- VMS: ANALYZE/IMAGE, SDA and ANALYZE/RMS_FILE (with /FDL and /INTERACTIVE), DUMP of the real images and libraries,
+  read off a V4.6 system disk; PRINT to a print queue with flag, burst and trailer pages, and LPA0: spooled; command
+  procedures as DCL runs them (labels, GOTO, ON, P1 to P8, IF, OPEN, READ, WRITE and CLOSE), the lexical functions,
+  logical names and `$STATUS`; MAIL as V4.6 had it, and HELP from V4.6's own libraries.
+- IRIX: stdio's buffers and a pipe of IRIX's size, with writers that wait for room and SIGPIPE when the reader goes;
+  the real texts of setjmp.h, fcntl.h, stdio.h and the other headers; an orphaned child that goes on writing after the
+  prompt comes back.
+- Debian: `systemctl`, `journalctl` and `systemd-analyze` from the real unit files and a captured boot, in their
+  output formats; `ps` in its SysV and BSD forms and formats; the real `--help` of 247 programs and `--version` of
+  70; `pstree`, ncurses' tools and the systemd tools answering as the real ones do.
+- The shells: `getopts` in bash and dash, bash's namerefs and `test -v`, `set -u` in each shell as it had it, traps,
+  each shell's own pipeline status and functions, and errors in scripts, `eval`, `-c` and traps counting their lines
+  as each shell does.

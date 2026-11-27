@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "c128-1986", the computer itself. It takes the whole glass from power-on: the
    VIC-II's 40 columns (and the VDC's 80, ESC X), the keyboard, a little of the memory map, the SID's tones,
-   and the two BASICs. GO 64 is a C64 until the reset button (RESET at READY., or a reload).
+   and the two BASICs. GO 64 is a C64 until the reset button (SET-UP's RESET key, or a reload).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 Phosphor.setup(function(P){
 'use strict';
@@ -102,7 +102,7 @@ P.program(function(S){
     ready:function(){
       M.editing={cb:function(text){
         var t=text.replace(/^ +/,'').toUpperCase();
-        if(wedge(t))return;
+        if(rival(t))return;
         M.basic.direct(text);
         if(M.basic.state==='ready')machine.ready(); /* a program line, or nothing: no READY., just the next line */
       },scr:M.scr,r:M.scr.r,c:0,direct:true};
@@ -145,74 +145,41 @@ P.program(function(S){
       sc.r=keep[0];sc.c=keep[1];sc.rvs=keep[2];sc.quote=keep[3];
     },
     fast:function(on){M.fast=on;layout()},
-    sound:tone,silence:function(){silence()},
-    help:function(){help()}
+    sound:tone,silence:function(){silence()}
   };
   function flushKeys(){ /* keys typed while BASIC was busy are typed now, as the real keyboard buffer does */
     var k=M.keys;M.keys=[];
     k.forEach(function(x){typeKey(x)});
   }
   function typeIn(s){for(var i=0;i<s.length;i++)typeKey(s.charCodeAt(i))}
-  /* ---------- the terminal's own words, at READY. ---------- */
-  function wedge(t){
-    var m;
-    if(t==='FILL'){P.fillGlass(!P.fillGlass());ok();return true}
-    if((m=/^SOUND (ON|OFF)$/.exec(t))){
-      if(m[1]==='ON'&&!P.sound(true)){say('\r?NO SOUND HARDWARE\r');ok();return true}
-      if(m[1]==='OFF'){silence();P.sound(false)}
-      say('\rKEYCLICKS '+m[1]+'.\r');ok();return true;
-    }
-    if((m=/^EFFECTS(?: (AUTO|FULL|LITE))?$/.exec(t))){
-      if(m[1]){P.effects(m[1].toLowerCase());say('\rEFFECTS '+m[1]+'.\r')}
-      else{var e=P.effects();say('\rEFFECTS '+e.mode.toUpperCase()+(e.mode==='auto'?': '+(e.lite?'LITE ('+e.why.toUpperCase()+')':'FULL'):'')+'\rEFFECTS AUTO, FULL OR LITE\r')}
-      ok();return true;
-    }
-    if((m=/^CONNECT(?: +([A-Z0-9]+))?$/.exec(t))&&P.allowed.length>1){
-      var id=(m[1]||'').toLowerCase();
-      if(!id){
-        say('\rMACHINES ON THE LINE:\r');
-        P.allowed.forEach(function(x){say((x===P.machine?'* ':'  ')+x.toUpperCase().padEnd(7)+(P.catalog[x].year||'')+'\r')});
-        ok();return true;
-      }
-      if(P.allowed.indexOf(id)<0){say('\rCONNECT: '+m[1]+': NO SUCH MACHINE\r');ok();return true}
-      if(id===P.machine){say('\rCONNECT: ALREADY ON '+m[1]+'\r');ok();return true}
-      say('\rCONNECTING TO '+m[1]+'...\r');M.editing=null;
-      S.after(600,function(){var q=new URLSearchParams(location.search);q.set('machine',id);location.search=q.toString()});
-      return true;
-    }
-    if(t==='SOURCE'){
-      var url=(P.profile.source||P.upstream).toUpperCase();
-      say('\rTHIS TERMINAL IS FREE SOFTWARE (GNU AGPL V3 OR LATER). THE SOURCE IS AT:\r');
-      for(var i=0;i<url.length;i+=M.scr.cols-1)say(url.slice(i,i+M.scr.cols-1)+'\r');
-      ok();return true;
-    }
-    if(t==='RESET'){M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});return true}
-    if(t==='HELP'&&M.mode===64){help();ok();return true}
-    return rival(t);
-  }
+  /* ---------- the owner's hands, on SET-UP's keys: the reset button, and the disks for drive 8 ---------- */
+  if(P.profile.destroy)P.setupKey({label:'DISKS',help:'the disk in drive 8, and its backup or a new disk to put in',run:function(su){
+    /* the owner's other disks: a backup of this one, made when it was new (the site's files on it, the visitor's not),
+       and new ones from the box; HEADER"NAME,ID" formats the one in the drive */
+    su.choose('disks',[
+      {text:'drive 8: '+(drive.blank?'a new disk, never formatted':'this c128\'s own disk')},
+      {text:''},
+      {text:'its backup, as it came, in place of this one',value:'backup'},
+      {text:'a new disk from the box, never formatted, in place of this one',value:'blank'}
+    ],function(v){
+      if(!v)return;
+      if(v==='blank')drive.newDisk();else drive.backup();
+      su.close();
+    });
+  }});
+  P.setupKey({label:'RESET',help:'the reset button: the c128 starts again, in c128 mode',run:function(su){ /* asked first: MORE from DISKS comes here */
+    su.choose('reset',[
+      {text:'the reset button, on the right side of the c128: it starts again in c128 mode, and what is in memory is gone.'},
+      {text:''},
+      {text:'press it',value:'press'}
+    ],function(v){
+      if(!v)return;
+      su.close();
+      M.editing=null;M.basic.state='off';S.after(200,function(){power(128)});
+    });
+  }});
   function ok(){M.basic.state='ready';M.basic.say('\rREADY.\r');machine.ready()}
-  function help(){
-    var L=[
-      '',
-      'DIRECTORY        WHAT IS ON THE DISK',
-      'DLOAD"NAME"      LOAD A PROGRAM',
-      'LIST, NEW        SEE IT, THROW IT AWAY',
-      'DSAVE"NAME"      KEEP IT IN THE BROWSER',
-      'GO 64            BE A COMMODORE 64',
-      'ESC THEN X       40 OR 80 COLUMNS',
-      'CTRL-C (TWICE)   RUN/STOP (+RESTORE)',
-      '',
-      'FILL             BIGGER SCREEN',
-      'SOUND ON|OFF     KEYCLICKS',
-      'EFFECTS [MODE]   TUBE: AUTO, FULL, LITE',
-      'CONNECT [NAME]   OTHER MACHINES',
-      'SOURCE           WHERE THIS COMES FROM',
-      'RESET            THE RESET BUTTON'
-    ];
-    if(M.mode===64)L=L.map(function(l){return l.replace(/^DIRECTORY {8}/,'LOAD"$",8        ').replace(/^DLOAD"NAME" {6}/,'LOAD"NAME",8     ').replace(/^DSAVE"NAME" {6}/,'SAVE"NAME",8     ')}).filter(function(l){return !/^(GO 64|ESC)/.test(l)});
-    if(P.allowed.length<2)L=L.filter(function(l){return !/^CONNECT/.test(l)});
-    M.scr.put(13);L.slice(1).forEach(function(l){say(l.replace(/\|/g,'\xdd')+'\r')}); /* PETSCII has no |: its vertical line, SHIFT and minus (221), as Commodore programs printed one */
-  }
+
   /* ---------- memory: a few places that mean something ---------- */
   function cell(a,base){var i=a-base;return i>=0&&i<1000?i:-1}
   function peek(a){

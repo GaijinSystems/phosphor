@@ -17,10 +17,13 @@ root login:   system
 root password: manager
 root prompt:  "$ "
 also root:    field/service
+# SYSTEM and FIELD may wreck it (DELETE or SET PROTECTION of the system's own files), and it then does not come up until restored (wreck.js)
+destroy:      yes
 login failed: User authorization failure
 closed door:  yes
 mail notice:  You have 1 new Mail message.
 offline:      %SYSTEM-F-UNREACHABLE, remote node is not currently reachable
+disk full:    %SYSTEM-F-EXDISKQUOTA, disk quota exceeded
 
 == banner ==
 PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
@@ -30,12 +33,15 @@ PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
 >>>B/1 @400
 SYSBOOT> CONTINUE @300
 %% @100
-    VAX/VMS Version V4.6  6-JUL-1987 17:00 @300
+
+   VAX/VMS Version V4.6  6-Jul-1987 17:00 @300
+
 
 %%%%%%%%%%%  OPCOM   1-JAN-{year} 09:12:38.71  %%%%%%%%%%% @100
-Logfile has been initialized by operator _VAXA$OPA0:
+Logfile has been initialized by operator _OPA0:
 Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1 @200
-%SET-I-INTSET, login interactive limit=64, current interactive value = 0 @200
+
+%SET-I-INTSET, login interactive limit = 64, current interactive value = 0 @200
   SYSTEM       job terminated at  1-JAN-{year} 09:12:40.00 @300
 
 == file: readme.txt ==

@@ -2,7 +2,7 @@
    MS-DOS and CP/M. Everything on it comes from the site: the letter, the about section and the home folder's files
    are its messages, files and bulletins, so another site's board fills itself. What a caller adds (a handle and a
    hash of its password, posts, lines on the wall, comments, door games) is kept in this browser only, under
-   phosphor-9/bbs/.
+   phosphor-9/bbs/, and so is what the sysop has deleted from the sysop menu, and the backup it can come back from.
    The board's name, number and sysop can be set from site/ with a == board == section:
      name: Afterglow BBS      sysop: {owner}      number: 555-0142      password: (the sysop's)
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
@@ -33,6 +33,10 @@ function list(k,max){var v=P.saved('bbs/'+k);return Array.isArray(v)?v.filter(fu
 function keep(k,v,max){P.save('bbs/'+k,v.slice(-max))}
 function users(){var v=P.saved('bbs/users');return Object.assign(Object.create(null),v&&typeof v==='object'&&!Array.isArray(v)?v:{})} /* no prototype: a handle of __proto__ is just a name */
 function clean(s,n){return String(s==null?'':s).replace(/[\u0000-\u001f\u007f]/g,'').slice(0,n||160)}
+/* the board's data files the sysop has deleted from the sysop menu, and when: users (the user file), msgs (the message
+   base, the comments to the sysop with it), files (the file area's lists and files). The board's own settings (its name,
+   its message bases and file areas, the sysop's password) are in its configuration, which nothing here deletes */
+function gone(){var g=P.saved('bbs/gone');return g&&typeof g==='object'&&!Array.isArray(g)?g:{}}
 
 /* ---------- the session ---------- */
 var S=null; /* this call: {M,C,user,handle,sysop,ansi,on,base,gone,done} */
@@ -115,8 +119,14 @@ function siteFiles(){ /* the home folder's files a caller could read: nothing hi
 }
 function firstText(L){for(var i=0;i<L.length;i++){var t=plainOf(P.lineOf(L[i])[0]).trim();if(t)return t}return ''}
 function bases(){
-  var C=S.C,sys=C.sysop,mailAt=P.st.login.getTime()-36e5*3,B=[],own=siteFiles();
-  var gen={id:'general',name:'General',posts:[]};
+  var C=S.C,sys=C.sysop,mailAt=P.mailSent().getTime(),B=[],own=siteFiles();
+  var gen={id:'general',name:'General',posts:[]},G=gone();
+  if(G.msgs){ /* the message base deleted: the bases as the configuration names them, with nothing in them but what callers have posted since */
+    B.push(gen);
+    if(letterRows().length)B.push({id:'projects',name:'Projects',ro:true,posts:[]});
+    if(own.some(function(f){return P.fold(f.name)!=='now'}))B.push({id:'notes',name:sys+"'s notes",ro:true,posts:[]});
+    return callerPosts(B,gen);
+  }
   if(P.profile.mail.length)gen.posts.push({f:sys,t:'All',s:clean(firstText(P.profile.mail),30)||'Welcome',d:mailAt,L:siteLines(P.profile.mail)});
   if(P.profile.about.length)gen.posts.push({f:sys,t:'All',s:'About this board',d:mailAt+6e4,L:siteLines(P.profile.about)});
   own.forEach(function(f){if(P.fold(f.name)==='now')gen.posts.push({f:sys,t:'All',s:'What I am doing now',d:mailAt+12e4,L:siteLines(f.body)})});
@@ -134,6 +144,9 @@ function bases(){
   if(F.length)B.push({id:'notes',name:sys+"'s notes",ro:true,posts:F.map(function(f,i){
     return {f:sys,t:'All',s:clean(f.name,30),d:P.fileDate.getTime()+i*6e4,L:siteLines(f.body)};
   })});
+  return callerPosts(B,gen);
+}
+function callerPosts(B,gen){
   list('posts',60).forEach(function(p){
     var b=B.filter(function(x){return x.id===p.b})[0]||gen;
     if(typeof p.s!=='string'||!Array.isArray(p.L))return;
@@ -179,6 +192,7 @@ function areas(){
     {n:'LUNAR.'+zip,size:7712,d:day(330),what:'Land on the Moon, again'}
   ]});
   A.forEach(function(a){a.files.forEach(function(f){if(f.text&&!f.size)f.size=textSize(f.text)})});
+  if(gone().files)A.forEach(function(a){a.files=[]}); /* the file area deleted: the areas as configured, empty */
   return A;
 }
 function bps(b){return year()>=1985?(b||'2400'):'1200'} /* a board's modem: 2400s only from 1985 on */
@@ -350,20 +364,8 @@ function prompt(){
   if(left()<=0){blank();put('|cYour hour is up. Call again tomorrow.');bye();return}
   ask('['+left()+' left] Main command (? for menu): ',command);
 }
-function terminalWord(l){ /* the terminal's own words, and the site's: the terminal answers them, as it does everywhere */
-  var w=l.trim().split(/\s+/),c=w[0].toLowerCase();
-  if(c.length<2||c==='help'||!P.has(P.cmds,c)||!P.own(c))return false;
-  P.cmds[c](w.slice(1).map(function(x){return x.toLowerCase()}),l.trim(),w);
-  return true;
-}
 function help(){
   showMenu('Main menu',MAIN);
-  var T=P.help().filter(function(h){return P.own(h[0])&&h[0]!=='help'});
-  if(T.length){
-    blank();
-    put("|bthe terminal's, not the board's:");
-    T.forEach(function(h){put('|7  '+esc(h[0].padEnd(10)+' '+h[1]),'',{hang:13})});
-  }
   put('|7+++ on a line by itself talks to the modem: ATH hangs up, ATO goes back.','dim');
 }
 /* a few words the menu never offered, each starting with a letter no command takes, and what the board says to them */
@@ -375,7 +377,6 @@ function version(){return '|f'+esc(S.C.name)+' |7v2.3, home-grown: the sysop wro
 function command(l){
   var c=l.trim().toLowerCase();
   if(!c){prompt();return}
-  if(terminalWord(l)){P.queue(prompt,true);return}
   var k=c.charAt(0);
   if(c==='help'||k==='?'){help();prompt();return}
   if(P.has(ASIDE,c)){put(ASIDE[c]());prompt();return}
@@ -512,6 +513,7 @@ function fileMenu(){
       L.push(mine('|e'+f.n.padEnd(13)+'|a'+size(f.size).padStart(7)+' |7'+stamp(f.d,false)+(wide?' |f'+esc(f.what):'')));
       if(!wide)L.push(mine('|f  '+esc(f.what)));
     });
+    if(!a.files.length)L.push(mine('|7No files in this area.'));
     paged(L,fileMenu);
   });
 }
@@ -610,7 +612,7 @@ var REGULARS=[['Night Owl',212],['Lone Coder',97],['Static',64],['Copper Pair',4
 function userList(){
   var U=users(),L=[mine('|bHandle               Calls  Last on')];
   L.push(mine('|e'+S.C.sysop.padEnd(20)+'|7'+'1'.padStart(6)+'  '+stamp(P.now().getTime(),false)+' |8(sysop)'));
-  REGULARS.forEach(function(r,i){L.push(mine('|e'+r[0].padEnd(20)+'|7'+String(r[1]).padStart(6)+'  '+stamp(P.now().getTime()-i*864e5,false)))});
+  if(!gone().users)REGULARS.forEach(function(r,i){L.push(mine('|e'+r[0].padEnd(20)+'|7'+String(r[1]).padStart(6)+'  '+stamp(P.now().getTime()-i*864e5,false)))});
   Object.keys(U).forEach(function(k){var u=U[k];if(u&&typeof u==='object')L.push([tint('e',clean(u.h,20).padEnd(20))+tint('7',String(+u.calls||0).padStart(6)+'  '+stamp(+u.last||Date.now(),false)),'']) });
   blank();
   paged(L,prompt);
@@ -676,8 +678,20 @@ function bye(){
   hang();
 }
 function os(){return year()<1983?'CP/M':'DOS'} /* what the board runs on: a CP/M board for a CP/M caller */
+/* The sysop menu: what the sysop can do from a caller's chair. The board's data files can be deleted outright, as a
+   sysop's maintenance menu let them be: the user file (every caller's record: each must join again with NEW, and the
+   regulars are gone from the user list), the message base (every message, the comments to the sysop with it; the bases
+   stay, empty) and the file area (the lists and the files; the areas stay, empty). What is deleted stays deleted, on
+   every machine that calls the board. The board's nightly event copies the data files to its backup disk, and the menu
+   can copy them back: what callers did since is lost, as with any restore. Remote DOS, the way to the board's own
+   prompt, is switched off on this node. With destroy: no in the site's settings the deletions are switched off too:
+   the menu does not offer them, and the restore is still there for what was deleted before */
+var DATA=[['users','the user file','USERS.DAT',['users']],['msgs','the message base','MESSAGES.DAT',['posts','comments']],
+  ['files','the file area','FILES.BBS and the files',[]]];
+function keepAll(){return P.profile.destroy===false} /* destroy: no, said outright; a machine that says nothing leaves the board as it is */
 function sysopMenu(){
-  showMenu('Sysop menu',[['1','Read comments'],['2','Wipe this board\'s data'],['3','Drop to '+os()],['Q','Back']]);
+  showMenu('Sysop menu',[['1','Read comments']].concat(keepAll()?[]:[['2','Delete the user file'],['3','Delete the message base'],['4','Delete the file area']],
+    [['5','Restore from the backup'],['6','Drop to '+os()],['Q','Back']]));
   ask('Sysop command: ',function(l){
     var c=l.trim().toLowerCase();
     if(c==='1'){
@@ -688,12 +702,40 @@ function sysopMenu(){
       paged(L,sysopMenu);
       return;
     }
-    if(c==='2'){yes('Wipe callers, posts, wall and comments (y/N)? ',false,function(y){
-      if(y){['users','posts','wall','comments','callers','haul','mine'].forEach(function(k){P.save('bbs/'+k,null)});put('|aWiped.')}
-      sysopMenu();
-    });return}
-    if(c==='3'){put('|7Remote '+os()+' is switched off on this node. You set it that way.');sysopMenu();return}
+    if(/^[234]$/.test(c)&&keepAll()){put('|7Deleting the data files is switched off on this node. You set it that way.');sysopMenu();return}
+    if(/^[234]$/.test(c)){wipe(DATA[+c-2]);return}
+    if(c==='5'){restore();return}
+    if(c==='6'){put('|7Remote '+os()+' is switched off on this node. You set it that way.');sysopMenu();return}
     prompt();
+  });
+}
+function wipe(d){
+  if(gone()[d[0]]){put('|7'+d[2]+' is not there. Nothing to delete.');sysopMenu();return}
+  yes('Delete '+d[1]+', '+d[2]+'? It cannot be undone (y/N)? ',false,function(y){
+    if(!y){put('|7Nothing deleted.');sysopMenu();return}
+    var B=P.saved('bbs/backup');B=B&&typeof B==='object'&&!Array.isArray(B)?B:{};
+    d[3].forEach(function(k){B[k]=P.saved('bbs/'+k);P.save('bbs/'+k,null)}); /* last night's copy, on the backup disk */
+    P.save('bbs/backup',B);
+    var G=gone();G[d[0]]=Date.now();P.save('bbs/gone',G);
+    put('|a'+d[2]+' deleted.');
+    sysopMenu();
+  });
+}
+function restore(){
+  var G=gone(),D=DATA.filter(function(d){return G[d[0]]});
+  if(!D.length){put('|7Nothing to restore. The data files are all there.');sysopMenu();return}
+  put('|7The backup disk has '+D.map(function(d){return d[2]}).join(', ')+', from the nightly event.');
+  yes('Copy '+(D.length>1?'them':'it')+' back over what is there now (y/N)? ',false,function(y){
+    if(!y){put('|7Nothing restored.');sysopMenu();return}
+    var B=P.saved('bbs/backup');B=B&&typeof B==='object'&&!Array.isArray(B)?B:{};
+    D.forEach(function(d){
+      d[3].forEach(function(k){P.save('bbs/'+k,B[k]===undefined?null:B[k]);delete B[k]});
+      delete G[d[0]];
+      put('|7Restoring '+d[2]+'... done.');
+    });
+    P.save('bbs/backup',Object.keys(B).length?B:null);
+    P.save('bbs/gone',Object.keys(G).length?G:null);
+    sysopMenu();
   });
 }
 

@@ -52,12 +52,13 @@ var FCD3=['"\tFlood Control Dam #3','',
 '        1) You start your tour here in the Dam Lobby. You will notice',
 'on your right that...."'];
 var HELLOS=['Hello.','Good day.',"Nice weather we've been having lately.",'Goodbye.'],opened=false;
-function play(game){ /* game: zork1, zork2 or zork3. Callers have checked it is on the disk where they are */
+function play(game){ /* game: zork1, zork2 or zork3, or an earlier release such as zork1-r28 (zork1-r28-story.js).
+  Callers have checked it is on the disk where they are */
   var ok=false;
   P.queue(function(){return P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(x){ok=x})});
   P.queue(function(){
     if(ok)P.zmachine.play(game);
-    else P.typeLine(game.toUpperCase()+': cannot execute','err');
+    else P.typeLine(game.replace(/-r\d+$/,'').toUpperCase()+': cannot execute','err');
   });
 }
 P.zork={leaflet:LEAFLET,fcd3:FCD3,play:play};

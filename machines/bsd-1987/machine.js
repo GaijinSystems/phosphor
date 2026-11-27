@@ -13,6 +13,8 @@ guest files: .cshrc, .login, .logout, .profile
 case:      sensitive
 ls columns: 9 8
 root password: vaxen
+# root may wreck it (rm -rf /, a write onto the disk, newfs), and it then does not come up until restored from tape (wreck.js)
+destroy:   yes
 mail notice: You have mail.
 csh:       yes
 perror:    yes
@@ -130,7 +132,7 @@ ll  = ls -l
 lla = ls -l -a
 
 == file: .cshrc ==
-set path=(. /usr/ucb /bin /usr/bin /etc /usr/games)
+set path=(. /usr/ucb /bin /usr/bin /usr/games)
 set history=40
 alias cl 'clear ; ls'
 alias cll 'clear ; ls -l'

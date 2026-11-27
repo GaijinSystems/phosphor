@@ -13,9 +13,14 @@ function up(s){return String(s).toUpperCase()}
 V.up=up;
 
 /* ---------- a disk ---------- */
+/* tracks to a cylinder, and CMS's 800-byte blocks to a track: a 3330's 19 tracks hold 14 each and a 3350's 30 hold 19
+   (Release 6 under Hercules: FORMAT of a 3330 gives 246 cylinders and 65,436 blocks, 266 to a cylinder; Q DISK of the
+   3350 minidisks, 570 to a cylinder). The 2314's 7 and the 3340's 8 are from those devices' track capacity, not seen */
+var GEO={'3330':[19,14],'3350':[30,19],'2314':[20,7],'2319':[20,7],'3340':[12,8]};
+V.geo=function(t){var g=GEO[String(t||'').slice(0,4)]||GEO['3330'];return {trk:g[0],cms:g[1],cyl:g[0]*g[1]}};
 function Disk(o){
   this.owner=o.owner;this.vaddr=o.vaddr;this.label=o.label;this.cyl=o.cyl||5;this.type=o.type||'3330';
-  this.blksize=800;this.total=o.total||this.cyl*247; /* 800-byte blocks, thirteen to a 3330 track */this.files={};this.order=0;
+  this.blksize=800;this.total=o.total||this.cyl*V.geo(this.type).cyl;this.files={};this.order=0;
   this.vol=o.vol||'VMSRES';this.rpass=o.rpass||'';this.wpass=o.wpass||'';this.mpass=o.mpass||'';this.keep=!!o.keep;
 }
 V.Disk=Disk;
@@ -81,7 +86,7 @@ V.keepGuest=function(){
     var r=[f.fn,f.ft,f.fm,f.recfm,f.lrecl,f.lines.map(V.text),f.date?f.date.getTime():0];
     return f.prot?r.concat(1,f.bin||0):r; /* a locked site file the visitor renamed: still locked after a reload */
   });
-  P.save(KEY,{gone:V.gone,files:mine});
+  P.save(KEY,{gone:V.gone,files:mine,label:d.label});
 };
 function restore(d){ /* onto the guest's new, empty disk, with keep off */
   var s=P.saved(KEY);
@@ -94,6 +99,7 @@ function restore(d){ /* onto the guest's new, empty disk, with keep off */
     if(r[7]===1){f.prot=true;if(r[8]>0)f.bin=Math.min(+r[8],999)}
     d.put(f);
   });
+  if(typeof s.label==='string'&&/^[A-Z0-9$#@]{1,6}$/.test(s.label))d.label=s.label; /* the label FORMAT gave it */
 };
 
 /* ---------- the site's words as files on the guest's A-disk ---------- */
@@ -117,12 +123,13 @@ V.setupDisks=function(){
   var pr=P.profile,owner=V.owner;
   V.disks={};
   function disk(o){var d=new Disk(o);V.disks[o.owner+' '+o.vaddr]=d;return d}
-  var s=disk({owner:'MAINT',vaddr:'190',label:'CMS190',cyl:41,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
+  var s=disk({owner:'MAINT',vaddr:'190',label:'CMS190',cyl:41,rpass:'ALL'});
   V.sysDisk(s);
-  var y=disk({owner:'MAINT',vaddr:'19E',label:'MNT19E',cyl:10,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
+  var y=disk({owner:'MAINT',vaddr:'19E',label:'MNT19E',cyl:10,rpass:'ALL'});
   V.yDisk(y);
   var m=disk({owner:'MAINT',vaddr:'191',label:'MNT191',cyl:5,rpass:'ALL',wpass:'WRITE',mpass:'MULT'});
   V.maintDisk(m);
+  var pack=disk({owner:'MAINT',vaddr:'131',label:'VMSRES',cyl:404});pack.cpvol=true; /* the system residence pack, all of it: CP's nucleus, directory, paging and spooling, and the minidisks on it */
   V.operDisk(disk({owner:'OPERATOR',vaddr:'191',label:'OPR191',cyl:2,rpass:'READ',wpass:'WRITE',mpass:'MULT'}));
   if(owner!=='OPERATOR'&&owner!=='MAINT'&&owner!=='GUEST')disk({owner:owner,vaddr:'191',label:owner.slice(0,3)+'191',cyl:10,vol:'VMPK01',rpass:'READ',wpass:'WRITE',mpass:'MULT'});
   var g=V.guest191=disk({owner:'GUEST',vaddr:'191',label:'GST191',cyl:5,rpass:'READ',wpass:'WRITE',mpass:'MULT',keep:true});

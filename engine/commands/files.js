@@ -16,38 +16,46 @@
 P.command({names:['ls'],core:true,help:'list files',path:'/bin',
   man:function(pr){ /* V7's ls has no -R; 4.3BSD's and System V's (IRIX) have */
     var v7=!pr.perror&&!pr.csh;
-    return {what:'list contents of directory',syn:v7?'ls [ -ladsi ] [ name ... ]':pr.sysv&&pr.csh?'ls [ -RadCxlogniFs ] [ name ... ]':'ls [ -ladsiFR ] [ name ... ]',desc:[
+    return {what:'list contents of directory',syn:v7?'ls [ -ladsi ] [ name ... ]':pr.sysv&&pr.csh?'ls [ -RaAdCxlogniFs ] [ name ... ]':'ls [ -laAdsiFR ] [ name ... ]',desc:[
     'for each folder named, lists its contents; for each file, repeats its name. with no name, lists the working directory, in alphabetical order. the files named come first, then the folders, each in alphabetical order.',
     '',
     pr.sysv&&pr.csh?'-l   long listing: mode, links, owner, group, size in bytes and the time of last change.':'-l   long listing: mode, links, owner, size in bytes and the time of last change.',
     '-d   for a folder, list the folder itself and not what is in it.',
-    '-a   also list names beginning with a dot, which are otherwise hidden. this includes . and .., the folder itself and the one above it.',
+    v7?'-a   also list . and .., the folder itself and the one above it, which are otherwise left out.':'-a   also list names beginning with a dot, which are otherwise hidden. this includes . and .., the folder itself and the one above it.',
+    v7?null:'-A   as -a, but without . and ..'+(pr.perror?'; always on for the super-user.':'.'),
     pr.perror?'-s   give the size of each file in kilobytes, before its name, and the total for each folder.':'-s   give the size of each file in 512-byte blocks, before its name, and the total for each folder.',
     '-i   for each file, print the i-number in the first column of the report.'].concat(v7?[]:[
     '-F   mark folders with a trailing / and executable files with a trailing *.',
     '-R   recursively list the folders found, each after a blank line and its name, then the folders in it, before the next.'].concat(pr.sysv&&pr.csh?[
     '-C   list in columns, reading down; -x in columns, reading across. without them, one name a line.',
-    '-o   and -g: the long listing without the group, or without the owner. -n gives their numbers instead of their names.']:[]))}},
+    '-o   and -g: the long listing without the group, or without the owner. -n gives their numbers instead of their names.']:[])).filter(function(x){return x!==null})}},
   run:function(a){
     /* the ls of V7, 4.3BSD or IRIX (System V's). V7's skips a letter it does not know, -F and -R among them, and takes only its first word
        as options: any after it are names (ls -l -a: "-a not found") */
     var bsd=P.profile.perror,v7=!bsd&&!P.profile.csh,sys5=!bsd&&!v7,first=v7&&a.length&&a[0].charAt(0)==='-'?a[0]:'';
     var fl=v7?first:a.filter(function(x){return x.charAt(0)==='-'}).join(''),long=/l/.test(fl)||P.profile.irix&&/[nog]/.test(fl),all=/a/.test(fl),self=/d/.test(fl),typed=!v7&&/F/.test(fl),blocks=/s/.test(fl),inodes=/i/.test(fl),
         rec=!v7&&/R/.test(fl),want=v7?a.slice(first?1:0):a.filter(function(x){return x.charAt(0)!=='-'}),L=[],dirs=[];
-    /* V7's own: -r reverses the order, -t sorts newest first (-u and -c by the same time here), -g shows the group for the owner, and -f
-       lists each folder's names in the order the folder holds them, with -a and without -l, -t, -s and -r */
-    var rev=v7&&/r/.test(fl),byTime=v7&&/t/.test(fl),grp=v7&&/g/.test(fl),force=v7&&/f/.test(fl);
+    /* V7's own: -r reverses the order, -t sorts newest first (-u and -c by the same time here), -g shows the group for the owner */
+    var rev=v7&&/r/.test(fl),byTime=v7&&/t/.test(fl),grp=v7&&/g/.test(fl),force=(v7||P.profile.bsd43||P.profile.irix)&&/f/.test(fl);
+    /* -f (V7's, 4.3BSD's and IRIX's ls.c fflg): -a, and no -l, -s, -t or -r; every name given, a file too, is read as a folder (V7's
+       and 4.3BSD's find no entries in a file, IRIX's opendir will not open one), its names listed in the order its directory has them
+       on the disk (diskNames: a new name takes the first slot an old one left). V7's and IRIX's ignore -d with it ("ltype=='d' &&
+       dflg==0 || fflg"); 4.3BSD's -d still lists the names themselves */
     if(force){all=true;long=false;blocks=false;byTime=false;rev=false}
+    /* the names beginning with a dot: V7's readdir leaves out only . and .. without -a, so it lists the others always; 4.3BSD's
+       and IRIX's leave out every one without -a or -A (-A: all but . and ..), and 4.3BSD's sets -A for the super-user
+       ("Aflg = getuid() == 0") */
+    var almost=v7||/A/.test(fl)||P.profile.bsd43&&P.isRoot();
     function order(x,y,kx,ky){var r=byTime&&x.date-y.date?(y.date>x.date?1:-1):kx<ky?-1:kx>ky?1:0;return rev?-r:r}
-    var GN=new Map(); /* -g: each owner's group name, looked up once */
+    var GN=new Map(),IDS=new Map(); /* -g: each owner's group name, looked up once; IDS: IRIX's owners and groups, the same */
     function row(name,n){ /* -l's row; with -g, the group /etc/group gives the owner's group number in /etc/passwd ("%-6d" when it has none) */
       if(P.profile.bsd43&&/g/.test(fl)){ /* 4.3BSD's -g: the group too, after the owner (its number when /etc/group has none) */
-        if(!GN.has(n.owner)){var pb=P.colonRows('/etc/passwd').filter(function(r){return r[0]===n.owner})[0],gb=pb?pb[3]:'0',hb=P.colonRows('/etc/group').filter(function(r){return r[2]===gb})[0];GN.set(n.owner,hb?hb[0]:gb)}
+        if(!GN.has(n.owner)){var pb=P.pwnam(n.owner),gb=pb?pb[3]:'0',hb=P.colonRows('/etc/group').filter(function(r){return r[2]===gb})[0];GN.set(n.owner,hb?hb[0]:gb)}
         return P.longRow(name,n,GN.get(n.owner));
       }
-      if(P.profile.irix){var go=/g/.test(fl),oo=/o/.test(fl);return P.longRow(name,n,{own:oo||!go,grp:go||!oo,num:/n/.test(fl)})} /* SVR3.1's ls.c: -o and -g leave out the other, -n gives numbers */
+      if(P.profile.irix){var go=/g/.test(fl),oo=/o/.test(fl);return P.longRow(name,n,{own:oo||!go,grp:go||!oo,num:/n/.test(fl),ids:IDS})} /* SVR3.1's ls.c: -o and -g leave out the other, -n gives numbers */
       if(!grp)return P.longRow(name,n);
-      if(!GN.has(n.owner)){var pw=P.colonRows('/etc/passwd').filter(function(r){return r[0]===n.owner})[0],gid=pw?pw[3]:'0',g=P.colonRows('/etc/group').filter(function(r){return r[2]===gid})[0];GN.set(n.owner,g?g[0]:gid)}
+      if(!GN.has(n.owner)){var pw=P.pwnam(n.owner),gid=pw?pw[3]:'0',g=P.colonRows('/etc/group').filter(function(r){return r[2]===gid})[0];GN.set(n.owner,g?g[0]:gid)}
       return P.longRow(name,Object.assign({},n,{owner:GN.get(n.owner)}));
     }
     if(!want.length)want=['.'];
@@ -90,10 +98,10 @@ P.command({names:['ls'],core:true,help:'list files',path:'/bin',
     var F=[];
     want.forEach(function(w){
       var n=P.find(w),l=P.find(w,true,true,true),isLink=l&&l.type==='s'&&!/\/$/.test(w)&&(long||!n||n.type!=='d'); /* a symbolic link: lstat's, unless it names a folder and there is no -l */
-      if(!isLink&&!n){L.push([w+' not found','err']);return}
+      if(!isLink&&!n){L.push(v7?w+' not found':[w+' not found','err']);return} /* V7's ls.c gstat(): printf, to the standard output, and it still exits 0; 4.3BSD's and System V's to the error output */
       F.push({w:w,n:isLink?l:n,link:isLink,dir:!isLink&&!self&&n.type==='d'});
     });
-    if(force)F.forEach(function(f){f.dir=!f.link&&f.n.type==='d'});
+    if(force&&!(bsd&&self))F.forEach(function(f){f.dir=true});
     F.sort(function(x,y){return x.dir!==y.dir?(x.dir?1:-1):v7?order(x.n,y.n,x.w,y.w):x.w<y.w?-1:x.w>y.w?1:0});
     var files=[];
     F.forEach(function(f){
@@ -113,17 +121,21 @@ P.command({names:['ls'],core:true,help:'list files',path:'/bin',
     }
     while(todo.length){
       var d=todo.pop(),n=d.n,name=d.name;
-      if(shut(n)){ /* 4.3BSD's getdir says so in place of the title; V7's readdir after it; System V's rddir after it, as it
-                      cannot open it: "can not access directory" */
+      if(shut(n)||force&&sys5&&n.type!=='d'){ /* 4.3BSD's getdir says so in place of the title; V7's readdir after it; System V's rddir
+                      after it, as it cannot open it: "can not access directory" */
         if(bsd){if(d.up)L.push('');else gap();L.push([name+' unreadable','err']);continue}
         if(d.title){gap();L.push(name+':')}
-        if(v7){L.push([name+' unreadable','err']);continue}
+        if(v7){L.push(name+' unreadable');continue} /* V7's readdir(): printf too */
         L.push(['can not access directory '+name,'err']);continue;
       }
-      var ents=Object.keys(n.kids).filter(function(k){return all||k.charAt(0)!=='.'});
-      if(!force&&!v7)ents.sort(); /* V7's: sorted below, . and .. with the rest */
-      ents=ents.map(function(k){return [k,n.kids[k]]});
-      if(all)ents=[['.',n],['..',n.parent]].concat(ents);
+      var ents;
+      if(force)ents=n.type!=='d'?[]:P.diskNames(n).map(function(k){return [k,k==='.'?n:k==='..'?n.parent:n.kids[k]]});
+      else{
+        ents=Object.keys(n.kids).filter(function(k){return all||almost||k.charAt(0)!=='.'});
+        if(!force&&!v7)ents.sort(); /* V7's: sorted below, . and .. with the rest */
+        ents=ents.map(function(k){return [k,n.kids[k]]});
+        if(all)ents=[['.',n],['..',n.parent]].concat(ents);
+      }
       if(v7&&!force)ents.sort(function(x,y){return order(x[1],y[1],x[0],y[0])}); /* compar(): . and .. sorted in with the rest */
       if(bsd&&ents.some(function(e){return name.length+e[0].length+2>1024})){L.push(['ls: filename too long','err']);P.status(1);break}
       if(d.title){gap();L.push(name+':')}
@@ -153,12 +165,29 @@ P.command({names:['cat'],core:true,help:'print a file',path:'/bin',
     'locked files cannot be opened, and neither can folders.'],bugs:[
     'cat of a program prints exactly what you deserve.']},
   run:function(a){
-    if(!a.length){P.input([],function(L){P.say(L)});return} /* its pipe, or the keyboard until ^D */
+    var show=function(L){P.say(L)},o='';
+    if(P.profile.bsd43){ /* 4.3BSD's cat.c: -n numbers the lines, -b only those not blank, -s squeezes blank lines to one, -v shows control
+                            characters as ^X and ^? and the eighth bit as M-, -e (with -v) a $ at each line's end, -t (with -v) tabs as ^I; -u is accepted */
+      while(a.length&&/^-./.test(a[0])&&'unbsvet'.indexOf(a[0].charAt(1))>=0){o+=a[0].charAt(1);a=a.slice(1)} /* cat.c: argv[1][1] alone counts (-et is -e); a letter it does not know ends the options, and that word is a file */
+      if(o){
+        var b=/b/.test(o),num=b||/n/.test(o),sq=/s/.test(o),e=/e/.test(o),t=/t/.test(o),v=e||t||/v/.test(o),k=0,blank=false;
+        var raw=false,vis=function(l){if(!v)return l;var r='';l=raw?l:bytes(l);for(var i=0;i<l.length;i++){var c=l.charCodeAt(i)&255;if(c===9&&!t){r+='\t';continue}if(c>=128){r+='M-';c-=128}r+=c<32?'^'+String.fromCharCode(c+64):c===127?'^?':String.fromCharCode(c)}return r};
+        var bytes=function(l){ /* a character past ASCII is the bytes of its UTF-8, as the terminal sent them and wc -c counts them; a file a program wrote as bytes (raw) is a byte a character */
+          if(!/[^\x00-\x7f]/.test(l))return l;try{return unescape(encodeURIComponent(l))}catch(e){return unescape(encodeURIComponent(l.replace(/[\ud800-\udfff]/g,'\ufffd')))}};
+        show=function(L){var R=[];L.forEach(function(l,i){
+          if(sq&&l===''){if(blank)return;blank=true}else blank=false;
+          var x=vis(l)+(e&&!(L.open&&i===L.length-1)?'$':'');
+          if(num&&!(b&&l===''))x=String(++k).padStart(6)+'\t'+x;
+          R.push(x)});R.open=L.open;P.say(R)};
+      }
+    }
+    if(!a.length){P.input([],show);return} /* its pipe, or the keyboard until ^D */
     a.forEach(function(x){
       var n=P.unread(P.find(x));
       if(!n||n.prot||n.type==='d')P.oops('',x,n,P.profile.irix?'cat: cannot open '+x:"cat: can't open "+x); /* SVR3.1's cat.c: cannot open */
       else if(n.bin)P.typeLine('^G^A^@^@^D^P^@^@^@^@^@^@^A^@'+n.name+'^@^H^@^@','dim');
-      else if(n.body)P.say(P.body(n));
+      else if(P.zeroDev(n))P.zeroFlow(Infinity); /* NULs until ^C */
+      else if(n.body){if(o){raw=!!n.raw;show(P.text(n));raw=false}else P.say(P.body(n))}
     });
   }});
 
@@ -171,7 +200,8 @@ P.command({names:['cd'],core:true,help:'change directory',
     var t=a[0]||P.st.home,n=P.find(t);
     if(!n||n.type!=='d'||n.prot||!P.may(n,'x')){
       if(P.profile.csh&&!P.profile.perror&&!P.bourne.sh())P.typeLine(t+': '+(!n?'No such file or directory':n.type!=='d'?'Not a directory':'Permission denied'),'err'); /* IRIX's csh: 4.3BSD's dfollow(), perror(dir) */
-      else P.oops('',t,n&&!P.may(n,'x')?{prot:true}:n,t+': bad directory');
+      else if(P.profile.bsd43&&P.bourne.sh())P.typeLine(P.prp()+t+': bad directory','err'); /* 4.3BSD's /bin/sh is V7's: failed(a, baddir) (real 4.3BSD: "s2: /nonexist: bad directory") */
+      else P.oops('',t,n&&!P.may(n,'x')?{prot:true}:n,P.prp()+t+': bad directory');
       P.failed(null);return} /* sh's failed(baddir) and csh's error(): the rest of the line does not run */
     P.st.cwd=P.pathOf(n);
   }});

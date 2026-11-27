@@ -10,6 +10,7 @@ function cmd(name,what,syn,desc,run,noH){ /* desc: a line, a list of lines, or f
   P.command({names:[name],path:'/bin',noHelpFlag:typeof noH==='function'?noH:!!noH,man:man,run:run}); /* noH(profile): where -h is the program's own */
 }
 function nameOf(p){return P.nameOf(p)}
+function rawAs(L,R){if(L&&L.raw)R.raw=true;return R} /* lines made from lines of bytes (printf '\001\002' | head) are bytes too: they go on down a pipe as they are */
 function operands(a){return a.filter(function(x){return x.charAt(0)!=='-'})}
 function flags(a){return a.filter(function(x){return x.charAt(0)==='-'}).join('')}
 
@@ -38,7 +39,7 @@ function sysvMkdir(a){ /* SVR3's mkdir.c: mkdir [-m mode] [-p] dirname ...; acce
   if(!a.length||bad){P.typeLine('mkdir: usage: mkdir [-m mode] [-p] dirname ...','err');P.status(2);return}
   if(m!==null&&!/^[0-7]*$/.test(m)){P.typeLine('Invalid mode.','err');P.status(2);return}
   var mode=m!==null?parseInt(m||'0',8)&511:null,failed=false;
-  function modeStr(){if(mode===null)return P.newMode('d');var r='rwxrwxrwx',o='d';for(var i=0;i<9;i++)o+=mode&(256>>i)?r.charAt(i):'-';return o}
+  function modeStr(){return mode===null?P.newMode('d'):P.modeText(mode,'d')}
   function make(abs){P.put(abs,'d',{owner:P.st.user,date:P.now(),mode:modeStr()})}
   w.forEach(function(d){
     d=d.replace(/(.)\/+$/,'$1');
@@ -96,7 +97,7 @@ cmd('rmdir','remove an empty folder','rmdir dir ...','removes each folder named,
       if(np==='.'||np==='..'){P.typeLine('rmdir: cannot remove . or ..','err');return}
       if(n===P.root||!P.mayPut(n.parent)){P.typeLine('rmdir: '+x+': no permission','err');return}
       if(P.inUse(at)){P.typeLine('rmdir: '+x+' not removed','err');return} /* where su left you */
-      delete n.parent.kids[n.name];
+      P.unkid(n.parent,n.name);
     });
     return;
   }
@@ -111,7 +112,7 @@ cmd('rmdir','remove an empty folder','rmdir dir ...','removes each folder named,
     if(B&&(n.prot||n===P.root||!P.canWrite(at))){P.typeLine('rmdir: '+x+': Permission denied','err');return} /* namei() asks for the folder it is in first */
     if(Object.keys(n.kids).length){P.typeLine(P.profile.perror?'rmdir: '+x+': Directory not empty':'rmdir: '+x+' not empty','err');return}
     if(n.prot||n===P.root||!P.canWrite(at)){P.typeLine(B?'rmdir: '+x+': Permission denied':'rmdir: '+x+' not removed','err');return}
-    delete n.parent.kids[n.name];
+    P.unkid(n.parent,n.name);
   });
 });
 function named(to,a){return to===P.norm(a[1])?a[1]:a[1].replace(/\/+$/,'')+'/'+nameOf(a[0])} /* the target as GNU names it: into a folder, folder/name */
@@ -123,6 +124,7 @@ function target(to,from){ /* copying or moving into a folder keeps the name */
    given (into a folder: folder/name). Debian's cp and mv in front of these take the options and loop over the sources; a.rec is cp's -r,
    a.verb its -v for what a folder holds, a.keep its -p, a.force its -f */
 function why(p){return P.why(p)}
+function openWhy(x){var n=P.find(x);return n&&n.type==='d'?'Is a directory':!P.find(P.dirOf(P.norm(x)))?'No such file or directory':'Permission denied'} /* why sort -o or uniq could not open x to write */
 function gnuSrc(who,x,nofollow){ /* the file named x, or null after saying why not: a name ending in / must be a folder */
   var n=P.find(x,true,false,nofollow);
   if(n&&/\/$/.test(x)&&n.type!=='d'&&!(n.type==='s'&&(P.find(x)||{}).type==='d'))n=null;
@@ -147,20 +149,36 @@ function gnuCp(a){
   if(n.type==='d'){copyDir(src,n,to,tn,o);return}
   if(!there&&/\/$/.test(tn)){P.typeLine("cp: cannot create regular file '"+tn+"': Not a directory",'err');return}
   if(there===n){P.typeLine("cp: '"+src+"' and '"+tn+"' are the same file",'err');return}
-  if(there&&there.type==='d'){P.typeLine("cp: cannot overwrite directory '"+tn+"' with non-directory",'err');return}
+  if(a[1]===''){P.typeLine("cp: cannot create regular file '': No such file or directory",'err');return} /* Linux: an empty name is no file at all */
+  if(there&&there.type==='d'){P.typeLine("cp: cannot overwrite directory '"+tn+"' with non-directory '"+src+"'",'err');return}
   copyFile(src,n,to,tn,o);
+}
+function bytesFor(n,to){ /* what a copy of n writes: its lines; a program, which has none here, onto a disk still writes its bytes */
+  var L=P.text(n),t=P.find(to,true);
+  return !L.length&&t&&t.disk&&P.fsize(n)?['\u0000']:L;
+}
+function copied(n,t,made){ /* what a copy t of n has besides the bytes cp wrote: a program is the program (its size, and it runs as the one it
+  was copied from, under its new name); a file cp made has n's mode less the umask, as creat(2) or open(2) with n's mode makes it (V7's and
+  4.3BSD's cp.c: creat(target, mode); GNU's cp without -p drops the set-user and set-group bits as well), and one already there keeps its own */
+  if(!t||t.dev||t===n)return;
+  if(typeof n.raw==='string'){t.raw=n.raw;t.size=n.raw.length}
+  if(n.bin){t.bin=n.bin;t.prog=n.prog||n.name;t.size=P.fsize(n);if(n.store)t.store=n.store} /* store: where a program made on the machine keeps its bytes */
+  else if(t.bin){delete t.bin;delete t.prog;delete t.store}
+  if(made&&t.mode&&t.mode.length===10)t.mode=P.modeText(P.modeBits(P.modeOf(n))&~P.umask()&(P.profile.bash||P.profile.bsd43&&!P.isRoot()&&P.fsize(n)>0?511:4095)); /* 4.3BSD: cp's writes, by anyone but root, take the set-id bits off again (sys_inode.c rwip()); an empty file keeps them */
 }
 function copyFile(src,n,to,tn,o){ /* o: verb (cp -v) and keep (cp -p) */
   if(n.prot||!P.may(n,'r')){P.typeLine("cp: cannot open '"+src+"' for reading: Permission denied",'err');return false}
   if(P.immutable(to,true)){P.notPermitted('cp',tn);return false} /* Debian's immutable attribute */
   var ex=P.find(to,true,false,true);
-  if(o.force&&ex&&P.unwritable(ex)&&P.canWrite(to))P.unlink(to); /* cp -f: one it cannot open is removed, and made again */
-  if(!P.writeFile(to,P.text(n),false)){
+  if(o.force&&ex&&P.unwritable(ex)&&P.canWrite(to)){P.unlink(to);ex=null} /* cp -f: one it cannot open is removed, and made again */
+  var made=!P.find(to,true);
+  if(!P.writeFile(to,bytesFor(n,to),false)){
     var up=P.find(P.dirOf(to));
     P.typeLine("cp: cannot create regular file '"+tn+"': "+(/\/$/.test(tn)?'Not a directory':!up?why(P.dirOf(to)):'Permission denied'),'err');return false;
   }
   var t=P.find(to);
-  if(o.keep&&t&&!t.dev){t.date=n.date;if(n.mode)t.mode=n.mode;if(P.st.user==='root')t.owner=n.owner}
+  copied(n,t,made&&!o.keep);
+  if(o.keep&&t&&!t.dev){t.date=n.date;if(n.mode)t.mode=n.mode;if(P.st.user==='root')t.owner=n.owner;else if((n.owner||'root')!==P.st.user)t.mode=P.modeText(P.modeBits(P.modeOf(n))&511)} /* -p: one it cannot give n's owner loses the set-id bits (copy.c) */
   return true;
 }
 function copyDir(src,n,to,tn,o){ /* cp -r: the folder, then what is in it, in the order the folder lists them; a link is copied as a link */
@@ -195,7 +213,7 @@ function gnuMv(a){
   if(!there&&/\/$/.test(tn)&&n.type!=='d'){say('Not a directory');return}
   if(there===n&&from===P.pathOf(there)){P.typeLine("mv: '"+src+"' and '"+tn+"' are the same file",'err');return}
   if(n.type==='d'&&(to+'/').indexOf(was+'/')===0){P.typeLine("mv: cannot move '"+src+"' to a subdirectory of itself, '"+tn+"'",'err');return}
-  if(other&&there.type==='d'&&n.type!=='d'){P.typeLine("mv: cannot overwrite directory '"+tn+"' with non-directory",'err');return}
+  if(other&&there.type==='d'&&n.type!=='d'){P.typeLine("mv: cannot overwrite directory '"+tn+"' with non-directory '"+src+"'",'err');return}
   if(other&&there.type!=='d'&&n.type==='d'){P.typeLine("mv: cannot overwrite non-directory '"+tn+"' with directory '"+src+"'",'err');return}
   if(there&&there.dev){P.typeLine("mv: inter-device move failed: '"+src+"' to '"+tn+"'; unable to remove target: Permission denied",'err');return} /* /dev is a file system of its own */
   if(!n.prot&&(P.immutable(from)||P.immutable(to)&&there!==n)){P.notPermitted('mv',src,tn);return}
@@ -219,7 +237,9 @@ cmd('cp','copy a file','cp file1 file2','copies file1 to file2, or into file2 if
   if(P.profile.v7&&P.find(to,true)===n){P.typeLine('cp: cannot copy file to itself.','err');return} /* V7's cp.c: the same device and i-number */
   if(P.profile.bsd43&&P.find(to,true)===n){P.typeLine('cp: '+a[0]+' and '+named(to,a)+' are identical (not copied).','err');P.status(1);return} /* 4.3BSD's cp.c: the same device and i-number */
   if(P.immutable(to,true)){P.notPermitted('cp',named(to,a));return} /* Debian's immutable attribute */
-  if(!P.writeFile(to,P.text(n),false))P.oopsW('cp',a[1],'cp: cannot create '+a[1]);
+  var made=!P.find(to,true);
+  if(!P.writeFile(to,bytesFor(n,to),false)){P.oopsW('cp',a[1],'cp: cannot create '+a[1]);return}
+  copied(n,P.find(to),made);
 });
 cmd('mv','move or rename a file','mv file1 file2','renames file1 to file2, or moves it into file2 if that is a folder.',function(a){
   if(P.profile.bash){gnuMv(a);return}
@@ -244,6 +264,7 @@ function mvOn(a,n,from,to,there){ /* V7's mv, once any question has been answere
   var was=P.pathOf(n);
   if((to+'/').indexOf(was+'/')===0&&to!==was){P.typeLine('mv: directory rename only','err');return}
   var parent=P.find(P.dirOf(to)),name=to.split('/').pop();
+  P.renamed(n); /* rename(2): the new name is entered before the old one goes */
   P.unlink(from); /* by the name given: a link has its own */
   parent.kids[name]=n;
   if(from===was){n.name=name;n.parent=parent;P.moved(was,to)} /* moving a link leaves the file where it is */
@@ -253,8 +274,38 @@ cmd('chmod','change who may do what to a file','chmod mode file ...',['mode is a
   /* V7's, 4.3BSD's and System V's newmode(): an octal mode, or [ugoa][+-=][rwxXst] clauses after commas; 4.3BSD's -R and -f, and GNU's.
      What it says when it cannot: V7 and System V "can't access" (stat) and "can't change" (chmod); 4.3BSD's Perror ("Not owner" for EPERM);
      GNU's "cannot access" and "changing permissions of". A folder on the way that may not be searched is EACCES before the file is looked for */
-  var gnu=P.profile.bash,bsd=P.profile.perror&&!gnu,W=a.slice(),rec=false,quiet=false;
-  while(W.length>1&&/^-[Rf]+$/.test(W[0])){rec=rec||/R/.test(W[0]);quiet=quiet||/f/.test(W[0]);W.shift()}
+  var gnu=P.profile.bash,bsd=P.profile.perror&&!gnu,W=a.slice(),rec=false,quiet=false,verb=0; /* verb: GNU's -c 1 (changes), -v 2 */
+  if(gnu){ /* coreutils 9.7's chmod: getopt_long with "HLPRcfhv" and the mode's letters as options taking the rest of the word ("chmod -w f": the word is the mode) */
+    var CHL=['changes:0c','dereference:0deref','recursive:0R','no-dereference:0h','no-preserve-root:0nopr','preserve-root:0pr','quiet:0f','reference:1ref','silent:0f','verbose:0v','help:0help','version:0version'],G=[],ref=null;
+    for(var i=0;i<W.length;i++){
+      var x=W[i];
+      if(x==='--'){G=G.concat(W.slice(i+1));break}
+      if(x.charAt(0)!=='-'||x==='-'||/^-[rwxXstugoa,+=0-7]/.test(x)){G.push(x);continue}
+      if(x.charAt(1)==='-'){
+        var m=longOpt(CHL,x);
+        if(!m||m.err){P.tryHelp('chmod',m?m.err:"unrecognized option '"+x+"'",1);return}
+        if(!m.arg&&m.v!==undefined){P.tryHelp('chmod',"option '--"+m.name+"' doesn't allow an argument",1);return}
+        if(m.arg&&m.v===undefined){if(i+1>=W.length){P.tryHelp('chmod',"option '--"+m.name+"' requires an argument",1);return}m.v=W[++i]}
+        if(m.val==='R')rec=true;else if(m.val==='f')quiet=true;else if(m.val==='ref')ref=m.v;else if(m.val==='c')verb=1;else if(m.val==='v')verb=2;
+        continue;
+      }
+      for(var j=1;j<x.length;j++){
+        var ch=x.charAt(j);
+        if(/[rwxXstugoa,+=0-7]/.test(ch))break; /* the rest of the word is a mode, which the word as a whole is taken as; not used here */
+        if(!/[HLPRcfhv]/.test(ch)){P.tryHelp('chmod',"invalid option -- '"+ch+"'",1);return}
+        if(ch==='R')rec=true;else if(ch==='f')quiet=true;else if(ch==='c')verb=1;else if(ch==='v')verb=2;
+      }
+    }
+    W=G;
+    if(ref!==null){ /* --reference=RFILE: RFILE's mode, and every operand a file */
+      var rn=P.find(ref);
+      if(!rn){P.typeLine("chmod: failed to get attributes of '"+ref+"': "+P.why(ref),'err');P.queue(function(){P.status(1)});return}
+      var rm=P.modeOf(rn),oc=0;for(var b=1;b<10;b++)if(rm.charAt(b)!=='-'&&rm.charAt(b)!=='S'&&rm.charAt(b)!=='T')oc|=1<<(9-b);
+      W=[oc.toString(8)].concat(W);
+      if(W.length<2){P.tryHelp('chmod',"missing operand after '"+W[0]+"'",1);return}
+    }
+  }
+  else while(W.length>1&&/^-[Rf]+$/.test(W[0])){rec=rec||/R/.test(W[0]);quiet=quiet||/f/.test(W[0]);W.shift()}
   if(W.length<2){
     if(gnu)P.tryHelp('chmod',W.length?"missing operand after '"+W[0]+"'":'missing operand');
     else P.typeLine(bsd?'Usage: chmod [-Rf] [ugoa][+-=][rwxXstugo] file ...':P.profile.irix?'Usage: chmod [ugoa][+-=][rwxlstugo] file ...':'Usage: chmod [ugoa][+-=][rwxstugo] file ...'); /* SVR3's chmod.c has l, the mandatory lock */
@@ -268,25 +319,36 @@ cmd('chmod','change who may do what to a file','chmod mode file ...',['mode is a
   }
   function say(t){if(!quiet)P.typeLine(t,'err');else P.status(1)}
   function noPerm(x){say(gnu?"chmod: changing permissions of '"+x+"': Operation not permitted":bsd?'chmod: '+x+': Not owner':"chmod: can't change "+x)}
+  function tell(x,o,m,how){ /* describe_change: -v says what happened to each, -c only what changed */
+    function oct(t){return ('000'+(P.modeBits(t)&4095).toString(8)).slice(-4)+' ('+t.slice(1)+')'}
+    var q="'"+x.replace(/'/g,"'\\''")+"'";
+    if(how===2&&verb===2)P.typeLine('failed to change mode of '+q+' from '+oct(o)+' to '+oct(m));
+    else if(how===1||verb===2&&how===0)P.typeLine(how?'mode of '+q+' changed from '+oct(o)+' to '+oct(m):'mode of '+q+' retained as '+oct(m));
+  }
   function one(x,n){
-    if(P.isImmutable(n)){if(!quiet)P.notPermitted('chmod',x);return}
-    if(!P.mayChmod(n,x)){noPerm(x);return}
+    var was=gnu&&verb?P.modeOf(n):null;
+    if(P.isImmutable(n)){if(!quiet)P.notPermitted('chmod',x);if(was)tell(x,was,newMode(spec,was),2);return}
+    if(!P.mayChmod(n,x)){noPerm(x);if(was)tell(x,was,newMode(spec,was),2);return}
     n.mode=newMode(spec,P.modeOf(n));
+    if(was)tell(x,was,P.modeOf(n),P.modeBits(was)!==P.modeBits(P.modeOf(n))?1:0);
     if(rec&&n.type==='d'&&!n.prot)Object.keys(n.kids).sort().forEach(function(k){var c=n.kids[k];if(c.parent===n&&c.type!=='s')one(x.replace(/\/+$/,'')+'/'+k,c)});
   }
   W.slice(1).forEach(function(x){
     var n=P.shut(x)?null:P.find(x,true),why=n?'':P.why(x,true);
-    if(!n){say(gnu?"chmod: cannot access '"+x+"': "+why:bsd?'chmod: '+x+': '+why:"chmod: can't access "+x);return}
-    if(n.prot&&!P.mayChmod(n,x)){noPerm(x);return}
+    if(!n){say(gnu?"chmod: cannot access '"+x+"': "+why:bsd?'chmod: '+x+': '+why:"chmod: can't access "+x);if(gnu&&verb===2)P.typeLine("'"+x.replace(/'/g,"'\\''")+"' could not be accessed");return}
+    if(n.prot&&!P.mayChmod(n,x)){noPerm(x);if(gnu&&verb)tell(x,P.modeOf(n),newMode(spec,P.modeOf(n)),2);return}
     one(x,n);
   });
 });
 function newMode(spec,m){ /* the mode string m after spec, or null when spec is no mode */
   var t=m.charAt(0),b=m.slice(1).split('').map(function(c,i){return /[rwxst]/.test(c)&&!(i%3===2&&/[ST]/.test(c))}),sp=[/[sS]/.test(m.charAt(3)),/[sS]/.test(m.charAt(6)),/[tT]/.test(m.charAt(9))];
-  if(/^[0-7]{1,4}$/.test(spec)){
+  if(/^[0-7]+$/.test(spec)){ /* an octal mode is the whole mode, set-id and sticky bits too: V7's, 4.3BSD's and System V's abs() is what chmod(2) gets.
+                               GNU's keeps a folder's set-user-ID and set-group-ID bits unless it has five digits or more (chmod 00755) */
     var v=parseInt(spec,8);
+    if(P.profile.bash&&v>4095)return null;
     b=b.map(function(x,i){return !!(v&(256>>i))});
-    if(spec.length===4)sp=[!!(v&2048),!!(v&1024),!!(v&512)];
+    var given=[!!(v&2048),!!(v&1024),!!(v&512)];
+    sp=P.profile.bash&&t==='d'&&spec.length<5?[sp[0]||given[0],sp[1]||given[1],given[2]]:given;
   }
   else{
     var C=spec.split(',');
@@ -300,7 +362,7 @@ function newMode(spec,m){ /* the mode string m after spec, or null when spec is 
           if(who.indexOf(u)<0)return;
           ['r','w','x'].forEach(function(bit,bi){
             var at=ui*3+bi,on=p.indexOf(bit)>=0||bit==='x'&&p.indexOf('X')>=0&&(t==='d'||anyx);
-            if(um&&ui>0&&bit==='w')return; /* the umask, 022 */
+            if(um&&P.umask()&(256>>at))return; /* with no who, what the umask takes away is left alone (chmod.c's ALL & ~umask, in V7, 4.3BSD and GNU's alike) */
             if(op==='+'&&on)b[at]=true;else if(op==='-'&&on)b[at]=false;else if(op==='=')b[at]=on;
           });
           var k=ui<2?(p.indexOf('s')>=0):(p.indexOf('t')>=0&&ui===2);
@@ -317,26 +379,101 @@ function newMode(spec,m){ /* the mode string m after spec, or null when spec is 
 }
 
 var POSIXCL={alpha:'A-Za-z',digit:'0-9',alnum:'0-9A-Za-z',upper:'A-Z',lower:'a-z',space:' \\t\\n\\r\\f\\v',blank:' \\t',punct:'!-\\/:-@\\[-`{-~',print:' -~',graph:'!-~',cntrl:'\\x00-\\x1f\\x7f',xdigit:'0-9A-Fa-f'};
+var GREPLONG=['basic-regexp:0G','extended-regexp:0E','fixed-regexp:0F','fixed-strings:0F','perl-regexp:0P','after-context:1A','before-context:1B','binary-files:1binary-files','byte-offset:0b','context:1C',
+  'color:2color','colour:2color','count:0c','devices:1D','directories:1d','exclude:1exclude','exclude-from:1exclude-from','exclude-dir:1exclude-dir','file:1f','files-with-matches:0l','files-without-match:0L',
+  'group-separator:1group','help:0help','include:1include','ignore-case:0i','no-ignore-case:0no-ignore-case','initial-tab:0T','label:1label','line-buffered:0line-buffered','line-number:0n','line-regexp:0x',
+  'max-count:1m','no-filename:0h','no-group-separator:0group','no-messages:0s','null:0Z','null-data:0z','only-matching:0o','quiet:0q','recursive:0r','dereference-recursive:0R','regexp:1e','invert-match:0v',
+  'silent:0q','text:0a','binary:0U','unix-byte-offsets:0u','version:0V','with-filename:0H','word-regexp:0w']; /* grep 3.11's long_options, in its order: name, no/required/optional argument, what it stands for */
+function grepLong(x){return longOpt(GREPLONG,x)}
+var GREPHELP=["Usage: grep [OPTION]... PATTERNS [FILE]...", "Search for PATTERNS in each FILE.", "Example: grep -i 'hello world' menu.h main.c", "PATTERNS can contain multiple patterns separated by newlines.", "", "Pattern selection and interpretation:", "  -E, --extended-regexp     PATTERNS are extended regular expressions", "  -F, --fixed-strings       PATTERNS are strings", "  -G, --basic-regexp        PATTERNS are basic regular expressions", "  -P, --perl-regexp         PATTERNS are Perl regular expressions", "  -e, --regexp=PATTERNS     use PATTERNS for matching", "  -f, --file=FILE           take PATTERNS from FILE", "  -i, --ignore-case         ignore case distinctions in patterns and data", "      --no-ignore-case      do not ignore case distinctions (default)", "  -w, --word-regexp         match only whole words", "  -x, --line-regexp         match only whole lines", "  -z, --null-data           a data line ends in 0 byte, not newline", "", "Miscellaneous:", "  -s, --no-messages         suppress error messages", "  -v, --invert-match        select non-matching lines", "  -V, --version             display version information and exit", "      --help                display this help text and exit", "", "Output control:", "  -m, --max-count=NUM       stop after NUM selected lines", "  -b, --byte-offset         print the byte offset with output lines", "  -n, --line-number         print line number with output lines", "      --line-buffered       flush output on every line", "  -H, --with-filename       print file name with output lines", "  -h, --no-filename         suppress the file name prefix on output", "      --label=LABEL         use LABEL as the standard input file name prefix", "  -o, --only-matching       show only nonempty parts of lines that match", "  -q, --quiet, --silent     suppress all normal output", "      --binary-files=TYPE   assume that binary files are TYPE;", "                            TYPE is 'binary', 'text', or 'without-match'", "  -a, --text                equivalent to --binary-files=text", "  -I                        equivalent to --binary-files=without-match", "  -d, --directories=ACTION  how to handle directories;", "                            ACTION is 'read', 'recurse', or 'skip'", "  -D, --devices=ACTION      how to handle devices, FIFOs and sockets;", "                            ACTION is 'read' or 'skip'", "  -r, --recursive           like --directories=recurse", "  -R, --dereference-recursive  likewise, but follow all symlinks", "      --include=GLOB        search only files that match GLOB (a file pattern)", "      --exclude=GLOB        skip files that match GLOB", "      --exclude-from=FILE   skip files that match any file pattern from FILE", "      --exclude-dir=GLOB    skip directories that match GLOB", "  -L, --files-without-match  print only names of FILEs with no selected lines", "  -l, --files-with-matches  print only names of FILEs with selected lines", "  -c, --count               print only a count of selected lines per FILE", "  -T, --initial-tab         make tabs line up (if needed)", "  -Z, --null                print 0 byte after FILE name", "", "Context control:", "  -B, --before-context=NUM  print NUM lines of leading context", "  -A, --after-context=NUM   print NUM lines of trailing context", "  -C, --context=NUM         print NUM lines of output context", "  -NUM                      same as --context=NUM", "      --group-separator=SEP  print SEP on line between matches with context", "      --no-group-separator  do not print separator for matches with context", "      --color[=WHEN],", "      --colour[=WHEN]       use markers to highlight the matching strings;", "                            WHEN is 'always', 'never', or 'auto'", "  -U, --binary              do not strip CR characters at EOL (MSDOS/Windows)", "", "When FILE is '-', read standard input.  With no FILE, read '.' if", "recursive, '-' otherwise.  With fewer than two FILEs, assume -h.", "Exit status is 0 if any line is selected, 1 otherwise;", "if any error occurs and -q is not given, the exit status is 2.", "", "Report bugs to: bug-grep@gnu.org", "GNU grep home page: <https://www.gnu.org/software/grep/>", "General help using GNU software: <https://www.gnu.org/gethelp/>"]; /* grep 3.11's usage(EXIT_SUCCESS), as trixie's prints it */
+function longOpt(LONG,x){ /* glibc's getopt_long on a --word: the option (the whole name, or a prefix of only one, or of several that are the same), or null with what is wrong in .err.
+                            LONG: the program's long_options in its order, 'name:arg:key' (arg 0 none, 1 required, 2 optional; key its letter, or a word of its own) */
+  var eq=x.indexOf('='),nm=x.slice(2,eq<0?undefined:eq),T=LONG.map(function(s){var k=s.indexOf(':');return {name:s.slice(0,k),arg:+s.charAt(k+1),val:s.slice(k+2)}});
+  var hit=T.filter(function(o){return o.name===nm})[0],P0=T.filter(function(o){return o.name.indexOf(nm)===0});
+  if(!hit&&P0.length){hit=P0[0];var amb=P0.filter(function(o){return o.arg!==hit.arg||o.val!==hit.val});
+    if(amb.length)return {err:"option '"+x+"' is ambiguous; possibilities:"+[hit].concat(amb).map(function(o){return " '--"+o.name+"'"}).join('')}}
+  return hit?{name:hit.name,arg:hit.arg,val:hit.val,v:eq<0?undefined:x.slice(eq+1)}:null;
+}
+function gnuOpts(me,w,S,LONG,st){ /* glibc's getopt_long as a GNU program (coreutils) reads its words: options anywhere before --, letters together in one word,
+                                     a value joined to its letter or the next word, a --name or a prefix of only one, its value after = or (required) the next word.
+                                     S: the program's letters, : after one that takes a value. {fl: the letters of the options that take none, v: {key: [values]},
+                                     ops: the operands}, or null once it has said what is wrong, with the status st */
+  var fl='',v={},ops=[],first=S.charAt(0)==='+'; /* +: the options end at the first operand (POSIXLY_CORRECT's way) */
+  if(first)S=S.slice(1);
+  function no(m){P.tryHelp(me,m,st);return null}
+  function val(k,x){(v[k]=v[k]||[]).push(x)}
+  for(var i=0;i<w.length;i++){
+    var x=w[i];
+    if(x==='--'){ops=ops.concat(w.slice(i+1));break}
+    if(x.charAt(0)!=='-'||x==='-'){if(first){ops=ops.concat(w.slice(i));break}ops.push(x);continue}
+    if(x.charAt(1)==='-'){
+      var m=longOpt(LONG,x);
+      if(!m)return no("unrecognized option '"+x+"'");
+      if(m.err)return no(m.err);
+      if(!m.arg&&m.v!==undefined)return no("option '--"+m.name+"' doesn't allow an argument");
+      if(m.arg===1&&m.v===undefined){if(i+1>=w.length)return no("option '--"+m.name+"' requires an argument");m.v=w[++i]}
+      if(m.v!==undefined)val(m.val,m.v);else if(m.val.length===1)fl+=m.val;else val(m.val,true);
+      continue;
+    }
+    for(var j=1;j<x.length;j++){
+      var c=x.charAt(j),k=c===':'?-1:S.indexOf(c);
+      if(k<0)return no("invalid option -- '"+c+"'");
+      if(S.charAt(k+1)!==':'){fl+=c;continue}
+      var y=j+1<x.length?x.slice(j+1):w[++i];
+      if(y===undefined)return no("option requires an argument -- '"+c+"'");
+      val(c,y);break;
+    }
+  }
+  return {fl:fl,v:v,ops:ops,files:ops.filter(function(x){return x!=='-'})}; /* files: - (standard input) left out, as operands() leaves it */
+}
 function grepOpts(w,quiet){ /* grep's words as it reads them: its option letters, its patterns (GNU's -e and -f; else the first word of rest) and its files. null: it has said what is wrong (quiet: said nothing) */
-  var fl=flags(w),rest=w.filter(function(x){return x.charAt(0)!=='-'||x==='-'&&P.profile.bash}),pats=null; /* GNU's - : its input */
+  var fl=flags(w),rest=w.filter(function(x){return x.charAt(0)!=='-'||x==='-'&&P.profile.bash}),pats=null,max=-1,ctx={A:-1,B:-1,C:-1},gsep='--'; /* GNU's - : its input. ctx: -A, -B and -C (or -NUM), -1 when not given; gsep: what goes between groups of lines */
   if(P.profile.bash){ /* GNU's getopt: options anywhere before --; -e PATTERNS and -f FILE, as often as you like, and then every other word is a file */
-    fl='';rest=[];
+    fl='';rest=[];var help=false,col=null,label=null;
     var no=function(t){if(quiet)return;P.typeLine('grep: '+t,'err');P.typeLine('Usage: grep [OPTION]... PATTERNS [FILE]...','err');P.typeLine("Try 'grep --help' for more information.",'err');P.queue(function(){P.status(2)})};
+    var bad=function(v){if(!quiet){P.typeLine('grep: '+v+': invalid context length argument','err');P.queue(function(){P.status(2)})}};
     var add=function(c,v){
       if(c==='e'){pats=(pats||[]).concat(v.split('\n'));return true}
+      if(/[ABC]/.test(c)){ /* context_length_arg: a decimal number (strtoimax's spaces and sign before it) and no more, not below 0; one too big for intmax_t is as good as the largest */
+        if(!/^[ \t\n\v\f\r]*[-+]?\d+$/.test(v)||/^[ \t\n\v\f\r]*-0*[1-9]/.test(v)){bad(v);return false}
+        ctx[c]=parseInt(v,10);return true}
+      if(c==='m'){if(!/^\s*[-+]?\d+$/.test(v)){if(!quiet){P.typeLine('grep: invalid max count','err');P.queue(function(){P.status(2)})}return false}max=+v;return true} /* -m NUM: GNU's, a negative one is no limit */
       var n=P.find(v);
       if(!n||n.type==='d'||n.prot||!P.may(n,'r')){if(!quiet){P.typeLine('grep: '+v+': '+(!n?P.why(v,true):n.type==='d'?'Is a directory':'Permission denied'),'err');P.queue(function(){P.status(2)})}return false}
       pats=(pats||[]).concat(P.text(n)); /* -f: a pattern a line; an empty file, none, which nothing matches */
       return true;
     };
     for(var i=0;i<w.length;i++){
-      var x=w[i],m=/^--(regexp|file)(?:=([\s\S]*))?$/.exec(x);
+      var x=w[i],m=/^--./.test(x)?grepLong(x):null;
       if(x==='--'){rest=rest.concat(w.slice(i+1));break}
-      if(m){var v=m[2]!==undefined?m[2]:w[++i];if(v===undefined){no("option '--"+m[1]+"' requires an argument");return null}if(!add(m[1]==='file'?'f':'e',v))return null;continue}
+      if(m&&m.err){no(m.err);return null}
+      if(m&&/^([ABCefm]|group)$/.test(m.val)){ /* --group-separator=SEP, and --no-group-separator for none */
+        if(!m.arg){if(m.v!==undefined){no("option '--"+m.name+"' doesn't allow an argument");return null}gsep=null;continue}
+        var v=m.v!==undefined?m.v:w[++i];if(v===undefined){no("option '--"+m.name+"' requires an argument");return null}
+        if(m.val==='group')gsep=v;else if(!add(m.val,v))return null;
+        continue;
+      }
+      if(/^--./.test(x)&&!m){no("unrecognized option '"+x+"'");return null}
+      if(m){ /* the rest of the long options: a letter's flag; a value taken (the next word when it is not after =), not used here */
+        if(!m.arg&&m.v!==undefined){no("option '--"+m.name+"' doesn't allow an argument");return null}
+        if(m.val==='help'||m.val==='color'&&m.v!==undefined&&!/^(always|yes|force|never|no|none|auto|tty|if-tty)$/i.test(m.v))help=true; /* --help, or a --color=WHEN it does not know: show_help, once all the options are read */
+        if(m.val==='color')col=m.v===undefined?'auto':m.v; /* --color alone: auto */
+        if(m.arg===1&&m.v===undefined&&++i>=w.length){no("option '--"+m.name+"' requires an argument");return null}
+        if(m.val==='label')label=m.v!==undefined?m.v:w[i];
+        if(!m.arg&&m.val.length===1)fl+=m.val;
+        continue;
+      }
       if(/^-[^-]/.test(x)){
-        for(var j=1;j<x.length;j++){
+        for(var j=1,dig='';j<x.length;j++){
           var c=x.charAt(j);
-          if(c!=='e'&&c!=='f'){fl+=c;continue}
+          if(/\d/.test(c)){ /* -NUM, the digits together in one word: -C NUM; leading zeros dropped, and too many said with ... after them */
+            if(dig==='0')dig='';
+            if(dig.length===21){bad(dig+'...');return null}
+            dig+=c;ctx.C=parseInt(dig,10);continue}
+          dig='';
+          if(!/[abcdefhilmnoqrsuvwxyzABCDEFGHILPRTUVXZ]/.test(c)){no("invalid option -- '"+c+"'");return null} /* grep 3.11's short options */
+          if(/[dDX]/.test(c)){if(j+1>=x.length&&++i>=w.length){no("option requires an argument -- '"+c+"'");return null}break} /* a value it takes, not used here */
+          if(!/[efmABC]/.test(c)){fl+=c==='y'?'i':c;continue} /* -y: the old name of -i */
           var val=j+1<x.length?x.slice(j+1):w[++i];
           if(val===undefined){no("option requires an argument -- '"+c+"'");return null}
           if(!add(c,val))return null;
@@ -347,11 +484,58 @@ function grepOpts(w,quiet){ /* grep's words as it reads them: its option letters
       rest.push(x);
     }
     if(pats)rest.unshift(null); /* the files are all the words */
+    if(help){if(!quiet){P.say(GREPHELP);P.queue(function(){P.status(0)})}return null} /* usage(EXIT_SUCCESS): the whole of --help, status 0 */
   }
-  return {fl:fl,rest:rest,pats:pats};
+  return {fl:fl,rest:rest,pats:pats,max:max,A:ctx.A<0?ctx.C:ctx.A,B:ctx.B<0?ctx.C:ctx.B,sep:gsep,color:col,label:label}; /* -A and -B before -C, whichever came first */
+}
+function sgrGlass(s){ /* SGR codes as the VT220 shows them on the glass: bold (1), underline (4) and reverse (7), as the machine's .k1, .k4 and .k2 (together, kMark);
+                         no colours, so 31 or 35 alone show nothing; ESC [ K (erase to the end of the line) leaves nothing to see before the text */
+  var o='',on='z',b=0,u=0,r=0;
+  String(s).replace(/\u001b\[([0-9;]*)([A-Za-z])|[^\u001b]+|\u001b/g,function(x,p,f){
+    if(f===undefined){var k=P.kMark(b,u,r,0)||'z';if(k!==on){o+='\u0005'+k;on=k}o+=x;return ''}
+    if(f==='m')(p===''?['0']:p.split(';')).forEach(function(n){n=+n;if(!n)b=u=r=0;else if(n===1)b=1;else if(n===4)u=1;else if(n===7)r=1;else if(n===22)b=0;else if(n===24)u=0;else if(n===27)r=0});
+    return '';
+  });
+  return on==='z'?o:o+'\u0005z';
+}
+function grepColors(w){ /* grep 3.11's --color=WHEN: always (yes, force), never (no, none), or auto (tty, if-tty, or no WHEN) when TERM is set and not dumb and
+                          the output is the terminal. Its colours: the defaults, GREP_COLOR's (only digits and ;) for ms and mc, which warns that it
+                          is deprecated when it is still in use once GREP_COLORS has been read (parse_grep_colors: name=value pairs apart by :, a value
+                          only digits and ;, a name it does not know passed over, and the rest left at the first thing out of place). null: none */
+  var on=!w||/^(never|no|none)$/i.test(w)?0:/^(always|yes|force)$/i.test(w)?1:2;
+  if(on===2)on=P.env.TERM&&P.env.TERM!=='dumb'&&!P.piped()?1:0;
+  if(!on)return null;
+  var C={ms:'01;31',mc:'01;31',sl:'',cx:'',fn:'35',ln:'32',bn:'32',se:'36',rv:false,ne:false,glass:!P.piped()},old=P.env.GREP_COLOR,from={};
+  if(old&&/^[;0-9]+$/.test(old)){C.ms=C.mc=old;from.ms=from.mc=true}
+  var g=P.env.GREP_COLORS||'',name='',val=null;
+  function cap(){
+    if(/^(ms|mc|sl|cx|fn|ln|bn|se|mt)$/.test(name)&&val!==null){C[name==='mt'?'ms':name]=val;from[name==='mt'?'ms':name]=false}
+    if(name==='mt'){C.mc=C.ms;from.mc=from.ms}else if(name==='rv')C.rv=true;else if(name==='ne')C.ne=true;
+  }
+  for(var i=0;g&&i<=g.length;i++){var c=g.charAt(i);
+    if(i===g.length||c===':'){cap();name='';val=null;continue}
+    if(c==='='){if(name===''||val!==null)break;val='';continue}
+    if(val===null)name+=c;else if(/[;0-9]/.test(c))val+=c;else break;
+  }
+  if(from.ms||from.mc)P.typeLine("grep: warning: GREP_COLOR='"+old+"' is deprecated; use GREP_COLORS='mt="+old+"'",'err');
+  return C;
+}
+function ereBre(p){ /* GNU's -E: an extended expression as the same thing in GNU's basic syntax, which greSrc reads: ( ) | + ? { } are the
+                      operators and \( \) \| \+ \? \{ \} the characters themselves, the other way round from the basic ones; [ ] as it is */
+  var o='';
+  for(var i=0;i<p.length;i++){
+    var c=p.charAt(i);
+    if(c==='['){var j=i+1;if(p.charAt(j)==='^')j++;if(p.charAt(j)===']')j++;
+      for(;j<p.length&&p.charAt(j)!==']';j++)if(p.charAt(j)==='['&&/^\[[:.=]/.test(p.slice(j))){var e=p.indexOf(p.charAt(j+1)+']',j+2);if(e>0)j=e+1}
+      o+=p.slice(i,j+1);i=j;continue}
+    if(c==='\\'){var n=p.charAt(++i);o+=/[()|+?{}]/.test(n)?n:'\\'+n;continue}
+    if(c==='{'&&!/^\{\d*,?\d*\}/.test(p.slice(i))){o+='{';continue} /* not a count: GNU's takes it as the character */
+    o+=/[()|+?{}]/.test(c)?'\\'+c:c;
+  }
+  return o;
 }
 function grepRe(o,lit){ /* the pattern those words give (pieces: its patterns' sources, one by one), or what is wrong with it thrown */
-  var gnu=P.profile.bash,fl=o.fl,pats=o.pats,one=function(p){return gnu&&/F/.test(fl)?p.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&'):greSrc(p,gnu,gnu||P.profile.sysv,lit)}; /* GNU's -F: the pattern as it is */
+  var gnu=P.profile.bash,fl=o.fl,pats=o.pats,one=function(p){return gnu&&/F/.test(fl)?p.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&'):greSrc(gnu&&/E/.test(fl)?ereBre(p):p,gnu,gnu||P.profile.sysv,lit)}; /* GNU's -F: the pattern as it is */
   var off=0; /* each -e's groups: \1 in the second pattern is its own first group, after the first pattern's */
   var pieces=pats?pats.map(function(p){var r=reShift(one(p),off);off+=r.n;return r.s}):[one(o.rest[0])];
   var re=P.safeRe(pats?(pieces.length?pieces.map(function(x){return '(?:'+x+')'}).join('|'):'(?!)'):pieces[0],/i/.test(fl)?'i':''); /* several: any of them */
@@ -385,10 +569,16 @@ function grepAlts(re){ /* -o prints the longest of the alternatives that match w
   if(!BREF.test(re.source))return A.length>200?null:A.map(function(a){return P.safeRe(a,f)});
   return A.length>16?null:A.map(function(a,k){return P.safeRe(A.map(function(b,i){return i===k?b:'(?!)'+b}).join('|'),f)});
 }
+function irixIll(w){ /* SVR3's grep.c, as IRIX 4.0.5's grep(1) lists: getopt(argc, argv, "blcnsvi"); each other letter before the pattern
+                       is libc's "illegal option", and then grep gives its usage line and status 2. The letters it does not know */
+  var o=[];
+  if(P.profile.irix)for(var i=0;i<w.length&&w[i]!=='--'&&/^-./.test(w[i]);i++)for(var j=1;j<w[i].length;j++)if('blcnsvi'.indexOf(w[i].charAt(j))<0)o.push(w[i].charAt(j));
+  return o;
+}
 P.grepPlan=function(w){ /* for the shell, which works out what a grep in a pipe lets through: its letters, files and which lines, as grep itself reads them; null where grep would only complain */
-  var o=grepOpts(w,true);
+  var o=irixIll(w).length?null:grepOpts(w,true);
   if(!o||!o.rest.length)return null;
-  try{var g=grepSet(o);return {re:g.re,test:function(l){return g.re.test(l)&&(!g.also||g.also.test(l))},fl:o.fl,files:o.rest.slice(1)}}catch(e){return null}
+  try{var g=grepSet(o);return {re:g.re,test:function(l){return g.re.test(l)&&(!g.also||g.also.test(l))},fl:o.fl,files:o.rest.slice(1),ctx:o.A>=0||o.B>=0}}catch(e){return null}
 };
 function reShift(src,off){ /* a RegExp source's backreferences moved on by off groups, and how many groups it has */
   var o='',n=0,cl=false;
@@ -483,7 +673,9 @@ cmd('grep','search for a pattern','grep [ -cinv ] pattern [ file ... ]',function
     sys5?'-s   error messages about files that do not exist or cannot be read are suppressed.':'-s   silent mode: nothing is printed (except error messages), only the status.'].concat(bsd?[
     '-h   do not print filename headers with output lines.']:[])];
 },function(a,raw,words){
-  if(P.profile.v7||P.profile.bsd43){v7grep(words.slice(1));return}
+  if(P.profile.v7||P.profile.bsd43){v7grep(words.slice(1),words[0]);return}
+  var ill=irixIll(words.slice(1));
+  if(ill.length){ill.forEach(function(c){P.typeLine(words[0]+': illegal option -- '+c,'err')});P.typeLine('Usage: grep -blcnsvi pattern file . . .','err');P.queue(function(){P.status(2)});return}
   var o=grepOpts(words.slice(1),false),re;
   if(!o)return;
   var fl=o.fl,rest=o.rest,pats=o.pats;
@@ -494,7 +686,7 @@ cmd('grep','search for a pattern','grep [ -cinv ] pattern [ file ... ]',function
     else P.typeLine('usage: '+P.man.grep.syn);
     return;
   }
-  var set;
+  var C=gnu?grepColors(o.color):null,set; /* --color: the SGR sequences around each part of a line, or null */
   try{set=grepSet(o);re=set.re}catch(e){if(gnu&&(e==='Invalid range end'||e==='Invalid back reference')){P.typeLine('grep: '+e,'err');P.queue(function(){P.status(2)});return} /* GNU's, from regerror */P.typeLine('grep: bad pattern '+(pats?pats.join(' '):rest[0]),'err');return}
   /* the files in turn, each line with its file's name when there are more than one (and no -h). A file it cannot open: V7's grep
      says so and stops there (status 2); 4.3BSD's, System V's (IRIX) and GNU's go on, and end with status 2 all the same. -s: V7's
@@ -502,20 +694,59 @@ cmd('grep','search for a pattern','grep [ -cinv ] pattern [ file ... ]',function
      nothing and stops at the first match, which makes the status 0 whatever went wrong */
   var v7=!gnu&&!P.profile.csh,sys5=!gnu&&P.profile.sysv,S=/s/.test(fl);
   var quiet=gnu?/q/.test(fl):S&&!sys5,hush=S&&(gnu||sys5),F=rest.slice(1),many=F.length>1&&!((gnu||P.profile.perror)&&/h/.test(fl)),total=0,bad=false;
-  var all=only?P.safeRe(set.out.source,re.flags+'g'):null,alts=only&&gnu?grepAlts(set.out):null,also=set.also,v=/v/.test(fl),num=/n/.test(fl),cnt=/c/.test(fl); /* all: each line's exec runs to its null, which leaves lastIndex at 0 for the next */
+  if(gnu&&/[xw]/.test(fl)){ /* -x: the whole line; -w: with no word character either side */
+    var wrap=function(r){return r&&P.safeRe(/x/.test(fl)?'^(?:'+r.source+')$':'(?<![A-Za-z0-9_])(?:'+r.source+')(?![A-Za-z0-9_])',r.flags)};
+    var pcs=re.pieces;set={re:wrap(set.re),also:wrap(set.also),out:wrap(set.out)};re=set.re;re.pieces=pcs.map(function(x){return wrap({source:x,flags:''}).source});set.out.pieces=re.pieces;
+  }
+  var max=gnu?o.max:-1,names=gnu&&/[lL]/.test(fl)?(/l/.test(fl)?'l':'L'):''; /* -m NUM: no more than that a file; -l, -L: only the names of the files that have one, or none */
+  if(names)many=false;
+  if(gnu&&/H/.test(fl))many=true;
+  if(gnu&&/[rR]/.test(fl)){ /* GNU's -r and -R: each folder named (the working directory when none is, its files then named without ./) searched
+                               through in its directory's order; -r follows a symbolic link only when it is named, -R everywhere */
+    var deref=/R/.test(fl),none=!F.length,EX=[],dirs=false;
+    (none?['.']:F).forEach(function(x){
+      var nd=x==='-'?null:P.find(P.fold(x));
+      if(!nd||nd.type!=='d'){EX.push(x);return}
+      dirs=true;
+      (function walk(d,path){
+        if(d.prot||!P.may(d,'r')){EX.push(path);return} /* the loop below says Permission denied */
+        P.diskNames(d).forEach(function(k){
+          if(k==='.'||k==='..')return;
+          var c=d.kids[k];if(!c)return;
+          var p=(none&&path==='.'?'':path.replace(/\/+$/,'')+'/')+k;
+          if(c.type==='l'&&!deref)return;
+          var t=c.type==='l'?P.find(p):c;
+          if(!t)return;
+          if(t.type==='d')walk(t,p);else if(!t.dev)EX.push(p);
+        });
+      })(nd,x);
+    });
+    F=EX;if(dirs&&!/h/.test(fl))many=true;
+    if(!F.length){P.status(1);return} /* nothing to read in the folders: no match */
+  }
+  var all=only||C?P.safeRe(set.out.source,re.flags+'g'):null,alts=(only||C)&&gnu?grepAlts(set.out):null,also=set.also,v=/v/.test(fl),num=/n/.test(fl),cnt=/c/.test(fl); /* all: each line's exec runs to its null, which leaves lastIndex at 0 for the next */
+  /* GNU's context (-A, -B, -C): the lines after and before each selected one, with - where : would be; -- (or --group-separator's)
+     between groups that do not touch, in a file or from one file to the next, once there is any -A, -B or -C, even of 0. After
+     -m's last line its lines after are printed all the same, matching or not. Not with -c, -l, -L or -q. -b: the byte offset of
+     the line, or with -o of the part (grep.c 3.11: prtext, prpending, print_line_head) */
+  var ctx=gnu&&!cnt&&!names&&!quiet&&(o.A>=0||o.B>=0),after=ctx?Math.max(o.A,0):0,before=ctx?Math.max(o.B,0):0,byt=gnu&&/b/.test(fl),used=false;
+  function u8(s){var n=0;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c<128)n++;else if(c<2048)n+=2;else if(c>=0xd800&&c<0xdc00&&/[\udc00-\udfff]/.test(s.charAt(i+1))){n+=4;i++}else n+=3}return n}
   function scan(L,name){
-    var hits=[],n=0,pre=name!==undefined&&many?name+':':'';
-    for(var i=0;i<L.length;i++){
-      var l=L[i];
-      var hit=re.test(l)&&(!also||also.test(l));
-      if((re.overflow||also&&also.overflow)&&gnu){dead=true;break}
-      if(hit===v)continue;
-      n++;
-      if(quiet&&gnu)break;
-      var at=pre+(num?(i+1)+':':'');
-      if(!only){hits.push(at+l);continue}
-      if(v)continue; /* -v -o: the lines that do not match have no matching part to print */
-      var ovf=false;
+    var hits=[],n=0,pre=name!==undefined&&many?name:null,last=-1,pend=0,off=0,offs=[];
+    if(byt)for(var k=0;k<L.length;k++){offs.push(off);off+=u8(L[k])+1}
+    function head(i,sep,at){var s=sg(C&&C.se,sep);return (pre!==null?sg(C&&C.fn,pre)+s:'')+(num?sg(C&&C.ln,String(i+1))+s:'')+(byt?sg(C&&C.bn,String(offs[i]+(at?u8(L[i].slice(0,at)):0)))+s:'')}
+    function ctxLine(i){if(!only)hits.push(head(i,'-')+paint(L[i],false));else if(v)parts(i,'-')} /* -o: a line about it prints its matching parts only where they are what -v leaves out */
+    function paint(l,sel){ /* prline: with --color, the matching parts of a line that matches (a selected one, or with -v one about it) in ms or mc, and the rest
+                              in sl or cx (rv: the other way round with -v) */
+      if(!C)return l;
+      var lc=sel!==(v&&C.rv)?C.sl:C.cx,mc=sel?C.ms:C.mc,o='',cur=0;
+      if(sel!==v&&mc)spans(l).forEach(function(p){o+=sgOn(lc)+l.slice(cur,p[0])+sg(mc,l.substr(p[0],p[1]));cur=p[0]+p[1]}); /* print_line_middle */
+      if(lc){var e=l.length-(/\r$/.test(l)?1:0);if(e>cur){o+=sg(lc,l.slice(cur,e));cur=e}} /* print_line_tail: up to a CR before the newline */
+      return o+l.slice(cur);
+    }
+    function parts(i,sep){var l=L[i];spans(l).forEach(function(p){hits.push(head(i,sep,p[0])+sg(C&&(sep===':'?C.ms:C.mc),l.substr(p[0],p[1])))})} /* -o: each matching part of line i on its own line */
+    function spans(l){ /* the parts of l that match, [start, length]: each the leftmost from where the last ended, and the longest there; an empty one is not one */
+      var ovf=false,S=[];
       if(alts){ /* each alternative's next match from where the last one printed ended, looked for again only once that is passed: the leftmost start, and the longest there */
         for(var pos=0,nx=alts.map(function(){return -1}),ln=[];pos<=l.length&&!ovf;){
           var st=Infinity,len=0;
@@ -525,35 +756,59 @@ cmd('grep','search for a pattern','grep [ -cinv ] pattern [ file ... ]',function
           }
           if(st===Infinity)break;
           if(!len){pos=st+1;continue} /* an empty one is not printed */
-          hits.push(at+l.substr(st,len));pos=st+len;
+          S.push([st,len]);pos=st+len;
         }
       }
-      else for(var m;(m=all.exec(l));){if(!m[0]){all.lastIndex++;continue}hits.push(at+m[0])} /* each match on its own line; an empty one is not printed. exec's null leaves lastIndex at 0 */
-      if((all.overflow||ovf)&&gnu){dead=true;break}
+      else for(var m;(m=all.exec(l));){if(!m[0]){all.lastIndex++;continue}S.push([m.index,m[0].length])} /* an empty one is not printed. exec's null leaves lastIndex at 0 */
+      if((all.overflow||ovf)&&gnu)dead=true;
+      return S;
     }
+    for(var i=0;i<L.length&&n!==max&&!dead;i++){
+      var l=L[i];
+      var hit=re.test(l)&&(!also||also.test(l));
+      if((re.overflow||also&&also.overflow)&&gnu){dead=true;break}
+      if(hit===v){if(pend&&last===i){ctxLine(i);last++;pend--}continue}
+      n++;
+      if(quiet&&gnu||names)break;
+      var from=Math.max(last<0?0:last,i-before);
+      if(ctx&&used&&from!==last&&o.sep!==null)hits.push(sg(C&&C.se,o.sep));
+      for(;from<i;from++)ctxLine(from);
+      last=i+1;pend=after;used=true;
+      if(!only){hits.push(head(i,':')+paint(l,true));continue}
+      if(v)continue; /* -v -o: the lines that do not match have no matching part to print */
+      parts(i,':');
+      if(dead)break;
+    }
+    for(;pend&&!dead&&last<L.length;last++,pend--)ctxLine(last); /* after -m's last */
     total+=n;
-    if(!quiet&&!(dead&&cnt)){if(cnt)P.typeLine(pre+n);else P.say(hits)}
+    if(names){if(!quiet&&!n===(names==='L'))P.typeLine(vt(sg(C&&C.fn,name===undefined?'(standard input)':name)))}
+    else if(!quiet&&!(dead&&cnt)){if(cnt)P.typeLine(vt((pre!==null?sg(C&&C.fn,pre)+sg(C&&C.se,':'):'')+n));else P.say(C&&C.glass?hits.map(vt):hits)}
     if(dead){P.typeLine('grep: memory exhausted','err');stop=true} /* the matcher's budget spent (regexec's REG_ESPACE): GNU's xalloc_die, after what it has printed */
     return n;
   }
-  var stop=false,dead=false;
-  if(!F.length){P.input([],function(L){var n=scan(L);if(dead)P.queue(function(){P.status(2)});else P.status(n?0:1)});return}
+  function sgOn(c){return c?'\u001b['+c+'m'+(C.ne?'':'\u001b[K'):''} /* sgr_start, "\33[%sm\33[K" (ne: without the \33[K) */
+  function sg(c,t){return c?sgOn(c)+t+(C.ne?'\u001b[m':'\u001b[m\u001b[K'):t} /* t in colour c, then sgr_end */
+  function vt(s){return C&&C.glass?sgrGlass(s):s} /* to the terminal: as it shows the codes */
+  var stop=false,dead=false,lab=o.label!==null&&o.label!==undefined?o.label:'(standard input)'; /* --label: standard input's name */
+  if(!F.length){P.input([],function(L){var n=scan(L,lab);if(dead)P.queue(function(){P.status(2)});else P.status(n?0:1)});return}
   F.forEach(function(x){P.queue(function(){ /* in turn: GNU's - may wait for the keyboard */
     if(stop)return;
-    if(gnu&&x==='-'){P.input([],function(L){if(scan(L,'(standard input)')&&quiet)stop=true});return}
+    if(gnu&&x==='-'){P.input([],function(L){if(scan(L,lab)&&quiet)stop=true});return}
     var fx=P.fold(x),nd=P.unread(P.find(fx));
     if(!nd||nd.type==='d'||nd.prot){if(!hush)P.input([fx],function(){});bad=true;if(v7)stop=true;return}
     if(scan(P.text(nd),x)&&quiet&&gnu)stop=true;
   })});
   P.queue(function(){P.status(dead||bad&&!(gnu&&quiet&&total)?2:total?0:1)}); /* after its messages, which would make it 1 */
-},function(p){return p.v7||p.bsd43}); /* V7's grep has a -h of its own, and 4.3BSD's /usr/ucb/grep says it does not know it */
-function v7grep(w){ /* V7's grep.c: one flag a word (its second character), -y -h -s -v -b -l -c -n and -e; no pattern, status 2 and nothing said.
+},function(p){return p.v7||p.bsd43||p.bash}); /* V7's grep has a -h of its own, and 4.3BSD's /usr/ucb/grep says it does not know it; GNU's prints its own --help */
+function v7grep(w,w0){ /* V7's grep.c: one flag a word (its second character), -y -h -s -v -b -l -c -n and -e; no pattern, status 2 and nothing said.
                      4.3BSD's /bin/grep is the same program, with -i for -y and -w for whole words, and a file it cannot open perror()'d and passed by (status 2);
-                     /usr/ucb/grep, which a path finds first, says the same, but reads its flags as below */
-  var i=0,fl={},re,bsd=P.profile.bsd43;
+                     /usr/ucb/grep, which a path finds first, says the same, but reads its flags as below. Which of the two runs is the file the
+                     word names (real 4.3BSD under simh: grep -A2 5 n said grep: unknown flag twice and went on; /bin/grep, ./grep in /bin, or grep
+                     with /bin first in path said it once, status 2; so did a copy of /bin/grep, which cp leaves the same size) */
+  var i=0,fl={},re,bsd=P.profile.bsd43,ucb=bsd&&!P.isProg(P.ranFrom(w0||'grep'),'/bin/grep');
   function st(n){P.queue(function(){P.status(n)})}
   for(;i<w.length&&w[i].charAt(0)==='-';i++){
-    if(bsd){ /* ucb/grep.c, which the path finds first: every letter of the word in turn; one it does not know (-h among them) is said and
+    if(ucb){ /* ucb/grep.c, which the path finds first: every letter of the word in turn; one it does not know (-h among them) is said and
                 passed over (real 4.3BSD under simh: grep -h red d d said grep: unknown flag, then the lines with d: before each) */
       var cs=w[i].slice(1),ee=false;
       for(var j=0;j<cs.length;j++){var cj=cs.charAt(j);if(cj==='e'){ee=true;break}if('vbiylcwsn'.indexOf(cj)<0){P.typeLine('grep: unknown flag','err');continue}fl[cj==='i'?'y':cj]=true}
@@ -567,7 +822,7 @@ function v7grep(w){ /* V7's grep.c: one flag a word (its second character), -y -
   }
   if(i>=w.length){st(2);return}
   var pat=w[i],F=w.slice(i+1),nfile=F.length;
-  if(fl.y&&!bsd){ /* each small letter outside [ ] becomes [Xx] */
+  if(fl.y&&!ucb){ /* each small letter outside [ ] becomes [Xx] (real 4.3BSD: /bin/grep -i B found ABC and not abc) */
     var y='';
     for(var k=0;k<pat.length;){
       var ch=pat.charAt(k);
@@ -579,12 +834,12 @@ function v7grep(w){ /* V7's grep.c: one flag a word (its second character), -y -
     pat=y;
   }
   try{re=grepSet({fl:'',rest:[pat],pats:null}).re}catch(e){P.typeLine('grep: RE error','err');st(2);return}
-  if(fl.y&&bsd)re=P.safeRe(re.source,re.flags.replace('i','')+'i'); /* /usr/ucb/grep, first along the path: -i folds the case of the line and the pattern alike */
+  if(fl.y&&ucb)re=P.safeRe(re.source,re.flags.replace('i','')+'i'); /* /usr/ucb/grep, first along the path: -i folds the case of the line and the pattern alike */
   if(fl.w)re=P.safeRe('(?<![A-Za-z0-9_])(?:'+re.source+')(?![A-Za-z0-9_])',re.flags); /* -w: CBRC before the pattern and CLET after it, a letter, digit or _ on neither side */
   var succ=false,dead=false;
   function scan(L,name){ /* execute(): each line; succeed() for each one that matches (or not, with -v) */
-    var tln=0,off=0,O=[];
-    for(var j=0;j<L.length;j++){
+    var tln=0,off=0,O=[],end=L.open?L.length-1:L.length; /* a last line with no newline: getc() meets EOF before its \n, and execute() returns without trying it */
+    for(var j=0;j<end;j++){
       var l=L[j];off+=l.length+1;
       if(re.test(l)===!!fl.v)continue;
       succ=true;
@@ -600,7 +855,8 @@ function v7grep(w){ /* V7's grep.c: one flag a word (its second character), -y -
   F.forEach(function(x){P.queue(function(){
     if(dead)return;
     var n=P.unread(P.find(x));
-    if(!n||n.prot){if(bsd){P.typeLine(x+': '+(n?'Permission denied':P.why(x)),'err');bad=true;return}P.typeLine("grep: can't open "+x,'err');dead=true;return} /* errexit: grep stops there; 4.3BSD's perror(file), and on */
+    if(!n||n.prot){if(bsd){P.typeLine(x+': '+(n?'Permission denied':P.why(x)),'err');bad=true;if(fl.c)P.say([(nfile>1?x+':':'')+0]);return}P.typeLine("grep: can't open "+x,'err');dead=true;return} /* errexit: grep stops there;
+      4.3BSD's perror(file), and on, reading nothing for it: -c counts 0 (real 4.3BSD, both greps: nosuch:0) */
     scan(n.type==='d'?[]:P.text(n),x);
   })});
   var bad=false;
@@ -614,11 +870,14 @@ cmd('wc','count lines, words and characters','wc [ -lwc ] [ name ... ]',function
   return [null,['prints how many lines, words and characters, for each name and, for more than one, in total. with no name, reads the standard input.','',
     'the options l, w and c may be used in any combination to specify that a subset of lines, words and characters are to be reported. they are given together, after one -: wc -lw.']];
 },function(a){
-  function counts(L){ /* newlines, words and bytes: a last line with no newline is no line */
-    var words=0,chars=0,x=L.open?1:0;
+  function counts(L){ /* newlines, words and bytes: a last line with no newline is no line. -c counts bytes: a character past ASCII is
+                          the bytes of its UTF-8, as the terminal sends it; the machine's own reckoning of a file's bytes when it has one */
+    var words=0,chars=0,x=L.open?1:0,B=P.debian&&P.debian.bytesOf;
     L.forEach(function(l){var t=l.trim();if(t)words+=t.split(/\s+/).length;chars+=l.length+1});
+    if(B)chars=B(L).length+x;else if(L.some(function(l){return /[^\x00-\x7f]/.test(l)}))chars+=L.reduce(function(n,l){return n+utf8(l).length-l.length},0);
     return {l:L.length-x,w:words,c:chars-x};
   }
+  function utf8(s){try{return unescape(encodeURIComponent(s))}catch(e){return unescape(encodeURIComponent(s.replace(/[\ud800-\udfff]/g,'\ufffd')))}}
   if(!P.profile.bash){ /* wc.c of V7, 4.3BSD and System V: a row for each file it could open, in the order of the option's letters, and a
                           total after more than one name. The options: V7 and System V take only the first word, 4.3BSD each in turn,
                           the last winning. Columns: V7 "%7ld", "%7ld " and "%7ld" for l, w and c; 4.3BSD " %7ld"; System V (IRIX) "%7ld" */
@@ -631,13 +890,22 @@ cmd('wc','count lines, words and characters','wc [ -lwc ] [ name ... ]',function
                                    its raw entries, ., .. and the rest, counted as wc.c counts bytes. V7: 16 to an entry (a 2-byte inode, ls -i's,
                                    and a 14-byte name). 4.3BSD (sys/dir.h): struct direct, a 4-byte d_ino, 2-byte d_reclen and d_namlen (the VAX's
                                    byte order), the name and a NUL padded to 4 bytes (DIRSIZ), in DIRBLKSIZ (512) blocks that no entry crosses: the
-                                   last entry of a block takes the rest of it, so the size is whole blocks. IRIX 4's EFS has its own block layout,
-                                   which no source here settles: it is given 4.3BSD's */
+                                   last entry of a block takes the rest of it, so the size is whole blocks. IRIX 4's EFS: P.efsDir's blocks */
       var c={l:0,w:0,c:0},tok=false,N=['.','..'].concat(Object.keys(d.kids)),R=[],used=0;
       function put(x){c.c++;if(x>32&&x<127){if(!tok)c.w++;tok=true;return}if(x===10)c.l++;else if(x!==32&&x!==9)return;tok=false}
       if(v7){N.forEach(function(nm){
         var ino=P.ino(nm),b=[ino&255,ino>>8&255];
         for(var i=0;i<14;i++)b.push(i<nm.length?nm.charCodeAt(i)&255:0);
+        b.forEach(put);
+      });return c}
+      if(P.profile.irix){P.efsDir(N).forEach(function(blk){
+        var b=new Array(512).fill(0),top=512,sl=[];
+        blk.forEach(function(nm){ /* the first name at the block's end, each next one below it */
+          var len=5+nm.length+1&~1,ino=P.ino(nm);top-=len;sl.push(top>>1);
+          b[top]=ino>>>24;b[top+1]=ino>>16&255;b[top+2]=ino>>8&255;b[top+3]=ino&255;b[top+4]=nm.length;
+          for(var i=0;i<nm.length;i++)b[top+5+i]=nm.charCodeAt(i)&255;
+        });
+        b[0]=0xbe;b[1]=0xef;b[2]=top>>1;b[3]=sl.length;sl.forEach(function(o,i){b[4+i]=o});
         b.forEach(put);
       });return c}
       N.forEach(function(nm){
@@ -667,44 +935,250 @@ cmd('wc','count lines, words and characters','wc [ -lwc ] [ name ... ]',function
   }
   /* GNU wc: a row for each file, and a total for more than one. The width (compute_number_width) is 1 for one count of one file,
      else that of the regular files' total size, and at least 7 when one is not a regular file (a directory, a pipe, the terminal) */
-  var fl=flags(a),F=operands(a),want=[!fl||/l/.test(fl),!fl||/w/.test(fl),!fl||/c/.test(fl)];
-  function picked(L){var c=counts(L);return [c.l,c.w,c.c].filter(function(n,i){return want[i]})} /* the counts asked for, in that order */
-  var one=want.filter(Boolean).length===1,S=P.stdin(),width=1,total=[0,0,0].slice(0,want.filter(Boolean).length),bad=false;
-  if(!(one&&F.length<2)){
+  var fl=flags(a),F=operands(a);
+  var g=gnuOpts('wc',a,'clLmw',['bytes:0c','chars:0m','lines:0l','words:0w','debug:0debug','files0-from:1files0','max-line-length:0L','total:1total','help:0help','version:0version'],1); /* coreutils 9.7's wc */
+  if(!g)return;fl=g.fl;F=g.files;
+  var tm=g.v.total?argmatch('wc','total',g.v.total[g.v.total.length-1],['auto','always','only','never']):0; /* --total=WHEN */
+  if(tm<0)return;
+  var any=/[lwmcL]/.test(fl),want=[!any||/l/.test(fl),!any||/w/.test(fl),/m/.test(fl),!any||/c/.test(fl),/L/.test(fl)]; /* lines, words, chars, bytes, max-line-length: in that order */
+  function more(L,c){ /* -m: the characters (a byte that makes none, not counted); -L: the widest line, a tab to the next multiple of 8 */
+    var B=P.debian&&P.debian.bytesOf,s=L.join('\n')+(L.length&&!L.open?'\n':''),w=0,pos=0;
+    if(B){var u=B(L);s='';c.m=0;for(var i=0;i<u.length;i++)if((u[i]&0xc0)!==0x80)c.m++;try{s=new TextDecoder().decode(u)}catch(e){}}
+    else c.m=Array.from(s).length;
+    Array.from(s).forEach(function(ch){
+      if(ch==='\n'||ch==='\r'||ch==='\f'){w=Math.max(w,pos);pos=0}else if(ch==='\t')pos+=8-pos%8;else if(/[^\x00-\x1f\x7f-\x9f]/.test(ch))pos++});
+    c.L=Math.max(w,pos);return c}
+  function picked(L){var c=counts(L);if(want[2]||want[4])more(L,c);return [c.l,c.w,c.m,c.c,c.L].filter(function(n,i){return want[i]})} /* the counts asked for, in that order */
+  var one=want.filter(Boolean).length===1,S=P.stdin(),width=1,total=[0,0,0,0,0].slice(0,want.filter(Boolean).length),bad=false,mx=want.slice(0,4).filter(Boolean).length;
+  if(!(one&&F.length<2)&&tm!==2){ /* --total=only: no padding */
     var size=0,min=1;
     if(!F.length){if(S&&S.from&&S.from.type!=='d')size=P.fsize(S.from);else min=7}
     F.forEach(function(x){var n=P.find(x);if(!n)return;if(n.type==='d'||n.dev)min=7;else size+=P.fsize(n)});
     width=Math.max(min,String(size).length);
   }
-  function row(c,name){P.typeLine(c.map(function(n,i){return (i?' ':'')+String(n).padStart(width)}).join('')+(name!==undefined?' '+name:''))}
-  function add(c){c.forEach(function(n,i){total[i]+=n})}
-  if(!F.length){P.input([],function(L){row(picked(L))});return}
+  function row(c,name){if(tm===2&&name!=='')return;P.typeLine(c.map(function(n,i){return (i?' ':'')+String(n).padStart(width)}).join('')+(name?' '+name:''))}
+  function add(c){c.forEach(function(n,i){total[i]=want[4]&&i===mx?Math.max(total[i],n):total[i]+n})} /* -L's total is the widest */
+  function sum(){if(tm===1||tm===2||!tm&&F.length>1)row(total,tm===2?'':'total')}
+  if(!F.length){P.input([],function(L){var c=picked(L);add(c);row(c);sum()});return}
   F.forEach(function(x){P.queue(function(){
     var n=P.unread(P.find(x));
     if(!n||n.prot){P.typeLine('wc: '+x+': '+(!n?'No such file or directory':'Permission denied'),'err');bad=true;return}
     if(n.type==='d'){row(total.map(function(){return 0}),x);P.typeLine('wc: '+x+': Is a directory','err');bad=true;return} /* it counts what it read, nothing, then says why it stopped */
     var c=picked(P.text(n));add(c);row(c,x);
   })});
-  P.queue(function(){if(F.length>1)row(total,'total');P.status(bad?1:0)});
+  P.queue(function(){sum();P.status(bad?1:0)});
 });
+var SORTLONG=['ignore-leading-blanks:0b','check:2check','compress-program:1compress','debug:0debug','dictionary-order:0d','ignore-case:0f','files0-from:1files0','general-numeric-sort:0g',
+  'ignore-nonprinting:0i','key:1k','merge:0m','month-sort:0M','numeric-sort:0n','human-numeric-sort:0h','version-sort:0V','random-sort:0R','random-source:1random','sort:1sort','output:1o','reverse:0r',
+  'stable:0s','batch-size:1batch','buffer-size:1S','field-separator:1t','temporary-directory:1T','unique:0u','zero-terminated:0z','parallel:1parallel','help:0help','version:0version']; /* coreutils 9.7's sort, in its order (sort --= on trixie) */
 cmd('sort','sort lines','sort [ -nru ] [ file ... ]','sorts the lines. -r backwards, -n by number, -u dropping repeats.',function(a){
-  var fl=flags(a);
-  P.input(operands(a),function(L){
+  var fl=flags(a),F=operands(a);
+  if(P.profile.bash){var g=gnuOpts('sort',a,'bcCdfghik:mMno:rRsS:t:T:uVy:z',SORTLONG,2);if(g)gnuSort(g);return} /* GNU's: what it does not know is a usage error, status 2 */
+  P.input(F,function(L){
     var S=L.slice().sort(/n/.test(fl)?function(x,y){return (parseFloat(x)||0)-(parseFloat(y)||0)}:function(x,y){return x<y?-1:x>y?1:0});
     if(/r/.test(fl))S.reverse();
     if(/u/.test(fl))S=S.filter(function(l,i){return !i||l!==S[i-1]});
-    P.say(S);
+    P.say(rawAs(L,S));
   });
 });
+function gnuSort(g){ /* coreutils 9.7's sort.c: keys (-k POS1[,POS2], fields split by -t's character or at each run of blanks), their ordering
+                        options (b d f g h i M n r, a key's own or else the global ones), the whole line compared last as a last resort
+                        (not with -s or -u), -u keeping the first of lines whose keys compare equal, -c/-C, and -o written once all is read */
+  function bad(m){P.typeLine('sort: '+m,'err');P.queue(function(){P.status(2)});return null}
+  function q(x){return '\u2018'+x+'\u2019'} /* quote() in the UTF-8 locale */
+  function order(s,k,end){ /* set_ordering: the option letters at s; the rest of s */
+    for(var i=0;i<s.length;i++){var c=s.charAt(i);
+      if(c==='b'){if(end!==1)k.sb=true;if(end!==0)k.eb=true}else if(c==='d')k.ign='d';else if(c==='i'){if(!k.ign)k.ign='i'}
+      else if(/[fghMnRrV]/.test(c))k[c]=true;else return s.slice(i)}
+    return '';
+  }
+  function plain(k){return !(k.ign||k.f||k.sb||k.eb||k.g||k.h||k.M||k.n||k.R||k.V)} /* default_key_compare */
+  var G={},T=null,keys=[],fl=g.fl,i;
+  order(fl.replace(/[^bdfghiMnRrV]/g,''),G,2);
+  if(!(g.v.t||[]).every(function(t){
+    if(t==='')return bad('empty tab');
+    if(t.length>1&&t!=='\\0')return bad('multi-character tab '+q(t));
+    t=t==='\\0'?'\0':t;if(T!==null&&T!==t)return bad('incompatible tabs');T=t;return true;
+  }))return;
+  for(i=0;g.v.k&&i<g.v.k.length;i++){ /* -k: field and character counts from 1; ,F alone (or F.0) is the whole of field F */
+    var sp=g.v.k[i],k={},m=/^(\d*)(.*)$/.exec(sp),r;
+    if(m[1]==='')return bad('invalid number at field start: invalid count at start of '+q(sp));
+    k.sw=+m[1]-1;if(k.sw<0)return bad('field number is zero: invalid field specification '+q(sp));
+    r=m[2];k.sc=0;
+    if(r.charAt(0)==='.'){m=/^\.(\d*)(.*)$/.exec(r);if(m[1]==='')return bad("invalid number after '.': invalid count at start of "+q(r.slice(1)));
+      k.sc=+m[1]-1;if(k.sc<0)return bad('character offset is zero: invalid field specification '+q(sp));r=m[2]}
+    r=order(r,k,0);k.ew=-1;k.ec=0;
+    if(r.charAt(0)===','){m=/^,(\d*)(.*)$/.exec(r);if(m[1]==='')return bad("invalid number after ',': invalid count at start of "+q(r.slice(1)));
+      k.ew=+m[1]-1;if(k.ew<0)return bad('field number is zero: invalid field specification '+q(sp));r=m[2];
+      if(r.charAt(0)==='.'){m=/^\.(\d*)(.*)$/.exec(r);if(m[1]==='')return bad("invalid number after '.': invalid count at start of "+q(r.slice(1)));k.ec=+m[1];r=m[2]}
+      r=order(r,k,1)}
+    if(r)return bad('stray character in field spec: invalid field specification '+q(sp));
+    keys.push(k);
+  }
+  var o=g.v.o||[];
+  for(i=1;i<o.length;i++)if(o[i]!==o[0])return bad('multiple output files specified');
+  keys.forEach(function(k){if(plain(k)&&!k.r)['ign','f','sb','eb','g','h','M','n','R','V','r'].forEach(function(x){if(G[x])k[x]=G[x]})}); /* a key with no options of its own takes the global ones */
+  if(!keys.length&&!plain(G))keys.push({sw:0,sc:0,ew:-1,ec:0,ign:G.ign,f:G.f,sb:G.sb,eb:G.eb,g:G.g,h:G.h,M:G.M,n:G.n,R:G.R,V:G.V,r:G.r});
+  for(i=0;i<keys.length;i++){var k=keys[i];
+    if((k.n?1:0)+(k.g?1:0)+(k.h?1:0)+(k.M?1:0)+(k.V||k.R||k.ign?1:0)>1){ /* key_to_opts, with b and r taken off first */
+      return bad("options '-"+[k.ign==='d'?'d':'',k.f?'f':'',k.g?'g':'',k.h?'h':'',k.ign==='i'?'i':'',k.M?'M':'',k.n?'n':'',k.R?'R':'',k.V?'V':''].join('')+"' are incompatible")}}
+  var uniq=/u/.test(fl),stable=/s/.test(fl),rev=!!G.r,chk=/C/.test(fl)?'C':/c/.test(fl)||g.v.check?(g.v.check&&/^(quiet|silent)$/.test(g.v.check[0])?'C':'c'):'',F=g.ops;
+  if(chk&&F.length>1)return bad('extra operand '+q(F[1])+' not allowed with -'+chk);
+  function blank(c){return c===' '||c==='\t'}
+  function beg(s,k){var p=0,n=s.length,w=k.sw; /* begfield */
+    if(T!==null)while(p<n&&w--){while(p<n&&s.charAt(p)!==T)p++;if(p<n)p++}
+    else while(p<n&&w--){while(p<n&&blank(s.charAt(p)))p++;while(p<n&&!blank(s.charAt(p)))p++}
+    if(k.sb)while(p<n&&blank(s.charAt(p)))p++;
+    return Math.min(n,p+k.sc)}
+  function lim(s,k){var p=0,n=s.length,w=k.ew,e=k.ec; /* limfield */
+    if(w<0)return n;
+    if(e===0)w++;
+    if(T!==null)while(p<n&&w--){while(p<n&&s.charAt(p)!==T)p++;if(p<n&&(w||e))p++}
+    else while(p<n&&w--){while(p<n&&blank(s.charAt(p)))p++;while(p<n&&!blank(s.charAt(p)))p++}
+    if(e){if(k.eb)while(p<n&&blank(s.charAt(p)))p++;p=Math.min(n,p+e)}
+    return p}
+  function num(a,b){ /* strnumcmp: [-]digits[.digits], no thousands separator in this locale; anything else is 0 */
+    function parse(s){var m=/^[ \t]*(-?)(\d*)(?:\.(\d*))?/.exec(s),i=m[2].replace(/^0+/,''),f=(m[3]||'').replace(/0+$/,'');return {neg:!!m[1]&&!!(i||f),i:i,f:f}}
+    var x=parse(a),y=parse(b);
+    if(x.neg!==y.neg)return x.neg?-1:1;
+    var d=x.i.length-y.i.length||(x.i<y.i?-1:x.i>y.i?1:0)||(x.f<y.f?-1:x.f>y.f?1:0);
+    return x.neg?-d:d}
+  function unit(s){var m=/^[ \t]*(-?)(\d*)(?:\.(\d*))?(.?)/.exec(s),o=m[4]?'KkMGTPEZYRQ'.indexOf(m[4]):-1; /* find_unit_order */
+    o=o<0?0:o<2?1:o;return /[1-9]/.test(m[2]+(m[3]||''))?(m[1]?-o:o):0}
+  function gnum(s){ /* strtold's number, or null */
+    var m=/^[ \t\n\v\f\r]*([-+]?)(inf(?:inity)?|nan|0x(?:[0-9a-f]+\.?[0-9a-f]*|\.[0-9a-f]+)|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)/i.exec(s);
+    if(!m)return null;var v=/^inf/i.test(m[2])?Infinity:/^nan/i.test(m[2])?NaN:/^0x/i.test(m[2])?parseInt(m[2],16):parseFloat(m[2]);
+    return m[1]==='-'?-v:v}
+  var MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  function mon(s){var t=s.replace(/^[ \t]+/,'').slice(0,3).toUpperCase();return MON.indexOf(t)+1}
+  function txt(s,k){ /* the key's characters, those ignored left out, folded to upper case with f */
+    if(k.ign==='d')s=s.replace(/[^A-Za-z0-9 \t]/g,'');else if(k.ign==='i')s=s.replace(/[^ -~]/g,'');
+    return k.f?s.replace(/[a-z]+/g,function(x){return x.toUpperCase()}):s}
+  var salt=Math.random()*0x7fffffff|0,RND=new Map();
+  function rnd(s){ /* -R: the key's digest under this run's random salt (FNV-1a here, MD5 in sort.c): a new order each run */
+    var h=RND.get(s);if(h!==undefined)return h;
+    h=(2166136261^salt)>>>0;for(var i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619)>>>0;
+    RND.set(s,h);return h}
+  function vercmp(a,b){ /* -V: gnulib's filenvercmp: "" first, then ".", "..", the other names that start with a dot; the suffixes
+                           (\.[A-Za-z~][A-Za-z0-9~]*)* compared only when the rest is equal; verrevcmp: runs of non-digits (letters
+                           before the rest, ~ before everything, even the end) and numbers by value */
+    function alpha(c){return c>=65&&c<=90||c>=97&&c<=122}
+    function digit(c){return c>=48&&c<=57}
+    function prefix(s){var n=s.length,p=0;for(var i=0;i<n;){i++;p=i;while(i+1<n&&s.charCodeAt(i)===46&&(alpha(s.charCodeAt(i+1))||s.charCodeAt(i+1)===126))for(i+=2;i<n&&(alpha(s.charCodeAt(i))||digit(s.charCodeAt(i))||s.charCodeAt(i)===126);i++);}return p}
+    function order(s,i,n){if(i===n)return 0;var c=s.charCodeAt(i);return digit(c)?0:alpha(c)?c:c===126?-1:c+256}
+    function rev(s,n1,t,n2){var i=0,j=0;
+      while(i<n1||j<n2){var first=0;
+        while(i<n1&&!digit(s.charCodeAt(i))||j<n2&&!digit(t.charCodeAt(j))){var x=order(s,i,n1),y=order(t,j,n2);if(x!==y)return x-y;i++;j++}
+        while(i<n1&&s.charCodeAt(i)===48)i++;
+        while(j<n2&&t.charCodeAt(j)===48)j++;
+        while(i<n1&&j<n2&&digit(s.charCodeAt(i))&&digit(t.charCodeAt(j))){if(!first)first=s.charCodeAt(i)-t.charCodeAt(j);i++;j++}
+        if(i<n1&&digit(s.charCodeAt(i)))return 1;
+        if(j<n2&&digit(t.charCodeAt(j)))return -1;
+        if(first)return first}
+      return 0}
+    if(!a.length)return b.length?-1:0;
+    if(!b.length)return 1;
+    if(a.charAt(0)==='.'){
+      if(b.charAt(0)!=='.')return -1;
+      if(a==='.')return b==='.'?0:-1;if(b==='.')return 1;
+      if(a==='..')return b==='..'?0:-1;if(b==='..')return 1;
+    }else if(b.charAt(0)==='.')return 1;
+    var pa=prefix(a),pb=prefix(b),r=rev(a,pa,b,pb);
+    return r||pa===a.length&&pb===b.length?r:rev(a,a.length,b,b.length)}
+  var KC=new Map(); /* each line's keys as keycmp compares them: the field's text, through txt() where the comparison uses it; worked out once a line */
+  function keysOf(s){var r=KC.get(s);if(r)return r;
+    r=keys.map(function(k){var p=beg(s,k),x=s.slice(p,Math.max(p,lim(s,k)));return k.n||k.h||k.g||k.M?x:txt(x,k)});KC.set(s,r);return r}
+  function keycmp(a,b){var A=keysOf(a),B=keysOf(b);
+    for(var i=0;i<keys.length;i++){var k=keys[i],x=A[i],y=B[i],d;
+      if(k.n)d=num(x,y);
+      else if(k.h)d=unit(x)-unit(y)||num(x,y);
+      else if(k.g){var u=gnum(x),v=gnum(y);d=u===null?(v===null?0:-1):v===null?1:u<v?-1:u>v?1:u===v?0:v===v?-1:u===u?1:0}
+      else if(k.M)d=mon(x)-mon(y);
+      else if(k.R)d=rnd(x)-rnd(y)||(x<y?-1:x>y?1:0); /* compare_random: a salted digest of each key, so equal keys come together */
+      else if(k.V)d=vercmp(x,y);
+      else d=x<y?-1:x>y?1:0;
+      if(d)return k.r?-d:d}
+    return 0}
+  function cmp(a,b){
+    if(keys.length){var d=keycmp(a,b);if(d||uniq||stable)return d}
+    d=a<b?-1:a>b?1:0;return rev?-d:d}
+  P.input(F,function(L){
+    var S=L.map(String);
+    if(chk){ /* check(): the first line out of order */
+      for(var j=1;j<S.length;j++)if(cmp(S[j-1],S[j])>=(uniq?0:1)){
+        if(chk==='c')P.typeLine('sort: '+(F[0]||'-')+':'+(j+1)+': disorder: '+S[j],'err');
+        P.queue(function(){P.status(1)});return}
+      return}
+    S.sort(cmp);
+    if(uniq)S=S.filter(function(l,j){return !j||cmp(S[j-1],l)!==0});
+    S=rawAs(L,S);
+    if(!o.length){P.say(S);return}
+    if(!P.writeFile(o[0],S,false))bad('open failed: '+o[0]+': '+openWhy(o[0]))
+  });
+}
+var UNIQLONG=['count:0c','repeated:0d','all-repeated:2D','group:2group','ignore-case:0i','unique:0u','skip-fields:1f','skip-chars:1s','check-chars:1w','zero-terminated:0z','help:0help','version:0version']; /* coreutils 9.7's uniq */
 cmd('uniq','drop repeated lines','uniq [ -c ] [ file ]','prints one of each run of identical lines. -c counts them.',function(a){
-  var c=/c/.test(flags(a));
+  var c=/c/.test(flags(a)),F=operands(a);
+  if(P.profile.bash){var g=gnuOpts('uniq',a,'0123456789cdDf:is:uw:z',UNIQLONG,1);if(g)gnuUniq(g);return}
   if(P.profile.bsd43&&operands(a).length){var n=P.unread(P.find(operands(a)[0]));if(!n||n.type==='d'||n.prot){P.typeLine('cannot open '+operands(a)[0],'err');P.status(1);return}} /* 4.3BSD's uniq.c (V7's): freopen fails, printe() */
-  P.input(operands(a),function(L){
+  P.input(F,function(L){
     var R=[];
     L.forEach(function(l){var t=R[R.length-1];if(t&&t[1]===l)t[0]++;else R.push([1,l])});
-    P.say(R.map(function(r){return c?String(r[0]).padStart(4)+' '+r[1]:r[1]}));
+    P.say(rawAs(L,R.map(function(r){return c?String(r[0]).padStart(P.profile.bash?7:4)+' '+r[1]:r[1]}))); /* GNU's "%7jd ", V7's "%4d " */
   });
 });
+function argmatch(me,opt,x,list){ /* gnulib's argmatch: the value's index in list (the whole word, or a prefix of only one), or -1 once it has said what is wrong */
+  var hit=list.indexOf(x),p=list.filter(function(w){return w.indexOf(x)===0});
+  if(hit<0&&p.length===1)hit=list.indexOf(p[0]);
+  if(hit>=0)return hit;
+  P.typeLine(me+': '+(p.length>1?'ambiguous':'invalid')+' argument ‘'+x+'’ for ‘--'+opt+'’','err');
+  P.typeLine('Valid arguments are:','err');list.forEach(function(w){P.typeLine('  - ‘'+w+'’','err')});
+  P.typeLine("Try '"+me+" --help' for more information.",'err');P.queue(function(){P.status(1)});return -1;
+}
+function gnuUniq(g){ /* coreutils 9.7's uniq.c: -f fields and -s characters skipped and -w characters compared, -i, -c, -d, -u, -D[METHOD],
+                        --group[=METHOD]; the operands an input and an output file */
+  var fl=g.fl,v=g.v,uniq=true,first=true,later=false,dm=0,grp=-1,used=false,skipF=0,skipC=0,check=Infinity,ic=false,count=false,i;
+  function last(k){return v[k][v[k].length-1]}
+  function size(k,what){var x=last(k);if(!/^[ \t\n\v\f\r]*[-+]?\d+$/.test(x)||/^\s*-0*[1-9]/.test(x)){P.typeLine('uniq: '+x+': '+what,'err');P.queue(function(){P.status(1)});return -1}return +x}
+  var dg=fl.match(/\d+/g);if(dg)skipF=+dg[dg.length-1]; /* -N: the obsolete -f N */
+  for(i=0;i<fl.length;i++){var ch=fl.charAt(i);
+    if(ch==='c')count=true;else if(ch==='d'){uniq=false;used=true}else if(ch==='u'){first=false;used=true}else if(ch==='i')ic=true;
+    else if(ch==='D'){uniq=false;later=true;used=true}}
+  if(v.D){uniq=false;later=true;used=true;dm=argmatch('uniq','all-repeated',last('D'),['none','prepend','separate']);if(dm<0)return}
+  if(v.group){grp=last('group')===true?2:argmatch('uniq','group',last('group'),['prepend','append','separate','both']);if(grp<0)return}
+  if(v.f&&(skipF=size('f','invalid number of fields to skip'))<0)return;
+  if(v.s&&(skipC=size('s','invalid number of bytes to skip'))<0)return;
+  if(v.w&&(check=size('w','invalid number of bytes to compare'))<0)return;
+  function usage(m){P.tryHelp('uniq',m,1)}
+  if(g.ops.length>2){usage('extra operand ‘'+g.ops[2]+'’');return}
+  if(grp>=0&&(used||count)){usage('--group is mutually exclusive with -c/-d/-D/-u');return}
+  if(count&&later){usage('printing all duplicated lines and repeat counts is meaningless');return}
+  function key(s){var j=0,n=s.length; /* find_field */
+    for(var k=0;k<skipF&&j<n;k++){while(j<n&&(s.charAt(j)===' '||s.charAt(j)==='\t'))j++;while(j<n&&s.charAt(j)!==' '&&s.charAt(j)!=='\t')j++}
+    s=s.slice(j+Math.min(skipC,n-j)).slice(0,check);return ic?s.replace(/[a-z]+/g,function(x){return x.toUpperCase()}):s}
+  var inp=g.ops[0]&&g.ops[0]!=='-'?[g.ops[0]]:[],out=g.ops[1]&&g.ops[1]!=='-'?g.ops[1]:null;
+  P.input(inp,function(L){
+    var O=[],S=L.map(String),k,pk=null,j;
+    function put(l,m,n){if(n===0?uniq:!m?first:later)O.push(count?String(n+1).padStart(7)+' '+l:l)} /* writeline: "%7jd " */
+    if(uniq&&first&&!count){ /* every line that differs from the one before; with --group, each line and a blank line between groups */
+      var done=false;
+      S.forEach(function(l){k=key(l);var nw=pk===null||k!==pk;
+        if(nw&&grp>=0&&(grp===0||grp===3||done&&(grp===1||grp===2)))O.push('');
+        if(nw||grp>=0){O.push(l);pk=k;done=true}});
+      if((grp===3||grp===1)&&done)O.push('');
+    }
+    else if(S.length){
+      var prev=S[0],n=0,firstD=true;pk=key(prev);
+      for(j=1;j<S.length;j++){k=key(S[j]);var m=k===pk;n+=m?1:0;
+        if(dm>0){if(!m){if(n)firstD=false}else if(n===1&&(dm===1||dm===2&&!firstD))O.push('')}
+        if(!m||later){put(prev,m,n);prev=S[j];pk=k;if(!m)n=0}}
+      put(prev,false,n);
+    }
+    O=rawAs(L,O);
+    if(!out){P.say(O);return}
+    if(!P.writeFile(out,O,false)){P.typeLine('uniq: '+out+': '+openWhy(out),'err');P.queue(function(){P.status(1)})}
+  });
+}
 function count(a,dflt){var m=flags(a).match(/\d+/);return m?+m[0]:dflt}
 /* head's arguments: {n: lines, c: bytes or null, F: [{f, n}], err: lines to print, q, v}. A negative n or c: all but that many at the end */
 P.headArgs=function(w){
@@ -795,21 +1269,70 @@ cmd('head','print the first lines','head [ -n ] [ file ... ]',function(pr){
 },function(a){
   var o=P.headArgs(a),many=o.F.length>1&&!o.q||o.v,first=true;
   if(o.err&&P.profile.bash){o.err.forEach(function(l){P.typeLine(l,'err')});P.status(1);return} /* GNU's: before it reads anything */
-  if(!o.F.length&&!o.err){if(o.v)P.say(['==> standard input <==']);P.input([],function(L){P.say(headOf(L,o.n,o.c,o.z))})}
+  if(!o.F.length&&!o.err){if(o.v)P.say(['==> standard input <==']);P.input([],function(L){P.say(rawAs(L,headOf(L,o.n,o.c,o.z)))})}
   o.F.forEach(function(x){P.queue(function(){ /* one after the other: standard input from the keyboard is read in its turn */
     var std=x.f==='-'&&P.profile.bash,n=!std&&P.unread(P.find(x.f));
     if(!std&&(!n||n.type==='d'||n.prot)){P.input([x.f],function(){});return} /* it says so */
     if(many)P.say((first?[]:['']).concat(['==> '+(std?'standard input':x.f)+' <==']));first=false; /* write_header: before it reads */
-    P.input(std?[]:[x.f],function(L){P.say(headOf(L,x.n,o.c,o.z))});
+    if(!std&&P.zeroDev(n)){ /* /dev/zero: -c N is N NULs, as -z -n N is (each NUL ends a line); lines that end at a newline never do, nor does all but the last N */
+      P.zeroFlow(o.c!==null?(o.c<0?Infinity:o.c):o.z&&x.n>=0||x.n===0?x.n:Infinity);return}
+    P.input(std?[]:[x.f],function(L){P.say(rawAs(L,headOf(L,x.n,o.c,o.z)))});
   })});
   if(o.err){o.err.forEach(function(l){P.typeLine(l,'err')});P.status(1)}
 });
 cmd('tail','print the last lines','tail [ -n ] [ file ... ]',function(pr){
   return [null,pr.bash?['print the last 10 lines of the files, taken as one, to standard output. with no file, read standard input.','',
     '-NUM   print the last NUM lines instead of the last 10.']:['prints the last n lines, normally 10.']];
-},function(a){
-  var n=count(a,10);P.input(operands(a),function(L){var R=n?L.slice(-n):[];R.open=!!L.open&&R.length>0;P.say(R)});
+},function(a,raw,words){
+  if(P.profile.bash){gnuTail(words.slice(1));return}
+  var n=count(a,10);P.input(operands(a),function(L){var R=n?L.slice(-n):[];R.open=!!L.open&&R.length>0;P.say(rawAs(L,R))});
 });
+function gnuTail(w){ /* GNU tail: -n [+]NUM and -c [+]NUM (+NUM: from that line or byte on), -NUM first; each file in turn, with a ==> name <== header when there are more than one (-q none, -v always) */
+  var n=10,from=false,bytes=false,F=[],q=false,v=false,i,m;
+  function bad(x){P.typeLine("tail: invalid number of "+(bytes?'bytes':'lines')+": '"+x+"'",'err');P.queue(function(){P.status(1)})}
+  function num(x,b){bytes=b;var r=/^([+-]?)(\d+)$/.exec(x);if(!r)return false;n=+r[2];from=r[1]==='+';return true}
+  if(w[0]&&/^-\d+$/.test(w[0])){n=+w[0].slice(1);w=w.slice(1)}
+  for(i=0;i<w.length;i++){
+    var x=w[i];
+    if(x==='--'){F=F.concat(w.slice(i+1));break}
+    if(/^--./.test(x)){ /* coreutils 9.7's long options (tail --= on trixie) */
+      m=longOpt(['bytes:1c','follow:2follow','lines:1n','max-unchanged-stats:1max','-disable-inotify:0x','pid:1pid','-presume-input-pipe:0x','quiet:0q','retry:0retry','silent:0q',
+        'sleep-interval:1s','verbose:0v','zero-terminated:0z','help:0help','version:0version'],x);
+      var use=function(t){P.tryHelp('tail',t,1);return true};
+      if(!m&&use("unrecognized option '"+x+"'")||m&&m.err&&use(m.err)||m&&!m.arg&&m.v!==undefined&&use("option '--"+m.name+"' doesn't allow an argument"))return;
+      var vv=m.v;if(m.arg===1&&vv===undefined){vv=w[++i];if(vv===undefined){use("option '--"+m.name+"' requires an argument");return}}
+      if(m.val==='n'||m.val==='c'){if(!num(vv,m.val==='c')){bad(vv);return}}
+      else if(m.val==='q')q=true;else if(m.val==='v')v=true;
+      continue;
+    }
+    if(/^-[^-]/.test(x)){
+      for(var j=1;j<x.length;j++){
+        var c=x.charAt(j);
+        if(c==='n'||c==='c'){var val=j+1<x.length?x.slice(j+1):w[++i];if(val===undefined){P.typeLine("tail: option requires an argument -- '"+c+"'",'err');P.typeLine("Try 'tail --help' for more information.",'err');P.queue(function(){P.status(1)});return}if(!num(val,c==='c')){bad(val);return}break}
+        if(c==='q'){q=true;continue}
+        if(c==='v'){v=true;continue}
+        if(c==='f'||c==='F'||c==='z'||/\d/.test(c))continue;
+        if(c==='s'){if(j+1>=x.length&&++i>=w.length){P.tryHelp('tail',"option requires an argument -- 's'",1);return}break} /* -s N: how long it sleeps between looks when following */
+        P.tryHelp('tail',"invalid option -- '"+c+"'",1);return;
+      }
+      continue;
+    }
+    F.push(x);
+  }
+  function cut(L){
+    if(!bytes){var R=from?L.slice(Math.max(0,n-1)):n?L.slice(-n):[];R.open=!!L.open&&R.length>0;return rawAs(L,R)}
+    var s=P.joined(L),t=from?s.slice(Math.max(0,n-1)):n?s.slice(-n):'',T=t.split('\n');if(T[T.length-1]==='')T.pop();else T.open=true;return rawAs(L,T);
+  }
+  if(!F.length){P.input([],function(L){P.say(cut(L))});return}
+  var head=(F.length>1||v)&&!q,first=true;
+  F.forEach(function(x){P.queue(function(){
+    if(x==='-'){P.input([],function(L){if(head)P.typeLine((first?'':'\n')+'==> standard input <==');first=false;P.say(cut(L))});return}
+    var nd=P.unread(P.find(x));
+    if(!nd||nd.type==='d'||nd.prot){P.typeLine(nd&&nd.type==='d'&&!nd.prot?"tail: error reading '"+x+"': Is a directory":"tail: cannot open '"+x+"' for reading: "+(!nd?P.why(x,true):'Permission denied'),'err');P.queue(function(){P.status(1)});return}
+    if(head){if(!first)P.typeLine('');P.typeLine('==> '+x+' <==')}first=false;
+    P.say(cut(P.text(nd)));
+  })});
+}
 cmd('tr','change characters','tr [ -cds ] [ string1 [ string2 ] ]',function(pr){
   var D=['copies its input, changing each character of string1 into the matching one of string2. ranges like a-z work.'];
   if(pr.bash)return [null,D.concat(['','-c, -C, --complement   use the complement of string1','-d, --delete   delete characters in string1, do not translate','-s, --squeeze-repeats   replace each sequence of a repeated character that is listed in the last specified string with a single occurrence of that character',
@@ -818,17 +1341,29 @@ cmd('tr','change characters','tr [ -cds ] [ string1 [ string2 ] ]',function(pr){
 },function(a,raw,words){
   /* V7's tr, 4.3BSD's and System V's: -c -d -s, which GNU's (Debian) has too, as --complement, --delete and --squeeze-repeats */
   var gnu=P.profile.bash,W=words.slice(1),o='';
-  while(W.length&&(/^-[cdsC]+$/.test(W[0])||/^--(complement|delete|squeeze-repeats)$/.test(W[0]))){var x=W.shift();o+=x.charAt(1)==='-'?{complement:'c',delete:'d','squeeze-repeats':'s'}[x.slice(2)]:x.slice(1)}
-  if(W[0]==='--')W.shift();
+  if(gnu){var g=gnuOpts('tr',W,'+AcCdst',['complement:0c','delete:0d','squeeze-repeats:0s','truncate-set1:0t','help:0help','version:0version'],1);if(!g)return;o=g.fl;W=g.ops} /* coreutils 9.7's tr: its options end at the first string */
+  else while(W.length&&(/^-[cdsC]+$/.test(W[0])||/^--(complement|delete|squeeze-repeats)$/.test(W[0]))){var x=W.shift();o+=x.charAt(1)==='-'?{complement:'c',delete:'d','squeeze-repeats':'s'}[x.slice(2)]:x.slice(1)}
+  if(!gnu&&W[0]==='--')W.shift();
   var c=/[cC]/.test(o),d=/d/.test(o),sq=/s/.test(o);
   if(gnu){
     var bad=!W.length?'tr: missing operand':d&&!sq&&W.length>1?"tr: extra operand '"+W[1]+"'":d===sq&&W.length<2?"tr: missing operand after '"+W[0]+"'":W.length>2?"tr: extra operand '"+W[2]+"'":'';
     if(bad){P.typeLine(bad,'err');if(/extra/.test(bad)&&d&&!sq)P.typeLine('Only one string may be given when deleting without squeezing repeats.','err');else if(/after/.test(bad))P.typeLine(d?'Two strings must be given when both deleting and squeezing repeats.':'Two strings must be given when translating.','err');P.typeLine("Try 'tr --help' for more information.",'err');return}
   }
   else if(W.length<(o?1:2)&&!P.profile.perror){P.typeLine('usage: '+P.man.tr.syn);return}
+  var TRESC={a:'\u0007',b:'\b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v'};
   var CL={alpha:'A-Za-z',digit:'0-9',lower:'a-z',upper:'A-Z',alnum:'0-9A-Za-z',space:' \t',punct:'!-/:-@[-`{-~'};
   function span(s){
-    if(gnu)s=s.replace(/\[:(\w+):\]/g,function(m,k){return CL[k]||m}).replace(/\\(.)/g,function(m,x){return x==='n'?'\n':x==='t'?'\t':x});
+    if(!gnu){ /* V7's nextc(): \ and one to three octal digits is that byte (\000 ends the string), \ and another character is that
+                 character, and only a - as it is makes a range (V7 tr.c; IRIX's tr.c the same) */
+      var T=[],m,re=/\\([0-7]{1,3})|\\([\s\S])|(\\$)|([\s\S])/g,o='';
+      while((m=re.exec(s))&&!m[3]){var ch=m[1]?String.fromCharCode(parseInt(m[1],8)&255):m[2]!==undefined?m[2]:m[4];if(ch==='\0')break;T.push({c:ch,raw:m[4]!==undefined})}
+      for(var j=0;j<T.length;j++){
+        if(j+2<T.length&&T[j+1].raw&&T[j+1].c==='-'){for(var q=T[j].c.charCodeAt(0);q<=T[j+2].c.charCodeAt(0);q++)o+=String.fromCharCode(q);j+=2}
+        else o+=T[j].c;
+      }
+      return o;
+    }
+    if(gnu)s=s.replace(/\[:(\w+):\]/g,function(m,k){return CL[k]||m}).replace(/\\([0-7]{1,3}|.)/g,function(m,x){return /^[0-7]/.test(x)?String.fromCharCode(parseInt(x,8)&255):P.has(TRESC,x)?TRESC[x]:x}); /* GNU's \NNN in octal, \n \t and the rest */
     return s.replace(/(.)-(.)/g,function(m,x,y){var o='';for(var k=x.charCodeAt(0);k<=y.charCodeAt(0);k++)o+=String.fromCharCode(k);return o});
   }
   var from=span(W[0]||''),to=span(W[1]||''),tr=!d&&W.length>1,sqs=sq?(d||W.length<2?(d?to:from):to):'',sqc=sq&&!d&&W.length<2&&c;
@@ -846,11 +1381,12 @@ cmd('tr','change characters','tr [ -cds ] [ string1 [ string2 ] ]',function(pr){
     }
     var R=out?out.split('\n'):[];
     if(R.length&&R[R.length-1]==='')R.pop();else R.open=R.length>0;
-    P.say(R);
+    P.say(rawAs(L,R));
   });
 });
 cmd('tee','copy input to a file as well','tee [ -a ] file ...','prints what it reads and writes it to each file. -a adds to the end.',function(a){
   var app=/a/.test(flags(a)),F=operands(a);
+  if(P.profile.bash){var g=gnuOpts('tee',a,'aip',['append:0a','ignore-interrupts:0i','output-error:2output-error','help:0help','version:0version'],1);if(!g)return;app=/a/.test(g.fl);F=g.files} /* coreutils 9.7's tee */
   P.input([],function(L){
     F.forEach(function(x){ /* GNU's names the error; System V's (SVR4's tee.c) says cannot access for EACCES; V7's and 4.3BSD's cannot open */
       if(P.writeFile(x,L,app))return;
@@ -943,6 +1479,7 @@ cmd('sleep','wait a while','sleep seconds',function(pr){
   return [null,pr.bash?['waits for the sum of the times given. each is a number, which may have a fraction, and a suffix: s for seconds (the default), m minutes, h hours, d days. ctrl-c stops it early.']:['waits. ctrl-c stops it early.']];
 },function(a){
   if(P.profile.bash){ /* GNU's: NUMBER[SUFFIX]..., summed */
+    var g=gnuOpts('sleep',a,'',['help:0help','version:0version'],1);if(!g)return;a=g.ops; /* no options of its own: -1 is one it does not know */
     if(!a.length){P.tryHelp('sleep','missing operand');return}
     var t=0,bad=null;
     a.forEach(function(x){var m=/^\+?(\d+\.?\d*|\.\d+)([smhd]?)$/.exec(x);if(!m){if(bad===null)bad=x;return}t+=+m[1]*{'':1,s:1,m:60,h:3600,d:86400}[m[2]]});
@@ -964,8 +1501,8 @@ cmd('make','maintain program groups','make [ name ... ]','brings each name up to
   });
 });
 cmd('true','succeed','true','does nothing, successfully.',function(){P.status(0)});
-cmd('false','fail','false','does nothing, unsuccessfully.',function(){P.status(1)});
-cmd('tty','print the name of this terminal','tty','prints the name of this terminal.',function(){P.typeLine(P.profile.irix?'/dev/ttyd2':P.profile.csh?'/dev/tty02':'/dev/tty0')}); /* IRIX: the serial ports are ttyd1 to ttyd4 */
+cmd('false','fail','false','does nothing, unsuccessfully.',function(){P.status(P.profile.irix?255:1)}); /* IRIX 4.0.5's /bin/false is System V's false.sh: exit 255 */
+cmd('tty','print the name of this terminal','tty','prints the name of this terminal.',function(){P.typeLine('/dev/'+P.profile.tty)}); /* IRIX: the serial ports are ttyd1 to ttyd4 */
 cmd('stty','set the speed of the line','stty [ speed ]',function(pr){
   var D=['with a speed in baud, such as 300, 1200 or 9600, runs the line at that speed: ten bits a character, and you can read along. stty 0 goes back to normal. with no speed, reports it.'];
   if(!pr.teletype)return [null,D];
@@ -1015,11 +1552,6 @@ cmd('stty','set the speed of the line','stty [ speed ]',function(pr){
       ['-tilde -flusho -mdmbuf -litout -pass8 -nohang ','err'],['-pendin -decctlq -noflsh ','err']].concat(TB.map(function(l){return [l,'err']})));
     return;
   }
-  if(P.profile.irix&&!a.length){ /* SVR3's stty.c prmodes(): the speed and the control modes, the characters that differ from termio.h's (DEL, ^\, #, @, ^D),
-                                     then the input, output and local modes worth telling: getty's SANE and TAB3 (gettydefs), with ^C, ^H and ^U as this terminal has them */
-    P.say(['speed '+(P.baud()||9600)+' baud; -parity hupcl ','intr = ^C; erase = ^H; kill = ^U; ','brkint -inpck icrnl -ixany onlcr tab3 ','echo -echoe echok ']);
-    return;
-  }
   if(!a.length){
     if(P.profile.perror){P.typeLine('new tty, speed '+(P.baud()||9600)+' baud; -tabs ff1 crt');return}
     P.typeLine('speed '+(P.baud()||9600)+' baud');
@@ -1061,10 +1593,10 @@ function v7stty(a){
     else P.typeLine('unknown mode: '+w,'err');
   }
 }
-/* file: IRIX's programs are MIPS big-endian COFF (magic 0x160, as its /etc/magic names it) */
+/* file: what each file seems to be; a machine with P.fileType(node) words the ones it knows itself (IRIX, from its /etc/magic) */
 cmd('file','guess what a file is','file file ...','says what sort of thing each file seems to be.',function(a){
   a.forEach(function(x){
-    var n=P.unread(P.find(x)),k=!n?'cannot stat':n.type==='d'?'directory':n.dev?(n.type==='b'?'block':'character')+' special ('+n.dev[0]+'/'+n.dev[1]+')':n.prot?'cannot open':n.bin?(P.profile.perror?'demand paged pure executable':P.profile.irix?'mipseb demand paged executable':'pure executable'):/\.c$/.test(n.name)?'c program text':'ascii text';
+    var n=P.unread(P.find(x)),own=n&&!n.prot&&P.fileType?P.fileType(n):null,k=own?own:!n?'cannot stat':n.type==='d'?'directory':n.dev?(n.type==='b'?'block':'character')+' special ('+n.dev[0]+'/'+n.dev[1]+')':n.prot?'cannot open':n.bin?(P.profile.perror?'demand paged pure executable':'pure executable'):/\.c$/.test(n.name)?'c program text':'ascii text';
     P.typeLine(x+':\t'+k);
   });
 });
@@ -1073,12 +1605,51 @@ cmd('sh','run a shell script','sh file',function(pr){
     pr.csh&&pr.perror?['with no file, at the terminal, starts a bourne shell, with its $ prompt, until exit or end of file (^D).']:[],[
     '',
     '-c string   runs the commands in string instead.'])];
-},function(a,raw){var back=P.keep(),V=P.v7,ro=V&&V.ro,tr=V&&V.trap;if(V)V.fresh();shRun(a,raw);P.queue(function(){back();if(V){V.ro=ro;V.trap=tr}},true)}); /* a process of its own: what it does to its variables and directory goes with it; V7's sh starts with no readonly names or traps of its parent's */
+},function(a,raw){var back=P.keep(),V=P.v7;P.bashVars.fresh();var ro=V&&V.ro,tr=V&&V.trap,xt=P.xtrace(),fl=P.shFlags();if(V)V.fresh();P.xtrace(false);P.shFlags({u:false,d:'',s:true});shRun(a,raw);P.trapExit(true);P.queue(function(){back();P.xtrace(xt);P.shFlags(fl);if(V){V.ro=ro;V.trap=tr}},true)}); /* a process of its own: what it does to its variables and directory goes with it; V7's sh starts with no readonly names or traps of its parent's */
+var BASHLONG=['debug','debugger','dump-po-strings','dump-strings','help','init-file','login','noediting','noprofile','norc','posix','pretty-print','rcfile','restricted','verbose','version']; /* bash 5.2's long_args, as its usage lists them */
+function shBadOpt(a,raw){ /* bash's and dash's own options, before the first operand: one they do not know is an error, status 2 (bash: its usage; dash: Illegal option) */
+  var me=(raw||'sh').trim().split(/\s+/)[0].replace(/^(['"])(.*)\1$/,'$2'),d=dash(),bad=null;
+  for(var i=0;i<a.length&&bad===null;i++){
+    var x=a[i];
+    if(!/^[-+]./.test(x)||x==='--'||x==='-')break;
+    if(/^--/.test(x)){
+      if(d){bad='--';break}
+      if(BASHLONG.indexOf(x.slice(2))<0){bad=x;break}
+      if(/^--(rcfile|init-file)$/.test(x))i++;
+      continue;
+    }
+    for(var j=1;j<x.length;j++){
+      var c=x.charAt(j);
+      if((d?'aCefnuvxIimqVEbscl':'abefhkmnptuvxBCEHPTilrsDc').indexOf(c)>=0)continue;
+      if(c==='o'||c==='O'&&!d){i++;continue} /* -o option, bash's -O shopt_option: the next word */
+      bad=(d?'-':x.charAt(0))+c;break; /* dash says -Q for +Q too */
+    }
+  }
+  if(bad===null)return false;
+  if(d)P.typeLine(me+': 0: Illegal option '+bad,'err'); /* dash's options.c: "Illegal option -%c" */
+  else{P.typeLine(me+': '+bad+': invalid option','err');['Usage:\t'+me+' [GNU long option] [option] ...','\t'+me+' [GNU long option] [option] script-file ...','GNU long options:'].concat(BASHLONG.map(function(o){return '\t--'+o}),['Shell options:','\t-ilrsD or -c command or -O shopt_option\t\t(invocation only)','\t-abefhkmnptuvxBCEHPT or -o option']).forEach(function(l){P.typeLine(l,'err')})} /* shell.c show_shell_usage */
+  P.queue(function(){P.status(2)});
+  return true;
+}
 function shRun(a,raw){
-  if(!a.length&&P.stdin()){P.runScript(P.stdin().splice(0));return} /* echo ls | sh: the commands come in on its standard input */
+  if(P.profile.bash&&shBadOpt(a,raw))return;
+  if(P.profile.bash&&!dash())while(a.length>1&&/^--./.test(a[0])&&BASHLONG.indexOf(a[0].slice(2))>=0&&!/^--(help|version)$/.test(a[0]))a=a.slice(/^--(rcfile|init-file)$/.test(a[0])?2:1); /* bash --norc -c ...: its long options, which change nothing here */
+  if(!a.length&&P.stdin()){P.runScript(P.stdin().splice(0),undefined,undefined,'main');return} /* echo ls | sh: the commands come in on its standard input */
   if(!a.length){P.typeLine('usage: '+P.man.sh.syn);return}
-  var c=a[0]==='-c'&&/^\s*\S+\s+(?:-c|'-c')\s+(.*)$/.exec(raw||''); /* sh -c 'a command'; '-c' as env passes it on */
-  if(c){P.runScript([P.unquote(c[1])]);return}
+  if(P.profile.bash&&a.length===1&&/^-[xvenu]*i[xvenu]*$/.test(a[0])&&P.stdin()){if(/x/.test(a[0]))P.xtrace(true);P.feedTyped(P.stdin().splice(0));return} /* sh -i <<E, bash -i < file: read as typed */
+  var fl='';
+  while(a.length>1&&(P.profile.bash?/^-[xvenuci]+$/:/^-[xvenuc]+$/).test(a[0])&&(P.profile.bash||!fl)){fl+=a[0].slice(1);a=a.slice(1)} /* sh -x file, sh -xc 'cmd': the flags as set takes
+     them; -x traces the commands it runs. V7's and System V's options() read only the first word (sh -x -c cmd runs a file -c, as V7 under simh shows), dash and bash all of them,
+     after -c too (sh -c -x 'cmd': the string is the first word that is not an option) */
+  if(/x/.test(fl))P.xtrace(true);
+  if(/u/.test(fl)&&P.profile.bash&&P.nounset)P.nounset(true); /* bash -u, dash -u: set -u in the shell it starts (real trixie: bash -u -c 'echo $zz') */
+  if(/c/.test(fl))a=['-c'].concat(a);
+  if(!P.profile.bash)P.shFlags({u:/u/.test(fl),d:'xnvtierku'.split('').filter(function(f){return fl.indexOf(f)>=0}).join(''),s:/c/.test(fl)&&a.length<3}); /* the Bourne shell's -u, its $- as options()
+     first makes it, and its s flag: a -c string with no arguments after it (main.c: dolc<2), not a file */
+  var c=/c/.test(fl)&&/^\s*\S+\s+(?:--[a-z][-a-z]*\s+)*(?:-[xvenu]*c[xvenu]*\s+|-[xvenu]+\s+)*?(?:-[xvenu]*c[xvenu]*|'-c')\s+([\s\S]*)$/.exec(raw||''); /* sh -c 'a command'; '-c' as env passes it on */
+  if(c&&P.profile.bash&&a.length>1){var me=(raw||'sh').trim().split(/\s+/)[0].replace(/^(['"])(.*)\1$/,'$2');P.runScript(P.strLines(a[1]),[a.length>2?a[2]:me].concat(a.slice(3)),undefined,'environment');return} /* bash -c 'string' [name [arg ...]]: name is $0 (else the shell's own argv[0], as it was run: /bin/sh -c: /bin/sh), the rest $1 on */
+  if(c&&a.length>2){var CA=a[1].split('\n');CA.open=true;P.runScript(CA,a.slice(2));return} /* sh -c 'string' name arg ...: name is $0, the name its errors start with (real V7 and 4.3BSD under simh, IRIX 4.0.5 under qemu-irix: "a: zz: parameter not set") */
+  if(c){var CL=P.unquote(c[1]).split('\n');CL.open=true;P.runScript(CL);return} /* open: the string's last line has no newline after it */
   var n=P.unread(P.find(a[0]));
   function fail(m,st){P.typeLine(m,'err');P.queue(function(){P.status(st)})}
   if(P.profile.bash&&(!n||n.type==='d')&&!(n&&n.prot)){ /* none: dash's sh: 0: cannot open f: No such file, exit 2; bash's bash: f: No such file or directory, 127.
@@ -1093,12 +1664,30 @@ function shRun(a,raw){
     else fail('bash: '+a[0]+': Permission denied',126);
     return;
   }
-  if(!n||n.type==='d'||n.prot){P.typeLine((P.profile.v7?a[0]+': ':'')+a[0]+': cannot open','err');return} /* V7's sh: failed() puts the script's name ($0, prp()) before the message */
+  if(P.profile.irix&&n&&n.type==='d'&&!n.prot){P.status(0);return} /* IRIX's sh reads nothing from a folder, and exits 0 */
+  if(!n||n.type==='d'||n.prot){P.typeLine((P.profile.v7||P.profile.bsd43||P.profile.irix?a[0]+': ':'')+a[0]+': cannot open','err');if(P.profile.irix)P.status(1);return} /* V7's sh: failed() puts the script's name ($0, prp()) before the message; IRIX's sh does the same, and exits 1 */
+  if(P.scriptFile&&P.scriptFile(n,a.slice()))return; /* sh script args: a script the machine runs itself */
   P.runScript(P.text(n),a.slice());
 }
 /* the shell's own: read, shift, break, continue and : */
 function builtin(names,run){P.command({names:names,noHelpFlag:true,run:run})}
 builtin([':'],function(){P.status(0)});
+P.command({names:['getopts'],noHelpFlag:true,enabled:function(p){return p.bash},run:function(a,raw,words){P.getopts(words)}}); /* bash's and dash's getopts (the engine's); IRIX's System V sh has its own, V7's and 4.3BSD's sh none */
+/* bash's and dash's eval: its arguments, joined with spaces, read and run by this shell as a line of its own; with none, or only
+   empty ones, status 0 (eval.def, dash's evalcmd) */
+P.command({names:['eval'],noHelpFlag:true,enabled:function(p){return p.bash},run:function(a,raw,words){
+  var line=words.slice(1).join(' ');
+  if(!/\S/.test(line)){P.status(0);return}
+  var d=P.bourne.dash()&&P.inEval;if(d)P.inEval(1);
+  var cpd=/(^|[;&|({]\s*|\n)(for|while|until|if|case)\s/.test(line)||/\$\(|\n/.test(line)||P.keywordAlone(line);
+  if(!P.scriptAt()&&!P.bourne.dash()&&!P.inScript())P.evalTyped(P.strLines(line),!cpd); /* at bash's prompt: as the interactive shell reads it */
+  else if(cpd){ /* a compound command, a $( ), lines, or a reserved word where a command starts (eval fi): read as the shell reads a script.
+      Its lines: dash's from 1 ("dash: 2: eval:"); bash's on from the line the eval command ends on (bash -c 'eval "true<newline>nosuch"': line 3) */
+    var at=P.scriptAt();
+    P.runScript(P.strLines(line),undefined,{name:at?at.name:P.bourne.dash()?'sh':'bash',syn:(at?at.name:'bash')+': eval',base:at&&!P.bourne.dash()?at.ln-1:0});}
+  else P.exec(line,true);
+  if(d)P.queue(function(){P.inEval(-1)},true);
+}});
 /* V7's sh builtins (xec.c) that the other shells here have their own ways of doing or none of: umask, trap, times, exec, and newgrp,
    which sh hands to /bin/newgrp in its own place (SYSLOGIN): that one always ends by starting a new sh */
 function v7b(names,run,csh){P.command({names:names,noHelpFlag:true,enabled:function(p){return p.v7||p.bsd43},run:function(a,raw,words){ /* 4.3BSD's /bin/sh is V7's: these are its
@@ -1144,18 +1733,64 @@ v7b(['trap'],function(a,raw,words){
   }
 });
 v7b(['times'],function(){P.typeLine('0m0s 0m0s')}); /* the user and system time of the shell's children, which take none here */
-v7b(['exec'],function(a,raw,words){ /* the command in the shell's place: when it is done, so is the shell (at the terminal, the login;
-                                         4.3BSD's sh started from csh: back to csh) */
+/* exec: the command in the shell's place, so that when it is done so is the shell: a script or sh -c ends there with the program's status;
+   at the terminal the login goes (a shell started from another, or by su, goes back to that one). V7's and System V's sh (xec.c SYSEXEC:
+   execa() with forked set, so a failure ends the shell too), csh's execash (at least one word), dash's execcmd and bash's exec.def */
+function execGone(st){ /* the shell the program replaced ends with the program's status */
+  if(P.subExit([String(st)]))return; /* ( exec cmd ): that process */
+  if(P.subshell())return;
+  if(P.inScript()){P.status(st,false);P.loop('exit');return}
+  if(P.bourne.leave(st))return; /* a shell started at the terminal: back to the one it was started from */
+  if(P.unsu())return;
+  P.logout();
+}
+function execRun(w,noAlias){var q=w.map(P.shQuote);if(noAlias&&/^\w/.test(q[0]))q[0]='\\'+q[0];P.exec(q.join(' '));P.queue(function(){execGone(P.statusNow())})}
+function execBash(w){ /* dash: no options, a name with no / is looked for in PATH only (no builtin, no function), 127 or 126 and the shell ends;
+                         bash: -a name, -c, -l; a failure ends a script or sh -c, not the shell at the terminal */
+  var dash=P.bourne.dash(),at=P.bashAt();
+  if(!dash){
+    var i=0;
+    for(;i<w.length&&/^-./.test(w[i]);i++){ /* internal_getopt(list, "cla:") */
+      if(w[i]==='--'){i++;break}
+      if(P.bashHelpOpt('exec',w[i]))return;
+      for(var j=1;j<w[i].length;j++){
+        var o=w[i].charAt(j);
+        if(o==='c'||o==='l')continue;
+        if(o==='a'){if(j===w[i].length-1)i++;break} /* -a name: the program's own name for itself, which none of these looks at */
+        P.typeLine(at+'exec: -'+o+': invalid option','err');P.typeLine('exec: usage: exec [-cl] [-a name] [command [argument ...]] [redirection ...]','err');P.queue(function(){P.status(2)});return;
+      }
+    }
+    w=w.slice(i);
+  }
+  if(!w.length){P.status(0);return} /* only redirections: none to keep here */
+  var c=w[0],n=null,why=null;
+  if(dash&&!c)why='Permission denied'; /* execve("") */
+  else if(c.indexOf('/')>=0){
+    n=P.find(c);
+    if(!n)why=dash?'not found':'No such file or directory';
+    else if(n.type==='d')why=dash?'Permission denied':'Is a directory';
+    else if(n.type!=='f'||!P.may(n,'x')||!/x/.test(P.modeOf(n)))why='Permission denied';
+    if(why&&!dash){P.typeLine(at+c+': '+why,'err');if(why!=='No such file or directory')P.typeLine(at+'exec: '+c+': cannot execute: '+why,'err')}
+  }
+  else{
+    var hit=P.pathFind(c,function(x){return P.execOk(x)&&P.may(x,'x')},'',true);
+    if(hit)n=hit.n;else why='not found';
+  }
+  if(why){
+    if(dash||c.indexOf('/')<0)P.typeLine(at+'exec: '+c+': '+why,'err');
+    var st=why==='Permission denied'||why==='Is a directory'?126:127;
+    var on=!dash&&!P.inScript()&&!P.subshell(); /* bash at its prompt goes on */
+    P.queue(function(){if(on)P.status(st);else execGone(st)});return
+  }
+  execRun(w,true); /* the program, not an alias of its name */
+}
+P.command({names:['exec'],noHelpFlag:true,enabled:function(p){return p.v7||p.bsd43||p.irix||p.bash},run:function(a,raw,words){
   var w=words.slice(1);
+  if(P.profile.bash){execBash(w);return}
+  if(!P.bourne.sh()){if(!w.length){P.failed('exec: Too few arguments.');return}execRun(w);return} /* csh */
   if(!w.length)return;
-  P.exec(w.map(P.shQuote).join(' '));
-  P.queue(function(){if(P.inScript())P.loop('exit');else if(!(P.profile.bsd43&&P.bourne.leave(P.statusNow())))P.logout()});
-},function(a,raw,words){ /* csh's execash: at least one word; the login shell is gone once it is done */
-  var w=words.slice(1);
-  if(!w.length){P.failed('exec: Too few arguments.');return}
-  P.exec(w.map(P.shQuote).join(' '));
-  P.queue(function(){if(P.inScript())P.loop('exit');else P.logout()});
-});
+  execRun(w);
+}});
 v7b(['newgrp'],function(a,raw,words){
   if(P.profile.bsd43){P.typeLine(words[0]+': not found','err');P.status(1);return} /* 4.3BSD has no /bin/newgrp, and its sh no newgrp of its own (msg.c's commands: login) */ /* newgrp.c, then execl("/bin/sh", "sh", 0): a new shell, so $0 is sh and its readonly names and traps are gone */
   var w=words.slice(1),g=w.length===1&&P.colonRows('/etc/group').filter(function(r){return r[0]===w[0]})[0];
@@ -1193,12 +1828,13 @@ builtin(['.'],function(a,raw,words){ /* . file: its commands, read and run by th
   var bash=P.profile.bash,me=words[0],f=words[1];
   function no(m,st){P.typeLine(m,'err');P.status(st||1)}
   if(f===undefined){if(bash){no(P.bashAt()+me+': filename argument required');P.typeLine(me+': usage: '+me+' filename [arguments]','err');P.queue(function(){P.status(2)})}return}
-  var at=f.indexOf('/')>=0?[f]:(P.env.PATH||'').split(':').map(function(d){return (d||'.')+'/'+f}).concat(bash?[f]:[]),n=null,i;
-  for(i=0;i<at.length;i++){var x=P.unread(P.find(at[i]));if(x&&(x.type!=='d'||f.indexOf('/')>=0)){n=x;break}}
+  var n=null,x;
+  if(f.indexOf('/')>=0)n=P.unread(P.find(f))||null;
+  else{var hit=P.pathFind(f,function(x){return x.type!=='d'},'',true);if(hit)n=P.unread(hit.n);else if(bash&&(x=P.unread(P.find(f)))&&x.type!=='d')n=x}
   if(!n){if(bash)no(P.bashAt()+f+': No such file or directory');else shErr(f+': not found');return}
   if(n.type==='d'){if(bash)no(P.bashAt()+me+': '+f+': is a directory');else shErr(f+': not found');return}
   if(n.prot){if(dash())no(P.bashAt()+me+': cannot open '+f+': Permission denied',2);else if(bash)no(P.bashAt()+f+': Permission denied');else shErr(f+': not found');return} /* dash: sh: 1: .: cannot open f: Permission denied */
-  P.runScript(P.text(n),bash&&words.length>2?words.slice(2):undefined,{name:f});
+  P.runScript(P.text(n),bash&&words.length>2?words.slice(2):undefined,{name:f,src:true});
 });
 builtin(['shift'],function(a){
   if(cshNow()){ /* csh's doshift: shift [variable], argv when none */
@@ -1211,6 +1847,7 @@ builtin(['shift'],function(a){
   }
   var A=P.args(),have=Math.max(A.length-1,0);
   if(P.profile.bash){ /* bash: shift [n]; more than $# fails and says nothing */
+    if(dash()&&a.length&&!/^\s*\+?\d+\s*$/.test(a[0])){P.failed(P.bashAt()+'shift: Illegal number: '+a[0],2);if(!P.subExit(['2'])&&P.inScript())P.loop('exit');P.queue(function(){P.status(2)});return} /* dash's number(): an error that ends the line (real trixie dash 0.5.12, g7-eng/real/n2.out) */
     var n=a.length?bashN('shift',a,false):1;
     if(n===null)return;
     if(n<0){P.typeLine(P.bashAt()+'shift: '+a[0]+': shift count out of range','err');P.status(1);return}
@@ -1222,6 +1859,7 @@ builtin(['shift'],function(a){
   if(m>have){shErr('cannot shift');return}
   A.splice(1,m);P.status(0);
 });
+function pathRead(N){if(P.profile.bash&&N.indexOf('PATH')>=0&&P.pathAssigned)P.pathAssigned()} /* bash's read PATH empties the hash table, as any assignment to PATH (real trixie bash 5.2.37) */
 builtin(['read'],function(a,raw,words){
   var N=words.slice(1),S=P.stdin(),bash=P.profile.bash,o={},ID=/^[A-Za-z_]\w*$/;
   if(bash){ /* bash's options: -r keeps backslashes, -p its prompt (at the terminal), -s does not echo; the rest are taken and set aside */
@@ -1229,20 +1867,21 @@ builtin(['read'],function(a,raw,words){
     while(N.length&&/^-./.test(N[0])){
       var x=N.shift();
       if(x==='--')break;
+      if(P.bashHelpOpt('read',x))return;
       for(var j=1;j<x.length;j++){
         var ch=x.charAt(j);
         if('adinNptu'.indexOf(ch)>=0){
           var v=j+1<x.length?x.slice(j+1):N.shift();
-          if(v===undefined){P.typeLine('bash: read: -'+ch+': option requires an argument','err');P.typeLine(USE,'err');P.queue(function(){P.status(2)});return}
+          if(v===undefined){P.typeLine(P.bashPre()+'read: -'+ch+': option requires an argument','err');P.typeLine(USE,'err');P.queue(function(){P.status(2)});return}
           o[ch]=v;break;
         }
-        if('ers'.indexOf(ch)<0){P.typeLine('bash: read: -'+ch+': invalid option','err');P.typeLine(USE,'err');P.queue(function(){P.status(2)});return}
+        if('ers'.indexOf(ch)<0){P.typeLine(P.bashPre()+'read: -'+ch+': invalid option','err');P.typeLine(USE,'err');P.queue(function(){P.status(2)});return}
         o[ch]=true;
       }
     }
   }
   if(dash()&&!N.length){P.typeLine(P.bashAt()+'read: arg count','err');P.status(2);return} /* dash's read needs a name */
-  function notId(k){if(bash){P.typeLine('bash: read: `'+k+"': not a valid identifier",'err');P.status(1)}else P.failed(k+': is not an identifier')}
+  function notId(k){if(bash){P.typeLine(P.bashPre()+'read: `'+k+"': not a valid identifier",'err');P.status(1)}else P.failed(k+': is not an identifier')}
   if(N.length&&!ID.test(N[0])){notId(N[0]);return} /* the first name is looked at before it reads (V7's readvar, bash's read) */
   var esc=!(bash&&o.r),C=[],eof=false,more=false,cut=false; /* C: the line's characters, {c, q}: q when a backslash quoted it; more: a line that goes on */
   function next(then){ /* cut: the input ended in the middle of this line, with no newline: it is read, and read still says end of input (bash, V7's readvar) */
@@ -1259,7 +1898,7 @@ builtin(['read'],function(a,raw,words){
       }
       if(cut)eof=true;
     }
-    if(eof&&!C.length){N.forEach(function(k){if(ID.test(k))P.env[k]=''});if(bash&&!N.length)P.env.REPLY='';P.status(1);return} /* end of input: each name is set to nothing (V7's readvar, bash's read) */
+    if(eof&&!C.length){N.forEach(function(k){if(ID.test(k))P.env[P.bashVars.ref(k)]=''});if(bash&&!N.length)P.env.REPLY='';pathRead(N);P.status(1);return} /* end of input: each name is set to nothing (V7's readvar, bash's read) */
     var all=C.map(function(x){return x.c}).join('');
     if(bash&&!N.length){P.env.REPLY=all;P.status(eof?1:0);return} /* no name: the line as it is, in REPLY */
     for(var i=0;i<N.length;i++)if(!ID.test(N[i])){notId(N[i]);return}
@@ -1291,7 +1930,7 @@ builtin(['read'],function(a,raw,words){
         else V[n]+=C[j].c;
       }
     }
-    N.forEach(function(k,i){P.env[k]=V[i]});
+    N.forEach(function(k,i){P.env[P.bashVars.ref(k)]=V[i]});pathRead(N); /* bash's nameref: the variable it names */
     P.status(eof?1:0);
   }
 });
@@ -1305,6 +1944,7 @@ function testExpr(w,name){ /* name: the command's, for bash's error; a number ba
   function one(i){
     var t=w[i];
     if(t==='!'){var r=one(i+1);return {v:!r.v,i:r.i}}
+    if(P.profile.bash&&!dash()&&t==='-v'&&w[i+1]!==undefined)return {v:P.vSet(w[i+1]),i:i+2}; /* bash's -v name: is it set (real trixie bash 5.2.37, g3-eng/real/c10.out) */
     if(P.profile.bash&&/^-[hL]$/.test(t)&&w[i+1]!==undefined){var l=P.find(w[i+1],true,false,true);return {v:!!l&&l.type==='s',i:i+2}} /* bash: a symbolic link (lstat); V7's and 4.3BSD's test had no -h */
     if(/^-[frwdszn]$/.test(t)||t==='-x'&&(P.profile.bash||P.profile.sysv)){ /* -x: not in V7's test, nor 4.3BSD's */
       var x=w[i+1],n=x===undefined?null:P.named(x);
@@ -1409,6 +2049,7 @@ cmd('printenv','print the environment','printenv [ name ]','prints the environme
   if(!a[0]){showEnv();return}
   if(P.has(P.env,a[0]))P.typeLine(P.env[a[0]]);
 });
+function fnRows(){return P.fn?[].concat.apply([],P.fn.names().map(P.fn.text)):[]} /* the functions after the variables: bash's set, System V's printnam (name(){, its body, }) */
 cmd('set','print the shell variables','set',function(pr){ /* the page of csh's set (csh.js) and bash's (machines/linux) too */
   if(pr.csh)return ['set [ name [ = word ] ] ...',['prints the variables the shell knows about.','',
     'set name   sets name to the null string.',
@@ -1428,13 +2069,18 @@ cmd('set','print the shell variables','set',function(pr){ /* the page of csh's s
     Object.keys(V).sort().forEach(function(k){(k+'='+V[k]).split('\n').forEach(function(l){O.push(P.detab(l))})});
     P.say(O);return;
   }
-  if(!a.length){var h=P.homeVar();P.say((h===null||P.has(P.env,'HOME')?[]:['HOME='+h]).concat(['IFS=','LOGNAME='+P.st.user,'PS1=$ ','PS2=> ']).concat(P.envRows()));return} /* HOME: not when it is unset (Debian), nor twice when it is a variable */
-  var r=a.slice();
+  if(!a.length){var h=P.homeVar();P.say((h===null||P.has(P.env,'HOME')?[]:['HOME='+h]).concat(['IFS=','LOGNAME='+P.st.user,'PS1=$ ','PS2=> ']).concat(P.envRows()).concat(fnRows()));return} /* HOME: not when it is unset (Debian), nor twice when it is a variable */
+  var r=a.slice(),sv=P.profile.irix&&P.bourne.sh();
   if(r[0].charAt(0)==='-'){
     var f=r.shift();
-    if(!(f==='--'&&!oldSh())&&/[^xnvtsierku]/.test(f.slice(1))){shErr(f+': bad option(s)');return} /* -- ends the flags on System V's sh */
+    if(!(f==='--'&&!oldSh())&&/[^xnvtsierku]/.test(f.slice(1))){if(P.bourne.v7sh())P.xtrace(false);shErr(f+': bad option(s)');return} /* -- ends the flags on System V's sh. V7's and 4.3BSD's options() clear -x and -v before they look at the letters, so a bad one leaves them off (real 4.3BSD: set -x, then set -z a: "+ set -z a ", "-z: bad option(s)", and the next command is not traced) */
+    if(P.bourne.v7sh())P.xtrace(/x/.test(f)); /* V7's options(): any set -flags clears -x and -v first, then sets those given (set +x is $1) */
+    else if(sv&&f==='-')P.xtrace(false);else if(sv&&/x/.test(f))P.xtrace(true); /* SVR3's args.c options(): set - turns -x and -v off, -x sets it, and the others stay */
+    if((P.bourne.v7sh()||sv)&&/u/.test(f))P.shFlags({u:true}); /* -u: a parameter not set is an error from now on (only set +u, on System V's, takes it off) */
   }
+  else if(sv&&r[0].charAt(0)==='+'){var g=r.shift();if(/x/.test(g))P.xtrace(false);if(/u/.test(g))P.shFlags({u:false})} /* set +x, set +u: off */
   if(r.length)P.args([P.args()[0]].concat(r));
+  if(P.bourne.v7sh())P.shFlags({d:true}); /* V7's options() writes $- again at every set with arguments */
   P.status(0);
 });
 cmd('ln','make a link','ln target [ newname ]',function(pr){

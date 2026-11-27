@@ -19,6 +19,7 @@ closed door:  yes
 root login:   operator
 root password: DEC-20
 root prompt:  $
+destroy:      yes
 offline:      ?Host is not responding
 
 == banner ==

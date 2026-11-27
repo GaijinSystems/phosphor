@@ -6,10 +6,10 @@
 (function(P){
 'use strict';
 var C=P.c128=P.c128||{};
-var BLOCKS=1328,KEY='c128/disk';
+var BLOCKS=1328,KEY='c128/disk',QUICKMS=4300; /* QUICKMS: HEADER without an ID, on an emulated 1571 */
 var MSG={0:' OK',1:' FILES SCRATCHED',20:'READ ERROR',21:'READ ERROR',26:'WRITE PROTECT ON',30:'SYNTAX ERROR',31:'SYNTAX ERROR',
   32:'SYNTAX ERROR',33:'SYNTAX ERROR',34:'SYNTAX ERROR',39:'SYNTAX ERROR',60:'WRITE FILE OPEN',61:'FILE NOT OPEN',
-  62:' FILE NOT FOUND',63:' FILE EXISTS',64:'FILE TYPE MISMATCH',70:'NO CHANNEL',72:'DISK FULL',73:'CBM DOS V3.0 1571'};
+  62:' FILE NOT FOUND',63:' FILE EXISTS',64:'FILE TYPE MISMATCH',70:'NO CHANNEL',72:'DISK FULL',73:'CBM DOS V3.0 1571',74:'DRIVE NOT READY'};
 function b64(u){return btoa(str(u))}
 function unb64(s){var t=atob(s),u=new Uint8Array(t.length);for(var i=0;i<t.length;i++)u[i]=t.charCodeAt(i);return u}
 function bytes(s){var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u}
@@ -32,13 +32,16 @@ D.mount=function(){ /* the disk as it was left: the files it came with, less wha
     try{mine.push({name:f[0].slice(0,16),type:f[1],data:unb64(f[2]),order:+f[3]||0})}catch(e){}
   });
   var names={};mine.forEach(function(f){names[f.name]=1});
-  this.files=this.factory.files.filter(function(f){return gone.indexOf(f.name)<0&&!names[f.name]}).map(function(f,i){return Object.assign({factory:true,order:-1000+i},f)})
+  this.wiped=ok&&s.wiped===true; /* formatted since it came: none of the files it came with, nor any a later release adds */
+  this.blank=ok&&s.blank===true; /* a disk never formatted: no header, no directory, nothing on it the drive can find */
+  if(this.blank){this.wiped=true;mine=[];gone=[];this.name='';this.id=''}
+  this.files=(this.wiped?[]:this.factory.files).filter(function(f){return gone.indexOf(f.name)<0&&!names[f.name]}).map(function(f,i){return Object.assign({factory:true,order:-1000+i},f)})
     .concat(mine).sort(function(a,b){return a.order-b.order});
   this.gone=gone;
   this.holes=ok&&Array.isArray(s.holes)?s.holes.filter(function(x){return typeof x==='number'}):[]; /* directory slots scratched files left, filled first */
 };
 D.keep=function(){ /* everything that differs from the disk as it came; false if the browser would not keep it */
-  return this.store.save(KEY,{name:this.name,id:this.id,gone:this.gone,holes:this.holes,
+  return this.store.save(KEY,{name:this.name,id:this.id,gone:this.gone,holes:this.holes,wiped:this.wiped||undefined,blank:this.blank||undefined,
     files:this.files.filter(function(f){return !f.factory}).map(function(f){return [f.name,f.type,b64(f.data),f.order]})});
 };
 D.free=function(){var u=0;this.files.forEach(function(f){u+=blocks(f)});return Math.max(0,BLOCKS-u)};
@@ -70,6 +73,7 @@ D.named=function(name){ /* the file of exactly this name */
   var x=null;this.files.forEach(function(f){if(f.name===name)x=f});return x;
 };
 D.load=function(spec){ /* bytes of a program, or null with the status set */
+  if(this.blank){this.set(74);return null}
   if(spec.charAt(0)==='$'){this.set(0);return this.dirPrg(spec.slice(1).replace(/^[01]?:/,''))}
   var p=this.parse(spec);
   if(!p.name){this.set(34);return null}
@@ -79,6 +83,7 @@ D.load=function(spec){ /* bytes of a program, or null with the status set */
   this.set(0);return f.data;
 };
 D.write=function(name,type,data,replace){ /* a whole file; false with the status set if it cannot be */
+  if(this.blank){this.set(74);return false}
   if(!name||/[*?,:=]/.test(name)){this.set(name?33:34);return false}
   name=name.slice(0,16);
   var ex=this.named(name);
@@ -104,6 +109,7 @@ D.write=function(name,type,data,replace){ /* a whole file; false with the status
 };
 D.scratch=function(pats){
   var n=0,self=this;
+  if(this.blank){this.set(74);return 0}
   pats.forEach(function(p){
     var f=matcher(self.parse(p).name);
     self.files=self.files.filter(function(x){
@@ -117,6 +123,7 @@ D.scratch=function(pats){
   this.set(1,n);this.keep();return n;
 };
 D.rename=function(to,from){
+  if(this.blank)return this.set(74);
   to=to.slice(0,16);
   if(!to||/[*?,:=]/.test(to))return this.set(to?33:34);
   if(this.named(to))return this.set(63);
@@ -127,6 +134,7 @@ D.rename=function(to,from){
   f.name=to;this.set(0);this.keep();return 0;
 };
 D.copy=function(to,from){
+  if(this.blank)return this.set(74);
   if(from.charAt(0)==='$')return this.set(62); /* the directory is not a file to copy */
   var f=this.load(from);
   if(!f)return this.status[0];
@@ -134,11 +142,23 @@ D.copy=function(to,from){
   this.write(to,src.type,f.slice(),false);
   return this.status[0];
 };
+/* N0:NAME,ID formats the disk, every track of both sides (42.7 seconds on an emulated 1571 with its own ROM); N0:NAME
+   alone writes a new BAM and an empty directory over the old one, keeping the ID, and needs a disk formatted before:
+   on one never formatted it fails reading track 18 (21,READ ERROR,18,00). A disk never formatted answers everything
+   else with 74,DRIVE NOT READY (VICE, with the 1571 ROM). The time it takes comes back, in ms */
 D.header=function(name,id){
-  var self=this;
-  this.files.forEach(function(f){if(f.factory&&self.gone.indexOf(f.name)<0)self.gone.push(f.name)});
-  this.files=[];this.holes=[];this.name=name.slice(0,16);if(id)this.id=id.slice(0,2);
+  var m=/^([^,]*),(.*)$/.exec(name);
+  if(m&&!id){name=m[1];id=m[2]}
+  if(!id&&this.blank){this.set(21,18,0);return 1400}
+  this.files=[];this.holes=[];this.gone=[];this.wiped=true;this.name=name.slice(0,16);if(id){this.id=id.slice(0,2);this.blank=false}
   this.set(0);this.keep();
+  return id?42700:QUICKMS;
+};
+D.backup=function(){ /* the owner's backup of the disk as it came, in place of this one */
+  this.store.save(KEY,null);this.mount();this.set(0);
+};
+D.newDisk=function(){ /* a new disk from the box, never formatted, in place of this one */
+  this.store.save(KEY,{name:'',id:'',gone:[],holes:[],files:[],wiped:true,blank:true});this.mount();this.set(0);
 };
 D.command=function(cmd){ /* the command channel, 15 */
   var m;
@@ -146,7 +166,7 @@ D.command=function(cmd){ /* the command channel, 15 */
   if((m=/^S[01]?:(.*)$/.exec(cmd)))return this.scratch(m[1].split(','));
   if((m=/^R[01]?:([^=]*)=(?:[01]?:)?(.*)$/.exec(cmd)))return this.rename(m[1],m[2]);
   if((m=/^C[01]?:([^=]*)=(?:[01]?:)?(.*)$/.exec(cmd)))return this.copy(m[1],m[2]);
-  if((m=/^N[01]?:([^,]*)(?:,(..))?$/.exec(cmd))){this.header(m[1],m[2]);return 0}
+  if((m=/^N[01]?:([^,]*)(?:,(.*))?$/.exec(cmd))){this.header(m[1],m[2]);return this.status[0]}
   if(/^(I[01]?|V[01]?:?)$/.test(cmd)){this.set(0);return 0}
   if(/^U[J:I9]/.test(cmd)){this.set(73);return 73}
   if(cmd==='')return this.status[0];
@@ -154,6 +174,7 @@ D.command=function(cmd){ /* the command channel, 15 */
 };
 /* the directory, as LOAD"$",8 gets it: a BASIC program at $0401 whose line numbers are the block counts */
 D.dirLines=function(pat){
+  if(this.blank){this.set(74);return []} /* nothing comes: no header line, no BLOCKS FREE */
   var L=[[0,'\u0012"'+this.name.padEnd(16)+'" '+this.id+' 2A']],f=pat?matcher(pat):null;
   this.files.forEach(function(x){
     if(f&&!f(x.name))return;
@@ -167,6 +188,7 @@ D.dirPrg=function(pat){return C.linked(0x401,this.dirLines(pat).map(function(l){
 /* channels 2-14: sequential files, read and written a byte at a time */
 D.open=function(sa,spec){
   if(sa===15){if(spec)this.command(spec);this.channels[15]={cmd:true,out:''};return 0}
+  if(this.blank){this.channels[sa]={data:[],at:0};return this.set(74)}
   if(spec==='$'){var d=this.dirPrg('');this.channels[sa]={data:d,at:0};this.set(0);return 0}
   var p=this.parse(spec),wr=p.mode==='W'||p.mode==='A'||(sa===1&&p.mode!=='R');
   if(sa===0)wr=false;

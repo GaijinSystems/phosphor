@@ -7,16 +7,17 @@ Phosphor.content(String.raw`
 # Printed after login (and kept in /etc/motd, on the Unix machines).
 == welcome ==
 welcome to phosphor-9.
-~ type help and press return.
-~ type connect to try another machine.
+~ the terminal's own controls are under set-up.
+~ set-up's connect tries another machine.
 
-# What the about command prints.
+# What SET-UP's ABOUT page shows.
 == about ==
 this is the demo of phosphor-9, a terminal you can put on your own website.
 it is always {year} in here.
 ~ read your mail to find out how.
 
-# The letter (the mail command). The machine's "you have mail." shows when the guest logs in, while this has text.
+# The letter: on SET-UP's MAIL page, and in the guest's mailbox on the machines that had mail, where their own mail
+# program reads it. The machine's "you have mail." shows when the guest logs in, while it is there.
 #
 # Write each paragraph as ONE line: the glass wraps it to fit, phones included.
 #
@@ -39,8 +40,9 @@ gaijin systems             gaijin.systems -> https://gaijin.systems
 ~ no terminal should be without one!
 
 
-# A command of your own: == command: NAME | HELP TEXT == then what it prints.
-# Several names: == command: projects, proj | ... ==   No help text = hidden from help.
+# A page of your own in SET-UP: == command: NAME | HELP TEXT == then what it shows. f6 shows it, titled
+# NAME, and the HELP page lists it with its help text (optional). It is not typed at the prompt: there
+# the name is the machine's. Several names: == command: projects, proj | ... ==, the first is its title.
 == command: motto | words to live by ==
 keep the tube warm.
 

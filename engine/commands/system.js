@@ -39,14 +39,24 @@ P.command({names:['ps'],path:'/bin',
     'x    also list processes with no terminal at all.']),bugs:[
     'it shows what other people are doing.']}},
   run:function(a){
-    var fl=a.join('').replace(/-/g,''),T=table(),R=[],me=String(P.pidNow()||P.newPid()),tty=P.profile.csh?'02':'0';
-    T.forEach(function(r){if(r.show==='-'||fl.indexOf(r.show)>=0)R.push(r.p)});
+    var fl=a.join('').replace(/-/g,''),T=table(),R=[],me=String(P.pidNow()||P.newPid()),tty=P.profile.tty.replace(/^tty/,''); /* the terminal as TT shows it, its name less tty: 4.3BSD's 02, V7's 0 */
+    var B=P.profile.bsd43,up=null;
+    T.forEach(function(r){
+      if(!(r.show==='-'||fl.indexOf(r.show)>=0))return;
+      if(B&&/^-/.test(r.p[3])){ /* 4.3BSD's ps.c: a login shell, whose parent is init, only with g or x; a command that starts with - has its name after it */
+        if(r.show==='-')up=r.p[0];
+        if(!/[gx]/.test(fl))return;
+        R.push([r.p[0],r.p[1],r.p[2],r.p[3]+' ('+r.p[3].slice(1).split(' ')[0]+')',r.p[4],1]);return;
+      }
+      R.push(r.p);
+    });
+    if(B)P.bourne.shells().forEach(function(t){R.push([String(t.pid),tty,'0:00',t.bash?'-sh'+(t.args?' '+t.args:'')+' (csh)':'sh',false,up]);up=String(t.pid)}); /* the shells started at the terminal since: a csh shows as -sh (csh), its flags after the -sh */
     P.jobs().forEach(function(j){if(String(j.pid)!==me)R.push([String(j.pid),tty,'0:00',j.cmd,j.stopped])}); /* the jobs started with & */
     R.push([me,tty,'0:00',('ps '+a.join(' ')).trim()]);
     function tt(p,i){return p[1].slice(0,2).padEnd(2)+' '+(i===R.length-1?'R':p[4]?'T':p[1]==='?'?'I':'S').padEnd(4)} /* Berkeley's TT and STAT: this ps runs, the rest sleep (or are stopped), idle when they have no terminal */
     if(P.profile.csh&&/u/.test(fl)){ /* the long form, and everyone's name on it */
       P.say(['USER       PID %CPU %MEM   SZ  RSS TT STAT  TIME COMMAND'].concat(R.map(function(p,i){
-        var mine=p[1]==='02',k=parseInt(p[0],10)||1;
+        var mine=p[1]===tty,k=parseInt(p[0],10)||1;
         return (mine?P.st.user:'root').padEnd(8)+p[0].padStart(5)+'  0.0'+((k*7%19)/10).toFixed(1).padStart(5)+String(40+k*3%140).padStart(5)+String(20+k*5%110).padStart(5)+' '+tt(p,i)+p[2].padStart(6)+' '+p[3];
       })));
       return;
@@ -55,7 +65,7 @@ P.command({names:['ps'],path:'/bin',
       var me43=P.isRoot()?0:9;
       P.say(['      F UID   PID  PPID CP PRI NI ADDR  SZ  RSS WCHAN  STAT TT  TIME COMMAND'].concat(R.map(function(p,i){
         var last=i===R.length-1,k=parseInt(p[0],10)||1,c=p[3],sys=p[1]==='?',uid=sys||p[1]==='co'?0:me43,
-          pp=sys?(k<3?0:1):/^-csh$/.test(c)?1:parseInt(R[0][0],10)===k?1:parseInt(R[0][0],10),
+          pp=sys?(k<3?0:1):p[5]!==undefined?+p[5]:/^-csh/.test(c)?1:+(up||R[0][0]),
           t=/^(\d+):(\d+)$/.exec(p[2])||[0,0,0];
         return (last?'1008001':sys&&k<3?'80003':'8001').padStart(7)+String(uid).padStart(4)+String(k).padStart(6)+String(pp).padStart(6)+'  0'+
           String(last?25:p[4]?15:/csh/.test(c)?15:5).padStart(4)+'  0'+(0x1566+k*0x2f%0xfff).toString(16).padStart(5)+String(40+k*3%40).padStart(4)+String(30+k*5%40).padStart(5)+
@@ -133,6 +143,105 @@ P.command({names:['ifconfig'],path:'/etc',
     P.say([L[at],L[at+1]||'']);
   }});
 
+/* Debian's ping is iputils 20240905's (trixie): glibc's getopt, the destination its last operand, looked up in /etc/hosts (the resolver's
+   servers never answer, and no route out is there, as for the machine's other tools), one echo a second (-i) until -c's count or -w's
+   deadline, or until ^C, which it catches to print its statistics. The page's own server answers as on the other machines, with real
+   round trips; the address shown for it is its name (the page cannot learn the address) */
+var PINGUSE=["", "Usage", "  ping [options] <destination>", "", "Options:", "  <destination>      DNS name or IP address", "  -3                 RTT precision (do not round up the result time)", "  -a                 use audible ping", "  -A                 use adaptive ping", "  -B                 sticky source address", "  -c <count>         stop after <count> replies", "  -C                 call connect() syscall on socket creation", "  -D                 print timestamps", "  -d                 use SO_DEBUG socket option", "  -e <identifier>    define identifier for ping session, default is random for", "                     SOCK_RAW and kernel defined for SOCK_DGRAM", "                     Imply using SOCK_RAW (for IPv4 only for identifier 0)", "  -f                 flood ping", "  -h                 print help and exit", "  -H                 force reverse DNS name resolution (useful for numeric", "                     destinations or for -f), override -n", "  -I <interface>     either interface name or address", "  -i <interval>      seconds between sending each packet", "  -L                 suppress loopback of multicast packets", "  -l <preload>       send <preload> number of packages while waiting replies", "  -m <mark>          tag the packets going out", "  -M <pmtud opt>     define path MTU discovery, can be one of <do|dont|want|probe>", "  -n                 no reverse DNS name resolution, override -H", "  -O                 report outstanding replies", "  -p <pattern>       contents of padding byte", "  -q                 quiet output", "  -Q <tclass>        use quality of service <tclass> bits", "  -s <size>          use <size> as number of data bytes to be sent", "  -S <size>          use <size> as SO_SNDBUF socket option value", "  -t <ttl>           define time to live", "  -U                 print user-to-user latency", "  -v                 verbose output", "  -V                 print version and exit", "  -w <deadline>      reply wait <deadline> in seconds", "  -W <timeout>       time to wait for response", "", "IPv4 options:", "  -4                 use IPv4", "  -b                 allow pinging broadcast", "  -R                 record route", "  -T <timestamp>     define timestamp, can be one of <tsonly|tsandaddr|tsprespec>", "", "IPv6 options:", "  -6                 use IPv6", "  -F <flowlabel>     define flow label, default is random", "  -N <nodeinfo opt>  use IPv6 node info query, try <help> as argument", "", "For more details see ping(8)."];
+function iputils(a){
+  var c=0,iv=1,sz=56,quiet=false,num=false,fam=0,dl=0,stamp=false,ops=[],S='46?aAbBc:CdDe:fF:hHi:I:l:Lm:M:nN:Op:qQ:rRs:S:t:T:UvVw:W:3',i,j;
+  function use(m){if(m)P.typeLine('ping: '+m,'err');PINGUSE.forEach(function(l){P.typeLine(l,'err')});P.queue(function(){P.status(2)})} /* usage(): on standard error, status 2 */
+  function die(m,st){P.typeLine('ping: '+m,'err');P.queue(function(){P.status(st)})}
+  function count(x,lo,hi,what){ /* strtol_or_err's way */
+    if(!/^\s*[-+]?\d+$/.test(x)){die(what+": '"+x+"'",1);return null}
+    var v=+x;if(v<lo||v>hi){die(what+": '"+x+"': out of range: "+lo+' <= value <= '+(hi===Infinity?'9223372036854775807':hi),1);return null}return v}
+  for(i=0;i<a.length;i++){var x=a[i];
+    if(x==='--'){ops=ops.concat(a.slice(i+1));break}
+    if(x.charAt(0)!=='-'||x==='-'){ops.push(x);continue}
+    for(j=1;j<x.length;j++){var ch=x.charAt(j),k=ch===':'?-1:S.indexOf(ch),v=null;
+      if(k<0||ch==='?'){use("invalid option -- '"+ch+"'");return}
+      if(S.charAt(k+1)===':'){v=j+1<x.length?x.slice(j+1):a[++i];if(v===undefined){use("option requires an argument -- '"+ch+"'");return}}
+      if(ch==='c'){if((c=count(v,1,Infinity,'invalid argument'))===null)return}
+      else if(ch==='s'){if((sz=count(v,0,65507,'invalid -s value'))===null)return}
+      else if(ch==='w'){if((dl=count(v,0,2147483647,'invalid argument'))===null)return}
+      else if(ch==='i'){var m=/^\s*[-+]?((\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)?/.exec(v);iv=parseFloat(m[0])||0; /* strtod's way, with its exponent */
+        if(m[0].length<v.length){P.typeLine('ping: option argument contains garbage: '+v.slice(m[0].length),'err');P.typeLine('ping: this will become fatal error in the future','err')}
+        if(iv>2147483.647){die('bad timing interval: '+v,2);return}} /* over INT_MAX ms (real trixie: ping -i 2147484 says so, status 2, before it looks at the rest) */
+      else if(ch==='q')quiet=true;else if(ch==='n')num=true;else if(ch==='4')fam=4;else if(ch==='6')fam=6;else if(ch==='D')stamp=true;
+      else if(ch==='h'){use();return}
+      else if(ch==='V'){P.typeLine('ping from iputils 20240905');P.typeLine('libcap: yes, IDN: yes, NLS: no, error.h: yes, getrandom(): yes, __fpending(): yes');return}
+      if(v!==null)break;
+    }
+  }
+  if(!ops.length){die('usage error: Destination address required',2);return}
+  var h=ops[ops.length-1],hosts=(P.text(P.find('/etc/hosts'))||[]).map(function(l){return String(l).replace(/#.*/,'').trim().split(/\s+/)}).filter(function(r){return r.length>1}),
+      SITE=P.st.site,site=!!SITE&&(h.toLowerCase()===SITE||h.toLowerCase()==='www.'+SITE||'www.'+h.toLowerCase()===SITE),addr=null,v6=false,numeric=false,D=P.debian||{};
+  function aton(s){ /* inet_aton: 1 to 4 numbers, the last filling the rest */
+    var p=s.split('.'),n=p.map(Number),max=[4294967295,16777215,65535,255][p.length-1];
+    if(p.length>4||n.some(function(x,k){return k<p.length-1&&x>255})||n[p.length-1]>max)return null;
+    var v=0;for(var k=0;k<p.length-1;k++)v=v*256+n[k];v=v*Math.pow(256,4-p.length+1)+n[p.length-1];
+    return [v>>>24,v>>>16&255,v>>>8&255,v&255].join('.')}
+  if(/^\d+(\.\d+){0,3}$/.test(h)&&(addr=aton(h))){numeric=true;if(addr==='0.0.0.0')addr='127.0.0.1'}
+  else if(/:/.test(h)&&/^[0-9a-f:.]+$/i.test(h)){numeric=true;v6=true;addr=h.toLowerCase()}
+  else if(site){addr=h}
+  else{var hit=hosts.filter(function(r){return r.slice(1).some(function(n){return n.toLowerCase()===h.toLowerCase()})}).map(function(r){return r[0]});
+    if(fam)hit=hit.filter(function(x){return /:/.test(x)===(fam===6)});
+    hit.sort(function(x,y){return (/:/.test(y)?1:0)-(/:/.test(x)?1:0)}); /* a loopback name's ::1 first, as getaddrinfo orders them */
+    if(!hit.length){die(h+': '+(h===''?'Name or service not known':'Temporary failure in name resolution'),2);return}
+    addr=hit[0];v6=/:/.test(addr)}
+  if(numeric&&fam&&(fam===6)!==v6){die(h+': Address family for hostname not supported',2);return}
+  var loop=v6?addr==='::1'||addr===D.ip6:/^127\./.test(addr)||addr===D.ip4;
+  if(!loop&&!site){die('connect: Network is unreachable',2);return}
+  var from=num||numeric||site?addr:(function(){var r=hosts.filter(function(r){return r[0]===addr})[0];return (r?r[1]:addr)+' ('+addr+')'})();
+  P.typeLine('PING '+h+' ('+addr+') '+(v6?sz+' data bytes':sz+'('+(sz+28)+') bytes of data.'));
+  if(iv<0.002){die('cannot flood, minimal interval for user must be >= 2 ms, use -i 0.002 (or higher)',2);return}
+  var tx=0,rx=0,T=[],t0=null,last=0,stop=false,live=true,wake=null,I0=P.onInterrupt;
+  P.onInterrupt=function(t){ /* ^C: SIGINT, which ping catches: it stops sending and prints its statistics */
+    if(live&&!t&&!stop&&!P.atPrompt()){stop=true;if(wake)wake();return {take:true,fresh:true}} /* the tty's ^C at the start of a line, which ping's newline ends */
+    return I0?I0.apply(this,arguments):null};
+  function fmt(us){us=Math.round(us);return us>=99950?String(Math.floor((us+500)/1000)):us>=9995?(Math.floor((us+50)/100)/10).toFixed(1):us>=1000?(Math.floor((us+5)/10)/100).toFixed(2):(us/1000).toFixed(3)} /* the reply's time: fewer decimals the longer it took */
+  function ms3(us){return (Math.floor(us)/1000).toFixed(3)}
+  function one(seq){
+    P.queue(function(){
+      if(stop)return;
+      var t=performance.now();if(t0===null)t0=t;tx++;
+      if(!site){T[seq]=Math.round(15+Math.random()*85);rx++;last=t;return} /* the loopback: 15 to 100 microseconds */
+      var ac=new AbortController(),timer=setTimeout(function(){ac.abort()},2000);
+      return fetch(location.origin+location.pathname+'?ping='+Date.now()+'-'+seq,{method:'HEAD',cache:'no-store',signal:ac.signal})
+        .then(function(){T[seq]=(performance.now()-t)*1000;rx++;last=performance.now()},function(){})
+        .then(function(){clearTimeout(timer)});
+    });
+    P.queue(function(){
+      if(T[seq]==null||quiet)return;
+      var d=new Date();
+      P.typeLine((stamp?'['+(d.getTime()/1000).toFixed(6)+'] ':'')+(sz+8)+' bytes from '+from+': icmp_seq='+seq+' ttl=64'+(sz>=16?' time='+fmt(T[seq])+' ms':''));
+    });
+    P.queue(function(){
+      if(stop||c&&tx>=c||P.statusNow()===141)return;
+      var left=dl?dl*1000-(performance.now()-t0):Infinity;
+      if(left<=0){stop=true;return}
+      if(P.piped())return P.sleep(1).then(wait); /* into a pipe: its reader reads what is there now, and once it has gone the next reply's write gets SIGPIPE (real trixie: ping 127.0.0.1 | head -2, status 141) */
+      return wait();
+      function wait(){if(stop||P.statusNow()===141)return;return new Promise(function(r){var tm=setTimeout(r,Math.min(iv*1000,left));wake=function(){clearTimeout(tm);r()}}).then(function(){wake=null;if(dl&&performance.now()-t0>=dl*1000)stop=true});}
+    });
+    P.queue(function(){if(!stop&&!(c&&tx>=c)&&P.statusNow()!==141)one(seq+1)});
+  }
+  one(1);
+  P.queue(function(){
+    live=false;if(P.onInterrupt!==I0)P.onInterrupt=I0;
+    if(P.statusNow()===141)return;
+    var R=T.filter(function(x){return x!=null}),loss=tx?Number((100*(tx-rx)/tx).toPrecision(6)):0;
+    P.typeLine('');
+    P.typeLine('--- '+h+' ping statistics ---');
+    P.typeLine(tx+' packets transmitted, '+rx+' received, '+loss+'% packet loss, time '+(rx&&t0!==null?Math.round(last-t0):0)+'ms');
+    if(rx&&sz>=16){var mn=Math.min.apply(null,R),mx=Math.max.apply(null,R),av=R.reduce(function(s,x){return s+x},0)/R.length,
+      md=Math.sqrt(Math.max(0,R.reduce(function(s,x){return s+x*x},0)/R.length-av*av));
+      P.typeLine('rtt min/avg/max/mdev = '+ms3(mn)+'/'+ms3(av)+'/'+ms3(mx)+'/'+ms3(md)+' ms')}
+    else P.typeLine('');
+    P.status(!rx||dl&&c&&rx<c?1:0);
+  });
+  P.queue(function(){live=false;if(P.onInterrupt!==I0&&!stop)P.onInterrupt=I0},true); /* ended some other way (kill): the ^C goes back to what had it */
+}
 /* ping: localhost answers instantly (fake). The page's own server answers for real: each "packet"
    is a HEAD request for this page, so the times are genuine round trips. Nothing else is reachable.
    Switch it off with "commands: -ping" in site/config.js if you would rather it made no requests. */
@@ -145,6 +254,7 @@ P.command({names:['ping'],path:'/etc',
     'localhost answers at once. one other host answers as well: the server this terminal came from. those times are real round trips across your own network.'],bugs:[
     'every other host is unknown. it is {year}.']},
   run:function(a){
+    if(P.debian){iputils(a);return}
     a=a.map(function(x){return x.toLowerCase()}); /* host names never cared about case */
     var c=4,h=null,i,SITE=P.st.site,HOST=P.st.hostname,pos=0;
     for(i=0;i<a.length;i++){ /* ping host [data size] [npackets] */
@@ -180,63 +290,6 @@ P.command({names:['ping'],path:'/etc',
     P.typeLine(function(){var o=ok();if(!o.length)return 'no answer.';
       return 'round-trip (ms)  min/avg/max = '+Math.round(Math.min.apply(null,o))+'/'+
         Math.round(o.reduce(function(s,x){return s+x},0)/o.length)+'/'+Math.round(Math.max.apply(null,o))},'',null,{hang:4});
-  }});
-
-/* fill: the terminal's own switch, on every machine. */
-P.command({names:['fill'],terminal:true,noHelpFlag:true,help:'bigger screen, on or off',
-  man:{what:'make the monitor as big as the window',syn:'fill',desc:[
-    'puts the cable away and makes the monitor as big as the window allows. fill again puts it back. this browser remembers which you chose.']},
-  run:function(){P.fillGlass(!P.fillGlass())}});
-
-/* effects: the terminal's other switch, on every machine. */
-P.command({names:['effects'],terminal:true,help:'tube effects: auto, full or lite',
-  man:{what:'tube effects, full or lite',syn:'effects [ auto | full | lite ]',desc:[
-    'full draws the whole tube: a double glow round the text, the bright band rolling down the glass, the flicker and the swaying cable. lite does less work and looks much the same: one small glow, the band moving in small steps, the flicker held still. auto, the usual, picks lite when the browser draws without a graphics chip, or draws the warm-up slowly.',
-    '',
-    'with no argument, says which is in use. this browser remembers which you chose.']},
-  run:function(a){
-    var m=(a[0]||'').toLowerCase(),e;
-    if(/^(auto|full|lite)$/.test(m)){P.effects(m);P.typeLine('effects '+m+'.');return}
-    e=P.effects();
-    P.say([
-      'effects '+e.mode+(e.mode==='auto'?': '+(e.lite?'lite ('+e.why+')':'full'):''),
-      ['usage: effects auto|full|lite','dim']
-    ]);
-  }});
-
-/* teletype: a Teletype Model 33 instead of the glass, where the site offers it ("teletype: yes") and the machine had one (V7) */
-P.command({names:['teletype'],terminal:true,help:'print on a teletype: on or off',
-  enabled:function(p){return !!p.teletype},
-  man:{what:'use a teletype model 33 instead of the screen',syn:'teletype [ on | off ]',desc:[
-    'on prints everything on a teletype model 33, as many pdp-11 consoles were in 1979: ten characters a second, capitals only, with its clatter and its bell. off goes back to the screen.',
-    '',
-    'with no argument, says which is in use. this browser remembers which you chose.']},
-  run:function(a){
-    var m=(a[0]||'').toLowerCase();
-    if(m==='on'||m==='off'){P.teletypeMode(m==='on');P.typeLine('teletype '+m+'.');return}
-    P.say(['teletype '+(P.teletypeMode()?'on':'off'),['usage: teletype on|off','dim']]);
-  }});
-
-/* connect: the terminal stays, the machine changes. A fresh page load is a true cold start. */
-P.command({names:['connect'],terminal:true,help:'plug into another machine',
-  enabled:function(){return P.allowed.length>1},
-  man:{what:'connect this terminal to another machine',syn:'connect [ name ]',desc:[
-    'with no name, lists the machines on the line and marks the one you are on. with a name, plugs the terminal into that machine, which boots from cold.']},
-  run:function(a){
-    a=a.map(function(x){return x.toLowerCase()});
-    if(!a[0]){
-      P.say(['machines on the line:'].concat(P.allowed.map(function(id){
-        return [(id===P.machine?'* ':'  ')+id.padEnd(8)+' '+(P.catalog[id].name||'')+(P.catalog[id].year?' ('+P.catalog[id].year+')':''),'',{hang:11}];
-      })));
-      return;
-    }
-    if(P.allowed.indexOf(a[0])<0){P.typeLine('connect: '+a[0]+': no such machine','err');return}
-    if(a[0]===P.machine){P.typeLine('connect: already on '+a[0]);return}
-    P.typeLine('connecting to '+a[0]+'...');
-    P.pause(600);
-    P.queue(function(){
-      var q=new URLSearchParams(location.search);q.set('machine',a[0]);location.search=q.toString();
-    });
   }});
 
 function shellOf(who){ /* the login shell /etc/passwd gives who, which su starts: 'csh', 'sh' (an empty field is /bin/sh), or null */
@@ -336,13 +389,44 @@ P.command({names:['rm'],path:'/bin',
       if(!n){if(!quiet)P.typeLine('rm: '+x+(P.profile.irix?' non-existent':' nonexistent'),'err');return} /* SVR3's rm.c: "rm: %s non-existent" */
       if(n.type==='d'&&!rec){if(!quiet)P.typeLine('rm: '+x+' directory','err');return}
       var abs=P.norm(x),up=P.find(P.dirOf(abs),true),locked=lockedIn(n,abs,[],up);
+      if(P.wreck.on&&P.isRoot()&&n.type==='d'&&n.parent===up&&(n===P.root||n.name===abs.split('/').pop())){wreckTree(n,x,abs,up);return} /* root, where the machine can be wrecked: all of it, / too */
       if(n===P.root||locked||!P.canWrite(abs)||P.inUse(at)){
         if(quiet&&!ask)return;
         denied=denied||!P.canWrite(locked||abs);
         P.typeLine('rm: '+x+' not removed','err');
         return;
       }
-      delete up.kids[abs.split('/').pop()]; /* by the name given: a link has its own */
+      P.unkid(up,abs.split('/').pop()); /* by the name given: a link has its own */
+    }
+    function wreckTree(top,x,abs,up){
+      /* rm -r as root, as each system's rm.c does it, folder by folder: what is in a folder first, then the folder itself.
+         V7's rm has no rmdir of its own: it runs /bin/rmdir (or /usr/bin/rmdir), and once that has gone, says so for every folder after.
+         The root folder and a folder another file system is mounted on stay (rmdir fails: EBUSY), emptied. 4.3BSD's rm, given /, then
+         loses its place in it at each folder that stayed, and says so even with -f (rm.c: its path is cut back one character too far) */
+      var M=P.wreck.mounts||[],V=P.wreck.virtual||[],bsd=P.profile.bsd43,gnu=P.profile.bash;
+      function rmdirThere(){return ['/bin/rmdir','/usr/bin/rmdir'].some(function(p){var r=P.find(p,true);return !!r&&r.type==='f'})}
+      function name(p){return p.replace(/^\/\//,'/')}
+      function walk(d,path){ /* true when d has gone */
+        if(V.indexOf(path)>=0)return busy(d,path); /* the kernel's own: nothing in it is on the disk */
+        Object.keys(d.kids).forEach(function(k){
+          var c=d.kids[k],p=(path==='/'?'':path)+'/'+k;
+          if(c.type==='d'&&c!==d&&c.parent===d&&c.name===k){
+            var went=walk(c,p);
+            if(went)P.unkid(d,k);
+            else if(bsd&&d===P.root&&top===P.root)P.typeLine('rm: internal synchronization error: /, '+k.slice(1)+', '+k,'err');
+          }
+          else P.unkid(d,k); /* a file, a device, a link, or a second name for a folder: only the name goes */
+        });
+        if(P.profile.v7){if(!rmdirThere()){P.typeLine("rm: can't find rmdir");return false}return d!==P.root&&M.indexOf(path)<0}
+        if(d===P.root||M.indexOf(path)>=0)return busy(d,path);
+        return true;
+      }
+      function busy(d,path){ /* rmdir fails: the root, or a folder something is mounted on */
+        if(gnu)P.typeLine("rm: cannot remove '"+name(path)+"': "+(d===P.root?'Is a directory':'Device or resource busy'),'err');
+        else if(!quiet)P.typeLine('rm: '+name(path)+' not removed','err');
+        return false;
+      }
+      if(walk(top,abs===P.norm('/')?'/':abs))P.unkid(up,abs.split('/').pop());
     }
     if(!ask&&(v7||P.profile.bsd43)){ /* 4.3BSD's the same: "rm: override protection 644 for name? " (not for a symbolic link) */ /* V7's rm.c: with no -f and a terminal for its input, a file it may not write is asked about first, "rm: name 644 mode ",
                      and goes on to its unlink only after a y; when its input is not a terminal, it is -f */
@@ -369,6 +453,47 @@ P.command({names:['rm'],path:'/bin',
       if(S){q.open=true;P.say(q);var l=S.length?S.shift():null;if(l&&/^y/.test(l))one(x);next(i+1);return} /* yes() reads its standard input */
       P.ask(q[0],function(l){if(l===P.INT)return;if(l&&/^y/.test(l))one(x);next(i+1)});
     })(0);
+  }});
+
+/* dd, where the machine can be wrecked (Debian and 4.3BSD have their own): V7's dd.c, which 4.3BSD's and System V's keep. Its counts go to the
+   standard error; a record is ibs bytes (512 unless bs= or ibs= says), a short last one the +1. What it reads from a file is the file;
+   from /dev/zero (where there is one) as many records as count= says, and from a disk as many as the disk holds */
+P.command({names:['dd'],path:'/bin',enabled:function(p){return !!p.destroy&&!p.bash&&!p.bsd43},
+  man:{what:'convert and copy a file',syn:'dd [option=value] ...',desc:[
+    'copies the input file (if=, else the standard input) to the output file (of=, else the standard output) in records of ibs= bytes (bs= for both, 512 unless said), count= of them at most, and says how many full and partial records went in and out.']},
+  run:function(a,raw,w){
+    var o={ibs:512,obs:512},num=function(v){var m=/^(\d+)([kbw]?)$/.exec(v);return m?+m[1]*({k:1024,b:512,w:2}[m[2]]||1):NaN};
+    for(var i=1;i<w.length;i++){
+      var m=/^(if|of|ibs|obs|bs|cbs|skip|seek|count|files|conv)=(.*)$/.exec(w[i]);
+      if(!m||(/bs$|^(skip|seek|count|files)$/.test(m[1])&&isNaN(num(m[2])))){P.typeLine('bad arg: '+w[i],'err');return}
+      if(m[1]==='bs'){o.ibs=o.obs=num(m[2])}
+      else o[m[1]]=/^(if|of|conv)$/.test(m[1])?m[2]:num(m[2]);
+    }
+    if(!o.ibs||!o.obs){P.typeLine('counts: cannot be zero','err');return}
+    var L,bytes,src=o.if!==undefined?P.find(o.if):null;
+    if(o.if!==undefined){
+      if(!src||src.type==='d'||src.prot||!P.may(src,'r')){P.typeLine('cannot open: '+o.if,'err');return}
+      if(src.dev){
+        var zero=/(^|\/)zero$/.test(P.pathOf(src)),big=src.disk?(src.blocks||0)*512:0;
+        bytes=zero?(o.count!==undefined?o.count*o.ibs:Infinity):big?(o.count!==undefined?Math.min(o.count*o.ibs,big):big):0;
+        if(bytes===Infinity){bytes=o.of!==undefined&&(P.find(o.of,true)||{}).disk?(P.find(o.of,true).blocks||0)*512:0}
+        L=bytes?['\u0000']:[];
+      }
+      else{L=P.text(src);bytes=P.fsize(src)}
+    }
+    else{L=P.stdin()||[];bytes=P.joined(L).length}
+    if(o.skip)bytes=Math.max(0,bytes-o.skip*o.ibs);
+    if(o.count!==undefined)bytes=Math.min(bytes,o.count*o.ibs);
+    if(!bytes)L=[];
+    if(o.of!==undefined){
+      if(!P.writeFile(o.of,L.length?L:bytes?['\u0000']:[],false)){P.typeLine('cannot create: '+o.of,'err');return}
+      var t=P.find(o.of,true);
+      if(t&&!t.dev&&bytes&&(!src||src.bin||src.dev)){delete t.body;t.bin=true;t.size=bytes} /* a program, or zeros: bytes, not lines */
+    }
+    else if(L.length&&!(src&&(src.bin||src.dev)))P.say(L);
+    var full=function(n){return Math.floor(bytes/n)},part=function(n){return bytes%n?1:0};
+    P.typeLine(full(o.ibs)+'+'+part(o.ibs)+' records in','err');
+    P.typeLine(full(o.obs)+'+'+part(o.obs)+' records out','err');
   }});
 
 })(window.Phosphor);

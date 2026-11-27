@@ -1,7 +1,9 @@
 /* PHOSPHOR-9 terminal: machine "trs80-1981", a Radio Shack TRS-80 Model III (1980) with two disk drives, bought
-   for Christmas 1980 and running TRSDOS 1.3 since that summer, on its 64 by 16 screen. The glass is the Model III's
-   own screen here: trs80.js draws it.
+   for Christmas 1980 and running TRSDOS 1.3 (dated Jul 1, 1981) since the summer of 1981, on its 64 by 16 screen.
+   The glass is the Model III's own screen here: trs80.js draws it.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
+   A full disk is TRSDOS 1.3's error 27, Disk Space Full (TRS-80 Model III Disk System Owner's Manual, Tandy 1980,
+   TRSDOS Error Codes/Messages, p. 90; DOSERR in trs80.js).
    Same text format as the site files; see README.md. Do not type a backtick or a dollar sign
    followed by { between the two backticks below. */
 Phosphor.content(String.raw`
@@ -16,5 +18,7 @@ unix:      no
 login:     no
 hostname:  trs80
 offline:   no modem detected.
+disk full: Disk Space Full
+destroy:   yes
 
 `);

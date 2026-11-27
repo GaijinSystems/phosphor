@@ -1,31 +1,16 @@
-/* PHOSPHOR-9 terminal: shell commands (help, man, alias, echo, clear, exit, sound).
+/* PHOSPHOR-9 terminal: shell commands (man, alias, echo, clear, exit).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. */
 (function(P){
 'use strict';
 
-P.command({names:['help'],core:true,terminal:true,
-  man:function(pr){return {what:'list the commands',syn:'help',desc:[
-    'lists the commands, alphabetically, with a few words about each, and apart from them the ones the terminal answers itself. man name says more about any of them.',
-    '',
-    'name '+(pr.bash?'--help':'-h')+' prints the synopsis of a command that has a manual page.']}},
-  run:function(){
-    var H=P.help(),man=P.has(P.cmds,'man'),split=!P.profile.noUnix; /* the other machines' help is all the terminal's */
-    H.sort(function(a,b){return a[0].toLowerCase()<b[0].toLowerCase()?-1:1}); /* alphabetical */
-    function rows(L){return L.map(function(h){return ['  '+h[0].padEnd(13)+' '+h[1],'',{hang:16}]})} /* wraps under its description */
-    var own=H.filter(function(h){return split&&P.own(h[0])});
-    P.say(['commands:'].concat(rows(H.filter(function(h){return own.indexOf(h)<0})),
-      own.length?['',"the terminal's, not the machine's:"]:[],rows(own),
-      man?['',['man name for details, or name '+(P.profile.bash?'--help':'-h')+'.','dim']]:[]));
-  }});
-
 P.command({names:['man'],core:true,help:'the manual',
   man:{what:'print the manual',syn:'man name',desc:[
-    'prints the manual page for name. with no name, lists the commands, as help does; berkeley\'s man just says how to use it.']},
+    'prints the manual page for name. with no name, says how to use it.']},
   run:function(a){
     if(!a[0]){
       if(P.profile.perror){P.typeLine('Usage: man [ section ] name ...');return}
-      if(P.has(P.cmds,'help')){P.cmds.help([],'help');return}
-      P.say(['usage: man name',['pages: '+Object.keys(P.man).sort().join(', '),'dim',{hang:7}]]); /* help is switched off */
+      if(P.profile.bash){P.say(['What manual page do you want?',"For example, try 'man man'."]);P.status(1);return} /* man-db's man.c */
+      P.say(['usage: man name',['pages: '+Object.keys(P.man).sort().join(', '),'dim',{hang:7}]]);
       return;
     }
     var bsd=P.profile.perror,irix=P.profile.csh&&!bsd,sec='',sub='',i;
@@ -64,7 +49,7 @@ P.command({names:['alias'],core:true,noHelpFlag:true, /* -h inside a quoted comm
   run:function(a,raw,words){
     var rest=raw.replace(/^\s*\S+\s*/,'').trim(),m; /* the command keeps its case */
     if(!rest){
-      if(!P.aliases.length){P.typeLine('no aliases.');return}
+      if(!P.aliases.length){if(!P.profile.bash&&!P.profile.csh)P.typeLine('no aliases.');return} /* bash and dash (real trixie: sh -c 'alias; echo rc=$?' gives rc=0 alone), and csh's plist() of an empty list (4.3BSD sh.func.c doalias), print nothing */
       P.say(P.aliases.slice().sort(function(a,b){return a.from.join(' ')<b.from.join(' ')?-1:1}).map(aliasRow));return; /* alphabetical */
     }
     if(P.profile.bash){bashAlias(words.slice(1));return}
@@ -94,14 +79,14 @@ function bashAlias(W){ /* bash 5.2's alias builtin: each word is name=value, whi
     var k=x.indexOf('=');
     if(k>0){
       var nm=x.slice(0,k),to=x.slice(k+1).trim();
-      if(/[\s\/$`='"\\|&;()<>]/.test(nm)){P.typeLine("bash: alias: `"+nm+"': invalid alias name",'err');return}
+      if(/[\s\/$`='"\\|&;()<>]/.test(nm)){P.typeLine(P.bashPre()+"alias: `"+nm+"': invalid alias name",'err');return}
       if(nm==='alias'){P.typeLine('alias: too dangerous to alias that.','err');return}
       if(!to){P.typeLine('usage: alias name=\'command\'','err');return}
       P.aliases=P.setAlias(P.aliases,[nm],to);
       return;
     }
     var hit=P.aliases.filter(function(y){return y.from.join(' ')===x})[0];
-    if(hit)P.typeLine(aliasRow(hit));else P.typeLine('bash: alias: '+x+': not found','err');
+    if(hit)P.typeLine(aliasRow(hit));else P.typeLine(P.bashPre()+'alias: '+x+': not found','err');
   });
 }
 
@@ -111,11 +96,11 @@ P.command({names:['unalias'],noHelpFlag:true,enabled:function(p){return p.bash},
     function usage(){P.typeLine('unalias: usage: unalias [-a] name [name ...]','err');P.queue(function(){P.status(2)})}
     if(W[0]==='-a'){P.aliases=[];return}
     if(W[0]==='--')W=W.slice(1);
-    else if(/^-./.test(W[0]||'')){P.typeLine('bash: unalias: '+W[0].slice(0,2)+': invalid option','err');usage();return}
+    else if(/^-./.test(W[0]||'')){P.typeLine(P.bashPre()+'unalias: '+W[0].slice(0,2)+': invalid option','err');usage();return}
     if(!W.length){usage();return}
     W.forEach(function(x){
       var n=P.aliases.length;P.aliases=P.aliases.filter(function(y){return y.from.join(' ')!==x});
-      if(P.aliases.length===n){P.typeLine('bash: unalias: '+x+': not found','err');bad=true}
+      if(P.aliases.length===n){P.typeLine(P.bashPre()+'unalias: '+x+': not found','err');bad=true}
     });
     if(bad)P.queue(function(){P.status(1)});
   }});
@@ -149,8 +134,15 @@ P.command({names:['echo'],core:true,path:'/bin',noHelpFlag:true, /* echo -h prin
       t=words.slice(i).join(' ');
       if(e)esc='bash';
     }
-    if(esc){var r=echoEscapes(t,esc==='bash',esc==='sysv'),L=r.t.split('\n');L.open=n||r.cut;P.say(L);return}
+    if(esc){var r=echoEscapes(t,esc==='bash',esc==='sysv');bytes(r.t,n||r.cut);return}
+    if(/[\u0001-\u0005]/.test(t)){bytes(t,n);return}
     P.typeLine(t,null,null,n?{open:true}:null);
+    function bytes(s,open){ /* \001 to \005 are bytes it writes (echo -e '\x01', or a word that holds them), not the glass's marks: down a pipe or into a file
+                               as they are; a terminal shows nothing for them */
+      var b=/[\u0001-\u0005]/.test(s),to=P.piped();
+      if(b&&!to)s=s.replace(/[\u0001-\u0005]/g,'');
+      var L=s.split('\n');L.open=open;if(b&&to)L.raw=true;P.say(L);
+    }
   }});
 
 P.command({names:['clear'],core:true,help:'clear the screen',
@@ -166,12 +158,15 @@ P.command({names:['exit','logout'],help:'log out',
   run:function(a){
     if(P.subExit(a))return; /* ( ... exit 3 ): the subshell ends there, with that status */
     if(P.subshell())return; /* a stage of a pipeline is its own process, and only that process exits */
-    if(P.inScript()){P.status(parseInt(a[0],10)||0);P.loop('exit');return} /* exit in a script ends the script */
+    if(P.inScript()){var ts=P.trapStatus();P.status(a[0]!==undefined?(parseInt(a[0],10)||0)&255:ts!==null?ts:P.lastStatus(),false);P.loop('exit');return} /* exit in a script ends the script; exit(2) keeps the low eight bits, so exit 256 is 0.
+      A bare exit: the status of the command before it (V7's and 4.3BSD's xec.c oldexit, System V's retval, csh's $status); in bash's and dash's trap, the $? the trap started with */
     if(P.bourne.canLeave()&&P.stoppedWarn())return; /* a shell started at the terminal with stopped jobs */
     if(P.bourne.leave(a[0]===undefined?P.lastStatus():parseInt(a[0],10)||0))return; /* 4.3BSD's sh at the terminal: back to csh */
     if(P.unsu())return; /* out of su, back to who you were */
     if(P.stoppedWarn())return; /* There are stopped jobs. */
     if(P.v7&&P.v7.trap[0]){var t0=P.v7.trap[0];P.v7.trap=[];P.exec(t0);P.queue(function(){P.logout()});return} /* V7's exitsh(): trap 0's command, at the shell's end */
+    if(a[0]!==undefined)P.status((parseInt(a[0],10)||0)&255,false);
+    if(P.exitTrap(function(){P.logout()}))return; /* bash's and dash's EXIT trap, with $? the exit's status */
     P.logout();
   }});
 
@@ -260,21 +255,9 @@ P.command({names:['export'],noHelpFlag:true,enabled:function(p){return !p.bash&&
     if(!W.length){P.say(flagged());return}
     for(var i=0;i<W.length;i++){
       if(!/^[A-Za-z_]\w*$/.test(W[i])){P.failed(W[i]+': is not an identifier');return} /* V7's lookup: failed(nam, notid), and the rest of the line goes */
+      if(P.profile.sysv&&P.fn.has(W[i])){P.failed('cannot export functions');return} /* System V's SYSXPORT: error(badexport) for a function's name */
       EXPORTED[W[i]]=true;
     }
-  }});
-
-P.command({names:['sound'],core:true,terminal:true,help:'keyclicks on or off',
-  man:{what:'keyclicks on or off',syn:'sound [ on | off ]',desc:[
-    'turns the keyclicks on or off. with no argument, reports which. the browser stays silent until the first tap or keypress, whatever this says.']},
-  run:function(a){
-    var m=a[0]||'';
-    if(m==='on'){if(!P.sound(true)){P.typeLine('no sound hardware detected.','err');return}P.typeLine('keyclicks on.')}
-    else if(m==='off'){P.sound(false);P.typeLine('keyclicks off.')}
-    else P.say([
-      'keyclicks '+(P.sound()?'on':'off'),
-      ['usage: sound on|off','dim']
-    ]);
   }});
 
 })(window.Phosphor);

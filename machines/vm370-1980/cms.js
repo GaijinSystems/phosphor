@@ -22,6 +22,7 @@ V.ipl=function(){ /* CMS comes up: A and S accessed, the settings as they start,
   V.opt={blip:false,rdymsg:'LMSG',impex:true,impcp:true,abbrev:true,protect:true};
   if(V.devs['191'])V.access('191','A',null,true);
   V.access('190','S',null,true);
+  V.acc.S.rw=false; /* the system disk is accessed read-only, even for MAINT, whose link is R/W: he writes it as another mode (ACCESS 190 Z), as on Release 6 under Hercules */
   P.typeLine(V.cmsVersion);
 };
 V.reset=function(){V.halted()};
@@ -56,7 +57,6 @@ V.input=function(raw){
   V.asking=false;
   if(V.attn&&V.state!=='cms')V.attn=false;
   if(!(V.edRead&&V.state==='cms')&&!V.attn){clearRun();V.abended=false;V.busy=false;V.owe=false;V.held=false;V.next=null;V.inSubset=false;V.subNext=null;V.edOwe=false} /* a new line from the terminal: whatever an attention cut short is over, but for an edit and the EXECs around it, and EXECs held at an attention */
-  if(V.state!=='cms'||V.cpMode){var w0=up(raw.trim().split(/\s+/)[0]||'');if(w0&&V.termWord(w0,raw))return} /* the terminal's words, before CP sees them */
   if(V.state==='online'){V.online(raw);return}
   var t=raw.replace(/^\s+/,'');
   if(V.term.linend&&t.slice(0,3).toUpperCase()===V.term.linend+'CP'&&!/^\S/.test(t.slice(3,4))){ /* #CP: straight to CP, whatever is running */
@@ -133,8 +133,13 @@ P.onInterrupt=function(trap){
    machine where it is, and BEGIN lets it go on, the read up again (DMKVCN: the read ends with unit exception, and
    DMSCIT reissues it) */
 var dscW=[];
-function letGo(){return new Promise(function(r){dscW.push(r)})} /* when the terminal is disconnected */
+function letGo(until){ /* when the terminal is disconnected, or until is over: the waiter goes then, so none build up */
+  var k,p=new Promise(function(r){k=r;dscW.push(r)});
+  until.then(function(){var i=dscW.indexOf(k);if(i>=0)dscW.splice(i,1)});
+  return p;
+}
 V.letGo=function(){dscW.splice(0).forEach(function(r){r()})};
+V.dscWaiting=function(){return dscW.length};
 function release(){if(V.attnWait){var r=V.attnWait;V.attnWait=null;r()}} /* what waited for the attention's line goes on */
 /* CMS going on beside the attention's read: the command or EXEC cut short, its ready message, then the console stack */
 function goOn(){V.carryOn();nextCms()}
@@ -213,7 +218,7 @@ function attention(raw){
   if(!w)V.stack.push(L.join(LE));
   if(hx){V.owe=false;V.next=null;V.abend();clearRun();if(on)h.stop();release();P.queue(function(){return on&&h.end()});P.queue(function(){V.ready(0)});return} /* the stacked line its command had taken goes too */
   release();
-  if(on)P.queue(function(){return Promise.race([h.end(),letGo()])});else V.carryOn(); /* a DISCONN there leaves it running unseen */
+  if(on)P.queue(function(){var e=h.end();return Promise.race([e,letGo(e)])});else V.carryOn(); /* a DISCONN there leaves it running unseen */
   P.queue(function(){if(V.dsc)V.dark();else if(V.state==='cms'&&!V.cpMode&&!V.attn)cmsNext()}); /* what the stack still holds, the line typed last */
 }
 function logical(l){
@@ -274,11 +279,10 @@ function command(l,ctx){
   var W=V.words(l),w=W[0]||'';
   if(!w)return 0;
   ctx=ctx||{};
-  /* the terminal's own words, answered here as everywhere */
-  if(V.termWord(w,l))return V.termRc; /* HELP's own: 28 for a file not found, R(00028) as on Release 6 */
   /* an EXEC of that name, then CMS's own commands and the MODULEs on the disks, then CP */
   if(V.opt.impex&&w!=='EXEC'&&V.find(w,'EXEC','*'))return V.exec(W.concat([]),{line:l});
   var name=V.cmsName(w);
+  if(V.unreadable){var bad=V.unreadable(name&&C[name]?name:w,ctx);if(bad)return bad} /* a module erased from the system disk, still in the saved system's directory of it */
   if(name&&C[name]){var s=split(W);return C[name](s.a,s.o,l,W)||0}
   if(name&&V.find(name,'MODULE','*'))return V.module(name,split(W),l);
   if(V.find(w,'MODULE','*'))return V.module(w,split(W),l);
@@ -305,7 +309,6 @@ C.CP=function(a,o,l){
 
 C.EXEC=function(a,o,l,W){return V.execCmd(W.slice(1))};
 C.EDIT=function(a,o){return V.edit(a,o)};
-C.HELP=function(a,o,l){return V.help(l)};
 
 /* ---------- disks: ACCESS, RELEASE, and finding a file ---------- */
 V.modes=function(){return Object.keys(V.acc).sort()}; /* the search order is the alphabet */
@@ -377,6 +380,7 @@ C.ACCESS=function(a,o){
   }
   if(d.disk.unformatted){err('DMSACC112S DISK \''+mm[1]+' ('+cuu+')\' DEVICE ERROR');return 100}
   if(mm[2]&&!V.acc[mm[2]]){err('DMSACC069E DISK \''+mm[2]+'\' NOT ACCESSED');return 36}
+  if(d.disk.cpvol){V.access(cuu,mm[1],mm[2],true);out('DMSACC723I '+mm[1]+' ('+cuu+') '+(V.acc[mm[1]].rw?'R/W':'R/O')+' - OS');return 0} /* a CP volume, with its OS-style label and VTOC: Release 6 under Hercules, Z (141) R/W - OS */
   V.access(cuu,mm[1],mm[2]);
   return 0;
 };
@@ -452,7 +456,10 @@ C.TYPE=function(a,o){
   if(from&&from!=='*'){if(!/^\d+$/.test(from)){err('DMSTYP049E INVALID LINE NUMBER \''+from+'\'');return 24}n1=+from}
   if(to&&to!=='*'){if(!/^\d+$/.test(to)){err('DMSTYP049E INVALID LINE NUMBER \''+to+'\'');return 24}n2=Math.min(+to,L.length)}
   if(n1>L.length){err('DMSTYP049E INVALID LINE NUMBER \''+from+'\'');return 24}
-  var S=L.slice(n1-1,n2);
+  var S=L.slice(n1-1,n2),eof=!!(to&&to!=='*'&&+to>L.length);
+  /* DMSTYP types a carriage return (an empty line) before the records and another after them; an end line past the file's last
+     record reads to its end, and then types -EOF- (CARET with CARCNT=EOFCNT: X'40164016',C'-EOF-', the blanks backspaced over) */
+  out('');
   if(hex){ /* DMSTYP's HEXRTN: ' RECORD nnnnn LENGTH= nnnnn' with the record's length as read (a fixed file's records are LRECL
     long, blanks and all), then the columns asked for, ten words of four bytes to a line from column 2, a last odd word as
     two digits a byte; a typed part of a multiple of 40 bytes, or none, leaves its empty buffer to be typed: an empty line */
@@ -464,12 +471,16 @@ C.TYPE=function(a,o){
       for(var i=0;i<h.length;i+=10)out(' '+h.slice(i,i+10).join('  '));
       if(b.length%40===0)out('');
     });
+    if(eof)out('-EOF-');
+    out('');
     return 0;
   }
   if(col)S=S.map(function(l){var x=P.lineOf(l);return [String(x[0]).slice(col[0]-1,col[1]),x[1]||'',x[2]]});
   if(r.f.ft==='LISTING')S=S.map(function(l){return V.text(l).slice(1)});
   /* no more than 130 characters of a record: so the Release 6 reference says, and so TYPE does under Hercules */
   P.say(S.map(function(l){return Array.isArray(l)?[String(l[0]).slice(0,130),l[1]||'',l[2]]:String(l).slice(0,130)}));
+  if(eof)out('-EOF-');
+  out('');
   return 0;
 };
 V.records=function(f){ /* what a file holds, as lines; a module is not text */
@@ -496,6 +507,7 @@ C.ERASE=function(a,o){
   if(a.length<2){err('DMSERS054E INCOMPLETE FILEID SPECIFIED');return 24}
   var fm=a[2]||'A1',list=o.indexOf('TYPE')>=0;
   if(fm!=='*'&&badMode(fm)){err('DMSERS048E INVALID MODE \''+fm+'\'');return 24}
+  if(a[0]==='*'&&a[1]==='*'&&!/^[A-Z][0-6]$/.test(a[2]||'')){err('DMSERS071E ERASE * * '+(a[2]?a[2]+' ':'')+'NOT ALLOWED');return 24} /* * * takes a mode letter and number, ERASE * * A5 (Usage Note 1); SixPack: "ERASE * * Z not allowed." */
   if(fm!=='*'&&!V.acc[fm.charAt(0)]){err('DMSERS069E DISK \''+fm.charAt(0)+'\' NOT ACCESSED');return 36}
   if(part(a[0])||part(a[1])){err('DMSSTT062E INVALID \'*\' IN FILEID \''+a[0]+' '+a[1]+'\'');return 20}
   var R=V.matches(a[0],a[1],fm==='*'?'*':fm.length>1&&fm.charAt(1)==='1'&&!a[2]?fm.charAt(0):fm);
@@ -831,7 +843,11 @@ C.FORMAT=function(a,o){
       out('DMSFOR733I FORMATTING DISK \''+m+'\'');
       V.emit(function(){P.pause(1500)}); /* through V.pend, so an attention does not stop it */
       V.emit(function(){
+        /* the system disk, accessed as S as well: FORMAT ends abnormally as it starts to write, and the disk is as it was
+           (Release 6 under Hercules, MAINT's FORMAT 190 Z) */
+        if(V.acc.S&&V.acc.S.disk===d.disk){V.abend('DMSITP141T OPERATION EXCEPTION OCCURRED AT 000004 IN ROUTINE FORMAT.');return}
         d.disk.files={};d.disk.unformatted=false;d.disk.label=label;
+        if(V.formatted)V.formatted(d.disk); /* a system disk, or the system pack with CP's own areas, written over (wreck.js) */
         if(d.disk.keep)V.formatGuest();
         done();
         V.access(cuu,m,null,true);
@@ -892,41 +908,18 @@ V.sort=function(a){
   return 0;
 };
 
-/* ---------- the terminal's own words ---------- */
-var TERM=Object.create(null); /* no __proto__ or constructor among them */
-V.termWord=function(w,l){
-  var k=w.toLowerCase(),f=TERM[k];
-  V.termRc=0;
-  if(!f)return false;
-  if(k==='help'){V.termRc=V.help(l);return true}
-  if(k==='mail'){V.mail();return true}
-  var rest=l.trim().split(/\s+/).slice(1);
-  f(rest.map(function(x){return x.toLowerCase()}),l,[k].concat(rest));
-  return true;
-};
-V.mail=function(){ /* the letter, wherever it is: in the reader still, or read in to the A-disk */
-  var M=V.letter||[];
-  if(!M.length){out('NO RDR FILES');return}
-  var s=new Date(V.logon?V.logon.getTime()-36e5*3-6e5*7:P.now().getTime());
-  P.say(['RDR FILE LETTER MEMO FROM '+V.owner+' '+V.mdy(s)+' '+V.hms(s),''].concat(M));
-};
-
 /* ---------- start: the directory, the disks, the first logon ---------- */
 P.setup(function(){
   V.owner=up(P.profile.owner).replace(/[^A-Z0-9$#@]/g,'').slice(0,8)||'OPERATOR';
-  V.letter=P.profile.mail.slice();P.profile.mail=[]; /* the letter comes through the reader, not the terminal's notice */
+  V.letter=P.profile.mail.slice();P.profile.mailNotice=''; /* the letter comes through the reader, not the terminal's notice (SET-UP's MAIL page still shows it) */
   V.welcome=P.profile.welcome.slice();
   V.lmTime=new Date(P.now().getTime()-((P.now().getHours()+6)*36e5));V.lmTime.setHours(7,58,12);
   V.setupDirectory();
   V.setupDisks();
   P.setPrompt(function(){return ''}); /* a typewriter on CP and CMS: no prompt, whatever prompt: the site sets for the shells */
-  ['help','mail','about','source','sound','fill','effects','connect'].forEach(function(k){
-    if(!P.has(P.cmds,k))return;
-    TERM[k]=P.cmds[k];
-    P.cmds[k]=function(a,raw,w,typed){V.input(asTyped(raw,typed))}; /* with its blanks, as the fallback's */
-  });
-  P.fallback=function(word,raw,args,typed){P.status(0);V.input(asTyped(raw,typed));return true};
-  function asTyped(raw,typed){return typeof typed==='string'?typed:raw} /* typed: the line with its blanks, where the engine gives it */
+  function toCP(a,raw,w,typed){V.input(typeof typed==='string'?typed:raw)} /* a line to CP or CMS; typed: the line with its blanks, where the engine gives it */
+  ['help','mail'].forEach(function(k){if(P.has(P.cmds,k))P.cmds[k]=toCP}); /* words the engine knows: here CP and CMS take them, as any other line */
+  P.fallback=function(word,raw,args,typed){P.status(0);toCP(args,raw,word,typed);return true};
   P.blank=function(){V.input('')}; /* an empty line: CMS answers it, and the first one after IPL runs the profile */
   /* HT: what is typed from here to the ready message is not, but for error messages (Command and Macro Reference, HT).
      While a CMS command runs (V.cap) its lines go through V.pend, a line at a time, as an EXEC's do (exec.js) */

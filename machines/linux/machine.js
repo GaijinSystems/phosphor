@@ -21,7 +21,10 @@ not found:   bash: %s: command not found
 mail notice: You have new mail.
 login failed: Login incorrect
 root password: hunter2
-commands:    -ed, -cal, -make, -ifconfig, -sync
+# root may wreck it (rm -rf --no-preserve-root /, a write onto the disk, mkfs -F -F), and it then does not come up until
+# installed again from the DVD image (wreck.js)
+destroy:     yes
+commands:    -ed, -cal, -make, -ifconfig
 offline:     ping: the only way out of this server is the way you came in.
 
 == banner ==
@@ -43,29 +46,34 @@ Loading initial ramdisk ... @500
 [    1.312455] systemd[1]: Detected virtualization kvm. @100
 [    1.312460] systemd[1]: Detected architecture x86-64. @300
 
-Welcome to Debian GNU/Linux 13 (trixie)! @300
+Welcome to Debian GNU/Linux 13 (trixie)! @2
 
-[  OK  ] Created slice system-getty.slice - Slice /system/getty. @60
-[  OK  ] Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty. @60
-[  OK  ] Reached target cryptsetup.target - Local Encrypted Volumes. @60
-[  OK  ] Mounted dev-mqueue.mount - POSIX Message Queue File System. @60
-[  OK  ] Started systemd-journald.service - Journal Service. @80
-[  OK  ] Finished systemd-fsck-root.service - File System Check on Root Device. @120
-[  OK  ] Finished systemd-remount-fs.service - Remount Root and Kernel File Systems. @60
-[  OK  ] Started systemd-udevd.service - Rule-based Manager for Device Events and Files. @80
-[  OK  ] Mounted tmp.mount - Temporary Directory /tmp. @60
-[  OK  ] Mounted boot-efi.mount - /boot/efi. @60
-[  OK  ] Reached target local-fs.target - Local File Systems. @100
-[  OK  ] Started systemd-networkd.service - Network Configuration. @150
-[  OK  ] Started systemd-timesyncd.service - Network Time Synchronization. @60
-[  OK  ] Reached target network-online.target - Network is Online. @120
-[  OK  ] Started cron.service - Regular background program processing daemon. @60
-[  OK  ] Started dbus.service - D-Bus System Message Bus. @60
-[  OK  ] Started systemd-logind.service - User Login Management. @60
-[  OK  ] Started ssh.service - OpenBSD Secure Shell server. @80
-[  OK  ] Started getty@tty1.service - Getty on tty1. @60
-[  OK  ] Started serial-getty@ttyS0.service - Serial Getty on ttyS0. @60
-[  OK  ] Reached target multi-user.target - Multi-User System. @300
+[    1.315550] systemd[1]: Hostname set to <{hostname}>. @264
+[    1.741688] systemd[1]: Queued start job for default target graphical.target. @13
+[  OK  ] Created slice system-getty.slice - Slice /system/getty. @3
+[  OK  ] Created slice system-serial\x2dget…slice - Slice /system/serial-getty. @8
+[  OK  ] Reached target cryptsetup.target - Local Encrypted Volumes. @157
+[  OK  ] Mounted tmp.mount - Temporary Directory /tmp. @20
+[  OK  ] Finished systemd-fsck-root.service - File System Check on Root Device. @69
+[  OK  ] Started systemd-journald.service - Journal Service. @33
+[  OK  ] Finished systemd-remount-fs.servic…mount Root and Kernel File Systems. @118
+[  OK  ] Finished ifupdown-pre.service - He…o synchronize boot up for ifupdown. @9
+[  OK  ] Started systemd-timesyncd.service - Network Time Synchronization. @43
+[  OK  ] Started systemd-udevd.service - Ru…anager for Device Events and Files. @173
+[  OK  ] Mounted boot-efi.mount - /boot/efi. @2
+[  OK  ] Reached target local-fs.target - Local File Systems. @344
+[  OK  ] Finished apparmor.service - Load AppArmor profiles. @12
+[  OK  ] Started ifup@ens3.service - ifup for ens3. @19
+[  OK  ] Started cron.service - Regular background program processing daemon. @97
+[  OK  ] Started dbus.service - D-Bus System Message Bus. @50
+[  OK  ] Finished networking.service - Raise network interfaces. @14
+[  OK  ] Reached target network.target - Network. @1
+[  OK  ] Reached target network-online.target - Network is Online. @6
+         Starting exim4.service - exim Mail Transport Agent... @34
+[  OK  ] Started getty@tty1.service - Getty on tty1. @6
+[  OK  ] Started serial-getty@ttyS0.service - Serial Getty on ttyS0. @79
+[  OK  ] Started systemd-logind.service - User Login Management. @0
+[  OK  ] Started ssh.service - OpenBSD Secure Shell server. @362
 
 Debian GNU/Linux 13 {hostname} ttyS0 @100
 

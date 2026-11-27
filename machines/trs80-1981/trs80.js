@@ -11,7 +11,7 @@ var vram=new Uint8Array(1024),cp=0,cursorOn=true,dirty=true,blinkOn=true;
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 var S=null,el=null,cv=null,closeFn=null,rows=[],cellW=8,cellH=24,mode='off',GL=null,keyCb=null,kq=[],brkFlag=false;
 var basic=null,disk=null,tape=null,sleepUntil=0,sleepCb=null,booting=false,bootBreak=false,clockOn=false;
-var WELCOME=[],MAILNOTE='',TERMINAL={},hooked=false,date=null;
+var rawArgs='',WELCOME=[],MAILNOTE='',TERMINAL={},hooked=false,date=null;
 
 /* ---------- the screen: 1024 bytes at 3C00H, as the Model III keeps them ---------- */
 function scrollUp(){vram.copyWithin(0,64);vram.fill(32,960);if(clockOn)showClock();dirty=true}
@@ -174,9 +174,21 @@ function hms(d){return P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.ge
 /* ---------- the disk in drive 0, kept in this browser ---------- */
 /* 40 tracks of six granules; TRSDOS itself and the directory take what the real system disk's free map shows */
 var SYSGRAN=(function(){var u=[];for(var t=0;t<40;t++)for(var g=0;g<6;g++)u.push(t<5||t===5&&g<4||t>=15&&t<=20||t===21&&g<4);return u})();
+function sysGran(){ /* SYSGRAN, less what the system's own files PURGE took had (from track 2, granule 4, in directory order) */
+  var u=SYSGRAN.slice(),at=16;
+  SYSFILES.forEach(function(f){if(purged(f[0]))for(var k=0;k<f[2];k++)u[at+k]=false;at+=f[2]});
+  return u;
+}
+function purged(n){return !!disk.purged&&disk.purged.indexOf(n)>=0}
 function loadDisk(){
   var d=P.saved(DISKKEY);
-  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(okFile)){disk=d;return}
+  if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(okFile)){
+    disk=d;
+    if(disk.nosys!==true)delete disk.nosys;
+    if(!Array.isArray(disk.purged)||!disk.purged.every(function(n){return SYSFILES.some(function(f){return f[0]===n})}))delete disk.purged;
+    if(typeof disk.name!=='string'||!/^[A-Z0-9]{1,8}$/.test(disk.name))delete disk.name;
+    return;
+  }
   disk={v:1,files:P.trsDisk().map(function(f){
     var o={n:f.n,date:f.date||'05/81',lrl:256,attr:f.attr||'N*X0'};
     if(f.src){o.t='B';o.src=f.src.slice()}
@@ -218,7 +230,7 @@ function fileBytes(f){
   var c=[];for(var j=0;j<f.size;j++)c.push(0);return c;
 }
 function grans(f){return Math.max(1,Math.ceil(bytesOf(f)/768))}
-function freeGrans(){return 166-disk.files.reduce(function(a,f){return a+grans(f)},0)}
+function freeGrans(){return 166+SYSFILES.reduce(function(a,f){return a+(purged(f[0])?f[2]:0)},0)-disk.files.reduce(function(a,f){return a+grans(f)},0)}
 function findFile(n){for(var i=0;i<disk.files.length;i++)if(disk.files[i].n===n)return disk.files[i];return null}
 function spec(s){ /* a file specification: NAME/EXT.PASSWORD:D; null if it is not one */
   var m=String(s).toUpperCase().trim().match(/^([A-Z][A-Z0-9]{0,7})(\/[A-Z0-9]{1,3})?(\.[A-Z0-9]{1,8})?(:[0-9])?$/);
@@ -249,58 +261,49 @@ var LIB=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY',
 var HELPS=['APPEND','ATTRIB','AUTO','BACKUP','BUILD','CLEAR','CLOCK','CLS','COPY','CREATE','DATE','DEBUG','DIR','DO','DUAL','DUMP',
   'ERROR','FSPEC','FORMS','FORMAT','FREE','HELP','KILL','LIB','LIST','LOAD','MASTER','PATCH','PAUSE','PROT','PURGE','RELO',
   'RENAME','ROUTE','SETCOM','SYNTAX','TAPE','TIME','WP'];
-/* what HELP shows for each name it knows, in the form TRSDOS 1.3's SYS8 keeps it: the syntax, then a few short lines.
-   Each starts on a new line after an empty one. The parameters are TRSDOS 1.3's; the wording is written for this
-   terminal, not Radio Shack's. Order matters: HELP compares only as many letters as each name has, in this order,
-   so HELP DIRECTORY gives DIR's text. A name not in the list gives the list. */
+/* what HELP shows for each name it knows: TRSDOS 1.3's own text, as HELP printed it on a Model III with TRSDOS 1.3
+   (run in MAME). Each starts on a new line after an empty one. Order matters: HELP compares only as many letters as
+   each name has, in this order, so HELP DIRECTORY gives DIR's text. A name not in the list gives the list. */
 var HELPTEXT={
-  APPEND:['APPEND FSPEC [TO] FSPEC','Adds the first file to the end of the second'],
-  ATTRIB:['ATTRIB FSPEC ([I][N],[ACC=name],[UPD=name],[PROT=level])','Sets a file\'s passwords and how far it is protected','',
-    'I = hide it from DIR,  N = show it again','ACC = access password, UPD = update password','PROT = what the access password allows'],
-  AUTO:['AUTO [:D] <CR> or Command','','<CR> alone: nothing runs at power up any more','Command: it runs at every RESET or power up'],
-  BACKUP:['BACKUP [:D] [:D]','Copies a whole diskette.  :D = drive numbers'],
-  BUILD:['BUILD FSPEC','Makes a file of commands for DO to carry out'],
-  CLEAR:['CLEAR [([START=aaaa,END=bbbb],[MEM=cccc])]','','<CR> alone: all user memory to zeros, top of memory reset','-else- zeros from "aaaa" up to "bbbb"','-else- MEM = the new top of memory to protect'],
-  CLOCK:['CLOCK [([ON][OFF])]','Shows the time at the top right, or stops showing it'],
-  CLS:['CLS <CR>             (Blank the screen)'],
-  COPY:['COPY FSPEC [TO] FSPEC or FSPEC :D or /EXT:D :D','Copies a file'],
-  CREATE:['CREATE FSPEC [([LRL=aaa],[REC=xxx])]','','Makes a file in advance.  LRL = record length','REC = how many records to set aside'],
-  DATE:['DATE [MM/DD/YY]','Shows today\'s date, or sets it'],
-  DEBUG:['DEBUG <CR>              (Turn on the debugger)'],
-  DIR:['DIR [([SYS],[INV],[PRT])]','','SYS = list system files, INV = list hidden files','PRT = list on the line printer'],
-  DO:['DO FSPEC','Carries out the commands in a file made by BUILD'],
-  DUAL:['DUAL [([ON][OFF])]','Sends the screen\'s output to the printer as well'],
-  DUMP:['DUMP FSPEC (START=aaaa,END=bbbb,[RELO=cccc],[TRA=dddd])','Writes part of memory to a disk file','',
-    'START = first address, END = last address','RELO = load address, TRA = start address'],
-  ERROR:['ERROR XX           (Shows what error XX means)'],
+  APPEND:['APPEND FSPEC [TO] FSPEC','Append one file to the end of another'],
+  ATTRIB:['ATTRIB FSPEC ([I][N],[ACC=name],[UPD=name],[PROT=level])','Assign Passwords and level of Protection','','I = Make Invisible,  N = Make Non-Invisible','ACC = Access Password, UPD = Update Password','PROT = Level of Protection'],
+  AUTO:['AUTO [:D] <CR> or Command','','If <CR> then AUTOed function is removed','If Command, then Command will execute on RESET/POWER UP'],
+  BACKUP:['BACKUP [:D] [:D]','Duplicate a diskette.  :D = Drive numbers'],
+  BUILD:['BUILD FSPEC','Create a Command file to execute using DO'],
+  CLEAR:['CLEAR [([START=aaaa,END=bbbb],[MEM=cccc])]','','Clear <CR> will clear all user memory, reset end of memory','-else- Clear, starting at "aaaa", ending at "bbbb"','-else- MEM = desired memory protect'],
+  CLOCK:['CLOCK [([ON][OFF])]','Turn clock display on/off'],
+  CLS:['CLS <CR>             (Clear screen)'],
+  COPY:['COPY FSPEC [TO] FSPEC or FSPEC :D or /EXT:D :D','Make a copy of a file'],
+  CREATE:['CREATE FSPEC [([LRL=aaa],[REC=xxx])]','','Create a file.  LRL=Logical Record Length','REC=Number of records desired'],
+  DATE:['DATE [MM/DD/YY]','Display current date, or set new date'],
+  DEBUG:['DEBUG <CR>              (Enable Debugger)'],
+  DIR:['DIR [([SYS],[INV],[PRT])]','','SYS=System files, INV=Invisible files','PRT=Output to Line Printer'],
+  DO:['DO FSPEC','Execute a Command File created using BUILD'],
+  DUAL:['DUAL [([ON][OFF])]','Output to BOTH video and printer'],
+  DUMP:['DUMP FSPEC (START=aaaa,END=bbbb,[RELO=cccc],[TRA=dddd])','Save contents of memory to disk','','START=starting address, END=ending address','RELO=relocate address, TRA=entry address'],
+  ERROR:['ERROR XX           (Display error message)'],
   FSPEC:['FSPEC = FILENAME/EXT.PASSWORD:D'],
-  FORMS:['FORMS [([WIDTH=xxx],[LINES=xxx])]','','<CR> alone = advance to the top of a form','WIDTH = characters to a line','LINES = lines to a page'],
-  FORMAT:['FORMAT [:D]           (Prepare a blank diskette)'],
-  FREE:['FREE [:D] [(PRT)]     (Map of the free space)','PRT = on the line printer'],
+  FORMS:['FORMS [([WIDTH=xxx],[LINES=xxx])]','','<CR> = execute Top or Form','WIDTH = number of characters per line','LINES = desired number of lines per page'],
+  FORMAT:['FORMAT [:D]           (Initialize a diskette)'],
+  FREE:['FREE [:D] [(PRT)]     (Display free space map)','PRT = Output to Line Printer'],
   HELP:['HELP [COMMAND]'],
-  KILL:['KILL FSPEC  or  /EXT:D','Removes files from a diskette'],
-  LIB:['LIB <CR>           (Lists the library commands)'],
-  LIST:['LIST FSPEC [([ASCII],[SLOW],[PRT])]','Shows a file.  PRT = on the line printer','ASCII = as text, SLOW = a line at a time'],
-  LOAD:['LOAD FSPEC         (Puts a program into memory)'],
-  MASTER:['MASTER [(DRIVE=x)]','','Makes drive x the one that reads and writes for all','<CR> alone: no drive is master any more'],
-  PATCH:['PATCH FSPEC (ADD=xxxx,FIND=xx,CHG=xx)','Changes bytes in a program file','',
-    'ADD = the address of the bytes','FIND = what should be there now','CHG = what to put there instead'],
-  PAUSE:['PAUSE [TEXT]','Stops a DO file until ENTER is pressed'],
-  PROT:['PROT [:D] [([PW],[LOCK])]','Changes a diskette\'s master password and its files\'','',
-    'PW = new master password','LOCK = give the user files the master password'],
-  PURGE:['PURGE [:D] [([SYS],[INV],[ALL])]','Removes files from a diskette, asking for each','',
-    '<CR> alone = user files only','SYS = system files','INV = hidden files','ALL = every file on the diskette'],
-  RELO:['RELO FSPEC (ADD=aaaa)','Makes a program load at another address','','The addresses inside the program stay as they were','ADD = the new load address'],
-  RENAME:['RENAME FSPEC [TO] FSPEC','Gives a file a new name'],
-  ROUTE:['ROUTE [(SOURCE=xx,DESTIN=yy)]','Sends one device\'s input or output to another','',
-    '<CR> alone = every device back as it was','DO = display, PR = printer, KB = keyboard','RI = RS-232 in, RO = RS-232 out'],
-  SETCOM:['SETCOM [([OFF][WORD=x],[BAUD=xxx],[STOP=x],[PARITY=x],[MODE])]','Sets up the RS-232 port','',
-    '<CR> alone = shows how it is set','WORD = bits to a character (5 to 8)','BAUD = speed','STOP = stop bits (1 or 2)',
-    'PARITY = 1 odd, 2 even, 3 none','MODE = WAIT or NOWAIT','OFF = RS-232 off'],
-  SYNTAX:['FSPEC = file specification, /EXT = extension','[] = may be left out, :D = drive number','<CR> = the ENTER key'],
-  TAPE:['TAPE (S=x,D=y)','Moves a program between tape, disk and memory','','S = where from, D = where to','x or y:    T = tape, D = disk, R = memory'],
-  TIME:['TIME [HH:MM:SS]','Shows the time, or sets it'],
-  WP:['WP [(DRIVE=x)]','Write protects a drive','','(A diskette with a tab on stays protected)','<CR> alone = no drive protected']
+  KILL:['KILL FSPEC  or  /EXT:D','Delete files from a diskette'],
+  LIB:['LIB <CR>           (Display library commands)'],
+  LIST:['LIST FSPEC [([ASCII],[SLOW],[PRT])]','Display a file.  PRT = Output to Line Printer','ASCII = Ascii Text, SLOW = Slower output'],
+  LOAD:['LOAD FSPEC         (Load a program into memory)'],
+  MASTER:['MASTER [(DRIVE=x)]','','Force a drive to be the Master Read/Write drive','<CR> Releases any drive defined as Master'],
+  PATCH:['PATCH FSPEC (ADD=xxxx,FIND=xx,CHG=xx)','Make a change to a program file','','ADD = address at which data is found','FIND = byte(s) to find (or compare to)','CHG = byte(s) to change found byte(s) to'],
+  PAUSE:['PAUSE [TEXT]','Normally used in BUILD file to pause execution'],
+  PROT:['PROT [:D] [([PW],[LOCK])]','Change the Master Password and protection of user files','','PW = Change Master Password','LOCK = assign the Master Password to user files'],
+  PURGE:['PURGE [:D] [([SYS],[INV],[ALL])]','Delete files from Diskette','','<CR> Defaults to user Files only','SYS = System Files','INV = Invisible Files','ALL = All files on Diskette'],
+  RELO:['RELO FSPEC (ADD=aaaa)','Ability to change where program loads into memory','','Will NOT change addresses inside of program','ADD = Relocation address'],
+  RENAME:['RENAME FSPEC [TO] FSPEC','Change the name of a file/program'],
+  ROUTE:['ROUTE [(SOURCE=xx,DESTIN=yy)]','Ability to route I/O devices','','<CR> = Reset I/O Drivers to Original','DO = display, PR = printer, KB = keyboard','RI = RS-232 Input, RO = RS-232 Output'],
+  SETCOM:['SETCOM [([OFF][WORD=x],[BAUD=xxx],[STOP=x],[PARITY=x],[MODE])]','Initialize the RS-232 drivers','','<CR> = display present values','WORD = number of bits per byte (5, 6, 7, or 8)','BAUD = desired baud rate','STOP = number of stop bits (1 or 2)','PARITY = [1 = ODD], [2 = EVEN], [3 = NONE]','MODE = [WAIT] [NOWAIT]','OFF = Turn RS-232 drivers off','() = Set default values'],
+  SYNTAX:['FSPEC = filespec, /EXT = extension','[] = optional, :D = Drive number','<CR> = Enter key'],
+  TAPE:['TAPE (S=x,D=y)','Execute Tape Transfer Operation','','S stands for SOURCE, D stands for DESTINATION','x or y:    T=Tape, D=Disk, R=Ram (Memory)'],
+  TIME:['TIME [HH:MM:SS]','Display current time, or set new time'],
+  WP:['WP [(DRIVE=x)]','Write Protect a Disk Drive','','(Will NOT override Write Protect tab on diskette)','<CR> = Unprotect all drives']
 };
 function table(words,first){ /* eight to a line, as LIB and HELP set them out */
   for(var i=0;i<words.length;i+=8){
@@ -311,13 +314,20 @@ function table(words,first){ /* eight to a line, as LIB and HELP set them out */
 function dosError(n){line('* * ERROR '+n+' * *');line('Operation Aborted');dosReady()}
 function dosReady(){line('TRSDOS Ready');dosPrompt()}
 function dosPrompt(){mode='busy';basic=null;getln({dots:63,max:63},dosLine,function(){dosReady()})}
+/* the system disk's own files, which only DIR (SYS) lists, with a password the owner is never told (so KILL says 25,
+   even with the master password PASSWORD). The SYSn/SYS modules are not files at all in TRSDOS 1.3: KILL SYS0/SYS is
+   File Not Found. Their space is counted in the granules DIR says are free (so a real TRSDOS 1.3 disk showed it in MAME) */
+var SYSFILES=[['BASIC/CMD',20,7],['CONVERT/CMD',10,4],['XFERSYS/CMD',4,2]];
 var NOTHERE=['CMD','DO','ROUTE','TAPE','PATCH','DUMP','LOAD','APPEND','COPY','BUILD','ATTRIB','PROT','FORMAT','BACKUP',
   'DUAL','MASTER','PURGE','SETCOM','FORMS','CREATE','RELO','PAUSE','WP','CLEAR']; /* TRSDOS's, that do nothing here */
 var DOSCMD={
   DIR:function(a){
-    if(a&&!/^:0$/.test(a))return a.charAt(0)===':'?32:11;
-    line('Disk Name: TRSDOS      Drive: 0           07/01/81');
+    var m=String(a||'').toUpperCase().match(/^(:0)? *(?:\(((?:SYS|INV|PRT)(?:,(?:SYS|INV|PRT))*)\))?$/);
+    if(!m)return a.charAt(0)===':'?32:11;
+    var sys=/SYS/.test(m[2]||'')&&!disk.nosys;
+    line(('Disk Name: '+(disk.name||'TRSDOS')).padEnd(23)+'Drive: 0           '+(disk.fmt||'07/01/81'));
     line('Filename      Attrb    LRL   #Rec   #Grn   #Ext    EOF   Date');
+    if(sys)SYSFILES.forEach(function(f){if(!purged(f[0]))line(f[0].padEnd(15)+'ISU6'+'    256'+String(f[1]).padStart(7)+String(f[2]).padStart(7)+'      1      0   05/81')});
     disk.files.forEach(function(f){
       var b=bytesOf(f),rec=Math.max(1,Math.ceil(b/256)),eof=b%256;
       line(f.n.padEnd(15)+(f.attr||'N*X0').padEnd(5)+String(f.lrl||256).padStart(6)+String(rec).padStart(7)+String(grans(f)).padStart(7)+
@@ -327,7 +337,7 @@ var DOSCMD={
   },
   FREE:function(a){
     if(a&&!/^:0$/.test(a))return 11;
-    var used=SYSGRAN.slice(),n=0;
+    var used=sysGran(),n=0;
     disk.files.forEach(function(f){for(var k=grans(f);k>0;k--){while(n<240&&used[n])n++;if(n<240)used[n]=true}});
     line('                     Free Space Map');
     line('Trk #     TRSDOS   ------------------    Drive: 0');
@@ -342,14 +352,10 @@ var DOSCMD={
   },
   LIB:function(){table(LIB)},
   HELP:function(a){ /* a name it knows gives that name's text; anything else, the list */
-    var u=String(a||'').toUpperCase(),k=HELPS.filter(function(w){return u.slice(0,w.length)===w})[0];
+    var u=String(a||'').toUpperCase().replace(/^\(/,''),k=HELPS.filter(function(w){return u.slice(0,w.length)===w})[0];
     if(k){line('');HELPTEXT[k].forEach(function(l){line(l)});return}
     line('Help is avaliable for the following:');
     table(HELPS,9);
-    if(!hooked)return;
-    var t=Object.keys(TERMINAL).filter(function(w){return w!=='HELP'}).sort();
-    line('The terminal\'s own, not TRSDOS\'s:');
-    table(t);
   },
   CLS:function(){cls()},
   TIME:function(a){
@@ -371,7 +377,9 @@ var DOSCMD={
     if(!a)return 10;
     var f=spec(a);if(!f)return 19;
     say('Killing '+f.n);
-    var x=findFile(f.n);if(!x||f.drive)return 24;
+    var x=findFile(f.n);
+    if(!f.drive&&!disk.nosys&&!purged(f.n)&&SYSFILES.some(function(y){return y[0]===f.n}))return 25; /* TRSDOS's own, under a password of its own */
+    if(!x||f.drive)return 24;
     var ok=killFile(x);put(13);if(!ok)return 18;
   },
   RENAME:function(a){
@@ -388,11 +396,12 @@ var DOSCMD={
     var x=findFile(f.n);if(!x)return 24;
     dump(x,done);return 'later';
   },
-  ERROR:function(a){
-    if(!/^\d+$/.test(a||''))return 10;
-    var n=+a;line(DOSERR[n]||'* * Undefined Error Code * *');
+  ERROR:function(){ /* one blank, then a number: its first two digits, taken modulo 64 (so ERROR 99 is 35, ERROR 128 is 12) */
+    var m=rawArgs.match(/^ (\d\d?)\d*$/);
+    if(!m)return 11;
+    line(DOSERR[(+m[1])&63]||'* * Undefined Error Code * *');
   },
-  BASIC:function(a,done){startBasic(true,a);return 'later'},
+  BASIC:function(a,done){if(purged('BASIC/CMD'))return 24;startBasic(true,a);return 'later'}, /* Disk BASIC is BASIC/CMD: PURGE can take it */
   AUTO:function(){return 0},
   DEBUG:function(){return 0}
 };
@@ -425,8 +434,10 @@ function dosLine(t){
   var s=t.replace(/^ +/,'').replace(/ +$/,''),u=s.toUpperCase();
   if(!s){dosReady();return}
   var w=(u.match(/^[A-Z0-9\/]+/)||[''])[0],rest=s.slice(w.length).replace(/^ +/,'');
+  rawArgs=s.slice(w.length);
   if(hooked&&TERMINAL[w]&&w!=='HELP'){terminal(w,rest,dosReady);return}
   if(joke(u)){dosReady();return}
+  if((w==='FORMAT'||w==='BACKUP'||w==='PURGE')&&P.profile.destroy&&wreckCmd(w,rest))return;
   if(NOTHERE.indexOf(w)>=0){
     if(w==='PAUSE'){line(rest);say('Press <ENTER> to continue');mode='busy';getln({},function(){dosReady()},dosReady);return}
     if(!rest&&w!=='CLEAR'){dosError(10);return}
@@ -668,7 +679,7 @@ var MACH={
   disk:function(op,name,flag){return {wait:'disk',op:op,name:name,flag:flag}}
 };
 
-/* ---------- the terminal's own words, PHOSPHOR/CMD's doing ---------- */
+/* ---------- the site's own text commands, PHOSPHOR/CMD's doing ---------- */
 /* jokes typed at TRSDOS Ready or BASIC's > (never inside a program): Commodore's words and a few others, answered
    by a Model III owner of 1981, and Zork's magic word. Each: the line (spaces squeezed), and what is said. Keep lines under 64. */
 var JOKES=[
@@ -691,13 +702,12 @@ function joke(u){
   return true;
 }
 function welcome(){
-  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],coarse()?['','(tap the screen for a keyboard.)']:[]);
+  var L=WELCOME.concat(MAILNOTE?['',MAILNOTE]:[],P.coarse?['',P.tapHint]:[]);
   L.forEach(function(l){
     var t=String(Array.isArray(l)?l[0]:l).replace(/[\u0001-\u0004]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-');
     wrap(t,63).forEach(function(x){line(x.replace(/[^\x20-\x7e]/g,'?'))});
   });
 }
-function coarse(){return window.matchMedia&&matchMedia('(pointer:coarse)').matches}
 function wrap(t,w){
   var o=[];
   while(t.length>w){var k=t.lastIndexOf(' ',w);if(k<=0)k=w;o.push(t.slice(0,k));t=t.slice(k).replace(/^ /,'')}
@@ -705,42 +715,24 @@ function wrap(t,w){
 }
 function terminal(w,args,then){
   var a=args.toLowerCase().split(/\s+/).filter(Boolean);
-  if(w==='FILL'){P.fillGlass(!P.fillGlass());then();return}
-  if(w==='SOUND'){
-    if(a[0]==='on'){if(!P.sound(true))line('No sound hardware detected.');else line('Keyclicks on.')}
-    else if(a[0]==='off'){P.sound(false);line('Keyclicks off.')}
-    else line('Keyclicks '+(P.sound()?'on':'off')+'. SOUND ON or SOUND OFF.');
-    then();return;
-  }
-  if(w==='EFFECTS'){
-    if(/^(auto|full|lite)$/.test(a[0]||'')){P.effects(a[0]);line('Effects '+a[0]+'.')}
-    else{var e=P.effects();line('Effects '+e.mode+(e.mode==='auto'?': '+(e.lite?'lite':'full'):'')+'. EFFECTS AUTO, FULL or LITE.')}
-    then();return;
-  }
-  if(w==='CONNECT'&&P.allowed.length>1){
-    if(!a[0]){
-      line('Machines on the line:');
-      P.allowed.forEach(function(id){line(((id===P.machine?'* ':'  ')+id.padEnd(8)+' '+(P.catalog[id].name||'')+' ('+P.catalog[id].year+')').slice(0,63))});
-      then();return;
-    }
-    if(P.allowed.indexOf(a[0])<0){line('CONNECT: '+a[0]+': no such machine');then();return}
-    if(a[0]===P.machine){line('CONNECT: already on '+a[0]);then();return}
-    line('Connecting to '+a[0]+'...');
-    sleep(600,function(){var q=new URLSearchParams(location.search);q.set('machine',a[0]);location.search=q.toString()});
-    return;
-  }
   var name=w.toLowerCase();
   if(!P.has(P.cmds,name)){then();return}
   leave(function(){
     P.cmds[name](a,(name+' '+args).trim(),[name].concat(args.split(/\s+/).filter(Boolean)));
-  },then,true);
+  },then);
 }
 /* ---------- Zork on the Model III's own screen, as Infocom's TRS-80 interpreter played it ----------
-   From the Interactive Fiction Reference Card for the TRS-80 Model III: the status line on the top row, the room and
-   the score and moves (or the time); the story below it; -MORE- at the foot when a screenful has gone by, and a key
-   for the rest. SAVE and RESTORE ask for a TRSDOS file, GAME/SAV unless another is typed; a save is a file on the
-   disk, and the game itself is kept in this browser. Where the score stands on the line, and where -MORE- shows,
-   no source gives; the card shows the words. */
+   As Infocom's Model III interpreter of 1982 draws it (ZORK/CMD with Zork I release 25, on TRSDOS 1.3, run on an
+   emulated Model III): the status line on the top row, on a bar of graphics blocks (143, the top two thirds of the
+   cell lit), Room: at column 7 with the room after it, Score: at column 36 and Moves: at column 48 (or Time: at
+   column 37), each value on the bar's blocks, drawn when the game next asks for a line; the story below it, its words
+   kept to 61 columns (the longest line it prints is 61 long: "...west of a white house, with" and then "a boarded
+   front door." on the next line, where 64 columns would have taken the "a"); --More--
+   in the middle of a bottom row of the same blocks when a screenful has gone by, and a key for the rest. SAVE and
+   RESTORE ask for a TRSDOS file, the game's /SAV file unless another is typed, then for the data disk again; a save is
+   a file on the disk, and the game itself is kept in this browser. The games are the releases Infocom sold at the end
+   of 1981, Zork I release 15 and Zork II release 7 (Z-machine version 2); how its interpreter of 1981 drew them is not
+   recorded, so they are drawn as the 1982 one does. */
 var Z=null; /* the game being played: {game,row,col,said,file} */
 function zat(){cp=Z.row*64+Math.min(Z.col,63);dirty=true}
 function zput(s){
@@ -753,18 +745,22 @@ function znl(){
   else{vram.copyWithin(64,128);vram.fill(32,960);if(clockOn)showClock()}
   zat();
 }
+var ZBAR=143;
 function zstatus(room,a,b,isTime){
-  var r=isTime?'TIME: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'a.m.':'p.m.'):'Score: '+a+' Moves: '+b;
-  var s=(room.slice(0,41).padEnd(42)+r).slice(0,64).padEnd(64);
-  for(var i=0;i<64;i++)vram[i]=s.charCodeAt(i);
+  vram.fill(ZBAR,0,64);
+  function at(c,t){for(var i=0;i<t.length&&c+i<64;i++)vram[c+i]=t.charCodeAt(i)}
+  at(7,'Room: '+room.slice(0,isTime?24:23));
+  if(isTime)at(37,'Time: '+((a+11)%12+1)+':'+P.p2(b)+' '+(a<12?'a.m.':'p.m.'));
+  else{at(36,'Score: '+String(a).slice(0,5));at(48,'Moves: '+String(b).slice(0,9))}
   if(clockOn)showClock();
   dirty=true;
 }
 function zkey(then){if(S&&Z.said.trim())S.say(Z.said);Z.said='';zat();waitKey(then)}
-function zread(max,then){ /* a line that may run on to the next row; the left arrow rubs out, shift-left the whole line */
+function zread(max,then,stay){ /* a line that may run on to the next row; the left arrow rubs out, shift-left the whole line.
+  stay: ENTER on an empty line leaves the cursor where it is, as the file name question does */
   var buf='',at=[];
   zkey(function k(c){
-    if(c===13){znl();then(buf);return}
+    if(c===13){if(buf||!stay)znl();then(buf);return}
     if((c===8||c===24)&&buf){
       do{buf=buf.slice(0,-1);var p=at.pop();Z.row=p[0];Z.col=p[1];vram[Z.row*64+Z.col]=32}while(c===24&&buf);
     }
@@ -775,19 +771,20 @@ function zread(max,then){ /* a line that may run on to the next row; the left ar
     zat();waitKey(k);
   });
 }
-function zmore(then){
-  var at=Z.col;zput('-MORE-');
-  zkey(function(){vram.fill(32,Z.row*64+at,Z.row*64+at+6);Z.col=at;zat();then()});
+function zmore(then){ /* the row the next line would go on: a bar of blocks with --More-- at column 28 */
+  var r=Z.row*64;vram.fill(ZBAR,r,r+64);for(var i=0;i<8;i++)vram[r+28+i]='--More--'.charCodeAt(i);Z.col=0;
+  if(S)S.say('--More--');
+  zkey(function(){vram.fill(32,r,r+64);Z.col=0;zat();then()});
 }
 function znamed(kind,then){
-  zput('Load SAVE disk, then enter file name, <ENTER> for default.');znl();
+  zput('Load SAVE disk then enter file name, <ENTER> for default.');znl();
   zread(63,function(l){
     var f=spec(l.trim()||Z.file),file=f&&f.drive===0&&(f.n.indexOf('/')<0?f.n+'/SAV':f.n);
-    zput('Load DATA disk, type <ENTER> to continue>');
+    if(!file){then(null);return} /* a name TRSDOS cannot open here: Failed. at once */
+    zput('Load DATA disk, type <ENTER> to continue >');
     zkey(function k(c){
       if(c!==13){waitKey(k);return}
       znl();
-      if(!file){then(null);return}
       Z.file=file;
       var key=Z.game+'/save/'+file.toLowerCase().replace('/','.');
       if(kind==='restore'){then(findFile(file)?key:null);return}
@@ -795,27 +792,148 @@ function znamed(kind,then){
       if(old&&!(old.t==='C'&&old.data)){then(null);return}
       then(writeFile({n:file,t:'C',size:12800,data:true,date:mmddyy(clockNow()).replace(/\/\d\d\//,'/'),lrl:256,attr:'N*X0'})?null:key);
     });
-  });
+  },true);
 }
 function zork(game){ /* ZORK1/CMD or ZORK2/CMD: the screen cleared, and the game in it */
-  mode='busy';
+  mode='busy';game={zork1:'zork1-r15',zork2:'zork2-r7'}[game];
   P.load(['../shared/zmachine.js','../shared/'+game+'-story.js']).then(function(ok){
     cls();
-    Z={game:game,row:1,col:0,said:'',file:game.toUpperCase()+'/SAV'};zat();
-    if(ok&&P.zmachine.onScreen(game,{cols:64,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
+    Z={game:game,row:1,col:0,said:'',file:game.replace(/-r\d+$/,'').toUpperCase()+'/SAV'};zat();
+    if(ok&&P.zmachine.onScreen(game,{cols:61,rows:15,status:zstatus,put:zput,nl:znl,more:zmore,read:zread,named:znamed,
       end:function(){if(Z.col)znl();Z=null;dosReady()},
       crash:function(e){if(Z.col)znl();Z=null;dosError(35)}}))return;
     Z=null;cp=0;dosError(35);
   });
 }
-function leave(what,then,hint){ /* off the Model III's screen to the terminal's own, and back on a key */
+function leave(what,then){ /* off the Model III's screen to the terminal's own, and back on a key */
   closeScreen();
   P.queue(what);
-  if(hint){
-    P.queue(function(){P.typeLine('(press any key to go back to the trs-80.)','dim')});
-    P.queue(function(){return P.readKey('',true)});
-  }
+  P.queue(function(){P.typeLine('(press any key to go back to the trs-80.)','dim')});
+  P.queue(function(){return P.readKey('',true)});
   P.queue(function(){openScreen(function(){mode='busy';then()})});
+}
+
+/* ---------- FORMAT and BACKUP over the system diskette in drive 0 (destroy: yes) ----------
+   As TRSDOS 1.3 does it on a Model III (seen in MAME, with Tandy's own TRSDOS 1.3 diskette): FORMAT :0 asks for no
+   other diskette; it formats the one in drive 0, the system itself, track by track (about 4.3 seconds a track, 40 of
+   them), then asks for the SYSTEM diskette. There is none now: ENTER finds a boot sector that writes 0 N S on the screen
+   in double width and waits; a key then runs what is left of the formatter in memory, which asks Format Which Drive?
+   for ever, BREAK and all. TRSDOS Ready never comes back. At the next start the boot sector says Not a SYSTEM Disk and
+   stops there. BACKUP :0 :0 asks to RE-FORMAT the destination; Y does the same, N copies the diskette onto itself (the
+   owner told to swap it back and forth) and leaves it as it was. The double width is shown as the screen memory holds
+   it, a character in every other column. */
+function wreckCmd(w,rest){
+  var u=rest.toUpperCase().replace(/ +/g,' ').trim();
+  if(w==='PURGE')return purge(u);
+  if(w==='FORMAT'){
+    if(u&&u!==':0')return false;
+    cls();line('TRSDOS Model III Disk Formatter  Ver 1.3');line('');
+    if(u){fmtName();return true}
+    (function which(){say('Format Which Drive? ');getln({max:1},function(t){if(t==='0'){fmtName();return}if(t==='')which();else dosError(32)},dosReady)})();
+    return true;
+  }
+  var d=u.match(/^:?(\d)? *:?(\d)?$/);
+  if(!d||(d[1]&&d[1]!=='0')||(d[2]&&d[2]!=='0'))return false;
+  cls();line('TRSDOS Model III Backup Utility  Ver 1.3');line('');
+  function drv(q,then){say(q);getln({max:1},function(t){if(t==='0')then();else if(t==='')drv(q,then);else dosError(32)},dosReady)}
+  function pw(){
+    say('SOURCE Disk Master Password? ');
+    getln({max:8},function(t){
+      if(t.trim().toUpperCase()!=='PASSWORD'){line('Invalid Master Password');dosReady();return}
+      line('Source Drive 0      Destination Drive 0');
+      insert('DESTINATION',function(){useDisk(function(){
+        (function re(){say('Do you wish to RE-FORMAT? ');getln({max:1},function(t){
+          t=t.toUpperCase();
+          if(t==='Y'){formatTracks(function(){line('');line('    ** Backup Complete **');sleep(800,noSystem)});return}
+          if(t==='N'){swaps(0);return}
+          re();
+        },dosReady)})();
+      })});
+    },dosReady);
+  }
+  function swaps(n){
+    if(n>=16){line('Verifying Track 17, Sector 18');line('    ** Backup Complete **');dosReady();return}
+    insert(n%2?'DESTINATION':'SOURCE',function(){
+      var t=Math.floor(n/2)*2+1;say((n%2?'Writing':'Reading')+' Track '+P.p2(Math.min(t+1,17))+', Sector 18');put(13);
+      sleep(n%2?2600:1400,function(){swaps(n+1)});
+    });
+  }
+  if(d[1]&&d[2])pw();
+  else drv('SOURCE Drive Number? ',function(){drv('DESTINATION Drive Number? ',pw)});
+  return true;
+}
+/* PURGE [:D] [(SYS)]: with the disk's master password (PASSWORD on Tandy's own), each file in turn, (Y/N/Q). (SYS) offers
+   TRSDOS's own files too, first, and the master password opens them as KILL cannot: so the owner could lose BASIC/CMD,
+   and Disk BASIC with it (BASIC then is ERROR 24). TRSDOS itself is not a file, and the disk still boots. A wrong
+   password is ERROR 25; drive 1, empty, ERROR 08 after the password. Seen in MAME with Tandy's TRSDOS 1.3 diskette. */
+function purge(u){
+  var m=u.match(/^(?::([01]))? *(?:\(((?:SYS|INV)(?:,(?:SYS|INV))*)\))?$/);
+  if(!m)return false;
+  say('Master Password? ');
+  getln({max:8},function(pw){
+    if(m[1]==='1'){dosError(8);return}
+    if(pw.trim().toUpperCase()!=='PASSWORD'){dosError(25);return}
+    var list=(/SYS/.test(m[2]||'')?SYSFILES.filter(function(f){return !purged(f[0])}).map(function(f){return {sys:f[0]}}):[])
+      .concat(disk.files.map(function(f){return {f:f}}));
+    (function next(i){
+      if(i>=list.length){dosReady();return}
+      var x=list[i];
+      say((x.sys||x.f.n)+':0 (Y/N/Q) ? ');
+      getln({max:1},function(a){
+        a=a.trim().toUpperCase();
+        if(a==='Q'){dosReady();return}
+        if(a==='N'){next(i+1);return}
+        if(a!=='Y'){next(i);return} /* anything else: asked again */
+        if(x.sys){
+          disk.purged=(disk.purged||[]).concat([x.sys]);
+          if(!saveDisk()&&full()){disk.purged.pop();dosError(18);return}
+        }else if(!killFile(x.f)){dosError(18);return}
+        next(i+1);
+      },dosReady);
+    })(0);
+  },dosReady);
+  return true;
+}
+function insert(which,then){say('Insert '+which+' Diskette <ENTER>');waitKey(function k(c){if(c!==13){waitKey(k);return}put(13);then()})}
+function useDisk(then){ /* the diskette has files on it: U (or Y) uses it anyway; ENTER asks again */
+  say('Diskette contains DATA.  Use Disk or not? ');
+  getln({max:1},function(t){t=t.toUpperCase();if(t==='U'||t==='Y'){then();return}if(t==='N'){dosReady();return}useDisk(then)},dosReady);
+}
+function fmtName(){
+  say('Diskette Name? ');
+  getln({max:8},function(n){
+    n=n.trim().toUpperCase();
+    if(!n){fmtName();return}
+    say('Master Password? ');
+    getln({max:8},function(){
+      useDisk(function(){formatTracks(function(){
+        line('00 Flawed Tracks');line('');line('Writing System Information');line('');
+        sleep(1500,function(){insert('SYSTEM',noSystem)});
+      },n)});
+    },dosReady);
+  },dosReady);
+}
+function formatTracks(then,name){ /* the diskette in drive 0 formatted from track 0 in: from the first track on, the system is gone */
+  disk={v:1,files:[],nosys:true,name:/^[A-Z0-9]{1,8}$/.test(name||'')?name:'TRSDOS',fmt:mmddyy(clockNow())};
+  if(!saveDisk())full();
+  var tr=0,sec=1,row=cp;
+  (function next(){
+    cp=row;vram.fill(32,row,row+64);say('Formatting track '+P.p2(tr)+'            Verifying sector '+P.p2(sec));dirty=true;
+    if(++sec>18){sec=1;tr++}
+    if(tr>39){cp=row;put(13);then();return}
+    sleep(240,next);
+  })();
+}
+function noSystem(){ /* ENTER with the new, empty diskette in drive 0: its boot sector's screen, then the formatter's remains */
+  cls();vram[14]=48;vram[18]=78;vram[20]=83;cursorOn=false;dirty=true;
+  waitKey(function(){
+    cursorOn=true;cls();line('TRSDOS Model III Disk Formatter  Ver 1.3');line('');
+    (function ask(){say('Format Which Drive? ');getln({max:1},function(){ask()})})(); /* BREAK does nothing here */
+  });
+}
+function notSystem(){ /* the boot sector of a TRSDOS data diskette, at power on: in double width, and nothing more */
+  cls();var t='N o t   a   S Y S T E M   D i s k';for(var i=0;i<t.length;i++)vram[i]=t.charCodeAt(i);
+  cursorOn=false;dirty=true;mode='busy';
 }
 
 /* ---------- power on: the disk boots unless BREAK is held, and then it is the cassette's BASIC ---------- */
@@ -843,12 +961,13 @@ function drawLogo(){
   cp=9*64;dirty=true;
 }
 function powerOn(){
-  mode='busy';booting=true;bootBreak=false;clockOn=false;hooked=false;
+  mode='busy';booting=true;bootBreak=false;clockOn=false;hooked=false;cursorOn=true;
   vram.fill(32);cp=0;kq=[];brkFlag=false;dirty=true;basic=null;
   loadDisk();loadTape();
   sleep(900,function(){
     booting=false;
     if(bootBreak){romBoot();return}
+    if(disk.nosys){notSystem();return}
     drawLogo();
     line('TRS-80 Model III TRSDOS version 1.3 Wed  Jul  1, 1981');
     line('48K System, Number of Drives = 2   Serial #: 108101225300031');
@@ -925,6 +1044,22 @@ function openScreen(after){
     return {feed:feed,draw:function(){dirty=true;draw()},resize:function(){layout();draw()}};
   });
 }
+/* the owner's other diskette, SET-UP's DISKS key (destroy: yes): the backup of this one, made when it was new, goes in
+   drive 0 and RESET is pressed, which stops whatever the Model III was doing */
+function disksKey(su){
+  su.choose('disks',[
+    {text:'drive 0: this model iii\'s own system diskette'},
+    {text:''},
+    {text:'its backup, as it came: in drive 0, and reset',value:'backup'}
+  ],function(v){
+    if(!v)return;
+    if(!S){su.say('the model iii is not on the glass: a key there takes you back to it first.');return}
+    su.close();
+    P.save(DISKKEY,null);
+    Z=null;GL=null;keyCb=null;
+    powerOn();
+  });
+}
 function closeScreen(){
   if(!S)return;
   var f=closeFn;document.documentElement.classList.remove('trs80');
@@ -936,6 +1071,7 @@ P.setup(function(){
   P.profile.welcome=[];P.profile.mailNotice='';
   P.setPrompt(function(){return ''});
   Object.keys(P.cmds).forEach(function(n){TERMINAL[n.toUpperCase()]=1});
+  if(P.profile.destroy)P.setupKey({label:'DISKS',help:'the system diskette in drive 0, and its backup to put in',run:disksKey});
   P.fallback=function(){openScreen(function(){if(basic)prompt();else dosPrompt()});return true}; /* typed at the terminal's own prompt: back to the Model III */
   setTimeout(function(){
     P.queue(function(){if(P.profile.problems.length)return P.readKey('',true)});

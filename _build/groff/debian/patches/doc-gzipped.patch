@@ -1,0 +1,41 @@
+From 2bc926a96d056356c0c5cd68779e6579b289b38d Mon Sep 17 00:00:00 2001
+From: Colin Watson <cjwatson@debian.org>
+Date: Thu, 2 Jan 2014 13:13:17 +0000
+Subject: Adjust documentation references to account for compression
+
+Bug-Debian: https://bugs.debian.org/498356
+Forwarded: not-needed
+Last-Update: 2023-07-08
+
+Patch-Name: doc-gzipped.patch
+---
+ contrib/pdfmark/pdfroff.1.man | 2 +-
+ src/preproc/pic/pic.1.man     | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/contrib/pdfmark/pdfroff.1.man b/contrib/pdfmark/pdfroff.1.man
+index e55d9176c..101da7d7f 100644
+--- a/contrib/pdfmark/pdfroff.1.man
++++ b/contrib/pdfmark/pdfroff.1.man
+@@ -958,7 +958,7 @@ as the preferred formatter.
+ .
+ .
+ .TP
+-.I @PDFDOCDIR@/\:\%pdfmark.pdf
++.I @PDFDOCDIR@/\:\%pdfmark.pdf.gz
+ \[lq]Portable Document Format Publishing with GNU
+ .IR Troff \[rq],
+ by Keith Marshall,
+diff --git a/src/preproc/pic/pic.1.man b/src/preproc/pic/pic.1.man
+index 727cbc347..aa1123706 100644
+--- a/src/preproc/pic/pic.1.man
++++ b/src/preproc/pic/pic.1.man
+@@ -1500,7 +1500,7 @@ which interprets 0 as black and 1 as white.
+ .\" ====================================================================
+ .
+ .TP
+-.I @DOCDIR@/\:pic\:.ps
++.I @DOCDIR@/\:pic\:.ps.gz
+ \[lq]Making Pictures with GNU pic\[rq],
+ by Eric S.\& Raymond.
+ .

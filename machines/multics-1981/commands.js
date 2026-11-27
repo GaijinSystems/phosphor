@@ -42,6 +42,7 @@ M.names=function(n,also){ /* give a node its added names, each a key in its dire
   n.names.slice(1).forEach(function(x){n.parent.kids[x]=n});
 };
 function namesOf(n){return n.names||[n.name]}
+M.namesOf=namesOf;
 function kidsOf(d){ /* each entry once, primary name first, newest first as a directory shows them */
   var L=[];
   Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(L.indexOf(n)<0)L.push(n)});
@@ -51,11 +52,14 @@ M.kidsOf=kidsOf;
 var SEQ=0;
 function stamp(n){if(n){n.date=P.now();n.seq=--SEQ}return n}
 M.stamp=stamp;
+function noWd(){var n=node(P.st.cwd);return !n||n.type!=='d'} /* the home directory deleted: the process has no working directory (MR12.8) */
+M.noWd=noWd;
 function path(s){ /* {dir:abs of the containing directory, name, abs, shown, n, err} */
   s=String(s);
   var base,rest,shown;
   if(s.charAt(0)==='>'){base='/';rest=s.slice(1);shown=''} /* an absolute path is shown as it was typed */
   else{
+    if(noWd())return {err:'No working directory set for this process.',shown:''};
     base=P.st.cwd;rest=s;
     while(rest.charAt(0)==='<'){if(base==='/')return {err:'Entry not found.',shown:'>'};base=dirOf(base);rest=rest.slice(1)}
     shown=base==='/'?'':mp(base);
@@ -86,10 +90,14 @@ function aclMatch(pat){
 }
 function stars(pat){return (pat.match(/\*/g)||[]).length}
 function inHome(abs){return S.home&&(abs===S.home||abs.indexOf(S.home+'/')===0)}
+function inGuest(abs){return !!GUEST.home&&(abs===GUEST.home||abs.indexOf(GUEST.home+'/')===0)}
 function modes(n){
   if(!n||n.mbx)return '';
-  if(S.priv)return n.type==='d'?'sma':n.bin?'re':'rw';
-  if(n.prot)return '';
+  /* Repair.SysAdmin: what the ACLs give *.SysAdmin.* (sma on >sss, >sc1, >udd and >tools, only s on >sl1, as on MR12.8),
+     and everything in the guest's home, which a SysAdmin may give himself with set_acl, having modify on the project's
+     directory; elsewhere, where no ACL is set, all */
+  if(S.priv&&!(n.acl&&!inGuest(P.pathOf(n))))return n.type==='d'?'sma':n.bin?'re':'rw';
+  if(n.prot&&!S.priv)return '';
   if(n.acl){
     var hit=n.acl.slice().sort(function(a,b){return stars(a[1])-stars(b[1])}).filter(function(e){return aclMatch(e[1])})[0];
     return hit?(hit[0]==='null'?'':hit[0]):'';
@@ -140,7 +148,8 @@ function snap(){ /* path -> what it holds */
   return o;
 }
 M.changed=function(){
-  if(!ORIG||!S.on||S.person!==GUEST.person)return;
+  if(M.sysChanged&&S.on)M.sysChanged(); /* what Repair did to the rest of the hierarchy (wreck.js) */
+  if(!ORIG||!S.on||M.homeGone)return; /* the guest's home, whoever changed it (not once it was found deleted at the start: what was kept of it stays) */
   var now=snap(),keep={},gone=[];
   Object.keys(now).forEach(function(k){if(JSON.stringify(now[k])!==JSON.stringify(ORIG[k]))keep[k]=now[k]});
   Object.keys(ORIG).forEach(function(k){if(!P.has(now,k))gone.push(k)});
@@ -157,7 +166,7 @@ function restore(){
   Object.keys(keep).sort().forEach(function(k){
     var e=keep[k],abs=GUEST.home+'/'+k;
     if(!e||!/^[\w.$-]+(\/[\w.$-]+)*$/.test(k)||k.split('/').some(function(c){return /^\.+$/.test(c)||c.length>32}))return;
-    var n=e.t==='d'?P.put(abs,'d',{owner:GUEST.person}):Array.isArray(e.b)?P.put(abs,'f',{owner:GUEST.person,body:e.b.map(String),date:new Date(+e.d||P.now())}):null;
+    var n=e.t==='d'?P.put(abs,'d',{owner:GUEST.person}):Array.isArray(e.b)?P.put(abs,'f',{owner:GUEST.person,body:e.b.map(String),date:new Date(Math.min(+e.d||Infinity,+P.now()))}):null; /* kept when the clock said a later year: dated now */
     if(!n)return;
     if(Array.isArray(e.acl))n.acl=e.acl.filter(function(a){return Array.isArray(a)&&a.length===2}).map(function(a){return [String(a[0]),String(a[1])]});
     if(Array.isArray(e.nm))M.names(n,e.nm.map(String).filter(function(x){return /^[\w.$-]{1,32}$/.test(x)}));
@@ -166,6 +175,7 @@ function restore(){
 }
 function ensureHome(){ /* the site's segments are there by now: note them, then put back what this browser kept */
   if(ORIG)return;
+  if(M.homeGone){ORIG={};return} /* deleted, and kept so (wreck.js): nothing made again */
   var h=node(GUEST.home);
   if(!h)h=P.put(GUEST.home,'d',{owner:GUEST.person});
   h.acl=[['sma','Guest.Guest.*'],['sma','*.SysDaemon.*']];
@@ -293,7 +303,7 @@ function af(str){ /* an active function's value */
 M.af=af;
 function quote(s){return '"'+String(s).replace(/"/g,'""')+'"'}
 
-var CMD=Object.create(null),AF=Object.create(null),PRE=Object.create(null),TERM={};
+var CMD=Object.create(null),AF=Object.create(null),PRE=Object.create(null),TERM=Object.create(null);
 M.CMD=CMD;M.AF=AF;
 function cmd(names,run,o){names.forEach(function(n){CMD[n]=Object.assign({name:names[0],run:run},o||{})})}
 M.cmd=cmd;
@@ -331,19 +341,37 @@ function exec(W){
   var n=W[0],a=W.slice(1);
   charge();
   if(Array.isArray(n)){err('command_processor_: Parentheses do not balance.');return}
-  if(P.has(TERM,n)&&!P.has(CMD,n)){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
-  if(!P.has(CMD,n)){
-    var r=path(n); /* a segment of that name in the working directory is found: a program pl1 or fortran made runs, another is not a program */
-    if(!r.err&&r.n&&r.n.obj){var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
+  if(TERM[n]&&!CMD[n]){TERM[n](a,n+' '+a.join(' '),[n].concat(a));return}
+  /* the search rules: a name this process has already found (its initiated segments), then the working directory, then
+     the libraries. So a program in the working directory runs in place of the command of the same name, unless the
+     command was used first; it stays bound until terminate_refname or new_proc (MR12.8: who, then pl1 who, still the
+     system's who; list never used, the program list) */
+  var lib=P.has(CMD,n)&&!libGone(n),R=S.refs||(S.refs={});
+  if(!(lib&&R[n]==='lib')){
+    var r=path(n); /* a segment of that name in the working directory: a program pl1 or fortran made runs, another is not a program */
+    if(!r.err&&r.n&&r.n.obj){if(n.indexOf('>')<0)R[n]='wd';var on=r.n;later('lang.js',function(){M.runObject(on,a,n)});return}
     if(!r.err&&r.n&&r.n.type==='f'&&!r.n.bin&&n.indexOf('>')<0){err('command_processor_: Linkage section not found. '+n);return}
+  }
+  if(!lib){
     err('Segment '+n.split('>').pop()+' not found.');
     if(P.has(ELSEWHERE,n))out(ELSEWHERE[n]);
     return;
   }
+  R[n]='lib';
   var c=CMD[n];
   c.run(a,n);
 }
 M.exec=exec;
+/* a command is found by the search rules, in the libraries, by the names of the bound segment it is in: once that
+   segment, or the name, or the library's directory has been deleted, it is no longer found */
+var LIBS=['/system_library_standard','/system_library_unbundled','/system_library_1','/system_library_tools'],LIB0=null;
+function libGone(n){
+  if(n.indexOf('>')>=0)return false;
+  if(!LIB0){LIB0={};LIBS.forEach(function(d){var x=node(d);if(x)Object.keys(x.kids).forEach(function(k){LIB0[k]=1})})}
+  if(!LIB0[n])return false;
+  return !LIBS.some(function(d){var x=node(d);return x&&x.type==='d'&&P.has(x.kids,n)});
+}
+M.libs0=function(){libGone('-')}; /* the libraries as they were at the start, noted before anything is deleted */
 
 /* ---------- control arguments ---------- */
 function ctl(cmd,a,known){ /* split -args from the rest; an unknown one is reported and stops the command */
@@ -411,6 +439,7 @@ cmd(['list','ls'],function(a,name){
     dirAbs=r0.root?'/':r0.abs;dirShown=r0.shown;
   }
   var groups=[]; /* [dir abs, shown, pattern] */
+  if(!o.pn&&noWd()&&(!pats.length||pats.some(function(sp){return sp.indexOf('>')<0&&sp.charAt(0)!=='<'}))){err('list: No working directory set for this process.');return}
   if(!pats.length)groups.push([dirAbs,dirShown,'**',false]);
   pats.forEach(function(sp){
     if(o.pn||sp.indexOf('>')<0&&sp.charAt(0)!=='<'){groups.push([dirAbs,dirShown,sp,true]);return}
@@ -488,7 +517,8 @@ function garble(n,max){ /* a non-ASCII segment, as print shows one: octal escape
   return o;
 }
 M.garble=garble;
-cmd(['print','pr'],function(a){
+cmd(['print','pr'],function pr(a){
+  if(!M.INFOSRC&&a.some(function(x){return /info/.test(x)})){later('infosegs.js',function(){pr(a)});return} /* an info segment's text, read in first (info.js) */
   var o=ctl('print',a,{});
   if(o.bad)return;
   if(!o.rest.length){bad('print','Expected argument missing.','No pathname given.');return}
@@ -511,7 +541,7 @@ cmd(['print','pr'],function(a){
 });
 
 /* ---------- the working directory ---------- */
-cmd(['print_wdir','pwd'],function(a){out(mp(P.st.cwd))});
+cmd(['print_wdir','pwd'],function(a){if(noWd()){err('working_dir: No working directory set for this process.');return}out(mp(P.st.cwd))});
 cmd(['change_wdir','cwd'],function(a){
   var o=ctl('change_wdir',a,{});
   if(o.bad)return;
@@ -575,7 +605,9 @@ cmd(['delete','dl'],function(a){
         if(t.n.type==='d'){bad('delete',t.shown+' is a directory. Use delete_dir.');return}
         if(t.n.mbx){bad('delete',t.shown+' is a mailbox. Use delete_mailbox.');return}
         if(!can(t.d,'m')||t.n.prot){bad('delete','Incorrect access to directory containing entry.',t.shown);return}
-        unlink(t);if(o.lg)out('Deleted file '+t.shown.replace(/^.*[<>]/,'')); /* delete.pl1: ioa_ "Deleted ^a ^a", thing and the entry name (AG92: "Deleted file <path>") */
+        function gone(){unlink(t);if(o.lg)out('Deleted file '+t.shown.replace(/^.*[<>]/,''));M.changed()} /* delete.pl1: ioa_ "Deleted ^a ^a", thing and the entry name (AG92: "Deleted file <path>") */
+        if(t.n.safety&&!o.force){P.queue(function(){query('delete: '+t.shown+' is protected by safety switch. Do you want to delete it?',function(y,l){quitHere(l);if(y)gone()})});return} /* as MR12.8's delete asks */
+        gone();
       });
       M.changed();
     });
@@ -842,7 +874,7 @@ function afn(names,f,asCmd){
   });
 }
 function bool(b){return b?'true':'false'}
-afn(['working_dir','wd'],function(){return mp(P.st.cwd)});
+afn(['working_dir','wd'],function(){if(noWd())throw new CPErr('working_dir: No working directory set for this process.');return mp(P.st.cwd)});
 afn(['home_dir','hd'],function(){return mp(S.home)});
 afn(['process_dir','pd'],function(){return '>process_dir_dir>!BbHkWqLzXgM'});
 afn(['date'],function(){return mdy(P.now())});
@@ -880,13 +912,21 @@ afn(['upper_case'],function(a){return a.join(' ').toUpperCase()},false);
 afn(['lower_case'],function(a){return a.join(' ').toLowerCase()},false);
 afn(['length'],function(a){return String(a.join(' ').length)},false);
 
-cmd(['where','wh'],function(a){ /* which library segment a command is in, by the search rules */
+cmd(['where','wh'],function(a){ /* where the search rules find a segment: a name this process has found in a library stays
+  there, then the working directory, then the libraries (MR12.8: where list, with a list in the working directory, gives it) */
   if(!a.length){err('where: Usage: where names');return}
+  var R=S.refs||{};
   a.forEach(function(x){
     var hit=['/system_library_standard','/system_library_1','/system_library_unbundled','/system_library_tools'].map(function(d){var n=node(d);return n&&P.has(n.kids,x)?n.kids[x]:null}).filter(Boolean)[0];
+    if(R[x]!=='lib'&&x.indexOf('>')<0){var w=node(M.join(P.st.cwd,x));if(w&&w.type==='f'){out(mp(P.pathOf(w)));return}}
     if(!hit||hit.bin&&!can(hit,'e')){bad('where','Segment not found.',x);return}
     out(mp(P.pathOf(hit)));
   });
+});
+cmd(['terminate_refname','tmr'],function(a){ /* the name no longer bound in this process: the search rules look for it again */
+  if(!a.length){err('terminate_refname: Usage: terminate_refname names');return}
+  var R=S.refs||(S.refs={});
+  a.forEach(function(x){if(!P.has(R,x)){bad('terminate_refname','The name was not found.',x);return}delete R[x]});
 });
 
 /* ---------- get_quota: the records a directory may hold and those it holds (AG92-03A; the layouts are MR12.8's) ---------- */
@@ -1043,7 +1083,7 @@ cmd(['do'],function(a){
   var x;
   try{x=doExpand(a[0],a.slice(1))}catch(e){if(e instanceof CPErr){err(e.msg);return}throw e}
   if(DO.long)err(x);
-  if(DO.go)line(x,true);
+  if(DO.go)nestedLine(x);
 });
 
 /* ---------- calc: a calculator, with + - * / **, sin cos tan atan abs ln log, and variables (AG92-03A). The value's
@@ -1169,7 +1209,7 @@ AF.general_ready=AF.gr=function(a){var g=grBuild(a,'general_ready');if(!g)throw 
 
 /* ---------- memo: a notebook of reminders, each with the time it matures (AG92-03A; the layouts are memo.pl1's) ---------- */
 var MEMO={L:[]}; /* {n, text, t (a Date, or null: invisible), alarm, call, repeat} */
-function memoTime(d){ /* Wed 11/04/81 12:00:00 */
+function memoTime(d){ /* Tue 11/04/80 12:00:00 */
   return DAYS[d.getDay()]+' '+mdy(d)+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds());
 }
 function memoDate(s){ /* a time as convert_date_to_binary_ takes it, near enough: mm/dd/yy, hhmm, or both */
@@ -1246,7 +1286,7 @@ cmd(['memo'],function(a){
     var due=MEMO.L.filter(function(m){return m.t&&m.t<=now});
     if(!due.length){if(act!=='brief')err('No memos.');return}
     due.forEach(function(m){
-      if(m.call)line(m.text,true);else out(String(m.n).padStart(3)+')  '+m.text);
+      if(m.call)nestedLine(m.text);else out(String(m.n).padStart(3)+')  '+m.text);
       if(m.alarm)MEMO.L.splice(MEMO.L.indexOf(m),1);
     });
     memoSave();return;
@@ -1534,11 +1574,11 @@ function later(file,then){
   P.queue(function(){if(ok)then();else err('Error:  Segment fault condition by '+file.replace(/\.js$/,'')+'.')});
 }
 M.later=later;
-cmd(['emacs'],function(a){later('emacs.js',function(){M.emacs(a)})});
+cmd(['emacs'],function(a){later('emacsdoc.js',function(){});later('emacs.js',function(){M.emacs(a)})});
 cmd(['calendar'],function(a){later('calendar.js',function(){M.calendar(a)})});
 
-/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables, the terminal type Emacs was told */
-function procReset(){S.emacsTtp=null;AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
+/* a new process starts without what the old one kept in its static storage: abbrev, general_ready's message, do's modes, calc's variables */
+function procReset(){S.refs={};AB.on=false;AB.rem=false;AB.last=null;AB.path=null;GR.fmt=null;DO.long=false;DO.go=true;CALCV={pi:3.14159265,e:2.7182818};EDM_ON=false}
 
 /* ---------- command levels: QUIT leaves one behind; release and start take it away ---------- */
 cmd(['release','rl'],function(a){
@@ -1564,13 +1604,20 @@ cmd(['new_proc'],function(){
 
 /* ---------- exec_com ---------- */
 var EC={depth:0,run:0,steps:0}; /* exec_coms inside one another; run changes when the stack overflows and they all stop */
+function stackFull(){ /* MR12.8 runs out of stack 64 exec_coms down; the message is MR8's (CH26-00, 3-20) */
+  if(EC.depth<64)return false;
+  EC.depth=0;EC.run++;S.level++;
+  say(['','Error:  storage condition by directory_commands_$get_wdir_|6773','(>system_library_standard>bound_fscom1_)',
+    'Attempt to reference beyond end of stack. Stack has been extended.','system handler for error returns to command level']);
+  return true;
+}
+function nestedLine(x){ /* a command line that do or memo -call makes: one more on the stack, as an exec_com is */
+  if(stackFull())return;
+  EC.depth++;line(x,true);
+  P.queue(function(){if(EC.depth>0)EC.depth--});
+}
 function ecRun(p,args,first){ /* one exec_com: its lines, &-statements, and the commands in it */
-  if(EC.depth>=64){ /* MR12.8 runs out of stack 64 exec_coms down; the message is MR8's (CH26-00, 3-20) */
-    EC.depth=0;EC.run++;S.level++;
-    say(['','Error:  storage condition by directory_commands_$get_wdir_|6773','(>system_library_standard>bound_fscom1_)',
-      'Attempt to reference beyond end of stack. Stack has been extended.','system handler for error returns to command level']);
-    return;
-  }
+  if(stackFull())return;
   var r=path(/\.ec$/.test(p)?p:p+'.ec');
   if(r.err){bad('exec_com',r.err,r.shown);return}
   if(!r.n){bad('exec_com','Entry not found.',r.shown);return}
@@ -1665,7 +1712,7 @@ cmd(['send_message','sm'],function(a){
     },true);
   })();
 });
-function msgDT(d){return dt(d).replace(/\.\d /,' ').replace('  ',' ')} /* a message's time: 11/04/81 1200 mst Wed */
+function msgDT(d){return dt(d).replace(/\.\d /,' ').replace('  ',' ')} /* a message's time: 11/04/80 1200 mst Tue */
 function showMsgs(){
   while(S.msgs.length){var m=S.msgs.shift();P.queue(function(){out('From '+uid().slice(0,-2)+' '+msgDT(P.now())+': '+m)})}
 }
@@ -1820,52 +1867,287 @@ function sendMail(a,cmdName){
 }
 cmd(['send_mail','sdm'],function(a){sendMail(a,'send_mail')});
 
-/* ---------- help and list_help: the info segments in >doc>info ---------- */
-function infoSeg(name){return node('/documentation/info_segments/'+name+'.info')}
-function blocks(L){ /* paragraphs, each with its title (the text before the first colon of its first line) */
-  var B=[],cur=[];
-  L.forEach(function(l){if(!l.trim()){if(cur.length){B.push(cur);cur=[]}}else cur.push(l)});
-  if(cur.length)B.push(cur);
-  return B;
+/* ---------- help and list_help: the info segments in >doc>info ----------
+   help as the Multics Programmers' Manual, Commands and Active Functions (AG92-03, with Addendum A, Feb 1980) describes it,
+   for the info segments of infosegs.js (read in the first time; M.info in info.js). An info told in paragraphs (@p there)
+   is printed a group of paragraphs at a time, each followed by help's question (paged below); a short one is printed
+   whole. help's control arguments are the manual's: -pathname, -entry_point, -header, -brief_header, -title, -brief,
+   -control_arg, -all, -section, -search, -minlines and -maxlines. */
+var HELP_RESPONSES=[' yes, y',' no, n',' quit, q',' rest {-scn}, r {-scn}',' top, t',' title {-top}',' section {STRs} {-top}, scn {STRs} {-top}',
+  ' search {STRs} {-top}, srh {STRs} {-top}',' skip {-scn} {-rest} {-seen} {-ep}, s {-scn} {-rest} {-seen} {-ep}',' brief, bf',' control_arg STRs, ca STRs',
+  ' entry_point {EP_NAME}, ep {EP_NAME}',' header, he',' ?',' .',' .. command_line']; /* "?": the responses AG92-03 lists, under the names it gives them */
+function helpSecs(body){ /* a text in its sections: the lines up to each blank one */
+  var S=[[]];body.forEach(function(l){if(l==='')S.push([]);else S[S.length-1].push(l)});return S.filter(function(s){return s.length});
 }
-cmd(['help'],function(a){
-  var o=ctl('help',a,{all:'-all,-a',bf:'-brief,-bf'});
-  if(o.bad)return;
-  var topic=o.rest[0]||'help_system';
-  if(!o.rest[0])o.all=true; /* help alone: all of it, the terminal's words included */
-  var n=infoSeg(topic); /* an added name (pwd.info) leads to the same segment */
-  if(!n){bad('help','No info segment found for',topic+'.');return}
-  var L=P.text(n),B=blocks(L),shown='>doc>info>'+namesOf(n)[0];
-  if(o.bf){say([B[0][0]].concat(B.filter(function(b){return /^(Syntax|Usage)/.test(b[0])}).reduce(function(x,b){return x.concat(b)},[])));return}
-  var first=B[0].length+(B[1]?B[1].length+1:0),total=L.length;
-  out(shown+'  ('+first+' lines follow; '+total+' in info)');
-  out('');
-  function block(i){return B[i].concat(i<B.length-1?['']:[])}
-  say(block(0));
-  if(B[1])say(block(1));
-  if(o.all){for(var k=2;k<B.length;k++)say(block(k));return}
-  (function step(i){
-    if(i>=B.length)return;
-    var title=B[i][0].split(':')[0];
-    P.ask(title+' ('+B[i].length+' line'+(B[i].length===1?'':'s')+').   More help?  ',function(l){
+function helpItems(s){return /^(Arguments|Control arguments|List of .*?)( \(.*\))?:$/.test(s[0])?s.slice(1).filter(function(l){return !/^ /.test(l)}):null}
+function helpCa(body,strs){ /* control_arg: each item whose names contain one of the STRs, under its section's title; the names in lower case */
+  var L=[];
+  helpSecs(body).forEach(function(s){
+    if(!helpItems(s))return;
+    var M0=[];
+    for(var k=1;k<s.length;k++)if(!/^ /.test(s[k])&&strs.some(function(x){return s[k].toLowerCase().indexOf(x)>=0})){
+      M0.push(s[k]);for(var j=k+1;j<s.length&&/^ /.test(s[j]);j++)M0.push(s[j]);
+    }
+    if(M0.length)L=L.concat(L.length?['']:[],[s[0]],M0);
+  });
+  return L;
+}
+cmd(['help'],function(a){later('infosegs.js',function(){helpRun(a)})});
+/* help's control arguments (AG92-03, help, "List of Control Arguments by Function"): {o, T}, or null after an error.
+   -ca takes the arguments up to the next control argument, ignoring a minus sign on the first; -scn the same;
+   -srh all the arguments after it. */
+function helpArgs(a){
+  var o={min:4,max:15},T=[],typed={},i,x;
+  function miss(){bad('help','Expected argument missing.','Following '+x+'.');return null}
+  function strs(){var L=[];while(i+1<a.length&&!/^-./.test(a[i+1]))L.push(a[++i]);return L}
+  for(i=0;i<a.length;i++){
+    x=a[i];
+    if(!/^-./.test(x)){T.push({s:x});continue}
+    switch(x){
+      case '-pathname':case '-pn':if(i+1>=a.length)return miss();T.push({s:a[++i],pn:true});continue;
+      case '-entry_point':case '-ep':o.ep=true;continue;
+      case '-header':case '-he':typed.he=x;continue;
+      case '-brief_header':case '-bfhe':typed.bfhe=x;continue;
+      case '-title':typed.title=x;continue;
+      case '-brief':case '-bf':typed.bf=x;continue;
+      case '-all':case '-a':typed.all=x;continue;
+      case '-control_arg':case '-ca':
+        var C=i+1<a.length&&/^-./.test(a[i+1])?[a[++i].slice(1)]:[];
+        C=C.concat(strs());if(!C.length)return miss();
+        o.ca=(o.ca||[]).concat(C);typed.ca=x;continue;
+      case '-section':case '-scn':o.scn=strs();if(!o.scn.length)return miss();continue;
+      case '-search':case '-srh':o.srh=a.slice(i+1);i=a.length;if(!o.srh.length)return miss();continue;
+      case '-minlines':case '-maxlines':
+        if(i+1>=a.length)return miss();
+        var v=a[++i];if(!/^\d+$/.test(v)){bad('help','Non-numeric digits in argument.',v);return null}
+        o[x==='-minlines'?'min':'max']=+v;continue;
+    }
+    bad('help','Specified control argument is not accepted.',x);return null;
+  }
+  /* -header conflicts with every other information selection; -brief and -control_arg with -title and -all */
+  var CONF=[['he',['bfhe','title','bf','ca','all']],['bf',['title','all']],['ca',['title','all']]];
+  for(var c=0;c<CONF.length;c++)for(var k=0;k<CONF[c][1].length;k++)if(typed[CONF[c][0]]&&typed[CONF[c][1][k]]){
+    bad('help','Inconsistent combination of control arguments.',typed[CONF[c][0]]+' '+typed[CONF[c][1][k]]);return null}
+  ['he','bfhe','title','bf','all'].forEach(function(k){o[k]=!!typed[k]});
+  if(o.scn)o.scn=o.scn.map(function(x){return x.toLowerCase()});
+  if(o.srh)o.srh=o.srh.map(function(x){return x.toLowerCase()});
+  return {o:o,T:T};
+}
+function helpRun(a){
+  var A=helpArgs(a);if(!A)return;
+  var o=A.o,T=A.T;
+  if(!T.length)T=[{s:'help'}]; /* help alone prints help's own info (AG92-03: "information about the help command"); a system with only these infos does not have it */
+  (function next(k){
+    if(k>=T.length)return;
+    var F=helpFind(T[k],o);
+    (function each(j){if(j>=F.length){next(k+1);return}helpShow(F[j],o,function(){each(j+1)})})(0);
+  })(0);
+}
+/* the infos an info name or -pathname names: a pathname (with > or <, or after -pathname) is the segment's, an entryname
+   is looked for in >doc>info (the "info_segments" search list's >doc>iml_info is not on this system); the suffix info is
+   assumed; star names match in alphabetical order; an entry point name after $ (or -entry_point) is refused with stars */
+function helpFind(t,o){
+  var s=t.s,ep=null,m=/^([^$]*)\$(.*)$/.exec(s),star,d,dshown,name,want,L;
+  if(m){s=m[1];ep=m[2]}
+  star=isStar(s);
+  if(star&&(ep!==null||o.ep)){bad('help','Star convention is not allowed.',t.s);return []}
+  want=/\.info$/.test(s)?s:s+'.info';
+  if(t.pn||/[<>]/.test(s)){
+    var r=path(want);if(r.err){bad('help',r.err,r.shown);return []}
+    d=node(r.dir);name=r.name;dshown=r.shown.slice(0,r.shown.lastIndexOf('>'));
+    if(!can(d,'s')){bad('help','Incorrect access to directory containing entry.',r.shown);return []}
+  }else{d=node('/documentation/info_segments');name=want;dshown='>doc>info'}
+  if(star){
+    var re=starRe(name);
+    L=d?starMatch(d,name,function(n){return n.type==='f'}).map(function(n){return {n:n,name:namesOf(n).filter(function(x){return re.test(x)})[0]}}):[];
+    L.sort(function(x,y){return x.name<y.name?-1:x.name>y.name?1:0});
+  }else L=d&&P.has(d.kids,name)?[{n:d.kids[name],name:name}]:[];
+  if(!L.length||ep!==null){err('help: Entry not found.  '+t.s);return []} /* no info here describes a subroutine, so none has entry points */
+  return L.map(function(x){return helpInfo(x.n,x.name,dshown,star)}).filter(Boolean);
+}
+function helpInfo(n,name,dshown,star){ /* {I, e: the name it is shown by, Pg: its paragraphs, star} */
+  var shown=dshown+'>'+name,base=name.replace(/\.info$/,'');
+  if(n.type==='d'){bad('help','This operation is not allowed for a directory.',shown);return null}
+  if(!can(n,'r')){bad('help','Incorrect access on entry.',shown);return null}
+  var I=M.info(base);
+  if(I&&node('/documentation/info_segments/'+base+'.info')===n) /* one of >doc>info's own */
+    return {I:I,e:I.names.indexOf(base)>=0?base:I.names[0],Pg:I.paras||helpParas(I.pages[0].slice(3),1),star:star};
+  var T=n.bin?[]:P.text(n); /* any other segment, told in paragraphs as AG92-03 describes an info segment */
+  I={dir:dshown,names:[base],total:T.length,q:[],brief:null,whole:true,pages:[['',shown+'   ('+T.length+' line'+(T.length===1?'':'s')+' in info)',''].concat(T)]};
+  I.paras=helpParas(T,2);
+  var sy=I.paras.filter(function(p){return /^syntax\b/i.test(p.sec)})[0];
+  if(sy)I.brief=['',T[0]||'',''].concat(sy.lines.filter(function(l,i){return l||i}));
+  return {I:I,e:base,Pg:I.paras,star:star};
+}
+/* an info's lines in paragraphs: a new one after gap blank lines (AG92-03: "separated from one another by two blank lines";
+   the MR12.8 text of these infos has one), and a paragraph whose first line is a title and a colon begins a section */
+function helpParas(L,gap){
+  var Pg=[],blank=0,sec='';
+  L.forEach(function(l){
+    if(l.trim()===''){blank++;return}
+    if(!Pg.length||blank>=gap){var m=Pg.length?/^([A-Za-z][^:]{0,40}):/.exec(l):null;if(m)sec=m[1];Pg.push({sec:sec,lines:[]})}
+    var p=Pg[Pg.length-1];for(;blank>0;blank--)p.lines.push('');p.lines.push(l);
+  });
+  return Pg;
+}
+function helpMatch(Pg,scn,srh){ /* the first paragraph of the section whose title holds all of scn, then the first from there holding all of srh; -1 for none */
+  function all(t,S){t=t.toLowerCase();return S.every(function(x){return t.indexOf(x)>=0})}
+  var i=0;
+  if(scn){while(i<Pg.length&&!(Pg[i].sec&&(i===0||Pg[i-1].sec!==Pg[i].sec)&&all(Pg[i].sec,scn)))i++;if(i>=Pg.length)return -1}
+  if(srh){while(i<Pg.length&&!all(Pg[i].lines.join(' '),srh))i++;if(i>=Pg.length)return -1}
+  return i;
+}
+function helpTitles(Pg,from){ /* each section from paragraph from on (that one's whole section), with its lines */
+  var L=[],N=Pg.length;
+  function s(i){while(i>0&&Pg[i-1].sec===Pg[i].sec)i--;return i}
+  function e(i){while(i+1<N&&Pg[i+1].sec===Pg[i].sec)i++;return i}
+  for(var k=from;k<N;k++){
+    if(!Pg[k].sec||s(k)!==k&&k!==from)continue;
+    var s0=s(k),e0=e(k),n=helpTxt(Pg[s0]).length;for(var z=s0+1;z<=e0;z++)n+=Pg[z].lines.length;
+    L.push(' '+Pg[k].sec+' ('+n+' line'+(n===1?'':'s')+')');k=e0;
+  }
+  return L;
+}
+function helpTxt(p){var L=p.lines,i=0;while(i<L.length&&L[i]==='')i++;return L.slice(i)}
+/* one info, as the information selection control arguments ask (AG92-03, "Information Selection", "Starting Paragraph"):
+   -header only the long heading line (pathname, info heading, line count); -brief_header the heading without the
+   pathname; -title the section titles, then the question about the first section; -brief the summary and -control_arg
+   the arguments named, without questions; -all the whole info. -section and -search choose the paragraph printed first,
+   printed alone; an info with no such paragraph is passed over without comment. */
+function helpShow(F,o,done){
+  var I=F.I,P0=I.pages,Pg=F.Pg,e=F.e;
+  var hd=P0[0][1].replace(/>[^>]+\.info {3}\(/,'>'+e+'.info   ('),whole=hd.replace(/\(\d+ lines? follow; /,'('); /* by the name it was asked for */
+  var he=whole.replace(/ {3}\(.*/,'')+'   '+P0[0][3]+'   ('+I.total+' line'+(I.total===1?'':'s')+' in info)'; /* the long heading line */
+  var start=o.scn||o.srh?helpMatch(Pg,o.scn,o.srh):null;
+  if(start===-1){done();return}
+  if(o.he){say(he.length>79?[he.replace(/ {3}\d.*/,''),he.replace(/^\S+/,'')]:[he]);done();return}
+  function head(n){var h=n==null?whole:whole.replace(/\(/,'('+n+(n===1?' line follows; ':' lines follow; '));return o.bfhe?h.replace(/^\S+ {3}/,''):h}
+  var body=[].concat.apply([],Pg.map(function(p){return p.lines}));
+  if(o.bf||o.ca){ /* no questions; the heading with -brief, after -section or -search, or among the infos of a star name */
+    var L=o.bf||start!==null||F.star?['',head(null)]:[];
+    if(o.bf)L=L.concat(I.brief||[]);
+    if(o.ca){var m1=helpCa(body,o.ca.map(function(x){return x.toLowerCase()}));
+      L=L.concat(m1.length?[''].concat(m1):['','help (control_arg): No item name matches:','   control_arg:  '+o.ca.join(' ')])}
+    say(L.concat(['']));done();return;
+  }
+  if(o.all){say(['',head(null)].concat(P0.reduce(function(L,p,j){return L.concat(j?p:p.slice(2))},[]),['']));done();return}
+  if(!I.paras&&!o.title&&start===null){say(['',head(null)].concat(P0[0].slice(2),['']));done();return} /* a short info: whole */
+  paged(F,{head:head,he:he,start:start,title:o.title,min:o.min,max:o.max},done);
+}
+/* an info told in paragraphs, as AG92-03's help prints it. Paragraphs are grouped as -minlines and -maxlines say (4 and 15
+   unless given): the next paragraph joins a group while the group is shorter than minlines, or while it is itself shorter
+   than minlines and of the same section, as long as the group stays within maxlines; seen paragraphs are not grouped with
+   unseen ones. The question after a group names what comes next: the titles of the sections it begins ("Function &
+   Arguments (9 lines).") or, within a section, "8 more lines."; then "More help?", or "Review?" for paragraphs seen before.
+   At the end, with paragraphs skipped, help asks about the first of them. The responses (AG92-03, "Responses to Questions
+   Asked by the help Command"): yes, no, quit, rest {-scn}, top, title {-top}, section and search {STRs} {-top} (all the
+   STRs, in any case; the paragraph found printed alone), skip {-scn | -rest | -seen | -ep}, brief, control_arg STRs,
+   entry_point, ?, "." (prints "help"), header and ".." command_line. Any other is an unknown response. */
+function paged(F,opt,done){
+  var I=F.I,Pg=F.Pg,N=Pg.length,seen=Pg.map(function(){return false}),MIN=opt.min,MAX=opt.max,he=opt.he;
+  var STR={section:null,search:null}; /* the strings of the last section and search responses */
+  var txt=function(k){return helpTxt(Pg[k])};
+  function secStart(i){while(i>0&&Pg[i-1].sec===Pg[i].sec)i--;return i}
+  function secEnd(i){while(i+1<N&&Pg[i+1].sec===Pg[i].sec)i++;return i}
+  function group(i){ /* {j: its last paragraph, n: its lines} */
+    var j=i,n=txt(i).length;
+    while(j+1<N&&seen[j+1]===seen[i]&&(n<MIN||txt(j+1).length<MIN&&Pg[j+1].sec===Pg[j].sec)&&n+Pg[j+1].lines.length<=MAX){j++;n+=Pg[j].lines.length}
+    return {j:j,n:n};
+  }
+  function show(i,j){var L=[];for(var k=i;k<=j;k++){L=L.concat(k===i?txt(k):Pg[k].lines);seen[k]=true}say(L)}
+  var cur=0,eoi=false;
+  function label(i){
+    var g=group(i),t=[];
+    if(secStart(i)<i)t=g.n+' more lines.';
+    else{for(var k=i;k<=g.j;k++)if(Pg[k].sec&&secStart(k)===k)t.push(Pg[k].sec);t=t.join(' & ')+' ('+g.n+' line'+(g.n===1?'':'s')+').'}
+    var u=seen.filter(function(x){return !x}).length;
+    return (eoi?'End of info.  '+u+' paragraph'+(u===1?'':'s')+' unseen.  ':'')+t+'   '+(seen[i]?'Review?':'More help?')+'  ';
+  }
+  function ask(i,end){cur=i;eoi=!!end;question()}
+  function again(L){say(L.concat(['']));question()}
+  function after(j){if(j+1<N){ask(j+1);return}atEnd()} /* the question about what follows paragraph j */
+  function atEnd(){var u=seen.indexOf(false);if(u<0){done();return}ask(u,true)}
+  function printOne(k){say(['']);show(k,k);say(['']);after(k)} /* section and search: the paragraph found, alone */
+  function strs(name,W){ /* the STRs and -top of section and search; with no STRs, the last ones */
+    var r={top:false,s:[]},bad=false;
+    W.forEach(function(x){if(x==='-top'||x==='-t')r.top=true;else if(x.charAt(0)==='-')bad=true;else r.s.push(x.toLowerCase())});
+    if(bad)return null;
+    if(!r.s.length)r.s=STR[name]||[];else STR[name]=r.s;
+    return r;
+  }
+  function all(t,S){t=t.toLowerCase();return S.length&&S.every(function(x){return t.indexOf(x)>=0})}
+  var titles=opt.title?[''].concat(helpTitles(Pg,0)):[]; /* -title: the sections, before the first paragraph is offered */
+  if(opt.start!==null){ /* -section, -search: the info's heading line and the paragraph found, not grouped */
+    var s0=opt.start,pre=s0>0&&!Pg[0].sec?txt(0):[],L0=pre.concat(txt(s0));
+    say(['',opt.head(L0.length)].concat(titles,['']));say(L0);if(pre.length)seen[0]=true;seen[s0]=true;say(['']);
+    after(s0);return;
+  }
+  if(opt.title){say(['',opt.head(null)].concat(titles,['']));ask(0);return}
+  var g0=group(0);
+  say(['',opt.head(g0.n),'']);show(0,g0.j);say(['']);
+  if(g0.j+1>=N){done();return} /* all of it in the first group */
+  ask(g0.j+1);
+  function question(){
+    P.ask(label(cur),function(l){
       if(l===null||l===P.INT){quitHere(l);return}
-      var w=String(l).trim();
-      if(w==='yes'||w==='y'||w===''){say(block(i));step(i+1);return}
-      if(w==='skip'||w==='s'){step(i+1);return}
-      if(w==='rest'||w==='r'){for(var k=i;k<B.length;k++)say(block(k));return}
-      if(w==='no'||w==='n'||w==='quit'||w==='q')return;
-      out('Answer yes, no, skip, rest, or quit.');step(i);
+      var w=String(l).trim(),W=w.split(/\s+/),c=W[0];W=W.slice(1);
+      function unknown(){again(['','help: Unknown response "'+w+'".  Type "?" for possible responses.'])}
+      if(c==='yes'||c==='y'){var g=group(cur);say(['']);show(cur,g.j);say(['']);after(g.j);return}
+      if(c==='no'||c==='n'){done();return}
+      if(c==='quit'||c==='q'){out('');return}
+      if(c==='rest'||c==='r'){
+        if(W.length&&(W.length>1||W[0]!=='-scn'&&W[0]!=='-section')){unknown();return}
+        if(W.length){var e=secEnd(cur);say(['']);show(cur,e);say(['']);after(e);return} /* the rest of this section, then the next section's question */
+        say(['']);show(cur,N-1);say(['']);done();return;
+      }
+      if(c==='top'||c==='t'){if(W.length){unknown();return}say(['',opt.head(null),'']);ask(0);return} /* the heading line, and the first paragraphs' question */
+      if(c==='title'){
+        if(W.length&&(W.length>1||W[0]!=='-top'&&W[0]!=='-t')){unknown();return}
+        again([''].concat(helpTitles(Pg,W.length?0:cur)));return; /* each section remaining (-top: all of them), with its lines */
+      }
+      if(c==='section'||c==='scn'){
+        var f=strs('section',W);if(!f){unknown();return}
+        for(var k2=f.top?0:cur;k2<N;k2++)if(Pg[k2].sec&&secStart(k2)===k2&&all(Pg[k2].sec,f.s)){printOne(k2);return}
+        again(['','No matching section found.']);return;
+      }
+      if(c==='search'||c==='srh'){
+        var f2=strs('search',W);if(!f2){unknown();return}
+        for(var k3=f2.top?0:cur;k3<N;k3++)if(all(Pg[k3].lines.join(' '),f2.s)){printOne(k3);return}
+        again(['','No matching paragraph found.']);return;
+      }
+      if(c==='skip'||c==='s'){ /* only one control argument at a time */
+        var x=W.length?W[0]:'';
+        if(W.length>1||x&&['-scn','-section','-rest','-r','-ep','-entry_point','-seen'].indexOf(x)<0){unknown();return}
+        if(x==='-rest'||x==='-r'||x==='-ep'||x==='-entry_point'){done();return} /* on to the next info */
+        say(['']);
+        if(!x){after(group(cur).j);return} /* the paragraphs offered, skipped: the question about those after them */
+        if(x==='-seen'){for(var k4=cur+1;k4<N;k4++)if(!seen[k4]){ask(k4);return}atEnd();return}
+        after(secEnd(cur));return; /* -scn: the rest of this section */
+      }
+      if(c==='brief'||c==='bf'){again([''].concat((I.brief||[]).slice(3)));return}
+      if(c==='control_arg'||c==='ca'){
+        if(W.some(function(x){return x.charAt(0)==='-'})){unknown();return} /* it takes STRs only, no control arguments */
+        if(!W.length){again([]);return}
+        var m1=helpCa([].concat.apply([],Pg.map(function(p){return p.lines})),W.map(function(x){return x.toLowerCase()}));
+        again(m1.length?[''].concat(m1):['','help (control_arg): No item name matches:','   control_arg:  '+W.join(' ')]);return;
+      }
+      if(c==='entry_point'||c==='ep'){again([]);return} /* this info describes no subroutine: no entry point to go to */
+      if(c==='header'||c==='he'){again([''].concat(he.length>79?[he.replace(/ {3}\d.*/,''),he.replace(/^\S+/,'')]:[he]));return}
+      if(c==='?'){again([''].concat(HELP_RESPONSES));return}
+      if(c==='.'){again(['','help']);return}
+      if(c==='..'){if(W.length)M.line(W.join(' '));P.queue(function(){again([])});return} /* a command line for the command processor */
+      if(!w){again([]);return}
+      unknown();
     },true);
-  })(2);
-});
-cmd(['list_help','lh'],function(a){
+  }
+}
+cmd(['list_help','lh'],function(a){later('infosegs.js',function(){
   var t=a.filter(function(x){return x.charAt(0)!=='-'}),all=a.indexOf('-all')>=0||a.indexOf('-a')>=0;
-  if(!t.length&&!all){err('list_help: Usage: list_help topics {-all}');return}
-  var d=node('/documentation/info_segments'),base=function(x){return x.replace(/\.info$/,'')};
-  var L=kidsOf(d).filter(function(n){return all||namesOf(n).some(function(x){return t.some(function(w){return base(x).indexOf(w)>=0})})}).sort(function(a,b){return namesOf(a)[0]<namesOf(b)[0]?-1:1});
-  if(!L.length){out('list_help: No info segments found for '+t.join(' ')+'.');return}
-  say(L.map(function(n){var N=namesOf(n).map(base);return N[0]+(N.length>1?' ('+N.slice(1).join(', ')+')':'')}));
-});
+  if(!t.length&&!all){say(['list_help: Wrong number of arguments supplied.','You must specify topics or use the -all control_arg.  For details, type,','','     help lh']);return}
+  var L=M.infoList().filter(function(N){return node('/documentation/info_segments/'+N[0]+'.info')&&(all||N.some(function(x){return t.some(function(w){return x.indexOf(w)>=0})}))});
+  if(!L.length){out('No files found.');return}
+  say(L.map(function(N){return N[0]+(N.length>1?' ('+N.slice(1).join(', ')+')':'')}));
+})});
 
 /* ---------- logout, and the line hanging up ---------- */
 cmd(['logout'],function(a){
@@ -1886,7 +2168,7 @@ function banner(){
 }
 M.banner=banner;
 
-/* ---------- before login: login, enter, help, hello, and the terminal's own words ---------- */
+/* ---------- before login: the answering service takes login, enter, enterp, help, hello, logout and hangup; any other word is not a login word ---------- */
 var LOGIN_HELP=['Examples of correct login:','   login  Person_name projectid','   enterp Special_name projectid','   enter  Special_name projectid',
   'Upper and lower case letters are different.','Check any typing conventions for your terminal.','Visitors log in as Guest, with any password:  login Guest',
   'Contact your administrator for more help.','']; /* the answering service's help, with this site's line for visitors */
@@ -1899,7 +2181,6 @@ function preLogin(c){
   if(w==='help'){say(LOGIN_HELP);out(AGAIN);return}
   if(w==='hello'){banner();return}
   if(w==='logout'||w==='hangup'){hangup();return}
-  if(P.has(TERM,w)&&w!=='mail'){TERM[w](W.slice(1),c,W);return}
   out('Incorrect login word "'+w+'".');
   out(AGAIN);
 }
@@ -1961,7 +2242,6 @@ function on(person,project,U){
   ensureHome();
   S.on=true;S.person=person;S.project=project;S.priv=!!U.priv;S.home=U.home;S.level=1;S.cpu=0.9+Math.random()*0.8;S.pf=20+Math.floor(Math.random()*30);
   S.login=P.now();S.used=0;S.ready=true;S.ran=true;S.ns=false;
-  if(!node(S.home))P.put(S.home,'d',{owner:person});
   P.st.user=person.toLowerCase();P.st.home=S.home;P.st.cwd=S.home;
 }
 var LAST={},BADPW={};
@@ -1972,16 +2252,21 @@ function loginLines(){
     'Last login '+dt(last)+' from ASCII terminal "none".'];
 }
 function startUp(why,brief){ /* the start_up.ec in the home directory unless login said -no_start_up, else the message of the day (not after -brief) */
+  if(noWd()&&why==='login'){ /* the home directory has been deleted: the process has no working directory (MR12.8) */
+    err('initialize_process_: Some directory in path specified does not exist. Could not set working directory to home directory '+mp(S.home)+'.');
+    if(!brief)P.queue(function(){say(M.motd());err('print_motd: Some directory in path specified does not exist. Attempting to update message-of-the-day information in default value segment.')});
+    return;
+  }
   var su=node(S.home+'/start_up.ec');
   if(su&&su.type==='f'&&!S.ns){P.queue(function(){ecRun(mp(S.home)+'>start_up.ec',[why,'interactive'])});return}
   if(!brief&&why==='login'){P.queue(function(){S.motdSeen[S.person]=true;say(M.motd())})}
 }
 
-/* ---------- the terminal's own words ---------- */
+/* ---------- the site's own text commands ---------- */
+function toCP(a,raw){line(raw)}
 Phosphor.setup(function(Q){
-  Object.keys(Q.cmds).forEach(function(k){ /* the terminal's words and the site's text commands; Multics's own help and mail win */
-    TERM[k]=Q.cmds[k];Q.cmds[k]=function(a,raw){line(raw)}; /* everything comes to the command processor */
-  });
+  Object.assign(TERM,Q.cmds); /* the site's text commands; Multics's own help and mail win */
+  Object.keys(TERM).forEach(function(k){Q.cmds[k]=toCP}); /* everything comes to the command processor */
   Q.fallback=function(word,raw){Q.status(0);line(raw);return true};
   Q.setPrompt(ready);
   GUEST.home=Q.st.home;

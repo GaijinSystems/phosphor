@@ -7,9 +7,8 @@
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
 function st(n){P.queue(function(){P.status(n)})}
-function pwnam(u){return P.colonRows('/etc/passwd').filter(function(r){return r[0]===u})[0]||null}
-function myUid(){if(P.isRoot())return 0;var r=pwnam(P.st.user);return r?+r[2]:9}
-function sub(line,then){var back=P.keep();P.exec(line);P.queue(function(){var s=P.statusNow();back();then(s)},true)} /* a command run as a child process */
+function myUid(){if(P.isRoot())return 0;var r=P.pwnam(P.st.user);return r?+r[2]:9}
+function core(size){if(P.writeFile('core',[],false)){var n=P.named('core');if(n){delete n.body;n.bin=true;n.size=size}}} /* a program that died left its core in the current folder */
 /* who is on (/etc/utmp): the operator on the console, you on tty02 */
 function utmp(){return [{n:P.st.owner,l:'console'},{n:P.st.user,l:'tty02'}]}
 function ttyOk(t){return !!t&&(t.mode||'').charAt(5)==='w'} /* login.c leaves the terminal 0620, group tty: mesg is that group's write bit (020) */
@@ -45,7 +44,7 @@ cmd('write','/bin',function(a){
   (function more(){
     P.ask('',function(l){
       if(l===null||l===P.INT){there('EOF');P.status(0);return} /* eof(): end of file, or the interrupt sigs() sends there */
-      if(l.charAt(0)==='!'){sub(l.slice(1),function(){P.typeLine('!');more()});return}
+      if(l.charAt(0)==='!'){P.sub(l.slice(1),function(){P.typeLine('!');more()});return}
       there(l);more();
     },true);
   })();
@@ -65,7 +64,7 @@ cmd('passwd','/bin',function(a){
   }
   var uname=A[0];
   if(!uname){uname=P.st.user;P.typeLine('Changing '+(fn?'finger information':sh?'login shell':'password')+' for '+uname+'.')} /* getlogin() */
-  var pw=pwnam(uname),u=myUid();
+  var pw=P.pwnam(uname),u=myUid();
   if(!pw){err('passwd: '+uname+': unknown user.');P.status(1);return}
   if(u!==0&&u!==+pw[2]){P.typeLine('Permission denied.');P.status(1);return}
   function busy(){err('passwd: password file busy - try again.');P.status(1)}
@@ -126,83 +125,7 @@ cmd('diff','/bin',function(a,raw,words){
     if(!n||n.prot||n.type==='d'){err('diff: '+f+': '+(n&&n.type==='d'?'Is a directory':n?'Permission denied':P.why(f)));P.status(2);return}
     var T=P.text(n);then(T.open?T.slice(0,-1):T);
   }
-  lines(f1,function(L0){lines(f2,function(L1){diff(L0,L1)})});
-  function key(l){return bflag?l.replace(/[ \t]+$/,'').replace(/[ \t]+/g,' '):l}
-  function diff(L0,L1){
-    var ids=new Map(),F=[L0,L1].map(function(L){return [null].concat(L.map(function(l){var q=key(l);if(!ids.has(q))ids.set(q,ids.size+1);return ids.get(q)}))});
-    var len=[L0.length,L1.length],pref=0,suff=0,i,j;
-    while(pref<len[0]&&pref<len[1]&&F[0][pref+1]===F[1][pref+1])pref++;
-    while(suff<len[0]-pref&&suff<len[1]-pref&&F[0][len[0]-suff]===F[1][len[1]-suff])suff++;
-    var S=[0,1].map(function(j){var n=len[j]-pref-suff,s=[{serial:0,value:0}];for(var i=1;i<=n;i++)s.push({serial:i,value:F[j][pref+i]});return s}),sl=[S[0].length-1,S[1].length-1];
-    function cmp(x,y){return x.value-y.value||x.serial-y.serial}
-    var a0=S[0].slice(1).sort(cmp),b0=S[1].slice(1).sort(cmp),sa=[S[0][0]].concat(a0),sb=[S[1][0]].concat(b0);
-    /* equiv() */
-    var member=[],n=sl[0],m=sl[1];i=1;j=1;
-    while(i<=n&&j<=m){if(sa[i].value<sb[j].value)sa[i++].value=0;else if(sa[i].value===sb[j].value)sa[i++].value=j;else j++}
-    while(i<=n)sa[i++].value=0;
-    sb[m+1]={value:0,serial:0};
-    j=0;
-    while(++j<=m){member[j]=-sb[j].serial;while(sb[j+1].value===sb[j].value){j++;member[j]=sb[j].serial}}
-    member[j]=-1;
-    var cls=[];for(i=1;i<=n;i++)cls[sa[i].serial]=sa[i].value; /* unsort() */
-    /* stone() */
-    var clist=[],klist=[];
-    function newcand(x,y,pred){clist.push({x:x,y:y,pred:pred});return clist.length-1}
-    function search(c,k,y){
-      if(clist[c[k]].y<y)return k+1;
-      var lo=0,hi=k+1,l;
-      while((l=(lo+hi)>>1)>lo){var t=clist[c[l]].y;if(t>y)hi=l;else if(t<y)lo=l;else return l}
-      return l+1;
-    }
-    var K=0;klist[0]=newcand(0,0,0);
-    for(i=1;i<=n;i++){
-      j=cls[i];if(!j)continue;
-      var y=-member[j],oldl=0,oldc=klist[0];
-      do{
-        if(y<=clist[oldc].y)continue;
-        var l=search(klist,K,y);
-        if(l!==oldl+1)oldc=klist[l-1];
-        if(l<=K){if(clist[klist[l]].y<=y)continue;var tc=klist[l];klist[l]=newcand(i,y,oldc);oldc=tc;oldl=l}
-        else{klist[l]=newcand(i,y,oldc);K++;break}
-      }while((y=member[++j])>0);
-    }
-    /* unravel() */
-    var J=[];
-    for(i=0;i<=len[0];i++)J[i]=i<=pref?i:i>len[0]-suff?i+len[1]-len[0]:0;
-    for(var q=clist[klist[K]];q.y!==0;q=clist[q.pred])J[q.x+pref]=q.y+pref;
-    /* output() and change() */
-    var O=[],any=false;
-    function range(x,y,sep){return String(x>y?y:x)+(x<y?sep+y:'')}
-    function change(a1,b1,c1,d1){
-      if(a1>b1&&c1>d1)return;
-      any=true;
-      var ch=a1>b1?'a':c1>d1?'d':'c';
-      if(opt!==1)O.push(range(a1,b1,',')+ch+(opt!==-1?range(c1,d1,','):''));
-      else O.push(ch+range(a1,b1,' '));
-      if(opt===0){for(var x=a1;x<=b1;x++)O.push('< '+L0[x-1]);if(a1<=b1&&c1<=d1)O.push('---')}
-      for(var z=c1;z<=d1;z++)O.push((opt===0?'> ':'')+L1[z-1]);
-      if(opt!==0&&c1<=d1)O.push('.');
-    }
-    var mm=len[0],i0,i1,j0,j1;
-    J[0]=0;J[mm+1]=len[1]+1;
-    if(opt!==-1)for(i0=1;i0<=mm;i0=i1+1){
-      while(i0<=mm&&J[i0]===J[i0-1]+1)i0++;
-      j0=J[i0-1]+1;i1=i0-1;
-      while(i1<mm&&J[i1+1]===0)i1++;
-      j1=J[i1+1]-1;J[i1]=j1;
-      change(i0,i1,j0,j1);
-    }
-    else for(i0=mm;i0>=1;i0=i1-1){
-      while(i0>=1&&J[i0]===J[i0+1]-1&&J[i0]!==0)i0--;
-      j0=J[i0+1]-1;i1=i0+1;
-      while(i1>1&&J[i1-1]===0)i1--;
-      j1=J[i1-1]+1;J[i1]=j1;
-      change(i1,i0,j1,j0);
-    }
-    if(mm===0)change(1,0,1,len[1]);
-    P.say(O);
-    P.status(any?1:0);
-  }
+  lines(f1,function(L0){lines(f2,function(L1){var O=P.unixDiff(L0,L1,opt,bflag);P.say(O);P.status(O.length?1:0)})}); /* ../shared/unix.js */
 });
 
 /* ---------- od: bin/od.c. 16 bytes a line, each conversion asked for on a line of its own (the first after the address, in octal),
@@ -210,7 +133,7 @@ cmd('diff','/bin',function(a,raw,words){
    -b bytes in octal, -c characters, -a their names; a line the same as the one before is one * ---------- */
 cmd('od','/bin',function(a){
   var A=a.slice(),F=[],showall=false;
-  var T={a:{w:3,s:1,put:'a'},b:{w:3,s:1,r:8},c:{w:3,s:1,put:'c'},d:{w:5,s:2,r:10},o:{w:6,s:2,r:8},B:{w:6,s:2,r:8},x:{w:4,s:2,r:16},h:{w:4,s:2,r:16},i:{w:6,s:2,r:10,sg:true}};
+  var T={a:{w:3,s:1,put:'a'},b:{w:3,s:1,r:8},c:{w:3,s:1,put:'c'},d:{w:5,s:2,r:10},o:{w:6,s:2,r:8},B:{w:6,s:2,r:8},x:{w:4,s:2,r:16},h:{w:4,s:2,r:16},i:{w:6,s:2,r:10,sg:true},l:{w:11,s:4,r:10}}; /* -l: long words in decimal */
   if(A.length&&A[0].charAt(0)==='-'){
     var p=A.shift();
     for(var i=1;i<p.length;i++){var c=p.charAt(i);if(c==='v'){showall=true;continue}if(!T[c]){P.typeLine('od: bad flag -'+c);P.typeLine('usage: od [-abcdfhilopswvx] [file] [[+]offset[.][b] [label]]');P.status(1);return}F.push(T[c])}
@@ -229,7 +152,7 @@ cmd('od','/bin',function(a){
       F.forEach(function(d,j){
         var field=max/Math.ceil(16/d.s),o=j?'\t':at.toString(8).padStart(7,'0')+' ';
         for(var q=0;q<n;q+=d.s){
-          var v=d.s===2?B[q]|B[q+1]<<8:B[q],t;
+          var v=d.s===4?(B[q]|B[q+1]<<8|B[q+2]<<16|B[q+3]<<24):d.s===2?B[q]|B[q+1]<<8:B[q],t;
           if(d.put==='c')t=cv(v).padStart(d.w);else if(d.put==='a'){var c7=v&127;t=c7===127?'del':c7>32?'  '+String.fromCharCode(c7):AN[c7]}else t=num(v,d);
           o+=' '.repeat(Math.max(0,field-d.w))+t;
         }
@@ -273,12 +196,12 @@ cmd('groups','/usr/ucb',function(a){
   function name(gid){var g=G.filter(function(r){return +r[2]===gid})[0];return g?g[0]:String(gid)}
   function member(r,u){return (r[3]||'').split(',').indexOf(u)>=0}
   if(a.length){
-    var pw=pwnam(a[0]);
+    var pw=P.pwnam(a[0]);
     if(!pw){err('No such user');P.status(1);return}
     P.typeLine(G.filter(function(r){return +r[2]===+pw[3]||member(r,a[0])}).map(function(r){return r[0]}).join(' '));
     return;
   }
-  var me=P.isRoot()?pwnam('root'):pwnam(P.st.user),L=[me?+me[3]:20];
+  var me=P.isRoot()?P.pwnam('root'):P.pwnam(P.st.user),L=[me?+me[3]:20];
   G.forEach(function(r){if(member(r,P.isRoot()?'root':P.st.user)&&L.indexOf(+r[2])<0)L.push(+r[2])});
   P.typeLine(L.map(name).join(' '));
 });
@@ -310,24 +233,7 @@ cmd('more','/usr/ucb',function(a){
   P.bsdMore(J.map(function(j){return {L:j[2]||F.length<2?j[0]:['::::::::::::::',j[1],'::::::::::::::'].concat(j[0]),pct:j[1]!==null,plain:!!j[2]}}));
 });
 P.bsdMore=function(J){ /* each {L: its lines, pct: its size is known, so the prompt says how far in; plain: a message, not paged} in turn; q ends them all */
-  var quit=false;
-  (function file(j){
-    if(quit||j>=J.length)return;
-    var L=J[j].L;
-    if(J[j].plain){P.say(L);file(j+1);return}
-    var total=L.reduce(function(t,l){return t+l.length+1},0),at=0,pos=0;
-    (function screen(n){
-      var S=L.slice(at,at+n);at+=S.length;S.forEach(function(l){pos+=l.length+1});
-      P.say(S);
-      if(at>=L.length){file(j+1);return}
-      var k;
-      P.queue(function(){return P.readKey('--More--'+(J[j].pct?'('+Math.floor(pos*100/total)+'%)':''),true).then(function(x){k=x})});
-      P.queue(function(){
-        if(k==='q'||k==='Q'||k==='C-c'){quit=true;return}
-        screen(k==='Enter'?1:k==='d'||k==='C-d'?11:22);
-      });
-    })(23);
-  })(0);
+  P.unixPager(J,function(j,pos,total){return '--More--'+(j.pct?'('+Math.floor(pos*100/total)+'%)':'')},function(k){return k==='Enter'?1:k==='d'||k==='C-d'?11:22});
 };
 
 
@@ -353,6 +259,8 @@ function outbuf(){
     err:function(t){var i=ob.lastIndexOf('\n');if(i>=0){var k=ob.slice(i+1);ob=ob.slice(0,i+1);flush();ob=k}EV.push({e:t})},
     pipe:function(c,T){flush();EV.push({p:c,T:T})},
     flushNow:function(){flush();show()},
+    lines:function(){var i=ob.lastIndexOf('\n'),k=ob.slice(i+1);ob=ob.slice(0,i+1);flush();ob=k;show()}, /* what it has written in whole lines, out now */
+    blocks:function(){var i=P.bsdBlocks(ob),k=ob.slice(i);ob=ob.slice(0,i);flush();ob=k;show()}, /* into a file or a pipe: what fills whole blocks */
     done:function(st){flush();show();P.status(st)}
   };
 }
@@ -786,7 +694,7 @@ cmd('sed','/bin',function(a,raw,words){
         execute();
       });
     }catch(e){
-      if(e===SEGV){done(0);P.typeLine('Segmentation fault (core dumped)','err');P.status(139);return}
+      if(e===SEGV){done(0);P.typeLine('Segmentation fault (core dumped)','err');core(41984);P.status(139);return}
       if(e!==Q)throw e;
     }
     done(0);
@@ -941,6 +849,7 @@ cmd('awk','/bin',function(a,raw,words){
   /* ---------- the parser: awk.g.y's grammar ---------- */
   var p=0,inStat=0,ERR=[],quiet=-1;
   function said(t){var ln=TK[Math.min(p,TK.length-1)].ln;ERR.push('awk: '+t+' near line '+ln)}
+  var segv=false,inBE=false;
   function synSay(){if(quiet<0||p-quiet>=3)said('syntax error')} /* yacc says it again only after three tokens have gone right */
   function tk(){return TK[p]}
   function is(t){return TK[p].t===t}
@@ -1059,7 +968,8 @@ cmd('awk','/bin',function(a,raw,words){
       catch(e){
         if(!(e instanceof SynErr))throw e;
         synSay();said('illegal statement');
-        while(!is('NL')&&!is(';')&&!is('EOF'))p++;
+        while(!is('NL')&&!is(';')&&!is('EOF')){if(is('REGEX')&&!inBE)segv=true;p++} /* a /re/ thrown away so in a rule's action: the real awk then dies (gsub(/a/, "A"), which it does not
+          have, in { }, but not match("abc", /b/) in BEGIN); seen on the real system, not traced in its source */
         if(is('EOF')){quiet=p;throw new SynErr('eof')}
         p++;quiet=p-1;
       }
@@ -1070,7 +980,7 @@ cmd('awk','/bin',function(a,raw,words){
   try{
     if(lexErr&&lexErr.t){throw lexErr}
     prog={begin:null,rules:[],end:null};
-    if(is('XBEGIN')){p++;prog.begin=block();while(is('NL'))p++}
+    if(is('XBEGIN')){p++;inBE=true;prog.begin=block();inBE=false;while(is('NL'))p++}
     while(!is('EOF')&&!is('XEND')){
       var r;
       if(is('{'))r={pat:null,body:block()};
@@ -1082,14 +992,18 @@ cmd('awk','/bin',function(a,raw,words){
       prog.rules.push(r);
       if(is('NL')||is(';'))p++;
     }
-    if(is('XEND')){p++;prog.end=block();while(is('NL'))p++}
+    if(is('XEND')){p++;inBE=true;prog.end=block();inBE=false;while(is('NL'))p++}
     if(!is('EOF'))throw new SynErr(false);
   }catch(e){
     if(e&&e.t&&!(e instanceof SynErr)){said(e.t);said('bailing out')}
     else if(!(e instanceof SynErr))throw e;
     else if(e.inStat!=='eof'&&!is('EOF')||!ERR.length){synSay();said('bailing out')} /* program: error; at the end of the program yacc just gives up */
   }
-  if(ERR.length){ERR.forEach(function(t){O.err(t)});O.done(2);return}
+  if(ERR.length){
+    ERR.forEach(function(t){O.err(t)});
+    if(segv){O.done(0);P.typeLine('Segmentation fault (core dumped)','err');core(46080);P.status(139);return} /* its core, as big as the real one's */
+    O.done(2);return;
+  }
 
   /* ---------- running it: run.c ---------- */
   var fld=[cell('',0,false,true,{name:'$record'})],donefld=false,donerec=true,maxfld=0,record='';
@@ -1306,11 +1220,14 @@ cmd('awk','/bin',function(a,raw,words){
     }
     F.buf+=s;
   }
-  function exec(L){ /* a list of statements: a jump, or nothing */
-    for(var i=0;i<L.length;i++){var j=stat(L[i]);if(j)return j}
+  /* the statements run as generators: a loop stops for a moment now and then (every 4096 rounds), so that the program runs a slice at a time
+     (P.bsdSliced) and ^C can reach it */
+  var ROUNDS=0;
+  function* exec(L){ /* a list of statements: a jump, or nothing */
+    for(var i=0;i<L.length;i++){var j=yield* stat(L[i]);if(j)return j}
     return null;
   }
-  function stat(s){
+  function* stat(s){
     var j;
     switch(s.k){
     case 'print':
@@ -1319,18 +1236,18 @@ cmd('awk','/bin',function(a,raw,words){
     case 'printf':emit(format(s.L),s.r,s.to);return null;
     case 'expr':if(/^(var|num|str|field)$/.test(s.e.k))throw new Fatal('illegal statement 216120');ev(s.e);return null; /* execute(): a bare value is no statement; its address is the number */
     case 'null':return null;
-    case 'block':return exec(s.L);
-    case 'if':if(truth(s.c))return stat(s.s);return s.el?stat(s.el):null;
-    case 'while':for(;;){if(!truth(s.c))return null;j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
+    case 'block':return yield* exec(s.L);
+    case 'if':if(truth(s.c))return yield* stat(s.s);if(s.el)return yield* stat(s.el);return null;
+    case 'while':for(;;){if(++ROUNDS>=4096){ROUNDS=0;yield 0}if(!truth(s.c))return null;j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
     case 'for':
-      stat(s.a);
-      for(;;){if(s.c&&!truth(s.c))return null;j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j;stat(s.b)}
+      yield* stat(s.a);
+      for(;;){if(++ROUNDS>=4096){ROUNDS=0;yield 0}if(s.c&&!truth(s.c))return null;j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j;yield* stat(s.b)}
     case 'forin':
       var ac=sym(s.arr);if(!ac.arr)throw new Fatal(s.arr+' is not an array');
       var keys=Array.from(ac.arr.keys()),B=[];for(var b=0;b<50;b++)B.push([]);
       keys.forEach(function(k){B[hash(k)].unshift(k)});
       var vc=sym(s.v);
-      for(b=0;b<50;b++)for(var q=0;q<B[b].length;q++){setsval(vc,B[b][q]);j=stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
+      for(b=0;b<50;b++)for(var q=0;q<B[b].length;q++){setsval(vc,B[b][q]);j=yield* stat(s.s);if(j===JBREAK)return null;if(j===JNEXT||j===JEXIT)return j}
       return null;
     case 'next':return JNEXT;
     case 'break':return JBREAK;
@@ -1339,13 +1256,13 @@ cmd('awk','/bin',function(a,raw,words){
     }
     return null;
   }
-  function rule(r){
+  function* rule(r){
     if(!r.pat2){
       if(r.pat&&!truth(r.pat))return null;
-      return r.body?exec(r.body):stat({k:'print',L:[]});
+      return r.body?yield* exec(r.body):yield* stat({k:'print',L:[]});
     }
     if(!r.on){if(truth(r.pat))r.on=true}
-    if(r.on){if(truth(r.pat2))r.on=false;return r.body?exec(r.body):stat({k:'print',L:[]})}
+    if(r.on){if(truth(r.pat2))r.on=false;return r.body?yield* exec(r.body):yield* stat({k:'print',L:[]})}
     return null;
   }
   function usesGetline(L){return JSON.stringify(L||[]).indexOf('"getline"')>=0}
@@ -1366,31 +1283,34 @@ cmd('awk','/bin',function(a,raw,words){
     if(getfval(NRc)>0)O.err(' record number '+fmtG(getfval(NRc),6));
     O.done(2);
   }
-  function main(){
+  function* main(){
     try{
       for(;;){
+        if(++ROUNDS>=4096){ROUNDS=0;yield 0}
         if(!getrec())break;
         var stop=false;
-        for(var i=0;i<prog.rules.length;i++){var j=rule(prog.rules[i]);if(j===JNEXT)break;if(j===JEXIT){stop=true;break}}
+        for(var i=0;i<prog.rules.length;i++){var j=yield* rule(prog.rules[i]);if(j===JNEXT)break;if(j===JEXIT){stop=true;break}}
         if(stop)break;
       }
-      if(prog.end){var je=exec(prog.end);if(je===JBREAK||je===JNEXT||je===JCONT)throw new Fatal('unexpected break, continue or next')}
+      if(prog.end){var je=yield* exec(prog.end);if(je===JBREAK||je===JNEXT||je===JCONT)throw new Fatal('unexpected break, continue or next')}
       finish();O.done(exitCode);
     }catch(e){fatal(e)}
   }
-  function begin(){ /* BEGIN; true if the input is still to be read */
+  function* begin(){ /* BEGIN; true if the input is still to be read */
     if(!prog.begin)return true;
-    var j=exec(prog.begin);
+    var j=yield* exec(prog.begin);
     if(j===JEXIT){finish();O.done(exitCode);return false}
     if(j)throw new Fatal('unexpected break, continue or next');
     return true;
   }
-  try{
-    if(stdinWanted&&usesGetline(prog.begin)){P.input([],function(I){STDIN=I;try{if(begin())main()}catch(e){fatal(e)}});return}
-    if(!begin())return;
-  }catch(e){fatal(e);return}
-  if(stdinWanted){O.flushNow();P.input([],function(I){STDIN=I;main()});return}
-  main();
+  /* a part of the run at a time; then what it has written in whole lines goes out (stdio's line buffering on the terminal), into a file
+     or a pipe what fills whole blocks. ^C kills it (it has no handler for SIGINT): what it had not sent is lost */
+  var piped=P.piped();
+  function run(g,then){P.bsdSliced(function(){var r;try{r=g.next()}catch(e){fatal(e);return true}if(r.done){if(then)then(r.value);return true}if(piped)O.blocks();else O.lines();return false},function(){return ''})}
+  function* both(){try{if(yield* begin())yield* main()}catch(e){fatal(e)}}
+  if(stdinWanted&&usesGetline(prog.begin)){P.input([],function(I){STDIN=I;run(both())});return}
+  if(!stdinWanted){run(both());return}
+  run((function*(){try{return yield* begin()}catch(e){fatal(e);return false}})(),function(go){if(!go)return;O.flushNow();P.input([],function(I){STDIN=I;run(main())})});
 });
 
 /* ---------- the stream of a file: its text with each newline, or null after saying why it cannot be read (perror, as most of
@@ -1805,12 +1725,10 @@ cmd('lptest','/usr/ucb',function(a){ /* lptest [length [count]]: the ripple patt
 
 /* ---------- more of /bin, /usr/bin and /usr/ucb, each as its 4.3BSD source does it ---------- */
 function rows(f){return P.colonRows(f)}
-function uidOf(n){var r=pwnam(n.owner);return r?+r[2]:/^\d+$/.test(n.owner)?+n.owner:0} /* a file's owner as a number */
-function gidOf(n){if(n.group!==undefined)return n.group;var r=pwnam(n.owner);return r?+r[3]:0} /* its group: chgrp's, else its owner's */
-function child(words,then){sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
+function gidOf(n){if(n.group!==undefined)return n.group;var r=P.pwnam(n.owner);return r?+r[3]:0} /* its group: chgrp's, else its owner's */
+function child(words,then){P.sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
 function readable(f){var n=P.find(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null} /* unread() gives a locked stand-in for a file its mode does not let you read */
 function cannot(f){return P.find(f)?'Permission denied':P.why(f)} /* perror() after readable() said no */
-function bytesOf(n){return n.type==='d'?'':P.joined(P.text(n))}
 /* the input files of a filter that takes them in turn (expand, fold, rev ...): each, else the standard input; then(stream) for each,
    bad(name) for one it cannot open (and it stops there unless bad says go on) */
 function eachFile(F,then,bad,end){
@@ -1820,7 +1738,7 @@ function eachFile(F,then,bad,end){
     if(i>=F.length){if(end)end();return}
     var f=F[i++],n=readable(f);
     if(!n){if(bad(f)===false){if(end)end();return}next();return}
-    then(bytesOf(n),f);next();
+    then(P.bsdBytes(n),f);next();
   })();
 }
 
@@ -1835,7 +1753,7 @@ cmd('cmp','/bin',function(a,raw,words){
     if(f==='-'){stdinStream(then);return}
     var n=readable(f);
     if(!n){if(lflg)err(f+': '+(P.find(f)?'Permission denied':P.why(f)));P.status(2);return}
-    then(bytesOf(n));
+    then(P.bsdBytes(n));
   }
   function otoi(s){var b=s.charAt(0)==='0'?8:10,v=0;for(var i=0;i<s.length&&/\d/.test(s.charAt(i));i++)v=v*b+(s.charCodeAt(i)-48);return v}
   open(A[0],function(s1){open(A[1],function(s2){
@@ -1863,7 +1781,7 @@ cmd('comm','/usr/bin',function(a,raw,words){
     for(var i=1;i<o.length;i++){var c=o.charAt(i);if(c==='1'){if(!one){one=true;ldr[1]='';ldr[2]='\t'}}else if(c==='2'){if(!two){two=true;ldr[2]=one?'':'\t'}}else if(c==='3')three=true;else{err('comm: illegal flag');P.status(1);return}}
   }
   if(A.length<2){err('comm: arg count');P.status(1);return}
-  function open(f,then){if(f==='-'){stdinStream(then);return}var n=readable(f);if(!n){err(f+': '+cannot(f));P.status(1);return}then(bytesOf(n))}
+  function open(f,then){if(f==='-'){stdinStream(then);return}var n=readable(f);if(!n){err(f+': '+cannot(f));P.status(1);return}then(P.bsdBytes(n))}
   open(A[0],function(s1){open(A[1],function(s2){
     function rd(s){var L=s.split('\n');L.pop();return L.map(function(l){return l.slice(0,254)})}
     var L1=rd(s1),L2=rd(s2),i=0,j=0,O=[];
@@ -1984,7 +1902,7 @@ cmd('sum','/usr/bin',function(a){
     O.push(String(sum).padStart(5,'0')+String(Math.ceil(s.length/1024)).padStart(6)+(a.length>1?' '+name:''));
   }
   if(!a.length){stdinStream(function(s){one(s);P.say(O)});return}
-  a.forEach(function(f){var n=readable(f);if(!n||n.type==='d'&&false){P.say(O);O=[];err("sum: Can't open "+f);errs+=10;return}one(bytesOf(n),f)});
+  a.forEach(function(f){var n=readable(f);if(!n||n.type==='d'&&false){P.say(O);O=[];err("sum: Can't open "+f);errs+=10;return}one(P.bsdBytes(n),f)});
   P.say(O);P.status(errs);
 });
 
@@ -2019,7 +1937,7 @@ cmd('strings','/usr/ucb',function(a){
     }
   }
   if(!A.length){stdinStream(function(s){scan(s);P.say(O)});return}
-  for(var j=0;j<A.length;j++){var n=readable(A[j]);if(!n){P.say(O);err(A[j]+': '+cannot(A[j]));P.status(1);return}if(!n.bin)scan(bytesOf(n))}
+  for(var j=0;j<A.length;j++){var n=readable(A[j]);if(!n){P.say(O);err(A[j]+': '+cannot(A[j]));P.status(1);return}if(!n.bin)scan(P.bsdBytes(n))}
   P.say(O);
 });
 
@@ -2086,7 +2004,7 @@ cmd('fmt','/usr/ucb',function(a){
     });
   }
   if(!F.length){stdinStream(function(s){run(s);oflush();P.say(O)});return}
-  F.forEach(function(f){var n=readable(f);if(!n){oflush();P.say(O);O=[];err(f+': '+cannot(f));errs++;return}run(bytesOf(n))});
+  F.forEach(function(f){var n=readable(f);if(!n){oflush();P.say(O);O=[];err(f+': '+cannot(f));errs++;return}run(P.bsdBytes(n))});
   oflush();P.say(O);P.status(errs);
 });
 
@@ -2102,7 +2020,7 @@ function grepish(who,fixed){return function(a,raw,words){
     err(who+': unknown flag');
   }
   if(!A.length){P.status(2);return}
-  if(f.f){var pf=readable(A[0]);if(!pf){err(who+": can't open "+A[0]);P.status(2);return}pat=bytesOf(pf).replace(/\n$/,'')}
+  if(f.f){var pf=readable(A[0]);if(!pf){err(who+": can't open "+A[0]);P.status(2);return}pat=P.bsdBytes(pf).replace(/\n$/,'')}
   else pat=A[0];
   A.shift();
   var re;
@@ -2124,22 +2042,29 @@ function grepish(who,fixed){return function(a,raw,words){
     try{re=new RegExp(src)}catch(e){err('egrep: syntax error');P.status(2);return}
   }
   var nfile=A.length;
+  var open=false;
+  function put(l){if(open){O[O.length-1]+=l;open=false}else O.push(l)}
   function scan(s,name){
-    var L=s.split('\n');if(L[L.length-1]==='')L.pop();
+    var L=s.split('\n'),last=L.pop()||null; /* a last line with no newline: egrep's reader stops at the end of the buffer without
+                                                 trying it; fgrep's matches as it reads, so a match there is found (and printed as it is,
+                                                 with no newline), but nothing it does not match, which only the newline would settle */
+    if(last!==null&&fixed&&!f.v&&!f.x&&re.test(last))L.push(last);else last=null;
     var cnt=0;
     for(var k=0;k<L.length;k++){
       if(re.test(L[k])===!f.v){
         succ++;cnt++;
         if(f.s||f.c)continue;
-        if(f.l){O.push(name);return}
-        O.push((nfile>1&&!f.h?name+':':'')+(f.n?(k+1)+':':'')+L[k]);
+        if(f.l){put(name);return}
+        put((nfile>1&&!f.h?name+':':'')+(f.n?(k+1)+':':'')+L[k]);
+        if(last!==null&&k===L.length-1)open=true;
       }
     }
-    if(f.c&&!f.s)O.push((nfile>1&&!f.h?name+':':'')+cnt);
+    if(f.c&&!f.s)put((nfile>1&&!f.h?name+':':'')+cnt);
   }
-  if(!nfile){if(f.l){P.status(1);return}stdinStream(function(s){scan(s,'');P.say(O);P.status(succ?0:1)});return}
-  A.forEach(function(x){var n=readable(x);if(!n){P.say(O);O=[];err(who+": can't open "+x);ret=2;return}scan(bytesOf(n),x)});
-  P.say(O);P.status(ret||(succ?0:1));
+  function flush(){if(open)O.open=true;P.say(O);O=[];open=false}
+  if(!nfile){if(f.l){P.status(1);return}stdinStream(function(s){scan(s,'');flush();P.status(succ?0:1)});return}
+  A.forEach(function(x){var n=readable(x);if(!n){flush();err(who+": can't open "+x);ret=2;return}scan(P.bsdBytes(n),x)});
+  flush();P.status(ret||(succ?0:1));
 }}
 cmd('egrep','/usr/bin',grepish('egrep',false));
 cmd('fgrep','/usr/bin',grepish('fgrep',true));
@@ -2158,7 +2083,7 @@ cmd('split','/usr/bin',function(a){
   }
   if(inf===null||inf==='-'){stdinStream(go);return}
   var nd=readable(inf);if(!nd){err(inf+': '+cannot(inf));P.status(1);return}
-  go(bytesOf(nd));
+  go(P.bsdBytes(nd));
 });
 
 /* join: usr.bin/join.c. The lines of two sorted files that agree on a field (the first; -j1 n, -j2 n, -j n), the field then the rest of
@@ -2176,7 +2101,7 @@ cmd('join','/usr/bin',function(a,raw,words){
     else{usage();return}
   }
   if(A.length!==2){usage();return}
-  function open(f){if(f==='-')return null;var n=readable(f);if(!n){err('join: '+"can't open "+f);P.status(2);return false}return bytesOf(n)}
+  function open(f){if(f==='-')return null;var n=readable(f);if(!n){err('join: '+"can't open "+f);P.status(2);return false}return P.bsdBytes(n)}
   var s1=open(A[0]);if(s1===false)return;var s2=open(A[1]);if(s2===false)return;
   function rows(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();return L.map(function(l){return tab?l.split(tab):l.trim().split(/[ \t]+/).filter(Boolean)})}
   function go(R1,R2){
@@ -2236,7 +2161,7 @@ cmd('tsort','/usr/bin',function(a){
     }
     P.say(O);
   }
-  if(a.length){var n=readable(a[0]);if(!n){err('tsort: cannot open '+a[0]);P.status(1);return}go(bytesOf(n));return}
+  if(a.length){var n=readable(a[0]);if(!n){err('tsort: cannot open '+a[0]);P.status(1);return}go(P.bsdBytes(n));return}
   stdinStream(go);
 });
 
@@ -2290,7 +2215,7 @@ cmd('find','/usr/bin',function(a,raw,words){
     if(x==='-name')return {k:'name',p:b};
     if(/^-[mac]time$/.test(x))return {k:'time',n:num,s:s};
     if(x==='-user'||x==='-group'){
-      var r=rows(x==='-user'?'/etc/passwd':'/etc/group').filter(function(q){return q[0]===b})[0];
+      var r=(x==='-user'?P.pwnam:P.grnam)(b);
       if(!r){if(/^\d+$/.test(b))return {k:x.slice(1),n:num,s:s};fail('find: cannot find '+x+' name')}
       return {k:x.slice(1),n:+r[2],s:s};
     }
@@ -2312,15 +2237,15 @@ cmd('find','/usr/bin',function(a,raw,words){
       case 'not':ev(t.l,f,function(v){k(!v)});return;
       case 'print':out(f.path);k(true);return;
       case 'true':k(true);return;
-      case 'nouser':k(!pwuid(uidOf(f.n)));return;
+      case 'nouser':k(!pwuid(P.uidOf(f.n)));return;
       case 'nogroup':k(!rows('/etc/group').some(function(r){return +r[2]===gidOf(f.n)}));return;
       case 'ls': /* list(): ls -gilds's columns */
-        var pw=pwuid(uidOf(f.n)),gr=rows('/etc/group').filter(function(r){return +r[2]===gidOf(f.n)})[0],sz=f.n.type==='d'?512:P.fsize(f.n);
-        out(String(P.ino(f.name)).padStart(6)+' '+String(Math.ceil(sz/1024)).padStart(4)+' '+P.modeOf(f.n)+' '+String(P.links(f.n)).padStart(2)+' '+(pw?pw[0]:String(uidOf(f.n))).padEnd(8)+' '+(gr?gr[0]:String(gidOf(f.n))).padEnd(8)+' '+String(sz).padStart(8)+' '+P.short(f.n.date)+' '+f.path);
+        var pw=pwuid(P.uidOf(f.n)),gr=rows('/etc/group').filter(function(r){return +r[2]===gidOf(f.n)})[0],sz=f.n.type==='d'?512:P.fsize(f.n);
+        out(String(P.ino(f.name)).padStart(6)+' '+String(Math.ceil(sz/1024)).padStart(4)+' '+P.modeOf(f.n)+' '+String(P.links(f.n)).padStart(2)+' '+(pw?pw[0]:String(P.uidOf(f.n))).padEnd(8)+' '+(gr?gr[0]:String(gidOf(f.n))).padEnd(8)+' '+String(sz).padStart(8)+' '+P.short(f.n.date)+' '+f.path);
         k(true);return;
       case 'name':k(gmatch(f.name,t.p));return;
       case 'time':k(scomp(Math.floor((now-f.n.date)/DAY),t.n,t.s));return;
-      case 'user':k(scomp(uidOf(f.n),t.n,t.s));return;
+      case 'user':k(scomp(P.uidOf(f.n),t.n,t.s));return;
       case 'group':k(t.n===gidOf(f.n));return;
       case 'inum':k(scomp(P.ino(f.name),t.n,t.s));return;
       case 'size':k(scomp(Math.floor((P.fsize(f.n)+511)/512),t.n,t.s));return;
@@ -2369,73 +2294,8 @@ function fastfind(pat){ /* find name: the nightly list of every path (/usr/lib/f
   P.say(L.filter(function(q){return glob?amatch(q,0,pat,0):q.indexOf(pat)>=0}));
 }
 
-/* pr: bin/pr.c, V7's. 66-line pages: two blank lines, the heading (the file's date, its name or -h's, the page), two more, 56 lines
-   of text, five blank; -n columns side by side, -m the files side by side, -t no heading or trailer, -l and -w the length and width,
-   -s a separator, +n from page n */
-cmd('pr','/bin',function(a,raw,words){
-  var A=words.slice(1),ncol=1,header=null,ntflg=false,length=66,width=72,tabc='',mflg=false,fpage=0,files=[],O=[];
-  for(var i=0;i<A.length;i++){
-    var w=A[i];
-    if(w.charAt(0)==='-'){
-      var c=w.charAt(1);
-      if(c==='h'){if(i+1<A.length)header=A[++i];continue}
-      if(c==='t'){ntflg=true;continue}
-      if(c==='l'){length=parseInt(w.slice(2),10)||0;continue}
-      if(c==='w'){width=parseInt(w.slice(2),10)||0;continue}
-      if(c==='s'){tabc=w.charAt(2)||'\t';continue}
-      if(c==='m'){mflg=true;continue}
-      ncol=parseInt(w.slice(1),10)||0;continue;
-    }
-    if(w.charAt(0)==='+'){fpage=parseInt(w.slice(1),10)||0;continue}
-    files.push(w);
-    if(mflg)break;
-  }
-  function untab(l){return tabc?l:P.detab(l)}
-  function stamp(d){return P.short(d)+' '+d.getFullYear()} /* ctime's "Nov 19 12:00" and the year */
-  function print(L,name,date){
-    var margin=ntflg?0:10;
-    if(length<=margin)length=66;
-    if(width<=0)width=72;
-    var cols=mflg?L.length:ncol;
-    if(cols>72||cols>width){err('pr: No room for columns.');return false}
-    var colw=Math.floor(width/Math.max(cols,1)),per=length-margin,page=1,h=header===null?name:header;
-    var src=mflg?null:L.map(untab),at=0;
-    while(mflg?L.some(function(f){return f.at<f.L.length}):at<src.length){
-      var P2=[];
-      if(!ntflg)P2.push('','',stamp(date)+'  '+h+' Page '+page,'','');
-      for(var r=0;r<per;r++){
-        var line='';
-        if(mflg){
-          L.forEach(function(f,ci){var t=f.at<f.L.length?untab(f.L[f.at]):'';f.at++;if(ci<L.length-1){t=tabc?t+tabc:t.slice(0,colw).padEnd(colw)}line+=t});
-        }
-        else if(cols<=1){if(at<src.length)line=src[at++];else{P2.push('');continue}}
-        else for(var ci=0;ci<cols;ci++){
-          var k=at+ci*per+r,t=k<src.length?src[k]:'';
-          line+=ci<cols-1?(tabc?(k<src.length?t+tabc:''):t.slice(0,colw).padEnd(colw)):t;
-        }
-        P2.push(line.replace(/ +$/,''));
-      }
-      if(!mflg&&cols>1)at+=per*cols;
-      if(!ntflg)while(P2.length<length)P2.push('');
-      if(page>=fpage)O=O.concat(P2);
-      page++;
-      if(mflg&&!L.some(function(f){return f.at<f.L.length}))break;
-    }
-    return true;
-  }
-  if(mflg){
-    var M=[];files=A.slice(A.indexOf(files[0])).filter(function(x){return x.charAt(0)!=='-'&&x.charAt(0)!=='+'});
-    files.forEach(function(x){var n=P.unread(P.find(x));if(n&&!n.prot&&n.type!=='d')M.push({L:P.text(n),at:0})});
-    print(M,'',P.now());P.say(O);return;
-  }
-  if(!files.length){P.input([],function(L){print(L,'',P.now());P.say(O)});return}
-  for(var f=0;f<files.length;f++){
-    var n=P.unread(P.find(files[f]));
-    if(!n||n.prot||n.type==='d'){if(P.piped())err("pr: can't open "+files[f]);continue}
-    if(print(P.text(n),files[f],n.date)===false)break;
-  }
-  P.say(O);
-});
+/* pr: bin/pr.c, V7's, as ../shared/unix.js has it */
+cmd('pr','/bin',function(a,raw,words){P.unixPr(a,raw,words)}); /* ../shared/unix.js */
 
 
 /* ---------- programs whose first answer is all there is to them here: what each says when run as a visitor would first run it, as
@@ -2444,11 +2304,9 @@ var SAYS={
   ar:['/bin',['usage: ar [mrxtdpq][uvnbailo] archive files ...'],1,1],
   chgrp:['/bin',['usage: chgrp [-fR] gid file ...'],1,255],
   mt:['/bin',['usage: mt [ -f device ] command [ count ]'],1,1],
-  nm:['/bin',['nm: a.out: cannot open'],1,1],
   pagesize:['/bin',['1024'],0,0],
   hostid:['/bin',['0x2000000'],0,0],
   rmail:['/bin',['Usage: rmail user ...'],1,1],
-  size:['/bin',['size: a.out not found'],1,1],
   tar:['/bin',['tar: usage: tar -{txru}[cvfblmhopwBi] [tapefile] [blocksize] file1 file2...'],1,1],
   tp:['/bin',['Tape open error','End'],0,1],
   at:['/usr/bin',['usage: at [-csm] time [date] [filename]'],1,1],
@@ -2460,7 +2318,6 @@ var SAYS={
   lorder:['/usr/bin',['usage: lorder file ...'],0,1],
   prof:['/usr/bin',['a.out: No such file or directory'],1,1],
   tip:['/usr/bin',['tip: no host specified'],1,1],
-  troff:['/usr/bin',['Typesetter busy.'],1,1],
   uuencode:['/usr/bin',['Usage: uuencode [infile] remotefile'],1,2],
   uulog:['/usr/bin',['usage: uulog [-u user] [-s sys]'],1,1],
   uuname:['/usr/bin',['adiron','alice','anlams','c70','lbl-uni','ucbcad'],0,0],
@@ -2529,10 +2386,10 @@ cmd('biff','/usr/ucb',function(a){
 });
 /* from: ucb/from.c, the From lines of your mailbox */
 cmd('from','/usr/ucb',function(a){
-  if(a.length&&a[0]!==P.st.user){err("Can't open /usr/spool/mail/"+a[a.length-1]);P.status(1);return}
-  if(!(P.profile.mail||[]).length){err("Can't open /usr/spool/mail/"+P.st.user);P.status(1);return}
-  var sent=new Date(P.st.login.getTime()-36e5*3);
-  P.typeLine('From '+P.st.owner+' '+P.ctime(sent)+' '+sent.getFullYear());
+  var A=a.slice(),snd=null;if(A[0]==='-s'){A.shift();snd=A.shift()||null}else if(/^-s./.test(A[0]||''))snd=A.shift().slice(2);
+  var who=A[0]||P.st.user,f='/usr/spool/mail/'+who,n=P.find(f,true);
+  if(!n||n.type!=='f'||!P.may(n,'r')){err("Can't open "+f);P.status(1);return}
+  P.say(P.text(n).filter(function(l){var m=l.match(/^From (\S+)/);return m&&(!snd||m[1].toLowerCase().indexOf(snd.toLowerCase())>=0)}));
 });
 /* apply: ucb/apply.c. apply [-n] [-ac] cmd args: cmd for each n (1) of the args in turn; %1 %2 in cmd say where they go */
 cmd('apply','/usr/ucb',function(a,raw,words){
@@ -2547,7 +2404,7 @@ cmd('apply','/usr/ucb',function(a,raw,words){
     if(n&&i+step>A.length){err("apply: expecting argument(s) after `"+A[A.length-1]+"'");P.status(1);return}
     var args=A.slice(i,i+(n?step:0)),line=uses?c.replace(new RegExp('\\'+ch+'(\\d)','g'),function(m,d){return args[d-1]||''}):c+(args.length?' '+args.join(' '):'');
     i+=n?step:1;
-    sub(line,next);
+    P.sub(line,next);
   })();
 });
 /* dbx: ucb/dbx, which wants an object file; there is none here */
@@ -2585,40 +2442,33 @@ cmd('dd','/bin',function(a){
     else P.say(lines(s));
     err(fi+'+'+pi+' records in');err(fo+'+'+po+' records out');
   }
-  if(inf!==null){var n=readable(inf);if(!n){err('cannot open '+inf);P.status(1);return}go(bytesOf(n));return}
+  if(inf!==null){
+    var n=readable(inf);if(!n){err('cannot open '+inf);P.status(1);return}
+    if(n.bin&&!n.body&&!P.text(n).length){ /* a program: its bytes, which have no lines here; onto a disk they are written all the same */
+      var b=Math.max(0,P.fsize(n)-o.skip*o.ibs);if(o.count>=0)b=Math.min(b,o.count*o.ibs);
+      var t=outf!==null&&P.find(outf,true);
+      if(outf!==null&&!P.writeFile(outf,t&&t.disk&&b?['\u0000']:[],false)){err('cannot create '+outf);P.status(1);return}
+      t=outf!==null&&P.find(outf,true);if(t&&!t.dev&&b){delete t.body;t.bin=true;t.size=b}
+      err(Math.floor(b/o.ibs)+'+'+(b%o.ibs?1:0)+' records in');err(Math.floor(b/o.obs)+'+'+(b%o.obs?1:0)+' records out');
+      return;
+    }
+    go(P.bsdBytes(n));return;
+  }
   stdinStream(go);
 });
 /* ---------- whereis: ucb/whereis.c. Each name, less any path and its last .suffix, then its source (none: there is no /usr/src), its
    programs and its pages, each directory in the order its entries are on the disk (as ls -f lists them on the real tape's system);
    a name matches name, name.anything or nameN.anything (wait3.2 for wait), not a name with two dots unless it ends .C.
    -s -b -m look for only those kinds, -u prints only the names with not exactly one of each; -S -B -M dir ... -f say where */
-var WHERE={
-  '/etc':'timedc lpc pac uucpd mkfs talkd config syslog.conf gettytab dump restore motd rdump dump.4.1 umount rrestore fsck arff mknod mount utmp mtab chown termcap catman shutdown icheck reboot accton rc timed clri implog remote init dcheck dmesg pstat halt rwhod rc.local htable fstab.rk07 flcopy ftpusers implogd rmt route quotacheck routed ftpd fastboot newfs ttys ncheck mklost+found ifconfig rlogind ac fstab.ra80 dumpdates mkproto bad144 fstab.hp400m edquota fasthalt badsect comsat hosts cron diskpart fstab.rm03 fstab.rm05 fstab.rm80 fstab.rp06 fstab.up300m dumpfs hosts.equiv fingerd disktab gettable swapon kgmon getty quot inetd XNSrouted vipw renice repquota rexecd rshd sa rxformat savecore printcap telnetd tftpd trpt tunefs update group syslogd fstab.rb80 fstab.up services mkpasswd protocols networks fstab.ra81 fstab.rp07 fstab.ra60 fstab.up160m fstab.hp ping arp passwd.pag inetd.conf passwd.dir passwd map3270 ntalkd shells MAKEDEV named quotaon quotaoff fstab psdatabase syslog.pid',
-  '/bin':'mv adb as df mail ar awk login cat diff su date chgrp chmod cc cmp sed tp ls false true dd du ps echo expr grep hostid hostname kill ld ln tar pr mkdir mt nice nm od pagesize pwd rm rmail rmdir size stty sync tee time wall who write rcp cp strip csh make sh ed test passwd e [ chfn chsh',
-  '/usr/bin':'nroff find troff learn plot calendar lorder nohup lint style diction explain roffbib indxbib spell struct diff3 install enroll xsend xget graph spellin spellout atq atrm at dc lex uucp uux uulog uuname uupoll uusnap uuencode uudecode uusend uuq neqn tip ar11 basename cal cb checkeq col comm crypt deroff fgrep file join look mesg ptx ranlib rev sleep sort spline split sum tabs tc tk touch tr tsort tty uniq units bc egrep iostat f77 tek t4013 t300 t300s t450 aedplot bgplot crtplot dumbplot gigiplot hpplot hp7221plot implot atoplot plottoa ratfor tbl refer addbib lookbib sortbib efl m4 yacc eqn prof ex ruusend cu',
-  '/usr/games':'lib snake snscore backgammon teachgammon quiz adventure doctor bogdict boggle rogue sail arithmetic btlgammon banner bcd cfscores chess factor fish number wump canfield primes rain worm worms battlestar hangman hunt zork fortune ching cribbage mille wargames robots aardvark monop trek',
-  '/lib':'libc.a crt0.o mcrt0.o ccom sccom f1 cpp c2',
-  '/usr/ucb':'lxref liszt pxp apply biff checknr colcrt colrm ctags expand f fold from grep groups head last lastcomm leave lock logger man mkstr printenv reset ruptime rwho sccs script soelim wc strings symorder tail telnet unexpand unifdef users whereis whoami whois what xstr yes clear ul vacation gcore vmstat uptime quota rlogin rsh Mail fmt pi pix pxref pc pmerge lpr tn3270 mset msgs fp talk ftp sysline ex netstat rdist error lpq lprm lptest fpr systat tftp dbx window pdx compress vlp tset more gprof newaliases mailq sendbug e vgrind which fsplit edit indent mail lisp px finger w apropos whatis u uncompress vi view page zcat tcopy',
-  '/usr/lib':'learn struct lex tabset term lisp adb tmac refer me uucp lint fontinfo font find ms calendar pc0 libc_p.a spell px_header pc3 atrun pc2 getNAME makekey ex3.7recover ex3.7preserve libmp.a lpd libcurses_p.a libcurses.a lpf necf libdbm.a libdbm_p.a bugfiler gcrt0.o libln.a libpc_p.a libpc.a libm_p.a libm.a diff3 libom_p.a libom.a diffh f77pass1 libF77.a libF77_p.a vfontedpr lib2648.a libI77.a libI77_p.a libf77plot.a libplot.a lib300.a lib300s.a lib4013.a lib4014.a lib450.a libvt0.a libplotaed.a libplotbg.a libplotdumb.a libplotgigi.a libplot2648.a libplot7221.a libplotimagen.a liby.a vgrindefs pcexterns.o vlpmacs lib.b yaccpar sendmail.hf sendmail.st dict.d libg.a sendmail.fc explain.d units how_pc libI66.a makewhatis gprof.flat gprof.callg more.help Mail.tildehelp sendmail.cf pi3.1strings pc3.1strings Mail.rc how_pi how_pix how_pxp aliases Mail.help crontab libtermcap_p.a sendmail libtermcap.a dprog style1 style2 style3 libU77.a libU77_p.a libl.a libnm.a libnm_p.a libtermlib_p.a libtermlib.a eign unixtomh bugformat tags',
-  '/usr/local':'lib',
-  '/usr/new':'lib',
-  '/usr/hosts':'MAKEHOSTS',
-  '/usr/include':'net arpa pascal protocols netimp netinet netns stand vax vaxif vaxmba vaxuba sys stdio.h errno.h signal.h syslog.h machine frame.h math.h netdb.h memory.h string.h syscall.h dbm.h ctype.h a.out.h ar.h assert.h curses.h ndbm.h disktab.h fcntl.h fstab.h grp.h lastlog.h mp.h mtab.h nlist.h pcc.h Makefile pwd.h ranlib.h setjmp.h sgtty.h stab.h strings.h struct.h sysexits.h ttyent.h utmp.h varargs.h vfont.h time.h resolv.h',
-  '/usr/man/man1':'logger.1 netstat.1 at.1 adb.1 cat.1 as.1 biff.1 cc.1 cd.1 cp.1 checknr.1 chfn.1 chsh.1 clear.1 colcrt.1 colrm.1 zcat.1 dd.1 ctags.1 date.1 df.1 ex.1 diff.1 error.1 expand.1 f77.1 finger.1 fmt.1 ld.1 ln.1 fold.1 from.1 grep.1 head.1 iostat.1 kill.1 last.1 leave.1 lastcomm.1 lint.1 lisp.1 liszt.1 lpr.1 lock.1 lorder.1 ls.1 man.1 lxref.1 mail.1 make.1 mt.1 mkstr.1 more.1 msgs.1 mv.1 nm.1 newaliases.1 nice.1 w.1 od.1 pc.1 passwd.1 pi.1 pix.1 pr.1 pmerge.1 ps.1 su.1 printenv.1 vacation.1 prof.1 pwd.1 px.1 pxp.1 rm.1 pxref.1 reset.1 stty.1 script.1 strings.1 ul.1 symorder.1 tail.1 time.1 vi.1 uptime.1 users.1 uusend.1c uuencode.1c vgrind.1 sccs.1 wc.1 wall.1 yes.1 basename.1 what.1 whatis.1 whereis.1 which.1 whoami.1 xstr.1 awk.1 bc.1 cal.1 binmail.1 cb.1 cmp.1 col.1 chmod.1 dc.1 comm.1 crypt.1 efl.1 deroff.1 diction.1 diff3.1 echo.1 lex.1 expr.1 find.1 graph.1g join.1 learn.1 m4.1 look.1 ptx.1 ranlib.1 mesg.1 mkdir.1 plot.1g rev.1 ratfor.1 sed.1 sh.1 sum.1 size.1 sleep.1 sort.1 spell.1 spline.1g split.1 strip.1 struct.1 style.1 tbl.1 tabs.1 tc.1 tee.1 tk.1 test.1 tp.1 touch.1 tr.1 ar.1 troff.1 tty.1 true.1 tsort.1 uniq.1 tip.1c wait.1 who.1 write.1 xsend.1 cu.1c yacc.1 csh.1 atq.1 tset.1 intro.1 login.1 vmstat.1 apropos.1 du.1 dbx.1 chgrp.1 calendar.1 ed.1 eqn.1 tar.1 explain.1 file.1 refer.1 soelim.1 rcp.1c diffh.1 edit.1 egrep.1 enroll.1 fgrep.1 neqn.1 page.1 window.1 uulog.1c uuname.1c xget.1 uucp.1c units.1 uux.1c addbib.1 fsplit.1 ftp.1c groups.1 apply.1 hostid.1 gcore.1 hostname.1 indent.1 pdx.1 pagesize.1 install.1 quota.1 lookbib.1 lpq.1 lprm.1 rlogin.1c false.1 rmail.1 roffbib.1 rwho.1c rsh.1c sortbib.1 fp.1 vlp.1 ruptime.1c talk.1 telnet.1c fpr.1 gprof.1 vwidth.1 nroff.1 rmdir.1 atrm.1 checkeq.1 indxbib.1 nohup.1 spellin.1 while.1 spellout.1 unexpand.1 uudecode.1c if.1 for.1 case.1 sendbug.1 sysline.1 lptest.1 systat.1 unifdef.1 whois.1 rdist.1 compress.1 uncompress.1 uuq.1c mset.1 tn3270.1 tcopy.1 tftp.1c',
-  '/usr/man/man2':'brk.2 access.2 chmod.2 chown.2 close.2 exit.2 fork.2 ioctl.2 kill.2 link.2 open.2 profil.2 ptrace.2 read.2 umask.2 write.2 execve.2 acct.2 dup.2 getpid.2 getuid.2 lseek.2 chdir.2 creat.2 pipe.2 mknod.2 sync.2 syscall.2 mount.2 wait.2 stat.2 vfork.2 unlink.2 killpg.2 dup2.2 getpriority.2 reboot.2 sigpause.2 setpgrp.2 setreuid.2 sigvec.2 adjtime.2 getrusage.2 vhangup.2 intro.2 getrlimit.2 utimes.2 fchmod.2 fchown.2 fstat.2 ftruncate.2 getegid.2 geteuid.2 getppid.2 lstat.2 readv.2 recvfrom.2 recvmsg.2 sbrk.2 sendmsg.2 sendto.2 sethostid.2 sethostname.2 setitimer.2 setpriority.2 setrlimit.2 setsockopt.2 settimeofday.2 umount.2 wait3.2 writev.2 bind.2 accept.2 swapon.2 chroot.2 mkdir.2 fcntl.2 flock.2 fsync.2 getdtablesize.2 getgid.2 getgroups.2 gethostid.2 gethostname.2 getitimer.2 getpagesize.2 getpeername.2 getpgrp.2 getsockname.2 getsockopt.2 listen.2 rmdir.2 quota.2 connect.2 recv.2 readlink.2 select.2 send.2 setgroups.2 rename.2 setregid.2 shutdown.2 sigblock.2 sigsetmask.2 sigstack.2 socket.2 socketpair.2 setquota.2 symlink.2 sigreturn.2 truncate.2 gettimeofday.2',
-  '/usr/man/man3':'rint.3m expm1.3m finite.3m infnan.3m mp.3x log1p.3m lgamma.3m mkstemp.3 closelog.3 fetch.3x store.3x delete.3x firstkey.3x and.3f nextkey.3x ns.3n besj0.3f besj1.3f besjn.3f besy0.3f besy1.3f besyn.3f irandm.3f drandm.3f dbm_store.3 ns_addr.3n ns_ntoa.3n execve.3 _setjmp.3 _longjmp.3 dbm_delete.3 dbm_firstkey.3 endfsent.3 dbm_error.3 dbm_nextkey.3 dbm_open.3 dbm_fetch.3 dbm_close.3 dbesj0.3f dbesj1.3f dbesjn.3f dbesy0.3f dbesy1.3f dbesyn.3f free.3f falloc.3f symlnk.3f arc.3f box.3f circle.3f clospl.3f cont.3f erase.3f label.3f line.3f linemd.3f move.3f openpl.3f point.3f space.3f assert.3 getfsent.3 valloc.3c ndbm.3 rcmd.3 rexec.3 getdisk.3 initgroups.3 dbm_clearerr.3 getdiskbyname.3 lshift.3f getfsfile.3 getfsspec.3 getfstype.3 not.3f or.3f rshift.3f rresvport.3 ruserok.3 xor.3f setfsent.3 alarm.3c signal.3c time.3c vtimes.3c nice.3c pause.3c times.3c utime.3c vlimit.3c ctime.3 abort.3 abs.3 atof.3 crypt.3 ctype.3 ecvt.3 end.3 exp.3m fclose.3s floor.3m frexp.3 fseek.3s gamma.3m getc.3s getenv.3 getgrent.3 getlogin.3 getpass.3 getpwent.3 gets.3s hypot.3m j0.3m mktemp.3 plot.3x printf.3s putc.3s puts.3s scanf.3s sin.3m sinh.3m system.3 ttyname.3 ungetc.3s dbm.3x varargs.3 fopen.3s fread.3s intro.3 malloc.3 nlist.3 regex.3 setbuf.3s qsort.3 curses.3x ferror.3s getarg.3f popen.3 getpw.3c monitor.3 perror.3 rand.3c syslog.3 setjmp.3 sleep.3 string.3 swab.3 termcap.3x abort.3f access.3f alarm.3f bessel.3f bit.3f fortran.3f stdio.3s bstring.3 sqrt.3m ftime.3c gtty.3c math.3m network.3n setgid.3 byteorder.3n chdir.3f chmod.3f directory.3 etime.3f execl.3 exit.3 exit.3f fdate.3f flmin.3f flush.3f fork.3f fseek.3f getc.3f getcwd.3f getenv.3f gethostent.3n getlog.3f getnetent.3n getpid.3f getprotoent.3n getservent.3n getwd.3 getuid.3f hostnm.3f idate.3f index.3f inet.3n insque.3 intro.3f ioinit.3f kill.3f lib2648.3x link.3f loc.3f long.3f perror.3f psignal.3 putc.3f qsort.3f rand.3f random.3 rename.3f scandir.3 setuid.3 signal.3f sleep.3f stat.3f stty.3c system.3f malloc.3f time.3f topen.3f traper.3f trapov.3f trpfpe.3f ttynam.3f unlink.3f wait.3f acos.3m addr.3n alloca.3 arc.3x asctime.3 asin.3m atan.3m atan2.3m atoi.3 atol.3 bcmp.3 bcopy.3 bzero.3 cabs.3m calloc.3 ceil.3m circle.3x clearerr.3s closedir.3 comp.3 cont.3x cos.3m cosh.3m ctime.3f dbminit.3x dffrac.3f dflmax.3f dflmin.3f drand.3f dtime.3f edata.3 encrypt.3 endgrent.3 endhostent.3n endnetent.3n endprotoent.3n endpwent.3 endservent.3n endttyent.3 environ.3 erase.3x errlist.3 etext.3 execle.3 execlp.3 exect.3 execv.3 fabs.3m execvp.3 fcvt.3 fdopen.3s feof.3s fflush.3s ffrac.3f ffs.3 fgetc.3f fgetc.3s fgets.3s fileno.3s flmax.3f fpecnt.3f fprintf.3s fputc.3f fputc.3s fputs.3s free.3 freopen.3s fscanf.3s fstat.3f ftell.3f ftell.3s fwrite.3s gcvt.3 gerror.3f getchar.3s getgid.3f getgrgid.3 getgrnam.3 gethostbyaddr.3n gethostbyname.3n getnetbyaddr.3n getnetbyname.3n getprotobyname.3n getprotobynumber.3n getpwnam.3 getpwuid.3 getservbyname.3n getservbyport.3n getttynam.3 getw.3s gmtime.3 gmtime.3f htonl.3n htons.3n iargc.3f ierrno.3f index.3 initstate.3 inmax.3f irand.3f isalnum.3 isalpha.3 isascii.3 isatty.3 isatty.3f iscntrl.3 isdigit.3 islower.3 isprint.3 ispunct.3 isspace.3 isupper.3 isxdigit.3 itime.3f j1.3m jn.3m label.3x ldexp.3 len.3f line.3x linemod.3x log.3m lnblnk.3f localtime.3 modf.3 log10.3m longjmp.3 lstat.3f ltime.3f moncontrol.3 monstartup.3 move.3x ntoa.3n ntohl.3n ntohs.3n opendir.3 openlog.3 openpl.3x pclose.3 point.3x pow.3m putchar.3s putw.3s readdir.3 realloc.3 remque.3 rewind.3s rewinddir.3 rindex.3 rindex.3f seekdir.3 setbuffer.3s setegid.3 seteuid.3 setgrent.3 sethostent.3n sethostfile.3n setkey.3 setlinebuf.3s setlogmask.3 setnetent.3n setprotoent.3n setpwent.3 setpwfile.3 setrgid.3 setruid.3 setservent.3n setstate.3 setttyent.3 ieee.3m short.3f space.3x sprintf.3s srand.3c srandom.3 sscanf.3s strcat.3 strcmp.3 strcpy.3 strlen.3 strncat.3 strncmp.3 strncpy.3 sys.3 tan.3m tanh.3m tclose.3f telldir.3 tgetent.3x tgetflag.3x tgetnum.3x tgetstr.3x tgoto.3x timezone.3 tputs.3x tread.3f trewin.3f tskipf.3f tstate.3f ttyslot.3 twrite.3f y0.3m y1.3m yn.3m random.3f siginterrupt.3 getopt.3 getttyent.3 plot.3f acosh.3m asinh.3m atanh.3m cbrt.3m copysign.3m drem.3m erf.3m erfc.3m logb.3m scalb.3m resolver.3 getusershell.3 inet_addr.3n re_comp.3 sys_errlist.3 sys_siglist.3 alphasort.3 toascii.3 usleep.3 setusershell.3 endusershell.3 ualarm.3 inet_ntoa.3n inet_network.3n inet_netof.3n inet_makeaddr.3n inet_lnaof.3n re_exec.3 sys_nerr.3 toupper.3 tolower.3',
-  '/usr/man/man4':'dhu.4 spp.4p nsip.4 ns.4f idp.4p ddn.4 hdh.4 uda.4 null.4 tty.4 arp.4p autoconf.4 bk.4 cons.4 ct.4 dh.4 dn.4 drum.4 dz.4 fl.4 hk.4 hp.4 ht.4 intro.4 lp.4 mem.4 mt.4 tm.4 ts.4 tu.4 up.4 va.4 vp.4 kmem.4 acc.4 ad.4 css.4 dmc.4 dmf.4 ec.4 en.4 hy.4 ik.4 il.4 imp.4 imp.4p inet.4f intro.4n ip.4p kg.4 lo.4 mtio.4 pcl.4 ps.4 pty.4 crl.4 rx.4 tcp.4p udp.4p ut.4 uu.4 vv.4 networking.4n ex.4 np.4 ix.4 de.4 tb.4 dmz.4 tmscp.4 icmp.4p qe.4',
-  '/usr/man/man5':'map3270.5 ar.5 a.out.5 dump.5 fstab.5 stab.5 types.5 utmp.5 acct.5 group.5 plot.5 tp.5 ttys.5 aliases.5 core.5 dir.5 fs.5 mtab.5 passwd.5 termcap.5 uuencode.5 vfont.5 wtmp.5 hosts.5 printcap.5 protocols.5 tar.5 vgrindefs.5 disktab.5 gettytab.5 networks.5 phones.5 remote.5 services.5 dbx.5 inode.5 dumpdates.5 resolver.5 L-devices.5 L-dialcodes.5 L.aliases.5 L.cmds.5 L.sys.5 USERFILE.5',
-  '/usr/man/man6':'sail.6 hunt.6 ching.6 aardvark.6 banner.6 boggle.6 cribbage.6 doctor.6 fish.6 mille.6 rogue.6 snake.6 trek.6 zork.6 adventure.6 arithmetic.6 backgammon.6 bcd.6 chess.6 number.6 quiz.6 wump.6 monop.6 robots.6 fortune.6 hangman.6 rain.6 worm.6 worms.6 cfscores.6 canfield.6 snscore.6 battlestar.6',
-  '/usr/man/man7':'ascii.7 man.7 eqnchar.7 hier.7 me.7 ms.7 term.7 environ.7 intro.7 mailaddr.7 miscellaneous.7',
-  '/usr/man/man8':'clri.8 rshd.8c ac.8 arff.8v adduser.8 fingerd.8c crash.8v bad144.8 badsect.8 catman.8 chown.8 config.8 format.8v dcheck.8 sendmail.8 dmesg.8 dump.8 restore.8 fsck.8 getty.8 halt.8 icheck.8 init.8 mkfs.8 mknod.8 mklost+found.8 mount.8 ncheck.8 pstat.8 quot.8 rc.8 reboot.8 renice.8 sa.8 makekey.8 savecore.8 shutdown.8 sticky.8 swapon.8 sync.8 vipw.8 cron.8 accton.8 talkd.8c quotaoff.8 umount.8 update.8 diskpart.8 lpc.8 quotacheck.8 bugfiler.8 comsat.8c drtest.8 dumpfs.8 edquota.8 fastboot.8 ftpd.8c gettable.8c htable.8 ifconfig.8c implog.8c implogd.8c intro.8 kgmon.8 lpd.8 pac.8 makedev.8 mkproto.8 newfs.8 quotaon.8 rdump.8c syslogd.8 repquota.8 rexecd.8c rlogind.8c rmt.8c route.8c routed.8c rrestore.8c rwhod.8c rxformat.8v telnetd.8c tftpd.8c trpt.8c tunefs.8 uuclean.8c fasthalt.8 uusnap.8c flcopy.8v arp.8c inetd.8 mkhosts.8 mkpasswd.8 timed.8 timedc.8 uucpd.8c uucico.8c named.8 ping.8 trsp.8c uuxqt.8c uupoll.8c slattach.8c XNSrouted.8c',
-  '/usr/man/mano':'net.1 arcv.8 netcp.1 netlog.1 netlogin.1 netlpr.1 netmail.1 netq.1 netrm.1 nettroff.1 print.1 pti.1 sdb.1 trman.1 vpr.1 vpq.1 vprint.1 vprm.1 cxref.1 fed.1 ttytype.5 exp.3m floor.3m gamma.3m hypot.3m intro.3m j0.3m sin.3m sinh.3m compact.1 ccat.1 uncompact.1 prmail.1 vfontinfo.1 vtroff.1 analyze.8'};
+var WHERE=P.diskOrder; /* fs.js */
 var BINDIRS=['/etc','/bin','/usr/bin','/usr/games','/lib','/usr/ucb','/usr/lib','/usr/local','/usr/new','/usr/old','/usr/hosts','/usr/include'],
     MANDIRS=['/usr/man/man1','/usr/man/man2','/usr/man/man3','/usr/man/man4','/usr/man/man5','/usr/man/man6','/usr/man/man7','/usr/man/man8','/usr/man/manl','/usr/man/mann','/usr/man/mano'];
 function dirNames(d){ /* what readdir gives: the disk's order for what the tape put there, then what has been added since */
   var real=WHERE[d]?WHERE[d].split(' '):[],n=P.find(d,true);
   if(!n||n.type!=='d')return /^\/usr\/man\//.test(d)||!n&&real.length?real:[];
   var K=Object.keys(n.kids),at=function(k){var i=real.indexOf(k);return i<0?real.length:i};
+  if(d==='/usr/lib'){var G=(n.gone||[]).map(function(g){return g.k});real.forEach(function(k){if(K.indexOf(k)<0&&G.indexOf(k)<0)K.push(k)})} /* fs.js holds only part of
+    /usr/lib: the rest of the tape's entries are there too, unless removed */
   return K.map(function(k,i){return [at(k),i,k]}).sort(function(x,y){return x[0]-y[0]||x[1]-y[1]}).map(function(x){return x[2]});
 }
 function itsit(cp,dp){
@@ -2719,7 +2569,7 @@ cmd('calendar','/usr/bin',function(a){
   }
   var k=t.getDay()===5?3:t.getDay()===6?2:1;
   tp(t);for(var i=1;i<=k;i++)tp(new Date(t.getTime()+i*DAY));
-  var out=lines(bytesOf(n)).filter(function(l){return !/^\s*#/.test(l)&&R.some(function(r){return r.test(l)})});
+  var out=lines(P.bsdBytes(n)).filter(function(l){return !/^\s*#/.test(l)&&R.some(function(r){return r.test(l)})});
   P.say(out);P.status(out.length?0:1);
 });
 })(window.Phosphor);

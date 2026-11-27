@@ -33,34 +33,44 @@ function cow(name){ /* the picture, from the cowfile, or null when there is none
   pic.chop=T.slice(0,a).some(function(l){return /^\$extra\s*=\s*chop\(\$eyes\);/.test(l)}); /* three-eyes.cow: $eyes .= ($extra x 2), its last eye twice more */
   return pic;
 }
-P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
-  var think=/cowthink$/.test(w[0]),args=w.slice(1),eyes='oo',tongue='  ',file='default',W=40,keep=false,words=[];
-  for(var i=0;i<args.length;i++){
-    var x=args[i],m;
-    if(x==='--'){words=words.concat(args.slice(i+1));break}
-    if(!/^-./.test(x)||words.length){words.push(x);continue}
-    if(x==='-l'){
-      var d=P.find(COWS,true);
-      var R=['Cow files in '+COWS+':'],cur=''; /* Text::Wrap's wrap(), its 76 columns: lines of 75 at most */
-      (d?Object.keys(d.kids).filter(function(k){return /\.cow$/.test(k)}).map(function(k){return k.replace(/\.cow$/,'')}).sort():[]).forEach(function(k){if(cur&&cur.length+1+k.length>75){R.push(cur);cur=k}else cur=cur?cur+' '+k:k});
-      P.say(R.concat([cur]));
-      return;
-    }
-    if((m=/^-([efTW])(.*)$/.exec(x))){
-      var v=m[2]||args[++i];
-      if(v===undefined){P.typeLine('Unknown option: '+m[1],'err');return}
-      if(m[1]==='e')eyes=(v+'  ').slice(0,2);else if(m[1]==='T')tongue=(v+'  ').slice(0,2);else if(m[1]==='f')file=v;else W=Math.max(2,parseInt(v,10)||40);
+function err(s){s.split('\n').forEach(function(l){P.typeLine(l,'err')})}
+P.command({names:['cowsay','cowthink'],noHelpFlag:true,run:function(a,raw,w){ /* --help is getopts' own */
+  var z=w[0].indexOf('/')>=0?w[0]:'/usr/games/'+w[0],me=z.replace(/^.*\//,''),think=/think/i.test(z),args=w.slice(1); /* $0: the path the shell ran it by; $progname its last part */
+  var OPTS='bde:f:ghlLnNpstT:wW:y',O={e:'oo',f:'default.cow',n:0,T:'  ',W:40},m,pos;
+  /* Getopt::Std 1.14's getopts(): an option it does not know is warned of and left behind; --help and --version are answered
+     on standard error, and it goes on (no $STANDARD_HELP_VERSION); an option's missing argument is undef */
+  while(args.length&&(m=/^-([\s\S])([\s\S]*)$/.exec(args[0]))){
+    var f=m[1],rest=m[2];
+    if(args[0]==='--'){args.shift();break}
+    if((pos=OPTS.indexOf(f))>=0){
+      if(OPTS.charAt(pos+1)===':'){args.shift();if(rest==='')rest=args.shift();O[f]=rest}
+      else{O[f]=1;if(rest==='')args.shift();else args[0]='-'+rest}
       continue;
     }
-    if(x==='-n'){keep=true;continue}
-    if(/^-[bdgpstwy]$/.test(x)){eyes=MODES[x.charAt(1)][0];tongue=MODES[x.charAt(1)][1];continue}
-    if(x==='-h'){P.typeLine('cow{say,think} version 3.03, (c) 1999 Tony Monroe');P.typeLine('Usage: cowsay [-bdgpstwy] [-h] [-e eyes] [-f cowfile] ');P.typeLine('          [-l] [-n] [-T tongue] [-W wrapcolumn] [message]');return}
-    P.typeLine('Unknown option: '+x.slice(1),'err');return;
+    if(f==='-'&&(rest==='help'||rest==='version')){
+      err(z+' version [unknown] calling Getopt::Std::getopts (version 1.14 [paranoid]),\nrunning under Perl version 5.40.1.');
+      if(rest==='help')err('\nUsage: '+me+' [-OPTIONS [-MORE_OPTIONS]] [--] [PROGRAM_ARG1 ...]\n\nThe following single-character options are accepted:\n\tWith arguments: -e -f -T -W\n\tBoolean (without arguments): -b -d -g -h -l -L -n -N -p -s -t -w -y\n\nOptions may be merged together.  -- stops processing of options.\nSpace is not required between options and their arguments.');
+      err("  [Now continuing due to backward compatibility and excessive paranoia.\n   See 'perldoc Getopt::Std' about $Getopt::Std::STANDARD_HELP_VERSION.]");
+      args.shift();continue;
+    }
+    err('Unknown option: '+f);
+    if(rest!=='')args[0]='-'+rest;else args.shift();
   }
-  var pic=cow(file);
-  if(!pic){P.typeLine((think?'cowthink':'cowsay')+': Could not find '+file+' cowfile!','err');P.status(2);return} /* die(): $! is ENOENT, 2 */
-  if(pic.chop)eyes=eyes.slice(0,-1)+eyes.slice(-1).repeat(3);
+  function usage(){err('cow{say,think} version 3.03, (c) 1999 Tony Monroe\nUsage: '+me+' [-bdgpstwy] [-h] [-e eyes] [-f cowfile] \n          [-l] [-n] [-T tongue] [-W wrapcolumn] [message]');P.queue(function(){P.status(255)})} /* display_usage(): die */
+  if(O.h){usage();return}
+  if(O.l){
+    var d=P.find(COWS,true);
+    var R=['Cow files in '+COWS+':'],cur=''; /* Text::Wrap's wrap(), its 76 columns: lines of 75 at most */
+    (d?Object.keys(d.kids).filter(function(k){return /\.cow$/.test(k)}).map(function(k){return k.replace(/\.cow$/,'')}).sort():[]).forEach(function(k){if(cur&&cur.length+1+k.length>75){R.push(cur);cur=k}else cur=cur?cur+' '+k:k});
+    P.say(R.concat([cur]));P.queue(function(){P.status(0)});
+    return;
+  }
+  var eyes=String(O.e===undefined?'':O.e).slice(0,2),tongue=String(O.T===undefined?'':O.T).slice(0,2),file=O.f===undefined?'':O.f,W=Math.max(2,parseInt(O.W,10)||40),keep=!!O.n;
+  'bdgpstwy'.split('').forEach(function(k){if(O[k]){eyes=MODES[k][0];if(k==='d'||k==='s')tongue=MODES[k][1]}}); /* construct_face(): in this order, whatever order they were given in */
   function draw(L){
+    var pic=cow(file); /* get_cow(), once the words are read */
+    if(!pic){err(me+': Could not find '+file+' cowfile!');P.queue(function(){P.status(2)});return} /* die(): $! is ENOENT, 2 */
+    if(pic.chop)eyes=eyes.slice(0,-1)+eyes.slice(-1).repeat(3);
     L=keep?L.map(untab):fill(L,W);
     if(!L.length)L=[''];
     var n=L.reduce(function(m,l){return Math.max(m,l.length)},0),R=[' '+'_'.repeat(n+2)];
@@ -71,9 +81,9 @@ P.command({names:['cowsay','cowthink'],run:function(a,raw,w){
     R.push(' '+'-'.repeat(n+2));
     var V={thoughts:think?'o':'\\',eyes:eyes,tongue:tongue}; /* Perl's escapes first, then the variables; a function, so $$ eyes stay $$ */
     pic.forEach(function(l){R.push(l.replace(/\\(.)/g,'$1').replace(/\$(?:\{(thoughts|eyes|tongue)\}|(thoughts|eyes|tongue))/g,function(m,k,j){return V[k||j]}))});
-    P.say(R);
+    P.say(R);P.queue(function(){P.status(0)});
   }
-  if(words.length)draw([words.join(' ')]);
+  if(args.length&&args[0]!==''&&args[0]!=='0'){if(keep){usage();return}draw([args.join(' ')])} /* slurp_input(): unless ($ARGV[0]) it reads standard input; -n with words is a usage error */
   else P.input([],draw);
 }});
 })(window.Phosphor);

@@ -3,6 +3,18 @@
 (function(P){
 'use strict';
 function on(p){return p.csh}
+function realCsh(p){return p.bsd43||p.irix} /* a csh of the system's own, 4.3BSD's or IRIX's, not only its grammar */
+/* source: csh's dosource (4.3BSD sh.func.c, as IRIX's csh has it too): source [-h] name; this shell reads name's commands, so what it
+   sets and aliases stays (a .cshrc, a .login). -h only puts them in the history, which here they are not */
+P.command({names:['source'],noHelpFlag:true,enabled:on,run:function(a,raw,w){
+  var W=w.slice(1),hist=false;
+  if(W[0]==='-h'){hist=true;W.shift()}
+  if(!W.length){P.failed('source: Too few arguments.');return}
+  var f=W[0],p=f.replace(/^~(?=\/|$)/,P.st.home),n=P.named(P.norm(p));
+  if(!n||n.type!=='f'||n.prot||!P.may(n,'r')){P.failed(f+': '+(n&&n.type==='d'?'Not a regular file':n?'Permission denied':'No such file or directory')+'.');return}
+  if(hist)return;
+  P.runScript(P.text(n),null,{name:f});
+}});
 P.command({names:['history'],noHelpFlag:true,enabled:on,run:function(a){
   var H=P.hist().map(function(l,i){return String(i+1).padStart(6)+'  '+l});
   if(P.profile.bsd43){ /* 4.3BSD's dohist: history [-rh] [n]: the last n events (n: $history, and none when that is unset or 0), -r newest first, -h without numbers */
@@ -27,7 +39,7 @@ P.command({names:['finger'],path:'/usr/ucb',enabled:on,
     var S=P.st;
     if(!a.length){
       P.say(['Login       Name              TTY Idle    When            Office'].concat([
-        [S.owner,'the operator','co',P.consoleOn?idle():'1:02',P.short(P.consoleOn||P.fileDate)],[S.user,'visitor',P.profile.irix?'d2':'02','',P.short(S.login)] /* the terminal's name less its tty: IRIX's serial port 2 is ttyd2 */
+        [S.owner,'the operator','co',P.consoleOn?idle():'1:02',P.short(P.consoleOn||P.fileDate)],[S.user,'visitor',P.profile.tty.replace(/^tty/,''),'',P.short(S.login)] /* the terminal's name less its tty: IRIX's serial port 2 is ttyd2 */
       ].map(function(r){return r[0].padEnd(12)+r[1].padEnd(18)+r[2].padEnd(4)+r[3].padEnd(8)+r[4]})));
       return;
     }
@@ -36,17 +48,17 @@ P.command({names:['finger'],path:'/usr/ucb',enabled:on,
       var known=x===S.owner||x===S.user||x==='root';
       if(!known){P.typeLine('finger: '+x+': no such user.');return}
       P.say(['Login name: '+x.padEnd(24)+'In real life: '+(x==='root'?'Charlie Root':x===S.user?'visitor':'the operator'),
-        'Directory: '+(x==='root'?'/':P.profile.homes+'/'+x).padEnd(25)+'Shell: /bin/csh',x===S.user?'On since '+P.short(S.login)+' on '+(P.profile.irix?'ttyd2':'tty02'):x===S.owner&&P.consoleOn?'On since '+P.short(P.consoleOn)+' on console':'Last login '+P.short(P.fileDate),'No Plan.']);
+        'Directory: '+(x==='root'?'/':P.profile.homes+'/'+x).padEnd(25)+'Shell: /bin/csh',x===S.user?'On since '+P.short(S.login)+' on '+P.profile.tty:x===S.owner&&P.consoleOn?'On since '+P.short(P.consoleOn)+' on console':'Last login '+P.short(P.fileDate),'No Plan.']);
     });
   }});
 function idle(){var m=Math.max(0,Math.floor((P.now()-P.consoleOn)/6e4));return m>=60?Math.floor(m/60)+':'+P.p2(m%60):m?String(m):''} /* the owner at the console since consoleOn, not touching it */
 function bsdFinger(a){ /* 4.3BSD's finger.c, the long form (personprint): each name a login name or a word of someone's real name (the gecos
-                         field, & standing for the login name capitalised); logged in (utmp: the operator on the console, you on tty02) is On since,
+                         field, & standing for the login name capitalised); logged in (utmp: the operator on the console, you on its tty, 4.3BSD's tty02) is On since,
                          with (messages off) when the terminal's group may not write to it; else lastlog's last login, or Never logged in. Then the
                          ~/.plan, or No Plan. Tabs as the terminal shows them */
   var S=P.st,PW=P.colonRows('/etc/passwd'),O=[];
   function real(r){var g=(r[4]||'').split(',')[0];return g.replace(/&/g,r[0].charAt(0).toUpperCase()+r[0].slice(1))}
-  function on(name){return name===S.user?{tty:'tty02',at:S.login,idle:0,dev:'/dev/tty02'}:name===S.owner?{tty:'console',at:P.fileDate,idle:62,dev:'/dev/console'}:null}
+  function on(name){return name===S.user?{tty:P.profile.tty,at:S.login,idle:0,dev:'/dev/'+P.profile.tty}:name===S.owner?{tty:'console',at:P.fileDate,idle:62,dev:'/dev/console'}:null}
   function idle(m){ /* ltimeprint */
     if(m<1)return '';
     var h=Math.floor(m/60),mm=m%60;
@@ -83,18 +95,19 @@ P.command({names:['w'],path:'/usr/ucb',enabled:on,
       var now=P.now(),T=P.bsdTime;
       P.say([P.bsdUp(now,now-P.systemDate>864e5?P.systemDate:new Date(now-(3*864e5+4*36e5+12*6e4)),['0.08','0.03','0.01']),'User     tty       login@  idle   JCPU   PCPU  what',
         S.owner.slice(0,8).padEnd(8)+' '+'console '+P.bsdAt(P.fileDate,now)+T(62,' ')+T(12,' ')+T(3,' ')+' -csh',
-        S.user.slice(0,8).padEnd(8)+' '+'tty02   '+P.bsdAt(S.login,now)+T(0,' ')+T(1,' ')+T(1,' ')+' w']);
+        S.user.slice(0,8).padEnd(8)+' '+P.profile.tty.padEnd(8)+P.bsdAt(S.login,now)+T(0,' ')+T(1,' ')+T(1,' ')+' w']);
       return;
     }
     P.say([P.bootAt?P.bsdUp(P.now(),P.bootAt,['0.08','0.03','0.01']):'  '+P.short(P.now()).slice(7)+'  up '+Math.floor(up/1440)+' days, '+Math.floor(up%1440/60)+':'+P.p2(up%60)+',  2 users,  load average: 0.08, 0.03, 0.01',
       'User     tty       login@  idle   JCPU   PCPU  what',
       S.owner.padEnd(9)+'console  '+P.short(P.consoleOn||P.fileDate).slice(7)+(P.consoleOn?idle().padStart(7):'   1:02')+'     12      3  -csh',
-      S.user.padEnd(9)+(P.profile.irix?'ttyd2    ':'tty02    ')+P.short(S.login).slice(7)+'             1      1  w']);
+      S.user.padEnd(9)+P.profile.tty.padEnd(9)+P.short(S.login).slice(7)+'             1      1  w']);
   }});
 /* the shell's own variables, and the rest of what it does for itself */
 function builtin(names,run){P.command({names:names,noHelpFlag:true,enabled:on,run:run})}
 function value(x){ /* a word as written, in pieces: 'as is', "with $variables", or bare, where \ keeps the next character */
   return x.trim().replace(/'([^']*)'|"([^"]*)"|\\(.)|([^'"\\]+|.)/g,function(m,sq,dq,bs,bare){
+    if(sq!==undefined)sq=sq.replace(/\\!/g,'!');if(dq!==undefined)dq=dq.replace(/\\!/g,'!'); /* a backslash before ! goes, in either quotes (sh.lex.c) */
     return sq!==undefined?P.unguard(sq):dq!==undefined?P.vars(dq):bs!==undefined?P.unguard(bs):P.vars(bare);
   });
 }
@@ -135,13 +148,13 @@ builtin(['set'],function(){
       t=t.slice(m[0].length);
     }
   }catch(e){said(e);return}
-  if(P.profile.irix&&P.has(P.shvars,'path'))P.env.PATH=(listOf('path')||P.shvars.path.split(/\s+/).filter(Boolean)).join(':'); /* csh's exportpath(): set path changes PATH */
+  if(realCsh(P.profile)&&P.has(P.shvars,'path'))P.env.PATH=(listOf('path')||P.shvars.path.split(/\s+/).filter(Boolean)).join(':'); /* csh's exportpath(): set path changes PATH (4.3BSD's sh.set.c too) */
   P.status(0);
   if(t)bferr('set: Syntax error.');
 });
 builtin(['unset'],function(a){if(!a.length){bferr('unset: Too few arguments.');return}a.forEach(function(k){delete P.shvars[k];delete P.shwords[k]})});
 builtin(['setenv'],function(a){
-  if(!a.length){if((P.profile.bsd43||P.profile.irix)&&P.cmds.printenv)P.cmds.printenv([]);else P.say(Object.keys(P.env).map(function(k){return k+'='+P.env[k]}));return} /* 4.3BSD and IRIX: the environment in its order, as printenv */
+  if(!a.length){if(realCsh(P.profile)&&P.cmds.printenv)P.cmds.printenv([]);else P.say(Object.keys(P.env).map(function(k){return k+'='+P.env[k]}));return} /* 4.3BSD and IRIX: the environment in its order, as printenv */
   P.env[a[0]]=a.slice(1).join(' ');
 });
 builtin(['unsetenv'],function(a){if(!a.length){bferr('unsetenv: Too few arguments.');return}delete P.env[a[0]]});
@@ -215,6 +228,16 @@ function cexp(W,k,brace,ig0){ /* 4.3BSD csh's exp() over words W from k: {n, k a
     }
     if(op(w))return '';
     k++;
+    if(w==='-t'&&P.profile.irix){ /* IRIX's csh: -t fd, is that descriptor a terminal (here: one not taken by a pipe or a file) */
+      if(op(W[k]))bad('Missing file name');
+      var fd=unq(W[k++]);
+      return ig?'':String(+(fd==='0'?!P.stdin():fd==='1'||fd==='2'?!P.piped():false));
+    }
+    if(P.profile.irix&&/^-[cbpugks]$/.test(w)){ /* IRIX's csh: character or block special, a pipe, set-user-id, set-group-id, sticky, not empty */
+      if(op(W[k]))bad('Missing file name');
+      var g=unq(W[k++]),gn=ig?null:P.find(P.glob(g)[0]),gm=gn?P.modeOf(gn):'',gc=w.charAt(1);
+      return ig?'':String(+(!!gn&&(gc==='c'?gm.charAt(0)==='c'||!!gn.dev:gc==='b'?gm.charAt(0)==='b':gc==='p'?gm.charAt(0)==='p':gc==='u'?/s/i.test(gm.charAt(3)):gc==='g'?/s/i.test(gm.charAt(6)):gc==='k'?/t/i.test(gm.charAt(9)):gn.type!=='d'&&P.fsize(gn)>0)));
+    }
     if(/^-[erwxfdzo]/.test(w)){
       if(op(W[k]))bad('Missing file name');
       var f=unq(W[k++]);
@@ -275,7 +298,8 @@ function test(t,as,then){ /* then(true or false) for the expression in t, or not
     return r.n;
   },function(e,n,any,last){if(e)said(e,as);else then(!!n,any,last)});
 }
-P.cshWhile=function(t,then){test(t,'while',then)}; /* while ( expr ): the loop asks before each time round */
+P.cshWhile=function(t,then){test(t,'while',then)};
+P.cshIf=function(t,then){test(t,'if',then)}; /* if ( expr ) then: which of its parts runs */ /* while ( expr ): the loop asks before each time round */
 P.cshWhileRead=function(t){ /* typed at the prompt, dowhile reads the expression without working it out (exp0 with ignore) before it reads the
                                loop: false once an error there has been said, at the while line */
   if(P.profile.bsd43&&!t.trim()){bferr('while: Too few arguments.');return false} /* the builtin table's least: one word */
@@ -383,7 +407,7 @@ function svTime(s){ /* SVR3's time.c printt(): hours:mm:ss.t, the leading places
   for(var i=7;i>=0;i--){o+=d[i]?String(d[i]):nz?'0':pad.charAt(i);nz=nz||d[i]>0;o+=nz?sep[i]:nsep[i]}
   return o;
 }
-P.command({names:['time'],noHelpFlag:true,enabled:function(p){return p.bsd43||p.irix},run:function(a,raw,words){ /* dotime: with no command, the shell's own times since it started; with one, the command, then its own.
+P.command({names:['time'],noHelpFlag:true,enabled:realCsh,run:function(a,raw,words){ /* dotime: with no command, the shell's own times since it started; with one, the command, then its own.
                                          From sh, /bin/time (bin/time.c): the command, then real, user and sys, %9d.%01d each; IRIX's (SVR3's time.c): a blank line, then each on its own */
   var w=words.slice(1);
   if(P.bourne.sh()){
@@ -406,7 +430,13 @@ b43(['repeat'],function(a,raw,words){ /* repeat count command: the command count
   var w=words.slice(1);
   if(w.length<2){P.failed('repeat: Too few arguments.');return}
   if(!/^-?\d+$/.test(w[0])){P.failed('Badly formed number.');return}
-  for(var i=0;i<+w[0];i++)P.exec(w.slice(1).map(P.shQuote).join(' '));
+  var n=+w[0],cmd=w.slice(1).map(P.shQuote).join(' '),t=Date.now(),k=0;
+  (function next(i){ /* one after another, each once the last is done, as sh.func.c's dorepeat runs them; ^C stops the rest */
+    if(i>=n)return;
+    P.exec(cmd);
+    P.queue(function(){if(++k%64&&Date.now()-t<40)return;t=Date.now();return P.sleep(0)}); /* now and then the page's own turn, so that ^C can reach it */
+    P.queue(function(){next(i+1)});
+  })(0);
 });
 b43(['nohup','onintr'],function(a,raw,words){P.failed(words[0]+": Can't from terminal.")}); /* only in a script, with no command: at the terminal they would do nothing */
 function seek(type,goal,name){ /* search(): at the terminal, lines read after a "? " until the one looked for (the label, the case that matches the word,
@@ -448,13 +478,14 @@ function perror(p){return p.csh&&p.perror} /* these came with Berkeley, not with
 var MAN1=['case','cd','for','if','kill','man','wait','while']; /* 4.3BSD's /usr/man/man1 pages for commands with no program file here: cd.1, kill.1, wait.1 ... and man.1 (/usr/ucb/man) */
 function place(x){
   var d=P.has(P.paths,x)&&P.paths[x];
-  return d?d+'/'+x:(P.env.PATH||'').split(':').map(function(o){return (o||'.')+'/'+x}).filter(function(f){var n=P.find(f);return n&&n.type!=='d'&&n.bin})[0];
+  var r=d?null:P.pathFind(x,function(n){return n.type!=='d'&&n.bin},'',true);
+  return d?d+'/'+x:r?r.path:undefined;
 }
 P.command({names:['which'],path:'/usr/ucb',noHelpFlag:true,enabled:function(p){return perror(p)||p.irix}, /* IRIX has it too, in /usr/bsd */
   man:{what:'locate a program file including aliases and paths (csh only)',syn:'which [ name ] ...',desc:['takes a list of names and looks for the files which would be executed had these names been given as commands. each argument is expanded if it is aliased, and searched for along the user\'s path.']},run:function(a){
   a.forEach(function(x){
     var al=P.aliases.filter(function(y){return y.from.join(' ')===x})[0],f=al?null:place(x);
-    P.typeLine(al?x+':\t aliased to '+al.to:f||'no '+x+' in '+(P.env.PATH||'').split(':').map(function(o){return o||'.'}).join(' '));
+    P.typeLine(al?x+':\t aliased to '+al.to:f||'no '+x+' in '+P.pathDirs('').map(function(o){return o||'.'}).join(' '));
   });
 }});
 P.command({names:['whereis'],path:'/usr/ucb',noHelpFlag:true,enabled:perror,
@@ -478,12 +509,12 @@ P.command({names:['last'],path:'/usr/ucb',noHelpFlag:true,enabled:perror,
   var S=P.st;
   function when(d){return P.ctime(d).slice(0,16)}
   if(P.profile.bsd43){ /* 4.3BSD's last.c: only the users and terminals named (a name of two letters or less that is no user's is ttyNN), -n the newest n */
-    var R=[[S.user,'tty02',S.login],[S.owner.slice(0,8),'console',P.fileDate]],max=Infinity,W=[];
+    var R=[[S.user,P.profile.tty,S.login],[S.owner.slice(0,8),'console',P.fileDate]],max=Infinity,W=[];
     a.forEach(function(x){if(/^-\d/.test(x))max=parseInt(x.slice(1),10);else W.push(x.length>2||P.passwd(x)?x:'tty'+x)});
     if(W.length)R=R.filter(function(r){return W.indexOf(r[0])>=0||W.indexOf(r[1])>=0});
     P.say(R.slice(0,max).map(function(r){return r[0].padEnd(10)+r[1].padEnd(26)+when(r[2])+'   still logged in'}).concat(['','wtmp begins '+when(P.systemDate)+' ']));
     return;
   }
-  P.say([S.user.padEnd(10)+(P.profile.irix?'ttyd2':'tty02').padEnd(26)+when(S.login)+'   still logged in',S.owner.slice(0,8).padEnd(10)+'console'.padEnd(26)+when(P.consoleOn||P.fileDate)+'   still logged in','','wtmp begins '+when(P.systemDate)]);
+  P.say([S.user.padEnd(10)+P.profile.tty.padEnd(26)+when(S.login)+'   still logged in',S.owner.slice(0,8).padEnd(10)+'console'.padEnd(26)+when(P.consoleOn||P.fileDate)+'   still logged in','','wtmp begins '+when(P.systemDate)]);
 }});
 })(window.Phosphor);

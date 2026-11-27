@@ -1,0 +1,163 @@
+From 22b7d1355485e1aa9dd52317087d9abe5a9c44ce Mon Sep 17 00:00:00 2001
+From: Colin Watson <cjwatson@debian.org>
+Date: Thu, 2 Jan 2014 13:13:16 +0000
+Subject: Add GFDL references to manual pages licensed under GFDL
+
+Bug-Debian: https://bugs.debian.org/292229
+Forwarded: not-needed
+Last-Update: 2023-07-08
+
+Patch-Name: doc-gfdl.patch
+---
+ contrib/hdtbl/groff_hdtbl.7.man | 3 +++
+ contrib/pdfmark/pdfroff.1.man   | 3 +++
+ man/groff.7.man                 | 3 +++
+ man/groff_diff.7.man            | 3 +++
+ man/groff_out.5.man             | 3 +++
+ man/groff_tmac.5.man            | 3 +++
+ man/roff.7.man                  | 3 +++
+ src/roff/groff/groff.1.man      | 3 +++
+ src/roff/troff/troff.1.man      | 3 +++
+ tmac/groff_trace.7.man          | 3 +++
+ 10 files changed, 30 insertions(+)
+
+diff --git a/contrib/hdtbl/groff_hdtbl.7.man b/contrib/hdtbl/groff_hdtbl.7.man
+index af5ab875f..4e0e8e926 100644
+--- a/contrib/hdtbl/groff_hdtbl.7.man
++++ b/contrib/hdtbl/groff_hdtbl.7.man
+@@ -20,6 +20,9 @@ groff_hdtbl \- Heidelberger table macros for GNU
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/contrib/pdfmark/pdfroff.1.man b/contrib/pdfmark/pdfroff.1.man
+index 029a1f459..e55d9176c 100644
+--- a/contrib/pdfmark/pdfroff.1.man
++++ b/contrib/pdfmark/pdfroff.1.man
+@@ -20,6 +20,9 @@ pdfroff \- construct files in Portable Document Format using
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/man/groff.7.man b/man/groff.7.man
+index 3d4cad11b..f51c0a2e4 100644
+--- a/man/groff.7.man
++++ b/man/groff.7.man
+@@ -22,6 +22,9 @@ language reference
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/man/groff_diff.7.man b/man/groff_diff.7.man
+index 0d25cb6c0..bc6a45309 100644
+--- a/man/groff_diff.7.man
++++ b/man/groff_diff.7.man
+@@ -23,6 +23,9 @@ and AT&T
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/man/groff_out.5.man b/man/groff_out.5.man
+index 9c1534e2e..f90b0e640 100644
+--- a/man/groff_out.5.man
++++ b/man/groff_out.5.man
+@@ -22,6 +22,9 @@ intermediate output format
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/man/groff_tmac.5.man b/man/groff_tmac.5.man
+index fac78f52f..b28297f6f 100644
+--- a/man/groff_tmac.5.man
++++ b/man/groff_tmac.5.man
+@@ -21,6 +21,9 @@ typesetting system
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/man/roff.7.man b/man/roff.7.man
+index 2468a4b02..9272f8264 100644
+--- a/man/roff.7.man
++++ b/man/roff.7.man
+@@ -25,6 +25,9 @@ typesetting
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/src/roff/groff/groff.1.man b/src/roff/groff/groff.1.man
+index c551326e8..ed6c7eae1 100644
+--- a/src/roff/groff/groff.1.man
++++ b/src/roff/groff/groff.1.man
+@@ -21,6 +21,9 @@ document formatting system
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff-base/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/src/roff/troff/troff.1.man b/src/roff/troff/troff.1.man
+index d83c4a515..01b46616c 100644
+--- a/src/roff/troff/troff.1.man
++++ b/src/roff/troff/troff.1.man
+@@ -22,6 +22,9 @@ typesetter and document formatter
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff-base/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).
+diff --git a/tmac/groff_trace.7.man b/tmac/groff_trace.7.man
+index 63da8abb8..f3be31970 100644
+--- a/tmac/groff_trace.7.man
++++ b/tmac/groff_trace.7.man
+@@ -21,6 +21,9 @@ documents
+ .\"
+ .\" A copy of the Free Documentation License is included as a file
+ .\" called FDL in the main directory of the groff source package.
++.\"
++.\" A copy of the GNU Free Documentation License is also available in this
++.\" Debian package as /usr/share/doc/groff/copyright.
+ .
+ .
+ .\" Save and disable compatibility mode (for, e.g., Solaris 10/11).

@@ -1,6 +1,12 @@
-/* PHOSPHOR-9 terminal: a Z-machine, version 3, to the Z-Machine Standard 1.1, and the screen it plays on.
+/* PHOSPHOR-9 terminal: a Z-machine, versions 1 to 3, to the Z-Machine Standard 1.1, and the screen it plays on.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE. The stories it runs have their own notice,
-   in zork1-story.js, zork2-story.js and zork3-story.js.
+   in zork1-story.js, zork2-story.js and zork3-story.js, and in the files of the earlier releases (zork1-r15-story.js
+   and the rest).
+
+   Versions 1 and 2 differ from 3 only in their text (Standard 3.2 to 3.5): z-characters 2 and 3 shift the alphabet
+   for the next character only and 4 and 5 lock it, each relative to the alphabet locked (2 and 4 up, A0 to A1 to A2
+   to A0; 3 and 5 down); a dictionary word reaches A2 through 3. Version 2 has 32 abbreviations, on z-character 1;
+   version 1 has none, and 1 is a new line there, and its A2 has < where the others have the new line.
 
    Differences from a real one, on purpose: output stream 2 (SCRIPT) has no printer, so the game's words about it
    are all that happens. A saved game is kept in this browser under a name, not in a Quetzal file. split_window
@@ -13,6 +19,7 @@
 'use strict';
 var SLICE=200000,MAXFRAMES=1024,MAXSTACK=32768,LOG=600;
 var A=['abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ',' \n0123456789.,!?_#\'"/\\-:()'];
+var A2V1=' 0123456789.,!?_#\'"/\\<-:()';
 
 function bad(what){return new Error(what)}
 function s16(v){return v<<16>>16}
@@ -23,7 +30,8 @@ function s16(v){return v<<16>>16}
 function create(story,io,seed){
   var size=story.length,mem,stack,frames,loc,pc,halted,streams,screenOn,sumCache=null;
   var version=story[0],rnd=seed|0,interval=0,counter=0,textBuf=0,parseBuf=0;
-  if(version!==3)throw bad('not a version 3 story');
+  if(version<1||version>3)throw bad('not a version 1, 2 or 3 story');
+  var AL=version===1?[A[0],A[1],A2V1]:A;
   mem=new Uint8Array(Math.max(65536,size));
   var ALWAYS=rw0(0x0e),GLOBALS=rw0(0x0c),OBJECTS=rw0(0x0a),DICT=rw0(0x08),ABBREV=rw0(0x18);
   if(ALWAYS>size||GLOBALS+480>ALWAYS||OBJECTS>ALWAYS||DICT>=size||ABBREV>=size)throw bad('damaged story');
@@ -45,9 +53,11 @@ function create(story,io,seed){
   function ww(a,v){wb(a,v>>8&255);wb(a+1,v&255)}
 
   /* ---------- text ---------- */
-  function zscii(c){return c===13?'\n':c===10||c>=32&&c<127?String.fromCharCode(c):c===0?'':'?'}
+  function zscii(c){ /* 9, a tab, as a space: the releases of 1982 indent a sign's words with one (Standard 3.8.2.2) */
+    return c===13?'\n':c===10||c>=32&&c<127?String.fromCharCode(c):c===9?' ':c===0?'':'?';
+  }
   function decode(a,inner,to){ /* the string at a; to, if given, gets the address after it. Never fails: see the note on stores */
-    var s='',shift=0,st=0,hi=0,w,i,c;
+    var s='',shift=0,lock=0,st=0,hi=0,w,i,c;
     do{
       if(a+1>=size)break;
       w=rw(a);a+=2;
@@ -56,6 +66,17 @@ function create(story,io,seed){
         if(st===1){st=0;if(!inner)s+=decode(rw(ABBREV+2*(32*(hi-1)+c))*2,true);continue}
         if(st===2){hi=c;st=3;continue}
         if(st===3){st=0;s+=zscii(hi<<5|c);continue}
+        if(version<3){ /* shifts and locks, from the alphabet locked */
+          if(c===0)s+=' ';
+          else if(c===1&&version===1)s+='\n';
+          else if(c===1){hi=1;st=1}
+          else if(c<4){shift=(lock+c-1)%3;continue}
+          else if(c<6){lock=shift=(lock+c-3)%3;continue}
+          else if(shift===2&&c===6)st=2;
+          else s+=AL[shift].charAt(c-6);
+          shift=lock;
+          continue;
+        }
         if(c===0){s+=' ';shift=0}
         else if(c<4){hi=c;st=1;shift=0}
         else if(c<6)shift=c-3;
@@ -78,12 +99,12 @@ function create(story,io,seed){
     if(screenOn&&s)io.print(s);
   }
   function encode(w){ /* a word as a dictionary key: six z-characters in two 16-bit words */
-    var z=[],i,c,k;
+    var z=[],i,c,k,to2=version<3?3:5;
     for(i=0;i<w.length&&z.length<6;i++){
       c=w.charAt(i);
       if((k=A[0].indexOf(c))>=0)z.push(k+6);
-      else if((k=A[2].indexOf(c))>=0&&c!==' '&&c!=='\n')z.push(5,k+6);
-      else{k=c.charCodeAt(0);z.push(5,6,k>>5&31,k&31)}
+      else if((k=AL[2].indexOf(c))>0&&c!=='\n')z.push(to2,k+6);
+      else{k=c.charCodeAt(0);z.push(to2,6,k>>5&31,k&31)}
     }
     while(z.length<6)z.push(5);
     return [z[0]<<10|z[1]<<5|z[2],z[3]<<10|z[4]<<5|z[5]|0x8000];
@@ -351,7 +372,9 @@ function create(story,io,seed){
 
   /* ---------- reading a line, and saved games ---------- */
   function answer(line){
-    var clean=String(line).toLowerCase().replace(/[^ -~]/g,''),max=maxInput(),i;
+    /* a question mark is a blank: Infocom's interpreters for Zork I, II and III took it out of the line before the game
+       read it, so WHAT IS A GRUE? asks about the grue (Frotz does the same for these stories, by release and serial) */
+    var clean=String(line).toLowerCase().replace(/[^ -~]/g,'').replace(/\?/g,' '),max=maxInput(),i;
     clean=clean.slice(0,max);
     for(i=0;i<clean.length;i++)wb(textBuf+1+i,clean.charCodeAt(i));
     wb(textBuf+1+clean.length,0);
@@ -405,7 +428,8 @@ function create(story,io,seed){
   function settled(ok){branch(ok)}
   function maxInput(){return Math.max(0,mem[textBuf]-1)}
   reset();
-  return {run:run,answer:answer,state:state,load:load,settled:settled,maxInput:maxInput};
+  return {run:run,answer:answer,state:state,load:load,settled:settled,maxInput:maxInput,
+    statusNow:function(){return [roomName(),s16(getv(17)),s16(getv(18)),!!(mem[1]&2)]}};
 }
 
 /* ---------- what is common to both ways of playing ---------- */
@@ -414,13 +438,16 @@ function bytes(b64){
   for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
   return u;
 }
-function drive(vm,game,host){ /* host: line(cb, longest), later(fn), print(text), end(), crash(error), and named(kind, then) if it asks for a save its own way */
+function title(game){return game.replace(/-r\d+$/,'')} /* zork1-r28, Zork I release 28, is still ZORK1 to the player */
+function drive(vm,game,host){ /* host: line(cb, longest), later(fn), print(text), end(), crash(error), and named(kind, then) if it asks for a save its own way.
+  game: the story's name in P.zstory, which is also where its saves are kept: zork1 (release 119) under zork1/save/,
+  an earlier release under its own name (zork1-r28/save/), so that no release is offered another's saves */
   function named(prompt,then){
     if(host.named){host.named(/^Save/.test(prompt)?'save':'restore',then);return}
-    host.print(prompt+' (default is '+game.toUpperCase()+'): ');
+    host.print(prompt+' (default is '+title(game).toUpperCase()+'): ');
     host.line(function(l){
       if(l===null){host.end();return}
-      var n=l.trim().toLowerCase()||game;
+      var n=l.trim().toLowerCase()||title(game);
       then(/^[a-z0-9_-]{1,8}$/.test(n)?game+'/save/'+n:null);
     },8);
   }
@@ -519,7 +546,7 @@ function screen(game,story,seed){
       later:function(fn){setTimeout(function(){if(!over)fn()},0)},
       line:function(cb,n){reading=cb;longest=n;input='';back=0;draw()},
       end:function(){draw();if(more)ending=true;else finish()},
-      crash:function(e){finish(game+': '+e.message,true)}
+      crash:function(e){finish(title(game)+': '+e.message,true)}
     };
     function submit(){
       var cb=reading,l=input;
@@ -592,15 +619,15 @@ function plain(game,story,seed){
       },true);
     },
     end:function(){if(open)line(open);open=''},
-    crash:function(e){P.typeLine(game+': '+e.message,'err')}
+    crash:function(e){P.typeLine(title(game)+': '+e.message,'err')}
   };
   P.queue(function(){drive(vm,game,host)});
 }
 
 function play(game){
   var b64=P.zstory&&P.zstory[game],story,seed=Math.floor(Math.random()*0x7fffffff);
-  if(typeof b64!=='string'){P.typeLine(game+': cannot execute','err');return}
-  try{story=bytes(b64)}catch(e){P.typeLine(game+': cannot execute','err');return}
+  if(typeof b64!=='string'){P.typeLine(title(game)+': cannot execute','err');return}
+  try{story=bytes(b64)}catch(e){P.typeLine(title(game)+': cannot execute','err');return}
   if(P.stdin()||P.piped())plain(game,story,seed);
   else screen(game,story,seed);
 }
@@ -614,31 +641,36 @@ function play(game){
      read(max,then): a line typed on the screen, ending on the next line; then(text), or then(null) to stop
      named(kind,then): 'save' or 'restore' asked its own way; then(key in this browser, or null)
      end(): the game is over                                  crash(error)
+     count: where the count of lines towards a MORE starts: {start, read(text): after a line typed, more: after a MORE};
+       0 for each when not given
+     statusAtMore: the status line drawn afresh, as things stand when the line was printed, before each MORE (the
+       Apple II interpreter's op_new_line calls op_show_status there; the TRS-80's leaves it until the next input)
    False if the game is not loaded. */
 function onScreen(game,D){
-  var b64=P.zstory&&P.zstory[game],story,vm,q=[],col=0,word='',lines=0,N={n:1};
+  var b64=P.zstory&&P.zstory[game],story,vm,q=[],col=0,word='',C=D.count||{},lines=C.start||0,N={n:1};
+  function nl(){return D.statusAtMore&&vm?{n:1,st:vm.statusNow()}:N} /* a new line, with the status as it stands then */
   if(typeof b64!=='string')return false;
   try{story=bytes(b64);vm=create(story,{print:print,status:function(r,a,b,t){emit();q.push({s:[r,a,b,t]})}},Math.floor(Math.random()*0x7fffffff))}catch(e){return false}
   function emit(){
     if(!word)return;
-    if(col&&col+word.length>D.cols){q.push(N);col=0}
+    if(col&&col+word.length>D.cols){q.push(nl());col=0}
     q.push(word);col+=word.length;word='';
   }
   function print(s){
     for(var i=0;i<s.length;i++){
       var c=s.charAt(i);
-      if(c==='\n'){emit();q.push(N);col=0}
-      else if(c===' '){emit();if(col<D.cols){q.push(' ');col++}else{q.push(N);col=0}}
-      else{word+=c;if(word.length>=D.cols){if(col){q.push(N);col=0}q.push(word);col=D.cols;word=''}}
+      if(c==='\n'){emit();q.push(nl());col=0}
+      else if(c===' '){emit();if(col<D.cols){q.push(' ');col++}else{q.push(nl());col=0}}
+      else{word+=c;if(word.length>=D.cols){if(col){q.push(nl());col=0}q.push(word);col=D.cols;word=''}}
     }
   }
   function flush(then){ /* what is waiting, onto the screen, with a MORE each time the window has filled */
     emit();
     while(q.length){
       var x=q.shift();
-      if(x===N){
+      if(x.n){
         D.nl();
-        if(++lines>=D.rows-1){D.more(function(){lines=0;flush(then)});return}
+        if(++lines>=D.rows-1){if(x.st)D.status.apply(null,x.st);D.more(function(){lines=C.more||0;flush(then)});return}
       }
       else if(x.s)D.status.apply(null,x.s);
       else D.put(x);
@@ -648,7 +680,7 @@ function onScreen(game,D){
   drive(vm,game,{
     print:print,
     later:function(fn){flush(function(){setTimeout(fn,0)})},
-    line:function(cb,n){flush(function(){D.read(n,function(l){col=0;lines=0;cb(l)})})},
+    line:function(cb,n){flush(function(){D.read(n,function(l){col=0;lines=C.read?C.read(l):0;cb(l)})})},
     named:function(kind,then){flush(function(){D.named(kind,function(k){col=0;lines=0;then(k)})})},
     end:function(){flush(D.end)},
     crash:function(e){q=[];D.crash(e)}

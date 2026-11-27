@@ -1,0 +1,66 @@
+--- a/include/extern.h
++++ b/include/extern.h
+@@ -2151,7 +2151,7 @@
+ /* ### rnd.c ### */
+ 
+ #ifdef USE_ISAAC64
+-E void FDECL(init_isaac64, (unsigned long, int FDECL((*fn), (int))));
++E void FDECL(init_isaac64, (unsigned long long, int FDECL((*fn), (int))));
+ E long NDECL(nhrand);
+ #endif
+ E int FDECL(rn2, (int));
+--- a/src/rnd.c
++++ b/src/rnd.c
+@@ -38,7 +38,7 @@
+ 
+ void
+ init_isaac64(seed, fn)
+-unsigned long seed;
++unsigned long long seed;
+ int FDECL((*fn), (int));
+ {
+     unsigned char new_rng_state[sizeof seed];
+--- a/src/hacklib.c
++++ b/src/hacklib.c
+@@ -856,7 +856,7 @@
+ 
+ static void
+ set_random(seed, fn)
+-unsigned long seed;
++unsigned long long seed;
+ int FDECL((*fn), (int));
+ {
+     init_isaac64(seed, fn);
+@@ -867,7 +867,7 @@
+ /*ARGSUSED*/
+ static void
+ set_random(seed, fn)
+-unsigned long seed;
++unsigned long long seed;
+ int FDECL((*fn), (int)) UNUSED;
+ {
+     /* the types are different enough here that sweeping the different
+@@ -897,7 +897,7 @@
+ /* An appropriate version of this must always be provided in
+    port-specific code somewhere. It returns a number suitable
+    as seed for the random number generator */
+-extern unsigned long NDECL(sys_random_seed);
++extern unsigned long long NDECL(sys_random_seed);
+ 
+ /*
+  * Initializes the random number generator.
+--- a/sys/unix/unixmain.c
++++ b/sys/unix/unixmain.c
+@@ -775,10 +775,10 @@
+ }
+ #endif /* __APPLE__ */
+ 
+-unsigned long
++unsigned long long
+ sys_random_seed()
+ {
+-    unsigned long seed = 0L;
++    unsigned long long seed = 0L;
+     unsigned long pid = (unsigned long) getpid();
+     boolean no_seed = TRUE;
+ #ifdef DEV_RANDOM

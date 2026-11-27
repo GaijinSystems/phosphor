@@ -340,6 +340,12 @@ var PH=window.Phosphor={
     PH.command(d);
   },
   stubs:function(names,say,o){names.forEach(function(n){PH.command(Object.assign({names:[n],run:function(){say(n)}},o))})}, /* programs that are there and won't run */
+  setupKey:function(k){ /* a key of the machine's own on SET-UP's f7: {label, help, run(su)}; one with the same label is replaced */
+    if(!k||!k.label||typeof k.run!=='function')return;
+    var L=String(k.label).toUpperCase();
+    PH.setupKeys=PH.setupKeys.filter(function(x){return x.label!==L}).concat([{label:L,help:k.help||'',run:k.run}]);
+  },
+  setupKeys:[],
   start:start
 };
 
@@ -426,7 +432,7 @@ var CAT=PH.machine&&PH.catalog[PH.machine]; /* the machine's catalog entry; none
 /* ---------- content (parsed from every Phosphor.content block, in load order) ---------- */
 var SITE=(location.hostname||'').toLowerCase(); /* the real server this page came from ('' when opened as a file) */
 var PROFILE=(function(){
-  var P={name:'OPERATOR',email:'',speed:1,upper:true,sound:true,protected:[],guestFiles:[],homes:'/usr',loginPrompt:'login: ',rootName:'root',rootPrompt:'# ',loginFailed:'Login incorrect',lsOwner:8,lsSize:8,mailNotice:'you have mail.',notFound:'%s: not found',
+  var P={name:'OPERATOR',email:'',speed:1,upper:false,sound:true,protected:[],guestFiles:[],homes:'/usr',loginPrompt:'login: ',rootName:'root',rootPrompt:'# ',loginFailed:'Login incorrect',lsOwner:8,lsSize:8,mailNotice:'you have mail.',notFound:'%s: not found',
     cord:{turns:7,desktop:0,width:18,thickness:3.2,gap:1.8,straight:7.35,sway:2.5},
     title:'',badge:'PHOSPHOR-9',year:CAT&&CAT.year||1979,installed:'',user:'guest',hostname:'',domain:'',source:'',prompt:'$ ',
     offline:'the network is down.',off:[],machine:'',machines:'',effects:'auto',
@@ -444,6 +450,7 @@ var PROFILE=(function(){
     else if(k==='sound')P.sound=yes(v);
     else if(k==='uppercase')P.upper=yes(v);
     else if(k==='persist')P.persist=yes(v);             /* no: the visitor's file changes go at a reload, as a reboot */
+    else if(k==='destroy')P.destroy=yes(v);             /* yes: root may wreck the system as on the real one (rm -r /, a write onto the disk, a new file system), and it then fails to start until reinstalled */
     else if(k==='teletype')P.teletype=yes(v);           /* a Teletype Model 33 instead of the glass, where the machine has one (V7) */
     else if(k==='effects'){var fx=v.toLowerCase();if(/^(auto|full|lite)$/.test(fx))P.effects=fx;else P.problems.push('effects: auto, full or lite')}
     else if(k==='protected')P.protected=P.protected.concat(paths(v));
@@ -454,6 +461,7 @@ var PROFILE=(function(){
     else if(k==='ls columns'){var lc=v.split(/\s+/);P.lsOwner=+lc[0]||8;P.lsSize=+lc[1]||8;P.lsTight=lc[2]==='tight'}
     else if(k==='mail notice')P.mailNotice=v;
     else if(k==='disk full')P.diskFull=v;                /* what a write says when the disk fills */
+    else if(k==='tty')P.tty=v;                           /* the visitor's terminal, as who and tty name it */
     else if(k==='home')P.home=v.replace(/\/+$/,'')||'/'; /* one fixed home instead of homes/user */
     else if(k==='login prompt')P.loginPrompt=v+' ';
     else if(k==='root login')P.rootName=v.toLowerCase();
@@ -471,7 +479,6 @@ var PROFILE=(function(){
     else if(k==='sysv')P.sysv=yes(v);                     /* System V's userland: its sh, and its tools' ways and words */
     else if(k==='login')P.noLogin=!yes(v);                /* no login: it just boots */
     else if(k==='case')P.caseless=/^(ignore|insensitive|no)$/i.test(v); /* case: ignore = FILE and file are the same */
-    else if(k==='year'){var y=parseInt(v,10);if(y>0)P.year=y}
     else if(k==='user'){if(LOGIN_NAME.test(v))P.user=v.toLowerCase()}
     else if(k==='hostname')P.hostname=v.toLowerCase();
     else if(k==='domain')P.domain=v.toLowerCase();       /* the machine's domain: its full name is hostname.domain */
@@ -550,7 +557,7 @@ var PROFILE=(function(){
     else if((m=hd.match(/^command\s*:\s*([^|]+?)\s*(?:\|\s*(.*))?$/i))){
       var names=list(m[1]);
       if(!names.length)return;
-      P.commands=P.commands.filter(function(c){return !c.names.some(function(n){return names.indexOf(n)>=0})});
+      P.commands=P.commands.filter(function(c){return c.site!==sc.site||!c.names.some(function(n){return names.indexOf(n)>=0})}); /* the site's pages and a machine's commands apart */
       P.commands.push({names:names,help:up(fill(m[2]||'')),body:body,site:sc.site});
     }
     else if((m=hd.match(/^file\s*:\s*(\S+)$/i)))P.files.push({name:m[1],body:body});
@@ -565,7 +572,7 @@ var PROFILE=(function(){
     else{var key=hd.toLowerCase();P.sec[key]=body;P.raw[key]=trimBlank(sc.lines).map(fill)} /* machine sections: banner, dmesg, ps ... */
   });
   if(ownBoot){P.sec.boot=ownBoot.body;P.raw.boot=ownBoot.raw}
-  if(!P.welcome)P.welcome=[up('welcome to '+P.name.toLowerCase()+'.'),[up('type help and press return.'),'dim']];
+  if(!P.welcome)P.welcome=[up('welcome to '+P.name.toLowerCase()+'.'),[up("the terminal's own controls are under set-up."),'dim']];
   return P;
 })();
 var CSH=!!PROFILE.csh; /* the shell's grammar is csh's: the machine's shell, but for 4.3BSD's /bin/sh while it runs (bourne()) */
@@ -575,6 +582,7 @@ PROFILE.bsd43=!!(PROFILE.csh&&PROFILE.perror); /* 4.3BSD: csh, with Berkeley's p
 var B43=PROFILE.bsd43;
 PROFILE.irix=!!(PROFILE.csh&&PROFILE.sysv); /* IRIX: csh, with System V's userland (SVR3's commands, its sh); what only it does is gated on it */
 var IRX=PROFILE.irix;
+PROFILE.tty=PROFILE.tty||(IRX?'ttyd2':PROFILE.csh?'tty02':'tty0'); /* IRIX: serial port 2 is ttyd2; 4.3BSD's tty02; V7's tty0 */
 function V7SH(){return V7M||B43&&!CSH} /* V7's sh reading: on V7, or 4.3BSD's /bin/sh (V7's own) while it runs */
 function BRACESH(){return V7SH()||IRX&&!CSH} /* the Bourne shell's ${name-word} and the like: V7's, and System V's (with the : forms) on IRIX */
 var V7={umask:2,ro:Object.create(null),trap:[], /* V7's sh: the umask login.c set (umask(02)), its readonly names, its traps by signal number */
@@ -627,7 +635,7 @@ function announce(s){
   var p=document.createElement('div');p.textContent=s;log.appendChild(p);
   trim(log,50);
 }
-var coarse=matchMedia('(pointer:coarse)').matches;
+var coarse=matchMedia('(pointer:coarse)').matches,TAPHINT='(tap the screen for a keyboard.)'; /* a touch screen, and what the welcome then says */
 var chain=Promise.resolve(),buf='',bufNode=null,bufTail=null,hist=[],hi=0,HMAX=50; /* what was typed, for !n and the arrows: the last HMAX lines */
 if(PROFILE.title)document.title=PROFILE.title;
 var badge=$('.badge');if(badge)badge.textContent=PROFILE.badge;
@@ -649,11 +657,12 @@ function sleep(ms){var own=owner()||null;if(ms>0&&pipeWait())return Promise.reso
 })}
 var TTY={}; /* thrown by what wants the terminal (a read, the full screen) in a background job: the job stops there */
 function queue(fn,always){
-  var g=GEN,side=ASIDE,pr=inner&&inner.proc||null,oops=function(e){console.error(e)},step=function(){
+  var g=GEN,side=ASIDE,pr=inner&&inner.proc||null,ks=inner&&inner.ks||null,pc=inner&&inner.pc||null,oops=function(e){console.error(e)},step=function(){ /* pc: the pipeline stage it is part of (pipeNext) */
     var job=side&&side.job||pr&&pr.job||null,sd=side||job&&job.side||null; /* pr: the foreground pipeline it is part of, which a ^Z makes a job (fgProc) */
     if(job?job.dead&&always!==2:g!==GEN&&!always||side&&side.stopped&&!always)return; /* a job goes on after ^C, until it is killed; then none of its steps run but a redirection's write */
+    if(ks&&!always&&ksDead(ks))return; /* ks: the command of the line it belongs to, which a ^C may have ended alone (ksOpen) */
     if(job&&job.state==='Stopped')return stopWait(job).then(step); /* kill -STOP: its next step waits for fg, bg or kill -CONT */
-    var sc={p:null,proc:pr,race:null};
+    var sc={p:null,proc:pr,race:null,ks:ks,pc:pc};
     function once(){ /* a job's step runs with the job's own directory, variables, output and status; once it stops for the terminal, again when it is resumed */
       var saved=inner,was=ASIDE,fg=null,ret;
       inner=sc;ASIDE=sd;
@@ -683,10 +692,33 @@ function aside(fn,job){ /* job: a background job's own queue (see startJob) */
   return h;
 }
 function pause(ms){return queue(function(){return sleep(ms)})}
+/* The commands of a line, each with the steps it queues: a ^C that a shell's trap catches (or that bash's loops and lists go on after) ends
+   only the command it reached, and the shell goes on with the next. KS: the ones running now, outermost first */
+var KS=[];
+function ksDead(k){for(;k;k=k.up)if(k.dead)return true;return false}
+var DEVAL=0; /* dash running eval's line: a command it cannot find is named as eval's (evalbltin's commandname) */
+function deadline(ms,fired){ /* in a step: what it queues from now on (the program timeout(1) starts) is ended after ms as a signal would end it:
+                                    a sleep or a read it is in ends, and the rest of its steps do not run; fired() then says what the status is.
+                                    Call what this returns once it is all queued. Not in a background job or a pipeline's own queue: there it runs on */
+  if(ASIDE||!inner)return function(){};
+  var end=ksOpen(),k=inner.ks,over=false,t;
+  (function arm(left){t=setTimeout(left>2147483647?function(){arm(left-2147483647)}:function(){ /* setTimeout waits 2^31-1 ms (24.8 days) at most: a longer time in parts */
+    if(over)return;
+    k.dead=true;k.then=function(){fired()};
+    wakers.concat(FGP?FGP.wakers:[]).forEach(function(w){w()});
+    if(READ){var ln=cursor.parentNode;finishRead(null);if(ln&&ln===out.lastElementChild)OPEN=ln} /* what comes next goes on where the cursor was */
+  },Math.min(left,2147483647))})(ms);
+  return function(){queue(function(){over=true;clearTimeout(t)},2);end()};
+}
+function ksOpen(){ /* in a step: what it queues from now on is one command; call what this returns once it is all queued */
+  if(ASIDE||!inner)return function(){};
+  var k={up:inner.ks||null,dead:false,then:null};inner.ks=k;KS.push(k);
+  return function(){queue(function(){var i=KS.indexOf(k);if(i>=0)KS.splice(i,1);inner.ks=k.up;if(k.dead){STATUS=130;SIGLIVE=true;if(k.then){var f=k.then;k.then=null;f()}}},2)}; /* a command ^C ended dies of SIGINT; then: what the shell does once it is gone. 2: in a job killed meanwhile too */
+}
 /* a line nested too deep for the browser's stack (thousands of ${ or ( deep): bash itself crashes on one deep enough; here the
    command ends with an error, and the shell goes on */
 function tooDeep(e){return e instanceof RangeError&&/call stack/i.test(e.message)}
-function deepSay(){typeLine((PROFILE.bash?DASH?'sh: ':'bash: ':'')+'line too deeply nested','err');STATUS=2}
+function deepSay(){typeLine((PROFILE.bash?DASH?'sh: ':bashMe():'')+'line too deeply nested','err');STATUS=2}
 
 /* ---------- sound (keyclicks; WebAudio only, no files) ---------- */
 var SND={ctx:null,noise:null,clicks:PROFILE.sound};
@@ -796,6 +828,10 @@ function ttCanon(s){ /* V7's canon(): the erase character (#) erases a character
   }
   return b.join('');
 }
+function v7Esc(s){return s.replace(/\\([#@])|\$#/g,function(m,c){return c||''})} /* V7 off the teletype: only canon()'s escape of the erase and kill characters, \# and \@, which reach the
+  program as # and @ (real V7 under simh, g1-eng/simh/v7/n1.raw: echo $\# x gives "0 x"), and a $# typed as it is, whose # (the erase character) takes
+  the $ away, so that the program never sees either (real: echo $# prints an empty line); other # and @ are not emulated */
+function ttLine(s){return TELE.on?ttCanon(s):V7M?v7Esc(s):s} /* a typed line as the terminal driver hands it over */
 /* its sounds, made here (no recordings), only once sound is on and the visitor has touched a key: autoplay rules */
 function ttNoise(c,t,freq,q,vol,len,rate){
   var n=noise(c,q);
@@ -838,6 +874,16 @@ function ttBell(){ /* the bell behind the platen: a struck bell's few partials, 
   });
 }
 
+function vtBell(){ /* a video terminal's bell (BEL): a short beep from its speaker, only with sound on */
+  var c=sndOn();if(!c)return;
+  var t=c.currentTime,o=c.createOscillator(),g=c.createGain();
+  o.type='square';o.frequency.value=780;
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.06,t+.005);g.gain.setValueAtTime(.06,t+.11);g.gain.exponentialRampToValueAtTime(.0001,t+.14);
+  o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+.16);
+}
+function bell(){if(TELE.on)ttBell();else vtBell()} /* PH.bell: a BEL a machine sends, on whichever terminal is in use */
+PH.bell=bell;
+
 /* ---------- afterglow ---------- */
 var lastG=0;
 function afterglow(top,a,ms,force){
@@ -864,30 +910,169 @@ function UP(t){return TELE.on?ttPrint(t):PROFILE.up(t)}
 var SINK=null,STDIN=null,STATUS=0,HOLD=false,held=null,BAUD=0; /* where output goes; what a command reads; $?; ^S; stty */
 var ERRSINK=null,GLASS={},PREV=0; /* where error lines go (null or GLASS: the glass); PREV: $? as it was when this command started */
 function plain(s){return String(s).replace(/\u0003([^\u0004]*)(\u0004|$)/g,'$1').replace(/\u0005[\s\S]?/g,'').replace(/[\u0001-\u0004]/g,'')}
+/* \001 to \005 are the glass's own marks (struck text, squeezable gaps, colours), which plain() takes out of what goes to a pipe or a
+   file. Bytes a program wrote (compress, crypt, printf '\001') are kept as they are: a line, or a whole say(), is data when it has a
+   control character no mark uses, marks that do not pair up as typeLine makes them, or the caller says so (opt.raw, lines.raw) */
+function isData(s){
+  s=String(s);
+  if(!/[\u0001-\u0005]/.test(s))return false;
+  if(/[\u0000\u0006\u000e-\u001a\u001c-\u001f\u007f-\u009f]/.test(s))return true;
+  for(var i=0,st=0,gap=false;i<s.length;i++){
+    var c=s.charCodeAt(i);
+    if(c===5){i++;continue}
+    if(c===1){if(st)return true;st=1}else if(c===2){if(!st)return true;st=0}
+    else if(c===3){if(gap)return true;gap=true}else if(c===4){if(!gap)return true;gap=false}
+  }
+  return st!==0;
+}
+function strip(s,raw){return raw||isData(s)?String(s):plain(s)} /* what goes down a pipe or into a file: marks out, data as it is */
+/* The control characters a program writes to the glass, as a VT100-class terminal takes them (xterm's ansi_table and charproc.c, the
+   VT100 and VT220 guides; real XTerm(398)): NUL, ENQ, ACK, DLE to US but SUB, and DEL show nothing; BEL rings; BS goes back (not past
+   the start of the row); HT to the next stop of 8; VT and FF go down a line in the same column, as LF does without the tty's CR; CR
+   goes back to the start of the row; SO and SI shift between G0 and G1 (ESC ( and ESC ) choose them: 0 is DEC's line drawing); CAN
+   ends a sequence, SUB ends it and shows the error character (VT100's checkerboard, VT220's reversed ?). ESC sequences are taken
+   whole and show nothing, but for ESC 7/8, ESC D/E, ESC c, and CSI's C D G H/f K J and m (bold, underline, reverse and blink as the
+   machine's .k1 .k4 .k2 .k5 where its terminal has them, all of those on together). The glass is lines, not a screen: what moves up a row is not followed (a
+   CUP's row, CUU, RI), and ESC c, CSI 2J or 3J, and CSI J after a CUP to row 1 clear it as clear does. The attributes and character
+   sets are the terminal's (VTS), not the line's: they stay for the lines after it and the prompt until an SGR 0, SI or ESC c changes
+   them (xterm charproc.c; real XTerm(398)). old: what the open line it goes on in shows already, col: its column there */
+var DECG={_:' ','`':'◆',a:'▒',b:'␉',c:'␌',d:'␍',e:'␊',f:'°',g:'±',h:'␤',i:'␋',j:'┘',k:'┐',l:'┌',m:'└',n:'┼',o:'⎺',p:'⎻',q:'─',r:'⎼',s:'⎽',t:'├',u:'┤',v:'┴',w:'┬',x:'│',y:'≤',z:'≥','{':'π','|':'≠','}':'£','~':'·'};
+var VTCTL=/[\u0000\u0006-\u0008\u000b-\u001f\u007f]/;
+var VTS={b:0,u:0,rv:0,bl:0,G:['B','B'],gl:0}; /* the terminal's SGR attributes and character sets, as the last line left them */
+function kMark(b,u,rv,bl){ /* the colour mark's character for these attributes: one alone is its .k digit (1 4 2 5), more than one together
+                              U+E001 to U+E00F, which kCls() gives all their classes for ('' plain) */
+  var n=(b?1:0)+(u?2:0)+(rv?4:0)+(bl?8:0);return n===1?'1':n===2?'4':n===4?'2':n===8?'5':n?String.fromCharCode(0xe000+n):'';
+}
+function kCls(x){ /* the class or classes a colour mark's character gives ('' none: the run is plain) */
+  var c=String(x).charCodeAt(0);
+  return /^[0-9a-f]$/i.test(x)?'k'+x.toLowerCase():c>0xe000&&c<0xe010?['k1','k4','k2','k5'].filter(function(k,i){return c&1<<i}).join(' '):'';
+}
+function vtK(){return kMark(VTS.b,VTS.u,VTS.rv,VTS.bl)} /* the mark the next character written gets ('' plain) */
+function vtOn(){return !!vtK()||VTS.G[VTS.gl]!=='B'}
+function vtLine(s,old,col,data){
+  var rows=[[]],r=0,L=rows[0],W=0,clr=false,b=VTS.b,u=VTS.u,rv=VTS.rv,bl=VTS.bl,G=VTS.G.slice(),gl=VTS.gl,sc=0,pre='',homed=false,sub=PROFILE.bash?'␦':'▒',i,x,c;
+  for(i=0;i<old.length;i++)L.push({c:old.charAt(i),k:'',p:''});
+  if(col===undefined)col=old.length;
+  function w(){if(!W)W=Math.max(2,Math.min(cols(),999));return W}
+  function rs(){return col<w()?0:col-col%w()} /* where the wrapped row the cursor is in starts */
+  function put(ch){
+    if(G[gl]==='0'&&has(DECG,ch))ch=DECG[ch];
+    while(L.length<col)L.push({c:' ',k:'',p:''});
+    L[col++]={c:ch,k:kMark(b,u,rv,bl),p:pre};pre='';
+  }
+  function down(){r++;L=rows[r]||(rows[r]=[])}
+  function clear(){clr=true;rows=[[]];r=0;L=rows[0]}
+  function ctl(k){
+    if(k===7)bell();else if(k===8){if(col>rs())col--}
+    else if(k===9)col=Math.max(col,Math.min(rs()+w()-1,(Math.floor(col/8)+1)*8));
+    else if(k===10){down();col=0}else if(k===11||k===12)down();else if(k===13)col=rs();
+    else if(k===14)gl=1;else if(k===15)gl=0;else if(k===26)put(sub);
+  }
+  function csi(){
+    var p='',it='',y,yc;
+    while(++i<s.length){
+      y=s.charAt(i);yc=s.charCodeAt(i);
+      if(yc>=0x30&&yc<=0x3f){p+=y;continue}
+      if(yc>=0x20&&yc<=0x2f){it+=y;continue}
+      if(yc===0x18||yc===0x1a){if(yc===0x1a)put(sub);return}
+      if(yc===0x1b){i--;return} /* a new sequence starts */
+      if(yc<0x20){ctl(yc);continue} /* a control inside a sequence is done there and then */
+      if(yc>=0x40&&yc<=0x7e)break;
+    }
+    if(i>=s.length||it||/^[<=>?]/.test(p))return;
+    var P=p.split(';').map(function(v){return parseInt(v,10)||0}),n=Math.max(1,P[0]);
+    if(y==='m')for(var j=0;j<P.length;j++){var v=P[j];if(!v)b=u=rv=bl=0;else if(v===1)b=1;else if(v===4)u=1;else if(v===5)bl=1;else if(v===7)rv=1;else if(v===22)b=0;else if(v===24)u=0;else if(v===25)bl=0;else if(v===27)rv=0;else if((v===38||v===48)&&P[j+1]===5)j+=2;else if((v===38||v===48)&&P[j+1]===2)j+=4}
+    else if(y==='C')col=Math.min(rs()+w()-1,col+n);else if(y==='D')col=Math.max(rs(),col-n);
+    else if(y==='G'||y==='`')col=rs()+Math.min(w(),n)-1;
+    else if(y==='H'||y==='f'){homed=n===1;col=Math.min(w(),Math.max(1,P[1]||1))-1}
+    else if(y==='K'){if(P[0]===0)L.length=Math.min(L.length,col);else if(P[0]===1){for(var e=0;e<=col&&e<L.length;e++)L[e]={c:' ',k:'',p:''}}else if(P[0]===2)L.length=0}
+    else if(y==='J'&&(P[0]===2||P[0]===3||!P[0]&&homed))clear();
+  }
+  function str(osc,keep){ /* OSC (ended by BEL or ST), DCS, SOS, PM, APC (by ST): nothing shows. keep: an OSC or DCS, whose text xterm keeps, and so
+                            takes Linux's console palette sequences, ESC ] R and ESC ] P nrrggbb, as ended by the character after them, which shows, with
+                            a bell for the error (xterm-398 charproc.c brokenLinuxOSC, on by default where xterm is built for Linux; illegal_parse) */
+    var n=0,f='';
+    while(++i<s.length){
+      var yc=s.charCodeAt(i);
+      if(keep&&(f==='R'||f==='P'&&n>7)){bell();i--;return}
+      if(yc===7&&osc||yc===0x18)return;if(yc===0x1a){put(sub);return}
+      if(yc===0x1b){if(s.charAt(i+1)!=='\\')i--;else i++;return}
+      if(keep){if(!n)f=s.charAt(i);n++}
+    }
+    if(keep&&(f==='R'||f==='P'&&n>7))bell(); /* what comes next (the prompt) ends it */
+  }
+  function esc(){
+    while(++i<s.length){
+      x=s.charAt(i);c=s.charCodeAt(i);
+      if(c===0x18||c===0x1a){if(c===0x1a)put(sub);return}
+      if(c===0x1b)continue;
+      if(c<0x20){ctl(c);continue}
+      if(x==='['){csi();return}
+      if(/[\]PX^_]/.test(x)){str(x===']',x===']'||x==='P');return}
+      var it='';while(c>=0x20&&c<=0x2f&&i<s.length){it+=x;x=s.charAt(++i);c=s.charCodeAt(i)}
+      if(i>=s.length)return;
+      if(it==='('||it===')')G[it==='('?0:1]=x;
+      else if(it)return;
+      else if(x==='c'){clear();col=0;G=['B','B'];gl=0;b=u=rv=bl=0}
+      else if(x==='7')sc=col;else if(x==='8')col=sc;
+      else if(x==='D')down();else if(x==='E'){down();col=0}
+      return;
+    }
+  }
+  for(i=0;i<s.length;i++){
+    x=s.charAt(i);c=s.charCodeAt(i);
+    if(c>=1&&c<=5&&!data){ /* the glass's own marks, kept with the character after them */
+      if(c===5)pre+=x+s.charAt(++i);
+      else if(c===3){var e=s.indexOf('\u0004',i);e=e<0?s.length-1:e;pre+=s.slice(i,e+1);i=e}
+      else pre+=x;
+      continue;
+    }
+    if(c===0x1b)esc();else if(c<0x20||c===0x7f)ctl(c);else put(x);
+  }
+  var k=0,o0=clr?'':old;
+  while(k<o0.length&&k<rows[0].length&&rows[0][k].c===o0.charAt(k)&&!rows[0][k].p&&!rows[0][k].k)k++; /* what the open line keeps as it is */
+  var S=rows.map(function(R,n){
+    var o='',cur='';
+    for(var j=n?0:k;j<R.length;j++){o+=R[j].p;if(R[j].k!==cur){o+='\u0005'+(R[j].k||'z');cur=R[j].k}o+=R[j].c}
+    return o+(cur?'\u0005z':'')+(n===rows.length-1?pre:'');
+  });
+  VTS={b:b,u:u,rv:rv,bl:bl,G:G,gl:gl};
+  return {s:S.join('\n'),k:k,col:col,end:L.length,clear:clr};
+}
+function shownText(d){var s='';d.childNodes.forEach(function(n){if(n!==cursor)s+=n.textContent});return s} /* the text a line on the glass shows, the cursor left out */
 function typeLine(text,cls,cb,opt){
   opt=opt||{};
   return queue(function(){return new Promise(function(res0){
-    var gen=GEN,burst=1,side=ASIDE,job=ASIDE&&ASIDE.job,res=res0,own=inner&&inner.proc; /* side: whose line this is, even when its turn comes later; own: the foreground pipeline's */
-    text=typeof text==='function'?text():text; /* a function = text worked out when its turn comes (ping) */
+    var gen=GEN,burst=1,side=ASIDE,job=ASIDE&&ASIDE.job,res=res0,own=inner&&inner.proc,ks=inner&&inner.ks; /* side: whose line this is, even when its turn comes later; own: the foreground pipeline's */
+    text=typeof text==='function'?text():text;if(ARGV0&&typeof text==='string')text=PH.argv0(text,ARGV0); /* a function = text worked out when its turn comes (ping) */
     if(cls==='err')STATUS=1;
-    var to=cls!=='err'?SINK:ERRSINK!==GLASS?ERRSINK:null; /* a pipe or a file; errors still go to the glass, unless 2>file or 2>&1 */
+    var to=opt.glass?null:cls!=='err'?SINK:ERRSINK!==GLASS?ERRSINK:null; /* a pipe or a file; errors still go to the glass, unless 2>file or 2>&1. glass: the terminal, whatever is SINK now */
     if(to){
       if(to.pipe&&to.pipe.gone){if(!to.broke)pipeBroke(to);if(cb)cb();res();return} /* its reader has gone: this write gets SIGPIPE */
-      var l=' '.repeat(opt.indent||0)+(opt.pre||'')+plain(text);
+      var dat=!!opt.raw||!!(opt.rawOf&&opt.rawOf())||isData(text),l=' '.repeat(opt.indent||0)+(opt.pre||'')+(dat?String(text):plain(text));if(dat)to.raw=true; /* raw: the stream has bytes in it, which a file made from it keeps */
       if(to.open&&to.length)to[to.length-1]+=l;else to.push(l); /* after a line left open (echo -n): this goes on in it */
       to.open=!!opt.open;to.w=(to.w||0)+1; /* w: the writes made to it */
       if(cb)cb();res();return;
     }
     if(glassBusy(job)){GL.wait.push({job:job,go:go});return}go(); /* one line at a time on the glass between a background job and the rest */
-    function gone(){return job?job.dead:own&&own.job?own.job.dead:gen!==GEN} /* killed, or ^C */
+    function gone(){return job?job.dead:own&&own.job?own.job.dead:gen!==GEN||ksDead(ks)} /* killed, or ^C */
     function go(){try{go1()}catch(e){res();throw e}} /* whatever goes wrong, the glass is let go: the lines waiting for it still come */
     function go1(){
     var freed=false;GL.n++;if(job)GL.bg++;
     res=function(){if(freed)return;freed=true;GL.n--;if(job)GL.bg--;glassNext();res0()};
     if(gone()){res();return}
     text=UP(text);
-    var above=side&&bufNode?bufNode.parentNode:null,more=!above&&OPEN&&OPEN===out.lastElementChild?OPEN:null; /* an aside's line goes in above the one being typed in; more: the line left open, which this goes on in */
-    var d=more||document.createElement('div'),host=d;OPEN=null;if(more&&JOIN===more)JOIN=null;
+    var above=side&&bufNode?bufBox(bufNode).parentNode:null,more=!above&&OPEN&&OPEN===out.lastElementChild?OPEN:null; /* an aside's line goes in above the one being typed in; more: the line left open, which this goes on in */
+    var vt=null,keep=null; /* a Unix machine's glass: the control characters in it as the terminal takes them (vtLine) */
+    if(!TELE.on&&!PROFILE.noUnix&&!opt.href&&(VTCTL.test(text=String(text))||/[\u0001-\u0005]/.test(text)&&isData(text)||more&&more.vtCol!==undefined||vtOn())){
+      var was=more?shownText(more):'';
+      var base=was.lastIndexOf('\n')+1;vt=vtLine(text,was.slice(base),more?more.vtCol:undefined,!!opt.raw||isData(text));
+      if(vt.clear){afterglow(term.scrollTop,.55,900,true);out.textContent='';log.textContent='';more=null}
+      else if(more&&base+vt.k<was.length)keep=was.slice(0,base+vt.k); /* the open line is written over from there */
+      text=vt.s+(!opt.open&&/\n$/.test(vt.s)?' ':''); /* a last row left empty still shows */
+    }
+    if(keep!==null){Array.from(more.childNodes).forEach(function(n){if(n!==cursor)n.remove()});more.appendChild(document.createTextNode(keep))}
+    var d=more||document.createElement('div'),host=d;if(vt&&opt.open&&vt.col!==vt.end)d.vtCol=vt.col;else delete d.vtCol;OPEN=null;if(more&&JOIN===more)JOIN=null;d.opening=!!opt.open; /* opening: what is going out now leaves the line open */
     if(!more)d.className='line'+(cls?' '+cls:'')+(opt.row?' row':'');
     /* indent: left margin for the whole line; hang: extra margin for wrapped continuation lines only */
     if(opt.indent||opt.hang){d.style.paddingLeft=((opt.indent||0)+(opt.hang||0))+'ch';if(opt.hang)d.style.textIndent=(-opt.hang)+'ch'}
@@ -919,9 +1104,9 @@ function typeLine(text,cls,cb,opt){
         t=document.createTextNode('');host.insertBefore(t,here());
         i=j+1;step();return;
       }
-      if(ch==='\u0005'){ /* \u0005 and a hex digit: what follows is in that colour (.k0 to .kf, which a machine's CSS gives); with anything else, plain again */
-        var k=text.charAt(i++).toLowerCase();t=document.createTextNode('');
-        if(/^[0-9a-f]$/.test(k)){var ks=document.createElement('span');ks.className='k'+k;ks.appendChild(t);host.insertBefore(ks,here())}
+      if(ch==='\u0005'){ /* \u0005 and a hex digit: what follows is in that colour (.k0 to .kf, which a machine's CSS gives), or kMark's U+E001-U+E00F, in those attributes together; with anything else, plain again */
+        var k=kCls(text.charAt(i++));t=document.createTextNode('');
+        if(k){var ks=document.createElement('span');ks.className=k;ks.appendChild(t);host.insertBefore(ks,here())}
         else host.insertBefore(t,here());
         step();return;
       }
@@ -956,7 +1141,9 @@ var GL={n:0,bg:0,wait:[]}; /* lines typing on the glass now, how many of them a 
 function glassBusy(job){return job?GL.n:GL.bg} /* a job's line waits for any line, the rest only for a job's */
 function glassNext(){while(GL.wait.length&&!glassBusy(GL.wait[0].job))GL.wait.shift().go()}
 function say(lines){ /* lines.open: the last one has no newline after it (a file or a pipe that ended without one), so it is left open */
-  lines.forEach(function(l,i){var x=lineOf(l);typeLine(x[0],x[1],null,lines.open&&i===lines.length-1?Object.assign({},x[2],{open:true}):x[2])});
+  var T=lines.map(function(l){return lineOf(l)[0]}),raw=lines.raw?true:undefined; /* bytes in any of its lines: all of them go to a pipe or a file as they are (looked for only when one goes there) */
+  function rawOf(){if(raw===undefined)raw=T.some(function(t){return isData(t)});return raw}
+  lines.forEach(function(l,i){var x=lineOf(l),o=Object.assign({},x[2],lines.open&&i===lines.length-1?{open:true}:null,{rawOf:rawOf});typeLine(x[0],x[1],null,o)});
 }
 function charBox(host){ /* the size of ten characters in this element */
   var p=document.createElement('span');p.textContent='0000000000';
@@ -987,20 +1174,66 @@ function refit(){ /* rows already printed re-fit on rotate/resize; not while a f
   var c=cols();for(var i=0;i<gs.length;i++)squeeze(gs[i],c);
 }
 window.addEventListener('resize',refit);
+function bufBox(n){return n.parentNode&&n.parentNode.bufBox?n.parentNode:n} /* the typed text's node, or the span that gives it the terminal's attributes (showPrompt) */
+var OVR=''; /* what the line the prompt went over still shows after the prompt, until typing covers it (showPrompt, renderBuf) */
+function cutText(el,n){ /* el's text from its n-th character on goes (the cursor stays) */
+  Array.from(el.childNodes).forEach(function(c){
+    if(c===cursor)return;var l=c.textContent.length;
+    if(n<=0)c.remove();else if(l>n){if(c.nodeType===3)c.data=c.data.slice(0,n);else cutText(c,n)}
+    n-=l;
+  });
+}
 var MODE='shell',JOIN=null,OPEN=null; /* shell | login | password (password input is not echoed). JOIN: the line the next prompt goes on in (interrupt); OPEN: a line of output left open (echo -n), which the next output goes on in */
-function showPrompt(p,mode){
+var AHEAD=[]; /* keys typed between one key read and the next of a program that reads every key */
+function ahead(){var f=function(k){AHEAD.push(k)};f.all=true;f.ahead=true;return f}
+function showPrompt(p,mode,rev){ /* rev: the prompt in reverse video (a program that puts standout around it) */
+  if(KEYS&&KEYS.ahead)KEYS=null;
+  if(AHEAD.length){ /* the program has ended (a key read has taken its own already): what was typed ahead goes to the next line read, up to a RETURN, which ends it */
+    var A=AHEAD.splice(0),e=A.indexOf('Enter'),t=A.slice(0,e<0?A.length:e).filter(function(k){return k.length===1}).join('');
+    if(t||e>=0)setTimeout(function(){setBuf(buf+t);if(e>=0)submit()},0);
+  }
   MODE=mode||'shell';OPEN=null; /* what comes after the prompt and what is typed starts a line of its own */
   if(p)announce(UP(p)); /* login: and Password: ask for something; the shell prompt is just noise */
   var d=JOIN&&JOIN===out.lastElementChild?JOIN:document.createElement('div');d.className='line';d.cut=d===JOIN&&!!d.attnCut;JOIN=null; /* after the text cut short, when nothing came between; cut: by an attention (ATTN OFF), not an echo -n */
+  OVR='';if(d.vtCol!==undefined){ /* the open line's cursor was moved back (a CR, a BS): the prompt and what is typed go over its text from there, as on the terminal */
+    var was=shownText(d);
+    var at=was.lastIndexOf('\n')+1+d.vtCol;OVR=was.slice(at);cutText(d,at);delete d.vtCol;
+  }
   if(MODE!=='read')HIDE=false;
   bufNode=document.createTextNode(shownBuf());bufTail=document.createTextNode(''); /* bufTail: what is typed after the caret, beyond the cursor */
-  d.appendChild(document.createTextNode(UP(p==null?(DASH&&BSH.length?(ST.user==='root'?'# ':'$ '):RP?PROFILE.rootPrompt:shTop()?'$ ':promptFn?promptFn():PROFILE.prompt):p)));d.appendChild(bufNode);d.appendChild(cursor);d.appendChild(bufTail);
-  if(TELE.on){ttStrikes(bufNode.previousSibling.data);bufNode.data=shownBuf()} /* typeahead, echoed from where the prompt leaves the carriage */
+  var pt=document.createTextNode(UP(p==null?(DASH&&BSH.length?(ST.user==='root'?'# ':'$ '):RP?PROFILE.rootPrompt:shTop()?'$ ':promptFn?promptFn():PROFILE.prompt):p));
+  var vk=!TELE.on&&!PROFILE.noUnix?vtK():'';OVR=OVR.slice(pt.data.length); /* vk: the attributes a program left the terminal in, which the prompt is written in */
+  if(rev&&pt.data){var rs=document.createElement('span');rs.className='rev';rs.appendChild(pt);d.appendChild(rs)}else if(vk&&pt.data){var ks=document.createElement('span');ks.className=kCls(vk);ks.appendChild(pt);d.appendChild(ks)}else d.appendChild(pt);
+  if(vk)[bufNode,bufTail].forEach(function(n){var w=document.createElement('span');w.className=kCls(vk);w.bufBox=true;w.appendChild(n)}); /* and what is typed is echoed in them (xterm's WriteText: every character in the current flags) */
+  d.appendChild(bufBox(bufNode));d.appendChild(cursor);d.appendChild(bufBox(bufTail));
+  if(TELE.on){ttStrikes(pt.data);bufNode.data=shownBuf()} /* typeahead, echoed from where the prompt leaves the carriage */
   else renderBuf(); /* typeahead with the caret moved back: the cursor where it is */
   out.appendChild(d);trim(out,240);term.classList.add('idle');scrollBottom();
+  if(LATE.length&&MODE==='shell')late(d);
+}
+var LATE=[]; /* what a process that outlived its command writes once the shell's prompt is out (afterPrompt) */
+function afterPrompt(lines){ /* lines (lines.open: no newline after the last) from a process the command left behind, as a forked child that
+                                outlives its parent: the shell has already put out its next prompt when they come, so they go on in the prompt's
+                                line, after it, and the reading goes on at the start of a bare line below, no prompt before it
+                                (the shell does not know the terminal has been written on). Given while the shell already waits at its
+                                prompt (a process running on after its command), they go there at once */
+  LATE.push(lines);
+  if(MODE==='shell'&&bufNode&&bufNode.parentNode&&term.classList.contains('idle'))late(bufBox(bufNode).parentNode);
+}
+function late(d){
+  var L=[].concat.apply([],LATE),open=!!LATE[LATE.length-1].open;LATE=[];
+  if(!L.length)return;
+  L.forEach(function(l,i){
+    var t=UP(lineOf(l)[0]);
+    if(!i){d.insertBefore(document.createTextNode(t),bufBox(bufNode));return} /* straight after the prompt; anything typed ahead goes on below */
+    var n=document.createElement('div');n.className='line';n.appendChild(document.createTextNode(t));out.appendChild(n);d=n;
+  });
+  if(!open){var n=document.createElement('div');n.className='line';out.appendChild(n);d=n}
+  d.appendChild(bufBox(bufNode));d.appendChild(cursor);d.appendChild(bufBox(bufTail));
+  renderBuf();trim(out,240);scrollBottom();
 }
 var promptFn=null; /* a machine whose prompt changes as you go */
-function prompt(p,mode){queue(function(){return ttFree(function(){shellPrompt(p,mode)})},true)}
+function prompt(p,mode){queue(function(){psubGone();return ttFree(function(){shellPrompt(p,mode)})},true)}
 function ttFree(fn){ /* fn once the teletype's carriage is back from a RETURN */
   var w=TELE.on?TELE.free-Date.now():0;
   if(w>0)return new Promise(function(r){setTimeout(r,w)}).then(fn);
@@ -1013,23 +1246,26 @@ function oopsW(who,x,old){ /* the same for a file that could not be made: no suc
   var up=String(x).replace(/\/+[^\/]*$/,'')||'/';
   if(immutable(norm(x),who!=='mkdir')){notPermitted(who,x);return}
   if(PROFILE.dos&&!PROFILE.dcl&&!who){typeLine('File creation error','err');return} /* COMMAND.COM's redirection: no room, or a read-only file there */
-  typeLine(!PROFILE.perror||!who&&old&&!CSH&&!PROFILE.bash?old:(who?who+': ':PROFILE.bash?bashAt():'')+x+': '+(x.indexOf('/')<0||find(up)?'Permission denied':'No such file or directory'),'err');
+  typeLine(!PROFILE.perror||!who&&old&&!CSH&&!PROFILE.bash?old:(who?who+': ':PROFILE.bash?bashAt():'')+x+': '+(x===''&&PH.debian||x.indexOf('/')>=0&&!find(up)?'No such file or directory':'Permission denied'),'err');
 }
 function tryHelp(me,msg,st,now){ /* a GNU program's usage error: what is wrong, where to look, and the status (queued, unless now; none if st is undefined) */
   typeLine(me+': '+msg,'err');typeLine("Try '"+me+" --help' for more information.",'err');
   if(st!==undefined){if(now)STATUS=st;else queue(function(){STATUS=st})}
   return null;
 }
-function readKey(p,trap,quiet){ /* one keypress, no return needed. Call it from inside a queued step.
+function readKey(p,trap,quiet,o){ /* one keypress, no return needed. Call it from inside a queued step.
                             ^C stops the command, unless trap: then the program gets it as C-c. quiet: a read
                             the terminal does not echo (MS-DOS's INT 21h, CP/M's BDOS and BIOS: the program echoes what it will itself),
-                            which goes on in the line the program left open, and leaves it open for what the program writes next */
+                            which goes on in the line the program left open, and leaves it open for what the program writes next.
+                            o.all: every key comes, by the names a full screen gets ('Escape', 'Backspace', 'Tab', 'C-u', 'Home', 'F1', 'M-x' ...);
+                            else only a character, Enter or C-c */
   ttyWant('key'); /* a key from /dev/null: none ever comes */
   pipeWait();
+  var all=!!(o&&o.all);
   return new Promise(function(res){
     var h=hold(),got=function(k){
-      if(k.length!==1&&k!=='Enter'&&k!=='C-c')return;
-      KEYS=null;letGo(h);
+      if(!all&&k.length!==1&&k!=='Enter'&&k!=='C-c')return;
+      KEYS=all?ahead():null;letGo(h); /* a program that reads every key: what is typed before its next read waits for it, as the tty's input queue kept it */
       if(k==='C-c'&&!trap){leavePrompt();interrupt();res(k);return}
       if(k.length===1&&!quiet)atCursor(TELE.on?ttPrint(k):k);
       var ln=quiet&&cursor.parentNode;
@@ -1037,7 +1273,8 @@ function readKey(p,trap,quiet){ /* one keypress, no return needed. Call it from 
       if(ln&&ln===out.lastElementChild)OPEN=ln;
       res(k);
     };
-    h.show=function(){if(quiet&&!p&&OPEN&&OPEN===out.lastElementChild)JOIN=OPEN;showPrompt(p==null?'':p,'read');KEYS=got};
+    got.all=all;
+    h.show=function(){if(quiet&&!p&&OPEN&&OPEN===out.lastElementChild)JOIN=OPEN;var A=AHEAD.splice(0);showPrompt(p==null?'':p,'read');KEYS=got;if(all&&A.length){AHEAD=A.slice(1);got(A[0])}};
     h.hide=h.kill=function(){if(KEYS===got){KEYS=null;leavePrompt()}};
     h.show();
   });
@@ -1051,16 +1288,18 @@ var HIDE=false,READ=null,TRAP=false,INT='\u0003',RO={}; /* a program is waiting 
 function readLine(p,trap,hidden,o){ /* one line from the keyboard, or null at ^D or ^C. Call it from inside a queued step.
                               trap: the program deals with ^C itself, and gets INT. o: {esc: the echo of ESCAPE, which then ends
                               the line, given with \u001b at its end (a program that takes ESCAPE as a break character);
-                              tab: what Tab puts in the line (a tab, unless given); watch(line): told of each change to the line as it is typed} */
+                              tab: what Tab puts in the line (a tab, unless given); watch(line): told of each change to the line as it is typed;
+                              rev: the prompt in reverse video, as a program that writes standout (smso, rmso) around it} */
   if(ttyWant('input')||pipeWait())return Promise.resolve(null); /* a background job's /dev/null; a writer waiting here lets its reader read */
   return new Promise(function(res){
     var h=hold(),got=function(v){letGo(h);res(v)};
-    h.show=function(){READ=got;TRAP=!!trap;HIDE=!!hidden;RO=o||{};showPrompt(p==null?'':p,'read')};
+    h.show=function(){READ=got;TRAP=!!trap;HIDE=!!hidden;RO=o||{};showPrompt(p==null?'':p,'read',RO.rev)};
     h.hide=h.kill=function(){if(READ===got){READ=null;leavePrompt()}};
     h.show();
   });
 }
-function endRead(v){if(READ&&bufNode&&MODE==='read')finishRead(v)} /* the line ended by the program, not by a key: what has been typed stays on the glass */
+function endRead(v){if(READ&&bufNode&&MODE==='read'){var ln=bufBox(bufNode).parentNode;finishRead(v);if(ln&&ln===out.lastElementChild)OPEN=JOIN=ln}} /* the line ended by the program, not by a key (an alarm): what has been typed stays on the glass,
+                                                                    and as no RETURN was typed the terminal echoed no newline, so what comes next goes on in that line (the tty driver echoes only what is typed: unverified (source)) */
 function ask(p,then,trap,hidden,o){ /* readLine, then carry on with what was typed */
   var l;
   queue(function(){return readLine(p,trap,hidden,o).then(function(x){l=x})});
@@ -1078,7 +1317,8 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
   });
   /* content wider than the glass: a sideways drag pans the view, and the next key or a resize goes back to following the cursor */
   var U=-1,cw=8,view={at:0,max:0},next=null,drag=null,glide=0;
-  var mine=function(k){if(U>=0){follow();again()}keys(k)},h=hold(),shut=false;KEYS=mine;
+  var mine=function(k){if(U>=0){follow();again()}keys(k)},h=hold(),shut=false,ctx=inner;KEYS=mine; /* ctx: the step the program runs in, where what it starts (S.capture, S.shell) runs */
+  mine.all=!!keys.all; /* keys.all: it takes Home, End, Delete, Insert, the function keys and Alt (M-x) too */
   h.hide=function(){h.off=true;if(KEYS===mine)KEYS=null;el.remove();edge.forEach(function(d){d.hidden=true});out.style.display='';term.scrollTop=term.scrollHeight;T.forEach(halt)}; /* off the glass, kept as it is: a stopped process, whose timers wait */
   h.show=function(){if(shut)return;h.off=false;T.forEach(arm);term.appendChild(el);out.style.display='none';term.classList.remove('idle');KEYS=mine;size();again()};
   h.kill=function(){S.close()};h.out=true;
@@ -1137,6 +1377,22 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
       T.splice(i,1);halt(t);
     },
     onThrow:null,
+    capture:function(cmd,input,then){ /* cmd run as a child while the screen stays up, reading input (lines, or null for none): then(the lines it printed). nano's ^T, vi's !! */
+      var was=inner;inner=ctx;
+      try{capture(cmd,function(L){guard(function(){then(L)})},input)}finally{inner=was}
+    },
+    shell:function(cmd,then,o){ /* the screen put aside for cmd, which has the terminal: o.before (lines), its output, o.after, then o.prompt (vi's
+                                   "Press ENTER or type command to continue") waits for a key, and the screen comes back: then(key) */
+      o=o||{};var was=inner,k=null;inner=ctx;
+      try{
+        queue(function(){h.hide();letGo(h)});
+        if(o.before)queue(function(){say(o.before)});
+        queue(function(){execLine(cmd)});
+        if(o.after)queue(function(){say(o.after)});
+        if(o.prompt)queue(function(){return readKey(o.prompt,true,false,{all:true}).then(function(x){k=x})});
+        queue(function(){if(shut)return;TTYH=h;h.show();if(then)guard(function(){then(k)})},true);
+      }finally{inner=was}
+    },
     close:function(){
       if(shut)return;shut=true;letGo(h);
       while(T.length)S.cancel(T[0]);
@@ -1149,9 +1405,9 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
   function guard(fn){try{fn()}catch(e){if(S.onThrow)S.onThrow(e);else throw e}}
   function arm(t){if(t.id!=null)return;if(t.every)t.id=setInterval(t.fn,t.ms);else{var ms=t.left!=null?t.left:t.ms;t.due=performance.now()+ms;t.id=setTimeout(t.fn,ms)}}
   function halt(t){if(t.id==null)return;if(t.every)clearInterval(t.id);else{clearTimeout(t.id);t.left=Math.max(0,t.due-performance.now())}t.id=null}
-  function styledRow(d,t,c){ /* \u0005 and a hex digit starts a run in that class, \u0005 and anything else ends it; c: the cursor's column, or -1 */
+  function styledRow(d,t,c){ /* \u0005 and a hex digit (or kMark's U+E001-U+E00F) starts a run in that class (those classes), \u0005 and anything else ends it; c: the cursor's column, or -1 */
     var runs=[],k='',col=0;
-    t.replace(/\u0005([\s\S]?)|[^\u0005]+/g,function(m,x){if(m.charAt(0)==='\u0005')k=/^[0-9a-f]$/i.test(x)?'k'+x.toLowerCase():'';else runs.push({k:k,t:m});return ''});
+    t.replace(/\u0005([\s\S]?)|[^\u0005]+/g,function(m,x){if(m.charAt(0)==='\u0005')k=kCls(x);else runs.push({k:k,t:m});return ''});
     if(c>=0){var vis=runs.reduce(function(n,u){return n+u.t.length},0);if(vis<=c)runs.push({k:'',t:' '.repeat(c-vis+1)})}
     runs.forEach(function(u){
       function put(txt,cur){if(!txt)return;var n;if(cur||u.k){n=document.createElement('span');n.className=cur?'fcur':u.k;n.textContent=txt}else n=document.createTextNode(txt);d.appendChild(n)}
@@ -1217,7 +1473,7 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
   return S;
 }
 function program(make,o){ /* a full-screen program: make(S,done) returns its {feed,draw}, and resize if that differs from draw.
-   o.tty: its name, and it refuses a pipe; o.fit: [cols,rows] it is fitted to before make and at each resize (o.min, o.clamp as S.fit) */
+   o.all: it gets every key (see fullscreen); o.tty: its name, and it refuses a pipe; o.fit: [cols,rows] it is fitted to before make and at each resize (o.min, o.clamp as S.fit) */
   o=o||{};
   if(o.tty&&SINK){typeLine(o.tty+': needs a terminal','err');return}
   var who=CURRENT,crashed=false;
@@ -1226,7 +1482,8 @@ function program(make,o){ /* a full-screen program: make(S,done) returns its {fe
       var V,S;
       function crash(e){if(crashed)return;console.error(e);crashed=true;S.close();res()} /* never leave a dead screen up */
       function fit(){if(o.fit)S.fit(o.fit[0],o.fit[1],o)}
-      S=fullscreen(function(k){try{V.feed(k)}catch(e){crash(e)}},function(){try{fit();if(V.resize)V.resize();else V.draw()}catch(e){crash(e)}},function(){try{V.draw()}catch(e){crash(e)}});
+      var kf=function(k){try{V.feed(k)}catch(e){crash(e)}};kf.all=!!o.all; /* o.all: Home, End, Delete, Insert, F1 to F12 and Alt keys too */
+      S=fullscreen(kf,function(){try{fit();if(V.resize)V.resize();else V.draw()}catch(e){crash(e)}},function(){try{V.draw()}catch(e){crash(e)}});
       S.onThrow=crash;
       fit();
       try{V=make(S,res)}catch(e){crash(e)}
@@ -1245,17 +1502,34 @@ function input(names,done){ /* the lines a command works on: named files, else i
     names.forEach(function(x){
       var n=unread(find(x));
       if(!n||n.type==='d'||n.prot)PROFILE.bash?gnuOops(x,n):oops('',x,n,CURRENT+": can't open "+x);
-      else{var T=textOf(n),J=L.open&&T.length?L.slice(0,-1).concat([L[L.length-1]+T[0]],T.slice(1)):L.concat(T);J.open=T.length?T.open:L.open;L=J} /* cat a b: b goes on in a's last line when a has no newline at its end */
+      else{var T=textOf(n),J=L.open&&T.length?L.slice(0,-1).concat([L[L.length-1]+T[0]],T.slice(1)):L.concat(T);J.open=T.length?T.open:L.open;J.raw=L.raw||T.raw;L=J} /* cat a b: b goes on in a's last line when a has no newline at its end */
     });
     done(L);
     return;
   }
-  if(STDIN){var R=STDIN.splice(0);R.open=!!STDIN.open&&R.length>0;STDIN.open=false;done(R);return} /* it reads the rest: a read after it, or the next round of a read loop, finds nothing */
+  if(STDIN){var R=STDIN.splice(0);R.open=!!STDIN.open&&R.length>0;if(STDIN.raw)R.raw=true;STDIN.open=false;done(R);return} /* it reads the rest: a read after it, or the next round of a read loop, finds nothing */
   var got=[];
   queue(function(){
     return (function more(){return readLine().then(function(l){if(l===null)return;got.push(l);return more()})})();
   });
   queue(function(){done(got)});
+}
+function zeroDev(n){return !!n&&n.type==='c'&&!!n.dev&&pathOf(n)==='/dev/zero'} /* /dev/zero: as many NUL bytes as are read, without end */
+function zeroFlow(limit){ /* limit NUL bytes read from /dev/zero and written out (Infinity: read to its end, which never comes). On the terminal
+   or into a device such as /dev/null they show as nothing, so what is left is the wait, until ^C. Into a pipe in pieces, with the page's turn
+   between them, as yes writes: past 64K of them for ever the reader has what it needs and the writer is ended (SIGPIPE). Into a file, until
+   the disk is full: the write that does not fit fails (ENOSPC), and the program says so and ends with status 1. A limit past 4M stops there (dd's own) */
+  if(!(limit>0))return;
+  var f=SINK&&SINK.file!==undefined?find(SINK.file,true):null,dev=!!f&&!!f.dev&&!f.disk;
+  if(!SINK||dev){if(limit===Infinity)(function more(){queue(function(){return sleep(6e4)});queue(more)})();return}
+  var room=SINK.file!==undefined&&!f||f&&!f.dev?Math.max(0,DISK-(f?bsize(textOf(f)):0)-bsize(SINK)):Infinity; /* what the disk has left for it */
+  var sent=0,all=Math.min(limit===Infinity&&room===Infinity?65536:limit,4194304,room);
+  (function more(){
+    var k=Math.min(4096,all-sent);
+    if(k>0)typeLine('\0'.repeat(k),null,null,{open:true,raw:true});sent+=k;
+    queue(function(){if(sent%65536===0)return sleep(0)});
+    queue(function(){if(sent<all){more();return}if(limit>room){sayFull(undefined,SINK.file);STATUS=1;return}if(limit===Infinity){STATUS=141;SIGLIVE=true}});
+  })();
 }
 
 /* ---------- shell state ---------- */
@@ -1278,6 +1552,8 @@ function monDay(d){return MONS[d.getMonth()]+' '+String(d.getDate()).padStart(2,
 function short(d){return monDay(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())}
 function ctime(d){return DAYS[d.getDay()]+' '+short(d)+':'+p2(d.getSeconds())}
 function dateLine(d,z){return ctime(d)+(z?' '+z:'')+' '+d.getFullYear()} /* what date(1) prints: ctime, the zone, the year */
+function zoneNum(d){var o=-d.getTimezoneOffset();return (o<0?'-':'+')+p2(Math.floor(Math.abs(o)/60))+p2(Math.abs(o)%60)} /* the zone as +hhmm */
+function mailSent(){return new Date((ST.login||now()).getTime()-36e5*3)} /* when the owner's letter was sent: three hours before this login, as SET-UP's page has it */
 var FD=(function(){var d=new Date(ST.login.getTime()-864e5);d.setHours(21,41,0,0);return d})(); /* home files: last night */
 var SD=(function(){ /* system files: the machine's install date (installed: 1979-01-01 00:01) */
   var m=PROFILE.installed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
@@ -1291,8 +1567,9 @@ function lsdate(d){ /* as ls does it: older than six months shows the year inste
 function mk(type,name,o){
   var n={type:type,name:name,owner:OWNER,date:FD,prot:false,bin:false,body:null,size:0,mode:null,dev:null,
     kids:type==='d'?Object.create(null):null,parent:null};
-  return Object.assign(n,o);
+  n=Object.assign(n,o);n.seq=++NSEQ;return n; /* seq: when it was made, for the order a directory holds its names in (diskNames) */
 }
+var NSEQ=0,BOOTSEQ=Infinity; /* each name made or removed counts one; BOOTSEQ: the count once the machine's own files are made */
 var ROOT=mk('d','',{owner:'root',date:SD});ROOT.parent=ROOT;
 function parts(p){return p.split('/').filter(Boolean)}
 var HASLATER=false; /* some file's text comes with a program that loads only when first run (laterText) */
@@ -1312,7 +1589,10 @@ function put(abs,type,o){ /* create a node, making any missing parent folders */
 function home(p){return p.charAt(0)==='/'?p:p.slice(0,2)==='~/'?ST.home+p.slice(1):ST.home+'/'+p}
 function norm(p){ /* absolute path; handles ~, . and .. */
   p=PROFILE.fold(p);
-  if(PROFILE.dos)p=p.replace(/^[a-z]:/,'').replace(/\\/g,'/');
+  if(PROFILE.dos){ /* a drive letter: the machine's PH.drive(name) says where that drive's name is in the tree (A:'s diskette); else C: is the tree */
+    var dq=/^[a-z]:/i.test(p)&&PH.drive?PH.drive(p):null;
+    p=(typeof dq==='string'?PROFILE.fold(dq):p.replace(/^[a-z]:/i,'')).replace(/\\/g,'/');
+  }
   if(PROFILE.noUnix&&(p==='~'||p.slice(0,2)==='~/'))p=ST.home+p.slice(1); /* the Unix shells work ~ out themselves, where they had it */
   var s=p.charAt(0)==='/'?[]:parts(ST.cwd);
   parts(p).forEach(function(x){if(x==='..')s.pop();else if(x!=='.')s.push(x)});
@@ -1320,16 +1600,14 @@ function norm(p){ /* absolute path; handles ~, . and .. */
 }
 function pathOf(n){var s=[];while(n!==ROOT){s.unshift(n.name);n=n.parent}return '/'+s.join('/')}
 function find(p,exact,locks,nofollow,hops){ /* node or null; nobody gets through a locked folder, nor one whose mode keeps them from searching it.
-                           exact (for building the tree): full names only, locks ignored, unless locks. A symbolic link on the way is
+                           exact (for building the tree): locks ignored, unless locks. A name is only that name: cat photo01 does not
+                           find photo01.pic (the machines with default extensions, DOS, CP/M, VMS, TOPS-20, add them themselves). A symbolic link on the way is
                            followed (namei), from the folder it is in; the last name's too, unless nofollow (lstat). Too many: ELOOP */
+  if(p===''&&PH.debian)return null; /* Linux: an empty name is no file at all (ENOENT); elsewhere it stays the directory one is in */
   var s=parts(norm(p)),n=ROOT;
   for(var i=0;i<s.length;i++){
     if(n.type!=='d'||((n.prot||!may(n,'x'))&&(!exact||locks)))return null;
     var k=has(n.kids,s[i])?n.kids[s[i]]:null;
-    if(!k&&!exact&&i===s.length-1){ /* cat photo01 finds photo01.pic */
-      var like=Object.keys(n.kids).sort().filter(function(x){return x.charAt(0)!=='.'&&x.split('.')[0]===s[i]})[0];
-      if(like!==undefined)k=n.kids[like];
-    }
     if(!k)return null;
     if(k.type==='s'&&(i<s.length-1||!nofollow)){
       if((hops||0)>=(PROFILE.bash?40:8))return null; /* Linux's MAXSYMLINKS 40, 4.3BSD's 8 */
@@ -1366,15 +1644,62 @@ function whyNot(p,plain){ /* why stat(p) failed: a locked folder on the way, a f
   return /\/$/.test(p)&&find(p)?'Not a directory':'No such file or directory';
 }
 function named(p){return find(p,true,true)} /* what a program opens by its full name: not through a locked folder either */
-function textOf(n){var B=body(n)||[],T=B.map(function(l){return plain(lineOf(l)[0])});T.open=!!B.open&&T.length>0;return T} /* open: no newline at its end */
+function textOf(n){ /* open: no newline at its end. raw: the file's bytes as a program wrote them, which are its lines exactly */
+  if(typeof n.raw==='string'){var R=splitLines(n.raw);R.raw=true;return R}
+  var B=body(n)||[],X=B.map(function(l){return lineOf(l)[0]}),raw=B.raw||X.some(function(x){return isData(x)}); /* with no line of data, strip() is plain() for each */
+  var T=X.map(function(x){return raw?String(x):plain(x)});T.open=!!B.open&&T.length>0;if(raw)T.raw=true;return T;
+}
 function joinLines(L){return L.length?L.join('\n')+(L.open?'':'\n'):''} /* lines as one stream of bytes: each with its newline, but for an open last one */
+function splitLines(s){var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;return R} /* joinLines undone: a stream's lines, open when it does not end with a newline */
 function shQuote(w){return /^[\w\/.,:=+%@-]+$/.test(w)?w:"'"+w.replace(/'/g,"'\\''")+"'"} /* a word as sh reads it back: in ' ' unless it needs none */
 function detab(l){var o='';for(var i=0;i<l.length;i++){var c=l.charAt(i);o+=c==='\t'?' '.repeat(ttTab(o.length)):c}return o} /* a line's tabs as XTABS sends them: spaces to each eighth column */
 function fileBytes(n){return typeof n.raw==='string'?n.raw:joinLines(textOf(n))} /* a file's contents as read(2) gives them; raw: what ed wrote with a key, its bytes as they are */
+function progOf(n){return n.prog||n.name} /* the program a file holds: its own name, or the one it was copied from */
 function isScript(n){return n.type==='f'&&/x/.test(n.mode||'')&&n.body}
 function dirOf(abs){return abs.slice(0,abs.lastIndexOf('/'))||'/'}
 function nameOf(p){return p.replace(/\/+$/,'').split('/').pop()} /* the last name in a path, a / after it or not */
-function unlink(abs){delete find(dirOf(abs),true).kids[abs.split('/').pop()]} /* the name abs (a symbolic link's own) goes from its folder */
+function unlink(abs){unkid(find(dirOf(abs),true),abs.split('/').pop())} /* the name abs (a symbolic link's own) goes from its folder */
+function unkid(d,k){if(!d||!d.kids||!has(d.kids,k))return;delete d.kids[k];(d.gone||(d.gone=[])).push({k:k,s:++NSEQ})} /* the name k goes from folder d, noted for diskNames */
+/* 4.3BSD's directories as its disk keeps them (ufs_namei.c direnter, dirremove): entries in 512-byte blocks, each 8 bytes and its name
+   with its NUL rounded up to 4. A new name goes after the first entry with that much room to spare (or in a block's empty first entry),
+   else in a new block; a name removed gives its room to the entry before it in its block, or leaves the block's first entry empty.
+   ls -f lists them in that order. What the tape put there goes in the order the machine gives (PH.diskOrder: path to names), what
+   has been made since in turn, as it was made and removed */
+function dsize(k){return 8+((k.length+4)&~3)}
+function diskAdd(E,k){
+  var need=dsize(k);
+  for(var i=0;i<E.length;i++){
+    var e=E[i],used=e.k===null?0:dsize(e.k);
+    if(e.len-used<need)continue;
+    if(e.k===null)e.k=k;else{E.splice(i+1,0,{k:k,len:e.len-used});e.len=used}
+    return;
+  }
+  E.push({k:k,len:512});
+}
+function diskDel(E,k){
+  for(var i=0,off=0;i<E.length;off+=E[i].len,i++){
+    if(E[i].k!==k)continue;
+    if(off%512===0)E[i].k=null;else{E[i-1].len+=E[i].len;E.splice(i,1)}
+    return;
+  }
+}
+function diskNames(n){ /* the names in folder n, . and .. first, in the order its directory has them */
+  var D=n.disk;
+  if(!D){
+    var tape=((PH.diskOrder||{})[pathOf(n)]||'').split(' '),TI=new Map(),at=function(k){return TI.has(k)?TI.get(k):tape.length};
+    tape.forEach(function(k,i){if(!TI.has(k))TI.set(k,i)});
+    D=n.disk={e:[],seen:BOOTSEQ};
+    ['.','..'].concat(Object.keys(n.kids).filter(function(k){return n.kids[k].seq<=BOOTSEQ}).sort(function(x,y){return at(x)-at(y)||n.kids[x].seq-n.kids[y].seq})).forEach(function(k){diskAdd(D.e,k)});
+  }
+  var ev=(n.gone||[]).filter(function(g){return g.s>D.seen});
+  Object.keys(n.kids).forEach(function(k){if(n.kids[k].seq>D.seen)ev.push({k:k,s:n.kids[k].seq,add:true})});
+  var have=new Set(D.e.map(function(e){return e.k})); /* the names the directory holds now */
+  ev.sort(function(x,y){return x.s-y.s}).forEach(function(e){if(e.add){if(!have.has(e.k)){diskAdd(D.e,e.k);have.add(e.k)}}else if(!has(n.kids,e.k)){diskDel(D.e,e.k);have.delete(e.k)}});
+  D.seen=NSEQ;n.gone=[];
+  D.e.filter(function(e){return e.k!==null&&e.k!=='.'&&e.k!=='..'&&!has(n.kids,e.k)}).forEach(function(e){diskDel(D.e,e.k);have.delete(e.k)}); /* gone some other way */
+  Object.keys(n.kids).sort().forEach(function(k){if(!have.has(k)){diskAdd(D.e,k);have.add(k)}}); /* a second name (ln) for something older */
+  return D.e.filter(function(e){return e.k!==null}).map(function(e){return e.k});
+}
 function symlink(at,to,mode){put(at,'s',{sym:to,owner:ST.user,date:now(),mode:mode,size:to.length})} /* a symbolic link at at to to, its mode as the system makes them */
 function sys(p,type,o){return put(p,type,Object.assign({owner:'root',date:SD},o))} /* a file of the system's own */
 function hash(s,mod){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%mod;return h}
@@ -1401,7 +1726,7 @@ function globRe0(p,flags){
     else if(c==='['&&(b=brk(p,i,false))){o+=b.src;i=b.end}
     else o+=c.replace(/[.+^${}()|\\[\]\/]/g,'\\$&');
   }
-  return new RegExp('^'+o+'$',flags);
+  return safeRe('^'+o+'$',flags); /* safeRe: *a*a*a*a*b against a long word cannot freeze the page */
 }
 function brk(p,i,bs){ /* the [...] at p[i] as a RegExp: {src, end: where its ] is}, or null when nothing closes it and the [ is itself. bash: a ! or ^
   first takes what is not in it, a ] first (after that) is one of the set, and [:class:]; bs: \x is x. System V's sh: the ! too. V7's sh and 4.3BSD's
@@ -1477,64 +1802,113 @@ function mayPut(up,dir){ /* the folder part of canWrite (dir: the folder up name
   if(isRoot()||/^drwxrwxrw[xt]$/.test(dir.mode||'')||ST.home==='/'||at===ST.home)return true;
   return OWNED?dir.owner===ST.user&&modeOf(dir).charAt(2)==='w'&&may(dir,'x'):at.indexOf(ST.home+'/')===0; /* Unix: a folder of yours you may write in, so not the site owner's (dr-xr-xr-x); elsewhere, anything in the home */
 }
+function old0raw(ex,append){return ex&&append&&typeof ex.raw==='string'} /* appending to a file of bytes keeps it one */
 var DISK=4194304; /* the most a file may hold, in bytes: cat f >> f in a loop fills the disk, not the browser */
 function writeFile(p,lines,append,hop){ /* false if it cannot be written */
+  if(p===''&&PH.debian)return false; /* Linux: an empty name is no file at all (ENOENT) */
   var abs=norm(p),ex=find(abs,true),l=!ex&&find(abs,true,false,true);
   if(l&&l.type==='s')return (hop||0)<8&&writeFile(l.sym.charAt(0)==='/'?l.sym:dirOf(abs)+'/'+l.sym,lines,append,(hop||0)+1); /* a link to nothing: open(2) makes what it names */
+  if(ex&&ex.dev&&ex.disk&&PROFILE.destroy&&PH.wreck.disk){ /* a disk, on a machine that can be wrecked: what its mode lets write onto it goes onto it (nothing, for > alone) */
+    if(!may(ex,'w'))return false;
+    if(lines.length)PH.wreck.disk(ex,abs,lines);
+    return true;
+  }
   if(ex&&ex.dev)return !ex.prot; /* /dev/null and friends swallow it */
   if(ex&&(ex.type==='d'||ex.prot||ex.parent.prot||!mayWrite(ex))||(ex&&OWNED?named(abs)!==ex:!mayPut(dirOf(abs),find(dirOf(abs)))))return false; /* on Unix a file that is there (and reached through no locked folder) takes what the file allows; its folder counts only for making one */
-  var old=ex&&append?textOf(ex):[],L=old.open&&lines.length?old.slice(0,-1).concat([old[old.length-1]+plain(lineOf(lines[0])[0])],lines.slice(1)):old.concat(lines); /* after a last line with no newline, what comes goes on in it */
+  var raw=!!lines.raw||!!old0raw(ex,append)||lines.some(function(l){return isData(lineOf(l)[0])}); /* bytes: the file holds them as they are (n.raw) */
+  var old=ex&&append?textOf(ex):[],L=old.open&&lines.length?old.slice(0,-1).concat([old[old.length-1]+strip(lineOf(lines[0])[0],raw)],lines.slice(1)):old.concat(lines); /* after a last line with no newline, what comes goes on in it */
   L.open=lines.length?!!lines.open:old.open;
   if(bsize(L)>DISK){ /* what fits goes in, and the rest is lost, the way a full disk did it */
     for(var i=0,n=0;n+lineOf(L[i])[0].length+1<=DISK;i++)n+=lineOf(L[i])[0].length+1;
     L=L.slice(0,i);L.open=false;
-    typeLine(diskFull(),'err');
+    sayFull(undefined,abs);
   }
   if(!ex)ex=put(abs,'f',{body:L,owner:ST.user,date:now(),mode:newMode('f')});
   else{ex.body=L;ex.size=0;ex.date=now();delete ex.raw} /* raw: the bytes an encrypting ed wrote (commands/ed.js), no longer them */
-  WROTE.set(ex,{by:CURRENT,at:++WROTE.n}); /* who wrote it last: the disk-full message names them */
+  if(raw){var RL=L.map(function(l){return lineOf(l)[0]});RL.open=L.open;ex.raw=joinLines(RL);ex.body=RL} /* data: its bytes, read back as they were written */
+  WROTE.set(ex,{by:CURRENT,at:++WROTE.n,path:abs}); /* who wrote it last: the disk-full message names them */
+  if(B43&&lines.length&&!isRoot()&&ex.mode&&/[sS]/.test(ex.mode.charAt(3)+ex.mode.charAt(6)))ex.mode=modeText(modeBits(ex.mode)&~3072); /* 4.3BSD's rwip(): a write by anyone but root takes off the set-user-ID and set-group-ID bits (sys_inode.c) */
   return true;
 }
 function newMode(type){ /* what creat(2) and mkdir make on V7: 0666 or 0777 less the umask (undefined elsewhere: modeOf's own) */
   if(!V7M&&!B43&&!IRX&&!PROFILE.bash)return undefined; /* 4.3BSD's and IRIX's: the umask its csh and sh set, 022 at login; Debian's, the umask bash has (the machine sets it) */
-  var m=(type==='d'?511:438)&~V7.umask,r='rwxrwxrwx',o=type==='d'?'d':'-';
-  for(var i=0;i<9;i++)o+=m&(256>>i)?r.charAt(i):'-';
-  return o;
+  return modeText((type==='d'?511:438)&~V7.umask,type==='d'?'d':'-');
 }
 var WROTE=new WeakMap();WROTE.n=0;
-function diskFull(by){ /* by: the program whose write did not fit (else the command now) */
+function diskFull(by,path){ /* the lines a write that did not fit gets. by: the program whose write it was (else the command now); path: the file */
   if(by===undefined)by=CURRENT;
-  return PROFILE.diskFull||(PROFILE.dcl?'%SYSTEM-F-EXDISKQUOTA, disk quota exceeded':PROFILE.dos?'Insufficient disk space':
-    PROFILE.perror||PROFILE.csh||PROFILE.bash?(by?by+': ':'')+'write error: No space left on device':'no space on dev 6/0'); /* V7's kernel (prdev): root on hp0, block major 6 in conf/c.c */
+  if(PROFILE.diskFull)return PROFILE.diskFull; /* the machine's or site's "disk full:" (each DCL and DOS-style machine sets its own) */
+  var nm=path?(path.indexOf(ST.cwd+'/')===0&&ST.cwd!=='/'?path.slice(ST.cwd.length+1):path):''; /* the name as typed, near enough: from here, or from / */
+  var own=PH.diskFull&&PH.diskFull(by,nm,path); /* the machine's own words for it (PH.diskFull(program, name, path): the lines, or nothing for these below) */
+  if(typeof own==='string')return own;
+  return PROFILE.perror||PROFILE.csh?(by?by+': ':'')+'write error: No space left on device':'no space on dev 6/0'; /* V7's kernel (prdev): root on hp0, block major 6 in conf/c.c */
 }
-function bsize(L){return L.reduce(function(n,l){return n+lineOf(l)[0].length+1},0)-(L.open&&L.length?1:0)}
+function efsDir(N){ /* IRIX's EFS directory (sys/fs/efs_dir.h, as Linux's fs/efs/efs.h reads it): 512-byte blocks, each a 2-byte magic 0xBEEF,
+                       firstused and the count of slots, a byte each, then a byte for each slot (its entry's offset over 2); the entries
+                       packed down from the block's end, each a 4-byte inode (big-endian), a length byte and the name, to an even length.
+                       The blocks, each [names] */
+  var B=[[]],used=4;
+  N.forEach(function(nm){
+    var sz=1+(5+nm.length+1&~1);
+    if(used+sz>512){B.push([]);used=4}
+    B[B.length-1].push(nm);used+=sz;
+  });
+  return B;
+}
+function sayFull(by,path){diskFull(by,path).split('\n').forEach(function(l){typeLine(l,'err')})}
+function bsize(L,raw){ /* a file's size: a byte a character, or the machine's own reckoning of its bytes when it has one (Debian's: UTF-8).
+                          V7, 4.3BSD and IRIX: a character past ASCII is the bytes of its UTF-8, as the terminal sent them and wc -c counts
+                          them; raw: what a program wrote as bytes, a character each */
+  var B=PH.debian&&PH.debian.bytesOf,u=!raw&&(V7M||B43||IRX),wide=false,strs=true,n=0;
+  for(var i=0;i<L.length;i++){
+    var l=L[i],t=lineOf(l)[0];
+    if(typeof l!=='string')strs=false;
+    n+=t.length+1;
+    if(/[^\x00-\x7f]/.test(t)){if(typeof l==='string')wide=true;if(u)n+=utf8Len(t)-t.length}
+  }
+  if(B&&wide&&strs)return B(L).length;
+  return n-(L.open&&L.length?1:0);
+}
+function utf8Len(s){var n=0;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c<128)n++;else if(c<2048)n+=2;else if(c>=0xd800&&c<0xdc00&&i+1<s.length&&/[\udc00-\udfff]/.test(s.charAt(i+1))){n+=4;i++}else n+=3}return n} /* a lone half of a pair: U+FFFD's three */
 function body(n){return typeof n.body==='function'?n.body():n.body}
 function fsize(n){
   if(n.type==='d'){
+    if(IRX)return 512*efsDir(['.','..'].concat(Object.keys(n.kids))).length; /* EFS: whole 512-byte directory blocks */
     if(!B43)return 16*(Object.keys(n.kids).length+2); /* V7's: a 16-byte slot for each name, . and .. too */
     var b=['.','..'].concat(Object.keys(n.kids)).reduce(function(t,k){return t+8+((k.length+4)&~3)},0); /* 4.3BSD's file system (dir.h DIRSIZ): 8 bytes and the name, to a multiple of 4, in whole 512-byte blocks (DIRBLKSIZ) */
     return 512*Math.ceil(b/512);
   }
   if(n.dev)return 0;
-  return n.size||(n.body?bsize(body(n)):0);
+  return n.size||(n.body?bsize(body(n),!!n.raw):0);
 }
 function modeOf(n){
   if(n.mode)return n.mode;
   if(n.type==='d')return n.prot?'drwx------':'drwxr-xr-x';
   return n.prot?'-rw-------':n.bin?'-rwxr-xr-x':'-rw-r--r--';
 }
-function octMode(n){ /* a file's mode as an octal number, as %o prints st_mode's permission bits: 444, 4755 */
-  var m=modeOf(n),v=0;
+function octMode(n){return modeBits(modeOf(n)).toString(8)} /* a file's mode as an octal number, as %o prints st_mode's permission bits: 444, 4755 */
+function modeBits(m){ /* a mode string's permission bits, set-id and sticky ones too: -rwsr-xr-x is 04755 */
+  var v=0;
   for(var i=1;i<10;i++)if(!/[-ST]/.test(m.charAt(i)))v|=1<<(9-i);
   if(/[sS]/.test(m.charAt(3)))v|=2048;if(/[sS]/.test(m.charAt(6)))v|=1024;if(/[tT]/.test(m.charAt(9)))v|=512;
-  return v.toString(8);
+  return v;
+}
+function modeText(m,t){ /* permission bits as ls shows them, after the type letter t ('-' when none): 04755 is -rwsr-xr-x */
+  var r='rwxrwxrwx',o=[t||'-'];
+  for(var i=0;i<9;i++)o.push(m&(256>>i)?r.charAt(i):'-');
+  if(m&2048)o[3]=o[3]==='x'?'s':'S';if(m&1024)o[6]=o[6]==='x'?'s':'S';if(m&512)o[9]=o[9]==='x'?'t':'T';
+  return o.join('');
 }
 function links(n){return n.type!=='d'?1:2+Object.keys(n.kids).filter(function(k){return n.kids[k].type==='d'}).length}
 function svRow(name,n,o){ /* IRIX's ls -l (SVR3.1's ls.c pentry()): the mode, %4d links, %-9.9s the owner and %-9.9s the group (-o the owner only, -g the group
                               only, -n their numbers), %7ld the size (a device's %3d,%3d), the date, the name. The group is the owner's in /etc/passwd */
   o=o||{own:true,grp:true};
-  var pw=colonRows('/etc/passwd').filter(function(r){return r[0]===n.owner})[0],uid=pw?pw[2]:'0',gid=n.gid!==undefined?String(n.gid):pw?pw[3]:'0',
-      gr=colonRows('/etc/group').filter(function(r){return r[2]===gid})[0],own=o.num?uid:n.owner,grp=o.num?gid:gr?gr[0]:gid;
+  var k=n.owner+'\0'+n.gid,id=o.ids&&o.ids.get(k); /* ids: one ls's lookups, made once for each owner and group */
+  if(!id){
+    var pw=pwnam(n.owner),gid=n.gid!==undefined?String(n.gid):pw?pw[3]:'0',gr=colonRows('/etc/group').filter(function(r){return r[2]===gid})[0];
+    id={uid:pw?pw[2]:'0',gid:gid,gn:gr?gr[0]:gid};if(o.ids)o.ids.set(k,id);
+  }
+  var own=o.num?id.uid:n.owner,grp=o.num?id.gid:id.gn;
   var sz=n.dev?String(n.dev[0]).padStart(3)+','+String(n.dev[1]).padStart(3):String(fsize(n)).padStart(7);
   return [modeOf(n)+String(links(n)).padStart(4)+' '+(o.own?String(own).slice(0,9).padEnd(9):'')+(o.grp?String(grp).slice(0,9).padEnd(9):'')+sz+' '+lsdate(n.date)+' '+name+(n.type==='s'?' -> '+n.sym:''),n.prot?'dim':''];
 }
@@ -1555,9 +1929,8 @@ function page(names,what,syn,desc,bugs,sec){
   names.forEach(function(n){MAN[n]=p});
   return p;
 }
-/* the terminal's own words (help, about, fill ...) and the site's text commands: the terminal answers them on every
-   machine, so help lists them apart on the machines that have man, and their manual pages say so. A word with a
-   program file is the machine's. */
+/* the terminal's own commands (terminal: true, with no program file) are listed apart on SET-UP's HELP page on the machines
+   that have man, and their manual pages say so. A word with a program file is the machine's. */
 var TERMSAYS='the terminal answers this, not the machine.',OWN=Object.create(null);
 function install(n,fn,noh,own){ /* later definitions of the same name win */
   CMDS[n]=fn;NOH[n]=noh;delete PATHS[n];
@@ -1576,24 +1949,22 @@ PH.defs.forEach(function(d){
   var man=typeof d.man==='function'?d.man(PROFILE):d.man; /* a page may differ by machine: given the profile */
   if(man)page(names,man.what||'',man.syn||names[0],own?(man.desc||[]).concat(['',TERMSAYS]):man.desc,man.bugs,man.sec);
 });
-/* Text commands (== command: NAME ==). They cannot take the name of a core command while
-   it is running; switch it off first ("commands: -mail") and yours takes its place.
-   "commands: -name" also removes the machine's text commands (sudo), but never the site's:
-   to remove one of yours, delete it. */
+/* A machine's text commands (== command: NAME == in its own files, such as sudo). They never take the name of a core
+   command, and "commands: -name" removes them. The site's own == command: == sections are not typed at all: they are
+   SET-UP's pages (f6), and the word is the machine's, as if they were not there. */
 var RESERVED=[];
 PH.defs.forEach(function(d){if(d.core&&d.names&&d.names[0])RESERVED.push(d.names[0])});
 PROFILE.commands.forEach(function(c){
+  if(c.site)return;
   var n=c.names.filter(function(x){
-    var off=PROFILE.off.indexOf(x)>=0;
-    if(RESERVED.indexOf(x)>=0&&!off)return false;
-    return c.site||!off;
+    return PROFILE.off.indexOf(x)<0&&RESERVED.indexOf(x)<0;
   });
   if(!n.length)return;
   var fn=function(){say(c.body)};
-  n.forEach(function(x){install(x,fn,false,c.site);delete MAN[x]}); /* replaces any built-in of that name, its manual page and program file too */
+  n.forEach(function(x){install(x,fn,false);delete MAN[x]}); /* replaces any built-in of that name, its manual page and program file too */
   if(c.help){
     HELP.push([n[0],c.help]);
-    page(n,c.help.toLowerCase(),n[0],[c.help.toLowerCase()+'.'].concat(c.site?['',TERMSAYS]:[])); /* a page made from the help text */
+    page(n,c.help.toLowerCase(),n[0],[c.help.toLowerCase()+'.']); /* a page made from the help text */
   }
 });
 Object.keys(PROFILE.man).forEach(function(k){ /* == man: NAME == sections */
@@ -1693,28 +2064,69 @@ PH.runLater=function(files,def,a,raw,w){
   queue(function(){return load(files).then(function(x){ok=x})});
   queue(function(){
     var f=CMDS[name];
-    if(!ok||f===def.run){typeLine(def.failed||name+': cannot execute','err');STATUS=1;return}
+    if(!ok||f===def.run){typeLine(def.failed||name+': cannot execute','err');var fs=def.failedStatus||1;queue(function(){STATUS=fs});return} /* failedStatus: what the machine's own failure gives (a script's exec: 127) */
     CURRENT=name;
     try{f(a,raw,w)}catch(e){console.error(e);typeLine(name+': core dumped','err')}
   });
 };
-var GONE=Symbol('HOME unset'),ENV={PATH:':/bin:/usr/bin',TERM:'p9',[GONE]:false},CSHV=Object.create(null),CSHW=Object.create(null); /* CSHV: csh's own variables, from set */
+/* ---------- what is kept in this browser, by whom ----------
+   Everything the terminal keeps is under phosphor-9/ in localStorage. The settings (SETKEYS) are the terminal's, for every
+   machine. A key that starts with a machine's id (v7/files, apple2/disk) is that machine's; any other key a machine reads
+   or writes (a game's save, rogue/scores) is noted in a list of that machine's own (id/keys), so the power button's reset
+   can clear exactly one machine's things, or every machine's. */
+var SETKEYS=['fill','effects','teletype','sound'],MID=PH.machine||'terminal',IKEY=MID+'/keys',IDX=null,RESETTING=false;
+function keyOwner(k){var f=String(k).split('/')[0];return has(PH.catalog,f)||f==='terminal'?f:null}
+function keyList(id){ /* the keys noted as machine id's */
+  var s=null;try{s=JSON.parse(localStorage.getItem('phosphor-9/'+id+'/keys'))}catch(e){}
+  return Array.isArray(s)?s.filter(function(x){return typeof x==='string'}):[];
+}
+function noteKey(k){
+  k=String(k);
+  if(SETKEYS.indexOf(k)>=0||keyOwner(k))return;
+  if(!IDX)IDX=new Set(keyList(MID));
+  if(IDX.has(k))return;
+  IDX.add(k);
+  try{localStorage.setItem('phosphor-9/'+IKEY,JSON.stringify(Array.from(IDX)))}catch(e){}
+}
+function storedKeys(){ /* every key the terminal has in this browser, without the phosphor-9/ */
+  var L=[];
+  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('phosphor-9/')===0)L.push(k.slice(11))}}catch(e){}
+  return L;
+}
+function resetKeys(all,settings){ /* what a reset clears: this machine's things or every machine's, and the settings if asked */
+  var d=location.pathname.replace(/[^\/]*$/,''),suf=d==='/'?'':':'+d,mine=new Set(keyList(MID));
+  return storedKeys().filter(function(k){
+    if(SETKEYS.indexOf(k)>=0)return settings;
+    var m=k.match(/^[^\/]+\/(?:files|damage)(:.*)?$/);
+    if(m&&(m[1]||'')!==suf)return false; /* another site's files on the same host, in another folder */
+    if(all)return true;
+    var o=keyOwner(k);
+    return o?o===MID:mine.has(k);
+  });
+}
+function resetStore(all,settings){
+  resetKeys(all,settings).forEach(function(k){try{localStorage.removeItem('phosphor-9/'+k)}catch(e){}});
+  RESETTING=true;KEEP=false; /* and nothing is saved again on the way out */
+}
+var GONE=Symbol('HOME unset'),ENV=Object.assign(Object.create(null),{PATH:':/bin:/usr/bin',TERM:'p9',[GONE]:false}),CSHV=Object.create(null),CSHW=Object.create(null); /* CSHV: csh's own variables, from set */
 Object.assign(PH,{ /* what commands and machine hooks may use */
-  profile:PROFILE,st:ST,cmds:CMDS,man:MAN,paths:PATHS,help:function(){return HELP.slice()},own:function(n){return has(OWN,n)},
+  profile:PROFILE,st:ST,cmds:CMDS,man:MAN,paths:PATHS,help:function(){return HELP.slice()},coarse:coarse,tapHint:TAPHINT,own:function(n){return has(OWN,n)},
   hist:function(){return hist.slice()},setHist:function(L){hist=L.slice(-HMAX);hi=hist.length}, /* a shell's history -c, -d or -s */
-  setPrompt:function(f){promptFn=f},readKey:readKey,oops:oops,oopsW:oopsW,tryHelp:tryHelp,bashOpts:bashOpts,failed:failed,shvars:CSHV,shwords:CSHW,
-  /* what a game keeps between visits, in this browser only; false or null when the browser refuses */
-  saved:function(k){try{return JSON.parse(localStorage.getItem('phosphor-9/'+k))}catch(e){return null}},
+  setPrompt:function(f){promptFn=f},readKey:readKey,oops:oops,oopsW:oopsW,tryHelp:tryHelp,prp:prp,bashOpts:bashOpts,bashHelpOpt:bashHelpOpt,stopSelf:stopSelf,getopts:bashGetopts,evalTyped:evalTyped,feedTyped:feedTyped,failed:failed,shvars:CSHV,shwords:CSHW,
+  /* what a game keeps between visits, in this browser only; false or null when the browser refuses. Each key a machine
+     reads or writes is noted as that machine's (noteKey), so the power button's reset can clear it */
+  saved:function(k){var v;try{v=JSON.parse(localStorage.getItem('phosphor-9/'+k))}catch(e){return null}if(v!==null)noteKey(k);return v},
   save:function(k,v){
+    if(RESETTING)return false; /* the reset has cleared the storage: nothing goes back before the reboot */
     try{
       if(v===null)localStorage.removeItem('phosphor-9/'+k);
-      else localStorage.setItem('phosphor-9/'+k,JSON.stringify(v));
+      else{localStorage.setItem('phosphor-9/'+k,JSON.stringify(v));noteKey(k)}
       return true;
     }catch(e){return false}
   },
   inUse:function(p){return [ST.cwd].concat(RP?(RP.su?[RP.cwd,RP.home]:[RP.home]):[]).some(function(x){return x===p||x.indexOf(p+'/')===0})},
   su:function(sh,name){setRoot(true);if(RP&&name)ARGS=[name];if(RP&&PH.bourne.on&&sh){RP.sh=sh;grammar(shTop())}}, /* sh: the shell the user's /etc/passwd entry names, 'sh' or 'csh', which su starts; name: its $0 */unsu:function(){if(RP&&RP.su){dropRoot();return true}return false},
-  rootHeld:function(){return !!RP}, /* root is held, by su or a root login, whoever the shell says it is now */
+  rootHeld:function(){return !!RP},suNow:function(){return !!(RP&&RP.su)}, /* suNow: the shell is the one an su started */ /* root is held, by su or a root login, whoever the shell says it is now */
   relock:function(on){if(RP)RP.prot.forEach(function(n){n.prot=!!on})}, /* a shell root starts as someone else: root's locks back on, and off again */
   powerOff:function(lines){ /* the end: the picture collapses to a dot, and any key starts it again */
     say(lines||[]);
@@ -1739,40 +2151,103 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
     window.dispatchEvent(new Event('resize')); /* the glass changed size: everything re-fits */
     return on;
   },
+  /* the terminal's own pages, as SET-UP shows them */
+  helpLines:function(){
+    var H=HELP.slice(),man=has(CMDS,'man'),split=!PROFILE.noUnix; /* the other machines' help is all the terminal's */
+    H.sort(function(a,b){return a[0].toLowerCase()<b[0].toLowerCase()?-1:1}); /* alphabetical */
+    function rows(L){return suKeyRows(L,true)}
+    var own=H.filter(function(h){return split&&has(OWN,h[0])}),P6=suPages(); /* and the site's own pages, which are not typed */
+    return ['commands:'].concat(rows(H.filter(function(h){return own.indexOf(h)<0})),
+      own.length?['',"the terminal's, not the machine's:"]:[],rows(own),
+      man?['',['man name for details, or name '+(PROFILE.bash?'--help':'-h')+'.','dim']]:[],
+      P6.length?['',"the site's own pages (f6"+(P6.length>1?', more for the next':'')+'):']:[],
+      rows(P6.map(function(c){return [c.names[0],c.help]})));
+  },
+  mailLines:function(){ /* the letter is the whole == mail == section; the engine only adds the From line */
+    if(!PROFILE.mail.length)return ['No mail.'];
+    return ['From '+ST.owner+' '+dateLine(mailSent()),''].concat(PROFILE.mail);
+  },
+  sourceLines:function(){
+    var url=PROFILE.source||PH.upstream;
+    return ['this terminal is free software (gnu agpl v3 or later).','the source is at:',[url,'',{href:url}]]
+      .concat(PROFILE.live?[]:[['you will need a modem from the future.','dim']]); /* not on a machine of today (Debian), which has the network it needs */
+  },
+  /* What SET-UP's CONNECT offers: the machines "machines:" allows, oldest first, each {id, name, year, current}. A machine or
+     site file may set Phosphor.connectOffer = function(list){ ... return list } to change it: add, drop or reorder entries,
+     give one a note (shown after its year) or its own go() (what choosing it does; the usual one reloads this page with
+     ?machine=id), or add lines that are not machines, {text, href}, shown dim (a link when href is set). */
+  connectList:function(){
+    var L=PH.allowed.map(function(id){var m=PH.catalog[id]||{};return {id:id,name:m.name||'',year:m.year||'',current:id===PH.machine}});
+    if(typeof PH.connectOffer==='function'){
+      try{var r=PH.connectOffer(L.slice());if(Array.isArray(r))L=r}
+      catch(e){console.error(e)}
+    }
+    return L.filter(function(x){return x&&typeof x==='object'});
+  },
+  connectTo:function(id){var q=new URLSearchParams(location.search);q.set('machine',id);location.search=q.toString()}, /* a cold start on that machine */
+  reboot:function(){location.reload()}, /* the power button's quick press: a reload, which keeps what is saved */
   columns:function(){return cols()},inColumns:inColumns,fullscreen:fullscreen,program:program,ask:ask,sys:sys,hash:hash,ino:function(nm){return hash(nm,9973)+2},programs:programs,chunk:chunk,joinLast:function(){queue(function(){var l=out.lastElementChild;if(l)OPEN=l})}, /* in turn: what is typed next goes on in the glass's last line (after a prompt that ^D, which the tty does not echo, answered) */
-  dirOf:dirOf,nameOf:nameOf,unlink:unlink,symlink:symlink,
+  dirOf:dirOf,nameOf:nameOf,unlink:unlink,unkid:unkid,diskNames:diskNames,renamed:function(n){n.seq=++NSEQ},cshKid:cshKid,cshKids:function(){return CSHKID},capture:function(cmd,input,then){capture(cmd,then,input)}, /* in a step: cmd run as a child, reading input (lines, or nothing), then(the lines it printed) */
+  limit:function(ms,cmd,then){limit(ms,cmd,then)}, /* in a step: cmd run as a process of its own, stopped if it is still going after ms (coreutils' timeout): then(timedOut) */symlink:symlink,
   ownEnv:function(on){var was=OWNENV;OWNENV=on;return was},envRows:function(){return Object.keys(PH.env).sort().map(function(k){return k+'='+PH.env[k]})},
-  piped:function(){return !!SINK},bre:bre,safeRe:safeRe,INT:INT,
-  fold:PROFILE.fold,stdin:function(){return STDIN},input:input,readLine:readLine,endRead:endRead,text:textOf,bytes:fileBytes,joined:joinLines,detab:detab,shQuote:shQuote,canWrite:canWrite,mayAlter:mayAlter,mayChmod:mayChmod,mayPut:function(dir){return mayPut(pathOf(dir),dir)},isImmutable:isImmutable,immutable:immutable,notPermitted:notPermitted,writeFile:writeFile,
-  status:function(n){STATUS=n},bashAt:function(){return bashAt()},lastStatus:function(){return PREV},globRe:globRe,glob:glob,tilde:tilde,homeVar:homeVar,colonRows:colonRows,passwd:passwd,loop:function(what,n){var own=0;for(var i=LOOPSUB.length-1;i>=0&&LOOPSUB[i]===SUB;i--)own++;var brk=/^(break|continue)$/.test(what);if(brk&&LOOPUP&&SUB===SUBSH&&Math.max(n||1,1)>own){STATUS=0;LOOP='exit';return} /* a ( ) or $( ) in a loop: a break past its own loops ends it, status 0 (dash's loopnest, V7's loopcnt, bash's loop_level in a $( ), which the fork keeps) */if(brk?!own:SUB)return;LOOP=what;LOOPN=n>1?Math.min(n,own)-1:0}, /* n: break n and continue n leave n loops (the innermost n-1 are ended), of those in its own process: echo | while ...; do break 2 leaves only that while */inScript:function(){return SCRIPTS>0},loops:function(){return LOOPD+LOOPUP}, /* how many loops deep the command is, with those of the shell its ( ) or $( ) was forked from */
+  piped:function(){return !!SINK},errTty:function(){return !ERRSINK||ERRSINK===GLASS},strLines:strLines, /* whether the command's error output goes to the terminal (not 2>file, nor 2>&1 into a pipe or file) */
+  pipeNext:pipeNext,pipeHold:pipeHold,pipeHeld:pipeHeld,pipeGroup:pipeGroup,pipeGone:function(){return !!(SINK&&SINK.broke)},traps:function(){return TRAPS},trapRun:trapRun,trapExit:trapExit,
+  exitTrap:function(then){var x=PROFILE.bash&&TRAPS[0];if(!x)return false;delete TRAPS[0];queue(function(){trapRun(x,undefined,undefined,'exit trap')});queue(then);return true}, /* bash's and dash's EXIT trap, as the shell at the terminal ends: true if there was one, and then() after it */bre:bre,safeRe:safeRe,INT:INT,xtrace:function(on){if(on!==undefined)XT=!!on;return XT},shFlags:shFlags,
+  fold:PROFILE.fold,stdin:function(){return STDIN},input:input,zeroDev:zeroDev,zeroFlow:zeroFlow,readLine:readLine,endRead:endRead,text:textOf,bytes:fileBytes,joined:joinLines,lines:splitLines,detab:detab,shQuote:shQuote,canWrite:canWrite,mayAlter:mayAlter,mayChmod:mayChmod,mayPut:function(dir){return mayPut(pathOf(dir),dir)},isImmutable:isImmutable,immutable:immutable,notPermitted:notPermitted,writeFile:writeFile,
+  prefixed:function(next){if(next){PFXNEXT=Object.create(null);next.forEach(function(k){PFXNEXT[k]=true})}return PFXNOW?Object.keys(PFXNOW):[]}, /* the names a NAME=value before this command set for it alone; next: those of the command it runs in its place */
+  lastArg:function(v){if(v!==undefined)BLAST=String(v);return BLAST}, /* bash's $_, which a bash -c starts with and leaves behind */
+  status:function(n,sig){STATUS=n;SIGLIVE=sig===undefined?n>128&&n<160&&!!SIG[n-128]:!!sig}, /* sig: whether the status is a death by a signal; left out, 129-159 is one (a program's crash), as the shells tell them apart */bashAt:function(){return bashAt()},bashPre:function(){return DASH?'bash: ':bashAt()}, /* the start of a command's error: bash: under dash, else as bashAt */lastStatus:function(){return PREV},trapStatus:function(){var t=TRAPST[TRAPST.length-1];return t&&t.sh===SHID&&t.bare?t.st:null},globRe:globRe,glob:glob,tilde:tilde,homeVar:homeVar,colonRows:colonRows,passwd:passwd,pwnam:pwnam,grnam:grnam,uidOf:uidOf,loop:function(what,n){var own=0;for(var i=LOOPSUB.length-1;i>=0&&LOOPSUB[i]===SUB;i--)own++;var brk=/^(break|continue)$/.test(what);if(brk&&LOOPUP&&SUB===SUBSH&&Math.max(n||1,1)>own){STATUS=0;LOOP='exit';return} /* a ( ) or $( ) in a loop: a break past its own loops ends it, status 0 (dash's loopnest, V7's loopcnt, bash's loop_level in a $( ), which the fork keeps) */if(brk?!own:SUB)return;LOOP=what;LOOPN=n>1?Math.min(n,own)-1:0}, /* n: break n and continue n leave n loops (the innermost n-1 are ended), of those in its own process: echo | while ...; do break 2 leaves only that while */inScript:function(){return SCRIPTS>0},scriptAt:function(){return SCRLN&&SCRIPTS?{name:SCRLN.name,ln:SCRLN.ln}:null},loops:function(){return LOOPD+LOOPUP}, /* how many loops deep the command is, with those of the shell its ( ) or $( ) was forked from */
   args:function(a){if(a)ARGS=a;return ARGS},baud:function(b){if(b!==undefined)BAUD=b;return BAUD},teletype:function(){return TELE.on?TELE:null}, /* the Teletype Model 33's line: lcase, speed */
   teletypeMode:function(on){ /* the teletype command: null where it is not offered; on or off, remembered in this browser */
     if(!TELE.ok)return null;
     if(on!==undefined){TELE.on=!!on;ttGetty();TELE.free=0;PH.save('teletype',on?true:null)}
     return TELE.on;
   },
-  env:ENV,runScript:runScript,child:child,keep:keep,exec:execLine,v7:V7M||B43?V7:null,newMode:newMode,umask:function(m){if(m!==undefined)V7.umask=m;return V7.umask},isRoot:isRoot,statusNow:function(){return STATUS},links:links,
+  env:ENV,runScript:runScript,keywordAlone:kwAlone,child:child,sub:subLine,keep:keep,exec:function(line,own){if(own){var b=PROFILE.bash&&!DASH;if(b)XLVL++;execLine(line);if(b)queue(function(){XLVL--},true);return}var x;queue(function(){x=XT;XT=false});execLine(line);queue(function(){XT=x},true)}, /* a program's command line (env, bash -c): no -x, which belongs to the shell that ran the program. own: a line this shell runs itself (eval), traced under -x, one PS4 level deeper in bash */v7:V7M||B43?V7:null,newMode:newMode,umask:function(m){if(m!==undefined)V7.umask=m;return V7.umask},isRoot:isRoot,statusNow:function(){return STATUS},links:links,
+  fn:{ /* the shell's functions, for bash's and dash's type, command, declare, unset, export, local and set */
+    has:function(n){return !CSH&&has(fnTab(),n)},names:function(){return Object.keys(fnTab()).sort()},
+    text:function(n){return SV?fnShown(n,fnTab()[n]).slice(1):fnText(n)}, /* bash's way of printing it (declare -f, type, set); System V's printnam */
+    unset:function(n){if(!has(fnTab(),n))return false;fnPut(n,null);return true},
+    exported:function(n){var F=fnTab()[n];return !!(F&&F.x)},
+    export:function(n,on){var F=FNS[n];if(!F)return false;fnPut(n,Object.assign({},F,{x:!!on}));return true}, /* export -f, export -fn */
+    local:function(n){return fnLocal(n,DASH)},locals:function(){var fr=FNFR[FNFR.length-1];return fr?Object.keys(fr.keep):[]},
+    env:function(){return fnEnvRows()}, /* [BASH_FUNC_name%%, value] for each function in the environment of what the shell runs */
+    depth:function(){return FNDEPTH},skip:'\uE036'}, /* FNSKIP */
   bourne:{on:false, /* 4.3BSD's sh (on: the machine has it): run(fn) with its grammar; start() one at the terminal; leave(status): exit or ^D in that one, true if it was */
-    run:function(fn){runAs('sh',fn)},bash:function(fn){runAs('bash',fn)},csh:function(fn){runAs('csh',fn)},start:function(bash){bourne(true,true,bash)}, /* start(true): bash on Debian, csh on IRIX */top:function(){var t=BSH[BSH.length-1];return t&&t.tty?(t.bash?'bash':'sh'):null}, /* top(): the shell at the terminal started last, 'sh', 'bash' (Debian) or null */sh:function(){return !CSH}, /* sh: is it sh's grammar now; bash(fn): fn with bash's (Debian) */
-    dash:function(){return DASH},
-    shells:function(){return BSH.filter(function(t){return t.tty}).map(function(t){return {bash:t.bash,pid:t.pid,start:t.start}})}, /* the shells started at the terminal, oldest first, for ps: {bash, pid, start} */
+    run:function(fn){runAs('sh',fn)},bash:function(fn){runAs('bash',fn)},csh:function(fn){runAs('csh',fn)},start:function(bash,args){bourne(true,true,bash);if(args)BSH[BSH.length-1].args=args}, /* start(true): bash on Debian, csh on IRIX */top:function(){var t=BSH[BSH.length-1];return t&&t.tty?(t.bash?'bash':'sh'):null}, /* top(): the shell at the terminal started last, 'sh', 'bash' (Debian) or null */sh:function(){return !CSH}, /* sh: is it sh's grammar now; bash(fn): fn with bash's (Debian) */
+    dash:function(){return DASH},v7sh:function(){return V7SH()}, /* V7's sh reading: on V7, or 4.3BSD's /bin/sh */
+    shells:function(){return BSH.filter(function(t){return t.tty}).map(function(t){return {bash:t.bash,pid:t.pid,start:t.start,args:t.args||''}})}, /* the shells started at the terminal, oldest first, for ps: {bash, pid, start, args: the flags it was given} */
     depth:function(){return BSH.length}, /* later(d, env, fn): if a program started since depth d is a shell at the terminal, what its parent goes back to when */
-    later:function(d,env,fn){var t=BSH[BSH.length-1];if(BSH.length<=d||!t.tty)return false;if(env)t.was.env=Object.assign({},env);var f0=t.after;t.after=f0?function(){f0();fn()}:fn;return true}, /* it ends: env (if given), then fn() */
+    later:function(d,env,fn){var t=BSH[BSH.length-1];if(BSH.length<=d||!t.tty)return false;if(env)t.was.env=Object.assign(Object.create(null),env);var f0=t.after;t.after=f0?function(){f0();fn()}:fn;return true}, /* it ends: env (if given), then fn() */
     wrapSh:function(){ /* the machine has it, as /bin/sh: sh at the terminal starts one, which exit or ^D ends; sh file and sh -c run theirs with it. The sh it wraps */
       PH.bourne.on=true;var sh=PH.cmds.sh;
-      if(sh)PH.cmds.sh=function(a,raw,w){if(!a.length&&!PH.stdin()&&!PH.subshell()&&!PH.inScript()){PH.bourne.start();return}PH.bourne.run(function(){sh(a,raw,w)})};
+      if(sh)PH.cmds.sh=function(a,raw,w){if((!a.length||PROFILE.bash&&a.length===1&&a[0]==='-i')&&!PH.stdin()&&!PH.subshell()&&!PH.inScript()){PH.bourne.start();return}if(PROFILE.bash&&!DASH)BLAST=w[0].indexOf('/')>=0?w[0]:'/usr/bin/'+w[0];PH.bourne.run(function(){sh(a,raw,w)})}; /* its $_ starts as the _ in its environment: from bash the program's path, from dash dash's own $_ */
       return sh;
     },
     leave:function(st){if(!PH.bourne.canLeave())return false;bourne(false);STATUS=st;return true}, /* an su newer than this sh is left first */
     canLeave:function(){return !!(BSH.length&&BSH[BSH.length-1].tty&&!SUB&&!SCRIPTS&&!(RP&&RP.su&&RP.bsh>=BSH.length))}}, /* would leave() end a shell started at the terminal */
-  subshell:function(){return SUB>0},subExit:function(a){if(!SUBSH||SUB!==SUBSH)return false;STATUS=a[0]===undefined?PREV:parseInt(a[0],10)||0;LOOP='exit';return true}, /* exit in ( ): that process ends */forked:forked,pidNow:function(){var p=PIDNOW;PIDNOW=null;return p},source:function(){return SOURCE},vars:function(t){return unguard(varsIn(t))},unguard:unguard,moved:moved,
-  aliases:PROFILE.aliases.slice(),setAlias:setAlias,jobCmd:jobCmd,jobs:psJobs,stoppedWarn:stoppedWarn,unquote:unquote,has:has,lineOf:lineOf,
+  subshell:function(){return SUB>0},subExit:function(a){if(!SUBSH||SUB!==SUBSH)return false;STATUS=a[0]===undefined?PREV:(parseInt(a[0],10)||0)&255;LOOP='exit';return true}, /* exit in ( ): that process ends */forked:forked,deadline:deadline,inEval:function(d){DEVAL=Math.max(0,DEVAL+d)},pidNow:function(){var p=PIDNOW;PIDNOW=null;return p},source:function(){return SOURCE},vars:function(t){return unguard(varsIn(t))},unguard:unguard,moved:moved,
+  aliases:PROFILE.aliases.slice(),setAlias:setAlias,jobCmd:jobCmd,jobs:psJobs,stoppedWarn:stoppedWarn,unquote:unquote,has:has,lineOf:lineOf,kMark:kMark,
   say:say,typeLine:typeLine,pause:pause,queue:queue,aside:aside,asideNow:function(){return !!ASIDE},typed:function(){return kb?kb.value:''},sleep:sleep,click:click,load:load,
-  sound:function(on){if(on===undefined)return SND.clicks;if(on&&!actx())return false;SND.clicks=!!on;return true},
-  find:find,named:named,may:may,mayWrite:mayWrite,unwritable:unwritable,access:access,octMode:octMode,unread:unread,shut:shut,why:whyNot,modeOf:modeOf,norm:norm,put:put,home:home,pathOf:pathOf,body:body,fsize:fsize,longRow:longRow,
+  sound:function(on){if(on===undefined)return SND.clicks;if(on&&!actx())return false;SND.clicks=!!on;PH.save('sound',SND.clicks===PROFILE.sound?null:SND.clicks);return true}, /* remembered in this browser */
+  find:find,ranFrom:ranFrom,pathFind:pathFind,pathDirs:pathDirs,execOk:execOk,runnable:runnable,isProg:isProg,named:named,may:may,mayWrite:mayWrite,unwritable:unwritable,access:access,octMode:octMode,modeBits:modeBits,modeText:modeText,unread:unread,shut:shut,why:whyNot,modeOf:modeOf,norm:norm,put:put,home:home,pathOf:pathOf,body:body,fsize:fsize,efsDir:efsDir,afterPrompt:afterPrompt,longRow:longRow,
   root:ROOT,fileDate:FD,systemDate:SD,
-  ctime:ctime,dateLine:dateLine,short:short,now:now,p2:p2,tz:tz,row:row,manPage:manPage,fill:PROFILE.fill,
+  ctime:ctime,dateLine:dateLine,short:short,now:now,p2:p2,days:DAYS,months:MONS,zoneNum:zoneNum,mailSent:mailSent,tz:tz,row:row,manPage:manPage,fill:PROFILE.fill,
   clear:function(){queue(function(){afterglow(term.scrollTop,.55,900,true);out.textContent='';log.textContent=''})},
+  atPrompt:function(){return !!bufNode&&MODE==='shell'&&!READ&&!KEYS&&term.classList.contains('idle')}, /* the shell is waiting at its prompt, with nothing running */
+  takePrompt:function(fn,keep){ /* the terminal taken from the shell's waiting prompt (false if it is not waiting): what was typed there goes (keep: stays on its line),
+                                   and fn runs in a step of its own. The shell prompts again only when told to (promptBack) */
+    if(!PH.atPrompt())return false;
+    if(!keep)setBuf('');
+    leavePrompt();MODE=null;
+    if(fn)queue(fn);
+    return true;
+  },
+  promptBack:function(o){ /* the shell's prompt again, as after a command; o.welcome: the welcome a login gives first */
+    LOGOUT=false;
+    if(o&&o.welcome)welcome();
+    prompt();
+  },
   logout:function(){ /* log out: clear the glass, replay the self-test, wait at login: */
     dropRoot();endJobs();KEPT.length=0; /* the ( ) or pipe stage it came from does not put the old variables back */
     LOGOUT=true;PH.aliases=PROFILE.aliases.slice(); /* session aliases die with the shell, and so do its variables and history */
@@ -1782,21 +2257,66 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
     pause(500);banner();loginPrompt();
   },
   relogin:function(name){ /* the shell's login builtin (csh, sh): it becomes /bin/login on the same terminal, with no self-test, and login takes name as if typed;
-                             the shells it was started from are not gone back to */
+                             the shells it was started from are not gone back to. Outside a command line (no prompt to come after it) nothing is left waiting to drop one */
     dropRoot();endJobs();KEPT.length=0;if(BSH[0]&&BSH[0].was)ARGS=BSH[0].was.args;BSH.length=0;grammar(shTop());
-    LOGOUT=true;PH.aliases=PROFILE.aliases.slice();
+    LOGOUT=NEXTP>0;PH.aliases=PROFILE.aliases.slice();
     Object.keys(ENV).forEach(function(k){delete ENV[k]});Object.assign(ENV,ENV0);
     Object.keys(CSHV).forEach(function(k){delete CSHV[k]});hist=[];hi=0;TH.l=[];TH.i=0;
     queue(function(){if(name)login(name);else prompt(PROFILE.loginPrompt,'login')});
   }
 });
+/* ---------- a machine wrecked (destroy: yes) ----------
+   Where the machine opts in, root may do what really wrecked it: rm -r /, a write onto the disk, a new file system over the
+   root. The machine says what happens (its hooks below); what the engine keeps is a word of its own in this browser, next
+   to the visitor's files (state, mark), which the machine reads at the next start. Until it is put right the machine does
+   not come up: boot(), when it says so, takes the start over and the engine shows no login. Clearing the browser's data for
+   the site, or the machine's own recovery (reinstall), brings it back as it came: the site's files there, the visitor's gone.
+   Hooks a machine sets in its setup, all optional:
+     boot()         at each start, after the terminal's self-test: true when the machine has taken the start over
+     disk(n, abs, lines)   root wrote something onto a file whose node has disk: set (a disk, or a part of one)
+     lost(word, there)   a program is run (there: its file is still there): true once the machine has said what its shell says instead
+     ctrl(k)        a control key typed at the terminal (k: 'p' for ^P), at any time but while a full screen or a key read has the keys:
+                    true when the machine has used it, and nothing else then sees it
+     mounts         the folders other file systems are mounted on: rm -r takes what is in them, but not the folder
+     virtual        those of them whose file system is the kernel's own (/proc): rm -r takes nothing there
+   and what it may call: state(), mark(o), wipe(keep), waitKey(ms), bootLines(pick), resume(pick), reinstall(). */
+var WKEY=null,WRECKED=false; /* where the word is kept: the files' key with damage in place of files. WRECKED: the machine has the start, and nothing it does changes the files, so none are kept (the browser's data cleared meanwhile stays cleared) */
+PH.wreck={on:!!PROFILE.destroy,boot:null,disk:null,lost:null,ctrl:null,mounts:[],virtual:[],
+  state:function(){ /* what the machine has kept of its damage, or null */
+    if(!PROFILE.destroy||!WKEY)return null;
+    var s=PH.saved(WKEY);return s&&typeof s==='object'&&!Array.isArray(s)?s:null;
+  },
+  mark:function(o){ /* add to it */
+    if(!PROFILE.destroy||!WKEY)return null;
+    var s=Object.assign(PH.wreck.state()||{},o);PH.save(WKEY,s);return s;
+  },
+  wipe:function(keep){ /* the disk as the running system now finds it: nothing on it but what keep names at the top (a file system of another kind there, /proc) */
+    Object.keys(ROOT.kids).forEach(function(k){if(!keep||keep.indexOf(k)<0)delete ROOT.kids[k]});
+  },
+  waitKey:function(ms){ /* a key within ms milliseconds (its name: 'Escape', 'a', 'C-p'), or null when none came. Call it from inside a queued step */
+    return new Promise(function(res){
+      var h=hold(),done=false,t=setTimeout(function(){end(null)},ms);
+      function end(k){if(done)return;done=true;clearTimeout(t);if(KEYS===got)KEYS=null;letGo(h);res(k)}
+      function got(k){end(k)}
+      KEYS=got;
+    });
+  },
+  bootLines:function(pick){bootLines(pick)}, /* the boot section's lines: pick(text) false leaves one out, null stops there */
+  resume:function(pick){WRECKED=false;bootLines(pick);afterBoot()}, /* the machine has come up after all: the rest of its boot lines (pick), the login and the shell */
+  reinstall:function(){ /* installed afresh: the damage and the visitor's files forgotten, and the machine started again */
+    KEEP=false;
+    if(WKEY)PH.save(WKEY,null);
+    PH.save(FKEY,null);
+    location.reload();
+  }};
 if(PH.saved('fill'))document.documentElement.classList.add('fill');
 TELE.on=TELE.ok&&PH.saved('teletype')===true;
 var fxSaved=PH.saved('effects');FX.mode=/^(auto|full|lite)$/.test(fxSaved)?fxSaved:PROFILE.effects;fxApply();
+var sndSaved=PH.saved('sound');if(typeof sndSaved==='boolean')SND.clicks=sndSaved;
 PH.hooks.forEach(function(fn){
   try{fn(PH)}catch(e){PROFILE.problems.push('machine setup failed: '+e.message)}
 });
-var ENV0=Object.assign({},ENV); /* the environment a login starts with */
+var ENV0=Object.assign(Object.create(null),ENV); /* the environment a login starts with */
 put(ST.home,'d',{owner:OWNER});
 PROFILE.dirs.forEach(function(d){put(home(d),'d')});
 PROFILE.files.forEach(function(f){put(home(f.name),'f',{body:f.body})});
@@ -1855,19 +2375,25 @@ if(OWNED&&OWNER!==ST.user)(function(){
    RMTMPFILES, Debian 13's tmpfs). Each change remembers what the file was at boot; when the site's own version of it
    has changed since, the change is dropped, so the author's update shows. A second name for a file is kept as a link to
    it, and a file moved keeps what its old place gave it (a story file still plays, a device is still one, and a file
-   whose text is made as it is read still makes it). Each machine keeps at most BUDGET characters, so the others and the
-   games still have room: what does not fit is left out, largest first, and the disk is said to be full once for it. */
+   whose text is made as it is read still makes it). Each machine keeps at most what budget() allows, so the others and
+   the games still have room: what does not fit is left out, largest first, and the disk is said to be full once for it. */
 if(ATTRS)(function mark(d){Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'){if(n!==d)mark(n)}else if(!n.dev)n.ro=true})})(ROOT); /* every file on the disk is read-only (ATTRIB +R) */
 var KEEP=PROFILE.persist!==false&&!(CAT&&CAT.saves==='own'),FKEY=(PH.machine||'terminal')+'/files'+(function(){
     var d=location.pathname.replace(/[^\/]*$/,'');return d==='/'?'':':'+d; /* sites sharing one host keep apart by their folder */
-  })(),BUDGET=262144,
-  BASE=null,LAST=null,OUT=new Set(),ORIG=new Map(),FIELDS=['type','owner','mode','bin','size','ro','hidden','user','del','group','store'];
+  })(),
+  ROOM=5242880,SPARE=1048576,MOST=2097152,LEAST=393216, /* in characters, keys and values: ROOM, what a site has in localStorage (Chromium's
+    5 MiB of characters, measured; where a browser gives less, the save that fails shows it); SPARE, what is always left of it for the settings, the games and the other
+    machines; MOST, what one machine's files may take (a file of a megabyte and more fits); LEAST, what they may take whatever the rest
+    takes, as much as ever before */
+  BASE=null,LAST=null,OUT=new Set(),ORIG=new Map(),FIELDS=['type','owner','mode','bin','size','ro','hidden','user','del','group','store','prog'];
+WKEY=PROFILE.destroy?FKEY.replace('/files','/damage'):null;
+var PROGS=PROFILE.destroy?new Set(Object.keys(PATHS).filter(function(c){var n=find(PATHS[c]+'/'+c,true);return !!n&&n.type==='f'})):null; /* the programs with a file of their own at the start */
 function scratch(p){return p==='/tmp'||p.indexOf('/tmp/')===0}
 function homeAt(){ /* where a login under another name has taken the boot home (login renames it), or null */
   var a=BASE&&!PROFILE.home&&BASE.get(HOME0);if(!a)return null;
   for(var s=[],x=a.n,i=0;x&&x!==ROOT&&i<256;i++){s.unshift(x.name);x=x.parent}
   var p='/'+s.join('/');
-  return x===ROOT&&p!==HOME0&&p===(RP?RP.home:ST.home)&&!find(HOME0,true)?p:null;
+  return x===ROOT&&p!==HOME0&&(p===(RP?RP.home:ST.home)||!!VHN&&p===PROFILE.homes+'/'+VHN)&&!find(HOME0,true)?p:null;
 }
 function asBoot(p,H){return H&&(p===H||p.indexOf(H+'/')===0)?HOME0+p.slice(H.length):p} /* kept under the boot home's own name: every reload logs in as the boot user */
 function tree(){ /* path -> node, each folder once (a link to one is listed, not walked again) */
@@ -1896,8 +2422,8 @@ function inside(n,h){for(var i=0;n&&n!==ROOT&&i<256;i++){if(n===h)return true;n=
 function field(n,k){return (k==='owner'||k==='group')&&ASU!==null&&n[k]===ASU.user&&inside(n,ASU.home)?PROFILE.user:n[k]} /* only in the home: elsewhere on the disk a name is its own (bin's /bin/ls) */
 function sig(n){return {n:n,b:n.body,d:+n.date||0,f:FIELDS.map(function(k){return val(field(n,k))})}}
 function same(a,n){return a.n===n&&a.b===n.body&&a.d===(+n.date||0)&&FIELDS.every(function(k,i){return a.f[i]===val(field(n,k))})}
-function was(a){ /* what the file was at boot, as a number */
-  if(a.h===undefined)a.h=hash(JSON.stringify([a.f,typeof a.b==='function'?'':a.b]),2147483647);
+function was(a){ /* what the file was at boot, as a number; prog, the last field, is left out when unset, so a file hashes as it did before there was one */
+  if(a.h===undefined)a.h=hash(JSON.stringify([a.f[a.f.length-1]===null?a.f.slice(0,-1):a.f,typeof a.b==='function'?'':a.b]),2147483647);
   return a.h;
 }
 function ser(n,p,at){ /* at: where it is kept; anywhere else it is a link */
@@ -1908,23 +2434,43 @@ function ser(n,p,at){ /* at: where it is kept; anywhere else it is a link */
   if(n.type==='s')o.sym=n.sym; /* a symbolic link: what it names */
   if(n.type==='f'&&n.body!=null){
     if(typeof n.body==='function'&&src&&src.b===n.body)o.g=1; /* made as it is read: made again after a reload */
-    else if(o.o!==undefined&&src&&src.b===n.body)o.s=was(src); /* moved, its text as it came: kept by where it came from and what that was */
-    else{var B=body(n)||[];o.b=B.slice();if(B.open)o.open=true}
+    else if(o.o!==undefined&&src&&src.b===n.body&&typeof n.raw!=='string')o.s=was(src); /* moved, its text as it came: kept by where it came from and what that was */
+    else{
+      var R=typeof n.raw==='string',B=R?splitLines(n.raw):body(n)||[]; /* r: bytes a program wrote, which are read back as they are */
+      if(B.every(function(l){return typeof l==='string'&&l.indexOf('\n')<0}))o.x=packLines(B);else o.b=B.slice();
+      if(B.open)o.open=true;if(R)o.r=1;
+    }
   }
   return o;
 }
+function packLines(L){ /* a file's lines as one string, each with its newline: the characters JSON spells out in six (the control
+                          characters, newline among them) moved up to U+2400, the block that pictures them, so that a byte takes one
+                          character of the browser's room; U+2421 goes before any character of that block, itself included, that is
+                          in the text */
+  return L.map(function(l){return l+'\n'}).join('').replace(/[\u2400-\u241f\u2421]/g,'\u2421$&').replace(/[\x00-\x1f]/g,function(c){return String.fromCharCode(0x2400+c.charCodeAt(0))});
+}
+function unpackLines(s){ /* packLines undone: the lines, or null when it is not what packLines makes */
+  var t=s.replace(/\u2421([\s\S])|[\u2400-\u241f]/g,function(m,e){return e!==undefined?e:String.fromCharCode(m.charCodeAt(0)-0x2400)});
+  if(t!==''&&t.charAt(t.length-1)!=='\n')return null;
+  var L=t.split('\n');L.pop();return L;
+}
+function budget(){ /* what this machine's files may take: MOST, or less, so that SPARE is left after what everything else this site keeps takes */
+  var n=('phosphor-9/'+FKEY).length;
+  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k!=='phosphor-9/'+FKEY)n+=k.length+(localStorage.getItem(k)||'').length}}catch(e){}
+  return Math.max(LEAST,Math.min(MOST,ROOM-SPARE-n));
+}
 function keepFiles(){ /* false when something more than before could not be kept: the disk is full */
-  if(!KEEP||!BASE)return true;
-  var H=homeAt();ASU=H?{user:RP?RP.user:ST.user,home:find(H,true)}:null;
+  if(!KEEP||!BASE||WRECKED)return true;
+  var H=homeAt();ASU=H?{user:VHN&&H===PROFILE.homes+'/'+VHN?VHN:RP?RP.user:ST.user,home:find(H,true)}:null;
   var now=tree(),keep={},gone={},any=false;
   if(LAST&&LAST.size===now.size&&Array.from(now).every(function(e){var a=LAST.get(e[0]);return a&&same(a,e[1])}))return true; /* nothing changed since */
   var at=firsts(now);
   now.forEach(function(n,p){var a=BASE.get(p);if(!a||!same(a,n)){keep[p]=ser(n,p,at.get(n));if(a)keep[p].h=was(a);any=true}});
   BASE.forEach(function(a,p){if(!now.has(p)){gone[p]=was(a);any=true}});
-  var big=Object.keys(keep).filter(function(p){return keep[p].b||keep[p].sym}).map(function(p){return [p,JSON.stringify(keep[p]).length]})
-    .sort(function(x,y){return y[1]-x[1]}),out=[],size=JSON.stringify({v:1,keep:keep,gone:gone}).length,full=false;
+  var big=Object.keys(keep).filter(function(p){return keep[p].b||keep[p].x||keep[p].sym}).map(function(p){var w=WROTE.get(now.get(p));return [p,JSON.stringify(keep[p]).length,w?w.at:0]})
+    .sort(function(x,y){return y[1]-x[1]||y[2]-x[2]}),out=[],size=JSON.stringify({v:1,keep:keep,gone:gone}).length,full=false;
   function drop(limit){while(big.length&&size>limit){var x=big.shift();delete keep[x[0]];out.push(x[0]);size-=x[1]+x[0].length+4}}
-  drop(BUDGET); /* the largest files first, until the rest fits */
+  if(size>LEAST)drop(budget()); /* the largest files first (of two the same size, the one written last), until the rest fits */
   for(;;){
     var v=any?{v:1,keep:keep,gone:gone}:null;
     if(PH.save(FKEY,v))break;
@@ -1944,11 +2490,19 @@ function keepFiles(){ /* false when something more than before could not be kept
   return !more.length;
 }
 var FULLBY=null;
+PH.ownFiles=function(){ /* the visitor's own files and folders, the ones keepFiles keeps (made or changed here, /tmp apart), each [path, node,
+                           made here], under the names they have now; null when this machine's files are not kept (engine/export.js) */
+  if(!KEEP||!BASE)return null;
+  var H=homeAt(),R=[];ASU=H?{user:VHN&&H===PROFILE.homes+'/'+VHN?VHN:RP?RP.user:ST.user,home:find(H,true)}:null;
+  tree().forEach(function(n,p){var a=BASE.get(p);if(!a||!same(a,n))R.push([H&&(p===HOME0||p.indexOf(HOME0+'/')===0)?H+p.slice(HOME0.length):p,n,!a])});
+  return R;
+};
 var UNSET={bin:false,size:0,mode:null}; /* what a field left out of a kept file is set to; any other is removed */
 var OK={ /* what each kept field may be; a file with anything else is not put back */
   owner:word,group:word,mode:function(v){return typeof v==='string'&&/^[-dcbl][-r][-w][-xsS][-r][-w][-xsS][-r][-w][-xtT]$/.test(v)},
   bin:yes,ro:yes,hidden:yes,del:yes,size:function(v){return Number.isInteger(v)&&v>=0&&v<1e10},
-  user:function(v){return Number.isInteger(v)&&v>=0&&v<16},store:function(v){return typeof v==='string'&&/^[\w-]+(\/[\w-]+)*$/.test(v)}
+  user:function(v){return Number.isInteger(v)&&v>=0&&v<16},store:function(v){return typeof v==='string'&&/^[\w-]+(\/[\w-]+)*$/.test(v)},
+  prog:word /* a copied program: the one it runs as */
 };
 function word(v){return typeof v==='string'&&/^[^\s\x00-\x1f\x7f]{1,32}$/.test(v)}
 function yes(v){return v===true}
@@ -1959,8 +2513,10 @@ function okLine(l){ /* a line as the engine makes them: text, or text and a clas
   var o=l[2];
   return !!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).join()==='href'&&typeof o.href==='string'&&/^(https?:\/\/|mailto:)\S+$/i.test(o.href);
 }
-function okEntry(e){
+function okEntry(e){ /* a file's text kept packed (x) is unpacked into b here, as older saves have it */
   if(!e||typeof e!=='object'||Array.isArray(e))return false;
+  if(e.x!==undefined){if(typeof e.x!=='string'||e.b!==undefined||!(e.b=unpackLines(e.x)))return false;delete e.x}
+  if(e.r!==undefined&&(e.r!==1||e.t!=='f'||e.b===undefined))return false;
   if(e.h!==undefined&&!Number.isInteger(e.h))return false;
   if(e.t==='l')return typeof e.to==='string';
   if(e.t==='s'&&(typeof e.sym!=='string'||!e.sym||e.sym.length>4095||e.o!==undefined))return false;
@@ -1991,7 +2547,7 @@ function restoreFiles(){
   function folder(p){var d=find(dirOf(p),true);return d&&d.type==='d'&&!under(p)?d:null} /* what it goes in: a folder that is there, and not one left out */
   Object.keys(gone).sort().reverse().forEach(function(p){
     var a=BASE.get(p),d=good(p)&&p!==HOME0&&a&&was(a)===gone[p]&&find(dirOf(p),true); /* the boot home stays: the reload logs in to it */
-    if(d&&d.type==='d')delete d.kids[p.split('/').pop()];
+    if(d&&d.type==='d')unkid(d,p.split('/').pop());
   });
   Object.keys(keep).sort().forEach(function(p){
     var e=keep[p],a=BASE.get(p),ok=good(p)&&okEntry(e),chg=ok&&(e.h!==undefined?!a||was(a)!==e.h:!!a),f=ok&&folder(p),
@@ -2014,12 +2570,14 @@ function restoreFiles(){
     if(typeof n.owner!=='string')n.owner=OWNER;
     if(e.t==='s')n.sym=e.sym;
     if(e.t==='f'){n.body=e.g||e.s!==undefined?src.b:e.b?e.b.slice():null;if(n.body&&e.open)n.body.open=true} /* the very text it came with: still kept by origin */
+    if(e.b){if(e.r)n.raw=joinLines(n.body);else delete n.raw} /* bytes, as they were written */
   });
   links.forEach(function(p){ /* a second name, once what it names is back */
     var to=keep[p].to,t=good(to)?find(to,true):null,d=folder(p),a=BASE.get(p); /* what it names, even where the site's own version now stands */
     if(t&&t!==ROOT&&d&&to!==p&&(t.type!=='d'||a&&a.n.type==='d'&&ORIG.get(a.n)!==p&&(p+'/').indexOf(to+'/')!==0))d.kids[p.split('/').pop()]=t; /* a second name for a folder only where the system had one (Debian's /bin) */
   });
 }
+BOOTSEQ=NSEQ;
 if(KEEP){
   BASE=new Map();var T0=tree();T0.forEach(function(n,p){BASE.set(p,sig(n))});
   firsts(T0).forEach(function(p,n){ORIG.set(n,p)});
@@ -2052,8 +2610,11 @@ function unaliased(seg,run){ /* seg's aliases expanded, and run(x) for each comm
   segs.forEach(function(x){if(x.trim())run(x)});
   if(used.length)queue(function(){used.forEach(function(k){if(!--ABUSY[k])delete ABUSY[k]})},2);
 }
+function aliasing(){return !!PROFILE.bash||CSH} /* the shell reading has aliases: csh, bash and dash do; the Bourne shell (V7, 4.3BSD's and IRIX's sh), DOS, CP/M,
+                                                 TOPS-20, CMS, VMS, Multics (its abbrev is its own command processor) and the BASICs have none: their site aliases wait for one that has */
 function aliasOf(cmd){
   var parts=cmd.trim().split(/\s+/),low=parts.map(PROFILE.fold),best=null;
+  if(!aliasing())return cmd.trim();
   PH.aliases.forEach(function(x){
     if(x.from.length>low.length||ABUSY[x.from.join(' ')])return;
     for(var i=0;i<x.from.length;i++)if(x.from[i]!==low[i])return;
@@ -2086,7 +2647,7 @@ function cshAliasArgs(to,W){ /* 4.3BSD csh (sh.parse.c's asyn3, sh.lex.c's getse
 var BSH=[],BHID=null,BOURNE_OFF=['history','unset','setenv','unsetenv','unalias','if','@','rehash','end','limit','alias','jobs','fg','bg','logout','set',
   'dirs','pushd','popd','rd','chdir','hashstat','glob','repeat','nohup','onintr','goto','while','switch','breaksw','case','default','endsw','endif','stop','suspend','notify','unlimit','unhash','alloc'];
 var SHSET; /* sh's set (commands/text.js), found once */
-var DASH_OFF=['let','declare','typeset','history','logout','shopt'],DHID=null; /* bash's builtins that dash does not have */
+var DASH_OFF=['let','declare','typeset','history','logout','shopt','builtin'],DHID=null; /* bash's builtins that dash does not have */
 function hide(L){var H={};L.forEach(function(k){if(has(CMDS,k)){H[k]=CMDS[k];delete CMDS[k]}});return H} /* the builtins in L that the shell now running does not have: off, kept */
 function unhide(H){Object.keys(H).forEach(function(k){CMDS[k]=H[k]})}
 function grammar(sh){ /* the shell's grammar and builtins: sh's (true) or the machine's csh; on Debian, dash's (true) or bash's. SV: a System V sh is reading */
@@ -2110,15 +2671,17 @@ function grammar(sh){ /* the shell's grammar and builtins: sh's (true) or the ma
   }
   SV=!!PROFILE.sysv&&!CSH&&!PROFILE.bash&&BSH.length>0;
 }
+function ttyShells(){var n=0;for(var i=0;i<BSH.length;i++)if(BSH[i].tty)n++;return n}
 function shTop(){ /* is the shell reading now a Bourne shell: one started since an su that started the user's own, else that one's, else any */
   if(RP&&RP.su&&RP.sh&&BSH.length<=RP.bsh)return RP.sh==='sh';
   return BSH.length>0&&!BSH[BSH.length-1].bash;
 }
 function bourne(on,tty,bash){ /* a Bourne shell starts (tty: at the terminal) or ends. bash: on Debian, a bash at the terminal instead (on IRIX, a csh), which ends the same way */
-  if(on){BSH.push({tty:!!tty,bash:!!bash,pid:tty&&PH.newPid?PH.newPid():0,start:now(),was:tty?{cwd:ST.cwd,env:Object.assign({},ENV),args:ARGS,ln:[DLN0,DSKIP],al:PH.aliases,back:bash?keep(true):null,jobs:parkJobs()}:null});if(tty){DLN0=SHLINE;DSKIP=0;ARGS=[bash?(PROFILE.bash?'bash':'csh'):'sh']}if(PROFILE.sysv){if(!tty)BSH[BSH.length-1].opt=has(ENV,'OPTIND')?[ENV.OPTIND]:[];ENV.OPTIND='1'}grammar(shTop());return} /* System V's main.c: OPTIND=1 for getopts */ /* was: one at the terminal is a child process: what it changes goes with it */
+  if(on){var fw=FNS,ew=FNENV;if(PROFILE.bash){var inh=fnInherit();FNS=bash?inh:FNNONE;FNENV=bash?null:inh}BSH.push({xt:XT,fl:shFlags(),fns:fw,fenv:ew,tty:!!tty,bash:!!bash,pid:tty&&PH.newPid?PH.newPid():0,start:now(),was:tty?{cwd:ST.cwd,env:Object.assign(Object.create(null),ENV),args:ARGS,ln:[DLN0,DSKIP],al:PH.aliases,back:bash?keep(true):null,jobs:parkJobs(),blast:BLAST}:null,traps:tty&&PROFILE.bash?TRAPS:null});XT=false;shFlags({u:false,d:'',s:true});if(tty&&PROFILE.bash){TRAPS=trapsFresh(TRAPS);if(bash)TRAPS.hard=new Set()} /* bash at the terminal may trap what it started with ignored */if(tty){DLN0=SHLINE;DSKIP=0;ARGS=[bash?(PROFILE.bash?'bash':'csh'):'sh']}if(tty&&PROFILE.bash){var sw=String(SOURCE||'').trim().split(/\s+/);BSH[BSH.length-1].was.blast=sw[sw.length-1];BLAST=sw[0].indexOf('/')>=0?sw[0]:'/usr/bin/'+sw[0];if(/^(\S*\/)?(bash|sh|dash)$/.test(sw[0])&&/bash$/.test(sw[0])===!!bash)ARGS=[sw[0]]} /* $0: the shell's name as it was typed (real trixie: /bin/bash, then echo $0: /bin/bash) */ /* $_: the new one starts with the _ its parent put in its environment, the program's path; the parent's is the last word of the command that started it */if(PROFILE.sysv){if(!tty)BSH[BSH.length-1].opt=has(ENV,'OPTIND')?[ENV.OPTIND]:[];ENV.OPTIND='1'}grammar(shTop());return} /* System V's main.c: OPTIND=1 for getopts */ /* was: one at the terminal is a child process: what it changes goes with it */
   if(!BSH.length)return;
-  var b=BSH.pop(),w=b.was;
-  if(w){if(w.back)w.back();refill(ENV,w.env);if(find(w.cwd,true))ST.cwd=w.cwd;ARGS=w.args;DLN0=w.ln[0];DSKIP=w.ln[1];PH.aliases=w.al}
+  var b=BSH.pop(),w=b.was;XT=b.xt;shFlags(b.fl);if(b.traps)TRAPS=b.traps;
+  if(w){if(w.back)w.back();refill(ENV,w.env);if(PROFILE.bash)BLAST=w.blast;if(find(w.cwd,true))ST.cwd=w.cwd;ARGS=w.args;DLN0=w.ln[0];DSKIP=w.ln[1];PH.aliases=w.al}
+  if(PROFILE.bash){FNS=b.fns;FNENV=b.fenv} /* the functions of the shell it goes back to */
   else if(b.opt){if(b.opt.length)ENV.OPTIND=b.opt[0];else delete ENV.OPTIND} /* sh -c or sh file from csh: OPTIND was that sh's own */
   grammar(shTop());
   if(w&&w.jobs)unparkJobs(w.jobs); /* with the parent's grammar: whether it has job control */
@@ -2128,6 +2691,48 @@ function bourne(on,tty,bash){ /* a Bourne shell starts (tty: at the terminal) or
    (the SVR4 sources as OpenSolaris and illumos keep them: cmd.c item(), xec.c TFND and FUNCTION, bltin.c, hashserv.c, hash.c, func.c prf()).
    What one shell defines (its functions, readonly names, hash table, getopt's place) is that shell's: on its BSH entry */
 var FNDEF=/^\s*([A-Za-z_]\w*)\s*\(\s*\)\s*([\s\S]*)$/,FNDEPTH=0;
+/* Shell functions on Debian too: bash 5.2's name () compound-command and function name [()] compound-command (parse.y function_def), dash's
+   name () command (parser.c: any command, the name a plain one). FNS: the functions of the bash or dash running, a table that is replaced,
+   never changed, so a child process (keep(), a job) holds its own; FNFR: a frame for each call running, with its local variables */
+var DASHSPECIAL=new Set(['.',':','break','continue','eval','exec','exit','export','local','readonly','return','set','shift','times','trap','unset']); /* dash's special builtins, found before a function */
+var FNS=Object.create(null),FNNONE=FNS,FNFR=[],DOTD=0,FNSKIP='\uE036',BASHDEEP=8000; /* FNSKIP: before a command's name, command's own: no function is looked for. BASHDEEP: about where bash 5.2's stack runs out (its C stack, 8 MB) */
+var FNBASH=/^\s*([^\s|&;<>()$`'"\\=]+)\s*\(\s*\)([\s\S]*)$/,FNKW=/^\s*function\s+([^\s|&;<>()$`'"\\]+)(?:\s*\(\s*\))?([\s\S]*)$/,FNRES=/^(if|then|else|elif|fi|case|esac|for|select|while|until|do|done|function|time|in|coproc|\{|\}|!|\[\[|\]\])$/;
+function fnHead(t){ /* a function's definition: [text, name, body], or null. System V: name() only; bash: also function name; dash: name() with any name, which it then refuses */
+  if(CSH||!(SV||PROFILE.bash))return null;
+  if(SV)return FNDEF.exec(t);
+  var m=bashy()&&FNKW.exec(t)||FNBASH.exec(t);
+  return m&&!FNRES.test(m[1])?m:null;
+}
+function fnTab(){return SV?svState().fn:FNS} /* the functions of the shell reading */
+function fnPut(name,F){if(SV){if(F)svState().fn[name]=F;else delete svState().fn[name];return}var T=Object.assign(Object.create(null),FNS);if(F)T[name]=F;else delete T[name];FNS=T}
+function fnExported(T){var o=Object.create(null);Object.keys(T).forEach(function(k){if(T[k].x)o[k]=T[k]});return o} /* what export -f gives a new bash (BASH_FUNC_name%% in its environment) */
+var FNENV=null; /* in a dash: the BASH_FUNC_name%% variables of the environment it was given, which it passes on to what it runs (a bash started from it has them) */
+function fnInherit(){return FNENV||fnExported(FNS)} /* the functions in the environment of a process this shell starts */
+function fnEnvRows(){ /* those as env and printenv show them: BASH_FUNC_name%%=() {  body, the body as declare -f prints it with each line's indent one space (bash 5.2) */
+  var T=fnInherit();
+  return Object.keys(T).sort().map(function(k){var L=fnText(k,T[k]);return ['BASH_FUNC_'+k+'%%','() '+L[1]+L.slice(2).map(function(l){return l.replace(/^\s+/,' ')}).join('\n')]});
+}
+function fnFresh(bash,fn){ /* fn as a new process of bash (true) or dash: bash brings in the functions exported to it, dash none (but passes them on) */
+  var was=FNS,ew=FNENV,inh=fnInherit();FNS=bash?inh:FNNONE;FNENV=bash?null:inh;fn();queue(function(){FNS=was;FNENV=ew},true);
+}
+function fnBad(m){ /* what the shell says of a definition that does not read: the token it did not expect ('end': not all there yet), or null */
+  var body=m[2].replace(/^\s+/,''),w=(/^[^\s;&|<>()]+|^\S/.exec(body)||[''])[0];
+  if(DASH&&!/^[A-Za-z_]\w*$/.test(m[1]))return 'Bad function name';
+  if(!body)return 'end';
+  if(body.charAt(0)==='{'&&/\s/.test(body.charAt(1)||'\n')){
+    var e=groupEnd(body,0);
+    if(e===-2)return 'end';
+    if(e>=0){
+      if(!body.slice(1,e).trim()||!statements(body.slice(1,e).split('\n')).some(function(x){return x}))return '}'; /* { }: no command in it */
+      var r=body.slice(e+1).trim();
+      if(r&&!/^\d?[<>]/.test(r))return (/^[^\s;&|<>()]+|^\S/.exec(r)||[''])[0]; /* only redirections may follow it */
+    }
+    return null;
+  }
+  if(DASH)return w==='}'?'}':null; /* dash: any command */
+  if(body.charAt(0)==='('||/^(\[\[|\(\()/.test(body)||/^(if|for|while|until|case|select)$/.test(w))return null;
+  return w; /* bash: a compound command, or the word it did not expect */
+}
 var SVBUILTIN=new Set(['.',':','[','break','cd','continue','echo','eval','exec','exit','export','getopts','hash','newgrp','pwd','read','readonly','return','set','shift','test','times','trap','type','ulimit','umask','unset','wait']);
 var SV=false; /* a System V sh is reading: grammar() keeps it, after each change of shell */
 function svState(){var t=BSH[BSH.length-1];return t.sv||(t.sv={fn:Object.create(null),ro:Object.create(null),hash:new Map(),seq:0,sp:1})}
@@ -2138,20 +2743,135 @@ function svCopy(S){ /* a copy of a shell's own: what one shell changes there lea
   return c;
 }
 function svRO(n){if(!(SV&&svState().ro[n]||V7SH()&&V7.ro[n]))return false;failed(n+': is read only');return true} /* name.c assign(): failed(namid, wtfailed) */
-function fnDefine(m){ /* name() command: xec.c TFND. A { list } is read now; any other command is kept as it is */
-  var name=m[1],body=m[2].trim(),S=svState(),F={body:body};
-  if(svRO(name))return;
-  if(body.charAt(0)==='{'){var e=groupEnd(body,0);if(e<0){failed(syntaxError('end'));return}F.inner=body.slice(1,e);F.tree=treeOf(F.inner.split('\n'));if(!F.tree)return}
-  S.fn[name]=F;delete ENV[name];
-  S.hash.delete(name); /* hash_func: no longer a command */
+function fnSyn(tok){return tok==='Bad function name'?bashAt()+'Syntax error: Bad function name':syntaxError(tok)} /* dash's parser.c: a name() whose name is no name */
+var FNORIG=new Map(); /* bash: each definition as typed or read from the script, $( ) and $(( )) and all (the shell runs it with them made `command`s) */
+function fnOrigAdd(text){
+  if(!PROFILE.bash||!/\(\s*\)|\bfunction\b/.test(text))return; /* no definition in it: none to note */
+  splitCmds(text).forEach(function(seg){
+    var h=fnHead(seg),b,e;if(!h)return;
+    FNORIG.set(dollarParen(h[2]).trim(),h[2].trim());if(FNORIG.size>500)FNORIG.delete(FNORIG.keys().next().value);
+    b=h[2].trim();if(b.charAt(0)==='{'&&(e=groupEnd(b,0))>0)fnOrigAdd(b.slice(1,e)); /* the ones it defines in turn */
+  });
+}
+function fnOrig(m){var b=m[2].trim();return FNORIG.has(b)?FNORIG.get(b):b}
+function fnDefine(m){ /* name() command: xec.c TFND (System V), bash's and dash's. A { list } is read now; any other command is read as a tree of its own */
+  var name=m[1],body=m[2].trim(),F={name:name,body:body,src:fnSrc()},run=PROFILE.bash?dollarParen(body):body; /* run: as the shell runs it */
+  if(SV&&svRO(name))return;
+  var at=PROFILE.bash&&SCRLN&&SCRIPTS?SCRLN.ln-(DASH?0:(body.match(/\n/g)||[]).length):0; /* the line its body starts on: bash's statement is at the line it ends on, dash's where it starts */
+  if(run.charAt(0)==='{'){var e=groupEnd(run,0);if(e<0){failed(syntaxError('end'));return}F.inner=run.slice(1,e);F.tree=treeOf(srcJoin(F.inner.split('\n')));if(!F.tree)return}
+  else if(!SV&&run.charAt(0)==='('&&run.charAt(1)!=='('){var p=parenEnd(run,0);F.sub=run.slice(1,p)} /* ( list ): a subshell each time it runs */
+  else if(!SV){F.tree=treeOf(srcJoin(run.split('\n')));if(!F.tree)return}
+  if(at&&F.tree)lineNums(F.tree,at); /* its commands' errors at their own lines of the script, as bash and dash say them */
+  fnPut(name,F);
+  if(SV){delete ENV[name];svState().hash.delete(name)} /* System V: one name, a variable or a function; hash_func: no longer a command */
   STATUS=0;
 }
-function fnCall(name,words){ /* xec.c FUNCTION: its words are $1 ... ($0 stays), its return ends it, and the old ones come back */
-  var F=svState().fn[name],was=ARGS;
-  if(FNDEPTH>=100){failed('no stack space');return}
-  FNDEPTH++;ARGS=[was[0]].concat(words.slice(1));
-  if(F.tree)runBlock(F.tree);else execLine(F.body);
-  queue(function(){FNDEPTH--;ARGS=was;if(LOOP==='return')LOOP=null},2);
+function fnCall(F,words){ /* xec.c FUNCTION, bash's execute_function, dash's evalfun: its words are $1 ... ($0 stays), its return ends it, and the old ones come back */
+  var name=F.name,was=ARGS;
+  if(SV&&FNDEPTH>=100){failed('no stack space');return}
+  if(DASH&&FNDEPTH>=1000){failed(bashAt()+'Maximum function recursion depth (1000) reached',2);return} /* eval.c evalfun: an error, back to the prompt */
+  if(bashy()){
+    var nest=parseInt(ENV.FUNCNEST,10);
+    if(nest>0&&FNDEPTH>=nest){FNFR.forEach(function(fr){fr.stuck=true});failed(bashAt()+name+': maximum function nesting level exceeded ('+nest+')');return} /* the whole line goes; bash 5.2 jumps back to the top without popping its function contexts: FUNCNAME keeps those calls, their local variables keep their values, and the count starts again */
+    if(FNDEPTH>=BASHDEEP){fnCrash();return}
+  }
+  FNDEPTH++;ARGS=[was[0]].concat(words.slice(1));FNFR.push({name:name,keep:Object.create(null),src:F.src||null,srcd:SRCD});
+  if(F.sub!==undefined)runSub(F.sub);else runBlock(F.tree||treeOf([F.body])||[]);
+  queue(function(){FNDEPTH--;ARGS=was;if(FNFR.length&&!FNFR[FNFR.length-1].stuck)fnUnlocal(FNFR.pop());if(LOOP==='return')LOOP=null},2);
+}
+function fnCrash(){ /* bash with no FUNCNEST: the calls go on until its stack runs out, and the process dies of SIGSEGV. One the shell waits for: the
+                       shell that started it says so (status 139); the login shell itself: the session ends, with nothing said */
+  if(!SUB&&!SCRIPTS&&!BSH.some(function(t){return t.tty})&&!(RP&&RP.su)){LOOP='exit';queue(function(){FNDEPTH=0;FNFR=[];PH.logout()});return}
+  typeLine('Segmentation fault','err');STATUS=139;SIGLIVE=true;LOOP='exit';
+  if(!SUB&&!SCRIPTS&&PH.bourne.canLeave())queue(function(){FNDEPTH=0;FNFR=[];PH.bourne.leave(139)});
+}
+function fnLocal(n,dash){ /* local n: its value kept, to come back when the function returns; bash's starts unset, dash's keeps the value it had */
+  var fr=FNFR[FNFR.length-1];
+  if(!fr)return false;
+  if(!has(fr.keep,n)){AGEN++;fr.keep[n]={had:has(ENV,n),v:ENV[n],a:ARR[n],i:INTV[n],r:NREF[n],g:GO.gone};if(!dash){delete ENV[n];delete ARR[n];delete INTV[n];delete NREF[n];if(n==='OPTIND')GO.gone=true}} /* bash's local OPTIND: unset, not 1, until it is given a value (real trixie bash 5.2.37: [$OPTIND] is []) */
+  return true;
+}
+function fnUnlocal(fr){
+  if(!fr)return;
+  Object.keys(fr.keep).forEach(function(n){var k=fr.keep[n];if(k.had)ENV[n]=k.v;else delete ENV[n];if(k.a)ARR[n]=k.a;else delete ARR[n];if(k.i!==undefined)INTV[n]=k.i;else delete INTV[n];if(k.r!==undefined)NREF[n]=k.r;else delete NREF[n];if(n==='OPTIND')GO.gone=k.g});
+}
+function fnSrc(){return PROFILE.bash&&!DASH&&SCRIPTS&&SCRLN?SCRLN.c||SCRLN.name:null} /* the file bash 5.2 says a function was defined in, which its errors are named after wherever it is called: the script
+                                                                                or . file; for a -c string (an eval or trap in one too) "environment", for its standard input (echo ... | bash) "main" */
+var SYNSCR=0; /* a script's lines being checked (synCheck from runScript) */
+var SRCD=0; /* how many . files deep: a function's own naming stops inside one */
+function fnText(name,F,nested){ /* bash's declare -f and type: print_cmd.c's named_function_string, the body put back together as bash prints it */
+  var I='    ';
+  function words(t){ /* a command's words one space apart, a redirection's operator and its file apart too (2>&1 and the like kept whole; >&2 as 1>&2) */
+    var o=[],w='',j;
+    function end(){if(w)o.push(w);w=''}
+    for(var i=0;i<t.length;i++){
+      var c=t.charAt(i),two=t.substr(i,2);
+      if(/\s/.test(c)){end();continue}
+      if(c==='#'&&!w)break; /* a comment: not kept */
+      if(c==='\\'){w+=t.substr(i,2);i++;continue}
+      if((j=quoteEnd(t,i))>=0||c==='$'&&t.charAt(i+1)==='('&&(j=parenEnd(t,i+1))>=0){w+=t.slice(i,j+1);i=j;continue}
+      if(two==='&&'||two==='||'){end();o.push(two);i++;continue}
+      if(c==='|'||c==='&'&&!/[<>]/.test(t.charAt(i-1))&&t.charAt(i+1)!=='>'){end();o.push(c);continue}
+      if(c==='>'||c==='<'){
+        var fd=/^\d$/.test(w)?w:'';if(!fd)end();w='';
+        var op=/^(>>|<<<|<<-?|>&|<&|>\||>|<)/.exec(t.slice(i))[0];i+=op.length;
+        var dup=/^(>&|<&)$/.test(op)&&/^[\d-]/.test(t.slice(i));
+        if(dup){var d=/^[\d-]+/.exec(t.slice(i))[0];o.push((fd||(op==='>&'?'1':'0'))+op+d);i+=d.length-1;continue}
+        o.push(fd+op);i--;continue;
+      }
+      w+=c;
+    }
+    end();
+    return o.join(' ');
+  }
+  function cmd(t,ind){ /* one command of a list: { list }, ( list ), a function's definition, or words */
+    t=t.trim();var e,h;
+    if(t.charAt(0)==='{'&&(e=groupEnd(t,0))>0)return [ind+'{ '].concat(list(treeOf(t.slice(1,e).split('\n'))||[],ind+I,false),[ind+'}'+(t.slice(e+1).trim()?' '+words(t.slice(e+1)):'')]);
+    if(t.charAt(0)==='('&&t.charAt(1)!=='('&&(e=parenEnd(t,0))>0){
+      var L=[].concat.apply([],(treeOf(t.slice(1,e).split('\n'))||[]).map(function(n){return node(n,'')}));
+      return [ind+'( '+L.join(';\n'+ind)+' )'+(t.slice(e+1).trim()?' '+words(t.slice(e+1)):'')];
+    }
+    if((h=fnHead(t)))return fnText(h[1],{body:h[2].trim()},ind);
+    var hd=[],one=ind+words(t.replace(HDRE,function(m,n){hd.push(HD[n]);return '\uE037'+(hd.length-1)})); /* a here-document: <<word, and its lines after the command's */
+    hd.forEach(function(d,k){one=one.replace('\uE037'+k,'<<'+d.word)});
+    return [].concat.apply([one],hd.map(function(d){return d.body.concat([d.word,''])}));
+  }
+  function flat(B){return B.map(function(n){return node(n,'').join('\n')}).join('; ')}
+  function list(B,ind,semi){ /* each command on a line of its own, ; after each but the last (and after the last too in an if's or a loop's body) */
+    var L=[];
+    var amp=false;
+    B.forEach(function(n,k){
+      var c=node(n,ind);
+      if(amp){L[L.length-1]+=' '+c[0].slice(ind.length);c=c.slice(1);}else L=L.concat(c.slice(0,1)); /* a & ends a command, which the next one follows on its line */
+      L=L.concat(amp?c:c.slice(1));
+      amp=/&$/.test(L[L.length-1])&&!/&&$/.test(L[L.length-1]);
+      if(!amp&&(semi||k<B.length-1))L[L.length-1]+=';';
+    });
+    return L;
+  }
+  function node(n,ind){
+    var L,t=n.tail?' '+words(n.tail):'',b=n.bg?' &':'';
+    if(n.k==='cmd')return cmd(n.t,ind);
+    if(n.k==='for')L=[ind+'for '+n.v+' in '+(n.all?'"$@"':words(n.words))+';',ind+'do'].concat(list(n.body,ind+I,true),[ind+'done']);
+    else if(n.k==='afor')L=[ind+'for (('+n.e.join('; ')+'))',ind+'do'].concat(list(n.body,ind+I,true),[ind+'done']);
+    else if(n.k==='while'||n.k==='until')L=[ind+n.k+' '+flat(n.cond)+'; do'].concat(list(n.body,ind+I,true),[ind+'done']);
+    else if(n.k==='if')L=[ind+'if '+flat(n.cond)+'; then'].concat(list(n.then,ind+I,true),n.els?[ind+'else'].concat(list(n.els,ind+I,true)):[],[ind+'fi']);
+    else if(n.k==='case'){
+      L=[ind+'case '+n.word+' in '];
+      n.arms.forEach(function(a){L=L.concat([ind+I+a.pats.join(' | ')+')'],list(a.body,ind+I+I,false),[ind+I+';;'])});
+      L.push(ind+'esac');
+    }
+    else return [ind+(n.t||'')];
+    if(n.head)L[0]=ind+words(n.head)+(/\|$/.test(n.head.trim())?' ':' | ')+L[0].slice(ind.length);
+    L[L.length-1]+=t+b;
+    return L;
+  }
+  var F2=F||fnTab()[name],body=F2.body,T,e2,ind=(nested||'')+I;
+  if(body===null)T=list(F2.tree,ind,false); /* name() if ...: read as a tree already */
+  else if(body.charAt(0)==='{'&&(e2=groupEnd(body,0))>0)T=list(treeOf(body.slice(1,e2).split('\n'))||[],ind,false);
+  else T=list(treeOf(body.split('\n'))||[],ind,false);
+  if(nested!==undefined)return [nested+'function '+name+' () ',nested+'{ '].concat(T,[nested+'}']);
+  return [name+' () ','{ '].concat(T,['}']);
 }
 function fnShown(name,F){ /* type: func.c prf() with newlines (nonl 0): words as read, one space apart, the redirections after them */
   function cmd(t){
@@ -2176,14 +2896,10 @@ function fnShown(name,F){ /* type: func.c prf() with newlines (nonl 0): words as
 }
 function svBucket(k){for(var s=0,i=0;i<k.length;i++)s+=k.charCodeAt(i);return (Math.imul(s+k.length,0xEFC5589B|0)>>>0)>>>26} /* hash.c: crunch() times 035761254233, the top 6 bits */
 function svPath(name){ /* hashserv.c findpath(): the place in PATH it is found at (count), the directories tried (cost), and whether it is a relative one */
-  var P=(has(ENV,'PATH')?ENV.PATH:'/bin:/usr/bin').split(':'),dot=Infinity;
-  for(var i=0;i<P.length;i++){
-    var d=P[i]||'.',rel=d.charAt(0)!=='/';
-    if(rel&&dot===Infinity)dot=i+1;
-    var n=find((d==='.'?'':d+'/')+name);
-    if(n&&n.type==='f'&&may(n,'x'))return {count:i+1,cost:i+1,rel:i+1>=dot,path:(d==='.'?'.':d.replace(/\/$/,''))+'/'+name};
-  }
-  return null;
+  var D=pathDirs('/bin:/usr/bin'),r=pathFind(name,function(n){return n.type==='f'&&may(n,'x')},D,true);
+  if(!r)return null;
+  var dot=D.findIndex(function(d){return (d||'.').charAt(0)!=='/'});
+  return {count:r.i+1,cost:r.i+1,rel:dot>=0&&dot<=r.i,path:(r.dir==='.'?'.':r.dir.replace(/\/$/,''))+'/'+name};
 }
 function svHash(name,flg){ /* pathlook(): a command found in PATH goes in the table; hits counts its runs from there (flg) */
   var S=svState(),h=S.hash.get(name);
@@ -2265,6 +2981,81 @@ var SVCMDS={
     done();ENV[v]=c;STATUS=0;
   }
 };
+/* bash's and dash's getopts (bash 5.2's getopts.def and builtins/getopt.c sh_getopt; dash 0.5.12's options.c getoptscmd and getopts): real trixie,
+   g2-eng/real/g1.out, g2.out, g3.out. bash's OPTIND stays at the word it is in until its last letter is taken, and its errors are named after $0
+   (OPTERR=0 or a leading : silences them); dash's already points past the word and keeps its place in it for the positional parameters it was
+   reading (shellparam.optoff), which set --, shift and a function start afresh; its errors have no name, and OPTERR is nothing to it. An
+   assignment to OPTIND, its own value too, starts either from that value. Each shell starts with OPTIND=1 (GO.gone: unset OPTIND) */
+var GO=goFresh();
+function goFresh(){return {set:0,gone:false,b:null,d:new WeakMap()}} /* getopts' state as a shell starts */
+function optSet(n){if(n==='OPTIND'){GO.set++;GO.gone=false}if(PH.assigned)PH.assigned(n)} /* bash's sv_optind, dash's getoptsreset; PH.assigned: the machine's set -a, which exports each name given a value */
+function dashOptind(v,who){if(!/^\s*\+?\d+\s*$/.test(v)||+v>2147483647)throw {arith:(who||'')+'Illegal number: '+v,st:2,quit:true}} /* dash's getoptsreset takes number(): digits, blanks around them, no sign but + (real trixie dash 0.5.12, g7-eng/real/o4.out, o5.out) */
+function bashGetopts(w){
+  var name=w[2],st=0,c='?',arg;
+  if(!DASH&&w.length>1&&bashHelpOpt('getopts',w[1]))return;
+  if(w.length<3){typeLine(DASH?bashAt()+'getopts: Usage: getopts optstring var [arg...]':'getopts: usage: getopts optstring name [arg ...]','err');queue(function(){STATUS=2});return}
+  var opts=w[1],quiet=opts.charAt(0)===':',av=w.length>3?w.slice(3):ARGS.slice(1),oi=has(ENV,'OPTIND')?ENV.OPTIND:GO.gone?'':'1',ok=has(ENV,'OPTIND')?oi:null; /* ok: as getopts left it, or else OPTIND was given a value, or bash's local OPTIND made a new one */
+  if(DASH){
+    var D=GO.d.get(ARGS);
+    if(!D||D.n!==ARGS.length)D={ind:1,off:-1,n:ARGS.length,v:ok,set:GO.set};
+    if(D.set!==GO.set||D.v!==ok){D.ind=parseInt(oi,10)||1;D.off=-1;D.set=GO.set}
+    GO.d.set(ARGS,D);
+    if(D.ind<1||D.ind>av.length+1){D.ind=1;D.off=-1}
+    var nx=D.ind-1,pw=-1,pp=0,done=false; /* nx: optnext; av[pw] at pp: where in a word it is */
+    if(D.ind>1&&D.off>=0&&av[nx-1].length>=D.off){pw=nx-1;pp=D.off}
+    if(pw<0||pp>=av[pw].length){
+      var t=av[nx];
+      if(t===undefined||t.charAt(0)!=='-'||t.length===1){pw=-1;done=true}
+      else{nx++;if(t==='--'){pw=-1;done=true}else{pw=nx-1;pp=1}}
+    }
+    if(!done){
+      c=av[pw].charAt(pp++);
+      for(var q=0;q<opts.length&&opts.charAt(q)!==c;){q++;if(opts.charAt(q)===':')q++}
+      if(q>=opts.length){if(quiet)arg=c;else{typeLine('Illegal option -'+c,'err');arg=null}c='?'}
+      else if(opts.charAt(q+1)===':'){
+        if(pp>=av[pw].length&&nx>=av.length){if(quiet){arg=c;c=':'}else{typeLine('No arg for -'+c+' option','err');arg=null;c='?'}}
+        else if(pp>=av[pw].length)arg=av[nx++];
+        else arg=av[pw].slice(pp);
+        pw=-1;
+      }
+      else arg='';
+    }
+    else st=1; /* OPTARG as it was */
+    D.ind=nx+1;D.off=pw<0?-1:pp;ENV.OPTIND=D.v=String(D.ind);
+  }
+  else{
+    var B=GO.b;
+    if(!B||B.set!==GO.set||B.v!==ok){var n=/^\s*-?\d+\s*$/.test(oi)?parseInt(oi,10):0;B=GO.b={ind:n<0||n===1?0:n,nc:B?B.nc:0,cur:B?B.cur:0,set:GO.set}} /* getopts_reset: a new OPTIND but the same place in the word it was reading
+      (nextchar, sh_curopt), unless it is 1 or less: OPTIND=2 after -a of -abc gives b (real trixie bash 5.2.37, g7-eng/real/o.out) */
+    var argv=[ARGS[0]||'bash'].concat(av),argc=argv.length,ind=B.ind,nc=B.nc,cur=B.cur||ind,eof=false,word;
+    if(nc&&!(argv[cur]&&nc<argv[cur].length))nc=0;
+    var say=!quiet&&!(has(ENV,'OPTERR')&&ENV.OPTERR!==''&&!(parseInt(ENV.OPTERR,10)||0));
+    if(ind>=argc||ind<0){ind=argc;eof=true}
+    else{
+      if(ind===0){ind=1;nc=0}
+      if(!nc){var t2=argv[ind];if(t2===undefined)eof=true;else if(t2==='--'){ind++;eof=true}else if(t2.charAt(0)!=='-'||t2.length===1)eof=true;else{nc=1;cur=ind}}
+    }
+    if(eof){st=1;arg=null;nc=0}
+    else{
+      word=argv[cur];c=word.charAt(nc++);
+      if(nc>=word.length){ind++;nc=0}
+      var spec=quiet?opts.slice(1):opts,k=spec.indexOf(c);
+      if(k<0||c===':'){if(say)typeLine(argv[0]+': illegal option -- '+c,'err');arg=quiet?c:null;c='?'}
+      else if(spec.charAt(k+1)===':'){
+        if(nc){arg=word.slice(nc);ind++}
+        else if(ind===argc){if(say)typeLine(argv[0]+': option requires an argument -- '+c,'err');if(quiet){arg=c;c=':'}else{arg=null;c='?'}}
+        else arg=argv[ind++];
+        nc=0;
+      }
+      else arg=null;
+    }
+    B.ind=ind;B.nc=nc;B.cur=cur;ENV.OPTIND=B.v=String(ind);
+  }
+  if(arg===null)delete ENV.OPTARG;else if(arg!==undefined)ENV.OPTARG=arg;
+  if(!/^[A-Za-z_]\w*$/.test(name)){typeLine(bashAt()+'getopts: '+(DASH?name+': bad variable name':'`'+name+"': not a valid identifier"),'err');st=DASH?2:1}
+  else{ENV[name]=c;if(name==='PATH'&&!DASH&&PH.pathKept)PH.pathKept()} /* bash's getopts binds its name without sv_path: getopts a PATH keeps the hash table, dash's empties it (real trixie, g3-eng/real/c3.out, c8.out) */
+  queue(function(){STATUS=st});
+}
 var SVHID=null; /* the commands SVCMDS took the place of while a System V sh runs */
 function svOn(on){
   if(!PROFILE.sysv||!!SVHID===on)return;
@@ -2272,11 +3063,12 @@ function svOn(on){
   else{Object.keys(SVCMDS).forEach(function(k){delete CMDS[k]});unhide(SVHID);SVHID=null}
 }
 function fnJoin(L){ /* a script's name() { ... } that goes on for lines: one line for statements(), the lines it took left empty so the numbers stay */
+  if(!SV&&!PROFILE.bash)return L;
   L=L.slice();
   function open(l){ /* where in l a definition starts whose { list } is not closed (or not begun), or -1 */
     for(var segs=splitCmds(l),k=0,off=0;k<segs.length;k++){
       off=l.indexOf(segs[k],off);
-      var m=FNDEF.exec(l.slice(off)),b=m&&m[2].trim();
+      var m=fnHead(l.slice(off)),b=m&&m[2].trim();
       if(m&&(!b||b.charAt(0)==='{'&&groupEnd(b,0)===-2))return off;
       off+=segs[k].length;
     }
@@ -2286,7 +3078,7 @@ function fnJoin(L){ /* a script's name() { ... } that goes on for lines: one lin
     var from=open(L[i]);
     if(from<0)continue;
     for(var j=i;j+1<L.length;){
-      var b=FNDEF.exec(L[i].slice(from))[2].trim();
+      var b=fnHead(L[i].slice(from))[2].trim();
       if(b&&groupEnd(b,0)!==-2)break;
       L[i]+='\n'+L[++j];L[j]='';
     }
@@ -2297,6 +3089,20 @@ function scriptSh(L){ /* the shell a script's #! line names: 'sh', 'csh', or nul
   var m=/^#!\s*(\S+)/.exec(L&&L[0]||'');
   return m?(/(^|\/)sh$/.test(m[1])?'sh':/(^|\/)csh$/.test(m[1])?'csh':/(^|\/)bash$/.test(m[1])?'bash':null):null;
 }
+function hashBang(T,word,words){ /* a #! line naming a program that is not a shell: execve runs it as "program [argument] script args...";
+                                    true once it has run it, or said why not */
+  var m=/^#!\s*(\S+)(?:[ \t]+(.*?))?[ \t]*$/.exec(T[0]||'');
+  if(!m||/(^|\/)(sh|csh|bash|dash)$/.test(m[1]))return false;
+  var pn=find(m[1]);
+  if(!pn||pn.type!=='f'||!(pn.bin&&has(CMDS,progOf(pn)))&&!isScript(pn)){
+    if(PROFILE.bash){typeLine(bashAt()+word+': '+m[1]+': bad interpreter: '+(pn?'Permission denied':'No such file or directory'),'err');queue(function(){STATUS=126})}
+    else typeLine(CSH?word+': Command not found.':word+': not found','err');
+    return true;
+  }
+  var W=[m[1]].concat(m[2]!==undefined?[m[2]]:[],[word],words.slice(1));
+  runOne(W.map(shQuote).join(' '),W);
+  return true;
+}
 function noRead(word,T){ /* a script that may be run but not read: what the shell its #! line names (else this one's) says, opening it */
   var bin=(/^#!\s*(\S+)/.exec(T[0]||'')||[])[1],sh=scriptSh(T)||(PROFILE.bash?(DASH?'sh':'bash'):CSH?'csh':'sh');
   if(PROFILE.bash){ /* dash: /bin/sh: 0: cannot open f: ..., exit 2 (an interactive dash runs one with no #! with /bin/sh too); bash's open_shell_script: bash: f: ..., 126 */
@@ -2304,23 +3110,239 @@ function noRead(word,T){ /* a script that may be run but not read: what the shel
   }
   typeLine(word+(sh==='csh'?': Permission denied':': cannot open'),'err');STATUS=1; /* the Bourne shell's chkopen(): failed(f,badopen); csh, which a file with no #! goes to when it cannot read its first byte: Perror(f) */
 }
-function runAs(sh,fn){ /* fn() with the grammar of sh ('sh' or 'csh'; on Debian 'sh' or 'bash') on a machine with both, back as it was once what it queued is done */
+var CSHKID=0; /* 4.3BSD: a csh of its own (csh -c, csh file, a script that starts with #) is running a script: not the login shell */
+function cshKid(fn){CSHKID++;var back=keep();runAs('csh',fn);queue(function(){CSHKID--;back()},true)} /* fn as such a csh, a process of its own */
+function runAs(sh,fn){ /* a shell of its own: without the -x of the one that started it; on Debian with its own traps, ignored ones kept, and its EXIT trap at its end */
+  var x=XT,t=TRAPS;XT=false;if(PROFILE.bash){TRAPSTK.push(t);TRAPS=trapsFresh(t);queue(function(){SCREND=null},true)}
+  shAs(sh,fn);queue(function(){XT=x},true);
+  if(PROFILE.bash){trapExit(true);queue(function(){TRAPSTK.pop();TRAPS=t},true)}
+}
+function trapExit(proc){if(PROFILE.bash)queue(function(){var x=!TRAPS.sub&&TRAPS[0];if(x){delete TRAPS[0];inner.ks=null;LOOP=null;var at=SCRLN;if(proc){SCRIPTS++;SCRLN=SCREND}trapRun(x,'exit',undefined,'exit trap');if(proc)queue(function(){SCRIPTS--;SCRLN=at;if(LOOP==='exit')LOOP=null},true)}},true)} /* bash's and dash's EXIT trap, as the shell ends (by a signal too); an exit in it ends only that shell, with its status.
+   proc: a shell process of its own (runAs), whose script has ended: the trap still runs in it, not in the shell that started it */
+function shAs(sh,fn){ /* fn() with the grammar of sh ('sh' or 'csh'; on Debian 'sh' or 'bash') on a machine with both, back as it was once what it queued is done */
   if(PROFILE.bash&&PH.bourne.on){
     if(sh==='sh'&&!DASH){bourne(true);fn();queue(function(){bourne(false)},true);return}
-    if(sh==='bash'&&DASH){grammar(false);fn();queue(function(){grammar(shTop())},true);return} /* a #!/bin/bash script run from dash */
-    fn();return;
+    if(sh==='bash'&&DASH){grammar(false);fnFresh(true,fn);queue(function(){grammar(shTop())},true);return} /* a #!/bin/bash script run from dash */
+    fnFresh(!DASH,fn);return; /* a new process of the shell running (a script with no #! too): only the functions exported to it */
   }
   if(!PH.bourne.on||!sh||sh==='bash'||(sh==='sh')===!CSH&&!SV){fn();return} /* System V sh from System V sh is a new process, without the functions, readonly names and hash table of the one that started it */
   if(sh==='sh'){bourne(true);fn();queue(function(){bourne(false)},true);return}
   grammar(false);fn();queue(function(){grammar(true)},true); /* a #!/bin/csh script run from sh */
 }
 var CURRENT='',SOURCE=''; /* SOURCE: the command as typed, $variables and all */
-function runOne(s,words,src){
+var CSHBUILTIN=new Set(['echo','kill','time','nice','nohup','umask','login','logout','exit','cd','chdir','set','setenv','unsetenv','source','alias','unalias',
+  'history','jobs','fg','bg','wait','dirs','pushd','popd','limit','unlimit','glob','eval','exec','rehash','unhash','hashstat','onintr','notify','stop','suspend','shift','@']);
+function builtinNow(c){ /* is c the running shell's own, which needs no file: csh's echo, bash's printf (V7's sh has no echo of its own) */
+  if(PROFILE.bash)return !!(PH.builtin&&PH.builtin(c));
+  if(CSH)return CSHBUILTIN.has(c);
+  return SV&&SVBUILTIN.has(c);
+}
+function pathDirs(dflt){return String(has(ENV,'PATH')?ENV.PATH:dflt||'').split(':')} /* the directories of PATH (dflt when it is unset); an empty one is the current directory */
+function pathFind(word,test,dflt,loose){ /* execvp's walk: the first directory of PATH (dflt when it is unset, or a list already split) whose file named word passes
+                                            test(node, dir): {n, dir, path, i}, or null. loose: the name looked up as a typed one is (a near name, locked folders barred) */
+  var D=Array.isArray(dflt)?dflt:pathDirs(dflt);
+  for(var i=0;i<D.length;i++){var d=D[i]||'.',p=d+'/'+word,n=loose?find(p):find(p,true);if(n&&test(n,d))return {n:n,dir:d,path:p,i:i}}
+  return null;
+}
+function execOk(n){return n.type==='f'&&(n.bin||/x/.test(modeOf(n)))} /* a file with an execute bit, as a program file has */
+function progThere(c){ /* is there still a file to run for c: where it was, or in a folder of PATH */
+  var n=find(PATHS[c]+'/'+c,true);
+  if(n&&n.type==='f')return true;
+  return !!pathFind(c,execOk);
+}
+function ranFrom(w){ /* the file a command word runs: the path typed, or the first file of that name in a directory of PATH (execvp) */
+  if(w.indexOf('/')>=0)return find(w);
+  var r=pathFind(w,function(n){return n.type==='f'},'',true);
+  return r?r.n:null;
+}
+function isProg(n,p){ /* is n the program file at p, or a copy of it (the same program, the same size): 4.3BSD's two greps and two mails */
+  var b=find(p,true);
+  return !!n&&!!b&&(n===b||!!n.bin&&!!b.bin&&progOf(n)===progOf(b)&&fsize(n)===fsize(b));
+}
+function pathProg(c){ /* the program file a command word with no / reaches: the first file of that name in a directory of PATH that may be run (execvp) */
+  var r=pathFind(c,function(n){return execOk(n)&&runnable(n)});
+  return r?r.n:null;
+}
+function runnable(n){return !n.mode||(isRoot()?/[xst]/.test(n.mode.slice(1)):may(n,'x'))} /* may the program file be run: root needs an x bit somewhere */
+var ARGV0=null; /* a copy of a program running under a name of its own: {me, full, short}, for the words it names itself by, on a machine whose
+                   programs do (PH.argv0(text, ARGV0): the line as the program words it then) */
+var SIGLIVE=false; /* the status now is a death by a signal (128+n), not an exit status: 4.3BSD's csh shows an exit status as a signed char (p_reason = w_retcode), a death by a signal as 0200+n */
+var BLAST=''; /* bash's $_ */
+var PFXNEXT=null,PFXNOW=null; /* the NAME=value words before the command runOne runs now (bash's temporary_env), by name */
+var SHINT=false,SHNL=0,FGN=[true],INWAIT=false;
+var TRAPS=Object.create(null),TRAPSTK=[],TRAPRUN=0,TRAPMAX=1000,DPEND=null; /* bash's and dash's trap builtin: the command for each signal by number (0: EXIT), and bash's DEBUG, ERR
+   and RETURN; '' ignores it. TRAPSTK: the tables of the shells a script or -c line was started from; TRAPRUN: how many traps' commands are running, one in another (TRAPMAX at most); DPEND:
+   the trap dash owes for a ^C at its prompt, which it runs once it has read the next line */
+function trapsCopy(T,o){ /* a copy of a table, with its marks: sub, a subshell's that still shows its parent's traps (bash), none of which catch until one is set
+                           there; hard, the signals ignored when the shell started, which bash will not change and dash does not list */
+  var N=Object.assign(Object.create(null),T);
+  Object.defineProperty(N,'sub',{value:o&&o.sub!==undefined?o.sub:!!T.sub,writable:true});
+  Object.defineProperty(N,'hard',{value:o&&o.hard||T.hard||new Set(),writable:true});
+  return N;
+}
+function trapsFresh(T){var N=Object.create(null),h=new Set();Object.keys(T).forEach(function(k){if(T[k]===''){N[k]='';h.add(k)}});return trapsCopy(N,{sub:false,hard:h})} /* a new shell: what was ignored stays ignored, the rest is reset */
+function trapsSub(){if(!PROFILE.bash)return;TRAPS=DASH?trapsFresh(TRAPS):trapsCopy(TRAPS,{sub:true})} /* ( ) and $( ): dash's start with none set; bash's show the parent's until one is set there */
+function intTrap(){ /* what the shell reading now does with SIGINT: undefined (dies of it), '' (ignores it) or a command */
+  if(V7SH())return V7.trap[2];
+  if(!PROFILE.bash||CSH)return undefined;
+  var t=TRAPS[2];return TRAPS.sub&&t?undefined:t;
+}
+var TRAPST=[]; /* the $? each running trap started with, and the shell it runs in: a bare exit in a trap exits with it (dash's exit in any trap, bash's only in its EXIT trap; in
+   bash's others it is the last command's, real trixie: bash -c 'trap "false; exit" USR1; kill -USR1 $$' is 1, dash's 0, bs2f-ed/real) */
+function kwAlone(s){return /(^|[;&|]\s*)(fi|then|else|elif|do|done|esac)(?=[\s;&|)<>]|$)/.test(s)} /* a reserved word where a command starts: a syntax error once the line is read as the shell reads one */
+function trapRun(cmd,keep,here,what){ /* in a step: a trap's command, run by the shell as a line of its own (bash's parse_and_execute: one level deeper for set -x);
+                               $? as it was, after it (keep: false, what the command leaves; 'exit', what an exit in it gave). Its errors count its own
+                               lines from 1, as a string the shell evaluates (bash: "bash: line 1:", dash: "dash: 1:"); here: bash's DEBUG and ERR traps,
+                               which say the line of the script they ran at */
+  var st=STATUS,sl=SIGLIVE,b=PROFILE.bash&&!DASH,at=SCRLN,dat=DAT;TRAPRUN++;if(b)XLVL++;TRAPST.push({st:st,sh:SHID,bare:!b||what==='exit trap'});
+  if(!here){if(SCRLN)SCRLN={name:SCRLN.name,ln:1,c:SCRLN.c,sub:SCRLN.sub};if(DASH)DAT=1}
+  if(!here&&(cmd.indexOf('\n')>=0||kwAlone(cmd))){var tn=SCRLN&&SCRIPTS?SCRLN.name:DASH?'sh':'bash';runScript(strLines(cmd),undefined,b?{name:tn,syn:tn+': '+(what||'trap')}:{name:tn})} /* one over lines, or a reserved word where a command starts (trap fi EXIT): read as a script is, "bash: line 2:"; its syntax errors "bash: exit trap: line 1:" (parse_and_execute's name for it) */
+  else execLine(PROFILE.bash&&!CSH?dollarParen(cmd):cmd); /* bash and dash read $( ) and $(( )) in it as they read a typed line */
+  queue(function(){TRAPRUN--;TRAPST.pop();if(!here){SCRLN=at;DAT=dat}if(b)XLVL--;if(keep!==false&&!(keep==='exit'&&LOOP==='exit')){STATUS=st;SIGLIVE=sl}},true);
+}
+var NOERR=0; /* bash: the commands being run are an if's or a loop's test, where a failure is no error */
+function trapHook(k){ /* in a step: bash's DEBUG trap, before a command, or its ERR trap, after one that failed. Neither is in a function, ( ) or `command` (no -T or -E), nor in a trap */
+  if(!PROFILE.bash||DASH||TRAPRUN||FNDEPTH||TRAPS.sub)return;
+  var x=TRAPS[k];if(!x)return;
+  if(k==='ERR'&&(STATUS===0||NOERR||LOOP))return;
+  trapRun(x,undefined,true);
+}
+var XT=false,XLVL=0; /* set -x: the shell reading now prints each command before it runs it (a shell it starts has it off: bourne()); XLVL: how many $( ) deep, for bash's PS4 */
+var NU=false,DSH='',SHS=true; /* the Bourne shell's (V7's, 4.3BSD's, IRIX's) set -u (setflg): a parameter that is not set is failed()'s "parameter not set"; DSH: V7's $-, the
+                                 flags as options() last wrote them (at start, then at each set with arguments); SHS: its s flag (stdflg), on when it reads its standard input or a
+                                 -c string with nothing after it (main.c: dolc<2). A shell it starts has none of them but s (bourne(), and sh) */
+function shFlags(o){if(o){if('u' in o)NU=!!o.u;if('s' in o)SHS=!!o.s;if('d' in o)DSH=o.d===true?v7Dash():o.d}return {u:NU,d:DSH,s:SHS}} /* o.d true: $- made again from the flags now */
+function v7Dash(){ /* V7's options(): $- is the flags that are on, in flagchar's order (x n v t s i e r k u); here -x, s and -u, the ones this sh acts on */
+  return (XT?'x':'')+(SHS?'s':'')+(NU?'u':'');
+}
+function expandVar(k){unsetChk(k);return envOf(k)} /* $k as a word reads it: set -u's check, then its value */
+function unsetChk(k){ /* set -u in the Bourne shell: $name, ${name}, $1 ... and $* or $@ with no arguments that are not set stop it with failed(id, "parameter not set")
+                         (V7's and 4.3BSD's macro.c getch: badparam; SVR3's, IRIX: unset). PS1 and PS2 are set only in an interactive one (main.c exfile); the
+                         specials ($# $? $$ $! $- $0) always are (real V7 and 4.3BSD under simh, IRIX 4.0.5's sh under qemu-irix) */
+  if(PROFILE.bash&&!CSH){bashUnset(k);return}
+  if(!NU||!BRACESH())return;
+  var n=k.charAt(0)==='{'?k.slice(1,-1):k,un;
+  if(/^[*@]$/.test(n))un=ARGS.length<2;
+  else if(/^[1-9]$/.test(n))un=+n>=ARGS.length;
+  else if(/^[A-Za-z_]/.test(n))un=SCRIPTS&&/^PS[12]$/.test(n)&&!has(ENV,n)||v7Val(n)===undefined;
+  if(un)throw {arith:n+': parameter not set',quit:true,v7:true};
+}
+function bashUnset(k){ /* bash's and dash's set -u (set -o nounset, the machine's PH.nounset): $name, ${name}, ${#name}, name[i], $1 ... and $! that are not set, and ${name}
+                         with an operator other than - = ? + (# % / ^ , :offset), end the command line ("bash: zz: unbound variable", status 1; dash: "zz: parameter not
+                         set", status 2) and a script, as ${name?} does; $@, $*, ${name[@]}, $# $? $$ $- $0 $_ never do (real trixie bash 5.2.37 and dash 0.5.12) */
+  if(!PH.nounset||!PH.nounset())return;
+  var t=k.charAt(0)==='{'?k.slice(1,-1):k,m=/^(#?)([A-Za-z_]\w*|\d+|[#?$!@*_-])(?:\[([^\]]*)\])?([\s\S]*)$/.exec(t);
+  if(!m||/^:?[-=?+]/.test(m[4])||/^!./.test(t))return; /* ${!name}, ${!prefix*}: their own */
+  var n=m[2],sub=m[3],un;
+  if(sub!==undefined){if(/^[@*]$/.test(varsIn(sub).trim()))return;var key=arrKey(n,varsIn(sub));un=key===null||arrGet(n,key)===undefined}
+  else if(/^\d+$/.test(n))un=n!=='0'&&+n>=ARGS.length;
+  else if(n==='!')un=LASTBG==='';
+  else if(/^[A-Za-z_]/.test(n))un=n!=='_'&&!varSet(n);
+  if(un)throw {arith:(DASH?n:/^[\d!]/.test(n)?'$'+n:n+(sub!==undefined?'['+sub+']':''))+(DASH?': parameter not set':': unbound variable'),st:unsetSt(),quit:true,nu:true};
+}
+function unsetSt(){return DASH?2:SCRIPTS&&SCRLN&&SCRLN.c==='environment'&&SUBSH===SCRLN.sub?127:1} /* a ${name?} or set -u error's status: bash -c's string ends with 127 (real trixie bash 5.2.37), a script with 1 */
+var V7INT=new Set(['cd','read','set',':','trap','login','wait','eval','.','newgrp','readonly','export','chdir','break','continue','shift','exit','exec','times','umask']); /* V7's sh: its commands[] (msg.c) */
+function xtWord(w){ /* a word as bash's xtrace prints it (print_cmd.c xtrace_print_word_list, shquote.c): '' for an empty one, in ' ' with any shell
+                       metacharacter (sh_contains_shell_metas), $'...' with a character that does not print (ansic_quote), else as it is */
+  if(w==='')return "''";
+  if(w==="'")return "\\'";
+  if(/[ \t\n'"\\|&;()<>!{}*\[?\]^$`]/.test(w)||/^[~#]/.test(w)||/[=:]~/.test(w))return "'"+w.replace(/'/g,"'\\''")+"'";
+  if(/[\x00-\x1f\x7f]/.test(w))return "$'"+w.replace(/[\x00-\x1f\x7f'\\]/g,function(c){var k={'\x07':'a','\b':'b','\f':'f','\n':'n','\r':'r','\t':'t','\v':'v','\x1b':'E',"'":"'",'\\':'\\'}[c];return '\\'+(k||('00'+c.charCodeAt(0).toString(8)).slice(-3))})+"'";
+  return w;
+}
+function xtrace(words,k,err){ /* in a step, before the command runs: its trace. words: the command's, expanded, k of them assignments first;
+                                  err: where the shell's own errors go (the command's redirections come after) */
+  var L=[],asg=words.slice(0,k),cmd=words.slice(k),ps4=has(ENV,'PS4')?String(ENV.PS4):'+ ';
+  if(V7SH()||SV){ /* V7's xec.c: "+ " and each word with a blank after it; name.c setlist(): the assignments as they are made, the last given first,
+                 by the shell for one of its own commands (or none), by the child after the trace for a program. System V's (IRIX's) the same: SVR3's
+                 xec.c execprint() and name.c setlist(), its cmd.c making the list last first */
+    var al=asg.slice().reverse().join(' '),own=!cmd.length||(SV?SVBUILTIN:V7INT).has(cmd[0]);
+    if(asg.length&&own)L.push(al);
+    if(cmd.length)L.push('+ '+cmd.map(function(w){return w+' '}).join(''));
+    if(asg.length&&!own)L.push(al);
+  }else if(DASH)L.push(ps4+words.join(' ')); /* dash's evalcommand: PS4, then the assignments and the words, as they are */
+  else{ /* bash: PS4's first character once more for each $( ) it is in; each assignment a line of its own, its value quoted as a word is */
+    if(ps4)ps4=ps4.charAt(0).repeat(XLVL)+ps4;
+    asg.forEach(function(a){var i=a.indexOf('=');L.push(ps4+a.slice(0,i+1)+(i+1<a.length?xtWord(a.slice(i+1)):''))});
+    if(cmd.length)L.push(ps4+cmd.map(xtWord).join(' '));
+  }
+  if(!L.length)return;
+  var st,sl,e;
+  queue(function(){st=STATUS;sl=SIGLIVE;e=ERRSINK;ERRSINK=err;L.forEach(function(l){typeLine(l,'err')});queue(function(){ERRSINK=e;STATUS=st;SIGLIVE=sl},true)});
+}
+function xtOn(){return XT&&(V7SH()||SV||PROFILE.bash&&!CSH)} /* V7's sh (and 4.3BSD's) after an interrupt: SHINT, the shell itself got it, so the next line finds $? 3 (error.c sigchk(): exitsh(SIGFAIL), defs.h SIGFAIL 3);
+   SHNL: how many of its children died of it, each of which await() follows with a newline (service.c); FGN: for each process of the pipeline at the terminal,
+   whether it is still running. Only the first and the last are the shell's own children: cmd.c's term() makes a | b | c a fork of a and a fork of
+   (b | c), whose shell forks b and execs c, so a ^C gives a newline for each of those two it kills (as V7 under simh shows); INWAIT: the wait builtin, no child of its own.
+   With a trap on 2 the shell lives on: the children it kills get their newlines, then the trap's command runs (fault() and chktrap(), which keep
+   $? as it was), then the rest of the line with $? 130, the killed child's signal and 0200: the command ^C reached ends alone (ksOpen), and a loop
+   it is in goes on with its next command and round, as V7 under simh shows. With trap '' 2 the shell and what it starts ignore the interrupt: the command goes on */
+function xtHead(s){ /* bash: a line of its own in the trace for a compound command as it runs (print_cmd.c): for's and case's heads as typed, each
+                       test of [[ ]], each (( )) */
+  if(!xtOn()||!bashy())return;
+  var ps4=has(ENV,'PS4')?String(ENV.PS4):'+ ';if(ps4)ps4=ps4.charAt(0).repeat(XLVL)+ps4;
+  var st,sl;queue(function(){st=STATUS;sl=SIGLIVE;typeLine(ps4+s,'err');queue(function(){STATUS=st;SIGLIVE=sl},true)});
+}
+function xtQuote(w,re){ /* the right side of [[ == ]] or [[ =~ ]] as bash's trace shows it: what was quoted, each character with a \ before it
+                           (quote_string_for_globbing); for =~ only those a regular expression would take as special */
+  return (w.match(/\$'(?:[^'\\]|\\.)*'|'[^']*'|"(?:[^"\\]|\\.)*"|\\.|(?:[^'"\\$]|\$(?!'))+/g)||[]).map(function(p){
+    var v=dqWord(p);
+    if(!/^(\$?'|"|\\)/.test(p))return v;
+    return v.replace(/[\s\S]/g,function(c){return !re||/[.\[\]()*+?{}|^$\\]/.test(c)?'\\'+c:c});
+  }).join('');
+}
+function runOne(s,words,src){ /* a simple command, and then $_: the last word of it (bash's bind_lastarg; dash's lastarg, only when it reads from the
+                                  terminal and not in a function), set once it is done: a function's body still sees the one before. A process of its own
+                                  (a pipeline's command, ( ), $( )) changes only its own: keep() */
+  var W=words||s.trim().split(/\s+/),la=s.trim()&&W[0]?W[W.length-1].replace(FNSKIP,''):null;
+  var set=la!==null&&(bashy()||DASH&&!FNDEPTH&&(!SCRIPTS||SCRIPTS===DOTD)),tt=ttyShells();
+  runCmd(s,words,src);
+  if(set)queue(function(){if(ttyShells()===tt)BLAST=la},true); /* not when it started or ended a shell at the terminal: bourne() sees to that one's */
+}
+function argsBig(name,words,word){ /* a program whose arguments do not fit exec's room for them: the shell says so (E2BIG) and it does not run; its own builtins have no
+                                     such limit. Linux 6.x: one string over MAX_ARG_STRLEN (131072 with its NUL), or all of them and their pointers over ARG_MAX (2097152, an 8 MiB
+                                     stack's quarter): bash "bash: /usr/bin/ls: Argument list too long", dash "dash: 1: ls: ...", 126. V7's exece (sys1.c): NCARGS (5120) bytes,
+                                     NULs and all, or more; IRIX 4's ARG_MAX (limits.h) 5120 likewise: sh's execs (service.c) failed(p, arglist), "p: arg list too long", status 1.
+                                     The environment's strings are not counted here */
+  if((B43||IRX)&&CSH){ /* 4.3BSD csh's glob(): the words, NULs and all, have NCARGS-4 bytes (20476) and GAVSIZ (NCARGS/6) words of room, else "Arguments too long."; in a
+                   builtin error() ends the line, status 1; a program's own process (glob runs after the fork) says it and exits 1 (real 4.3BSD under simh: echo * and
+                   /bin/echo * among 2500 names of 8 letters; 1500 run). IRIX 4.0.5's csh is 4.3BSD's, with IRIX's NCARGS (sys/param.h: 10240): 10236 bytes and 1706
+                   words; a program's words that fit that but not exec's ARG_MAX (limits.h: 5120) are texec's E2BIG, which pexerr says as "path: Arg list too long."
+                   in the child, status 1 (unverified (source): 4.3BSD sh.glob.c, sh.exec.c and sh.err.c; there is no IRIX csh binary here to run) */
+    var gt=0,nc=B43?20480:10240;words.forEach(function(w){gt+=String(w).length+1});
+    if(gt<nc-4&&words.length<Math.floor(nc/6)){
+      if(B43||gt<5120||CSHBUILTIN.has(name)&&word.indexOf('/')<0)return false;
+      var xp=word;if(word.indexOf('/')<0){var xh=pathFind(word,function(n){return n.type==='f'&&!!n.bin});if(!xh)return false;xp=xh.path} /* none: "Command not found." */
+      typeLine(xp+': Arg list too long.','err');queue(function(){STATUS=1});return true;
+    }
+    if(CSHBUILTIN.has(name)&&word.indexOf('/')<0)failed('Arguments too long.');else{typeLine('Arguments too long.','err');queue(function(){STATUS=1})}
+    return true;
+  }
+  var lim=PROFILE.bash&&!CSH?2097152:V7M||SV&&IRX?5120:B43&&!CSH?20480:0,env=0; /* 4.3BSD's NCARGS (sys/h/param.h) is 20480, and the environment's strings count too (real 4.3BSD:
+                                     /bin/echo and 20300 bytes runs, 20400 bytes is too long, with 102 bytes of environment) */
+  if(!lim||word.indexOf('/')<0&&(PROFILE.bash?builtinNow(name):V7M?V7INT.has(name):SVBUILTIN.has(name)))return false; /* /usr/bin/true is the program, true the builtin */
+  var tot=0,one=false;
+  words.forEach(function(w){var n=String(w).length+1;tot+=n;if(n>131072)one=true});
+  if(B43&&!CSH&&!PROFILE.bash)['HOME','SHELL','TERM','USER','PATH'].forEach(function(k){var v=k==='HOME'?ST.home:k==='USER'?ST.user:ENV[k];if(v!=null)env+=k.length+String(v).length+2}); /* login's environment (what sh is given; its own variables are not all exported) */
+  if(PROFILE.bash?!one&&tot+8*words.length<=lim:B43?tot+env<=lim:tot<lim)return false;
+  var path=word;
+  if(word.indexOf('/')<0){var h=pathFind(word,function(n){return n.type==='f'&&!!n.bin});if(h)path=h.path}
+  if(DASH)typeLine(bashAt()+word+': Argument list too long','err');
+  else if(PROFILE.bash)typeLine(bashAt()+path+': Argument list too long','err');
+  else typeLine((V7SH()?prp():SCRIPTS&&SCRLN&&SCRLN.name?SCRLN.name+': ':'')+path+': arg list too long','err'); /* failed()'s prp(): a shell not reading the terminal (a script, sh -c) names itself first (real 4.3BSD: "sh: /bin/echo: arg list too long") */
+  queue(function(){STATUS=PROFILE.bash?126:1});
+  return true;
+}
+function runCmd(s,words,src){
+  SIGLIVE=false;
   var typed=s; /* the line as typed, blanks and all, for a machine's own fallback (CMS) */
   s=s.trim();
   SOURCE=src===undefined?s:src;
   words=words||s.split(/\s+/);
+  PFXNOW=PFXNEXT;PFXNEXT=null;
   if(!s||!words[0])return;
+  var nofn=words[0].charAt(0)===FNSKIP; /* command name: no function */
+  if(nofn){words=[words[0].slice(1)].concat(words.slice(1));s=s.replace(FNSKIP,'');SOURCE=SOURCE.replace(FNSKIP,'');if(!words[0])return}
   if(PROFILE.dcl&&typeof PH.symbols==='function'){ /* VMS's DCL: NAME :== value defines a symbol whatever NAME is, a command's name too: the machine's own parser sees
                                                        the line first, and says it is done (true), or gives the line to run instead. The other machines with shell: dcl have no symbols */
     var y=PH.symbols(s);
@@ -2331,49 +3353,83 @@ function runOne(s,words,src){
   var parts=words.map(PROFILE.fold),c=parts[0],args=parts.slice(1),word=words[0];
   if(CSH&&/:$/.test(word)&&args.length){typeLine(word+': Too many arguments.','err');return}
   if(control()&&/^%/.test(word)){jobCmd('%',args,s,words);return} /* %1: fg */
-  if(SV&&c.indexOf('/')<0&&has(svState().fn,c)){fnCall(c,words);return} /* System V: a function is found before a builtin or a program */
+  if(!nofn&&SV&&c.indexOf('/')<0&&has(svState().fn,c)){fnCall(svState().fn[c],words);return} /* System V: a function is found before a builtin or a program */
+  if(!nofn&&PROFILE.bash&&!CSH&&has(FNS,c)&&!(DASH&&DASHSPECIAL.has(c))){fnCall(FNS[c],words);return} /* bash: a function before any builtin (not in POSIX mode); dash: after its special builtins (exec.c find_command) */
   var f=has(CMDS,c)?CMDS[c]:null,name=c;
   if(V7M&&c.indexOf('/')<0&&!(f&&!has(PATHS,c))){ /* V7's sh: a builtin first, then each directory of PATH in turn, an empty one the current directory (service.c execa, getpath) */
-    var PD=(has(ENV,'PATH')?ENV.PATH:':/bin:/usr/bin').split(':');
-    for(var pi=0;pi<PD.length;pi++){
-      var pn=find((PD[pi]||'.')+'/'+c,true);
-      if(!pn||pn.type!=='f')continue;
-      if(pn.bin&&has(CMDS,pn.name)){f=CMDS[pn.name];name=pn.name;break}
-      if(isScript(pn)){c=(PD[pi]||'.')+'/'+c;f=null;break} /* a script: run below, as if typed with its directory */
-      if(pn.bin||/x/.test(modeOf(pn))){typeLine(word+': cannot execute','err');return}
-    }
+    var v7p=function(pn){return pn.bin&&has(CMDS,progOf(pn))&&runnable(pn)},vh=pathFind(c,function(pn){return pn.type==='f'&&(v7p(pn)||isScript(pn)||execOk(pn))},':/bin:/usr/bin');
+    if(vh&&v7p(vh.n)){f=CMDS[progOf(vh.n)];name=progOf(vh.n)}
+    else if(vh&&isScript(vh.n)){c=vh.path;f=null} /* a script: run below, as if typed with its directory */
+    else if(vh){typeLine(word+': cannot execute','err');return}
+  }
+  if(B43&&!f&&c.indexOf('/')<0){ /* 4.3BSD: a script of one's own in a directory of PATH (. among them) runs, from there */
+    var sn=pathFind(c,function(n){return n.type==='f'&&isScript(n)});
+    if(sn)c=sn.path;
+  }
+  if((PROFILE.bash||IRX&&!CSH)&&c.indexOf('/')<0&&!builtinNow(c)&&!(f&&f.builtin)){ /* bash and System V sh: each directory of PATH in turn; a script of one's own found there first runs; a program found first runs
+    as it is (a copy of one, cp /bin/date ~/b/when, as the program it was copied from), and so does a script installed with the system in the
+    program's own directory, such as Debian's which, whose work the program here does */
+    var xh=pathFind(c,function(n){return n.type==='f'&&(n.bin||isScript(n))}),xn=xh&&xh.n;
+    if(xn&&xn.bin){if(xn.prog&&xn.prog!==c&&has(CMDS,xn.prog)){f=CMDS[xn.prog];name=xn.prog}}
+    else if(xn&&!(f&&has(PATHS,c)&&find(PATHS[c])===find(xh.dir)&&(xn.owner||'root')==='root')){c=xh.path;f=null}
+  }
+  if(!nofn&&c.indexOf('/')<0&&!builtinNow(c)&&!(f&&(f.builtin||!has(PATHS,c)))){ /* any shell: the word runs the program file PATH reaches first: a copy
+    of a program (cp /bin/date ~/bin/when) as the program it was copied from; where two directories hold different programs of one name (4.3BSD's
+    /bin/e, ed, and /usr/ucb/e, ex), the one of the directory that comes first */
+    var rp=pathProg(c),rg=rp&&rp.bin?progOf(rp):null;
+    if(rg&&has(CMDS,rg)&&(!f||rp.prog&&rg!==name)){f=CMDS[rg];name=rg}
+  }
+  if(PROGS&&f&&c.indexOf('/')<0&&name===c&&PROGS.has(c)&&!builtinNow(c)){ /* a program: its file may have gone (rm), or the disk under it (a new file system) */
+    var there=progThere(c);
+    if(PH.wreck.lost&&PH.wreck.lost(word,there))return;
+    if(!there)f=null; /* the shell finds nothing to run */
   }
   if(f&&SV&&c.indexOf('/')<0)svHash(c,1); /* pathlook(): a program found in PATH goes in the hash table */
+  if(PH.runBin&&(!f||c.indexOf('/')>=0)){ /* a program made on the machine (IRIX's cc): named by its path, or found in a directory of PATH, . among them;
+                                             PH.runBin(node, words) says whether it ran it */
+    var rb=c.indexOf('/')>=0?find(c):null;
+    if(!rb){var rh=pathFind(c,function(n){return n.type==='f'&&n.bin});if(rh)rb=rh.n}
+    if(rb&&rb.type==='f'&&rb.bin&&PH.runBin(rb,words))return;
+  }
   if(!f&&c.indexOf('/')>=0){ /* /bin/ls runs ls; any other path is not a program */
     var n=find(c);
-    if(n&&n.bin&&has(CMDS,n.name)){f=CMDS[n.name];name=n.name}
+    if(n&&n.bin&&has(CMDS,progOf(n))&&runnable(n)){f=CMDS[progOf(n)];name=progOf(n)}
+    else if(n&&isScript(n)&&may(n,'r')&&PH.scriptFile&&PH.scriptFile(n,words))return; /* a script the machine runs itself (Debian's /etc/init.d): PH.scriptFile(node, words) says whether it did */
     else if(n&&isScript(n)&&!may(n,'r')){noRead(word,textOf(n));return} /* x but not r: the kernel runs it, and the shell that is to read it cannot */
-    else if(n&&isScript(n)){var T=textOf(n),back=keep();if(PH.bashLevel&&(scriptSh(T)||(DASH?'sh':'bash'))==='bash')PH.bashLevel();runAs(scriptSh(T),function(){runScript(T,words.slice())});queue(back,true);return} /* 4.3BSD: #!/bin/sh runs the Bourne shell. A process of its own: its variables and directory go with it */
-    else if(n){typeLine(word+': cannot execute','err');return}
+    else if(n&&isScript(n)&&!V7M&&hashBang(textOf(n),word,words))return; /* #!/usr/bin/perl and the like: the kernel runs the program it names, with the script's name */
+    else if(n&&isScript(n)){var T=textOf(n),back=keep();procVars();if(PH.bashLevel&&(scriptSh(T)||(DASH?'sh':'bash'))==='bash')PH.bashLevel();var ssh=scriptSh(T)||(B43&&CSH?((T[0]||'').charAt(0)==='#'?'csh':'sh'):null);if(B43&&(ssh||(CSH?'csh':'sh'))==='csh')cshKid(function(){runScript(T,words.slice())});else runAs(ssh,function(){runScript(T,words.slice())});queue(back,true);return} /* 4.3BSD: #!/bin/sh runs the Bourne shell; with no #!, csh runs a script with sh unless its first character is a # (sh.exec.c
+       texec ENOEXEC, OTHERSH). A process of its own: its variables and directory go with it */
+    else if(n){typeLine(B43&&CSH&&(n.type==='d'||n.type==='f'&&!runnable(n))?word+': Permission denied.':word+': cannot execute','err');return} /* 4.3BSD's csh: execv's EACCES, as its perror words it */
   }
-  if(f&&PH.versionOf&&PH.versionOf(name,args))return; /* a machine whose programs answer --version (Debian's): it has said what each prints */
-  if(f&&!NOH[name]&&args.indexOf(PROFILE.bash?'--help':'-h')>=0&&has(MAN,name)){typeLine((PROFILE.bash?'Usage: ':'usage: ')+MAN[name].syn);return} /* GNU's tools take -h for other things */
-  if(f){
-    CURRENT=name;
-    try{f(args,s,words,typed)}catch(e){console.error(e);typeLine(name+': core dumped','err')} /* typed: as for the fallback, for a machine that takes the terminal's own commands as its lines (CMS) */
-  }
-  else if(!(PH.fallback&&PH.fallback(word,s,args,typed))){typeLine(DASH?bashAt()+word+': not found':PROFILE.bash&&SCRLN&&SCRIPTS?bashAt()+word+': command not found':(shTop()?'%s: not found':PROFILE.notFound).replace('%s',word),'err');if(PROFILE.bash)queue(function(){STATUS=127})} /* bash: 127; V7 sh's failed() and csh's bferr() leave 1 */
+  var cn=f&&PROFILE.bash&&PH.argv0&&(word.indexOf('/')>=0?find(word):rp!==undefined&&c===word?rp:pathProg(word)),cb=word.replace(/^.*\//,''); /* a program run by a path (/usr/sbin/modinfo, a symbolic link to it), or a copy run by a name of its own: argv[0] is the word */
+  if(cn&&progOf(cn)===name&&word!==name)ARGV0={me:name,full:word,short:cb};
+  try{
+    var vo=f&&PH.versionOf&&PH.versionOf(name,args);if(vo===true)return; /* a machine whose programs answer --version (Debian's): it has said what each prints, or ('run') that the program reads this --help as an operand */
+    if(f&&!NOH[name]&&vo!=='run'&&(PROFILE.bash?!(PH.builtin&&PH.builtin(name))&&args.slice(0,args.indexOf('--')+1?args.indexOf('--'):args.length).indexOf('--help')>=0:args.indexOf('-h')>=0)&&has(MAN,name)){typeLine((PROFILE.bash?'Usage: ':'usage: ')+MAN[name].syn);return} /* GNU's tools take -h for other things; getopt stops at "--", and bash's builtins answer --help themselves (PH.versionOf) */
+    if((f||(B43||IRX)&&CSH)&&argsBig(name,words,word))return; /* 4.3BSD's csh globs a command's words before it looks for the program (real: nosuch `ls m` | wc -c, 2500 names: "Arguments too long.") */
+    if(f){
+      CURRENT=name;
+      try{f(args,s,words,typed)}catch(e){console.error(e);typeLine(name+': core dumped','err')} /* typed: as for the fallback, for a machine that takes the terminal's own commands as its lines (CMS) */
+    }
+    else if(!(PH.fallback&&PH.fallback(word,s,args,typed))){typeLine(DASH?bashAt()+(DEVAL?'eval: ':'')+word+': not found':PROFILE.bash?bashAt()+word+(word.indexOf('/')>=0&&!find(word)?': No such file or directory':': command not found'):prp()+(shTop()?'%s: not found':PROFILE.notFound).replace('%s',word),'err');if(PROFILE.bash)queue(function(){STATUS=127})} /* bash: 127; V7 sh's failed() and csh's bferr() leave 1. bash: a name with a / in it that is not there is No such file or directory (real trixie: "-bash: ./nosuchfile: No such file or directory") */
+  }finally{if(ARGV0)queue(function(){ARGV0=null},true)}
 }
 /* ---------- the shell: words, quotes, $variables, wildcards, pipes, redirection, && and || ---------- */
 var ARGS=PROFILE.bash?['-bash']:[]; /* $0 $1 ... of the script that is running. Debian's login starts bash as -bash */
+if(PROFILE.bash)Object.defineProperty(PROFILE,'notFound',{get:function(){return bashAt()+'%s: '+(DASH?'not found':'command not found')},configurable:true}); /* a machine's own "not found" (a program in sbin, off the guest's PATH) as the shell running says it: -bash: at the login shell's prompt */
 var VAR_AT,VAR_ALL,VARRES={};varRe(); /* csh also has $?name: is it set. VAR_AT: sticky, for varAt; VARRES: csh's and sh's pair, made once each */
 function varRe(){
   var r=VARRES[CSH];
-  if(!r){var v=CSH?'\\$(\\?\\w+|#\\w+|\\w+\\[[^\\]\\s]*\\]|\\w+|\\{\\w+\\}|\\?|\\$|#|\\*)':'\\$(\\w+|\\{\\w+\\}'+(PROFILE.bash?'|\\{[#!]?\\w+\\[[^\\]}]*\\]\\}|\\{#\\w+\\}|\\{(?:\\w+|[@*]):(?![-=?+])[^}]*\\}':'')+'|@|\\?|\\$|#|\\*|!'+(V7M||PROFILE.bash?'|-':'')+')';r=VARRES[CSH]=[new RegExp(v,'y'),new RegExp(v,'g')]}
+  if(!r){var v=CSH?'\\$(\\?\\w+|#\\w+|\\w+\\[[^\\]\\s]*\\]|\\w+|\\{\\w+\\}|\\?|\\$|#|\\*)':'\\$([A-Za-z_]\\w*|\\d|\\{\\w+\\}'+(PROFILE.bash?'|\\{[#!]?\\w+\\[[^\\]}]*\\]\\}|\\{#\\w+\\}|\\{(?:\\w+|[@*]):(?![-=?+])[^}]*\\}':'')+'|@|\\?|\\$|#|\\*|!'+(V7M||B43||IRX||PROFILE.bash?'|-':'')+')';r=VARRES[CSH]=[new RegExp(v,'y'),new RegExp(v,'g')]} /* the Bourne shells' $10 is $1 and a 0 (one digit: V7's macro.c, real trixie bash and dash: "a0"); ${10} is the tenth */
   VAR_AT=r[0];VAR_ALL=r[1];
 }
 function varsIn(t,dq){ /* dq: inside " ", where "${x[@]}" is a word for each element. Without a ${ (or in csh and V7's sh) VAR_ALL finds each */
   var was=DQ;DQ=!!dq;
   try{
     if(BRACESH()&&t.indexOf('${')>=0)return v7Vars(t);
-    if(!PROFILE.bash||CSH||t.indexOf('${')<0)return t.replace(VAR_ALL,function(m,k){return envOf(k)});
+    if(!PROFILE.bash||CSH||t.indexOf('${')<0)return t.replace(VAR_ALL,function(m,k){return expandVar(k)});
     var o='',m,i=0,j;
-    while((j=t.indexOf('$',i))>=0){if((m=varAt(t,j))){o+=t.slice(i,j)+envOf(m[1]);i=j+m[0].length}else{o+=t.slice(i,j+1);i=j+1}}
+    while((j=t.indexOf('$',i))>=0){if((m=varAt(t,j))){o+=t.slice(i,j)+expandVar(m[1]);i=j+m[0].length}else{o+=t.slice(i,j+1);i=j+1}}
     return o+t.slice(i);
   }finally{DQ=was}
 }
@@ -2387,11 +3443,11 @@ function v7Vars(t){ /* V7's sh (macro.c getch): $name and the specials as varsIn
     j=t.indexOf('$',i);
     if(j<0){o+=t.slice(i);break}
     o+=t.slice(i,j);
-    if(t.charAt(j+1)!=='{'){VAR_AT.lastIndex=j;m=VAR_AT.exec(t);if(m){o+=envOf(m[1]);i=j+m[0].length}else{o+='$';i=j+1}continue}
+    if(t.charAt(j+1)!=='{'){VAR_AT.lastIndex=j;m=VAR_AT.exec(t);if(m){o+=expandVar(m[1]);i=j+m[0].length}else{o+='$';i=j+1}continue}
     m=/^([A-Za-z_]\w*|[\d*@$!#?-])/.exec(t.slice(j+2));
     if(!m)bad();
     var n=m[1],k=j+2+n.length,op=t.charAt(k),nul=false;
-    if(op==='}'){o+=envOf(/^[A-Za-z_]/.test(n)?'{'+n+'}':n);i=k+1;continue}
+    if(op==='}'){o+=expandVar(/^[A-Za-z_]/.test(n)?'{'+n+'}':n);i=k+1;continue}
     if(op===':'&&IRX){nul=true;op=t.charAt(++k)}
     if('-=?+'.indexOf(op)<0||!op)bad();
     var e=k+1,d=0;
@@ -2441,7 +3497,7 @@ function v7Val(n){ /* the value V7's sh has for n, or undefined when it is not s
   if(n==='HOME'){var h=homeVar();return h===null?undefined:h}
   return v7Own()[n];
 }
-function v7Own(){return {PS1:isRoot()?PROFILE.rootPrompt:'$ ',PS2:'> ',IFS:' \t\n'}} /* what V7's sh sets itself */
+function v7Own(){return Object.assign(Object.create(null),{PS1:isRoot()?PROFILE.rootPrompt:'$ ',PS2:'> ',IFS:' \t\n'})} /* what V7's sh sets itself */
 V7.vars=function(){ /* every name V7's sh has and its value: HOME and PATH from login, IFS, PS1 and PS2 from sh itself, and what has been set since */
   var V=v7Own(),h=homeVar();
   if(h!==null)V.HOME=h;
@@ -2506,16 +3562,18 @@ function arrKey(n,i){ /* the key that name[i] names, or null: an associative arr
 }
 function arrAt(n,i){ /* ${name[i]}: the element, or bash's error and nothing */
   var k=arrKey(n,i);
-  if(k===null){typeLine('bash: '+n+': bad array subscript','err');return ''}
+  if(k===null){typeLine(bashAt()+n+': bad array subscript','err');return ''}
   var v=arrGet(n,k);return v===undefined?'':v;
 }
 function arrClone(){AGEN++;return Object.assign(Object.create(null),ARR)} /* a copy that shares each array until it changes (arrOwn) */
 function arrRefill(from){for(var n in ARR)delete ARR[n];Object.assign(ARR,from)}
-function setVar(n,v){ENV[n]=v}
+function setVar(n,v){n=nrefName(n);ENV[n]=v;assigned(n)}
+function assigned(n){pathSet(n);optSet(n)} /* what follows giving a variable a value: PATH's hash flush, getopts' OPTIND, set -a */
+function pathSet(n){if(n==='PATH'&&PROFILE.bash&&!CSH&&PH.pathAssigned)PH.pathAssigned()} /* bash's sv_path (stupidly_hack_special_variables): PATH given a value by let, read, for, ${PATH:=word}, PATH=v cmd empties the hash table (real trixie bash 5.2.37: hash after each) */
 function dquote(v){return '"'+v.replace(/(["\\$`])/g,'\\$1')+'"'} /* a value as declare -p shows it */
 var BASHVARS={ /* for bash's declare, export, readonly and unset */
   asg:function(x,decl){var m=asgOf(x);if(!m)return null;try{return setAsg(m,decl)}catch(e){if(!e||e.arith===undefined)throw e;arithBad(e);return false}}, /* null: not an assignment */
-  kind:function(n){return (isArr(n)?(ARR[n].A?'A':'a'):'')+(INTV[n]?'i':'')||null},
+  kind:function(n){return (isArr(n)?(ARR[n].A?'A':'a'):'')+(INTV[n]?'i':'')+(NREF[n]!==undefined?'n':'')||(bashy()&&!has(ENV,n)&&FNFR.some(function(fr){return has(fr.keep,n)})?'':null)}, /* '': a function's local with no value yet, which declare -p shows as declare -- n (real trixie bash 5.2.37, g3-eng/real/c1.out, c7.out) */
   int:function(n,on){if(on)INTV[n]=true;else delete INTV[n]}, /* declare -i n, declare +i n */
   ints:function(){return Object.keys(INTV)},
   make:function(n,A){ /* declare -a n, declare -A n: false when it is the other kind */
@@ -2523,16 +3581,26 @@ var BASHVARS={ /* for bash's declare, export, readonly and unset */
     var v=has(ENV,n)?ENV[n]:undefined;newArr(n,A);if(v!==undefined)arrPut(n,'0',v);else ARR[n].z=true;return true;
   },
   value:function(n){ /* what declare shows after name=, or null for one with no value */
-    if(!isArr(n))return has(ENV,n)||/^(USER|LOGNAME)$/.test(n)||n==='HOME'&&homeVar()!==null?dquote(envOf(n)):null;
+    if(NREF[n]!==undefined)return NREF[n]?dquote(NREF[n]):null;
+    if(!isArr(n))return has(ENV,n)||/^(USER|LOGNAME)$/.test(n)||n==='HOME'&&homeVar()!==null||n==='OPTIND'&&varSet(n)?dquote(envOf(n)):null;
     if(ARR[n].z)return null;
     var L=arrKeys(n).map(function(k){return '['+(ARR[n].A&&/[^\w]/.test(k)?dquote(k):k)+']='+dquote(arrGet(n,k))});
     return '('+L.join(' ')+(ARR[n].A&&L.length?' ':'')+')';
   },
   names:function(){return Object.keys(ARR)},
+  nameref:function(n,t){ /* declare -n n=t (t '' for none yet); t null: unset -n n, which unsets n itself; t false: declare +n n, which keeps the name as n's value */
+    if(t===false){if(NREF[n]!==undefined){ENV[n]=NREF[n];delete NREF[n]}return}
+    delete ENV[n];delete ARR[n];delete INTV[n];if(t===null)delete NREF[n];else NREF[n]=t;
+  },
+  ref:nrefName,
+  xref:function(n,who){if(n==='OPTIND'&&!has(ENV,n)&&varSet(n))ENV.OPTIND=envOf(n);if(!bashy()||NREF[n]===undefined||!NREF[n]&&!who)return n;var t=nref(n);if(t===null){nrefWarn(n);return null}if(who&&(t===n||t.indexOf('[')>=0)){var msg=bashAt()+who+": `"+(t===n?'':t)+"': not a valid identifier",st;queue(function(){st=STATUS;typeLine(msg,'err');queue(function(){STATUS=st},true)});return null} /* export r, r naming none or an array's element: said, status as it was (real g7-eng/real/n3.out) */return t.indexOf('[')<0?t:n}, /* the name export (-n) marks for n: what a nameref names; null for a circle, after bash's two warnings (real g3-eng/real/c1.out, c6.out) */
+  refs:function(){return Object.assign(Object.create(null),NREF)}, /* the namerefs and the names they stand for, for declare, declare -p and declare -n with no names */
   unset:function(x){ /* unset name, or unset 'name[i]': false when i is no subscript */
     var m=/^([A-Za-z_]\w*)(?:\[([^\]]*)\])?$/.exec(x);
     if(!m)return false;
-    if(m[2]===undefined){if(m[1]==='HOME'&&!OWNENV)ENV[GONE]=true;delete ENV[m[1]];delete ARR[m[1]];delete INTV[m[1]];return true}
+    if(m[2]===undefined&&NREF[m[1]]&&bashy()){var nt=nref(m[1]);if(nt!==null&&nt!==m[1])return BASHVARS.unset(nt);if(nt===null){nrefWarn(m[1]);delete NREF[m[1]]}} /* unset r: what r names (unset -n r: BASHVARS.nameref); r in a circle: r itself, after two warnings (real g3-eng/real/c4.out, c5.out) */
+    if(m[2]===undefined&&DASH&&m[1]==='OPTIND'){try{dashOptind('','unset: ')}catch(e){arithBad(e)}return true}
+    if(m[2]===undefined){if(m[1]==='HOME'&&!OWNENV)ENV[GONE]=true;if(m[1]==='OPTIND')GO.gone=true;delete ENV[m[1]];delete ARR[m[1]];delete INTV[m[1]];return true}
     try{var k=arrKey(m[1],m[2])}catch(e){if(!e||e.arith===undefined)throw e;arithBad(e);return true}
     if(k===null)return false;
     if(isArr(m[1])||k==='0')arrDel(m[1],k);
@@ -2542,13 +3610,25 @@ var BASHVARS={ /* for bash's declare, export, readonly and unset */
 BASHVARS.at=bashAt; /* how a builtin's error starts: bash: or, in a script, name: line N: */
 PH.bashVars=BASHVARS;
 function asgOf(x){return (bashy()?/^([A-Za-z_]\w*)(?:\[([^\]]*)\])?(\+?)=([\s\S]*)$/:/^([A-Za-z_]\w*)()()=([\s\S]*)$/).exec(x)} /* an assignment word: [name, subscript, +, value] */
+var ASGCIRC=false; /* setAsg met a circle of namerefs */
 function setAsg(m,decl){ /* do the assignment asgOf found: name=v, and bash's name[i]=v, name+=v, name=( ... ) and name+=( ... ). decl: declare's a or A
                             for a new array. false once it has said why it can't */
   var n=m[1],i=m[2],v=m[4],app=m[3]==='+',k;
-  if(!bashy()){if(svRO(n))return false;ENV[n]=v;return true}
-  function no(t){typeLine('bash: '+t+': bad array subscript','err');return false}
+  if(bashy()&&NREF[n]!==undefined){ /* a nameref: what is set is the variable it names; one that names none yet is given its name */
+    if(NREF[n]===''&&i===undefined&&!app&&v.charAt(0)!==AMARK){ /* the name it is given must be one (real trixie: declare -n r; r='x[' says "`x[': not a valid identifier", status 1, and the rest of the line is not run) */
+      if(!/^[A-Za-z_]\w*(\[[^\]]+\])?$/.test(v)){typeLine(bashAt()+'`'+v+"': not a valid identifier",'err');ASGCIRC=true;return false}
+      NREF[n]=v;return true;
+    }
+    var nt=nref(n);
+    if(nt===null&&i===undefined&&!app&&v.charAt(0)===AMARK){delete NREF[n];nt=n} /* r=( ... ) with r in a circle: r an array of its own (real g3-eng/real/c7.out) */
+    if(nt===null){ASGCIRC=true;return false} /* r=v: the warning, status 1, and the rest of the line is not run (c4.out L27, c5.out) */
+    if(nt.indexOf('[')>=0){var am=asgOf(nt+(app?'+=':'=')+v);if(!am){typeLine(bashAt()+'`'+nt+"': not a valid identifier",'err');ASGCIRC=true;return false}return setAsg(am,decl)}
+    n=nt;
+  }
+  if(!bashy()){if(svRO(n))return false;if(DASH&&n==='OPTIND')dashOptind(v);ENV[n]=v;optSet(n);return true}
+  function no(t){typeLine(bashAt()+t+': bad array subscript','err');return false}
   if(v.charAt(0)===AMARK){
-    if(i!==undefined&&i!==''){typeLine('bash: '+n+'['+i+']: cannot assign list to array member','err');return false}
+    if(i!==undefined&&i!==''){typeLine(bashAt()+n+'['+i+']: cannot assign list to array member','err');return false}
     var items=JSON.parse(v.slice(1)),assoc=isArr(n)?ARR[n].A:decl==='A';
     if(!app||!isArr(n)){var v0=app&&has(ENV,n)?ENV[n]:undefined;delete ENV[n];newArr(n,assoc);if(v0!==undefined)arrPut(n,'0',v0)}
     var L0=assoc?null:arrLast(n),at=L0===null?0:+L0+1,ok=true;
@@ -2562,12 +3642,20 @@ function setAsg(m,decl){ /* do the assignment asgOf found: name=v, and bash's na
       }
       else{k=it[0]===null?String(at):arrKey(n,it[0]);if(k===null){ok=no('['+it[0]+']='+it[1]);continue}arrPut(n,k,INTV[n]?intOf(it[1]):it[1]);at=+k+1}
     }
-    return ok;
+    pathSet(n);return ok; /* PATH=( ... ) and PATH[i]=v are assignments to PATH too (real trixie bash 5.2.37: hash after each; not ${PATH[1]=x}) */
   }
-  if(i!==undefined){if(i===''||(k=arrKey(n,i))===null)return no(n+'['+i+']');arrPut(n,k,INTV[n]?intOf(v,app&&arrGet(n,k)):(app&&arrGet(n,k)||'')+v);return true}
-  ENV[n]=INTV[n]?intOf(v,app&&has(ENV,n)?ENV[n]:undefined):(app&&has(ENV,n)?ENV[n]:'')+v;return true;
+  if(i!==undefined){if(i===''||(k=arrKey(n,i))===null)return no(n+'['+i+']');arrPut(n,k,INTV[n]?intOf(v,app&&arrGet(n,k)):(app&&arrGet(n,k)||'')+v);pathSet(n);return true}
+  ENV[n]=INTV[n]?intOf(v,app&&has(ENV,n)?ENV[n]:undefined):(app&&has(ENV,n)?ENV[n]:'')+v;
+  assigned(n); /* bash's sv_path: any assignment to PATH, its own value too, empties the hash table (real trixie: cat; PATH=$PATH; hash: "hash: hash table empty") */
+  return true;
 }
+var NREF=Object.create(null); /* bash's namerefs (declare -n r=x): the name each stands for, '' for none yet (real trixie bash 5.2.37, g2-eng/real/n1.out) */
+function nref(n,quiet){var n0=n;for(var i=0;i<9&&bashy()&&NREF[n];i++){n=NREF[n];if(n===n0){if(!quiet)nrefWarn(n0);return null}}return NREF[n]&&bashy()?null:n} /* the name a nameref ends at; null: a circle of them, which bash warns of each time it looks one up (variables.c find_variable_nameref) */
+var NRQUIET=0;
+function nrefWarn(n){if(NRQUIET)return;var t=bashAt()+'warning: '+n+': circular name reference',st;queue(function(){st=STATUS;typeLine(t,'err');queue(function(){STATUS=st},true)})} /* a warning: the status stays as it was (real trixie bash 5.2.37, g3-eng/real/c4.out, c5.out, c9.out) */
+function nrefName(n){var t=bashy()&&NREF[n]?nref(n):n;return t&&t.indexOf('[')<0?t:n} /* the variable to set for n, where it is a whole one */
 var INTV=Object.create(null); /* bash's declare -i: the names whose values are worked out as arithmetic when they are set */
+if(PROFILE.bash)INTV.OPTIND=true; /* bash's own OPTIND has the attribute (variables.c: declare -p OPTIND says declare -i; real trixie bash 5.2.37, g7-eng/real/o4.out) */
 function intOf(v,was){return String(arith(was!==undefined&&was!==false?'('+(was||'0')+')+('+v+')':v))} /* name+=v adds */
 function arrItems(t){ /* the elements of x=( ... ): [key or null, value] each. [k]=v is neither split nor globbed; the others are words as on a command line */
   var out=[];
@@ -2604,7 +3692,12 @@ function envOf(k){
   var el=PROFILE.bash&&/^\{([#!]?)(\w+)\[([^\]]*)\]\}$/.exec(k); /* bash: ${name[i]}, ${name[@]}, ${#name[@]}, ${!name[@]}; PIPESTATUS is one too */
   if(el&&DASH)badSub(k); /* dash has no arrays */
   if(el){
-    var n=el[2],x=varsIn(el[3]),all=x.trim()==='@'||x.trim()==='*',ps=n==='PIPESTATUS';
+    var n=nrefName(el[2]),x=varsIn(el[3]),all=x.trim()==='@'||x.trim()==='*',ps=n==='PIPESTATUS';
+    if(n==='FUNCNAME'&&bashy()&&FNFR.length&&!isArr(n)&&!has(ENV,n)){ /* bash's FUNCNAME: the functions running, the newest first, and main under them in a script */
+      var FV=FNFR.map(function(f){return f.name}).reverse().concat(SCRIPTS?['main']:[]);
+      if(all)return el[1]==='#'?String(FV.length):DQ&&x.trim()==='@'?FV.join(QSEP):FV.join(' ');
+      var fv=FV[parseInt(x,10)||0]||'';return el[1]==='#'?String(fv.length):fv;
+    }
     if(!all&&!(isArr(n)&&ARR[n].A))x=x.trim();
     if(all){
       var V=ps?PIPEST.map(String):arrVals(n);
@@ -2615,10 +3708,11 @@ function envOf(k){
     var one=ps?(PIPEST[parseInt(x,10)||0]===undefined?'':String(PIPEST[parseInt(x,10)||0])):arrAt(n,x);
     return el[1]==='#'?String(one.length):one;
   }
-  if(PROFILE.bash&&/^\{#\w+\}$/.test(k))return String(envOf(k.slice(2,-1)).length); /* ${#name}: how long its value is */
+  if(PROFILE.bash&&/^\{#\w+\}$/.test(k)){var ln=k.slice(2,-1);if(bashy()&&NREF[ln]&&nref(ln,true)===null)nrefWarn(ln);return String(envOf(ln).length)} /* ${#name}: how long its value is (a nameref in a circle: bash looks it up twice, so two warnings, real g3-eng/real/c4.out) */
   var sl=PROFILE.bash&&/^\{(\w+|[@*]):([^:}]*)(?::([^}]*))?\}$/.exec(k);
   if(sl){if(DASH)badSub(k);return substr(sl[1],sl[2],sl[3],k)}
   if(bashy()&&k==='PIPESTATUS')return String(PIPEST[0]);
+  if((bashy()||DASH)&&(k==='_'||k==='{_}'))return BLAST; /* dash's too, which outside its prompt is the _ it was started with */
   if(k.charAt(0)==='{')return envOf(k.slice(1,-1)); /* ${name} is $name */
   if(k==='?')return String(STATUS);
   if(k==='!')return LASTBG; /* sh: the last process started with & */
@@ -2626,7 +3720,8 @@ function envOf(k){
     var keep=SCRIPTS;SCRIPTS=0;
     try{envOf(k.slice(1));return '1'}catch(e){return '0'}finally{SCRIPTS=keep}
   }
-  if(V7M&&(k==='-'||k==='#'))return ''; /* V7's $-, the flags set: none here; its $#: this sh printed nothing for it, in the login shell, in scripts with arguments, and after set and shift alike */
+  if(k==='-'&&BRACESH())return IRX?v7Dash():DSH; /* the Bourne shell's $-: V7's and 4.3BSD's as options() last made it (none at the start; after set -x "xs", set - "s", set -u "su": real
+                                                      V7 and 4.3BSD under simh); SVR3's as the flags are now (IRIX 4.0.5 sh -c: "s", then "su", and set +u "s" again) */
   if(k==='#')return String(Math.max(0,ARGS.length-1));
   if(k.charAt(0)==='#')return String((k==='#argv'?ARGS.slice(1).join(' ').split(/\s+/).filter(Boolean):wordsOf(k.slice(1))).length); /* csh: $#name, how many words */
   if(k==='*')return ARGS.slice(1).join(' ');
@@ -2634,18 +3729,23 @@ function envOf(k){
   var sub=/^(\w+)\[([^\]]*)\]$/.exec(k); /* csh: $z[2], the second word; $z[1-2], $z[2-], $z[-2], $z[-] and $z[*] all of them */
   if(sub)return range(wordsOf(sub[1]),varsIn(sub[2]),k).join(' ');
   if(V7M&&k==='0'&&!ARGS[0])return '-sh'; /* the login shell: login runs it as -sh */
+  if(CSHKID&&CSH&&k==='0'&&ARGS[0]===undefined)throw {undefinedVar:k,msg:'No file for $0.'}; /* 4.3BSD's csh -c or -s: no file, so no $0 (sh.dol.c) */
   if(/^\d+$/.test(k))return ARGS[+k]||'';
   if(k==='$')return String(shellPid());
   if(k==='HOME'){var h=homeVar();return h===null?'':h}
   if((k==='USER'||k==='LOGNAME'&&!B43)&&!OWNENV&&!V7M)return ST.user; /* V7's login sets HOME and PATH only (login.c envinit) */
+  if(NREF[k]&&bashy()){var nt=nref(k);return nt===null?'':envOf('{'+nt+'}')} /* a nameref: the variable it names */
   if(has(ENV,k))return ENV[k];
+  if(k==='OPTIND'&&PROFILE.bash&&!CSH&&!GO.gone)return '1'; /* bash's and dash's, which each starts with */
+  if(k==='FUNCNAME'&&bashy()&&FNFR.length)return FNFR[FNFR.length-1].name; /* bash: the function running */
   if(!CSH&&PH.shellVar){var sv=PH.shellVar(k);if(sv!=null)return sv} /* a machine's shell's own variables, worked out when read (bash's $BASH_VERSION, $UID, $PPID) */
   if(CSH){
     if(k in CSHV)return CSHV[k];
-    var V={argv:ARGS.slice(1).join(' '),status:String(STATUS),home:ST.home,user:ST.user,cwd:ST.cwd,path:(ENV.PATH||'').replace(/:/g,' '),term:ENV.TERM,shell:'/bin/csh',prompt:'% '};
+    var V={argv:ARGS.slice(1).join(' '),status:String(B43&&CSH&&!SIGLIVE&&STATUS>127&&STATUS<256?STATUS-256:STATUS),home:ST.home,user:ST.user,cwd:ST.cwd,path:(ENV.PATH||'').replace(/:/g,' '),term:ENV.TERM,shell:'/bin/csh',prompt:CSHKID?undefined:'% '}; /* a csh that reads no terminal sets no prompt */
     if(has(V,k)&&V[k]!==undefined)return V[k];
-    if(!SCRIPTS)throw {undefinedVar:k}; /* sh scripts still get the empty string */
+    if(!SCRIPTS||CSHKID)throw {undefinedVar:k}; /* sh scripts still get the empty string; 4.3BSD's csh -c or csh file does not */
   }
+  if(BRACESH()&&(k==='IFS'||!SCRIPTS&&/^PS[12]$/.test(k)))return v7Own()[k]; /* what the Bourne shell sets itself: IFS always, PS1 and PS2 when it is interactive (main.c, exfile's dfault) */
   return '';
 }
 function braceEnd(s,i,dq){return nestEnd(s,i,'b',dq)} /* bash and dash: the } that closes the ${ at i (one inside it, a $( ), quotes and \ skipped), or -1. dq: inside " ", where a ' is itself */
@@ -2679,7 +3779,8 @@ function nestEnd(s,i,k,dq){
         if(c==='"'){open('d',f.j);continue}
         if(c==='$'&&s.charAt(f.j+1)==='{'&&bash){open('b',f.j,false);continue}
         if((c==="'"||c==='`')&&(n=c==='`'?tickEnd(s,f.j):s.indexOf(c,f.j+1))>=0){f.j=n+1;continue}
-        if(c==='(')f.d++;else if(c===')'&&!--f.d)r=f.j;
+        if(c==='#'&&!CSH&&f.d&&/[\s;|&()]/.test(s.charAt(f.j-1))){n=s.indexOf('\n',f.j);if(n<0)r=-1;else{f.j=n;continue}} /* a comment, to the end of its line: a ) in it closes nothing */
+        if(r!==null);else if(c==='(')f.d++;else if(c===')'&&!--f.d)r=f.j;
         if(r===null){f.j++;continue}
       }
     }
@@ -2696,6 +3797,14 @@ function varAt(t,i){ /* the $name, ${...} or $special at t[i] (the $), as VAR_AT
   if(PROFILE.bash&&!CSH&&t.charAt(i+1)==='{'){var e=braceEnd(t,i,DQ);if(e>0)return [t.slice(i,e+1),t.slice(i+1,e+1)]}
   VAR_AT.lastIndex=i;return VAR_AT.exec(t);
 }
+function vSet(n){ /* bash's [[ -v n ]] and test -v n: a name, a[i] or a positional parameter that is set; a nameref, what it names (real trixie bash 5.2.37, g3-eng/real/c10.out) */
+  var m=/^([A-Za-z_]\w*)\[([^\]]*)\]$/.exec(n);
+  if(m){var k=arrKey(m[1],varsIn(m[2]));return k!==null&&arrGet(m[1],k)!==undefined}
+  if(/^\d+$/.test(n))return +n>0&&+n<ARGS.length;
+  return bashy()&&NREF[n]?varSet(n):has(ENV,n)||isArr(n);
+}
+PH.vSet=vSet;
+function varSet(n){if(NREF[n]&&bashy()){var nt=nref(n);return nt!==null&&(nt.indexOf('[')<0?varSet(nt):envOf('{'+nt+'}')!=='')}return has(ENV,n)||n==='OPTIND'&&PROFILE.bash&&!CSH&&!GO.gone||n==='HOME'&&homeVar()!==null||(n==='USER'||n==='LOGNAME'&&!B43)&&!OWNENV||!CSH&&!!PH.shellVar&&PH.shellVar(n)!=null}
 function badSub(k){throw DASH?{arith:'Bad substitution',st:2,quit:true}:{arith:'${'+k.slice(1,-1)+'}: bad substitution'}}
 function pexp(k){ /* bash 5.2's and dash 0.5.12's ${...} with an operator (subst.c's parameter_brace_expand; dash's expand.c, POSIX's subset):
                      - = ? + with or without :, # ## % %%, bash's / // /# /% ^ ^^ , ,, ~ ~~, @U @u @L @Q, ${!name}, ${!prefix*},
@@ -2705,7 +3814,7 @@ function pexp(k){ /* bash 5.2's and dash 0.5.12's ${...} with an operator (subst
   if(/^#([A-Za-z_]\w*|\d+|[#?$!@*-])?$/.test(t)||/^[#!]?\w+\[[^\]]*\]$/.test(t)&&!DASH)return t==='#@'||t==='#*'?String(Math.max(0,ARGS.length-1)):null;
   if(/^![\w#?@*]/.test(t)&&!DASH){ /* ${!name}: the variable that name's value names; ${!prefix*} and ${!prefix@}: the names that start so. ${!} and ${!:-word} are $! (subst.c: a name, a digit, # ? @ or * after the !) */
     if((m=/^!([A-Za-z_]\w*)([*@])$/.exec(t))){var N=Object.keys(ENV).concat(Object.keys(ARR)).filter(function(n,i,a){return n.indexOf(m[1])===0&&a.indexOf(n)===i}).sort();return DQ&&m[2]==='@'?(N.length?N.join(QSEP):QNONE):N.join(' ')}
-    if((m=/^!([A-Za-z_]\w*|\d+)$/.exec(t))){var to=envOf('{'+m[1]+'}');if(to==='')return '';if(!/^([A-Za-z_]\w*(\[[^\]]*\])?|\d+|[#?$!@*-])$/.test(to))throw {arith:to+': invalid variable name'};return envOf('{'+to+'}')}
+    if((m=/^!([A-Za-z_]\w*|\d+)$/.exec(t))){if(NREF[m[1]]!==undefined&&bashy()){if(!NREF[m[1]])return '';var ni=nref(m[1],true);if(ni===null)throw {arith:m[1]+': invalid indirect expansion'};return ni} /* a nameref: the name it ends at (real g2-eng/real/n2.out); a circle: an error (c6.out) */var to=envOf('{'+m[1]+'}');if(to==='')return '';if(!/^([A-Za-z_]\w*(\[[^\]]*\])?|\d+|[#?$!@*-])$/.test(to))throw {arith:to+': invalid variable name'};return envOf('{'+to+'}')}
     badSub(k);
   }
   m=/^([A-Za-z_]\w*|\d+|[#?$!@*-])(\[[^\]]*\])?/.exec(t);
@@ -2735,7 +3844,7 @@ function pexp(k){ /* bash 5.2's and dash 0.5.12's ${...} with an operator (subst
   var L=at?(sub!==null?(n==='PIPESTATUS'?PIPEST.map(String):arrVals(n)):ARGS.slice(1)):null;
   var val=at?L.join(' '):envOf(sub!==null?'{'+n+'['+sub+']}':/^\d+$/.test(n)?n:'{'+n+'}');
   var set=at?L.length>0:/^\d+$/.test(n)?n==='0'||+n<ARGS.length:/^[#?$-]$/.test(n)?true:n==='!'?LASTBG!=='':sub!==null?(function(){var x=arrKey(n,varsIn(sub));return x!==null&&arrGet(n,x)!==undefined})():
-    has(ENV,n)||n==='HOME'&&homeVar()!==null||(n==='USER'||n==='LOGNAME'&&!B43)&&!OWNENV||!CSH&&!!PH.shellVar&&PH.shellVar(n)!=null;
+    (function(){NRQUIET++;try{return varSet(n)}finally{NRQUIET--}})(); /* a nameref in a circle: the one warning, from envOf (real g3-eng/real/c9.out) */
   var colon=op.charAt(0)===':',o=colon?op.slice(1):op;
   if(/^[-=?+]$/.test(o)){
     var empty=!set||colon&&val==='';
@@ -2744,11 +3853,11 @@ function pexp(k){ /* bash 5.2's and dash 0.5.12's ${...} with an operator (subst
     if(o==='-')return pword(w);
     if(o==='?'){
       var said=w===''?(DASH?(colon?'parameter not set or null':'parameter not set'):(colon?'parameter null or not set':'parameter not set')):unguard(pword(w,'msg'));
-      throw {arith:n+(sub!==null?'['+sub+']':'')+': '+said,st:DASH?2:1,quit:true};
+      throw {arith:n+(sub!==null?'['+sub+']':'')+': '+said,st:unsetSt(),quit:true};
     }
     var v=unguard(pword(w,'asg')); /* = */
     if(!/^[A-Za-z_]/.test(n)||at)throw DASH?{arith:n+': bad variable name',st:2,quit:true}:{arith:'$'+n+': cannot assign in this way'};
-    if(sub!==null){var key=arrKey(n,varsIn(sub));if(key!==null)arrPut(n,key,v)}else ENV[n]=v;
+    if(sub!==null){var key=arrKey(n,varsIn(sub));if(key!==null)arrPut(n,key,v)}else setVar(n,v);
     return v;
   }
   var f;
@@ -2878,6 +3987,9 @@ function glob(w){ /* a word with * ? [ ] becomes the names it matches, sorted; n
 var NOMATCH={};
 function colonRows(p){var f=find(p,true);return f&&f.type==='f'?textOf(f).map(function(l){return l.split(':')}):[]} /* a file of colon-separated fields, /etc/passwd or /etc/group, line by line */
 function passwd(u,n){return colonRows('/etc/passwd').filter(function(x){return x[0]===u&&x.length>(n||5)})[0]||null} /* u's /etc/passwd entry, the first with more than n (5) fields */
+function pwnam(u){return colonRows('/etc/passwd').filter(function(r){return r[0]===u})[0]||null} /* getpwnam(3): the first /etc/passwd line for u, as its fields */
+function grnam(g){return colonRows('/etc/group').filter(function(r){return r[0]===g})[0]||null} /* getgrnam(3): the first /etc/group line for g */
+function uidOf(n){var r=pwnam(n.owner);return r?+r[2]:/^\d+$/.test(n.owner)?+n.owner:0} /* a file's owner as a number: its /etc/passwd uid, the number itself, else 0 */
 function tilde(u){ /* what ~ or ~user stands for: bash's $HOME (~+ and ~- its PWD and OLDPWD), csh's home, a user's from /etc/passwd. null: bash leaves it as typed; csh says Unknown user */
   if(!u){var h=homeVar();return h!==null?h:DASH?null:ST.home} /* HOME unset: bash takes the password file's, dash leaves ~ as typed */
   if(bashy()&&(u==='+'||u==='-'))return u==='+'?ST.cwd:typeof ENV.OLDPWD==='string'?ENV.OLDPWD:null;
@@ -2891,7 +4003,7 @@ var META='|&<>$`"\'\\# ;',SEP='\uE010'; /* SEP: where a `command`'s output start
 function guard(t,spaces){
   return t.replace(spaces?/[|&<>$`"'\\# ;]/g:/[|&<>$`"'\\#;]/g,function(c){return String.fromCharCode(0xE000+META.indexOf(c))});
 }
-function unguard(t){return t.replace(/\uE010|\uE014/g,'').replace(/\uE013/g,' ').replace(/[\uE000-\uE00B]/g,function(c){return META.charAt(c.charCodeAt(0)-0xE000)})}
+function unguard(t){return t.replace(/\uE010|\uE014/g,'').replace(/\uE013/g,' ').replace(/\uE016/g,'\n').replace(/[\uE000-\uE00B]/g,function(c){return META.charAt(c.charCodeAt(0)-0xE000)})}
 function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,raw,in,out,app}]}]. o.check: only read it, for its syntax: no variables, no wildcards */
   var check=!!(o&&o.check);
   var list=[],stages=[],op=null,w=null,quoted=false,fromVar=false,redir=null,i=0,piped=false,at=0,neg=false,timed=null,pd=0; /* at: where this stage's text starts. neg, timed: bash's ! and time before a pipeline. pd: ( kept in words, not yet closed */
@@ -2904,7 +4016,8 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
       if(w==='!')neg=!neg;else timed=w;
       st.raw=st.src='';w=null;return;
     }
-    if(redir){w=unguard(w);if(redir==='<<<')st.here=w;else if(redir==='<'){st.in=w;st.hd=undefined}else if(redir==='n<'){}else if(redir==='n>'||redir==='n>>')st.mk.push({f:w,app:redir==='n>>'});else if(redir==='2>'||redir==='2>>'){st.err=w;st.errApp=redir==='2>>';st.e2o=false;if(st.glass)st.glassOld=true}else{st.out=w;st.app=redir==='>>';st.glass=false}redir=null}
+    if(redir){w=unguard(w);if(CSH&&!st.amb){if(redir==='<'&&(piped||st.in!==null||st.hd!==undefined))st.amb='Ambiguous input redirect.';else if((redir==='>'||redir==='>>')&&st.out!==null)st.amb='Ambiguous output redirect.'} /* csh: a second <, a < into a stage a pipe feeds, a second > (4.3BSD's syn3) */
+      if(redir==='<<<')st.here=w;else if(redir==='<'){st.in=w;st.hd=undefined}else if(redir==='n<'){}else if(redir==='n>'||redir==='n>>')st.mk.push({f:w,app:redir==='n>>'});else if(redir==='2>'||redir==='2>>'){st.err=w;st.errApp=redir==='2>>';st.e2o=false;if(st.glass)st.glassOld=true}else{st.out=w;st.app=redir==='>>';st.glass=false}redir=null}
     else if(quoted&&!CSH&&/[\uE013\uE014]/.test(w)){if(w!==QNONE)w.split(QSEP).forEach(function(x){st.words.push(unguard(x))})} /* "${x[@]}": a word for each element, and none for none */
     else if(quoted||PROFILE.dos)st.words.push(unguard(w));
     else w.split(fromVar?/\s+/:/\0/).filter(function(x){return (x||!fromVar)&&!(x.indexOf('\uE010')>=0&&unguard(x)==='')}).forEach(function(x){ /* empty backtick output is no word at all */
@@ -2921,6 +4034,8 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
   function endStage(tok){
     endWord();
     if(redir&&!PROFILE.dos)throw {syntax:tok,redir:true}; /* echo a > : a redirection with no name */
+    if(CSH&&(st.amb||tok==='|'&&st.out!==null&&!st.pipeBoth))throw {syntax:tok,cond:[st.amb||'Ambiguous output redirect.']}; /* csh: echo c > f | cat, a > in a stage that a pipe takes the output of
+      (|& does not count it: syn3's (flags & POUT) && (flags & PERR) == 0), and the others above: nothing on the line runs (real 4.3BSD under simh: bs2f-ed/simh/c1.out) */
     if(CSH&&!st.words.length&&st.sub===undefined&&(st.in!==null||st.out!==null)){
       if(!/\S/.test(st.src))throw {syntax:tok}; /* > f, or echo a &> f: a redirection with no command (4.3BSD's syn3) */
       st.in=st.out=null; /* $empty > f: no command once the words are made, and csh does nothing at all */
@@ -2978,18 +4093,18 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
     if(two==='&&'||two==='||'){endList(two);i+=2;continue}
     if(ch==='|'){
       if(blank())throw {syntax:'|'}; /* | echo: no command before it */
-      if((CSH||bashy())&&two==='|&'){st.both=true;i++} /* |&: the errors go down the pipe too */
+      if((CSH||bashy())&&two==='|&'){st.both=true;st.pipeBoth=true;i++} /* |&: the errors go down the pipe too */
       endStage('|');piped=true;i++;continue;
     }
     if(bashy()&&two==='&>'){endWord();redir=s.charAt(i+2)==='>'?'>>':'>';st.both=true;st.glass=false;i+=redir.length+1;continue} /* &> f, &>> f: errors and all */
     if(ch==='&'){if(blank())throw {syntax:'&'};endList(null);i++;continue} /* no background here: it just runs, and what follows is a command of its own */
-    if(two==='<<'&&s.charAt(i+2)===HDM){endWord();var hn=/^\d+/.exec(s.slice(i+3))[0];st.hd=+hn;st.in=null;i+=3+hn.length;continue} /* a here-document hereJoin took the body of */
+    if(two==='<<'&&s.charAt(i+2)===HDM){endWord();if(CSH&&!st.amb&&(piped||st.in!==null||st.hd!==undefined))st.amb='Ambiguous input redirect.';var hn=/^\d+/.exec(s.slice(i+3))[0];st.hd=+hn;st.in=null;i+=3+hn.length;continue} /* a here-document hereJoin took the body of */
     if(ch==='>'||ch==='<'){
       var fd=!CSH&&w!==null&&!quoted&&!fromVar&&/^\d$/.test(w)?w:null; /* sh: 2> names a file descriptor, not an argument. csh has no such thing */
       if(fd!==null){w=null;st.raw=st.raw.slice(0,-1);st.src=st.src.slice(0,-1)}
       endWord();
       if(two==='>&'&&!CSH&&/^[\d-](?=$|[\s|&<>])/.test(s.slice(i+2))){var to=s.charAt(i+2),one=fd===null||fd==='1';
-        if(fd==='2'&&to==='1'){st.e2o=true;st.e2oFirst=st.out===null}else if(to==='2'&&one&&!st.e2o){st.glass=true;st.glassOld=false}else if(to==='-'&&one)st.closed=true;else if(to==='-'&&fd==='2')st.errClosed=true;
+        if(fd==='2'&&to==='1'){st.e2o=true;st.e2oFirst=st.out===null}else if(to==='2'&&one&&!st.e2o){st.glass=true;st.glassOld=false}else if(to==='-'&&one)st.closed=true;else if(to==='-'&&fd==='2')st.errClosed=true;else if(bashy()&&/[3-9]/.test(to))st.badfd=to; /* bash: no descriptor past 2 is open here (real trixie: echo hi >&9, -bash: 9: Bad file descriptor) */
         i+=3;continue} /* 2>&1, 2>&-: errors are on the glass either way. >&2 sends the output there too */
       if(two==='>&'){redir='>';if(CSH)st.both=true;if(IRX&&CSH&&s.charAt(i+2)==='!')st.force=true;i+=s.charAt(i+2)==='!'?3:2;continue} /* csh: >& file, errors and all */
       if(PROFILE.bash&&fd===null&&s.substr(i,3)==='<<<'){if(DASH)throw {syntax:'redirection'};redir='<<<';i+=3;continue} /* <<< word: the word and a newline are its input (dash: redirection unexpected) */
@@ -3010,7 +4125,8 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
     }
     if((ch==="'"||ch==='"')&&(close=ch==='"'&&!CSH?closeDq(s,i):s.indexOf(ch,i+1))>=0){ /* a quote anywhere in a word: a"&"b is a&b */
       var inside=s.slice(i+1,close),given=inside;
-      if(ch==='"')inside=varsIn(CSH?inside:inside.replace(/\\([$`"\\\n])/g,function(m,x){return x==='\n'?'':guard(x)}),!CSH); /* sh: inside "", a backslash quotes only $ ` " \ and a newline; csh's quotes have no backslash in them */
+      if(CSH)inside=inside.replace(/\\!/g,'!'); /* csh's lexer: a backslash before ! quotes it against history, in either quotes, and goes (sh.lex.c) */
+      if(ch==='"'){if(check)NRQUIET++;try{inside=varsIn(CSH?inside:inside.replace(/\\([$`"\\\n])/g,function(m,x){return x==='\n'?'':guard(x)}),!CSH)}finally{if(check)NRQUIET--}} /* only reading it (check): no nameref warnings, which come when it runs */ /* sh: inside "", a backslash quotes only $ ` " \ and a newline; csh's quotes have no backslash in them */
       w=(w||'')+inside;quoted=true;
       if(!redir)add(inside+ch,given+ch);
       i=close+1;continue;
@@ -3020,6 +4136,10 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
     if(ch==='~'&&!check&&(PROFILE.bash||CSH)&&(w===null||asg)&&(m=(asg?/^~(\+|-|[\w.][\w.-]*|)(?=$|[\/\s;&|<>():])/:/^~(\+|-|[\w.][\w.-]*|)(?=$|[\/\s;&|<>()])/).exec(s.slice(i)))){ /* ~ and ~user at a word's start (bash and dash: after an assignment's = or : too, where a : also ends the user's name); V7's sh had none */
       var hd=tilde(m[1]);
       if(hd!==null){w=(w||'')+hd;if(!redir){st.raw=st.raw.slice(0,-1)+hd;st.src+=m[0].slice(1)}i+=m[0].length;continue}
+    }
+    if(ch==='$'&&bashy()&&s.charAt(i+1)==="'"){ /* bash's $'...': the backslash escapes of ANSI C, quoted */
+      var ac=ansiC(s,i+2);
+      if(ac){w=(w||'')+guard(ac.t,true);quoted=true;if(!redir){st.raw=st.raw.slice(0,-1)+ac.t;st.src+=s.slice(i+1,ac.end+1)}i=ac.end+1;continue}
     }
     if(ch==='$'&&check&&PROFILE.bash&&s.charAt(i+1)==='{'&&(e=braceEnd(s,i))>0){add(s.slice(i,e+1));w=(w||'')+s.slice(i,e+1);i=e+1;continue} /* ${x: -2}, ${x:(-3)}: one word */
     if(ch==='$'&&!check&&BRACESH()&&s.charAt(i+1)==='{'&&!/^\$\{\w+\}/.test(s.slice(i))){ /* V7's ${name-word} and the like, read as its lexer reads the word */
@@ -3033,7 +4153,7 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
     if(ch==='$'&&!check){
       var m=varAt(s,i);
       if(m){
-        var val=envOf(m[1]);
+        var val=expandVar(m[1]);
         w=(w||'')+val;fromVar=true;
         if(!redir){st.raw=st.raw.slice(0,-1)+val;st.src+=m[0].slice(1)}
         i+=m[0].length;continue;
@@ -3047,12 +4167,29 @@ function parseList(s,o){ /* a line with no top-level ; into [{op,stages:[{words,
   endList(null);
   return list;
 }
+function ansiC(s,i){ /* bash's $'...' from i, after its $': {t: the text, end: where its ' is}, or null when there is none */
+  var t='',m,E={a:'\u0007',b:'\b',e:'\u001b',E:'\u001b',f:'\f',n:'\n',r:'\r',t:'\t',v:'\v','\\':'\\',"'":"'",'"':'"','?':'?'};
+  for(;i<s.length;i++){
+    var c=s.charAt(i);
+    if(c==="'")return {t:t,end:i};
+    if(c!=='\\'||i+1>=s.length){t+=c;continue}
+    var r=s.slice(i+1);
+    if(has(E,r.charAt(0))){t+=E[r.charAt(0)];i++;continue}
+    if((m=/^[0-7]{1,3}/.exec(r))){t+=String.fromCharCode(parseInt(m[0],8)&255);i+=m[0].length;continue}
+    if((m=/^x([0-9A-Fa-f]{1,2})/.exec(r))){t+=String.fromCharCode(parseInt(m[1],16));i+=m[0].length;continue}
+    if((m=/^(?:u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8}))/.exec(r))){t+=String.fromCodePoint(Math.min(parseInt(m[1]||m[2],16),0x10ffff));i+=m[0].length;continue}
+    if((m=/^c([\s\S])/.exec(r))){t+=String.fromCharCode(m[1].toUpperCase().charCodeAt(0)&31);i+=2;continue}
+    t+=c;
+  }
+  return null;
+}
 function parenEnd(s,i){return nestEnd(s,i,'p')} /* the ) that closes the ( at i, outside quotes */
 function groups(){return !CSH&&!PROFILE.dos&&!PROFILE.noUnix} /* sh and bash have { list; } */
 function atCmd(s,i){ /* where a command starts: a { or } there is a reserved word. Read back from i: past blanks, then a word of at most 5 */
   var k=i;
   while(k>0&&/\s/.test(s.charAt(k-1)))if(s.charAt(--k)==='\n')return true;
-  return /(^|[;&|(){}]|(^|[\s;&|(){}])(do|then|else|elif|if|while|until|!))$/.test(s.slice(Math.max(0,k-6),k));
+  return /(^|[;&|(){}]|(^|[\s;&|(){}])(do|then|else|elif|if|while|until|!))$/.test(s.slice(Math.max(0,k-6),k))||
+    bashy()&&s.charAt(i)==='{'&&/(^|[\s;&|(){}])function\s+[^\s|&;<>()]+\s*$/.test(s.slice(Math.max(0,k-80),k)); /* bash's function name { */
 }
 function groupEnd(s,i){ /* the } that closes a { list; } at i: -1 when s[i] starts none, -2 when it is not closed. A } closes it only where
                            a command would start (after ; & or a newline), and a { opens one only there, followed by a blank */
@@ -3068,7 +4205,8 @@ function groupEnd(s,i){ /* the } that closes a { list; } at i: -1 when s[i] star
   return -2;
 }
 function lastGood(L,cut){while(cut>0){try{parseTree(L.slice(0,cut));break}catch(e){cut--}}return cut} /* how many of the first cut lines make whole commands */
-function walkTree(B,fn){B.forEach(function(n){fn(n);[n.body,n.cond,n.then,n.els].forEach(function(x){if(x)walkTree(x,fn)});(n.arms||[]).forEach(function(a){walkTree(a.body,fn)})})} /* fn on each command of a tree, and of the ones inside it */
+function walkTree(B,fn){B.forEach(function(n){fn(n);[n.body,n.cond,n.then,n.els].forEach(function(x){if(Array.isArray(x))walkTree(x,fn)});(n.arms||[]).forEach(function(a){walkTree(a.body,fn)})})} /* fn on each command of a tree, and of the ones inside it */
+function lineNums(t,base){walkTree(t,function(n){if(n.L!==undefined)n.sl=base+n.L+(n.Q||0)})} /* sl: the line of the script each command of t is on, its lines counted on from base */
 function treeOf(lines,end){ /* parseTree, or null once it has said what was wrong. end: what to say when the lines stop short */
   try{return parseTree(lines)}catch(e){synSay(e===MORE?end||syntaxError('end'):e.message);return null}
 }
@@ -3119,7 +4257,7 @@ function patRe(p){ /* a glob pattern from dqWord(t,true) as a RegExp: * ? [...] 
     if(c==='['&&(j=brk(p,i,true))){o+=j.src;i=j.end;continue}
     o+=c.replace(/[.+^${}()|[\]\\\/]/g,'\\$&'); /* a [ with no ] is itself */
   }
-  try{r=new RegExp('^'+o+'$');r.free=new RegExp(o);r.at=new RegExp(o,'y');r.fixed=o.indexOf('[\\s\\S]*')<0}catch(e){r=/(?!)/;r.free=r.at=r;r.fixed=true} /* anything else a RegExp cannot take matches nothing.
+  try{r=safeRe('^'+o+'$');r.free=safeRe(o);r.at=safeRe(o,'y');r.fixed=o.indexOf('[\\s\\S]*')<0}catch(e){r=/(?!)/;r.free=r.at=r;r.fixed=true} /* anything else a RegExp cannot take matches nothing.
     free: a match anywhere; at: one from lastIndex; fixed: no *, so every match is as long */
   PATRES.set(p,r);return r;
 }
@@ -3157,7 +4295,7 @@ function condParse(t,after){ /* [[ ]] read into a tree, or {bad:[what bash says]
   function prim(){
     var x=tok();
     if(!x)nearErr();
-    if(x.op==='('){k++;var e=or();if(!tok()||tok().op!==')')nearErr();k++;return e}
+    if(x.op==='('){k++;var e=or();if(!tok()||tok().op!==')')nearErr();k++;return {grp:e}}
     if(!word(x))nearErr();
     k++;
     var n=tok(),op=n&&(n.op&&/[<>]/.test(n.op)?n.op:n.w!==undefined&&CONDBIN.test(n.w)?n.w:null);
@@ -3169,16 +4307,18 @@ function condParse(t,after){ /* [[ ]] read into a tree, or {bad:[what bash says]
   if(!T.length)return {bad:["bash: syntax error near `"+(after||'newline')+"'"]}; /* [[ ]]: bash takes the ]] for a word, and stops at what follows */
   try{var e=or();if(k<T.length)nearErr();return e}catch(x){if(x&&x.condBad)return {bad:x.condBad};throw x}
 }
-function condEval(e){ /* true or false; an arithmetic error is thrown on */
+function condEval(e,inv){ /* true or false; an arithmetic error is thrown on. inv: a ! before this test, which bash's trace shows */
   if(e.or)return condEval(e.or[0])||condEval(e.or[1]);
   if(e.and)return condEval(e.and[0])&&condEval(e.and[1]);
-  if(e.not)return !condEval(e.not);
-  if(e.one!==undefined)return dqWord(e.one)!=='';
+  if(e.not)return !condEval(e.not,true);
+  if(e.grp)return condEval(e.grp); /* ( ): a ! before it is not one of its tests' */
+  var xt=xtOn()&&bashy()?function(t){xtHead('[[ '+(inv?'! ':'')+t+' ]]')}:null,q=function(v){return v===''?"''":v}; /* execute_cond_node: each test as it is made, an empty word as '' */
+  if(e.one!==undefined){var v1=dqWord(e.one);if(xt)xt('-n '+q(v1));return v1!==''}
   if(e.un){
-    var v=dqWord(e.a),u=e.un.charAt(1);
+    var v=dqWord(e.a),u=e.un.charAt(1);if(xt)xt(e.un+' '+q(v));
     if(u==='z')return v==='';
     if(u==='n')return v!=='';
-    if(u==='v')return has(ENV,v)||isArr(v);
+    if(u==='v')return vSet(v);
     if(u==='o'||u==='t')return false;
     if(u==='h'||u==='L'){var l=v?find(v,true,false,true):null;return !!l&&l.type==='s'} /* the link itself (lstat), not what it points to */
     var n=v?find(v,true):null;
@@ -3192,11 +4332,12 @@ function condEval(e){ /* true or false; an arithmetic error is thrown on */
     return u==='a'||u==='e';
   }
   var op=e.bin,a=dqWord(e.a);
+  if(xt)xt(q(a)+' '+op+' '+q(op==='=='||op==='='||op==='!='||op==='=~'?xtQuote(e.b,op==='=~'):dqWord(e.b)));
   if(op==='=='||op==='='||op==='!=')return patRe(dqWord(e.b,true)).test(a)===(op!=='!=');
   if(op==='<')return a<dqWord(e.b);
   if(op==='>')return a>dqWord(e.b);
   if(op==='=~'){
-    var re;try{re=new RegExp(dqWord(e.b,'re').replace(/\[:(\w+):\]/g,function(m,k){return POSIXCL[k]||''}))}catch(x){throw {condRe:true}}
+    var re;try{re=safeRe(dqWord(e.b,'re').replace(/\[:(\w+):\]/g,function(m,k){return POSIXCL[k]||''}))}catch(x){throw {condRe:true}} /* regexec's own pace: a pattern such as ^(a+)+$ cannot freeze the page */
     var m=re.exec(a);delete ENV.BASH_REMATCH;newArr('BASH_REMATCH',false);
     if(m)m.forEach(function(x,i){arrPut('BASH_REMATCH',String(i),x===undefined?'':x)});
     return !!m;
@@ -3220,6 +4361,22 @@ function arithRun(t,who){ /* in a step: (( t )) or a word of let: status 0 when 
   try{return arith(dqWord(t))}
   catch(x){if(!x||x.arith===undefined)throw x;typeLine(bashAt()+who+': '+x.arith,'err');return null}
 }
+if(PROFILE.bash)CMDS.builtin=function(a,raw,w){ /* bash's builtin: the shell's own command of that name, whatever function has it too */
+  if(!w[1])return;
+  if(!(PH.builtin&&PH.builtin(w[1]))||!has(CMDS,w[1])){typeLine(bashAt()+'builtin: '+w[1]+': not a shell builtin','err');return}
+  CMDS[w[1]](a.slice(1),String(raw||'').replace(/^\s*\S+\s*/,''),w.slice(1));
+};
+if(PROFILE.bash)CMDS.return=function(a,raw,w){ /* bash's return.def and dash's returncmd: the function (or the . file) ends, with status n or the last command's */
+  var x=w[1];
+  if(!FNDEPTH&&!DOTD){
+    if(DASH){var st=x===undefined?PREV:parseInt(x,10);if(x!==undefined&&!/^\d+$/.test(x)){failed(bashAt()+'return: Illegal number: '+x,2);return}STATUS=st;LOOP='exit';if(!SCRIPTS&&!SUB&&PH.bourne.canLeave())queue(function(){var s2=STATUS;LOOP=null;PH.bourne.leave(s2)});return} /* dash: at the top it ends the shell, as exit does */
+    typeLine(bashAt()+"return: can only `return' from a function or sourced script",'err');queue(function(){STATUS=2});return;
+  }
+  if(x==='--')x=w[2];
+  if(DASH){if(x!==undefined&&!/^\d+$/.test(x)){failed(bashAt()+'return: Illegal number: '+x,2);return}STATUS=x===undefined?PREV:parseInt(x,10);LOOP='return';return} /* dash keeps the number as it is */
+  if(x!==undefined&&!/^\s*[-+]?\d+\s*$/.test(x)){typeLine(bashAt()+'return: '+x+': numeric argument required','err');LOOP='return';queue(function(){STATUS=2});return}
+  STATUS=x===undefined?PREV:Number(BigInt.asUintN(8,BigInt(x.trim())));LOOP='return';
+};
 if(PROFILE.bash)CMDS.let=function(a,raw,words){ /* bash's let: each word an expression; 1 when the last is 0, or on an error */
   var W=words.slice(1),v=null;
   if(!W.length){typeLine(bashAt()+'let: expression expected','err');STATUS=1;return}
@@ -3283,20 +4440,31 @@ function seqOf(b){ /* bash's {x..y[..step]}: whole numbers (as wide as the wider
   for(var u=x;x<=y?u<=y:u>=y;u+=x<=y?st:-st){var ch=String.fromCharCode(u);L.push(/[\\`'"$]/.test(ch)?'\\'+ch:ch)}
   return L;
 }
+function linesTree(text,cs){ /* the tree of a ( list ), { list; } or `command` (cs) that goes on over lines, its commands at their own lines of the script; bash says
+                               a `command`'s on from the line the command it is in ends on (bash -c $'x=$(true\nnosuch)': line 3), as it does an eval's */
+  var tree=treeOf(srcJoin(text.split('\n')));if(!tree||!SCRLN||!SCRIPTS)return tree;
+  var base=0,p;
+  if(cs&&!DASH)base=SCRLN.ln;
+  else if(SCRLN.t&&(p=SCRLN.t.indexOf(text))>=0)base=SCRLN.t0+(SCRLN.t.slice(0,p).match(/\n/g)||[]).length;
+  if(base)lineNums(tree,base);
+  return tree;
+}
 function runSub(text,lines){ /* in a step: ( list ), with its own directory, variables and aliases; its status is its last command's, or what its exit gave.
                                 lines: a { list; } in a pipe, which is its own process too, read as the lines it was typed on */
   if(SUB>=32){noFork();return}
-  var tree=treeOf(lines||[text]);if(!tree)return;
+  var tree=lines||/\n/.test(text)&&!CSH?linesTree(text):treeOf([text]);if(!tree)return;
   var back=keep(),was=SUBSH,loop=LOOP,shell=SHID,see=JOBSEE,ld=LOOPD,lu=LOOPUP,g=GEN,job=ASIDE&&ASIDE.job;
   LOOPUP=CSH||PROFILE.bash&&!DASH?0:LOOPUP+LOOPD; /* bash's ( ) is no longer in a loop (execute_in_subshell: loop_level = 0); csh's break there moves only its own input */
   SUB++;SUBSH=SUB;SHID=++SHIDS;JOBSEE=null;LOOPD=0;LOOP=null; /* its own process: what it starts with & are not this shell's jobs. Its $? is the shell's, as a fork's is */
+  trapsSub(); /* bash and dash: the traps that catch do not in it; ignored ones stay */
   runBlock(tree);
+  trapExit();
   queue(function(){var st=STATUS;SUB--;SUBSH=was;SHID=shell;JOBSEE=see;if(LOOP==='break'||LOOP==='continue')LOOPN=0;LOOP=loop;LOOPD=ld;LOOPUP=lu;back();if(job||g===GEN)STATUS=st},true);
 }
 var GROUPD=0; /* how many { list; } deep */
 function runGroup(text){ /* in a step: { list; } on its own, run by this shell: what it does to the directory and variables stays */
   if(GROUPD>=32){noFork();return}
-  var tree=treeOf(text.split('\n'));
+  var tree=linesTree(text);
   if(!tree)return;
   GROUPD++;runBlock(tree);queue(function(){GROUPD--},2); /* 2: in a killed job too */
 }
@@ -3308,29 +4476,34 @@ function laterText(words){ /* a file whose text comes with a program that loads 
   if(need.length)queue(function(){return load(need).then(function(ok){if(ok)nodes.forEach(function(n){delete n.later})})}); /* loaded: their text is there now */
 }
 function runPipeline(stages){
-  var pipe=null,codes=[];
+  var pipe=null,codes=[],fg=!SUB&&!SCRIPTS&&!ASIDE;
+  if(fg)FGN=stages.map(function(){return true}); /* each stage that ends of itself is no longer there for a ^C to kill */
+  var ctx={stages:stages,codes:codes,fgn:fg?FGN:null,held:[],streamed:[]}; /* held: stages whose process runs on with the next (pipeHold); streamed: stages a pipe reader has run as the data came */
   stages.forEach(function(st){laterText([st.in].concat(st.words||[]))});
   stages.forEach(function(st,i){
-    var last=i===stages.length-1,sink=null,keepSink,keepIn,keepErr,errs=null,epipe=null,ok=true,own=false,prefix=null,back=null,loop=null,doc=null;
+    var last=i===stages.length-1,sink=null,keepSink,keepIn,keepErr,errs=null,epipe=null,ok=true,own=false,prefix=null,back=null,loop=null,doc=null,g0;
     if(st.hd!==undefined)queue(function(){hereText(HD[st.hd],function(L){doc=L},function(){doc=false})}); /* its here-document, worked out now */
     queue(function(){
-      keepSink=SINK;keepIn=STDIN;keepErr=ERRSINK;
+      keepSink=SINK;keepIn=STDIN;keepErr=ERRSINK;g0=GEN;if(!i)ctx.gen=GEN; /* gen: a ^C on the way leaves the status as it says */
+      if(ctx.streamed[i]){if(last&&JOB&&JOB.pids&&JOB.pids.length===stages.length)JOB.pids=null;trapHook('DEBUG');if(xtOn())xtrace(st.words,0,keepErr);STATUS=0;return} /* cat > f: it has written what came down the pipe as it came, and has ended with it */
+      inner.pc={c:ctx,i:i};
       if(st.in!==null){
         var n=unread(find(st.in));
-        if(DASH&&(!n||n.prot)){typeLine(bashAt()+'cannot open '+st.in+': '+(n?'Permission denied':'No such file'),'err');pipe=[];ok=false;return}
-        if(!n||n.type==='d'||n.prot){typeLine(PROFILE.bash?'bash: '+st.in+': '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory'):st.in+(CSH?(n&&n.prot?': Permission denied':': No such file or directory'):': cannot open'),'err');pipe=[];ok=false;return}
+        if(DASH&&(!n||n.prot)){typeLine(bashAt()+'cannot open '+st.in+': '+(n?'Permission denied':'No such file'),'err');queue(function(){STATUS=2});pipe=[];ok=false;return} /* dash's redirection errors: status 2 */
+        if(!n||n.type==='d'||n.prot){typeLine(PROFILE.bash?bashAt()+st.in+': '+(!n?'No such file or directory':n.prot?'Permission denied':'Is a directory'):prp()+st.in+(CSH?(n&&n.prot?': Permission denied':': No such file or directory'):': cannot open'),'err');pipe=[];ok=false;return}
         pipe=textOf(n);pipe.from=n; /* from: the file, which wc's widths look at */
       }
       if(st.here!==undefined)pipe=st.here.split('\n'); /* <<<: bash gives it a newline at its end */
       if(st.hd!==undefined){if(!doc){pipe=[];ok=false;return}pipe=doc}
+      if(st.badfd&&bashy()){typeLine(bashAt()+st.badfd+': Bad file descriptor','err');pipe=[];ok=false;return}
       if(DASH){var badf=null; /* dash's words for a file it cannot make */
         [st.err,st.out].concat(st.mk.map(function(x){return x.f})).some(function(f){
           if(f===null||f===undefined)return false;
           var t=find(f);
-          if(t&&t.type==='d')badf=[f,'Is a directory'];else if(!writeFile(f,[],true))badf=[f,find(dirOf(norm(f)))?'Permission denied':'Directory nonexistent'];
+          if(t&&t.type==='d')badf=[f,'Is a directory'];else if(!writeFile(f,[],true))badf=[f,f!==''&&find(dirOf(norm(f)))?'Permission denied':'Directory nonexistent'];
           return !!badf;
         });
-        if(badf){typeLine(bashAt()+'cannot create '+badf[0]+': '+badf[1],'err');pipe=[];ok=false;return}
+        if(badf){typeLine(bashAt()+'cannot create '+badf[0]+': '+badf[1],'err');queue(function(){STATUS=2});pipe=[];ok=false;return}
       }
       if(IRX&&CSH&&st.out!==null&&!st.force&&has(CSHV,'noclobber')){ /* csh's noclobber (sh.sem.c doio): > will not write over a file that is there
                                                                       (but a device), and >> will not make one: chkclob()'s error(), Perror() */
@@ -3338,10 +4511,14 @@ function runPipeline(stages){
         if(!st.app&&ex&&!ex.dev){typeLine(st.out+': File exists.','err');pipe=[];ok=false;return}
         if(st.app&&!ex){typeLine(st.out+': No such file or directory','err');pipe=[];ok=false;return}
       }
-      if(st.err!==null&&!writeFile(st.err,[],!!st.errApp)){oopsW('',st.err,st.err+': cannot create');pipe=[];ok=false;return}
-      if(st.out!==null&&!writeFile(st.out,[],true)){if(CSH&&!PROFILE.perror)typeLine(st.out+': Permission denied','err');else oopsW('',st.out,st.out+': cannot create');pipe=[];ok=false;return}
+      if(PH.mayCreate){ /* the machine's say first: MS-DOS's COMMAND says File creation error for a drive with no file system on it */
+        var why=null;[st.out,st.err].concat(st.mk.map(function(x){return x.f})).some(function(f){return f!==null&&f!==undefined&&(why=PH.mayCreate(norm(f),f))});
+        if(why){if(typeof why==='string')typeLine(why,'err');pipe=[];ok=false;return} /* true: the machine has said it itself */
+      }
+      if(st.err!==null&&!writeFile(st.err,[],!!st.errApp)){oopsW('',st.err,prp()+st.err+': cannot create');pipe=[];ok=false;return}
+      if(st.out!==null&&!writeFile(st.out,[],true)){if(CSH&&!PROFILE.perror)typeLine(st.out+': Permission denied','err');else oopsW('',st.out,prp()+st.out+': cannot create');pipe=[];ok=false;return}
       if(st.out!==null&&!st.app)writeFile(st.out,[],false);
-      for(var k=0;k<st.mk.length;k++)if(!writeFile(st.mk[k].f,[],st.mk[k].app)){oopsW('',st.mk[k].f,st.mk[k].f+': cannot create');pipe=[];ok=false;return}
+      for(var k=0;k<st.mk.length;k++)if(!writeFile(st.mk[k].f,[],st.mk[k].app)){oopsW('',st.mk[k].f,prp()+st.mk[k].f+': cannot create');pipe=[];ok=false;return}
       if(st.err!==null||st.errClosed)errs=[];
       var toGlass=st.glass&&(!errs||st.glassOld); /* >&2 2>f: the >&2 took the old 2 */
       if(st.glass&&!toGlass)SINK=errs; /* >&2 when 2 is a file */
@@ -3350,48 +4527,75 @@ function runPipeline(stages){
         if(toGlass)SINK=ERRSINK!==GLASS?ERRSINK:null; /* wherever errors go now: sh x 2>e, with echo y >&2 in x */
         else if(sink)SINK=sink;
       }
-      if(sink&&!last&&st.out===null&&!st.closed){sink.cap=PIPEMAX;sink.pipe=newPipe(pipeReader(stages,i+1));sink.fed=sink.fedc=0} /* what the next stage reads */
+      if(sink&&st.out!==null&&!toGlass&&!st.closed)sink.file=norm(st.out); /* the file it goes to: a write past what the disk holds fails */
+      if(sink&&!last&&st.out===null&&!st.closed){sink.cap=PIPEMAX;sink.pipe=newPipe(pipeReader(stages,i+1,!keepSink,true));sink.fed=sink.fedc=0} /* what the next stage reads */
       if(st.e2o&&st.e2oFirst&&st.out!==null)ERRSINK=last?keepSink||GLASS:epipe=[]; /* 2>&1 >f: errors where the output was before >f */
       else if(st.e2o||st.both)ERRSINK=SINK||GLASS;else if(errs)ERRSINK=errs;
       if(pipe)STDIN=pipe;
       if(stages.length>1){SUB++;own=true;loop=LOOP;if(!(CSH&&last))back=keep()} /* a stage of a pipeline is its own process: a loop, read, cd or x=1 in it changes only that. csh runs the last one in the shell itself when it is one of its own commands (sh.sem.c forks a builtin only when it is piped out) */
       PIDNOW=null;
       if(JOB&&JOB.pids&&JOB.pids.length===stages.length){PIDNOW=JOB.pids[i];if(last)JOB.pids=null} /* ps & shows itself with the id the notice gave */
-      if(st.sub!==undefined){if(!st.group)runSub(st.sub);else if(stages.length>1)runSub(st.sub,st.sub.split('\n'));else runGroup(st.sub);return}
+      if(st.sub!==undefined){if(!st.group||stages.length>1)runSub(st.sub);else runGroup(st.sub);return}
+      if(st.cond!==undefined||st.arith!==undefined||st.words&&st.words.length)trapHook('DEBUG');
       if(st.cond!==undefined){condRun(st.cond);return}
-      if(st.arith!==undefined){var av=arithRun(st.arith,'((');STATUS=av===null||av===BigInt(0)?1:0;return}
+      if(st.arith!==undefined){if(xtOn()&&bashy()){var ax=null;try{ax=dqWord(st.arith)}catch(e){}if(ax!==null)xtHead('(( '+ax+' ))')}var av=arithRun(st.arith,'((');STATUS=av===null||av===BigInt(0)?1:0;return}
+      var sfh=stages.length>1&&PROFILE.bash&&fnHead(st.src);if(sfh&&sfh[2].trim()&&!fnBad(sfh)){fnDefine([sfh[0],sfh[1],fnOrig(sfh)]);return} /* name() { list } as a command of a pipeline: defined in that command's process only */
       var nm=markNode(st.words[0]);
       if(nm&&nm.len===(st.words[0]||'').length){if(STDIN){var cp=STDIN.slice();cp.open=STDIN.open;STDIN=cp}runStmt(nm.node);return} /* its reads take the lines in turn, the last one perhaps with no newline */
       var k=0;
       while(!PROFILE.dos&&!PROFILE.noUnix&&!CSH&&k<st.words.length&&asgOf(st.words[k]))k++; /* csh has no such words (x=1: Command not found.: its set and @ assign); VMS (its symbols), CMS, TOPS-20, Multics, DOS, CP/M and the BASICs: none, the line is theirs */
+      if(xtOn())xtrace(st.words,k,keepErr);
       if(k&&k===st.words.length){ /* x=1 y=2 */
         var good=true;
-        try{st.words.forEach(function(x){if(!setAsg(asgOf(x)))good=false})}catch(x){if(!x||x.arith===undefined)throw x;arithBad(x);return}
+        ASGCIRC=false;try{st.words.forEach(function(x){if(!ASGCIRC&&!setAsg(asgOf(x)))good=false})}catch(x){if(!x||x.arith===undefined)throw x;arithBad(x);return}
+        if(ASGCIRC){ASGCIRC=false;STATUS=1;LOOP='abort';return} /* bash's do_assignment failing: jump_to_top_level (DISCARD) */
+        if(bashy())BLAST=''; /* and an assignment alone leaves $_ empty */
         STATUS=good?(PROFILE.bash&&SUBST!==null?SUBST:0):1;return; /* bash: x=`cmd` has cmd's status */
       }
       if(!k||CSH||PROFILE.dos){runOne(st.raw,st.words,st.src);return}
       var cut=function(t,j){return t.slice(st.ends[k-1][j]).replace(/^\s+/,'')};
-      prefix={};var ro=false; /* X=2 cmd: X is 2 for cmd only, and its $X was worked out before that */
+      prefix=Object.create(null);var ro=false; /* X=2 cmd: X is 2 for cmd only, and its $X was worked out before that */
       st.words.slice(0,k).forEach(function(x){
         var m=asgOf(x);
         if(ro||(ro=svRO(m[1])))return; /* System V: a readonly X: failed(), and cmd does not run */
         if(bashy()&&(m[2]!==undefined||m[3]||m[4].charAt(0)===AMARK)){try{setAsg(m)}catch(e){if(!e||e.arith===undefined)throw e;arithBad(e)}return} /* x[1]=v cmd, x+=v cmd: kept, as they are not plain */
-        if(!has(prefix,m[1]))prefix[m[1]]=has(ENV,m[1])?ENV[m[1]]:undefined;ENV[m[1]]=m[4];
+        var pn=bashy()?nrefName(m[1]):m[1]; /* r=v cmd with r a nameref: what r names is v for cmd only (real trixie bash 5.2.37, g7-eng/real/n1.out) */
+        if(!has(prefix,pn))prefix[pn]=has(ENV,pn)?ENV[pn]:undefined;setVar(pn,m[4]);
       });
-      if(!ro)runOne(unguard(cut(st.raw0,0)),st.words.slice(k),cut(st.src,1));
+      if(!ro){PFXNEXT=prefix;runOne(unguard(cut(st.raw0,0)),st.words.slice(k),cut(st.src,1))}
     });
     queue(function(){
       if(own){SUB--;if(back)back();if(LOOP==='abort')LOOP=loop;else if((LOOP==='break'||LOOP==='continue')&&LOOP!==loop){LOOP=loop;LOOPN=0}} /* a $(( )) gone wrong in a pipeline's command, or a break or continue left over: its process only */
       if(sink&&sink.broke&&LOOP==='exit')LOOP=loop; /* SIGPIPE ended that process only */
       if(prefix)Object.keys(prefix).forEach(function(n){if(prefix[n]===undefined)delete ENV[n];else ENV[n]=prefix[n]});
-      codes[i]=STATUS;if(last)PIPEST=codes;
+      if(!ctx.held[i]){codes[i]=STATUS;if(fg)FGN[i]=false}if(last)PIPEST=codes; /* a held stage's process says itself when it has ended */
+      if(last&&stages.length>1&&GEN===ctx.gen&&!ctx.held.some(Boolean))STATUS=pipeStatus(codes,CSH&&CSHBUILTIN.has((st.words||[])[0])&&st.sub===undefined); /* the a.outs run together (pipeGroup) say theirs themselves */
+      var lost=i&&ctx.held[i-1];if(lost&&!lost.claimed&&lost.lost){lost.claimed=true;lost.lost()} /* this command did not take the one before it: that runs alone, into a pipe no one reads */
       if(!ok)return;
       if(st.out!==null&&sink&&!st.glass)writeFile(st.out,sink,true);
       if(st.err!==null&&errs)writeFile(st.err,errs,true);
-      pipe=epipe||(st.out!==null||st.glass||st.closed?[]:sink);
+      if(sink&&sink.pipe&&sink.pipe.r.live){pipeDrain(sink);pipe=[]} /* head has shown what it reads as it came: it has nothing more to say */
+      else if(sink&&sink.pipe&&sink.pipe.r.file){if(GEN===g0){pipeDrain(sink);sink.pipe.r.flush(true)}sink.pipe.r.file.forEach(function(j){ctx.streamed[j]=true});pipe=[]} /* cat > f has written all of it, or (at ^C) what had passed */
+      else pipe=epipe||(st.out!==null||st.glass||st.closed?[]:sink);
       SINK=keepSink;STDIN=keepIn;ERRSINK=keepErr;
     },2); /* 2: in a killed job too, so that what it wrote stays in the file */
   });
+}
+function pipeStatus(codes,own){ /* the status a pipeline leaves, from each command's. bash and dash: the last one's. V7's and 4.3BSD's sh
+                                   (await): the first that is not 0 in the order they are reaped, and the real ones reap the last command
+                                   first, then the others in turn (simh: (exit 3) | (exit 5) gives 5, (exit 5) | (exit 3) | true 5, false | true 1).
+                                   IRIX's System V sh (await): the first that is not 0 as they ended, up to the last. csh (pjwait): the
+                                   last that is not 0, in the pipeline's order; a builtin of its own as the last command (own), run by the
+                                   shell itself, leaves its own (4.3BSD: false | echo x gives 0). bash's and
+                                   Debian dash's set -o pipefail (PH.pipefail): the last that is not 0, or 0 (trixie's bash 5.2.37 and dash
+                                   0.5.12-12: (exit 3) | (exit 5) | true gives 5, ! false | true 0) */
+  var n=codes.length,rc=0,k;
+  if(PROFILE.bash&&!CSH&&PH.pipefail&&PH.pipefail()){for(k=n-1;k>=0;k--)if(codes[k])return codes[k];return 0}
+  if(PROFILE.bash||PROFILE.dos||PROFILE.noUnix||own)return codes[n-1];
+  if(CSH){for(k=0;k<n;k++)if(codes[k])rc=codes[k];return rc}
+  if(!SV&&codes[n-1])return codes[n-1];
+  for(k=0;k<n;k++)if(codes[k])return codes[k];
+  return 0;
 }
 function backtick(s,dq,done){ /* the first `command` outside single quotes. dq: starting inside "; done: what s carries straight on from, which decides a # at its very start */
   var a=-1,j,inDq=dq;
@@ -3417,7 +4621,35 @@ function substitute(s,then,done,dq){ /* run every `command`, left to right, put 
   if(!m){then(done+s);return}
   var before=done+(PROFILE.bash&&s.indexOf('`'+SUM,m.a)>=0?varsNow(s.slice(0,m.a),!!dq):s.slice(0,m.a)); /* bash expands a word at a time: $y before a $((y++)) after it is the value before */
   /* x=`command`, and csh's set x = `command`, are one word whatever it prints */
-  capture(m.cmd,function(sink){substitute(s.slice(m.b+1),then,before+SEP+guard(sink.join(' '),/(^|\s)[A-Za-z_]\w*=$/.test(before)||CSH&&/(^|&&|\|\||\))\s*set\s[^&|]*=\s*$/.test(before.replace(/"[^"]*"|'[^']*'/g,'q'))),m.dq)});
+  capture(m.cmd,function(sink){if(B43&&CSH&&cshTooLong(sink,m.dq,before,s.slice(m.b+1),then.cshStage)){if(then.cshStage&&LOOP!=='abort')then(' false ');return} /* in a pipeline the command it was for has said it and exits 1; the rest of the pipeline runs */var one=/(^|\s)[A-Za-z_]\w*=$/.test(before)||CSH&&/(^|&&|\|\||\))\s*set\s[^&|]*=\s*$/.test(before.replace(/"[^"]*"|'[^']*'/g,'q'));substitute(s.slice(m.b+1),then,before+SEP+guard(subText(sink,one||m.dq),one),m.dq)});
+}
+function cshTooLong(L,dq,before,rest,stage){ /* 4.3BSD csh's backeval(): a word of what a `command` printed (split at blanks and newlines, in " " at newlines only) has room
+                                    for BUFSIZ-4 characters with its NUL (psave), so 1019 or more is "Word too long." (real 4.3BSD under simh: 1018 runs, 1019 does not).
+                                    In a builtin, error(): the rest of the line does not run, status 1; a program's own process (fork first) says it and exits 1 */
+  if(!L.some(function(l){return String(l).split(dq?/\n/:/[ \t\n]+/).some(function(w){return w.length>=1019})}))return false;
+  var w0=String(before).replace(/[\uE000-\uF8FF]/g,' ').trim().split(/\s+/)[0]||'',R=/(>>?)[&!]*\s*([^\s;|&<>()`'"]+)/g,r,t='',q='',c,
+      x=(String(before)+' '+(rest||'')).replace(/[\uE000-\uF8FF]/g,' ');
+  for(var i=0;i<x.length;i++){ /* only this command's own redirections: none in quotes, none of a command after ; && || or | (real 4.3BSD under simh, bsf-eng/simh/b1.out, b2.out: echo `cat b1019`; echo hi > x1 makes no x1, nor "a>x2" an x2) */
+    c=x.charAt(i);
+    if(q){if(c===q)q='';else t+=/[<>]/.test(c)?'_':c;continue}
+    if(c==='\\'){t+=x.charAt(++i)==='>'?'_':x.charAt(i);continue}
+    if(c==='"'||c==="'"){q=c;continue}
+    if(/[;|]/.test(c)||c==='&'&&!/>[>&!]*$/.test(t))break;
+    t+=c;
+  }
+  var diag=null;
+  while((r=R.exec(t))){writeFile(r[2],[],r[1]==='>>');diag=r[0].indexOf('&')>=0?r[2]:null} /* execute() does the command's redirections (doio) before its words are globbed, so > file is left made and empty (real 4.3BSD under simh: echo `cat b1019` > o, and /bin/echo's too) */
+  if(diag)writeFile(diag,['Word too long.'],true); /* >& file: the error goes there too (real: b2.out, x7 holds it, and nothing is on the terminal) */
+  var said=diag?null:'Word too long.';
+  if(CSHBUILTIN.has(w0)&&!(stage&&!stage.last))failed(said);else{if(said)typeLine(said,'err');STATUS=1} /* a builtin that is not a pipeline's last command is forked as a program is */
+  return true;
+}
+var NLKEEP='\uE016'; /* a newline a `command` printed, kept in its word: unguard makes it a newline again */
+function subText(L,keep){ /* what a `command` printed, as its value: sh, bash and dash drop the newlines at its end and keep those inside (keep: in " " and
+                             in an assignment, where they stay in the word; elsewhere they split words as a blank does). csh makes each line a word of its own */
+  if(CSH)return L.join(' ');
+  L=L.slice();while(L.length&&L[L.length-1]==='')L.pop();
+  return L.join(keep?NLKEEP:' ');
 }
 function varsNow(t,dq){ /* t with its $names' values in place (guarded), outside single quotes; dq: it starts inside " ". Not "${x[@]}", which makes words */
   var o='',j,m;
@@ -3468,11 +4700,11 @@ function notice(num,ids){return CSH?'['+num+'] '+ids.join(' '):(PROFILE.bash?'['
 var TABLE=[],JOBMAX=16,SHIDS=0,SHID=0,JOBSEE=null,FGJOB=null,CUR={c:null,p:null},V7NOTE=[],WARNED=-9,RUNS=0,DMRU=0; /* DMRU: dash's order of its jobs (jobs.c's curjob list), newest first */ /* SHID: the shell a command runs in (0: the login shell) */
 function procGet(){
   return {SINK:SINK,STDIN:STDIN,ERRSINK:ERRSINK,STATUS:STATUS,PREV:PREV,SUB:SUB,SCRIPTS:SCRIPTS,LOOP:LOOP,JOB:JOB,JOBS:JOBS,PIDNOW:PIDNOW,ARGS:ARGS,
-    CURRENT:CURRENT,SOURCE:SOURCE,KEPT:KEPT,SHID:SHID,JOBSEE:JOBSEE,SUBSH:SUBSH,LOOPD:LOOPD,LOOPUP:LOOPUP,LOOPSUB:LOOPSUB.slice(),env:Object.assign({},ENV),vars:Object.assign(Object.create(null),CSHV),wds:Object.assign(Object.create(null),CSHW),arr:arrClone(),ints:Object.assign(Object.create(null),INTV),cwd:ST.cwd,al:PH.aliases,bsh:BSH.slice()};
+    CURRENT:CURRENT,SOURCE:SOURCE,KEPT:KEPT,SHID:SHID,JOBSEE:JOBSEE,SUBSH:SUBSH,LOOPD:LOOPD,LOOPUP:LOOPUP,LOOPSUB:LOOPSUB.slice(),env:Object.assign(Object.create(null),ENV),vars:Object.assign(Object.create(null),CSHV),wds:Object.assign(Object.create(null),CSHW),arr:arrClone(),ints:Object.assign(Object.create(null),INTV),cwd:ST.cwd,al:PH.aliases,bsh:BSH.slice(),fns:FNS,fnd:FNDEPTH,fnfr:FNFR.slice(),dotd:DOTD};
 }
 function procPut(c){
   SINK=c.SINK;STDIN=c.STDIN;ERRSINK=c.ERRSINK;STATUS=c.STATUS;PREV=c.PREV;SUB=c.SUB;SCRIPTS=c.SCRIPTS;LOOP=c.LOOP;JOB=c.JOB;JOBS=c.JOBS;PIDNOW=c.PIDNOW;ARGS=c.ARGS;
-  CURRENT=c.CURRENT;SOURCE=c.SOURCE;KEPT=c.KEPT;SHID=c.SHID;JOBSEE=c.JOBSEE;SUBSH=c.SUBSH;LOOPD=c.LOOPD;LOOPUP=c.LOOPUP;LOOPSUB=c.LOOPSUB.slice();refill(ENV,c.env);refill(CSHV,c.vars);refill(CSHW,c.wds);arrRefill(c.arr);refill(INTV,c.ints);ST.cwd=c.cwd;PH.aliases=c.al;BSH=c.bsh.slice();grammar(shTop()); /* 4.3BSD: sh & runs Bourne's grammar in its own process only */
+  CURRENT=c.CURRENT;SOURCE=c.SOURCE;KEPT=c.KEPT;SHID=c.SHID;JOBSEE=c.JOBSEE;SUBSH=c.SUBSH;LOOPD=c.LOOPD;LOOPUP=c.LOOPUP;LOOPSUB=c.LOOPSUB.slice();refill(ENV,c.env);refill(CSHV,c.vars);refill(CSHW,c.wds);arrRefill(c.arr);refill(INTV,c.ints);ST.cwd=c.cwd;PH.aliases=c.al;BSH=c.bsh.slice();FNS=c.fns;FNDEPTH=c.fnd;FNFR=c.fnfr.slice();DOTD=c.dotd;grammar(shTop()); /* 4.3BSD: sh & runs Bourne's grammar in its own process only */
 }
 function refill(o,from){for(var k in o)if(!Object.prototype.hasOwnProperty.call(from,k))delete o[k];Object.assign(o,from)}
 function oneLine(t){return t.trim().replace(/\s+/g,' ').replace(HDRE,function(m,n){var h=HD[n];return '<<'+h.word+'\n'+h.body.concat(h.word,'').join('\n')})} /* bash's jobs shows a here-document's body too */ /* a command as the job table and the loops' printer show it */
@@ -3494,6 +4726,7 @@ function pipeRaw(t,keep){ /* the same, as typed; keep: each with the | after it 
 function liveJobs(){return TABLE.filter(function(j){return !j.over})}
 function mine(){return TABLE.filter(function(j){return j.owner===SHID||j.owner===JOBSEE}).sort(function(a,b){return a.num-b.num})} /* this shell's jobs, and in bash's $( ) the shell's it was forked from */
 function control(){return PROFILE.bash||CSH} /* job control: jobs, fg, bg, %n, and a job that wants the terminal stops */
+function quietJobs(){return PROFILE.bash&&!CSH&&!DASH&&!!PH.monitorOff&&PH.monitorOff()} /* bash with set +m: no notices of how its jobs ended */
 function newJob(cmds,ids,o){ /* a job's entry in the table */
   var job={num:TABLE.reduce(function(m,j){return j.owner===SHID&&!j.kept?Math.max(m,j.num):m},0)+1,owner:SHID,
     pids:ids,cmds:cmds,state:'Running',code:0,sig:0,wd:ST.cwd,start:now(),wakers:[],resume:[],noted:true,born:RUNS,parent:ASIDE&&ASIDE.job||null,
@@ -3554,7 +4787,7 @@ function fgProc(item,run){ /* in a step: item {stages} or {text}, run() runs it 
     inner.race=new Promise(function(r){pr.detach=r});
     run();
   });
-  queue(function(){if(FGP===pr)FGP=null;pr.over=true;if(pr.job)suspended(pr.job);else if(PROFILE.bash&&!DASH&&forks(pr))jobNotes(function(j){return j.owner===0&&!j.noted&&j.over})},true); /* bash: a process it waited for in the
+  queue(function(){if(FGP===pr)FGP=null;pr.over=true;if(pr.job)suspended(pr.job);else if(PROFILE.bash&&!DASH&&forks(pr)){TABLE.filter(function(j){return j.owner===0&&j.quiet&&j.over}).forEach(drop);jobNotes(function(j){return j.owner===0&&!j.noted&&j.over})}},true); /* bash: a process it waited for in the
     foreground has ended, and its waitchld has found the jobs that ended meanwhile too: they are said now (a builtin forks nothing, and waits for nothing) */
 }
 function forks(pr){var w=procOf(pr).word;return w===''||/^\(/.test(w)||!!PH.builtin&&!PH.builtin(w)&&!/^\w+=/.test(w)} /* a pipeline, a ( ), or a program: not the shell's own command, nor x=1 */
@@ -3577,17 +4810,17 @@ function procJob(pr){ /* the foreground pipeline pr as a job, now */
   Promise.resolve(pr.sc.p).then(function(){ended(job)});
   return job;
 }
-function tstp(){ /* ^Z: the foreground job stops, and the shell takes the terminal back */
+function tstp(sig){ /* ^Z: the foreground job stops, and the shell takes the terminal back. sig: a program stopped itself with that signal (stopSelf): no ^Z echoed */
   if(!control())return false;
-  if(bufNode&&!READ&&!KEYS)return true; /* at the prompt: nothing */
+  if(!sig&&bufNode&&!READ&&!KEYS)return true; /* at the prompt: nothing */
   var job=FGJOB,pr=FGP,h=TTYH;
   if(!job&&(!pr||pr.over||pr.job))return true;
   if(!job&&NOSTOP.test(procOf(pr).word)){if(PROFILE.bash)zEcho();return true} /* the shell sets it aside; the tty still echoes it */
   if(!job)job=procJob(pr);
   if(job.over)return true;
-  atCursor('^Z');
+  if(!sig)atCursor('^Z');
   if(FGJOB===job)FGJOB=null;
-  job.fg=false;job.state='Stopped';job.sig=SIG.TSTP;job.noted=true;job.code=128+SIG.TSTP;
+  job.fg=false;job.state='Stopped';job.sig=sig||SIG.TSTP;job.noted=true;job.code=128+(sig||SIG.TSTP);
   current(job,PROFILE.bash?'fg':'stop');
   if(owns(job,h)){job.tty=h;letGo(h);h.hide()}
   if(job.release)job.release();
@@ -3599,7 +4832,7 @@ function suspended(job){ /* in a step of the shell, after the ^Z: bash's [1]+ St
   if(CSH){GEN++;typeLine(why(job)+wdNote(job,' '));queue(function(){SINK=k;STATUS=1});return} /* pjwait's pprint(AREASON|SHELLDIR), then pintr1's error() */
   jobRows(job,'').forEach(function(r){typeLine(r)});
   queue(function(){SINK=k});
-  STATUS=128+SIG.TSTP;
+  STATUS=128+SIG.TSTP;SIGLIVE=true;
   if(LOOPD)LOOP='stop'; /* out of every loop it is in */
 }
 function ended(job){ /* it has run to its end, or a signal ended it */
@@ -3612,7 +4845,7 @@ function ended(job){ /* it has run to its end, or a signal ended it */
   job.wakers.slice().forEach(function(w){w()});
   resumeJob(job,false);
   var fg=job===FGJOB;
-  if(job.owner===0&&control()&&!fg){job.noted=false;if(CSH)current(job,'end')} /* said before the next prompt */
+  if(job.owner===0&&control()&&!fg){if(quietJobs())job.quiet=true;else{job.noted=false;if(CSH)current(job,'end')}} /* said before the next prompt; bash with set +m says nothing, and jobs still lists it */
   else if(job.owner===0&&!control()&&job.sig)V7NOTE.push(job); /* V7 sh: the next wait says which signal ended it */
   if(job.owner!==0){ /* a script's: kept for its wait, as many as fit */
     var old=TABLE.filter(function(j){return j.kept});
@@ -3636,6 +4869,12 @@ function resumeJob(job,go){ /* fg, bg, SIGCONT; go false: it was killed */
 }
 function killJob(job,n){job.dead=true;job.sig=n;job.state='Killed';job.code=128+n;ended(job)}
 function stopWait(job){return new Promise(function(r){job.resume.push(r)})}
+function stopSelf(sig){ /* a program that stops itself (kill(getpid(), SIGSTOP), raise(SIGTSTP) left to the default): in the foreground as at a ^Z, but with its own signal
+                          and no ^Z echoed; in a background job, that job stops (unverified (source): csh's pjwait and IRIX's signal.h; qemu-irix has no job control) */
+  if(ASIDE&&ASIDE.job){stopJob(ASIDE.job,sig);return true}
+  queue(function(){tstp(sig)}); /* after what it has written so far */
+  return true;
+}
 function stopJob(job,sig){ /* SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU: its next step waits */
   job.state='Stopped';job.sig=sig;job.noted=false;
   if(job.owner===0)current(job,'stop');
@@ -3689,12 +4928,12 @@ function current(job,what){ /* the + and - jobs: bash's set_current_job and rese
 }
 /* the signals: number, name, what a job it ended or stopped says. bash's are Linux's (glibc's strsignal), csh's 4.3BSD's (its mesg[]),
    IRIX's its own numbering (signal.h, the MIPS ABI's) with Berkeley's words, V7's its own sysmsg[], which has nothing for INT and PIPE */
-var SIGNALS=PROFILE.signals==='irix'?'1 HUP Hangup|2 INT Interrupt|3 QUIT Quit|4 ILL Illegal instruction|5 TRAP Trace/BPT trap|6 ABRT Abort|7 EMT EMT trap|8 FPE Floating exception|9 KILL Killed|10 BUS Bus error|11 SEGV Segmentation fault|12 SYS Bad system call|13 PIPE Broken pipe|14 ALRM Alarm clock|15 TERM Terminated|16 USR1 User defined signal 1|17 USR2 User defined signal 2|18 CHLD Child exited|19 PWR Power failure|20 WINCH Window size changed|21 URG Urgent I/O condition|22 POLL I/O possible|23 STOP Stopped (signal)|24 TSTP Stopped|25 CONT Continued|26 TTIN Stopped (tty input)|27 TTOU Stopped (tty output)|28 VTALRM Virtual timer expired|29 PROF Profiling timer expired|30 XCPU Cputime limit exceeded|31 XFSZ Filesize limit exceeded'
+var SIGNALS=PROFILE.signals==='irix'?'1 HUP Hangup|2 INT Interrupt|3 QUIT Quit|4 ILL Illegal instruction|5 TRAP Trace/BPT trap|6 ABRT Abort|7 EMT EMT trap|8 FPE Floating exception|9 KILL Killed|10 BUS Bus error|11 SEGV Segmentation fault|12 SYS Bad system call|13 PIPE Broken pipe|14 ALRM Alarm clock|15 TERM Terminated|16 USR1 User defined signal 1|17 USR2 User defined signal 2|18 CHLD Child exited|19 PWR Power failure|20 STOP Stopped (signal)|21 TSTP Stopped|22 POLL I/O possible|23 IO I/O possible|24 URG Urgent I/O condition|25 WINCH Window size changed|26 VTALRM Virtual timer expired|27 PROF Profiling timer expired|28 CONT Continued|29 TTIN Stopped (tty input)|30 TTOU Stopped (tty output)|31 XCPU Cputime limit exceeded|32 XFSZ Filesize limit exceeded' /* IRIX 4.0.5's <sys/signal.h>: 32 of them, STOP 20 to XFSZ 32 (IO's words, as POLL's, unverified (source)) */
   :PROFILE.bash?'1 HUP Hangup|2 INT Interrupt|3 QUIT Quit|4 ILL Illegal instruction|5 TRAP Trace/breakpoint trap|6 ABRT Aborted|7 BUS Bus error|8 FPE Floating point exception|9 KILL Killed|10 USR1 User defined signal 1|11 SEGV Segmentation fault|12 USR2 User defined signal 2|13 PIPE Broken pipe|14 ALRM Alarm clock|15 TERM Terminated|16 STKFLT Stack fault|17 CHLD Child exited|18 CONT Continued|19 STOP Stopped (signal)|20 TSTP Stopped|21 TTIN Stopped (tty input)|22 TTOU Stopped (tty output)|23 URG Urgent I/O condition|24 XCPU CPU time limit exceeded|25 XFSZ File size limit exceeded|26 VTALRM Virtual timer expired|27 PROF Profiling timer expired|28 WINCH Window changed|29 IO I/O possible|30 PWR Power failure|31 SYS Bad system call'
   :PROFILE.csh?'1 HUP Hangup|2 INT Interrupt|3 QUIT Quit|4 ILL Illegal instruction|5 TRAP Trace/BPT trap|6 IOT IOT trap|7 EMT EMT trap|8 FPE Floating exception|9 KILL Killed|10 BUS Bus error|11 SEGV Segmentation fault|12 SYS Bad system call|13 PIPE Broken pipe|14 ALRM Alarm clock|15 TERM Terminated|16 URG Urgent I/O condition|17 STOP Stopped (signal)|18 TSTP Stopped|19 CONT Continued|20 CHLD Child exited|21 TTIN Stopped (tty input)|22 TTOU Stopped (tty output)|23 IO I/O possible|24 XCPU Cputime limit exceeded|25 XFSZ Filesize limit exceeded|26 VTALRM Virtual timer expired|27 PROF Profiling timer expired|28 WINCH Window size changed|29 - Signal 29|30 USR1 User defined signal 1|31 USR2 User defined signal 2'
   :'1 HUP Hangup|2 INT |3 QUIT Quit|4 ILL Illegal instruction|5 TRAP Trace/BPT trap|6 IOT IOT trap|7 EMT EMT trap|8 FPE Floating exception|9 KILL Killed|10 BUS Bus error|11 SEGV Memory fault|12 SYS Bad system call|13 PIPE |14 ALRM Alarm call|15 TERM Terminated';
 var SIG={};SIGNALS.split('|').forEach(function(x){var m=x.match(/^(\d+) (\S+) ?(.*)$/);SIG[m[1]]={name:m[2],says:m[3]};if(m[2]!=='-')SIG[m[2]]=+m[1]});
-if(PROFILE.signals==='irix'){SIG.IOT=6;SIG.CLD=18;SIG.IO=22;SIG[19].none=true} /* the other names signal.h gives them; PWR's default is to ignore it */
+if(PROFILE.signals==='irix'){SIG.IOT=6;SIG.CLD=18;SIG[19].none=true} /* the other names signal.h gives them; PWR's default is to ignore it */
 if(PROFILE.bash)for(var RT=34;RT<=64;RT++){ /* glibc's real-time signals, SIGRTMIN (34) to SIGRTMAX (64), named as bash's kill -l names them */
   var rn=RT===34?'RTMIN':RT===64?'RTMAX':RT<50?'RTMIN+'+(RT-34):'RTMAX-'+(64-RT);
   SIG[RT]={name:rn,says:'Real-time signal '+(RT-34)};SIG[rn]=RT;
@@ -3777,7 +5016,7 @@ function v7Notes(){ /* V7 sh's await: each child a signal ended, as it is reaped
 }
 function findJob(w,who){ /* a job spec: %n %+ %% %- %name %?text (bash's fg, bg and jobs take n without the %). {job} or {err} */
   var T=mine(),bare=/^\d+$/.test(w||'');
-  function no(m){return {err:CSH?who+': '+m+'.':DASH?bashAt()+who+': '+(/^No current/.test(m)||/current: no such/.test(m)?'No current job':'No such job: '+w):'bash: '+who+': '+m}} /* dash: No such job: %n, No current job */
+  function no(m){return {err:CSH?who+': '+m+'.':DASH?bashAt()+who+': '+(/^No current/.test(m)||/current: no such/.test(m)?'No current job':'No such job: '+w):bashAt()+who+': '+m}} /* dash: No such job: %n, No current job */
   if(w===undefined||w==='%'||w==='%%'||w==='%+'){var c=T.indexOf(CUR.c)>=0?CUR.c:null;return c?{job:c}:CSH?no('No current job'):no((w||'current')+': no such job')}
   if(w==='%-'||CSH&&w==='%#'){var p=T.indexOf(CUR.p)>=0?CUR.p:null;return p?{job:p}:CSH?no('No previous job'):no(w+': no such job')}
   var x=w.replace(/^%/,'');
@@ -3803,11 +5042,11 @@ function fgJob(job){ /* in a step: the job has the terminal until it ends or ^Z 
     if(!job.over&&job.state==='Stopped'){suspended(job);return} /* ^Z again */
     var m=job.state==='Killed'&&job.sig!==SIG.INT&&job.sig!==SIG.PIPE?why(job):null; /* killed in the foreground: bash and csh say by what (not for INT and PIPE), as for any command */
     if(m)typeLine(m.trim()+(cored(job.sig)?' (core dumped)':''));
-    drop(job);STATUS=job.code;
+    drop(job);STATUS=job.code;SIGLIVE=job.state==='Killed';
   },true);
 }
 function bgJob(job){ /* bg: a stopped job goes on in the background (and stops again if it still wants the terminal) */
-  if(PROFILE.bash&&!DASH&&job.state==='Running'){typeLine('bash: bg: job '+job.num+' already in background','err');queue(function(){STATUS=0});return}
+  if(PROFILE.bash&&!DASH&&job.state==='Running'){typeLine(bashAt()+'bg: job '+job.num+' already in background','err');queue(function(){STATUS=0});return}
   if(CSH)current(job,'end');
   if(DASH){typeLines('['+job.num+'] '+job.text);resumeJob(job,true);current(job,'bg');return} /* dash: [n] command */
   var mark=markOf(job);
@@ -3833,30 +5072,37 @@ function waitAny(L){ /* in a step: until the first of them ends, then that job; 
     L.forEach(function(j){j.done.then(function(){done(j)})});
   });
 }
-function failed(msg,st){if(msg!==null)typeLine(msg,'err');STATUS=st===undefined?1:st;PH.loop('abort')} /* the Bourne shell's failed() (and csh's error()): msg (null: said already), status st (1), and the rest of the line does not run */
+function prp(){return V7SH()&&SCRIPTS&&SCRLN&&SCRLN.name?SCRLN.name+': ':''} /* V7's sh (error.c prp()): a shell not reading the terminal (a script, sh -c) names itself before each of failed()'s messages (real V7 and 4.3BSD: "s1: nosuch: not found", "sh: nofile: cannot open") */
+function failed(msg,st){if(msg!==null)typeLine(prp()+msg,'err');STATUS=st===undefined?1:st;PH.loop('abort')} /* the Bourne shell's failed() (and csh's error()): msg (null: said already), status st (1), and the rest of the line does not run */
 function bashOpts(name,W,ok,usage,each){ /* a bash builtin's options (internal_getopt): the words of W that start with -, up to --, come off it; each(c, the rest
   of its word) for each letter, which may return true when it took the rest as its argument, or false to stop (it has said why). false after a letter
   not in ok: the error, name: usage: usage, status 2 */
   while(W.length&&/^-./.test(W[0])){
     var o=W.shift();if(o==='--')break;
+    if(bashHelpOpt(name,o))return false;
     for(var j=1;j<o.length;j++){var c=o.charAt(j),r;
-      if(ok.indexOf(c)<0){typeLine('bash: '+name+': -'+c+': invalid option','err');typeLine(name+': usage: '+usage,'err');queue(function(){STATUS=2});return false}
+      if(ok.indexOf(c)<0){typeLine(bashAt()+name+': -'+c+': invalid option','err');typeLine(name+': usage: '+usage,'err');queue(function(){STATUS=2});return false}
       if(each&&(r=each(c,o.slice(j+1)))!==undefined){if(r===false)return false;break}
     }
   }
   return true;
 }
+function bashHelpOpt(name,o){ /* internal_getopt's --help among a builtin's options, wherever it comes before --: what help says of it, status 2 (GETOPT_HELP,
+  builtin_help; real trixie: pwd -L --help). true when it has answered */
+  if(o!=='--help'||!PROFILE.bash||DASH||!has(CMDS,'help'))return false;
+  CMDS.help([name],name,['help',name]);queue(function(){STATUS=2});return true;
+}
 function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
   var W=words.slice(1),bash=PROFILE.bash,csh=CSH;
-  function err(m){typeLine(m,'err')}
-  function noCtl(){if(SHID===0&&!SCRIPTS)return false;err(csh?SUB?'No job control in subshells.':'No job control in this shell.':'bash: '+name+': no job control');return true}
+  function err(m){m.split('\n').forEach(function(l){typeLine(l,'err')})} /* a line each; dash's kill ends its warnings with a newline of its own (sh_warnx("%s\\n", strerror(errno))), an empty line after */
+  function noCtl(){if(SHID===0&&!SCRIPTS)return false;err(csh?SUB?'No job control in subshells.':'No job control in this shell.':bashAt()+name+': no job control');return true}
   if(name==='jobs'){
     var how='',only=null;
     if(csh){if(W.length>1){err('jobs: Too many arguments.');return}if(W.length&&W[0]!=='-l'){err('Usage: jobs [ -l ].');return}how=W.length?'l':'';W=[]}
     else{
       if(!bashOpts('jobs',W,'lpnrsx','jobs [-lnprs] [jobspec ...] or jobs -x command [args]',function(f){
         if(f==='x'){ /* jobs -x command args: each jobspec in them becomes its job's process group, and the command runs */
-          if(how||only==='n'){err("bash: jobs: no other options allowed with `-x'");queue(function(){STATUS=1});return false}
+          if(how||only==='n'){err(bashAt()+"jobs: no other options allowed with `-x'");queue(function(){STATUS=1});return false}
           var X=W.slice(),bad=false;
           X=X.map(function(w){if(!/^%/.test(w))return w;var r=findJob(w,'jobs');if(r.err){err(r.err);bad=true;return w}return String(r.job.pids[0])});
           if(bad){queue(function(){STATUS=1});return false}
@@ -3876,7 +5122,7 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     if(noCtl())return;
     if(name==='%'){ /* %n is fg, as csh's dofg1 and bash have it */
       var r0=findJob(raw.trim().split(/\s+/)[0],csh?'%job':'fg');
-      if(r0.err)err(r0.err);else if(bash&&r0.job.over)err('bash: fg: job has terminated');else fgJob(r0.job);
+      if(r0.err)err(r0.err);else if(bash&&!DASH&&r0.job.over)err(bashAt()+'fg: job has terminated');else fgJob(r0.job);
       return;
     }
     var specs=W.length?W:[undefined];
@@ -3885,7 +5131,7 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
       queue(function(){
         var r=findJob(w,name);
         if(r.err){err(r.err);return}
-        if(bash&&r.job.over){err('bash: '+name+': job has terminated');return} /* start_job: its Done comes before the next prompt */
+        if(bash&&!DASH&&r.job.over){err(bashAt()+name+': job has terminated');return} /* start_job: its Done comes before the next prompt. dash's fg prints the job's command and gives its status (jobs.c fgcmd, waitforjob) */
         if(name==='fg')fgJob(r.job);else bgJob(r.job);
       });
     });
@@ -3896,14 +5142,14 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     var any=false,pv=null; /* bash 5.2's -n: the first of them to end (any job, with none); -p var: its id goes in var; -f: as without it here */
     if(bash&&!bashOpts('wait',W,'npf','wait [-fn] [-p var] [id ...]',function(wf,rest){
       if(wf==='n')any=true;
-      else if(wf==='p'){pv=rest||W.shift();if(pv===undefined){err('bash: wait: -p: option requires an argument');err('wait: usage: wait [-fn] [-p var] [id ...]');queue(function(){STATUS=2});return false}return true}
+      else if(wf==='p'){pv=rest||W.shift();if(pv===undefined){err(bashAt()+'wait: -p: option requires an argument');err('wait: usage: wait [-fn] [-p var] [id ...]');queue(function(){STATUS=2});return false}return true}
     }))return;
-    if(pv!==null){if(!/^[A-Za-z_]\w*$/.test(pv)){err("bash: wait: `"+pv+"': not a valid identifier");queue(function(){STATUS=1});return}delete ENV[pv];delete ARR[pv]}
+    if(pv!==null){if(!/^[A-Za-z_]\w*$/.test(pv)){err(bashAt()+"wait: `"+pv+"': not a valid identifier");queue(function(){STATUS=1});return}delete ENV[pv];delete ARR[pv]}
     if(any){
       var cand=[];
       W.forEach(function(w){
         var j=/^%/.test(w)?findJob(w,'wait').job:/^\d+$/.test(w)?mine().filter(function(x){return x.pids.indexOf(+w)>=0})[0]:null;
-        if(!j||j.over)err('bash: wait: '+w+': no such job');else cand.push(j);
+        if(!j||j.over)err(bashAt()+'wait: '+w+': no such job');else cand.push(j);
       });
       if(!W.length)cand=mine().filter(function(j){return !j.over&&j.state!=='Stopped'});
       var hit=null,ran1=false;
@@ -3920,18 +5166,18 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     var all=!W.length||!bash,got=[];
     if(!all)W.forEach(function(w){
       if(/^%/.test(w)){var r=findJob(w,'wait');if(r.err)err(r.err);got.push(r.job||null);return}
-      if(!/^\d+$/.test(w)){err("bash: wait: `"+w+"': not a pid or valid job spec");got.push(null);return}
+      if(!/^\d+$/.test(w)){err(bashAt()+"wait: `"+w+"': not a pid or valid job spec");got.push(null);return}
       var k=mine().filter(function(j){return j.pids.indexOf(+w)>=0})[0];
-      if(!k)err('bash: wait: pid '+w+' is not a child of this shell');
+      if(!k)err(bashAt()+'wait: pid '+w+' is not a child of this shell');
       got.push(k||null);
     });
     else got=mine().filter(function(j){return j.state!=='Stopped'}); /* stopped jobs are not waited for (bash; csh's dowait loops only while one runs) */
     var J=got.filter(Boolean);
     var v7w=!bash&&!csh,g=GEN,ran=false;
-    queue(function(){ran=true;return waitJobs(J)});
+    queue(function(){ran=true;INWAIT=v7w;return waitJobs(J).then(function(){INWAIT=false})});
     queue(function(){
       if(!ran)return; /* ^C before it began */
-      if(!J.every(function(j){return j.over})){if(v7w&&g!==GEN)STATUS=0;else STATUS=130;return} /* ^C. V7's await: wait(2) fails with EINTR and returns -1, the entry its post(-1) added, so rc stays 0 and exitval is 0 (a job started with & is never posted: xec.c), and the wait ends */
+      if(!J.every(function(j){return j.over})){if(v7w&&g!==GEN)STATUS=0;else{STATUS=130;SIGLIVE=true}return} /* ^C. V7's await: wait(2) fails with EINTR and returns -1, the entry its post(-1) added, so rc stays 0 and exitval is 0 (a job started with & is never posted: xec.c), and the wait ends; the interrupt then sets $? to 3 (SIGFAIL) before the next line */
       if(!control())v7Notes();
       J.forEach(function(j){j.noted=true;drop(j)});
       if(bash&&all)mine().forEach(function(j){if(j.over){j.noted=true;drop(j)}}); /* mark_dead_jobs_as_notified */
@@ -3942,13 +5188,13 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     return;
   }
   /* kill */
-  var n=15,v7=!bash&&!csh;
-  if(!W.length){err(bash?'kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]':csh?'kill: Too few arguments.':'usage: kill [ -signo ] pid ...');if(!csh)queue(function(){STATUS=2});return}
+  var n=15,v7=!bash&&!csh,V7USE=B43?'usage: kill [ -sig ] pid ...\nfor a list of signals: kill -l':'usage: kill [ -signo ] pid ...'; /* /bin/kill's: 4.3BSD's kill.c names the signals as well */
+  if(!W.length){err(bash?'kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]':csh?'kill: Too few arguments.':V7USE);if(!csh)queue(function(){STATUS=2});return}
   var o1=W[0];
   if(bash&&o1==='-L')o1='-l'; /* bash: -L is -l */
   if(o1==='-l'&&DASH){ /* dash's: one name to a line, a number where it has none; kill -l n: the first one's name */
     function nm(q){return q===16||q===32||q===33?String(q):SIG[q].name} /* 16, 32 and 33 have none */
-    if(W[1]===undefined){for(var q0=1;q0<=64;q0++)typeLine(nm(q0));return}
+    if(W[1]===undefined){typeLine('0');for(var q0=1;q0<=64;q0++)typeLine(nm(q0));return} /* its list starts at signal 0, which has no name (dash 0.5.12 under trixie) */
     var x0=W[1];
     if(!/^\d+$/.test(x0)){err(bashAt()+'kill: Illegal number: '+x0);queue(function(){STATUS=2});return}
     var n0=+x0>128?+x0-128:+x0;
@@ -3956,8 +5202,8 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     typeLine(nm(n0));return;
   }
   if(o1==='-l'&&!v7){ /* the signals: bash's display_signal_list (and its real-time ones), csh's names, sixteen to a line */
-    if(csh){var N=[];for(var q=1;q<=31;q++)N.push(SIG[q].name==='-'?'':SIG[q].name+' ');typeLine(N.slice(0,16).join(''));typeLine(N.slice(16).join(''));return}
-    if(W[1]!==undefined){W.slice(1).forEach(function(x){var v=/^\d+$/.test(x)?SIG[+x>128?+x-128:+x]:SIG[x.toUpperCase().replace(/^SIG/,'')];if(v===undefined)err('bash: kill: '+x+': invalid signal specification');else typeLine(typeof v==='number'?String(v):v.name)});return}
+    if(csh){var N=[];for(var q=1;q<=32&&SIG[q];q++)N.push(SIG[q].name==='-'?'':SIG[q].name+' '); /* IRIX's csh: to NSIG-1, 32 */typeLine(N.slice(0,16).join(''));typeLine(N.slice(16).join(''));return}
+    if(W[1]!==undefined){W.slice(1).forEach(function(x){var v=/^\d+$/.test(x)?SIG[+x>128?+x-128:+x]:SIG[x.toUpperCase().replace(/^SIG/,'')];if(v===undefined)err(bashAt()+'kill: '+x+': invalid signal specification');else typeLine(typeof v==='number'?String(v):v.name)});return}
     var row='',col=0;
     for(var q2=1;q2<=64;q2++){
       if(!SIG[q2])continue; /* 32 and 33: glibc keeps them */
@@ -3971,10 +5217,10 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
     if(v7){n=parseInt(o1.slice(1),10)||0}
     else{
       var spec=o1.slice(1);
-      if(bash&&(o1==='-s'||o1==='-n')){W.shift();spec=W[0];if(spec===undefined){err('bash: kill: '+o1+': option requires an argument');return}}
+      if(bash&&(o1==='-s'||o1==='-n')){W.shift();spec=W[0];if(spec===undefined){err(bashAt()+'kill: '+o1+': option requires an argument');return}}
       var up=bash?spec.toUpperCase().replace(/^SIG/,''):spec;
       n=/^\d+$/.test(spec)?+spec:SIG[up];
-      if(typeof n!=='number'||n&&!SIG[n]){err(bash?'bash: kill: '+spec+': invalid signal specification':/^\d/.test(spec)?'kill: Bad signal number.':spec+': Unknown signal; kill -l lists signals.');return}
+      if(typeof n!=='number'||n&&!SIG[n]){err(bash?bashAt()+'kill: '+spec+': invalid signal specification':/^\d/.test(spec)?'kill: Bad signal number.':spec+': Unknown signal; kill -l lists signals.');return}
     }
     W.shift();
   }
@@ -3982,17 +5228,17 @@ function jobCmd(name,a,raw,words){ /* jobs, fg, bg, kill, wait and %n */
   var any=false,bad=false;
   for(var k=0;k<W.length;k++){
     var w=W[k];
-    if(/^%/.test(w)&&!v7){var r=findJob(w,'kill');if(r.err){err(r.err);if(csh)return;bad=true;continue}
+    if(/^%/.test(w)&&!v7){var r=findJob(w,'kill');if(r.err){err(r.err);if(DASH){queue(function(){STATUS=2});return}if(csh)return;bad=true;continue} /* dash's getjob: sh_error, which ends the kill with status 2 */
       if(csh&&sigDo(n)==='stop'&&r.job.state!=='Running'){typeLine(w+': Already stopped');bad=true;continue} /* pkill */
-      if(r.job.over){err(bash?'bash: kill: ('+r.job.pids[0]+') - No such process':w+': No such process');bad=true;continue} /* ended, and not yet said: killpg finds nobody (ESRCH), bash's kill_error and csh's pkill say so */
+      if(r.job.over){err(DASH?bashAt()+'kill: No such process\n':bash?bashAt()+'kill: ('+r.job.pids[0]+') - No such process':w+': No such process');bad=true;continue} /* ended, and not yet said: killpg finds nobody (ESRCH), bash's kill_error and csh's pkill say so */
       signal(r.job,n,true);any=true;continue}
-    if(!/^-?\d+$/.test(w)){if(v7){err('usage: kill [ -signo ] pid ...');queue(function(){STATUS=2});return}err(bash?'bash: kill: '+w+': arguments must be process or job IDs':'kill: Arguments should be jobs or process id\'s.');if(csh)return;bad=true;continue}
+    if(!/^-?\d+$/.test(w)){if(v7){err(V7USE);queue(function(){STATUS=2});return}err(bash?bashAt()+'kill: '+w+': arguments must be process or job IDs':'kill: Arguments should be jobs or process id\'s.');if(csh)return;bad=true;continue}
     var hit=liveJobs().filter(function(j){return j.pids.indexOf(+w)>=0})[0];
     if(v7&&(n>15||n<0)){err(w+': Invalid argument');bad=true;continue}
     if(!hit){
       var pid=+w,p=pid===0?{pid:0,mine:true,cmd:''}:procTable().filter(function(x){return x.pid===pid})[0];
-      if(!p){err(bash?'bash: kill: ('+w+') - No such process':v7&&PROFILE.sysv?'kill: '+w+': no such process':w+': No such process');bad=true;continue} /* IRIX's System V /bin/kill (SysIII and SVR2 kill.c): kill: pid: no such process, and its status is 2; V7's and csh's pid: sys_errlist[] */
-      if(!p.mine&&ST.user!==PROFILE.rootName){err(bash?'bash: kill: ('+w+') - Operation not permitted':w+(V7M?': No such process':': Not owner'));bad=true;continue} /* EPERM: someone else's; root may. V7's kill(2) (sys4.c) skips the processes of other users, and finds none: ESRCH */
+      if(!p){err(DASH?bashAt()+'kill: No such process\n':bash?bashAt()+'kill: ('+w+') - No such process':v7&&PROFILE.sysv?'kill: '+w+': no such process':w+': No such process');bad=true;continue} /* IRIX's System V /bin/kill (SysIII and SVR2 kill.c): kill: pid: no such process, and its status is 2; V7's and csh's pid: sys_errlist[] */
+      if(!p.mine&&ST.user!==PROFILE.rootName){err(DASH?bashAt()+'kill: Operation not permitted\n':bash?bashAt()+'kill: ('+w+') - Operation not permitted':w+(V7M?': No such process':': Not owner'));bad=true;continue} /* EPERM: someone else's; root may. V7's kill(2) (sys4.c) skips the processes of other users, and finds none: ESRCH */
       if(n&&(!pid||pid===shellPid()))shellSignal(n,!pid);
       any=true;continue;
     }
@@ -4012,6 +5258,18 @@ function shellSignal(n,group){ /* kill $$, or kill 0 (its process group: with no
   if(x==='ALRM'&&!control()&&!PROFILE.bash&&!CSH&&ASIDE&&ASIDE.job&&!SCRIPTS)Promise.resolve().then(function(){ /* V7's fault(): ALRM calls done() while the shell waits at its prompt (flags&waiting). Only a job can send it then; the logout runs in the shell's own queue, after the job's step */
     if(bufNode&&MODE==='shell'&&!LOGOUT){leavePrompt();PH.logout();queue(function(){LOGOUT=false},true)}
   });
+  if(PROFILE.bash&&!CSH&&!SUB&&!ASIDE&&!TRAPS.sub&&TRAPS[n]!==undefined&&n!==SIG.KILL&&n!==SIG.STOP){ /* bash and dash: a trap set for it runs, once kill is done (bash -c 'trap "echo hi" INT; kill -INT $$; echo after': hi, after); '' sets it aside */
+    if(!TRAPS[n])return;
+    if(TRAPRUN>=TRAPMAX){deepSay();return} /* a trap that signals its own shell again and again: real bash nests each one deeper until it crashes (trixie: 1000 deep is fine, 5000 is SIGSEGV) */
+    queue(function(){return sleep(0)}); /* a step of its own, after a pause, so that ^C can reach a trap that keeps signalling its own shell */
+    queue(function(){if(TRAPS[n])trapRun(TRAPS[n],'exit')}); /* the trap as it is when it runs (bash's run_pending_traps); an exit in it ends the shell with its status (real trixie: bash -c 'trap "exit 4" USR1; kill -USR1 $$' is 4) */
+    return;
+  }
+  if(SCRIPTS&&!group&&!SUB&&!ASIDE&&sigDo(n)==='end'){ /* kill $$ in a script: its own shell is that process, which sets nothing aside and dies; the shell that ran it says how (pjwait), status 0200+n */
+    var says=(SIG[n]||{}).says;
+    if(says&&n!==SIG.INT&&n!==SIG.PIPE)typeLine(says+(cored(n)?' (core dumped)':''));
+    STATUS=128+n;SIGLIVE=true;LOOP='exit';return;
+  }
   if(kept.test(x||'')||sigDo(n)!=='end'||SCRIPTS||ASIDE||group&&(SUB||SHID))return; /* a script's own shell is another process. $$ in ( ), a pipe or a `command` is still the shell's; their kill 0 is their own group */
   PH.logout();
 }
@@ -4053,7 +5311,7 @@ function unparkJobs(p){
 function endJobs(){TABLE.slice().forEach(function(j){j.dead=true;j.state='Killed';j.sig=1;ended(j)});TABLE=[];CUR={c:null,p:null};V7NOTE=[];FGJOB=null} /* logout: the session's jobs go with it */
 function execSeg(seg){
   SAFE_SPENT=SAFE_MS=0;queue(function(){SAFE_SPENT=SAFE_MS=0}); /* each command has the matcher's whole allowance, when it is read and when its turn comes */
-  var fm;if(SV&&(fm=FNDEF.exec(seg))&&fm[2].trim()){queue(function(){fnDefine(fm)});return} /* System V's name() command */
+  var fm=fnHead(seg);if(fm&&fm[2].trim()){var fb=!SV&&fnBad(fm);if(fb){synSay(fnSyn(fb));return}fm=[fm[0],fm[1],fnOrig(fm)];queue(function(){fnDefine(fm)});return} /* name() command: a function's definition */
   if(!PROFILE.dos&&/[^&><|\s\\]\s*&\s*$/.test(seg)&&isBack(seg)){ /* echo a &: its own process, which nobody waits for. exit, break or cd in it end or change only that process */
     var back=null,was,text=seg.replace(/&\s*$/,'');
     queue(function(){
@@ -4067,44 +5325,50 @@ function execSeg(seg){
   if((seg=bracesOr(seg))===null){queue(function(){STATUS=1});return} /* csh: error() */
   var parts=PROFILE.dos||CSH&&/^\s*if\s*\(/.test(seg)?null:andOr(seg),dead=false;
   if(parts&&parts.length>1)queue(function(){tell()}); /* a && b &: one process for the lot */
-  if(!parts||parts.length<2){queue(function(){if(LOOP!=='abort'&&LOOP!=='exit'){subPipe(seg,function(text){execText(text)})}});return} /* exit: a shell at the terminal has ended, and the rest of its line with it */
-  parts.forEach(function(p){ /* cd /tmp && echo `pwd`: the pwd runs in /tmp */
+  if(!parts||parts.length<2){queue(function(){if(LOOP!=='abort'&&LOOP!=='exit'){subPipe(seg,function(text){execText(text)})}});if(errable(seg)&&TRAPS.ERR)queue(function(){trapHook('ERR')});return} /* exit: a shell at the terminal has ended, and the rest of its line with it */
+  var lastRan=false;
+  parts.forEach(function(p,i){ /* cd /tmp && echo `pwd`: the pwd runs in /tmp */
     queue(function(){
       if(dead||LOGOUT||LOOP||skipped(p.op))return;
+      if(i===parts.length-1)lastRan=true;
       subPipe(p.text,function(text){execText(text,function(){dead=true})});
     });
   });
+  if(errable(parts[parts.length-1].text)&&TRAPS.ERR)queue(function(){if(lastRan&&!dead)trapHook('ERR')}); /* only the command after the last && or || */
 }
+function errable(t){return PROFILE.bash&&!DASH&&!/^\s*!\s/.test(t)} /* bash: a failure there is an error, unless ! turns it round */
 function subPipe(s,then){ /* substitute, but in bash each command of a pipeline on its own: a $(( )) that goes wrong in one ends only that
                               process (it runs as false), and the rest of the pipeline and of the line go on */
   SUBST=null;
-  var P=PROFILE.bash&&s.indexOf('`')>=0?pipeRaw(s,true):[];
+  var P=(PROFILE.bash||B43&&CSH)&&s.indexOf('`')>=0?pipeRaw(s,true):[]; /* 4.3BSD's csh too: each command of a pipeline globs its words (and runs its `commands`) in the process forked for it */
   if(P.length<2){substitute(s,then);return}
   var out='';
   (function next(k){
     if(k>=P.length){then(out);return}
     var m=/\|&?\s*$/.exec(P[k]),bar=m&&k<P.length-1?m[0]:'',loop=LOOP;
-    substitute(bar?P[k].slice(0,-bar.length):P[k],function(t){
+    var th=function(t){
       if(LOOP==='abort'&&loop!=='abort'){LOOP=loop;t=' false '}
       out+=t+bar;queue(function(){next(k+1)});
-    });
+    };th.cshStage={last:k===P.length-1};
+    substitute(bar?P[k].slice(0,-bar.length):P[k],th);
   })(0);
 }
 function execLine(line){ /* a whole command line: aliases, and any number of commands */
   splitCmds(line).forEach(function(seg){unaliased(seg,execSeg)});
 }
-function flatSubs(line){ /* the line with each `...`, $(...) and $((...)) as one word x, and what was in each $( ): bash reads that as it reads the line */
-  var o='',inner=[],sq=false,dq=false,j;
+function flatSubs(line){ /* the line with each `...`, $(...) and $((...)) as one word x, and what was in each $( ) (inner) and each `...` (ticks, its \ quoting
+                             undone): bash reads a $( ) as it reads the line, dash a `...` too */
+  var o='',inner=[],ticks=[],sq=false,dq=false,j;
   for(var i=0;i<line.length;i++){
     var c=line.charAt(i);
     if(c==='\\'&&!sq){o+=line.substr(i,2);i++;continue}
     if(c==="'"&&!dq)sq=!sq;
     else if(c==='"'&&!sq)dq=!dq;
-    else if(!sq&&c==='`'&&(j=tickEnd(line,i))>0){o+='x';i=j;continue}
+    else if(!sq&&c==='`'&&(j=tickEnd(line,i))>0){ticks.push(line.slice(i+1,j).replace(/\\([\\`$])/g,'$1'));o+='x';i=j;continue}
     else if(!sq&&c==='$'&&line.charAt(i+1)==='('&&(j=parenEnd(line,i+1))>0){if(line.charAt(i+2)!=='(')inner.push(line.slice(i+2,j));o+='x';i=j;continue}
     o+=c;
   }
-  return {flat:o,inner:inner};
+  return {flat:o,inner:inner,ticks:ticks};
 }
 function synCheck(lines,last){ /* the first syntax error in lines, read as the shell reads them: a whole line (and a whole compound command) before it runs any of it.
                                   {at: the line, msgs:[...]}, or null. last: only the last line is new; {n,inCase,here}, where the check of
@@ -4129,10 +5393,16 @@ function synCheck(lines,last){ /* the first syntax error in lines, read as the s
   return null;
   function lineError(line){
     var f=flatSubs(line),bad=null,km;
-    if(PROFILE.bash)f.inner.some(function(x){var r=lineError(x),k=r?null:treeBad(x.split('\n'));if(k)r=[k.tok==='end'?"bash: syntax error near unexpected token `)'":syntaxError(k.tok)];if(r)bad=[r[0],'bash: syntax error'];return r}); /* $(if): bash reads a $( ) as it reads the line */
+    if(PROFILE.bash)f.inner.some(function(x){if(SYNSCR&&x.indexOf('\n')>=0)return false;var r=lineError(x),k=r?null:treeBad(x.split('\n'));if(k)r=[k.tok==='end'?"bash: syntax error near unexpected token `)'":syntaxError(k.tok)];if(r)bad=SYNSCR||DASH?[r[0]]:[r[0],'bash: syntax error'];return r}); /* $(if): bash reads a $( ) as it reads the line. "bash: syntax error" after it only at bash's prompt (real trixie: a script, bash -c and eval say the error and the line; dash says the one line) */
     if(bad)return bad;
+    if(DASH)f.ticks.some(function(x){var r=dashTickBad(x);if(r){bad=[(SCRLN&&SCRIPTS?SCRLN.name:'sh')+': '+r.ln+': '+r.msg];bad.tick=true}return r}); /* dash reads a `command` with the line, so none of the line runs; its error is
+      numbered by the line inside the `command` (real trixie: dash -c 'echo a; x=`for`' says only "dash: 1: Syntax error: Bad for loop variable") */
+    if(bad)return bad;
+    var brace=false; /* a { that was a word of a command (echo {, dash's function f {): a } after it on the line is unexpected */
     statements([f.flat]).some(function(t){
       var w=firstWord(t);
+      if(!CSH&&w==="}"&&brace){bad=[syntaxError("}")];return bad}
+      if(!CSH&&w!=="{"&&rawWords(t).indexOf("{")>0)brace=true;
       if(CSH){if(/^(if|while|foreach|switch|else|end|endif|endsw|breaksw|case|default:?|@)(\(|$)/.test(w))return false}
       else{
         if(w==='case'){inCase++;return false}
@@ -4143,6 +5413,15 @@ function synCheck(lines,last){ /* the first syntax error in lines, read as the s
         if(bashy())t=t.replace(/(\|&?\s*)for\s*\(\([\s\S]*$/,'$1x'); /* ... | for (( )): read as the loop it is */
       }
       if(!t.trim()||SV&&FNDEF.test(t))return false; /* System V's name() { list }: read when it runs */
+      if(PROFILE.bash&&(bashy()&&/^function$/.test(t)||/^\(\s*\)/.test(t))){bad=[syntaxError(/^f/.test(t)?'newline':')')];return bad} /* function and nothing after it; () with no name before it */
+      if(bashy()&&(/^for\s*\(\s*\)/.test(t)||/^[^\s=()]+=[^\s()]+\(\s*\)/.test(t))){bad=[syntaxError('(')];return bad} /* for() and x=1(): no function's name */
+      var fh=fnHead(t);
+      if(fh){ /* bash and dash read a function's definition whole, its body too */
+        var fb=fnBad(fh),body=fh[2].trim(),ge;
+        if(fb){bad=[fnSyn(fb)];return bad}
+        if(body.charAt(0)==='{'&&(ge=groupEnd(body,0))>0){var r=synCheck(srcJoin(body.slice(1,ge).split('\n')));if(r)bad=r.msgs}
+        return bad;
+      }
       try{parseList(t,{check:true})}catch(x){if(x&&x.syntax)bad=synMsgs(x)}
       return bad;
     });
@@ -4153,8 +5432,50 @@ function treeBad(L){ /* a compound command that does not read: {tok: the keyword
   try{parseTree(L)}catch(e){if(e===MORE)return {tok:'end'};var k=/`(\w+)' unexpected/.exec(e&&e.message||'');if(k)return {tok:k[1]}}
   return null;
 }
+function dashTickBad(t){ /* dash: why the `command` t does not read, as dash reads it with the line it is in: {ln: the line in it, msg}, or null. A word that
+  ends a list (then, fi, ) and the like) where a command could end ends dash's `command` there, with no error (parser.c parsebackq: list(), then for the old
+  style no check of what follows); that is left to when it runs (real trixie dash: real/d1.out, d2.out) */
+  var L=t.split('\n'),J=t,bad,te,k,m;
+  function ends(tok){ /* tok ends the list where it is first found with a whole command before it */
+    if(!/^(\)|then|else|elif|fi|do|done|esac|\}|;;)$/.test(tok||''))return false;
+    var re=new RegExp(tok.replace(/[)}]/,'\\$&')+(/\w$/.test(tok)?'\\b':''),'g'),x;
+    var tries=0; /* each try parses the whole prefix: no more than 50, then it is left to when it runs (as before) */
+    while((x=re.exec(J))&&tries++<50){var P=J.slice(0,x.index).split('\n');if(!/\S/.test(P.join(''))||!openQuote(P.join('\n'))&&!synCheck(P)&&!treeErr(P))return true}
+    return false;
+  }
+  function eof(w0){ /* the end of file came first, and what dash wanted then */
+    var w=cw!==null?cw:w0||nestWant(F)||''; /* ( and f() { left open: their ) or } */
+    if(cw===null&&/(^|[;&|(\n]\s*)for\s+\S+\s+in\b/.test(F)&&!/(^|[;\s])do(\s|$)/.test(F))w=''; /* for i in a: dash says only the end of file */
+    return {ln:L.length,msg:'Syntax error: end of file unexpected'+(w?' (expecting '+(w==='word'?w:'"'+w+'"')+')':'')};
+  }
+  if(openQuote(t))return {ln:L.length,msg:'Syntax error: Unterminated quoted string'};
+  var F=L.map(function(l){return flatSubs(l).flat}).join('\n'),cs=/(^|[;&|(\n]\s*)case(\s+\S+)?(\s+in\b)?([\s\S]*)$/.exec(F),cw=null;
+  if(cs)cw=!cs[2]?'word':!cs[3]?'in':/^\s*$/.test(cs[4])?')':/\besac\b/.test(cs[4])?null:!/;;/.test(cs[4])&&/\)/.test(cs[4])?';;':null; /* case, case a, case a in, case a in a) echo: what dash wants next */
+  if((bad=synCheck(L))){
+    m=bad.msgs[0];if(bad.msgs.tick&&(k=/^\S+: (\d+): ([\s\S]*)$/.exec(m)))return {ln:+k[1],msg:k[2]};
+    if(ends((/`([^']+)'|"([^"]+)" unexpected/.exec(m)||[]).slice(1).join('')))return null;
+    m=dashSyn(m.replace(/^\S+: \d+: /,''));
+    if(bad.at===L.length-1&&/^Syntax error: (newline|end of file) unexpected$/.test(m))return eof(); /* echo > at its end: the end of file, not a newline */
+    return {ln:bad.at+1,msg:m};
+  }
+  for(k=0;k<L.length;k++)if(statements([flatSubs(L[k]).flat]).some(function(c){var w=rawWords(c);while(/^(if|then|else|elif|do|while|until|!|\{|\()$/.test(w[0]))w.shift();return w[0]==='for'&&!/^[A-Za-z_]\w*$/.test(w[1]||'')}))
+    return {ln:k+1,msg:'Syntax error: Bad for loop variable'}; /* for and no name after it */
+  if(/(&&|\|\||(^|[;&|(]|&&|\|\|)\s*!)\s*$/.test(flatSubs(L[L.length-1]).flat))return {ln:L.length,msg:'Syntax error: end of file unexpected'}; /* echo a &&, a ! and nothing after them */
+  te=treeErr(L.map(function(l){return /^\s*#/.test(l)?'':l}));
+  if(te&&te.eof||cw!==null&&!(te&&te.tok))return eof(te&&te.want);
+  if(!te||!te.tok||ends(te.tok))return null; /* where a command could end: the `command` ends there */
+  DWANT=te.want||'';WANT='';
+  return {ln:te.ln+1,msg:dashSyn("near unexpected token `"+te.tok+"'")};
+}
 function subBad(t){ /* bash: what it says when a `command` does not read (it reads it only as it runs it): its lines, or null */
-  var L=t.split('\n'),at=SCRLN&&SCRIPTS,base=at?SCRLN.ln:1,pre=(at?SCRLN.name:'bash')+': command substitution: line ',q=openQuote(t),bad,k;
+  var L=t.split('\n'),at=SCRLN&&SCRIPTS,base=at?SCRLN.ln:1,pre=(at?SCRLN.name+': ':bashMe())+'command substitution: line ',q=openQuote(t),bad,k;
+  if(DASH){WANT=DWANT=''; /* (nothing an earlier command left there) dash reads a `command` as it reads the line, with lines of its own counted from 1, and its error is the line's: name: N: Syntax error (real trixie: dash s, with x=`if then` on line 5: "s: 1: Syntax error: "then" unexpected") */
+    var dn=(at?SCRLN.name:'sh')+': ';
+    if(q)return [dn+L.length+': Syntax error: Unterminated quoted string'];
+    if((bad=synCheck(L)))return [dn+(bad.at+1)+': '+dashSyn(bad.msgs[0].replace(/^\S+: \d+: /,''))];
+    if((k=treeBad(L)))return [dn+(k.tok==='end'?L.length:1)+': '+dashSyn(k.tok==='end'?'end of file':"near unexpected token `"+k.tok+"'")];
+    return null;
+  }
   if(q)return [pre+(base+L.length-1)+": unexpected EOF while looking for matching `"+q+"'"];
   if((bad=synCheck(L))){
     var m=bad.msgs[0].replace(/^bash: /,'');
@@ -4168,7 +5489,7 @@ function timeSay(t0,p){ /* bash's time: what the pipeline took, on the shell's e
   (p?[]:['']).concat(['real','user','sys'].map(function(k,i){var x=i?0:s;return k+(p?' '+x.toFixed(2):'\t'+Math.floor(x/60)+'m'+(x%60).toFixed(3)+'s')})).forEach(function(l){typeLine(l,'err')});
   queue(function(){STATUS=st});
 }
-function synSay(msg){if(DASH&&/syntax error|unexpected EOF/i.test(msg)){if(!/^\S+: \d+: Syntax/.test(msg))msg=bashAt()+dashSyn(msg);if(!SCRIPTS)DSKIP++}typeLine(msg,'err');if(!CSH&&/syntax error/i.test(msg))queue(function(){STATUS=2})} /* bash and V7 sh: a syntax error's status is 2 (V7's synbad: exitsh(SYNBAD)); csh's error() sets 1; dash: a line with a syntax error is not counted */
+function synSay(msg){if(bashy()&&!(SCRLN&&SCRIPTS)){var v=/^syntax error: `([\s\S]*)' unexpected$/.exec(msg);if(v)msg=syntaxError(v[1]==='end of file'?'end':v[1]);msg=msg.replace(/^bash: /,bashMe())} /* bash at its prompt: fi, then, done... where a command starts are its syntax errors too, and the shell names them after its $0 */if(DASH&&/syntax error|unexpected EOF/i.test(msg)){if(!/^\S+: \d+: Syntax/.test(msg))msg=bashAt()+dashSyn(msg);if(!SCRIPTS)DSKIP++}typeLine(msg,'err');if(!CSH&&/syntax error/i.test(msg))queue(function(){STATUS=2})} /* bash and V7 sh: a syntax error's status is 2 (V7's synbad: exitsh(SYNBAD)); csh's error() sets 1; dash: a line with a syntax error is not counted */
 function dashSyn(m){ /* a syntax error as dash says it: Syntax error: "fi" unexpected, newline and end of file unquoted */
   m=m.replace(/^bash: /,'');var t=/near unexpected token `([\s\S]*)'$/.exec(m)||/^syntax error: `([\s\S]*)' unexpected$/.exec(m);
   if(/unexpected EOF while looking for matching/.test(m))return 'Syntax error: Unterminated quoted string';
@@ -4285,14 +5606,18 @@ function execText(seg,failed){ /* failed: told when the line could not be read, 
 }
 /* for, while, until, if, case (and csh's foreach): read into a tree, then run with the queue */
 var SCRLN=null; /* the script that is running, {name, ln: the line of the command it is on}, for bash's errors: name: line N: */
+var SCREND=null; /* the SCRLN of the script that ended last: its shell's EXIT trap, run after it, still names it */
 var WANT='',DWANT='',MORE={},LOOP=null,LOOPN=0,SCRIPTS=0,SUB=0,SUBSH=0,LOOPD=0,LOOPUP=0,LOOPSUB=[]; /* SUB: inside a pipeline stage or `command`, each its own process; SUBSH: the SUB of the ( ) it is in; LOOPD: how many loops deep;
                                                                                          LOOPSUB: the SUB of each loop running: break and continue are for a loop of their own process (echo | while ...) */
-function statements(lines){ /* S.ln: the line each starts on */
-  var S=[],ln=S.ln=[];
+function statements(lines){ /* S.ln: the line each starts on. S.dl: how many lines on from it, in a line a quote went on over (qJoin), the command
+                                 says its errors at: dash the line it starts on, bash the one it ends on (bash: line 2: for nosuch "a<newline>b") */
+  var S=[],ln=S.ln=[],dl=S.dl=[];
   lines.forEach(function(l,n){
+    var at=0,nl=l.indexOf('\n')>=0;
     splitCmds(l).forEach(function(seg){
-      var t=seg.trim(),m=t.match(/^(do|then|else)\s+([\s\S]*)$/);
-      if(m){S.push(m[1]);S.push(m[2]);ln.push(n,n)}else{S.push(t);ln.push(n)}
+      var t=seg.trim(),m=t.match(/^(do|then|else)\s+([\s\S]*)$/),d=0;
+      if(nl){var p=l.indexOf(seg,at);if(p>=0){at=p+seg.length;d=l.slice(0,DASH?p+seg.search(/\S|$/):p+seg.replace(/\s+$/,'').length).split('\n').length-1}}
+      if(m){S.push(m[1]);S.push(m[2]);ln.push(n,n);dl.push(d,d)}else{S.push(t);ln.push(n);dl.push(d)}
     });
   });
   return S;
@@ -4300,7 +5625,7 @@ function statements(lines){ /* S.ln: the line each starts on */
 function firstWord(t){t=t||'';return PROFILE.bash&&/^for\(\(/.test(t)?'for':t.split(/[\s|<>&]/)[0]} /* done|cat and fi>f end at their keyword; bash's for((: for */
 function parseTree(lines){
   var S=statements(lines),i=0;
-  function ins(t){S.splice(i,0,t);S.ln.splice(i,0,S.ln[Math.max(0,i-1)])} /* a statement read out of the one before it */
+  function ins(t){S.splice(i,0,t);S.ln.splice(i,0,S.ln[Math.max(0,i-1)]);S.dl.splice(i,0,S.dl[Math.max(0,i-1)]||0)} /* a statement read out of the one before it */
   function expect(w){if(i>=S.length){WANT=w;throw MORE}if(firstWord(S[i])!==w)throw bad('syntax error');return S[i++]}
   function bad(m){var e=new Error(m);e.ln=S.ln[Math.min(i,S.length-1)];return e} /* ln: the line it is on */
   function amp(n,end){ /* done &, fi | cat, esac > f: the whole of it in the background, in a pipe or redirected (csh's end takes neither) */
@@ -4312,17 +5637,31 @@ function parseTree(lines){
   }
   function ifNode(){
     var n={k:'if',cond:block(['then'])};
+    if(PROFILE.bash&&!n.cond.length)throw bad("syntax error: `then' unexpected"); /* bash and dash: a list must come first (real trixie: if then, -bash: syntax error near unexpected token `then') */
     expect('then');
     n.then=block(['elif','else','fi']);
+    if(PROFILE.bash&&!n.then.length)throw bad("syntax error: `"+firstWord(S[i])+"' unexpected");
     var w=firstWord(S[i]);
     if(w==='elif'){S[i]=S[i].replace(/^elif\s*/,'');var x=ifNode();n.els=[x];n.bg=x.bg;n.tail=x.tail;x.bg=false;x.tail=null;return n}
     if(w==='else'){i++;n.els=block(['fi'])}
     return amp(n,expect('fi'));
   }
+  function cifNode(t){ /* csh: the lines up to else or endif; else if ( ) then on the else's line goes on the same if, sharing its endif (sh.func.c doif, doelse) */
+    var n={k:'cif',cond:t.replace(/^if/,'').replace(/then$/,'')};
+    n.then=block(['else','endif']);
+    if(firstWord(S[i])==='else'){
+      var el=S.ln[i];i++;
+      if(i<S.length&&S.ln[i]===el&&/^if\s*\(.*\)\s*then$/.test(S[i])){n.els=[cifNode(S[i++])];return n}
+      n.els=block(['endif']);
+    }
+    expect('endif');
+    return n;
+  }
   function block(stops){
-    var out=[],pend=null,ln0;
+    var out=[],pend=null,ln0,fp=null;
     for(;;){
       if(pend&&out.length>pend.n){out[pend.n].head=pend.h;pend=null} /* echo q | while read x: what comes before it in the pipe */
+      if(fp&&out.length>fp.n){out.push({k:'fndef',name:fp.name,body:[out.pop()],L:fp.L});fp=null} /* name() if ...: the compound command is its body */
       if(i>=S.length){if(stops){WANT=stops[stops.length-1];throw MORE}if(out.length&&out[out.length-1].ln===undefined)out[out.length-1].ln=ln0;return out}
       var t=S[i],w=firstWord(t),m;
       if(!stops&&out.length&&out[out.length-1].ln===undefined)out[out.length-1].ln=ln0; /* the top level: the line each command starts on (an error in a $(( )) ends that line) */
@@ -4363,10 +5702,11 @@ function parseTree(lines){
       }
       else if(w==='while'||w==='until'){
         ins(t.replace(/^\S+\s*/,''));
-        var cond=block(['do']);expect('do');
-        var b2=block(['done']);
+        var cond=block(['do']);if(PROFILE.bash&&!cond.length)throw bad("syntax error: `do' unexpected");expect('do');
+        var b2=block(['done']);if(PROFILE.bash&&!b2.length)throw bad("syntax error: `done' unexpected");
         out.push(amp({k:w,cond:cond,body:b2},expect('done')));
       }
+      else if(CSH&&/^if\s*\(.*\)\s*then$/.test(t))out.push(cifNode(t)); /* csh's if ( expr ) then ... else ... endif */
       else if(w==='if'&&!(CSH&&/^if\s*\(/.test(t))){ins(t.replace(/^\S+\s*/,''));out.push(ifNode())} /* csh's one-line if is a command */
       else if(w==='case'){
         if(V7M&&t==='case')throw new Error("syntax error: `newline' unexpected"); /* V7: chkword() */
@@ -4397,66 +5737,154 @@ function parseTree(lines){
         var b3=block(['end']);expect('end');
         out.push({k:'for',v:m[1],words:m[2],body:b3});
       }
-      else out.push({k:'cmd',t:t,L:S.ln[i-1]}); /* L: the line it is on */
+      else if(!CSH&&!SV&&!fp&&(m=fnHead(t))&&/^(if|for|while|until|case)(?=[\s;(]|$)/.test(m[2].trim())){fp={n:out.length,name:m[1],L:S.ln[i-1]};ins(m[2].trim())} /* bash: name() and a compound command other than { } or ( ) */
+      else out.push({k:'cmd',t:t,L:S.ln[i-1],Q:S.dl[i-1]}); /* L: the line it is on; Q: lines on from it in a quote over lines */
     }
   }
   return block(null);
 }
 function runBlock(B){
-  B.forEach(function(st){queue(function(){if(!LOOP&&!LOGOUT)runStmt(st)})});
+  B.forEach(function(st){queue(function(){if(!LOOP&&!LOGOUT){var end=ksOpen();runStmt(st);end()}})});
 }
 function afterLoop(){var was=LOOP;if((was==='break'||was==='continue')&&LOOPN>0){LOOPN--;return 'break'}if(was!=='exit'&&was!=='stop'&&was!=='abort'&&was!=='return')LOOP=null;return was} /* stop: ^Z, which bash's loops all end at; abort: a $(( )) that went wrong ends the whole line */
 function over(was){return was==='break'||was==='exit'||was==='stop'||was==='abort'||was==='return'}
 var PIPEMAX=65536,PIPEBUF=4096; /* PIPEMAX: the writes a pipe takes from a loop before the loop's process is ended (memory stays bounded).
    PIPEBUF: the bytes a pipe holds before the writer has to wait for its reader (V7's and 4.3BSD's pipe size), so a reader
    is taken to read once that much waits for it: a short loop is done before head has even started, as it usually is on the real systems */
-function pipeReader(stages,i){ /* what the command at stages[i] does with the pipe into it: {done, take(text, part)}, or null when it reads all of it.
+function pipeReader(stages,i,tty,whole){ /* what the command at stages[i] does with the pipe into it: {done, take(text, part)}, or null when it reads all of it.
+                                  whole: what comes down the pipe is what the writer wrote, as it was (cat > f writes it straight to f; see fileReader)
                                   part: a piece of a line that has no newline yet (echo -n), which a line reader does not count as a line
                                   head -5 or read: they stop reading and exit, and the loop's next write gets SIGPIPE; cat, grep, tr
                                   and tee pass what they read on, and stop once their own pipe's reader has */
   var st=stages[i],w=st&&st.words,gone={done:true,take:function(){}};
-  if(!st||st.sub!==undefined||!w.length||markNode(w[0]))return null;
+  if(!st||st.sub!==undefined||!w.length||markNode(w[0])||!CSH&&has(fnTab(),w[0]))return null; /* a shell function of that name runs instead */
   if(st.in!==null||st.here!==undefined)return gone; /* it reads a file instead */
-  function lines(n,bytes){var r={done:n<=0,take:function(l,part){if((n-=(bytes?l.length:0)+(part?0:1))<=0)r.done=true}};return r}
+  if((builtinNow(w[0])||V7SH()&&V7INT.has(w[0]))&&!/^(read|mapfile|readarray|\.|source|eval|exec|command|builtin|time|nice|nohup|fg|bg|wait)$/.test(w[0]))return gone; /* the shell's own true, :, echo, printf, exit ...: it reads nothing, and its process ends at once (bash: yes | true, PIPESTATUS 141 0), so the writer's next write gets SIGPIPE. Not those that read, or run another command */
+  function lines(n,bytes,live){var r={done:n<=0,live:live,take:function(l,part){
+    if(live&&!r.done){var cut=bytes&&l.length+(part?0:1)>n,t=cut?l.slice(0,n):l;typeLine(t,null,null,{glass:true,open:!!part||cut})} /* head writes each line as it reads it, to the terminal */
+    if((n-=(bytes?l.length:0)+(part?0:1))<=0)r.done=true}};return r}
   if(w[0]==='read')return lines(1);
   if(w[0]==='head'){
     if(!has(CMDS,'head'))return gone; /* V7 has none */
     if(!PH.headArgs)return null;
     var o=PH.headArgs(w.slice(1));
-    return o.err||o.F.some(function(x){return x.f!=='-'||!PROFILE.bash})?gone:o.c!==null?o.c<0?null:lines(o.c,true):o.n<0||o.z?null:lines(o.n); /* -z: its lines end at a NUL */
+    var live=tty&&i===stages.length-1&&st.out===null&&!st.closed&&!st.glass&&!st.e2o&&!st.both&&!o.v&&o.F.length<2; /* the last command, its output the terminal */
+    return o.err||o.F.some(function(x){return x.f!=='-'||!PROFILE.bash})?gone:o.c!==null?o.c<0?null:lines(o.c,true,live):o.n<0||o.z?null:lines(o.n,false,live); /* -z: its lines end at a NUL */
   }
   var ops=w.slice(1).filter(function(x){return x.charAt(0)!=='-'||x==='-'}),pass,fl,re;
   if(w[0]==='cat'||w[0]==='tee'||w[0]==='tr')pass=function(){return true};
   else if(w[0]==='grep'&&PH.grepPlan){ /* the lines it prints */
     var g=PH.grepPlan(w.slice(1));
     if(!g)return gone; /* it only complains, and reads nothing */
-    if(/[co]/.test(g.fl))return null;
+    if(/[cob]/.test(g.fl)||g.ctx)return null; /* what it counts, cuts out, numbers by bytes or prints around a line is its own */
     re=g.re;fl=g.fl;ops=g.files;
     pass=function(l){return g.test(l)!==/v/.test(fl)};
   }
   else return null;
   if(w[0]!=='tee'&&w[0]!=='tr'&&ops.some(function(x){return x!=='-'}))return gone; /* cat f, grep x f: they read their files */
-  var down=i<stages.length-1&&st.out===null&&!st.closed&&!st.glass?pipeReader(stages,i+1):null;
+  var plain=w[0]==='cat'&&w.length===1; /* cat alone passes on just what it reads */
+  if(plain&&whole&&st.out!==null)return fileReader(st,i);
+  var down=i<stages.length-1&&st.out===null&&!st.closed&&!st.glass?pipeReader(stages,i+1,tty,plain):null;
   if(!down)return null;
   var p=newPipe(down),buf='',r={done:false,take:function(l,part){ /* its write after its reader went: SIGPIPE */
       if(re){if(part){buf+=l;return}l=buf+l;buf='';if(!pass(l))return} /* grep looks at whole lines */
       if(!pipeWrite(p,l,part))r.done=true},
-    flush:function(){pipeTake(p);r.done=p.gone}};
+    flush:function(all){pipeTake(p,all);r.done=p.gone}};
+  if(down.file)r.file=[i].concat(down.file); /* cat | cat > f: both run as the data comes */
   return r;
 }
+function fileReader(st,i){ /* cat > f with nothing else redirected: what comes down the pipe goes into f each time cat reads, and f is there
+                              from the start, as the shell made it when it started cat (so a ^C leaves f with what had passed). file: the
+                              stages this has run */
+  if(st.err!==null||st.errClosed||st.e2o||st.both||st.mk.length||st.glass||st.closed||PH.mayCreate||IRX&&CSH&&!st.force&&has(CSHV,'noclobber'))return null;
+  if(!writeFile(st.out,[],true))return null; /* it cannot be made: the command says so when its turn comes */
+  if(!st.app)writeFile(st.out,[],false);
+  var f=norm(st.out),buf='',r={done:false,file:[i],
+    take:function(l,part){buf+=l+(part?'':'\n')},
+    flush:function(all){ /* cat's reads take what the pipe holds, PIPEBUF at a time; all: the writer has ended, and it reads the rest */
+      var n=all?buf.length:buf.length-buf.length%PIPEBUF;if(!n)return;
+      var L=buf.slice(0,n).split('\n');buf=buf.slice(n);
+      if(L[L.length-1]==='')L.pop();else L.open=true;
+      writeFile(f,L,true);
+    }};
+  return r;
+}
+/* Programs that run together, as the real ones do: a machine whose programs run under a scheduler of its own (a kernel) takes a
+   command and the one its output goes into, joined by a pipe of its own. pipeNext(): the command the current one's output goes
+   straight into, {words}, when nothing else of either is redirected (the second may write to a file); pipeHold(x): the current
+   command's process lives on and runs with the next one, which pipeHeld() hands x to. The handle's end(status) says when that
+   process has ended; its lost(), if set, is called when the next command did not take it (it then runs into a pipe no one reads) */
+function pipeHere(){var c=inner&&inner.pc;return c&&c.c.stages.length>1?c:null}
+function pipeNext(){
+  var c=pipeHere();if(!c||c.i>=c.c.stages.length-1)return null;
+  var a=c.c.stages[c.i],b=c.c.stages[c.i+1];
+  if(a.out!==null||a.glass||a.closed||a.err!==null||a.errClosed||a.e2o||a.both||a.mk.length)return null;
+  if(b.in!==null||b.here!==undefined||b.hd!==undefined||b.sub!==undefined||b.cond!==undefined||b.arith!==undefined||!b.words||!b.words.length||b.glass||b.closed||b.err!==null||b.errClosed||b.e2o||b.both||b.mk.length)return null;
+  return {words:b.words.slice()};
+}
+function pipeHold(x){
+  var c=pipeHere();if(!c)return null;
+  var C=c.c,i=c.i,h={x:x,claimed:false,over:false,lost:null,end:function(st){if(h.over)return;h.over=true;C.codes[i]=st;if(C.fgn&&FGN===C.fgn)FGN[i]=false}};
+  C.held[i]=h;return h;
+}
+function pipeHeld(){var c=pipeHere(),h=c&&c.i?c.c.held[c.i-1]:null;if(!h||h.claimed)return null;h.claimed=true;return h}
+/* The programs of such a pipeline, run together: each in turn for a slice while it can (not waiting on its pipe, a sleep or the
+   terminal), as the real system shares the processor between them. A program: {step() (one slice; it sets its state), state ('ready',
+   'sleep' until at, 'blocked' on pipe pb wanting 'r' or 'w', 'ask' at the terminal, 'done'), h (its pipeHold handle), catches() (it
+   catches or ignores SIGINT), interrupt(t) (it gets the SIGINT), kill() (^C ends it: exited follows)}. A pipe: {data, readers, writers},
+   which holds PIPEBUF bytes. exited(p, res) as each ends (res.code: its status); done(order, alone) once all have, in the order they
+   ended (alone: lost, its status is not the shell's) */
+function pipeGroup(done){
+  var g={progs:[],order:[],over:false,alone:false,pend:false};
+  function clock(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now()}
+  function can(p,t){
+    if(p.state==='ready')return true;
+    if(p.state==='sleep')return p.at<=t;
+    if(p.state==='blocked'){var b=p.pb;return p.want==='r'?b.data.length>0||!b.writers:b.data.length<PIPEBUF||!b.readers}
+    return false;
+  }
+  g.wait=function(p,ms){p.state='sleep';p.at=clock()+ms};
+  g.tick=function(){
+    g.pend=false;if(g.over)return;
+    var t=clock();
+    g.progs.forEach(function(p){if(!g.over&&can(p,t)){p.state='run';p.step()}});
+    if(g.over)return;
+    var soon=null;t=clock();
+    g.progs.forEach(function(p){var w=can(p,t)?t:p.state==='sleep'?p.at:null;if(w!==null&&(soon===null||w<soon))soon=w});
+    if(soon===null)return; /* each waits at the terminal, or on a pipe that no one will fill or empty */
+    g.pend=true;queue(function(){return sleep(Math.max(4,soon-t))});queue(g.tick);
+  };
+  g.kick=function(){if(!g.pend&&!g.over){g.pend=true;queue(g.tick)}};
+  g.exited=function(p,res){
+    if(p.state==='done')return;
+    p.state='done';p.res=res;g.order.push(p);
+    if(p.h)p.h.end(res.code);
+    if(g.progs.every(function(x){return x.state==='done'})){g.over=true;done(g.order,g.alone)}
+  };
+  g.intr=function(t){ /* ^C: SIGINT to each; those that catch or ignore it go on (true when one does) */
+    var live=g.progs.filter(function(p){return p.state!=='done'}),stay=live.filter(function(p){return p.catches()});
+    live.forEach(function(p){if(stay.indexOf(p)<0)p.kill();else p.interrupt(t)});
+    return stay.length>0;
+  };
+  return g;
+}
 function newPipe(r){return r&&{r:r,q:[],n:0,gone:false}}
+function pipeDrain(S){ /* the writer has ended: its reader reads the rest, what waits in the pipe and what it wrote since */
+  var p=S.pipe;pipeTake(p);
+  for(;S.fed<S.length&&!p.r.done;S.fed++){p.r.take(S[S.fed].slice(S.fedc),S.fed===S.length-1&&!!S.open);S.fedc=0}
+}
 function pipeWrite(p,l,part){ /* false: the reader has gone, and the writer gets SIGPIPE. part: no newline after it yet */
   if(p.gone)return false;
   p.q.push([l,part]);p.n+=l.length+(part?0:1);
   if(p.n>=PIPEBUF)pipeTake(p);
   return true;
 }
-function pipeTake(p){ /* the reader reads what waits in the pipe; cat, grep, tr or tee pass it straight on down theirs */
+function pipeTake(p,all){ /* the reader reads what waits in the pipe; cat, grep, tr or tee pass it straight on down theirs. all: the last of it */
   for(var k=0;k<p.q.length&&!p.r.done;k++)p.r.take(p.q[k][0],p.q[k][1]);
-  if(p.r.flush&&!p.r.done)p.r.flush();
+  if(p.r.flush&&!p.r.done)p.r.flush(all);
   p.q=[];p.n=0;p.gone=p.r.done;
 }
-function pipeBroke(S){S.broke=true;STATUS=128+SIG.PIPE;LOOP='exit';return true} /* the writer's process dies of SIGPIPE (bash: status 141) */
+function pipeBroke(S){S.broke=true;STATUS=128+SIG.PIPE;SIGLIVE=true;LOOP='exit';return true} /* the writer's process dies of SIGPIPE (bash: status 141) */
 function pipeFull(){ /* a loop writing to a pipe whose reader has gone: the loop's process dies of SIGPIPE */
   var S=SINK,bad;
   if(!S||!S.cap)return false;
@@ -4535,23 +5963,32 @@ function compLines(n,ind){
   return [ind+oneLine(n.t||'')];
 }
 function loopStmt(st){
-  if(st.k==='cmd'){if(st.sl&&SCRLN)SCRLN.ln=st.sl;if(st.dl)DAT=st.dl;unaliased(st.t,execSeg);return} /* an alias may hold a ; */
+  if(st.k==='fndef'){fnPut(st.name,{name:st.name,body:null,tree:st.body,src:fnSrc()});STATUS=0;return}
+  if(st.k==='cmd'){if(st.sl&&SCRLN){SCRLN.ln=st.sl;SCRLN.t=st.t;SCRLN.t0=DASH?st.sl:st.sl-(st.t.match(/\n/g)||[]).length}if(st.dl)DAT=st.dl;unaliased(st.t,execSeg);return} /* an alias may hold a ;
+    SCRLN.t, t0: the command and the line it starts on, where a ( list ) or `command` in it that goes on over lines finds its own lines (linesTree) */
   if(st.k==='for'){
     var bw=bracesOr(st.words);if(bw===null){STATUS=1;return}
     substitute(bw,function(text){
       var L=parsed('x x '+text); /* for's own words before the list: a ( in it is bash's token ( */
       if(!L)return;
       var W=L[0]?L[0].stages[0].words.slice(2):[];
+      var nbad=false;
       (function next(i){
         if(i>=W.length)return;
-        queue(function(){ENV[st.v]=W[i];runBlock(st.body)});
-        queue(function(){if(!over(afterLoop())&&!pipeFull())next(i+1)});
+        queue(function(){trapHook('DEBUG');xtHead('for '+st.v+' in '+(st.all?'"$@"':oneLine(st.words).replace(/`(?:[^`\\]|\\.)*`/g,function(m){return DPOF[m]||m})));
+          if(bashy()&&NREF[st.v]!==undefined){ /* for over a nameref: each word becomes the name it stands for; one that is no name ends the loop with status 1 (execute_cmd.c execute_for_command; real trixie bash 5.2.37, g3-eng/real/c1.out, c6.out, c9.out) */
+            if(!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(W[i])){typeLine(bashAt()+'`'+W[i]+"': not a valid identifier",'err');STATUS=1;nbad=true;return}
+            NREF[st.v]=W[i];
+          }
+          else setVar(st.v,W[i]);
+          runBlock(st.body)});
+        queue(function(){if(!nbad&&!over(afterLoop())&&!pipeFull())next(i+1)});
       })(0);
     });
     return;
   }
   if(st.k==='afor'){ /* bash's arithmetic for: init once, then the body while test is not 0 (an empty one is 1), step after each round */
-    function ev(x){return x?arithRun(x,'(('):BigInt(1)}
+    function ev(x){if(!x)return BigInt(1);trapHook('DEBUG');xtHead('(( '+x.trim()+' ))');return arithRun(x,'((')}
     if(ev(st.e[0])===null){STATUS=1;return}
     STATUS=0;
     (function again(){
@@ -4562,9 +5999,10 @@ function loopStmt(st){
     return;
   }
   if(st.k==='while'||st.k==='until'){
+    var last=0; /* the loop's status: its body's last, or 0 when the body never ran (V7's xec.c exitval=i; real trixie bash and dash, g2-eng/real/l.out) */
     (function again(){
-      runBlock(st.cond);
-      queue(function(){if(!LOOP&&(STATUS===0)===(st.k==='while'))round(st.body,again)});
+      var ne=bashy();if(ne)NOERR++;runBlock(st.cond);if(ne)queue(function(){NOERR--},true);
+      queue(function(){if(!LOOP&&(STATUS===0)===(st.k==='while'))round(st.body,function(){last=STATUS;again()});else if(!LOOP)STATUS=last});
     })();
     return;
   }
@@ -4574,12 +6012,14 @@ function loopStmt(st){
     })();
     return;
   }
+  if(st.k==='cif'){PH.cshIf(st.cond,function(yes){if(LOOP)return;if(yes)runBlock(st.then);else if(st.els)runBlock(st.els)});return}
   if(st.k==='if'){
-    runBlock(st.cond);
+    var ne=bashy();if(ne)NOERR++;runBlock(st.cond);if(ne)queue(function(){NOERR--},true); /* bash: no ERR trap for the test */
     queue(function(){if(LOOP)return;if(STATUS===0)runBlock(st.then);else if(st.els)runBlock(st.els);else if(PROFILE.bash)STATUS=0});  /* bash: 0 when no branch ran; V7's execute() leaves the condition's */
     return;
   }
   if(st.k==='case'){
+    trapHook('DEBUG');xtHead('case '+st.word+' in');
     substitute(st.word,function(text){
       var L=parsed('x '+text);
       if(!L)return;
@@ -4593,74 +6033,105 @@ function loopStmt(st){
     });
   }
 }
-function runScript(lines,args,dot){ /* a script: a tree of statements, inside the current step. dot: the . command's file, {name}: args are $1 ... (none: they stay) */
-  var keep=ARGS,keepSub=SUB,keepShell=SHID,keepAt=SCRLN,keepLS=null,keepLD=0,keepLU=0,keepSee=null,tree,ran=false,shown=lines,name=dot?dot.name:(args&&args[0])||(CSH?'csh':bashy()?'bash':'sh'),warns=[];
+function runScript(lines,args,dot,cstr){ /* a script: a tree of statements, inside the current step. dot: the . command's file, {name}: args are $1 ... (none: they stay);
+                                     {name, base}: a string the shell reads (eval, a trap), its lines counted on from base. cstr: for bash -c's string, 'environment'; its standard input, 'main' */
+  var open0=!!lines.open,base=dot&&dot.base||0,outer=SCRLN&&SCRIPTS?SCRLN.name:'sh',keep=ARGS,keepSub=SUB,keepShell=SHID,keepAt=SCRLN,keepLS=null,keepLD=0,keepLU=0,keepSee=null,tree,ran=false,keepFn=null,shown=lines,name=dot?dot.name:(args&&args[0])||(CSH?'csh':bashy()?'bash':'sh'),warns=[];
   if(!PROFILE.dos&&!PROFILE.noUnix)lines=hereJoin(lines,{ph:true,eof:function(op,n){ /* a here-document the script ends in: bash warns once, as it reads it (before that command runs); csh's heredoc gives up each time it runs */
     if(bashy())warns.push({ln:op.ln,msg:name+': line '+n+': warning: here-document at line '+(op.line+1)+" delimited by end-of-file (wanted `"+op.word+"')"});
     else if(CSH)op.err=op.word+': << terminator not found';
   }}).lines;
-  if(bashy())lines=arrJoin(lines); /* x=( on one line, its ) on a later one: one command */
-  if(SV)lines=fnJoin(lines); /* System V: name() { on one line, its } on a later one */
-  var bad=synCheck(lines);
+  lines=srcJoin(lines);
+  if(PROFILE.bash)lines.forEach(fnOrigAdd);
+  SYNSCR++;try{var bad=synCheck(lines)}finally{SYNSCR--} /* a $( ) over lines in it: treeErr says where it went wrong */
+  if(bad&&PROFILE.bash&&/unexpected end of file|end of file unexpected/.test(bad.msgs[0])&&nestWant(lines[bad.from]||''))bad=null; /* a ( or { left open: said below, as the end of the script */
+  var syn=dot&&dot.syn||(cstr==='environment'?name+': -c':name); /* bash names a -c string's syntax errors "bash: -c: line 1:", an eval's "bash: eval: line 1:" */
+  function stopAt(cut,said,st,pre){ /* the lines before cut run, then the script ends: said (lines, or a function giving them as they are said), status st. pre: dash's WANT and DWANT, set while it is said */
+    if(cut)runScript(lines.slice(0,cut),args,dot);
+    queue(function(){if(pre)pre();(typeof said==='function'?said():said).forEach(function(m){typeLine(m,'err')});if(pre)WANT=DWANT='';queue(function(){STATUS=st})});
+  }
   if(bad){ /* the lines before it run, up to the last whole command before it; then the script ends there (bash and V7: status 2; csh's error() seeks to the end, status 1) */
-    var cut=lastGood(lines,bad.from);
-    var at=bad.at+1,said=bad.msgs.map(function(m){
+    var at=bad.at+1+base,said=bad.msgs.map(function(m){
       if(CSH)return m;
-      if(DASH)return name+': '+at+': '+dashSyn(m.replace(/^\S+: \d+: /,''));
-      if(PROFILE.bash)return name+': line '+at+': '+m.replace(/^bash: /,'');
+      if(DASH)return bad.msgs.tick?name+': '+m.replace(/^\S+: /,''):name+': '+at+': '+dashSyn(m.replace(/^\S+: \d+: /,'')); /* a `command`'s: its own line in it */
+      if(PROFILE.bash)return syn+': line '+at+': '+m.replace(/^bash: /,'');
       return name+': '+m.replace(/^syntax error/,'syntax error at line '+at);
     });
-    if(bashy())said.splice(1,0,name+': line '+at+": `"+shown[bad.at]+"'");
-    if(cut)runScript(lines.slice(0,cut),args,dot);
-    queue(function(){said.forEach(function(m){typeLine(m,'err')});queue(function(){STATUS=CSH?1:2})});
+    if(bashy())said.splice(/conditional/.test(bad.msgs[0])?said.length:1,0,syn+': line '+at+": `"+shown[bad.at]+"'"); /* a [[ ]] error's two lines come first, then the line (real trixie: bash s, with [[ 1 -eq ]]) */
+    stopAt(lastGood(lines,bad.from),said,CSH?1:2);
     return;
   }
+  var L0=lines.map(function(l){return /^\s*#/.test(l)?'':l}); /* as written, $( ) and all: for treeErr */
   if(PROFILE.bash)lines=lines.map(dollarParen); /* $(cmd) in a script too */
   var L1=lines.map(function(l){return /^\s*#/.test(l)?'':l}); /* a comment line stays, empty, so the lines keep their numbers */
-  if(DASH){ /* dash reads a command at a time: the ones before a compound command that does not read run, then it says why, at its line */
+  var nls=open0?lines.length-1:lines.length; /* the newlines the shell reads: where end of file is (dash: the line after the last newline; bash: one more without it) */
+  if(DASH){ /* an open quote: the lines before the one it opens on run, then dash says so */
     var oq='',qs=0;
     L1.forEach(function(l,k){var was=oq;oq=openQuote(l,oq);if(!was&&oq)qs=k});
-    try{WANT='';if(oq)throw {ln:qs,q:true};tree=parseTree(L1)}catch(e){
-      if(e.q){if(qs)runScript(lines.slice(0,qs),args,dot);queue(function(){typeLine(name+': '+(lines.length+1)+': Syntax error: Unterminated quoted string','err');queue(function(){STATUS=2})});return}
-      var ln=e===MORE?lines.length+1:(e.ln||0)+1,cut1=Math.min(ln-1,lines.length),m1=e===MORE?'end of file':e.message,w1=WANT;
-      cut1=lastGood(L1,cut1);
-      if(cut1)runScript(lines.slice(0,cut1),args,dot);
-      queue(function(){WANT=w1;typeLine(name+': '+ln+': '+dashSyn(m1),'err');WANT='';queue(function(){STATUS=2})});
+    if(oq){stopAt(qs,[name+': '+(lines.length+1)+': Syntax error: Unterminated quoted string'],2);return}
+  }
+  var te=!CSH&&!PROFILE.dos&&!PROFILE.noUnix?treeErr(L0):null; /* the command that does not read, as the shells read a command at a time */
+  if(DASH){ /* dash reads a command at a time: the ones before a compound command that does not read run, then it says why, at its line */
+    if(te){
+      var ev=dot&&dot.syn,ln=ev?(keepAt&&keepAt.ln||1):te.eof?nls+1+base:te.ln+1+base,m1=te.eof?'end of file':te.tok?"near unexpected token `"+te.tok+"'":te.msg;
+      stopAt(lastGood(L1,Math.min(te.from,lines.length)),function(){return [name+': '+ln+': '+(ev?'eval: ':'')+dashSyn(m1)]},2,function(){WANT=te.eof?te.want:'';DWANT=te.eof?'':te.want||''});
       return;
     }
   }
+  else if(PROFILE.bash){ /* bash too reads a command at a time, and says where the one that does not read went wrong: the word it did not expect, and the line it is on */
+    if(te&&(te.eof||te.tok)){
+      var N=te.eof?nls+(open0?2:1)+base:te.ln+1+base;
+      stopAt(lastGood(L1,Math.min(te.from,lines.length)),te.eof?[syn+': line '+N+': syntax error: unexpected end of file']:[syn+': line '+N+": syntax error near unexpected token `"+te.tok+"'",syn+': line '+N+": `"+(shown[te.ln]!==undefined?shown[te.ln]:'')+"'"],2);
+      return;
+    }
+  }
+  else if(te&&te.tok&&(te.body||V7SH())){ /* V7's, 4.3BSD's and IRIX's sh read a ( list ) or { list; } over lines whole: a word it did not expect in one ends the
+                                             script there, at the word's line (real V7 and 4.3BSD: "m1: syntax error at line 2: `fi' unexpected", status 2), in a body
+                                             (the rest synCheck has read already); V7's and 4.3BSD's anywhere (real: sh -c 'fi', "sh: syntax error at line 1: `fi' unexpected") */
+    var pl=(L0[te.from]||'').split('\n')[te.ln-te.from]||'',vl=te.ln+1+base;
+    if(/^\w+$/.test(te.tok)&&pl.replace(/\s+$/,'').slice(-te.tok.length)===te.tok&&!(open0&&te.ln>=L0.length-1))vl++; /* a word at the end of its line: the newline that ends it is read, and counted, first (real V7: "{ echo a" "fi" "}" is at line 3) */
+    stopAt(lastGood(L1,Math.min(te.from,lines.length)),[name+': syntax error at line '+vl+": `"+te.tok+"' unexpected"],2);
+    return;
+  }
   if(!PROFILE.dos&&!tree&&!(tree=treeOf(L1,'syntax error: end of file unexpected')))return; /* dash's is read already */
-  if(tree)walkTree(tree,function(n){if(n.L!==undefined)n.sl=n.L+1}); /* sl: the line each command is on, for bash's name: line N: */
+  if(tree)lineNums(tree,base+1); /* sl: the line each command is on, for bash's name: line N: */
   queue(function(){return sleep(0)}); /* so that ^C can reach a script that keeps running itself */
+  var keepGO=null;
   queue(function(){
     if(SCRIPTS>=32){typeLine(PROFILE.dcl?'%SYSTEM-F-EXQUOTA, process quota exceeded':PROFILE.dos?'Insufficient memory':CSH?'No more processes.':'sh: no more processes','err');return}
-    ran=true;SCRIPTS++;keepSub=SUB;SUB=0;keepShell=SHID;SHID=++SHIDS;keepSee=JOBSEE;JOBSEE=null;if(!dot){keepLS=LOOPSUB;LOOPSUB=[];keepLD=LOOPD;LOOPD=0;keepLU=LOOPUP;LOOPUP=0} /* a script's exit ends the script, wherever its output is going; its jobs and loops are its own: a break in it does not reach the caller's */
+    ran=true;SCRIPTS++;if(!dot&&PROFILE.bash&&!CSH){keepGO=GO;GO=goFresh();delete ENV.OPTIND;INTV.OPTIND=true} /* a script's getopts starts afresh, OPTIND=1 */if(dot&&dot.src)SRCD++;if(dot)DOTD++;else{keepFn=[FNDEPTH,FNFR,DOTD];FNDEPTH=0;FNFR=[];DOTD=0} /* a script is a process of its own, outside any function; a . file is read by this one */
+    keepSub=SUB;SUB=0;keepShell=SHID;SHID=++SHIDS;keepSee=JOBSEE;JOBSEE=null;if(!dot){keepLS=LOOPSUB;LOOPSUB=[];keepLD=LOOPD;LOOPD=0;keepLU=LOOPUP;LOOPUP=0} /* a script's exit ends the script, wherever its output is going; its jobs and loops are its own: a break in it does not reach the caller's */
     if(PROFILE.dos){lines.forEach(function(l){queue(function(){if(LOOP)return;var s=dosLine(l);if(s.trim())execSeg(s)})});return} /* DCL's EXIT ends the procedure */
-    ARGS=dot?(args?[ARGS[0]||''].concat(args):ARGS):args||['sh'];SCRLN={name:name,ln:1};
+    ARGS=dot?(args?[ARGS[0]||''].concat(args):ARGS):args||['sh'];SCRLN=DASH&&dot&&dot.src?{name:outer,ln:1,dot:name}:{name:name,ln:1,c:dot?!dot.src&&keepAt&&keepAt.c||null:cstr||null,sub:dot&&keepAt?keepAt.sub:SUBSH}; /* c: what a function defined in it is named after (a -c string, or an eval or trap read in one: environment). dash names a . file after its own name and the line: dash: 2: f: */
     var ln=null;
     tree.forEach(function(st,x){queue(function(){ /* a $(( )) that went wrong ends the rest of its line, and the script goes on with the next */
       if(LOOP==='abort'&&st.ln!==ln)LOOP=null;
-      ln=st.ln;SCRLN.ln=st.ln+1;
+      ln=st.ln;SCRLN.ln=st.ln+1+base;
       var next=x+1<tree.length?tree[x+1].ln:Infinity;
       warns.forEach(function(w){if(!w.said&&w.ln<next){w.said=true;typeLine(w.msg,'err')}});
-      if(!LOOP&&!LOGOUT)runStmt(st);
+      if(!LOOP&&!LOGOUT){var end=ksOpen();runStmt(st);end()}
     })});
   });
   queue(function(){
     if(!ran)return; /* ^C got in first, or there were too many */
     var out=dot&&LOOP==='exit'&&!PROFILE.dos; /* an exit in a . file is the shell's own: it ends the script that ran the . too, or at the terminal the shell */
-    SCRIPTS--;SUB=keepSub;SHID=keepShell;JOBSEE=keepSee;SCRLN=keepAt;LOOP=out?'exit':dot&&(LOOP==='break'||LOOP==='continue')?LOOP:null; /* a break or continue in a . file goes on to the caller's loop */if(!dot){LOOPSUB=keepLS;LOOPD=keepLD;LOOPUP=keepLU;LOOPN=0}
+    SCRIPTS--;if(keepGO)GO=keepGO;if(dot&&dot.src)SRCD--;if(dot)DOTD--;else if(keepFn){FNDEPTH=keepFn[0];FNFR=keepFn[1];DOTD=keepFn[2]}SUB=keepSub;SHID=keepShell;JOBSEE=keepSee;if(!dot)SCREND=SCRLN;SCRLN=keepAt;LOOP=out?'exit':dot&&(LOOP==='break'||LOOP==='continue')?LOOP:null; /* a break or continue in a . file goes on to the caller's loop */if(!dot){LOOPSUB=keepLS;LOOPD=keepLD;LOOPUP=keepLU;LOOPN=0}
     if(!PROFILE.dos&&!(dot&&!args))ARGS=keep;
+    if(dot&&bashy()&&!TRAPRUN&&!TRAPS.sub&&TRAPS.RETURN&&!LOOP)trapRun(TRAPS.RETURN,undefined,true); /* bash's RETURN trap, as a . file ends */
     if(out&&!SCRIPTS&&!SUB&&!(ASIDE&&ASIDE.job)&&has(CMDS,'exit'))queue(function(){var st=String(STATUS);LOOP=null;CMDS.exit([st],'exit '+st,['exit',st]);if(!LOOP)LOOP='exit'}); /* the rest of the line does not run */
   },true);
 }
 var KEPT=[]; /* child shells not yet undone: a ^C can end their program before it calls back() */
 function keep(lasting){ /* a program's child shell starts here: what the shell does to the directory and variables, back() undoes. lasting: a shell at
                            the terminal, which the next prompt does not end */
-  var cwd=ST.cwd,args=ARGS.slice(),env=Object.assign({},ENV),vars=Object.assign({},CSHV),wds=Object.assign(Object.create(null),CSHW),arr=arrClone(),al=PH.aliases;
+  var cwd=ST.cwd,args=ARGS.slice(),env=Object.assign(Object.create(null),ENV),vars=Object.assign(Object.create(null),CSHV),wds=Object.assign(Object.create(null),CSHW),arr=arrClone(),al=PH.aliases;
+  var nrefs=Object.assign(Object.create(null),NREF);
   var ints=Object.assign(Object.create(null),INTV); /* bash's declare -i names */
+  var go=GO,gs=[GO.set,GO.gone,GO.b&&Object.assign({},GO.b),GO.d.get(ARGS)&&Object.assign({},GO.d.get(ARGS))]; /* where getopts is: the child's getopts moves only its own (real trixie bash and dash, g7-eng/real/o6.out) */
   var bg=LASTBG; /* $!: the child starts with its parent's, and what it starts with & is its own */
+  var blast=BLAST; /* $_: so is bash's (a pipeline's commands, ( ) and $( ) leave the shell's as it was) */
   var top=BSH[BSH.length-1],sv=top&&top.sv?svCopy(top.sv):null; /* System V sh: the shell's functions, readonly names and hash table, which the child's own do not change */
+  var fns=FNS; /* bash's and dash's functions: the child's own definitions go with it */
+  var traps=trapsCopy(TRAPS); /* and their traps */
   var done=false;
   if(!lasting)KEPT.push(back);
   return back;
@@ -4668,17 +6139,30 @@ function keep(lasting){ /* a program's child shell starts here: what the shell d
     var i=KEPT.indexOf(back);if(done||i<0&&!lasting)return;done=true;if(i>=0)KEPT.splice(i,1);
     if(find(cwd,true))ST.cwd=cwd;
     ARGS=args; /* bash's set -- and shift in it change only its own */
+    if(GO===go){GO.set=gs[0];GO.gone=gs[1];GO.b=gs[2];if(gs[3])GO.d.set(ARGS,gs[3])}
     Object.keys(ENV).forEach(function(k){if(!has(env,k))delete ENV[k]});Object.assign(ENV,env);
     Object.keys(CSHV).forEach(function(k){if(!has(vars,k))delete CSHV[k]});Object.assign(CSHV,vars);
     Object.keys(CSHW).forEach(function(k){if(!(k in wds))delete CSHW[k]});Object.assign(CSHW,wds);
     arrRefill(arr);
     PH.aliases=al;
-    refill(INTV,ints);
-    LASTBG=bg;
+    refill(INTV,ints);refill(NREF,nrefs);
+    LASTBG=bg;BLAST=blast;
     if(top){if(sv)top.sv=svCopy(sv);else delete top.sv}
+    FNS=fns;
+    TRAPS=traps;
   }
 }
-function noFork(){typeLine(CSH?'No more processes.':PROFILE.bash?'bash: fork: Resource temporarily unavailable':'fork failed - too many processes','err')} /* past 32 processes deep: a command that calls itself */
+function procVars(){ /* a shell started as a program of its own (bash -c, sh -c, bash file, a script): it has only what was exported to it, as plain
+  strings: no arrays, no namerefs (an exported one, declare -nx r=x, passes the name it holds), no declare -i; and its own IFS and OPTIND (real trixie
+  bash 5.2.37 and dash 0.5.12, g7-eng/real/n1.out, n2.out). PH.exportedVar: the machine's test of what a shell's child is given */
+  var X=PH.exportedVar;if(!PROFILE.bash||CSH||!X)return;
+  Object.keys(NREF).forEach(function(n){if(NREF[n]&&X(n))ENV[n]=NREF[n];delete NREF[n]});
+  Object.keys(ARR).forEach(function(n){delete ARR[n]});
+  Object.keys(ENV).forEach(function(n){if(n==='OPTIND'&&X(n))ENV[n]='1';else if(n==='IFS')ENV[n]=' \t\n';else if(!X(n))delete ENV[n]});
+  Object.keys(INTV).forEach(function(n){delete INTV[n]});INTV.OPTIND=true;
+}
+BASHVARS.fresh=procVars;
+function noFork(){typeLine(CSH?'No more processes.':PROFILE.bash?(DASH?'bash: ':bashMe())+'fork: Resource temporarily unavailable':'fork failed - too many processes','err')} /* past 32 processes deep: a command that calls itself */
 function forked(cmd,then){ /* csh's { command }: run as its own process, then(its status) */
   var back=null,st;
   queue(function(){if(SUB>=32){noFork();st=1;return}back=keep();SUB++;STATUS=0;execLine(cmd)});
@@ -4686,10 +6170,50 @@ function forked(cmd,then){ /* csh's { command }: run as its own process, then(it
   queue(function(){then(st)});
 }
 function child(lines){var back=keep(),st=STATUS;runScript(lines);queue(function(){back();STATUS=st},true)} /* one command, as a child process: its status is not the program's */
+function subLine(line,then){var back=keep();execLine(line);queue(function(){var s=STATUS;back();then(s)},true)} /* a command line run as a child process (fork and exec of sh): then(its exit status) once it is done */
 var COMPOUND_SH=/^(for|while|until|if|case|fi|done|then|do|else|elif|esac)$/,COMPOUND_CSH=/^(foreach|while(\(.*)?)$/;
 function compound(line){
   if(PROFILE.dos)return false;
   return statements([line]).some(function(t){return (CSH?COMPOUND_CSH:COMPOUND_SH).test(firstWord(t))});
+}
+function feedTyped(L){ /* sh -i (dash) and bash -i with their standard input not the terminal (sh -i <<E): each line read as if typed: the prompt (PS1, PS2 on a line
+                         that goes on) on standard error before it, and each command run when it is complete; at the end of the input dash puts out a newline,
+                         bash prints the line it read after its prompt (readline's echo) and says exit (real trixie: sh -i <<E / echo in / E: "$ in" "$ ") */
+  var cur=[],q='',bash=!DASH;
+  function say(t,open){queue(function(){var st=STATUS;typeLine(t,'err',null,{open:open});queue(function(){STATUS=st})})} /* the shell's own text: not a command's failure */
+  function ps(){return cur.length?(has(ENV,'PS2')?ENV.PS2:'> '):has(ENV,'PS1')&&!bash?ENV.PS1:bash&&promptFn?promptFn():isRoot()?'# ':'$ '}
+  function step(){
+    if(LOOP==='exit')return;LOOP=null;
+    if(!L.length){if(bash)say(ps()+'exit');else{say(ps(),true);say('')}return}
+    var l=L.shift();say(ps()+(bash?l:''),!bash);
+    if(q)cur[cur.length-1]+='\n'+l;else cur.push(l);
+    q=openQuote(l,q);
+    var hj=hereJoin(cur),more=!!q||!!(hj&&hj.open);
+    if(!more)try{parseTree(hj.lines.map(function(x){return bash?dollarParen(x):x}))}catch(e){more=e===MORE}
+    if(!more){var c=cur;cur=[];runCompound(c)}
+    queue(step);
+  }
+  step();
+}
+function evalTyped(lines,simple){ /* bash's eval at its own prompt: the interactive shell's parse_and_execute, so its commands run as typed there and their errors are
+  named after the shell with no line number; a syntax error is said the same way, without the line it is in, once the commands before it have run
+  (real trixie, a login shell: eval $'echo a\nfi' prints a, then "-bash: syntax error near unexpected token `fi'"). simple: one line with no compound command */
+  lines=srcJoin(lines);
+  var said=null,cut=lines.length,k;
+  for(k=0;k<lines.length;k++){var oq=openQuote(lines[k]),nw=!oq&&nestWant(lines[k])===')';if(oq||nw)break} /* a quote or ( left open: what follows is read into it, to the end */
+  if(k<lines.length){cut=lastGood(lines,k);said=['bash: unexpected EOF while looking for matching `'+(oq||')')+"'"]}
+  else{
+    SYNSCR++;try{var bad=synCheck(lines)}finally{SYNSCR--}
+    if(bad){cut=lastGood(lines,bad.from);said=bad.msgs.filter(function(m){return !/^(bash: )?syntax error$/.test(m)}).map(function(m){return /^bash: /.test(m)?m:'bash: '+m})} /* a $( )'s own "syntax error" after it is not said */
+    else{
+      var be=treeErr(lines.map(function(l){return /^\s*#/.test(l)?'':l}));
+      if(be&&(be.eof||be.tok)){cut=lastGood(lines,Math.min(be.from,lines.length));said=['bash: syntax error'+(be.eof?': unexpected end of file':" near unexpected token `"+be.tok+"'")]}
+    }
+  }
+  var b=PROFILE.bash&&!DASH;if(b)XLVL++; /* traced one PS4 level deeper, as eval's own */
+  if(!said&&simple)execLine(lines.join('\n'));else if(cut)runCompound(lines.slice(0,cut));
+  if(b)queue(function(){XLVL--},true);
+  if(said)queue(function(){said.forEach(synSay);queue(function(){STATUS=2})});
 }
 function runCompound(lines,chk){ /* typed at the prompt: keeps asking until it is complete. chk: how far synCheck has read them */
   var tree,hj=PROFILE.dos||PROFILE.noUnix?null:hereJoin(lines); /* a here-document's lines are its body, not commands */
@@ -4779,21 +6303,41 @@ function hereJoin(lines,o){ /* lines with each here-document's body taken out: {
   });
   return {lines:out,open:null,n:done.length};
 }
-function capture(cmd,then){ /* in a step: run cmd as a `command` does, then(the lines it printed). A `command` (and $( )) is a child process, as a ( ) is:
+function limit(ms,cmd,then){ /* cmd as a child process with its own copy of the shell's state and the same input and output; past ms it is
+                                killed (its steps from then on do not run, and a read or screen it has up goes), and the status is 124 */
+  var J={dead:false,state:'Running',ctx:procGet()},sc={p:null,proc:{job:J,wakers:[]},race:null},late=false,was=inner;
+  inner=sc;
+  try{queue(function(){execLine(cmd)})}finally{inner=was}
+  queue(function(){return new Promise(function(res){
+    var t=setTimeout(function(){
+      late=true;J.dead=true;J.state='Killed';
+      if(TTYH&&TTYH.owner&&TTYH.owner.job===J&&TTYH.kill)TTYH.kill();
+      sc.proc.wakers.slice().forEach(function(w){w()}); /* its sleeps end */
+      res();
+    },ms);
+    (sc.p||Promise.resolve()).then(function(){clearTimeout(t);res()});
+  })});
+  queue(function(){
+    STATUS=late?124:J.ctx.STATUS;
+    if(then)then(late);
+  });
+}
+function capture(cmd,then,input){ /* in a step: run cmd as a `command` does, then(the lines it printed). A `command` (and $( )) is a child process, as a ( ) is:
                                its directory, variables, aliases, functions and exit are its own. A $(( )) (SUM) is worked out in the shell itself */
   var sink=[],keepSink,keepIn,own=false,loop,sum=cmd.charAt(0)===SUM,back=null,was,shell,see,ld,lu;
   queue(function(){
     if(SUB>=32){noFork();return}
     var t=PROFILE.bash?dollarParen(cmd):cmd,bad=PROFILE.bash&&!sum&&subBad(t); /* bash: a $( ) inside a $(( )) */
-    if(bad){bad.forEach(function(m){typeLine(m,'err')});queue(function(){STATUS=2});return} /* `echo a\`b`: it prints nothing, and its status is 2 */
-    keepSink=SINK;keepIn=STDIN;loop=LOOP;SINK=sink;STDIN=null;
+    if(bad){bad.forEach(function(m){typeLine(m,'err')});queue(function(){STATUS=2});if(DASH){STATUS=2;LOOP=SCRIPTS?'exit':'abort'}return} /* `echo a\`b`: it prints nothing, and its status is 2. dash: a syntax error, so the line is not run, and a script ends */
+    keepSink=SINK;keepIn=STDIN;loop=LOOP;SINK=sink;STDIN=input?input.slice():null; /* input: the lines it reads (an editor's filter) */
     SUB++;own=true;
-    if(!sum){back=keep();was=SUBSH;shell=SHID;see=JOBSEE;ld=LOOPD;lu=LOOPUP;JOBSEE=PROFILE.bash&&!DASH?(JOBSEE!==null?JOBSEE:SHID):null;SUBSH=SUB;SHID=++SHIDS;LOOPUP=CSH?0:LOOPUP+LOOPD;LOOPD=0;LOOP=null} /* exit in it ends only it; a break or continue there leaves the loops it is in, and so ends it (loop()) */
-    execLine(t);
+    if(!sum){XLVL++;back=keep();trapsSub();was=SUBSH;shell=SHID;see=JOBSEE;ld=LOOPD;lu=LOOPUP;JOBSEE=PROFILE.bash&&!DASH?(JOBSEE!==null?JOBSEE:SHID):null;SUBSH=SUB;SHID=++SHIDS;LOOPUP=CSH?0:LOOPUP+LOOPD;LOOPD=0;LOOP=null} /* exit in it ends only it; a break or continue there leaves the loops it is in, and so ends it (loop()) */
+    if(/\n/.test(t)&&!sum&&!CSH&&!PROFILE.dos){var tr=linesTree(t,true);if(tr)runBlock(tr)}else execLine(t); /* lines: read as a script's */
+    if(!sum)trapExit(); /* its EXIT trap, as a ( )'s, its output captured too */
   });
   queue(function(){
     if(!own)return;SINK=keepSink;STDIN=keepIn;SUB--;
-    if(!sum){SUBSH=was;SHID=shell;JOBSEE=see;LOOPD=ld;LOOPUP=lu;if(LOOP==='break'||LOOP==='continue')LOOPN=0;LOOP=loop;back()} /* a $(( )) that went wrong in it ends only it */
+    if(!sum){XLVL--;SUBSH=was;SHID=shell;JOBSEE=see;LOOPD=ld;LOOPUP=lu;if(LOOP==='break'||LOOP==='continue')LOOPN=0;LOOP=loop;back()} /* a $(( )) that went wrong in it ends only it */
   },true); /* a $(( )) that went wrong ends the line it is in */
   queue(function(){SUBST=STATUS;then(sink)});
 }
@@ -4824,8 +6368,8 @@ function hereText(h,then,fail){ /* in a step: the lines a here-document gives it
       var p=P[k];
       if(typeof p==='string'){out+=p;continue}
       if(p.v===undefined)break;
-      try{out+=envOf(p.v)}
-      catch(e){if(e&&e.undefinedVar){typeLine(e.msg||e.undefinedVar+': Undefined variable.','err');STATUS=1;fail();return}if(e&&e.arith!==undefined){arithBad(e);fail();return}throw e}
+      try{out+=expandVar(p.v)}
+      catch(e){if(e&&e.undefinedVar){typeLine(e.msg||e.undefinedVar+': Undefined variable.','err');STATUS=1;fail();return}if(e&&e.nu){typeLine(bashAt()+e.arith,'err');STATUS=DASH?2:1;fail();return}if(e&&e.arith!==undefined){if(e.v7&&BRACESH())e.quit=false;arithBad(e);fail();return}throw e} /* the Bourne shell works out a here-document in the process it forks for the command, so its failed() ends that one only (real V7 and 4.3BSD under simh: set -u, a here-document with $zz: the error, and the script goes on; bash's and dash's set -u: only that command fails, the line goes on, real trixie) */
     }
     capture(p.cmd,function(L){L=L.slice();while(L.length&&L[L.length-1]==='')L.pop();out+=L.join('\n');next(k+1)});
   })(0);
@@ -4882,6 +6426,93 @@ function arrOpen(s){ /* bash: a x=( or x+=( that the line leaves open, outside q
   }
   return false;
 }
+function srcJoin(lines){ /* a script's lines (or a function body's) with each command that goes on over lines joined into its first line; the lines it took stay, empty */
+  if(!PROFILE.dos&&!PROFILE.noUnix&&!CSH)lines=nestJoin(lines); /* echo "a on one line, b" on the next: one command, the newline in the quote; ( a on one line, b ) on the next too */
+  if(bashy())lines=arrJoin(lines); /* x=( on one line, its ) on a later one: one command */
+  if(SV||PROFILE.bash)lines=fnJoin(lines); /* name() { on one line, its } on a later one */
+  return lines;
+}
+function opensParen(s,i){return /[$<>=(]/.test(s.charAt(i-1))||atCmd(s,i)} /* a ( that opens something: $( <( x=( (( and a ( list ) where a command starts; one after a word (echo a (b) is a syntax error the parser says */
+function nestWant(s){var d=nestOpen(s,true);return d.length?d[d.length-1]:''} /* the ) or } a line leaves open last, or '' */
+function nestOpen(s,all){ /* whether the line leaves a ( list ), $( ) or { list; } open, outside quotes and comments: the shell reads on in the next lines for its end
+                         (bash's, dash's and the Bourne shell's parsers alike). A ) with no ( before it (a case pattern's) closes nothing */
+  var d=[];
+  for(var i=0,j;i<s.length;i++){
+    var c=s.charAt(i),top=d[d.length-1];
+    if(c==='\\'){i++;continue}
+    if((j=quoteEnd(s,i))>=0){i=j;continue}
+    if(c==='#'&&(!i||/[\s;|&<>()]/.test(s.charAt(i-1)))){var nl=s.indexOf('\n',i);if(nl<0)break;i=nl;continue} /* a comment, to the end of its line */
+    if(c==='('&&opensParen(s,i))d.push(')');
+    else if(c===')'){if(top===')')d.pop()}
+    else if(c==='{'&&groups()&&/^$|\s/.test(s.charAt(i+1))&&atCmd(s,i))d.push('}');
+    else if(c==='}'&&top==='}'&&/^$|[\s;&|<>)]/.test(s.charAt(i+1))&&atCmd(s,i))d.pop();
+  }
+  return all?d:d.length>0;
+}
+function nestJoin(L){ /* a script's lines with each quote, ( list ), $( ) or { list; } that goes on over lines joined into its first line, the newlines in it;
+                        the lines it took stay, empty, so the rest keep their numbers. A quote still open at the end is left as it is, for the shell's error (qJoin);
+                        a ( or { takes the rest */
+  var out=L.slice();
+  for(var i=0;i<out.length;i++){
+    var t=out[i],k=i+1,q=openQuote(t),open=q?null:nestOpen(t),stale=false; /* stale: since open was read, a line came that could close something (a ) or }), or end a quote or `command` and so change what the earlier text reads as */
+    if(!q&&!open)continue;
+    for(;k<out.length;k++){if(!q){if(open===null||stale){open=nestOpen(t);stale=false}if(!open)break}t+='\n'+out[k];q=openQuote(out[k],q);if(/[)}`"']/.test(out[k]))stale=true}
+    if(q)return qJoin(out);
+    out[i]=t;for(var j=i+1;j<k;j++)out[j]='';i=k-1;
+  }
+  return out;
+}
+function bodies(t){ /* the ( list )s, $( )s and { list; }s of a command, outermost only, outside quotes and comments: [{at: where the body starts, text, close}] */
+  var d=[],out=[];
+  for(var i=0,j;i<t.length;i++){
+    var c=t.charAt(i),top=d[d.length-1];
+    if(c==='\\'){i++;continue}
+    if((j=quoteEnd(t,i))>=0){i=j;continue}
+    if(c==='#'&&(!i||/[\s;|&<>()]/.test(t.charAt(i-1)))){var nl=t.indexOf('\n',i);if(nl<0)break;i=nl;continue}
+    if(c==='('&&opensParen(t,i))d.push({at:i+1,close:')'});
+    else if(c==='{'&&groups()&&/^$|\s/.test(t.charAt(i+1))&&atCmd(t,i))d.push({at:i+1,close:'}'});
+    else if(top&&c===top.close&&(c===')'||/^$|[\s;&|<>)]/.test(t.charAt(i+1))&&atCmd(t,i))){d.pop();if(!d.length)out.push({at:top.at,text:t.slice(top.at,i),close:c})}
+  }
+  return out;
+}
+function treeErr(L){ /* the first syntax error in a script's lines (joined: srcJoin) as bash and dash read them, in a ( list ), $( ) or { list; } too:
+                        {ln: its line, from 0; from: the line its command starts on; tok: the word it did not expect, or eof; want: what it wanted instead}, or null */
+  var tree;WANT='';DWANT='';
+  try{tree=parseTree(L)}catch(e){
+    if(e===MORE)return {eof:true,want:WANT,from:L.length};
+    var k=/`([^']+)' unexpected/.exec(e&&e.message||''),ln=e&&e.ln||0;
+    return {ln:ln,from:ln,tok:k?k[1]:null,msg:k?null:e&&e.message,want:DWANT||null};
+  }
+  var r=null;
+  walkTree(tree,function(n){
+    if(r||n.k!=='cmd'||!/[({]/.test(n.t))return;
+    var w=nestWant(n.t);if(w){r={eof:true,want:w,from:n.L};return} /* a ( or { the script ends in */
+    var line=L[n.L]||'',p=line.indexOf(n.t),at0=n.L+(p>0?(line.slice(0,p).match(/\n/g)||[]).length:0);
+    bodies(n.t).some(function(b){
+      var e=treeErr(srcJoin(b.text.split('\n'))),nl=(n.t.slice(0,b.at).match(/\n/g)||[]).length,BL=b.text.split('\n');
+      if(!e)return false;
+      if(e.eof)r={ln:at0+nl+BL.length-1,tok:b.close,want:null}; /* the body ends before what it began does: its ) or } is the word it did not expect */
+      else r={ln:at0+nl+e.ln,tok:e.tok,msg:e.msg,want:e.want!=null?e.want:(/\S/.test(BL.slice(0,e.ln).join('\n'))||e.ln===0&&/\S/.test((BL[0]||'').split(e.tok)[0])?b.close:'')}; /* dash: what it wanted, once the list has a command */
+      r.from=n.L;r.body=true;
+      return true;
+    });
+  });
+  WANT='';DWANT='';
+  return r;
+}
+function strLines(s){var A=String(s).split('\n');if(A.length>1&&A[A.length-1]==='')A.pop();else A.open=true;return A} /* a string as a script's lines; open: no newline at its end */
+function qJoin(L){ /* a script's lines with each quote that goes on over lines joined into its first line, the newlines in it; the lines it took stay,
+                     empty, so the rest keep their numbers. One still open at the end is left as it is, for the shell's error */
+  var out=L.slice();
+  for(var i=0;i<out.length;i++){
+    var q=openQuote(out[i]),t=out[i],k=i+1;
+    if(!q)continue;
+    for(;q&&k<out.length;k++){t+='\n'+out[k];q=openQuote(out[k],q)}
+    if(q)break;
+    out[i]=t;for(var j=i+1;j<k;j++)out[j]='';i=k-1;
+  }
+  return out;
+}
 function arrJoin(L){ /* a script's lines with each x=( ... ) spread over lines joined into its first line; the lines it took stay, empty, so the rest keep their numbers */
   var out=L.slice();
   for(var i=0;i<out.length;i++)for(var k=i+1;arrOpen(out[i])&&k<out.length;k++){out[i]+='\n'+out[k];out[k]=''}
@@ -4911,14 +6542,19 @@ function groupOpen(s){ /* a { list; } that the line leaves open, outside quotes,
 function dosLine(s){ /* cd\  cd..  dir/w: a command name ends at the first of these */
   return s.replace(/^(\s*)([a-z0-9]+)(?=[\\\/.;])/i,function(m,sp,c,o,s){return has(CMDS,c.toLowerCase())&&(s.charAt(o+m.length)!==';'||/^path$/i.test(c))?sp+c+' ':m}); /* a ; straight after a word only for PATH; (no path) */
 }
+var NEXTP=0; /* the prompts queued to follow the command lines running now */
 function nextPrompt(pre){
-  queue(function(){while(KEPT.length)KEPT[KEPT.length-1]();if(pre)pre();if(LOGOUT){LOGOUT=false;return}return ttFree(shellPrompt)},true);
+  NEXTP++;
+  queue(function(){NEXTP--;while(KEPT.length)KEPT[KEPT.length-1]();if(pre)pre();if(LOGOUT){LOGOUT=false;SHNL=0;return}
+    if(SHNL){var k=OPEN&&OPEN===out.lastElementChild?0:1,n=SHNL;SHNL=0;for(;k<n;k++)typeLine('');queue(function(){return ttFree(shellPrompt)},true);return} /* the newline that ends the line of the ^C (after a read's ^C the line is ended already), then one for each other child */
+    return ttFree(shellPrompt)},true);
 }
 function shellPrompt(p,mode,kept){ /* the shell's prompt, after what has become of its jobs. kept: the files have just been tried */
-  if(!kept&&!keepFiles()){typeLine(diskFull(FULLBY?FULLBY.by:undefined),'err');queue(function(){shellPrompt(p,mode,true)},true);return} /* the browser is full: the change lasts until a reload */
+  if(!kept&&!keepFiles()){sayFull(FULLBY?FULLBY.by:undefined,FULLBY?FULLBY.path:undefined);queue(function(){shellPrompt(p,mode,true)},true);return} /* the browser is full: the change lasts until a reload */
   if(p!=null||mode||!notesDue()){showPrompt(p,mode);return}
   jobNotes();queue(function(){showPrompt()},true);
 }
+var DPOF=Object.create(null); /* the $( ) each `command` dollarParen made was, as typed: for bash's trace of a for's head */
 function dollarParen(s,deep){ /* bash: $(command) is `command`, outside single quotes, a $( ) inside it a \`command\` in that. $((sum)) is a `command` of its own.
                                    deep: how many $( ) it is inside. Each level doubles the backslashes, so past DEEPMAX one is a fork that fails, as past 32 processes */
   var o='',sq=false,dq=false,bq=false,j,c,in_;deep=deep||0; /* bq: inside a `command`, where the one made for a $(( )) is a \`command\` */
@@ -4930,7 +6566,8 @@ function dollarParen(s,deep){ /* bash: $(command) is `command`, outside single q
     else if(c==='`'&&!sq)bq=!bq;
     else if(!sq&&c==='$'&&s.substr(i+1,2)==='(('&&(j=sumEnd(s,i+1))>0){var q=bq?'\\`':'`';o+=q+SUM+' "'+s.slice(i+3,j-1)+'"'+q;i=j;continue}
     else if(!sq&&c==='$'&&s.charAt(i+1)==='['&&(j=brackEnd(s,i+1))>0){var q1=bq?'\\`':'`';o+=q1+SUM+' "'+s.slice(i+2,j)+'"'+q1;i=j;continue} /* $[sum]: the old form of $((sum)) */
-    else if(!sq&&c==='$'&&s.charAt(i+1)==='('&&s.charAt(i+2)!=='('&&(j=parenEnd(s,i+1))>=0){in_=(deep<DEEPMAX?dollarParen(bq?s.slice(i+2,j).replace(/\\([\\`$])/g,'$1'):s.slice(i+2,j),deep+1):DEEP).replace(/[\\`]/g,'\\$&');o+=bq?'\\`'+in_.replace(/[\\`]/g,'\\$&')+'\\`':'`'+in_+'`';i=j;continue}
+    else if(!sq&&!dq&&!bq&&!DASH&&c==='<'&&s.charAt(i+1)==='('&&s.charAt(i-1)!=='<'&&(j=parenEnd(s,i+1))>=0){PSUBS.push(s.slice(i+2,j));o+='`'+PSUB+' '+(PSUBS.length-1)+'`';i=j;continue} /* <(list): a file that holds what list prints */
+    else if(!sq&&c==='$'&&s.charAt(i+1)==='('&&s.charAt(i+2)!=='('&&(j=parenEnd(s,i+1))>=0){in_=(deep<DEEPMAX?dollarParen(bq?s.slice(i+2,j).replace(/\\([\\`$])/g,'$1'):s.slice(i+2,j),deep+1):DEEP).replace(/[\\`]/g,'\\$&');o+=bq?'\\`'+in_.replace(/[\\`]/g,'\\$&')+'\\`':'`'+in_+'`';if(!deep&&!bq)DPOF['`'+in_+'`']=s.slice(i,j+1);i=j;continue}
     o+=c;
   }
   return o;
@@ -4950,7 +6587,27 @@ if(PROFILE.bash)CMDS[SUM]=function(a,raw,words){ /* bash's $(( )): what arith() 
   catch(x){if(!x||x.arith===undefined)throw x;if(DASH)x={arith:'arithmetic expression: '+(/division by 0/.test(x.arith)?'division by zero':/operand expected|^$/.test(x.arith)?'expecting primary':'expecting EOF')+': "'+e+'"'};arithBad(x)}
 };
 if(PROFILE.bash)CMDS[DEEP]=function(){noFork()};
-function bashAt(){if(DASH)return SCRLN&&SCRIPTS?SCRLN.name+': '+SCRLN.ln+': ':'sh: '+(DAT||Math.max(SHLINE-DLN0-DSKIP,0))+': ';return SCRLN&&SCRIPTS?SCRLN.name+': line '+SCRLN.ln+': ':'bash: '} /* dash: name: N:, and at its prompt sh: and the line it has read */ /* how bash starts an error: in a script, its name and line */
+/* bash's <(list): list runs as a child, and its place on the line is a name for a pipe holding what it printed, /dev/fd/63 then 62 and on
+   down; here a file, which goes when the shell next prompts (the pipe goes when the command has read it) */
+var PSUB='\uE022',PSUBS=[],PSUBFD=[];
+if(PROFILE.bash)CMDS[PSUB]=function(a,raw,words){
+  var cmd=PSUBS[+words[1]];if(cmd===undefined)return;
+  capture(cmd,function(sink){
+    var fd=63-PSUBFD.length,dir=find('/dev/fd',true),made=!dir;
+    var n=put('/dev/fd/'+fd,'f',{body:sink.slice(),owner:ST.user,date:now(),mode:'-rw-------'});n.body.open=!!sink.open;
+    PSUBFD.push({fd:fd,made:made});
+    typeLine('/dev/fd/'+fd);
+  });
+};
+function psubGone(){ /* at the prompt: the pipes <(list) made are closed */
+  if(!PSUBFD.length)return;
+  var d=find('/dev/fd',true);
+  PSUBFD.forEach(function(x){if(d&&d.kids)delete d.kids[String(x.fd)]});
+  if(d&&PSUBFD.some(function(x){return x.made})&&!Object.keys(d.kids).length)delete d.parent.kids.fd;
+  PSUBFD=[];PSUBS=[];
+}
+function bashAt(){if(DASH)return SCRLN&&SCRIPTS?SCRLN.name+': '+SCRLN.ln+': '+(SCRLN.dot?SCRLN.dot+': ':''):'sh: '+(DAT||Math.max(SHLINE-DLN0-DSKIP,0))+': ';var fr=FNFR[FNFR.length-1];return SCRLN&&SCRIPTS?(fr&&fr.src&&fr.srcd===SRCD?fr.src:SCRLN.name)+': line '+SCRLN.ln+': ':bashMe()} /* dash: name: N:, and at its prompt sh: and the line it has read. bash: a function's error is named after where it was defined */ /* how bash starts an error: in a script, its name and line */
+function bashMe(){var n=SCRLN&&SCRIPTS?'':String(ARGS[0]||'').replace(/.*\//,'');return (n||'bash')+': '} /* bash at its prompt names its errors after its $0 without the folder (error.c get_name_for_error): the login shell -bash (real trixie: "-bash: nosuchcmd: command not found"), a bash typed at the prompt bash, /bin/bash bash too */
 function arithBad(x){typeLine((x.v7?(SCRIPTS&&ARGS[0]?ARGS[0]+': ':''):bashAt())+x.arith,'err');STATUS=x.st||1;if(x.st)queue(function(){STATUS=x.st});LOOP=x.quit&&SCRIPTS?'exit':'abort'} /* a $(( )) that went wrong: the rest of the line does not run. quit: a ${x?} or dash's Bad substitution, which ends a script */
 var ARITH_PREC={'||':1,'&&':2,'|':3,'^':4,'&':5,'==':6,'!=':6,'<':7,'>':7,'<=':7,'>=':7,'<<':8,'>>':8,'+':9,'-':9,'*':10,'/':10,'%':10}; /* the binary operators' levels, ** (11) apart */
 var ARITH_OPS=['<<=','>>=','**','<<','>>','<=','>=','==','!=','&&','||','*=','/=','%=','+=','-=','&=','^=','|=','++','--','=','+','-','*','/','%','<','>','&','^','|','!','~','?',':','(',')',','];
@@ -4993,8 +6650,11 @@ function arith(e,depth){ /* bash 5.2's expr.c: 64-bit whole numbers, its operato
         var d=0,j=p;for(;j<s.length;j++){if(s.charAt(j)==='[')d++;else if(s.charAt(j)===']'&&!--d)break}
         if(j>=s.length){p=s.length;bad('bad array subscript')}
         sub=s.slice(p+1,j);p=j+1;
+        if(bashy()&&NREF[name]){var nt=nref(name,true);if(nt!==null&&nt.indexOf('[')<0)name=nt} /* r[i] with r a nameref to an array: that array's element (real g3-eng/real/c1.out, c9.out) */
       }
-      tok='STR';val=noeval?Z:lookup(name,sub);return;
+      var only=/^\s*=(?!=)/.test(s.slice(p)); /* name = ...: only assigned, its value not read (bash's readtok: let PATH=1 with PATH a list of folders) */
+      if(!noeval&&!DASH&&!only)unsetChk(sub===null?name:'{'+name+'['+sub+']}'); /* bash's set -u: a name read (dash's arithmetic: 0) */
+      tok='STR';val=noeval||only?Z:lookup(name,sub);return;
     }
     for(var k=0;k<ARITH_OPS.length;k++){
       var o=ARITH_OPS[k];
@@ -5013,7 +6673,8 @@ function arith(e,depth){ /* bash 5.2's expr.c: 64-bit whole numbers, its operato
     if(i===null)return envOf(n);
     var k=arrKey(n,i,true);return k===null?'':arrGet(n,k)||'';
   }
-  function put(n,i,v){if(noeval)return v;if(i===null)setVar(n,String(v));else{var k=arrKey(n,i,false);if(k===null)bad('bad array subscript');arrPut(n,k,String(v))}return v}
+  function put(n,i,v){if(noeval)return v;var nt;if(i===null&&bashy()&&NREF[n]){if((nt=nref(n))===null){nrefWarn(n);return v}var ne=/^(\w+)\[([\s\S]*)\]$/.exec(nt);if(ne){n=ne[1];i=ne[2]}} /* a circle of namerefs: bash looks it up twice, warning each time, and sets nothing (real g3-eng/real/c7.out); one naming a[i]: that element (c9.out) */
+    if(i===null)setVar(n,String(v));else{var k=arrKey(n,i,false);if(k===null)bad('bad array subscript');arrPut(n,k,String(v))}return v}
   function* comma(){var v=yield assign();while(tok===','){next();v=yield assign()}return v}
   function* assign(){
     var v=yield cond();
@@ -5117,12 +6778,34 @@ function nextLine(then,p){ /* the rest of the command on a > line (p: another pr
   queue(function(){return readLine(p===undefined?'> ':p).then(function(x){l=x;if(x!==null)SHLINE++})});
   queue(function(){if(g!==GEN)nextPrompt();else then(l)},true);
 }
+function synOn(line,msg){ /* V7's and 4.3BSD's sh after a syntax error at the terminal: what is left of the line after the token it did not expect is
+                               read next, as if typed after a fresh prompt (main.c's exfile goes on with the same input). A word takes the character
+                               after it with it (the lexer's peek), so a } at the end of the line takes the newline too; a ( or ) leaves it, an empty
+                               command. f() { echo hi; } says `(' and `)' unexpected, then runs { echo hi; }. True when it went on */
+  if(!(V7M||B43&&!CSH))return false;
+  var t=/`([\s\S]*)' unexpected/.exec(msg||''),tok=t&&t[1];
+  if(!tok||tok==='newline'||tok==='end of file')return false;
+  var word=/^\w|^[{}!]$/.test(tok),at=-1;
+  for(var i=0,j;i<line.length&&at<0;i++){
+    if(line.charAt(i)==='\\'){i++;continue}
+    if((j=quoteEnd(line,i))>=0){i=j;continue}
+    if(line.substr(i,tok.length)===tok&&(!word||(!i||/[\s;&|()<>]/.test(line.charAt(i-1)))&&/^($|[\s;&|()<>])/.test(line.charAt(i+tok.length))))at=i;
+  }
+  if(at<0)return false;
+  var end=at+tok.length+(word?1:0);
+  if(end>line.length)return false; /* the newline went with it */
+  queue(function(){typeLine(has(ENV,'PS1')?ENV.PS1:isRoot()?PROFILE.rootPrompt:'$ ',null,null,{open:true})});
+  run(line.slice(end));
+  return true;
+}
 function run(raw){
   LOOP=null;DAT=0; /* a break typed at the prompt has no loop to end */
   RUNS++;if(V7NOTE.length)queue(v7Notes);
+  SHNL=0;if(DPEND!==null){var dp=DPEND;DPEND=null;queue(function(){trapRun(dp)})} /* dash: the trap of a ^C at its prompt, once a line is read */
+  if(SHINT){SHINT=false;if(V7SH())queue(function(){STATUS=3;SIGLIVE=false})}
   JOB=null;JOBS=0; /* the jobs of the line before have finished */
   var typed=raw; /* as typed: synCheck reads its $( ) */
-  if(PROFILE.bash)raw=dollarParen(raw);
+  if(PROFILE.bash){DPOF=Object.create(null);raw=dollarParen(raw)}
   SUB=0;SUBSH=0;LOOPD=0;LOOPUP=0;LOOPSUB=[];
   if(!raw.trim()&&PH.blank){queue(function(){PH.blank()});nextPrompt();return} /* a machine that answers an empty line (VM/370's CMS and CP) */
   if(PROFILE.dos){
@@ -5147,7 +6830,7 @@ function run(raw){
       if(l!==null){run(typed+'\n'+l);return}
       var op=hj.open,L=typed.split('\n'); /* ^D: */
       if(CSH){typeLine(op.word+': << terminator not found','err');queue(function(){STATUS=1});nextPrompt();return} /* csh: bferr, and none of the line runs */
-      if(bashy())typeLine('bash: warning: here-document at line '+(SHLINE-(L.length-1-op.line))+" delimited by end-of-file (wanted `"+op.word+"')",'err');
+      if(bashy())typeLine(bashMe()+'warning: here-document at line '+(SHLINE-(L.length-1-op.line))+" delimited by end-of-file (wanted `"+op.word+"')",'err');
       run(hereJoin(L,{eof:function(){}}).lines.join('\n')); /* bash and V7: the body ends there, and the line runs */
     },CSH?'':'> ');
     return;
@@ -5165,7 +6848,7 @@ function run(raw){
     nextLine(function(l){
       if(l!==null)run(typed+'\n'+l);
       else if(DASH){synSay('unexpected EOF while looking for matching');nextPrompt()} /* dash says so, and reads on */
-      else if(PROFILE.bash){typeLine("bash: unexpected EOF while looking for matching `"+oq+"'",'err');queue(function(){STATUS=2});run('exit')} /* bash 5.2 says only that, and the end of input ends the shell, as ^D does at the prompt */
+      else if(PROFILE.bash){typeLine(bashMe()+"unexpected EOF while looking for matching `"+oq+"'",'err');queue(function(){STATUS=2});run('exit')} /* bash 5.2 says only that, and the end of input ends the shell, as ^D does at the prompt */
       else run(typed+'\n'+oq); /* V7: the end of input ends the quoted word, and the line runs */
     });
     return;
@@ -5176,15 +6859,18 @@ function run(raw){
                     for the rest; a | or ;; with no command before it is a syntax error */
     if(/(^|[^\\])(\\\\)*\\$/.test(raw)){nextLine(function(l){if(l===null){synSay(syntaxError('end'));nextPrompt()}else run(typed.slice(0,-1)+l)});return}
     var lead=/^\s*(;;|\|)/.exec(flat);
-    if(lead){synSay(syntaxError(lead[1]));nextPrompt();return}
+    if(lead){var lm=syntaxError(lead[1]);synSay(lm);if(!synOn(typed,lm))nextPrompt();return}
     if(v7Parens(flat)>0){more('\n');return}
   }
   if(!CSH&&/(\||&&)\s*$/.test(flat.replace(/(^|\s)#.*$/,''))){more(' ');return} /* echo x | */
+  var fh=fnHead(raw);if(fh&&!fh[2].trim()){more('\n');return} /* f() or function f: its body on the next line */
   if(groupOpen(raw)){more('\n');return} /* { echo a; and the } still to come */
+  if(!V7M&&!CSH&&!PROFILE.dos&&!PROFILE.noUnix&&nestWant(raw)===')'){more('\n');return} /* (echo a, x=$(echo a: the ) still to come, on the next line (bash's and dash's PS2) */
+  if(PROFILE.bash)fnOrigAdd(typed);
   if(bashy()&&arrOpen(raw)){more('\n');return} /* arr=( and its ) still to come */
   if(B43&&CSH&&cshDolBad(raw)){typeLine('Variable syntax.','err');STATUS=1;nextPrompt();return}
   var bad=synCheck([typed]);
-  if(bad){bad.msgs.forEach(synSay);nextPrompt();return} /* echo x; echo (a): the shell reads the whole line first, so none of it runs */
+  if(bad){bad.msgs.forEach(synSay);if(!synOn(typed,bad.msgs[0]))nextPrompt();return} /* echo x; echo (a): the shell reads the whole line first, so none of it runs */
   if(compound(raw)){
     queue(function(){runCompound([raw])});
     nextPrompt(function(){LOOP=null});
@@ -5195,11 +6881,11 @@ function run(raw){
   splitCmds(raw).forEach(function(seg){segs=segs.concat(splitCmds(expand(seg)))});AUSED=null;
   var busy=function(d){if(used.length)queue(function(){used.forEach(function(k){if(d>0)ABUSY[k]=(ABUSY[k]||0)+1;else if(!--ABUSY[k])delete ABUSY[k]})},d<0?2:false)}; /* as unaliased() */
   if(segs.some(function(x){return /[|<>*?\[$&\\#"'=`]/.test(x)||!PROFILE.noUnix&&/[()]/.test(x)||CSH&&/^\s*if\(/.test(x)||groups()&&/^\s*\{\s/.test(x)||PROFILE.bash&&/^\s*(!|time)(\s|$)/.test(x)||(PROFILE.bash||CSH)&&/[{~]/.test(x)})){ /* needs the shell's parser */
-    busy(1);segs.forEach(function(x){if(x.trim())execSeg(x)});busy(-1);
+    busy(1);segs.forEach(function(x){if(x.trim())queue(function(){var end=ksOpen();execSeg(x);end()})});busy(-1);
     nextPrompt();
     return;
   }
-  segs.forEach(function(x){laterText(x.trim().split(/\s+/));queue(function(){if(!LOGOUT&&LOOP!=='abort'&&LOOP!=='exit')fgProc({text:x},function(){runOne(x);queue(function(){PIPEST=[STATUS]})})})});
+  segs.forEach(function(x){laterText(x.trim().split(/\s+/));queue(function(){if(!LOGOUT&&LOOP!=='abort'&&LOOP!=='exit'){var end=ksOpen();fgProc({text:x},function(){var fg=!SUB&&!SCRIPTS&&!ASIDE;if(fg)FGN=[true];trapHook('DEBUG');if(xtOn())xtrace(x.trim().split(/\s+/),0,ERRSINK);runOne(x);queue(function(){PIPEST=[STATUS];if(fg)FGN=[false]})});if(errable(x)&&TRAPS.ERR)queue(function(){trapHook('ERR')});end()}})});
   nextPrompt();
 }
 
@@ -5210,6 +6896,7 @@ function accounts(){ /* the names /etc/passwd and /etc/group have, where the mac
   return A;
 }
 var TRIED=''; /* the name the password being asked for is for */
+var VHN=null; /* on a machine with open accounts (PH.openLogin): the name the visitor's own home folder goes by now, when not the boot user's */
 function loginPrompt(){ /* the login prompt; where the machine has PH.loginOnReturn (VMS), an idle line that waits for RETURN to ask for it */
   if(PH.loginOnReturn)prompt('','wait');else prompt(PROFILE.loginPrompt,'login');
 }
@@ -5220,13 +6907,22 @@ function login(name){
   var usr=find(PROFILE.homes);
   if(PROFILE.backdoor&&n===PROFILE.backdoor){setRoot(false);ST.login=now();welcome();prompt();return}
   PENDROOT=n===PROFILE.rootName&&PROFILE.rootPassword?{name:n,word:PROFILE.rootPassword}:n===PROFILE.alsoRoot?{name:n,word:PROFILE.alsoRootWord}:null;
-  if(PENDROOT||(PROFILE.closedDoor&&n!==ST.user&&n!==PROFILE.user)||n===PROFILE.rootName||n===OWNER||!LOGIN_NAME.test(n)||(n!==ST.user&&usr&&usr.kids[n])||n!==ST.user&&n!==PROFILE.user&&accounts().has(n)){prompt('Password:','password');return} /* the system's own accounts (bin, daemon): their password is one no typing gives (*), so login says Login incorrect */
-  var h=!PROFILE.home&&usr&&usr.kids[ST.user]; /* the home folder follows whoever logs in */
-  if(h&&n!==ST.user){ /* and what was the last login's in it is the new one's; the site owner's files stay theirs */
-    delete usr.kids[ST.user];h.name=n;usr.kids[n]=h;
-    var old=ST.user,seen=new Set();
+  var open=!PENDROOT&&PH.openLogin&&n!==PROFILE.user?PH.openLogin(name.trim()):null; /* an account with nothing in its password field (IRIX's demos, tutor, tour, lp, 4Dgifts):
+    login asks no password, and it starts at its own home; {name, home, run}: run, if given, takes the line over instead of a shell */
+  if(open){
+    ST.user=open.name;ST.home=open.home;ST.cwd=open.home;ST.login=now();
+    if(open.run){open.run();queue(function(){LOGOUT=false},true);return} /* a program for a shell, which ends with the line hung up (PH.logout): the next login is a fresh one */
+    welcome();if(open.after)open.after();prompt();return;
+  }
+  var vh=PH.openLogin?VHN||PROFILE.user:ST.user; /* the visitor's home folder's name: logging in to an open account leaves it where it is */
+  if(PENDROOT||(PROFILE.closedDoor&&n!==ST.user&&n!==PROFILE.user)||n===PROFILE.rootName||n===OWNER||!LOGIN_NAME.test(n)||(n!==vh&&usr&&usr.kids[n])||n!==vh&&n!==PROFILE.user&&accounts().has(n)){prompt('Password:','password');return} /* the system's own accounts (bin, daemon): their password is one no typing gives (*), so login says Login incorrect */
+  var h=!PROFILE.home&&usr&&usr.kids[vh]; /* the home folder follows whoever logs in */
+  if(h&&n!==vh){ /* and what was the last login's in it is the new one's; the site owner's files stay theirs */
+    delete usr.kids[vh];h.name=n;usr.kids[n]=h;
+    var old=vh,seen=new Set();
     (function walk(d){if(seen.has(d))return;seen.add(d);if(d.owner===old)d.owner=n;if(d.group===old)d.group=n;if(d.type==='d')Object.keys(d.kids).forEach(function(k){if(d.kids[k].parent===d)walk(d.kids[k])})})(h); /* only what is in it: not what a link in it names */
   }
+  if(PH.openLogin)VHN=n===PROFILE.user?null:n;
   ST.user=n;ST.home=PROFILE.home||PROFILE.homes+'/'+n;ST.cwd=ST.home;ST.login=now();
   welcome();prompt();
 }
@@ -5241,7 +6937,7 @@ function renderBuf(){ /* the cursor sits where the caret is: arrows back along t
   if(!bufNode)return;
   var t=shownBuf(),at=t.length;
   if(!TELE.on&&t.length===buf.length&&kb.value===buf)at=Math.min(kb.selectionDirection==='backward'?kb.selectionStart:kb.selectionEnd,t.length);
-  bufNode.data=t.slice(0,at);bufTail.data=t.slice(at);cursor.classList.toggle('mid',at<t.length);scrollBottom();
+  bufNode.data=t.slice(0,at);bufTail.data=t.slice(at)+OVR.slice(t.length);cursor.classList.toggle('mid',!!bufTail.data);scrollBottom();
 }
 function zEcho(){ /* ^Z at a read the shell does: the tty echoes it where the typing is and throws away what was typed (n_tty's isig flushes the line); the read goes on */
   if(!bufNode||!bufNode.parentNode){atCursor('^Z');return}
@@ -5255,7 +6951,7 @@ function setBuf(v){
   renderBuf();
   if(READ&&bufNode&&MODE==='read'&&RO.watch)RO.watch(buf); /* a program that times the keys as they come (the modem's +++) */
 }
-function leavePrompt(){if(bufNode){bufNode.data+=bufTail.data;bufTail.data='';cursor.classList.remove('mid')}bufNode=null;setBuf('');term.classList.remove('idle')}
+function leavePrompt(){if(bufNode){bufNode.data+=bufTail.data;bufTail.data='';cursor.classList.remove('mid')}bufNode=null;OVR='';setBuf('');term.classList.remove('idle')}
 function finishRead(v){var r=READ;READ=null;leavePrompt();r(v)}
 function resumeHeld(){if(held){var h=held;held=null;h()}}
 function submit(){
@@ -5266,7 +6962,7 @@ function enter(){
   if(TELE.on){if(TELE.echo){ttReturn();TELE.free=Date.now()+TT_NL}}else click(1,700); /* the echo of RETURN: CR LF, and the carriage's time (none with -echo) */
   if(!bufNode)return; /* no prompt up yet: output is still typing */
   var line=TELE.on&&!TELE.echo&&(MODE==='shell'||MODE==='read')?bufNode.parentNode:null; /* -echo: no CR LF either, so what comes next goes on after the prompt */
-  var cmd=TELE.on?ttCanon(buf):buf,typed=buf;leavePrompt(); /* the teletype's line as V7's canon() hands it over */
+  var cmd=ttLine(buf),typed=buf;leavePrompt(); /* the teletype's line as V7's canon() hands it over */
   if(line&&line===out.lastElementChild)OPEN=JOIN=line;
   if(TELE.on&&MODE==='login')ttGetty(); /* getty's modes again: a name in capitals (all an ASR-33 has) sets LCASE */
   if(MODE==='read'){var r=READ;READ=null;r(cmd);return}
@@ -5293,7 +6989,7 @@ function enter(){
       if(s.charAt(at-1)==='\\')return m; /* \! is no history: csh's alias x 'cmd \!$' */
       var last=hist[hist.length-1];
       var v=x==='!'?last:x==='$'?(last===undefined?undefined:last.trim().split(/\s+/).pop()):/^-/.test(x)?hist[hist.length+(+x)]:/^\d/.test(x)?hist[+x-1]:hist.slice().reverse().filter(function(h){return h.indexOf(x)===0})[0];
-      if(v===undefined){if(B43&&bad)return '';bad=PROFILE.bash?'bash: '+m+': event not found':x+': Event not found.';return ''}
+      if(v===undefined){if(B43&&bad)return '';bad=PROFILE.bash?bashMe()+m+': event not found':x+': Event not found.';return ''}
       return v;
     });
     if(bad){typeLine(bad,'err');prompt();return}
@@ -5324,7 +7020,7 @@ function complete(){
   if(!q&&(!pre.trim()||/[;|&]\s*$/.test(pre))&&k<0){ /* a command: what has a program file, what help lists, and the aliases */
     var C={};
     Object.keys(PATHS).concat(HELP.map(function(h){return h[0]})).forEach(function(n){if(has(CMDS,n))C[n]=1});
-    PH.aliases.forEach(function(a){C[a.from[0]]=1});
+    if(aliasing())PH.aliases.forEach(function(a){C[a.from[0]]=1});
     L=Object.keys(C).filter(function(n){return n.indexOf(w)===0}).sort().map(function(n){return [n,' ']});
   }else{
     if(k>=0){dir=w.slice(0,k+1);base=w.slice(k+1)}
@@ -5376,7 +7072,10 @@ function kbInput(composing){
   if(grew)strike(v.slice(-1));
   setBuf(v);
 }
-kb.addEventListener('input',function(e){SAFE_SPENT=SAFE_MS=0;kbInput(e.isComposing)});
+kb.addEventListener('input',function(e){
+  if(SU){kb.value=KEYS?fed:buf;return} /* SET-UP is up: nothing reaches the machine */
+  SAFE_SPENT=SAFE_MS=0;kbInput(e.isComposing);
+});
 document.addEventListener('keydown',function(){SAFE_SPENT=SAFE_MS=0},true); /* and so has each key (vi's, ed's lines) */
 function strike(k){if(TELE.on)ttStrike(k);else click(k==='Backspace'?.556:.667)} /* the sound of a key typed at the prompt */
 kb.addEventListener('compositionend',function(){if(KEYS)feedKb(true);else if(TELE.on)kbInput(false)});
@@ -5439,12 +7138,74 @@ function filec(list){
   L.forEach(function(x){while(x.indexOf(c)!==0)c=c.slice(0,-1)});
   setBuf(pre+dir+c);
 }
-function atCursor(s){var at=cursor.parentNode;if(at)at.insertBefore(document.createTextNode(s),cursor)} /* text just before the cursor, where it is */
+function intEcho(open){ /* the tty's ^C for a running command (bash, dash), where the terminal's cursor is: after a whole line, at the start of the next.
+                           open: the shell goes on, and what comes next goes on in that line */
+  var ln=cursor.parentNode;if(!ln)return;
+  var typing=GL.n>0&&ln===out.lastElementChild&&ln.opening;
+  if(!(OPEN&&OPEN===ln)&&!typing){ln=document.createElement('div');ln.className='line';ln.appendChild(cursor);out.appendChild(ln);trim(out,240)}
+  atCursor(PH.echoCtl&&!PH.echoCtl()?'':'^C');if(open&&ln===out.lastElementChild&&!typing)OPEN=JOIN=ln; /* -echoctl (Linux): the tty echoes the ^C character itself, which shows nothing, so the shell's newline after it leaves the line blank */
+}
+function intDrop(){ /* dash reading its line: the tty echoes ^C and throws away what was typed, and the read goes on in the same line */
+  if(bufNode&&bufNode.parentNode)bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()+(PH.echoCtl&&!PH.echoCtl()?'':'^C')),bufNode);
+  setBuf('');
+}
+function atCursor(s,rev){ /* text just before the cursor, where it is; rev: in reverse video, as a terminal driver's own echo (VMS's " Exit ") */
+  var at=cursor.parentNode;if(!at)return;
+  var n=document.createTextNode(s);if(rev){var sp=document.createElement('span');sp.className='rev';sp.appendChild(n);n=sp}
+  at.insertBefore(n,cursor);
+}
+function driverEcho(q){ /* a machine's echo of a control key {says, rev, nl, cr, blank}: nl, on a line of its own (after a CR LF); cr, over the
+                           start of the line it is in (a CR first: what it covers goes, what is beyond it stays). The line then ends */
+  var ln=cursor.parentNode;if(!ln)return;
+  if(bufNode){bufNode.data+=bufTail.data;bufTail.data=''}
+  if(q.nl){var d=document.createElement('div');d.className='line';out.appendChild(d);d.appendChild(cursor);trim(out,240)}
+  else if(q.cr){
+    var t=ln.textContent,k=q.says.length;
+    while(ln.firstChild)ln.removeChild(ln.firstChild);ln.appendChild(cursor);
+    if(t.length>k)ln.appendChild(document.createTextNode(t.slice(k)));
+  }
+  atCursor(q.says,q.rev);
+  if(q.blank){var b=document.createElement('div');b.className='line';out.appendChild(b);b.appendChild(cursor);trim(out,240)} /* blank: an empty line after it */
+}
 function interrupt(){ /* ^C: stop whatever is typing and go back to the prompt */
   if(bufNode&&!READ&&MODE==='wait'){leavePrompt();prompt(PROFILE.loginPrompt,'login');return} /* an idle line: ^C wakes it as RETURN does */
+  var it=intTrap(),busy=!(bufNode&&!READ),bsh=PROFILE.bash&&!CSH; /* busy: a command is running */
+  if(V7SH()&&it===''&&busy){HOLD=false;resumeHeld();return} /* V7's sh after trap '' 2: SIG_IGN, which its children keep across exec. Nothing shows: the tty echoes no DEL, and no one prints a newline (V7 under simh) */
+  if(bsh&&it===''&&busy&&!(READ&&TRAP)){if(READ)atCursor('^C');else intEcho(true);HOLD=false;resumeHeld();return} /* bash and dash: the same, and the tty's ^C stays in the line the command's output goes on in */
+  if(bsh&&it===''&&!busy&&MODE==='shell'){if(DASH)intDrop();return} /* at the prompt: bash's readline gets no SIGINT and the line stays; dash's tty throws away what was typed, and the read goes on */
+  if(bsh&&it&&!busy&&MODE==='shell'&&DASH){intDrop();DPEND=it;return} /* dash catches it in its read, which goes on: the trap runs once a line has come */
+  var sk=null,skThen=null; /* a trap that lets the shell go on: the command the ^C ends alone, and what the shell does then */
+  if(busy&&!(READ&&TRAP)){
+    var top=TRAPSTK.length?TRAPSTK[0][2]:it,inner0=KS[KS.length-1]||null;
+    if(V7SH()&&it)sk=inner0; /* V7: the newlines, then the trap, then the next command */
+    else if(bsh&&it&&(SCRIPTS||DASH)){sk=inner0;skThen=function(){var ln=cursor.parentNode;if(ln&&ln===out.lastElementChild)OPEN=JOIN=ln;trapRun(it)}} /* dash, and a script's bash: the trap, in the line of the ^C, then the next command */
+    else if(bsh&&(it||top&&SCRIPTS))sk=KS[0]||null; /* bash at the terminal: its loops end, but the commands after the one it was running go on; the trap does not run */
+  }
   var q=PH.onInterrupt&&!(bufNode&&!READ&&MODE!=='shell')?PH.onInterrupt(!!(READ&&TRAP)):null; /* a machine's own QUIT (Multics): what it shows instead of ^C; true when a program takes the ^C itself */
-  if(q&&typeof q==='object'){if(q.same&&(bufNode||GL.n)&&cursor.parentNode){JOIN=cursor.parentNode;JOIN.attnCut=true}q=q.says} /* {says, same}: what it shows, and no new line: the next read goes on in this one, at a read or in a line cut short as it typed (VM/370's TERMINAL ATTN OFF) */
-  if(q!=null||!PH.echoCtl||PH.echoCtl())atCursor(q==null?'^C':q); /* PH.echoCtl: a machine whose tty may have echoctl off (Linux's -echoctl) echoes no ^C then */
+  var take=false,sh=V7SH()&&!(bufNode&&!READ)&&!(READ&&TRAP); /* V7's sh with a command running, which gets the interrupt as its children do */
+  if(sh){
+    if(V7.trap[2]==null)SHINT=true;else if(sk)skThen=function(){var j=OPEN&&OPEN===out.lastElementChild?0:1,m=SHNL;SHNL=0;for(;j<m;j++)typeLine('');trapRun(it)};
+    if(!(q&&typeof q==='object'&&q.take))SHNL=INWAIT?0:Math.max(0,(FGN[0]?1:0)+(FGN.length>1&&FGN[FGN.length-1]?1:0)-(q&&q.caught||0)); /* q.caught: how many of them catch it and exit of their own accord */
+    if(q==null&&!READ)q={fresh:true}; /* the echo at the start of the line after the command's */
+  }
+  INWAIT=false;
+  if(bsh&&busy&&!READ&&q==null){intEcho(!!skThen);q=''} /* bash and dash: the ^C on a line of its own, unless the shell goes on in it */
+  if(q&&typeof q==='object'){
+    if(q.same&&(bufNode||GL.n)&&cursor.parentNode){JOIN=cursor.parentNode;JOIN.attnCut=true} /* {says, same}: what it shows, and no new line: the next read goes on in this one, at a read or in a line cut short as it typed (VM/370's TERMINAL ATTN OFF) */
+    take=!!q.take; /* {take}: a running program catches the interrupt while it computes, no read up: its handler runs and it goes on */
+    if(q.nl||q.cr||q.rev){ /* the machine's terminal driver echoes it its own way ({says, rev, nl, cr, blank}: driverEcho) */
+      driverEcho(q);
+      q='';
+    }else
+    if(q.fresh&&!bufNode&&cursor.parentNode){ /* {fresh}: a running program's ^C, echoed where a glass terminal's cursor is: after a whole line, at the start of the next; what comes next (its handler's output, or the prompt) goes on in that line */
+      var ln=cursor.parentNode,typing=GL.n>0&&ln===out.lastElementChild&&ln.opening; /* typing: output with no newline going out in that line now, which the echo goes after */
+      if(!(OPEN&&OPEN===ln)&&!typing){ln=document.createElement('div');ln.className='line';ln.appendChild(cursor);out.appendChild(ln);trim(out,240)}
+      atCursor(q.says==null?'^C':q.says);if(ln===out.lastElementChild&&!typing)OPEN=JOIN=ln;
+      q='';
+    }else q=q.says;
+  }
+  if(q!==''&&(q!=null||!PH.echoCtl||PH.echoCtl()))atCursor(q==null?'^C':q); /* PH.echoCtl: a machine whose tty may have echoctl off (Linux's -echoctl) echoes no ^C then */
+  if(take){HOLD=false;resumeHeld();return}
   HOLD=false; /* and, as the tty did, undo a ^S: nothing waits for a ^Q that will not come */
   if(TELE.on&&buf){ /* V7's flushtty: what was typed ahead is thrown away; what the paper shows of it stays */
     if(bufNode&&bufNode.parentNode)bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()),bufNode);
@@ -5455,25 +7216,35 @@ function interrupt(){ /* ^C: stop whatever is typing and go back to the prompt *
     if(MODE!=='shell')return;
     leavePrompt();
     if(V7SH()&&V7.trap[2]){run(V7.trap[2]);return} /* V7's sh: a trap set on 2 runs its command; '' (ignored), only the line goes */
+    if(bsh&&it){var pl=cursor.parentNode,t0=pl&&pl.textContent;OPEN=JOIN=pl;STATUS=130;SIGLIVE=true;queue(function(){trapRun(it,false);queue(function(){if(pl&&(pl.textContent!==t0||out.lastElementChild!==pl))typeLine('');STATUS=130;SIGLIVE=true})});nextPrompt();return} /* bash: the trap at once, in the line of the ^C; readline then starts a new line of its own */
+    if(V7SH()&&V7.trap[2]==null)SHINT=true;
     prompt();
     return;
   }
   if(FGJOB)signal(FGJOB,2,true); /* a job brought back with fg is the foreground's */
-  GEN++;SINK=null;STDIN=null;STATUS=130;
+  if(sk){sk.dead=true;sk.then=skThen}else{GEN++;SINK=null;STDIN=null} /* sk: the shell goes on, with what it has redirected */
+  STATUS=130;SIGLIVE=true;
   wakers.concat(FGP?FGP.wakers:[]).forEach(function(w){w()});
   resumeHeld();
   if(READ)finishRead(null);
 }
-function eof(){ /* ^D: end of input, or logout at an empty prompt */
-  if(READ){finishRead((TELE.on?ttCanon(buf):buf)||null);return}
+function eof(k){ /* ^D: end of input, or logout at an empty prompt */
+  var q=k&&PH.onEof&&(READ||bufNode&&MODE==='shell')?PH.onEof(k,!!READ):null; /* a machine whose terminal driver echoes the end of a read its own way (VMS's ^Z: " Exit " in reverse video) */
+  if(q){
+    driverEcho(typeof q==='string'?{says:q}:q);
+    if(READ){finishRead(ttLine(buf)||null);return}
+    leavePrompt();prompt();return; /* at the command prompt: it asks again */
+  }
+  if(READ){finishRead(ttLine(buf)||null);return}
   if(bufNode&&MODE==='shell'&&buf&&B43&&CSH&&has(CSHV,'filec')){filec(true);return} /* filec: ^D after a word lists what it could be */
   if(bufNode&&MODE==='shell'&&!buf&&!PROFILE.dos){leavePrompt();run('exit')}
 }
 function ctrlKey(e){
   var k=(e.key||'').toLowerCase();
+  if(PH.wreck.ctrl&&PH.wreck.ctrl(k)){e.preventDefault();return true} /* a wrecked machine's console: ^P, the VAX's halt */
   if(k==='c'){if(String(window.getSelection&&getSelection()))return false;interrupt()}
-  else if(k==='d')eof();
-  else if(k==='z'&&PROFILE.dos)eof();
+  else if(k==='d')eof('d');
+  else if(k==='z'&&PROFILE.dos)eof('z');
   else if(k==='z'&&control())tstp();
   else if(k==='s')HOLD=true;
   else if(k==='q'){HOLD=false;resumeHeld()}
@@ -5497,13 +7268,23 @@ function inTerm(t){ /* the terminal has the keyboard: its input, or nothing in p
   return t===kb||t===document.body||t===document.documentElement||!!(t&&t.closest&&t.closest('#screen')&&!t.closest('a,button,input,select,textarea'));
 }
 document.addEventListener('keydown',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('.controls,#softkeys'))return; /* the monitor's own buttons keep their keys */
   keyed=null;
   if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(ESCED||!inTerm(e.target))){ESCED=false;return} /* Escape then Tab (or Shift-Tab): the browser moves focus on, or back */
   if(!/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(e.key))ESCED=e.key==='Escape'&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
   if(KEYS){ /* a full-screen program has every key */
-    if(e.metaKey||e.altKey||e.isComposing)return;
+    if(e.metaKey||e.altKey&&!KEYS.all||e.isComposing)return;
     if(e.ctrlKey&&(e.key||'').toLowerCase()==='z'&&tstp()){e.preventDefault();return} /* but ^Z, where there is job control: the tty's SIGTSTP */
     var name=e.ctrlKey&&e.key.length===1?'C-'+e.key.toLowerCase():e.key;
+    if(KEYS.all){ /* one that wants them: the keys a PC keyboard sends as escape sequences, and Alt as Meta (ESC before the key, M-x) */
+      if(/^(Home|End|Delete|Insert|F([1-9]|1[0-2]))$/.test(name)){e.preventDefault();KEYS(e.altKey?'M-'+name:name);return}
+      if(e.altKey){
+        var ak=/^Key([A-Z])$/.test(e.code||'')?e.code.slice(3).toLowerCase():/^Digit(\d)$/.test(e.code||'')?e.code.slice(5):e.key.length===1?e.key:NAMED.test(e.key)?e.key:null; /* the key's own letter, whatever Alt makes of it on a Mac */
+        if(ak===null)return;
+        if(e.shiftKey&&ak.length===1)ak=ak.toUpperCase();
+        e.preventDefault();KEYS((e.ctrlKey&&ak.length===1?'M-C-':'M-')+ak);return;
+      }
+    }
     if(TELE.on&&name==='Delete'&&!e.ctrlKey)name='C-c'; /* RUB OUT: V7's interrupt character */
     if(TELE.on&&name.length===1&&!(name=ttKey(name))){e.preventDefault();return} /* a key the teletype does not have */
     if(name.length===1||NAMED.test(name)||/^C-/.test(name)){e.preventDefault();if(name.length===1)keyed=name;KEYS(name)}
@@ -5525,34 +7306,492 @@ document.addEventListener('keydown',function(e){
   if(!coarse)kb.focus({preventScroll:true});
 });
 
-/* a phone has no escape or control keys, and vi and DOS need them: a small row of them on the glass */
-if(coarse){
-  var soft=document.createElement('div');soft.id='softkeys';soft.setAttribute('aria-label','Keys a phone does not have');
-  [['esc','Escape'],['^C','c'],['^D','d'],['^Z','z'],['tab','Tab']].forEach(function(b){
-    var t=document.createElement('button');t.type='button';t.textContent=b[0];
-    t.addEventListener('click',function(e){
-      e.stopPropagation();
-      var named=b[1].length>1;
-      if(KEYS){if(!(b[1]==='z'&&tstp()))KEYS(named?b[1]:'C-'+b[1])}
-      else if(!named)ctrlKey({key:b[1],preventDefault:function(){}});
-      else if(b[1]==='Tab')tabKey();
-      else escKey();
-      kb.focus({preventScroll:true});
-    });
-    soft.appendChild(t);
+/* a phone has no escape or control keys, and vi and DOS need them: a small row of them on the glass. Where the bezel's
+   controls are out of sight (a phone, a narrow window) the row also has SET-UP and the power button (.sys) */
+var soft=document.createElement('div');soft.id='softkeys';soft.setAttribute('aria-label','Keys a phone does not have');
+if(coarse)[['esc','Escape'],['^C','c'],['^D','d'],['^Z','z'],['tab','Tab']].forEach(function(b){
+  var t=document.createElement('button');t.type='button';t.textContent=b[0];
+  if(b[1]==='Escape')t.className='esc';
+  t.addEventListener('click',function(e){
+    e.stopPropagation();
+    if(SU){if(b[1]==='Escape')suEscape();return} /* SET-UP is up: only esc means anything */
+    var named=b[1].length>1;
+    if(KEYS){if(!(b[1]==='z'&&tstp()))KEYS(named?b[1]:'C-'+b[1])}
+    else if(!named)ctrlKey({key:b[1],preventDefault:function(){}});
+    else if(b[1]==='Tab')tabKey();
+    else escKey();
+    kb.focus({preventScroll:true});
   });
-  $('#screen').appendChild(soft);
+  soft.appendChild(t);
+});
+$('#screen').appendChild(soft);
+
+/* ---------- the monitor's controls: SET-UP, the power lamp and the power button ----------
+   On the bezel beside the badge; on a phone, where the bezel is too narrow for them, in the soft-key row instead
+   (engine/phosphor.css shows one or the other). They come first in the page's order, so Escape then Tab reaches them. */
+var PWRSVG='<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">'+
+  '<path d="M12 3v8"/><path d="M7.1 6.2a7.5 7.5 0 1 0 9.8 0"/></svg>'; /* the power symbol, drawn: not every font has it */
+function ctlButton(text,cls,label){
+  var b=document.createElement('button');b.type='button';b.className=cls;b.setAttribute('aria-label',label);
+  if(text)b.textContent=text;else b.innerHTML=PWRSVG;
+  return b;
 }
+var SUKEYS=[],PWR=[],LED=null; /* the SET-UP buttons and power buttons, bezel and soft-key row */
+(function(){
+  var bz=$('#bezel'),ctl=document.createElement('div');ctl.className='controls';
+  var sb=ctlButton('SET-UP','setupkey','SET-UP: the terminal\'s settings and pages'),
+    pb=ctlButton('','power','Power: press to restart this machine, hold for the reset menu');
+  LED=document.createElement('span');LED.className='led';LED.setAttribute('aria-hidden','true');
+  ctl.appendChild(sb);ctl.appendChild(LED);ctl.appendChild(pb);
+  if(bz)bz.insertBefore(ctl,bz.firstChild);
+  var ss=ctlButton('SET-UP','sys setupkey','SET-UP: the terminal\'s settings and pages'),
+    ps=ctlButton('','sys power','Power: press to restart this machine, hold for the reset menu');
+  soft.appendChild(ss);soft.appendChild(ps);
+  SUKEYS=[sb,ss];PWR=[pb,ps];
+  SUKEYS.forEach(function(b){
+    b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-expanded','false');
+    b.addEventListener('click',function(e){e.stopPropagation();if(SU)suClose();else suOpen()});
+  });
+  PWR.forEach(powerButton);
+  if(kb&&$('#stage'))document.body.insertBefore(kb,$('#stage')); /* the input first, then the controls: Escape and Tab go from one to the other */
+})();
+
+/* ---------- the power button: a quick press restarts the machine, a hold (HOLDMS) opens the reset menu ---------- */
+var HOLDMS=1500,PRESSED=0; /* PRESSED: when a press was last handled by pointer or key, so the click that follows it is not taken again */
+function powerButton(b){
+  var t=null,on=false;
+  function down(){
+    if(on)return;on=true;
+    b.classList.add('hold');if(LED)LED.classList.add('hold');
+    t=setTimeout(function(){t=null;end();suReset()},HOLDMS);
+  }
+  function end(){on=false;b.classList.remove('hold');if(LED)LED.classList.remove('hold')}
+  function up(go){
+    if(!on)return;
+    PRESSED=Date.now();
+    var quick=t!==null;clearTimeout(t);t=null;end();
+    if(quick&&go)powerCycle();
+  }
+  b.addEventListener('pointerdown',function(e){if(e.button)return;e.stopPropagation();try{b.setPointerCapture(e.pointerId)}catch(x){}down()});
+  b.addEventListener('pointerup',function(e){e.stopPropagation();up(true)});
+  b.addEventListener('pointercancel',function(){up(false)});
+  b.addEventListener('lostpointercapture',function(){up(false)});
+  b.addEventListener('contextmenu',function(e){e.preventDefault()}); /* a long touch is the hold, not the browser's menu */
+  b.addEventListener('keydown',function(e){
+    if(e.key!=='Enter'&&e.key!==' ')return;
+    e.preventDefault();e.stopPropagation();
+    if(!e.repeat)down();
+  });
+  b.addEventListener('keyup',function(e){if(e.key!=='Enter'&&e.key!==' ')return;e.preventDefault();e.stopPropagation();up(true)});
+  b.addEventListener('blur',function(){up(false)});
+  b.addEventListener('click',function(e){ /* a click no pointer or key made (a screen reader's): a quick press */
+    e.stopPropagation();
+    if(Date.now()-PRESSED<600||e.detail)return;
+    powerCycle();
+  });
+}
+function powerCycle(){ /* the picture collapses, the lamp goes out, and the machine starts again as a reload would */
+  if(SU)suClose(true);
+  term.classList.remove('idle');
+  $('#crt').classList.add('off');
+  if(LED)LED.classList.add('out');
+  announce('Power off. Restarting.');
+  setTimeout(function(){PH.reboot()},calm.matches?100:750);
+}
+
+/* ---------- SET-UP: the terminal's own screen, drawn on the glass over the machine's ----------
+   The settings (Fill, Sound, Effects, and Teletype where the site offers it on this machine) and eight labelled keys
+   along the bottom: f1 HELP, f2 CONNECT, f3 ABOUT, f4 MAIL, f5 SOURCE, f6 the site's own == command: == pages, f7 the
+   machine's own keys (Phosphor.setupKey: the owner's hands at the machine, such as a drive's diskettes or a reset button),
+   f8 DEFAULTS. f6 and f7 show the first of theirs; with several, the key then reads MORE and steps through them. While it
+   is up the machine gets no keys at all, and it goes on exactly where it was once SET-UP closes. The same screen, without
+   the keys, is the power button's reset menu. */
+var SU=null; /* while it is up: {el, body, hint, keys, mode: 'main' | 'page' | 'connect' | 'choose' | 'reset', grp: the f-key
+  (5 or 6, counted from 0) whose page or list is showing, gi: which of its items, ...} */
+var ROMV=(function(){ /* the ROM version the self-test shows, if the machine's has one */
+  var L=(PROFILE.raw.banner||[]).concat((PROFILE.sec.banner||[]).map(function(l){return lineOf(l)[0]}));
+  for(var i=0;i<L.length;i++){var m=String(L[i]).match(/\bROM\s+(V\s*[\d.]+)/i);if(m)return m[1].toUpperCase()}
+  return 'V1.07';
+})();
+function suSettings(){ /* the rows: label, hotkey, values, what is in use, what it is */
+  var R=[
+    {k:'fill',name:'Fill',key:'f',vals:['on','off'],now:function(){return PH.fillGlass()?'on':'off'},set:function(v){PH.fillGlass(v==='on')},what:'bigger screen'},
+    {k:'sound',name:'Sound',key:'s',vals:['on','off'],now:function(){return SND.clicks?'on':'off'},
+      set:function(v){if(!PH.sound(v==='on'))suSay('no sound hardware detected.')},what:'keyclicks'},
+    {k:'effects',name:'Effects',key:'e',vals:['auto','full','lite'],now:function(){return FX.mode},set:function(v){PH.effects(v)},
+      what:function(){var x=PH.effects();return 'tube effects'+(x.mode==='auto'?' (now '+(x.lite?'lite':'full')+')':'')}}
+  ];
+  if(TELE.ok)R.push({k:'teletype',name:'Teletype',key:'t',vals:['on','off'],now:function(){return TELE.on?'on':'off'},
+    set:function(v){PH.teletypeMode(v==='on')},what:'Model 33 on this machine'});
+  return R;
+}
+function suPages(){ /* the site's own == command: == sections, every one, by its first name: f6 */
+  return PROFILE.commands.filter(function(c){return c.site});
+}
+function suLabels(){ /* the eight keys: [label, what it does, available, lit, one of a group (f6, f7), what it is] */
+  var P6=suPages(),K7=PH.setupKeys,C=PH.connectList();
+  var L=[
+    ['HELP',function(){suPage('HELP',PH.helpLines().concat(suKeyHelp()))},true],
+    ['CONNECT',suConnect,C.some(function(x){return x.id&&!x.current})],
+    ['ABOUT',function(){suPage('ABOUT',PROFILE.about)},PROFILE.about.length>0],
+    ['MAIL',function(){suPage('MAIL',PH.mailLines())},true],
+    ['SOURCE',function(){suPage('SOURCE',PH.sourceLines())},true]
+  ];
+  L.forEach(function(x){x[3]=SU.on===x[0]});
+  L.push(suGroup(5,P6.map(function(c){return {label:c.names[0].toUpperCase(),help:c.help,run:function(){suPage(c.names[0].toUpperCase(),c.body)}}})));
+  L.push(suGroup(6,K7.map(function(k){return {label:k.label,help:suHelpOf(k),run:function(){suMachineKey(k)}}})));
+  L.push(['DEFAULTS',suDefaults,true,false]);
+  return L;
+}
+function suGroup(n,items){ /* f6 or f7: the first item; while one of them is showing and there are several, MORE, for the next */
+  if(!items.length)return ['',null,false,false];
+  var on=SU.grp===n&&SU.mode!=='main',i=on?(SU.gi+1)%items.length:0,more=on&&items.length>1;
+  return [more?'MORE':items[0].label,function(){SU.grp=n;SU.gi=i;items[i].run()},true,on,true,more?'the next: '+items[i].label.toLowerCase():items[0].help];
+}
+function suHelpOf(k){return typeof k.help==='function'?String(k.help()||''):String(k.help||'')}
+function suKeyHelp(){ /* the machine's own keys, at the foot of the HELP page */
+  var K=PH.setupKeys;
+  if(!K.length)return [];
+  return ['',"set-up's keys for this machine (f7"+(K.length>1?', more for the next':'')+'):'].concat(suKeyRows(K.map(function(k){return [k.label.toLowerCase(),suHelpOf(k)]})));
+}
+function suKeyRows(L,trim){ /* [name, what it is] rows of HELP's lists, each wrapping under its description; trim: no blanks left at the end */
+  return L.map(function(h){var t='  '+h[0].padEnd(13)+' '+h[1];return [trim?t.replace(/ +$/,''):t,'',{hang:16}]});
+}
+function suStart(mode,on,title){ /* SET-UP's body emptied for a page of its own: mode, what is on, title after SET-UP (null: none) */
+  SU.mode=mode;SU.on=on;SU.confirm=false;
+  SU.head.querySelector('.su-title').textContent=title===null?'SET-UP':'SET-UP  '+title;
+  var B=SU.body;B.textContent='';B.scrollTop=0;
+  return B;
+}
+function suPickButton(text,indent,onPick,cls){ /* an item of a list that can be chosen, its lines wrapping under its text (indent) */
+  var b=suEl('button','line su-pick'+(cls||''));b.type='button';
+  b.textContent=text;b.style.paddingLeft=indent+'ch';b.style.textIndent='-'+indent+'ch';
+  b.addEventListener('click',onPick);
+  return b;
+}
+var SUAPI={ /* what a machine's key is given: its pages, lists and words in SET-UP, and the way out of it */
+  page:function(title,lines){if(SU)suPage(String(title).toUpperCase(),Array.isArray(lines)?lines:[])},
+  choose:function(title,items,done){if(SU)suChoose(String(title).toUpperCase(),Array.isArray(items)?items:[],done)},
+  say:function(msg){suSay(String(msg))},
+  close:function(){suClose(true)}
+};
+function suMachineKey(k){
+  try{k.run(SUAPI)}catch(e){console.error(e);suSay('that key did nothing.')}
+}
+function suEl(tag,cls,text){var d=document.createElement(tag);if(cls)d.className=cls;if(text!=null)d.textContent=text;return d}
+function suLine(l,c){ /* one line of a page, as the glass shows it: links, struck text, gaps and colours, without the typing */
+  var x=lineOf(l),t=PROFILE.up(String(x[0])),o=x[2]||{},d=suEl('div','line'+(x[1]?' '+x[1]:'')+(o.row?' row':'')),host=d,at;
+  if(o.indent||o.hang){d.style.paddingLeft=((o.indent||0)+(o.hang||0))+'ch';if(o.hang)d.style.textIndent=(-o.hang)+'ch'}
+  if(o.href){host=suEl('a');host.href=o.href;if(!/^mailto:/i.test(o.href)){host.target='_blank';host.rel='noopener'}d.appendChild(host)}
+  at=host;
+  for(var i=0;i<t.length;i++){
+    var ch=t.charAt(i);
+    if(ch==='\u0001'){var s=suEl('s');host.appendChild(s);at=s;continue}
+    if(ch==='\u0002'){at=host;continue}
+    if(ch==='\u0003'){
+      var j=t.indexOf('\u0004',i+1);if(j<0)j=t.length;
+      var g=suEl('span','gap');g.dataset.n=j-i-1;g.dataset.f=t.charAt(i+1)||' ';g.dataset.w=t.replace(/[\u0001-\u0005]/g,'').length;
+      host.appendChild(g);squeeze(g,c);at=host;i=j;continue;
+    }
+    if(ch==='\u0005'){var k=kCls(t.charAt(++i));if(k){var ks=suEl('span',k);host.appendChild(ks);at=ks}else at=host;continue}
+    if(at.lastChild&&at.lastChild.nodeType===3)at.lastChild.data+=ch;else at.appendChild(document.createTextNode(ch));
+  }
+  return d;
+}
+function suCols(){ /* characters across SET-UP's body */
+  var b=SU.body,cw=charBox(b).width/10;
+  return cw>0?Math.floor(b.clientWidth/cw+.01):999;
+}
+function suSay(t){ /* a word on the hint line, until the next key; and to a screen reader */
+  if(!SU)return;
+  SU.hint.textContent='  '+t;SU.said=true;
+  announce(t);
+}
+function suHint(){
+  if(!SU)return;
+  SU.said=false;
+  SU.hint.textContent='  '+({main:'Up/Down move   Left/Right change   Escape leaves',page:'Up/Down scroll   Escape goes back',
+    connect:'Up/Down choose   Enter connects   Escape goes back',choose:'Up/Down choose   Enter picks   Escape goes back',
+    reset:'Up/Down choose   Enter confirms   Escape cancels'})[SU.mode];
+}
+function suOpen(){
+  if(SU)return;
+  var el=suEl('div');el.id='setup';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','SET-UP');el.tabIndex=-1;
+  var head=suEl('div','line rev su-head'),conn=suEl('div','line su-conn'),body=suEl('div','su-body'),hint=suEl('div','line dim su-hint'),keys=suEl('div','su-keys');
+  var left=suEl('span','',' PHOSPHOR-9'); /* a narrow glass leaves out VIDEO TERMINAL and the ROM (engine/phosphor.css) */
+  left.appendChild(suEl('span','su-long',' VIDEO TERMINAL'));left.appendChild(document.createTextNode('  '));left.appendChild(suEl('span','su-title','SET-UP'));
+  head.appendChild(left);head.appendChild(suEl('span','su-rom','ROM '+ROMV+' '));
+  var nm=CAT&&CAT.name||ST.hostname,mach=suEl('span','su-mach');
+  mach.appendChild(suEl('b','',nm));mach.appendChild(document.createTextNode('\u00a0\u00a0('+PROFILE.year+')')); /* the name and its year wrap as one, before the name */
+  conn.appendChild(document.createTextNode(' Connected to: '));conn.appendChild(mach);
+  [head,conn,body,hint,keys].forEach(function(x){el.appendChild(x)});
+  el.addEventListener('click',function(e){e.stopPropagation()}); /* clicks on SET-UP stay in it (the glass would hand the keyboard back to the machine) */
+  var crt=$('#crt');
+  SU={el:el,body:body,hint:hint,keys:keys,head:head,mode:'main',sel:0,grp:null,gi:0,off:crt.classList.contains('off')};
+  crt.classList.remove('off'); /* a machine that has shut down: the picture comes back for SET-UP, and goes again after */
+  crt.appendChild(el);
+  term.setAttribute('aria-hidden','true');
+  document.documentElement.classList.add('setup');
+  SUKEYS.forEach(function(b){b.setAttribute('aria-expanded','true')});
+  suMain();
+  el.focus({preventScroll:true});
+  suFocus();
+  var S=suSettings();
+  announce('SET-UP. '+S.map(function(r){return r.name+' '+r.now()}).join(', ')+'. Up and down move, left and right change, F1 to F8 the keys along the bottom, Escape leaves.');
+}
+function suClose(quiet){
+  if(!SU)return;
+  if(SU.off)$('#crt').classList.add('off');
+  SU.el.remove();SU=null;
+  term.removeAttribute('aria-hidden');
+  document.documentElement.classList.remove('setup');
+  SUKEYS.forEach(function(b){b.setAttribute('aria-expanded','false')});
+  if(!quiet)announce('SET-UP closed.');
+  if(!coarse)kb.focus({preventScroll:true});
+}
+function suKeys(){ /* the labelled keys along the bottom */
+  var K=SU.keys;K.textContent='';
+  if(SU.mode==='reset'){K.hidden=true;return}
+  K.hidden=false;
+  SU.labels=suLabels();
+  SU.labels.forEach(function(L,i){
+    var b=suEl('button','su-key'+(L[3]&&L[0]?' on':''));b.type='button';
+    b.appendChild(suEl('span','su-fn','f'+(i+1)));b.appendChild(suEl('span','su-lab',L[0]||'\u00a0'));
+    b.setAttribute('aria-label','F'+(i+1)+(L[0]?' '+L[0].toLowerCase()+(L[5]?': '+L[5]:''):' (none)'));
+    if(L[5])b.title=L[5];
+    if(!L[2])b.disabled=true;
+    b.addEventListener('click',function(){suPress(i)});
+    K.appendChild(b);
+  });
+}
+function suPress(i){
+  var L=SU&&SU.labels&&SU.labels[i];
+  if(!L||!L[2]||!L[1])return;
+  if(!L[4])SU.grp=null;
+  if(SU.mode==='choose')SU.done=null; /* a list left by another key: its machine is not told */
+  L[1]();
+}
+function suMain(){ /* the settings */
+  SU.grp=null;SU.done=null;
+  var B=suStart('main',null,null);
+  B.appendChild(suEl('div','line',''));
+  SU.rows=suSettings();
+  SU.sel=Math.min(SU.sel,SU.rows.length-1);
+  SU.rows.forEach(function(r,i){
+    var b=suEl('button','line su-item');b.type='button';
+    b.addEventListener('click',function(e){
+      SU.sel=i;
+      var v=e.target.closest&&e.target.closest('[data-v]');
+      if(v)suSet(r,v.dataset.v);else suChange(r,1);
+    });
+    B.appendChild(b);
+  });
+  suRows();suKeys();suHint();
+}
+function suRows(){ /* each row as it stands: the value in use in brackets, the selected row in reverse */
+  var B=SU.body.querySelectorAll('.su-item');
+  SU.rows.forEach(function(r,i){
+    var b=B[i],now=r.now(),what=typeof r.what==='function'?r.what():r.what;b.textContent='';
+    var lab=suEl('span','su-name'+(i===SU.sel?' rev':''));
+    lab.appendChild(document.createTextNode(' '));lab.appendChild(suEl('u','',r.name.charAt(0)));lab.appendChild(document.createTextNode(r.name.slice(1).padEnd(11)));
+    r.vals.forEach(function(v){
+      var c=v.length<3?' '+v+' ':v; /* [ ON ] [OFF] [AUTO]: the one in use in capitals, in brackets */
+      var o=suEl('span','su-val','');o.dataset.v=v;o.textContent=v===now?'['+c.toUpperCase()+']':' '+c+' ';
+      lab.appendChild(o);lab.appendChild(document.createTextNode(' '));
+    });
+    b.appendChild(lab);
+    b.appendChild(suEl('span','su-what','  '+what));
+    b.setAttribute('aria-label',r.name+': '+now+'. '+what);
+    b.classList.toggle('sel',i===SU.sel);
+  });
+}
+function suFocus(){ /* the keyboard's focus follows the selected row, so a screen reader reads it */
+  if(!SU)return;
+  var B=SU.body.querySelectorAll('.su-item,.su-pick'),b=B[SU.sel];
+  if(b)b.focus({preventScroll:false});else SU.el.focus({preventScroll:true});
+}
+function suChange(r,d){var i=r.vals.indexOf(r.now());suSet(r,r.vals[(i+d+r.vals.length)%r.vals.length])}
+function suSet(r,v){
+  if(SU.confirm)suHint();
+  SU.confirm=false;
+  if(v!==r.now())r.set(v);
+  if(!SU)return;
+  suRows();suFocus();
+  if(!SU.said)announce(r.name+' '+r.now());
+}
+function suDefaults(){ /* f8: the settings back to the site's own, after a one-line question */
+  if(SU.mode!=='main')suMain();
+  SU.confirm=true;
+  var h=SU.hint;h.textContent='  Settings back to their defaults? ';
+  [['Y','yes'],['N','no']].forEach(function(x){
+    var b=suEl('button','su-yn','['+x[0]+']');b.type='button';b.setAttribute('aria-label',x[1]);
+    b.addEventListener('click',function(){suYes(x[0]==='Y')});
+    h.appendChild(b);h.appendChild(document.createTextNode(' '));
+  });
+  announce('Settings back to their defaults? Y or N.');
+}
+function suYes(y){
+  if(!SU||!SU.confirm)return;
+  SU.confirm=false;
+  if(!y){suHint();suFocus();return}
+  PH.fillGlass(false);PH.effects(PROFILE.effects);
+  if(SND.clicks!==PROFILE.sound)PH.sound(PROFILE.sound);
+  if(TELE.ok&&TELE.on)PH.teletypeMode(false);
+  SETKEYS.forEach(function(k){PH.save(k,null)});
+  if(!SU)return;
+  suRows();suFocus();suSay('Settings back to their defaults.');
+}
+function suPage(title,lines){ /* a page of text in the body: HELP, ABOUT, MAIL, SOURCE and the site's own */
+  var B=suStart('page',title,title),c=suCols();
+  (lines.length?lines:['(nothing here.)']).forEach(function(l){B.appendChild(suLine(l,c))});
+  suKeys();suHint();
+  SU.el.focus({preventScroll:true});
+  announce(title+'. '+lines.map(function(l){return plain(lineOf(l)[0])}).filter(function(x){return x.trim()}).join(' / '));
+}
+function suConnect(){ /* f2: the machines on the line; the one chosen boots from cold */
+  var B=suStart('connect','CONNECT','CONNECT');
+  B.appendChild(suEl('div','line','machines on the line:'));
+  var L=PH.connectList(),picks=[];
+  L.forEach(function(x){
+    if(!x.id){B.appendChild(suLine([String(x.text||''),'dim',x.href?{href:x.href}:{}],suCols()));return}
+    var n=picks.length,b=suPickButton((x.current?'* ':'  ')+String(x.id).padEnd(8)+' '+(x.name||'')+(x.year?' ('+x.year+')':'')+(x.note?'  '+x.note:''),11,function(){SU.sel=n;suPicks();suGo(x)});
+    b.setAttribute('aria-label',(x.name||x.id)+(x.year?', '+x.year:'')+(x.note?', '+x.note:'')+(x.current?', connected now':''));
+    picks.push(x);B.appendChild(b);
+  });
+  SU.picks=picks;
+  SU.sel=Math.max(0,picks.findIndex(function(x){return x.current}));
+  suPicks();suKeys();suHint();suFocus();
+  announce('Connect. '+picks.map(function(x){return (x.current?'connected now: ':'')+(x.name||x.id)}).join(', ')+'. Up and down choose, Enter connects.');
+}
+function suPicks(){var B=SU.body.querySelectorAll('.su-pick');for(var i=0;i<B.length;i++)B[i].classList.toggle('sel',i===SU.sel)}
+function suChoose(title,items,done){ /* a machine's pick list: items {text, value, current, disabled}; one with no value is a line
+  of text. done(value) when one is chosen, done(null) on Escape (after SET-UP is back at its settings) */
+  var B=suStart('choose',title,title),picks=[],c=suCols();SU.done=typeof done==='function'?done:null;
+  items.forEach(function(x){
+    if(!x||typeof x!=='object')return;
+    if(x.value===undefined){B.appendChild(suLine([String(x.text||''),x.dim?'dim':''],c));return}
+    var n=picks.length,b=suPickButton(PROFILE.up((x.current?'* ':'  ')+String(x.text||'')),2,function(){SU.sel=n;suPicks();suPicked()},x.disabled?' dim':'');
+    b.setAttribute('aria-label',String(x.text||'')+(x.current?', in use now':'')+(x.disabled?', not available':''));
+    if(x.disabled)b.setAttribute('aria-disabled','true');
+    picks.push(x);B.appendChild(b);
+  });
+  SU.picks=picks;
+  var first=picks.findIndex(function(x){return !x.disabled});
+  SU.sel=Math.max(0,first);
+  suPicks();suKeys();suHint();suFocus();
+  announce(title+'. '+items.filter(function(x){return x&&typeof x==='object'}).map(function(x){return String(x.text||'')+(x.current?' (in use now)':'')+(x.value!==undefined&&x.disabled?' (not available)':'')}).join(', ')+'. Up and down choose, Enter picks.');
+}
+function suPicked(){ /* Enter or a click on the selected item of a machine's list */
+  var x=SU.picks[SU.sel],f=SU.done;
+  if(!x)return;
+  if(x.disabled){suSay('not available.');return}
+  SU.done=null;
+  if(f)try{f(x.value)}catch(e){console.error(e)}
+}
+function suStep(d){ /* the next item of a list that can be chosen, d: -1 or 1 */
+  var n=SU.picks.length,i=SU.sel;
+  for(var k=0;k<n;k++){i=(i+d+n)%n;if(SU.mode!=='choose'||!SU.picks[i].disabled)break}
+  SU.sel=i;
+}
+function suChooseBack(){ /* Escape from a machine's list: the settings, and the machine is told none was chosen */
+  var f=SU.done;SU.done=null;
+  suMain();suFocus();
+  if(f)try{f(null)}catch(e){console.error(e)}
+}
+function suGo(x){
+  if(x.current){suSay('already on '+x.id+'.');return}
+  suSay('connecting to '+x.id+'...');
+  setTimeout(function(){
+    if(typeof x.go==='function')x.go();else PH.connectTo(x.id);
+  },600);
+}
+function suReset(){ /* the power button held: what to put back as it came */
+  if(!SU)suOpen();
+  SU.mode='reset';SU.on=null;SU.confirm=false;
+  SU.head.querySelector('.su-title').textContent='RESET';
+  SU.el.setAttribute('aria-label','Reset');
+  var B=SU.body;B.textContent='';B.scrollTop=0;
+  var box=suEl('div','su-box');
+  ['Reset to factory condition?','',
+   'This puts the machine back as it came: your files, its disks and any damage are erased. Fill, sound and effects are kept, unless you choose otherwise.',''
+  ].forEach(function(t){box.appendChild(suEl('div','line',t))});
+  var O=[['This machine',false,false],['This machine and the settings',false,true],['All machines',true,false],['All machines and the settings',true,true],['Cancel']];
+  SU.picks=O;
+  O.forEach(function(o,i){
+    var b=suEl('button','line su-pick','[ '+o[0]+' ]');b.type='button';
+    b.addEventListener('click',function(){SU.sel=i;suPicks();suResetGo(o)});
+    box.appendChild(b);
+  });
+  B.appendChild(box);
+  SU.sel=O.length-1; /* Cancel, until another is chosen */
+  suPicks();suKeys();suHint();suFocus();
+  announce('Reset to factory condition? This machine; this machine and the settings; all machines; all machines and the settings; or Cancel. Up and down choose, Enter confirms, Escape cancels.');
+}
+function suResetGo(o){
+  if(o.length<2){suClose();return}
+  resetStore(o[1],o[2]);
+  suSay('Reset. Restarting.');
+  powerCycle();
+}
+function suEscape(){
+  if(!SU)return;
+  if(SU.confirm){suYes(false);return}
+  if(SU.mode==='choose'){suChooseBack();return}
+  if(SU.mode==='page'||SU.mode==='connect'){suMain();suFocus();return}
+  suClose();
+}
+/* SET-UP's keys, ahead of everything else in the page: the machine and its programs see none of them */
+window.addEventListener('keydown',function(e){
+  if(!SU)return;
+  var t=e.target,k=e.key;
+  if(t&&t.closest&&!t.closest('#setup')&&t.closest('button'))return; /* the bezel's own buttons keep their keys */
+  e.stopPropagation();
+  if(e.ctrlKey||e.metaKey||e.altKey)return; /* the browser's own shortcuts */
+  if(k==='Tab')return; /* moves the browser's focus through SET-UP's buttons and links, and on out of it */
+  var onBtn=t&&t.closest&&t.closest('#setup button,#setup a');
+  if(SU.said)suHint();
+  var m=/^F([1-8])$/.exec(k);
+  if(m){e.preventDefault();if(SU.mode!=='reset')suPress(+m[1]-1);return}
+  if(/^F(9|1[0-2])$/.test(k))return;
+  e.preventDefault();
+  if(k==='Escape'){suEscape();return}
+  if(SU.confirm){if(/^[yY]$/.test(k)||k==='Enter')suYes(true);else if(/^[nN]$/.test(k))suYes(false);return}
+  if((k==='Enter'||k===' ')&&onBtn&&!(onBtn.classList.contains('su-item')||onBtn.classList.contains('su-pick'))){onBtn.click();return} /* a key or a link with the focus */
+  if(SU.mode==='main'){
+    var r=SU.rows[SU.sel];
+    if(k==='ArrowUp'||k==='ArrowDown'){SU.sel=(SU.sel+(k==='ArrowUp'?-1:1)+SU.rows.length)%SU.rows.length;suRows();suFocus()}
+    else if(k==='ArrowLeft'||k==='ArrowRight')suChange(r,k==='ArrowLeft'?-1:1);
+    else if(k==='Enter'||k===' ')suChange(r,1);
+    else if(k.length===1){
+      var i=SU.rows.findIndex(function(x){return x.key===k.toLowerCase()});
+      if(i>=0){SU.sel=i;suChange(SU.rows[i],1)}
+    }
+    return;
+  }
+  if(SU.mode==='connect'||SU.mode==='reset'||SU.mode==='choose'){
+    if(!SU.picks.length){if(k==='Backspace')suEscape();return}
+    if(k==='ArrowUp'||k==='ArrowDown'||k==='ArrowLeft'||k==='ArrowRight'){suStep(k==='ArrowUp'||k==='ArrowLeft'?-1:1);suPicks();suFocus()}
+    else if(k==='Enter'||k===' '){if(SU.mode==='connect')suGo(SU.picks[SU.sel]);else if(SU.mode==='choose')suPicked();else suResetGo(SU.picks[SU.sel])}
+    else if(k==='Backspace'&&SU.mode!=='reset')suEscape();
+    return;
+  }
+  var B=SU.body,h=B.clientHeight,lh=parseFloat(getComputedStyle(B).fontSize)*1.28||16; /* a page */
+  if(k==='ArrowUp'||k==='ArrowDown')B.scrollTop+=(k==='ArrowUp'?-1:1)*lh;
+  else if(k==='PageUp'||k==='PageDown'||k===' ')B.scrollTop+=(k==='PageUp'?-1:1)*.9*h;
+  else if(k==='Home')B.scrollTop=0;
+  else if(k==='End')B.scrollTop=B.scrollHeight;
+  else if(k==='Backspace'){suMain();suFocus()}
+},true);
 
 /* tap-to-type: focus on click (not pointerdown), refocus once if the OS bounces it */
 var lastTap=0,bounced=false;
 $('#stage').addEventListener('click',function(e){
-  if(e.target.closest('a'))return;
+  if(e.target.closest('a,button')||SU)return; /* a link, the monitor's buttons, SET-UP: they keep the keyboard */
   lastTap=Date.now();bounced=false;
   kb.focus({preventScroll:true});
 });
 kb.addEventListener('blur',function(){
-  if(!bounced&&Date.now()-lastTap<700){bounced=true;setTimeout(function(){kb.focus({preventScroll:true})},0)}
+  if(!bounced&&!SU&&Date.now()-lastTap<700){bounced=true;setTimeout(function(){kb.focus({preventScroll:true})},0)}
 });
 kb.addEventListener('focus',function(){ /* the keyboard slides in over about a third of a second, and the browser may scroll on the way */
   [60,250,500].forEach(function(t){setTimeout(fitViewport,t)});
@@ -5667,12 +7906,11 @@ function boot(){
   pause(900); /* tube warm-up */
   problems();
   banner();
-  (PROFILE.raw.boot||[]).forEach(function(raw){ /* the machine coming up: "text @ms" waits after the line */
-    var m=raw.match(/^(.*?)\s*@(\d+)$/),t=m?m[1]:raw;
-    t=t.replace(/\{date\}/g,function(){return dateLine(now(),tz())}); /* {date}: what date(1) prints now, as /etc/rc's date does */
-    typeLine(t.replace(/^~\s?/,''),/^~/.test(t)?'dim':'',null,{speed:.12});
-    if(m)pause(+m[2]);
-  });
+  if(PROFILE.destroy&&PH.wreck.boot&&PH.wreck.boot()){WRECKED=true;return} /* wrecked: the machine says how its start fails, and what is typed is the machine's */
+  bootLines();
+  afterBoot();
+}
+function afterBoot(){ /* the visitor's folders put aside, the login, and the shell */
   CLASH.forEach(clashSay);queue(function(){STATUS=0}); /* the visitor's folders the site's new files have taken the place of */
   if(!PROFILE.noLogin){
     if(PH.loginOnReturn){typeLine('');pause(300)} /* the RETURN that wakes the line; its CR LF comes before the prompt */
@@ -5681,6 +7919,17 @@ function boot(){
   }
   welcome();
   prompt();
+}
+function bootLines(pick){ /* the machine coming up: "text @ms" waits after the line. pick(text): false leaves the line out, null stops before it */
+  var R=PROFILE.raw.boot||[];
+  for(var i=0;i<R.length;i++){
+    var raw=R[i],m=raw.match(/^(.*?)\s*@(\d+)$/),t=m?m[1]:raw,k=pick?pick(t.replace(/^~\s?/,'')):true;
+    if(k===null)return;
+    if(!k)continue;
+    t=t.replace(/\{date\}/g,function(){return dateLine(now(),tz())}); /* {date}: what date(1) prints now, as /etc/rc's date does */
+    typeLine(t.replace(/^~\s?/,''),/^~/.test(t)?'dim':'',null,{speed:.12});
+    if(m)pause(+m[2]);
+  }
 }
 function banner(){ /* terminal self-test from the machine's == banner == section; replayed after exit */
   if(TELE.on)return; /* a teletype has no self-test to type */
@@ -5699,12 +7948,13 @@ function welcome(){
   if(B43){V7.umask=18;V7.fresh();CSHV.history='40'} /* 4.3BSD: init's umask (022), and the guest's .cshrc's set history=40 */
   if(IRX)V7.umask=18; /* IRIX: init's umask, 022 */
   say(PROFILE.welcome);
-  if(PROFILE.mail.length&&!RP&&PROFILE.mailNotice)typeLine(PROFILE.mailNotice); /* the letter is the guest's, not root's; a machine that says it itself (Multics) empties the notice */
+  if((PH.mailWaiting?PH.mailWaiting():PROFILE.mail.length)&&!RP&&PROFILE.mailNotice)typeLine(PROFILE.mailNotice); /* where the machine has a mailbox, while letters are in it; the letter is the guest's, not root's; a machine that says it itself (Multics) empties the notice */
+  if(IRX&&CSH)delete ENV.TERM; /* IRIX's login sets no TERM on a serial line: .login's tset asks, from /etc/ttytype */
   if(IRX&&CSH)['.cshrc','.login'].forEach(function(f){ /* IRIX's csh, started by login as -csh: it sources ~/.cshrc, then (a login shell) ~/.login */
     var n=find((ST.home==='/'?'':ST.home)+'/'+f);
     if(n&&n.type==='f'&&!n.prot&&may(n,'r'))queue(function(){runScript(textOf(n),null,{name:f})});
   });
-  if(coarse)typeLine('(tap the screen for a keyboard.)','dim');
+  if(coarse)typeLine(TAPHINT,'dim');
 }
 boot();
 }
