@@ -1,4 +1,4 @@
-# To do: the example text in site/
+# Making it yours: what to replace in site/
 
 Everything in this folder is example content (CC0, see `LICENSE` here) for a site to replace. This lists every
 placeholder and generic line in it, so nothing is missed.
