@@ -17,6 +17,7 @@ Phosphor.machines({
   multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
   cpm:{name:'s-100 z80, cp/m 2.2',year:1982,dir:'examples/cpm-1982',files:['machine.js','games/zork.js','fcb.js','fs.js','commands.js','wreck.js']},
   apple2:{name:'apple iie, dos 3.3',year:1984,saves:'own',dir:'examples/apple2-1984',files:['machine.js','cpu.js','basic.js','disk.js','apple.js']},
+  starter:{name:'starter machine, five commands',year:1984,dir:'examples/starter',files:['machine.js','commands.js']},
   tops20:{name:'decsystem-2060, tops-20 v6.1',year:1986,dir:'examples/tops20-1986',files:['later.js','machine.js','fs.js','commands.js','wreck.js']},
   c128:{name:'commodore 128, basic 7.0',year:1986,saves:'own',dir:'examples/c128-1986',files:['c128.css','machine.js','font.js','editor.js','basic.js','disk.js','games.js','files.js','screen.js']},
   bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},

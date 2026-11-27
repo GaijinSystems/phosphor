@@ -722,6 +722,31 @@ catalog and offers all of them; with one machine in the list CONNECT is off.
 `?machine=vms` on the page's address starts on that machine instead, if it is in the list
 (anything else falls back to `machine:`), which is how CONNECT switches.
 
+### Making your own machine
+
+Your own machine lives in `live/`, outside `examples/`, so upgrading the template never touches it. The quickest
+start is the starter machine, `examples/starter/`: a prompt, five commands (`help`, `hello`, `date`, `ls`,
+`cat`) and one file, in two short files that explain themselves.
+
+1. Copy `examples/starter/machine.js` and `examples/starter/commands.js` into a new folder `live/` (or copy
+   the files of any other example, as they are listed in `examples/machines.js`).
+2. Make `live/live.js`, which registers it, as the catalog does:
+
+   ```js
+   Phosphor.machines({
+     mine:{name:'my own machine',year:1984,dir:'live',files:['machine.js','commands.js']}
+   });
+   ```
+
+3. Reload. The engine looks for `live/live.js` by itself (nothing to add to `index.html`), and the machine it
+   registers runs instead of V7. Without `live/live.js` nothing is said; one that registers no machine, or does
+   not load, is named on the glass.
+4. Change `machine.js` (its settings, banner, boot lines and files) and `commands.js` (one
+   `Phosphor.command({...})` for each command), and reload.
+
+The id (`mine`) is what the browser keeps the visitor's files and saves under, so choose it once. `?machine=` and
+`machines:` still reach the examples (see [Choosing machines](#choosing-machines)).
+
 ### Adding a machine
 
 1. Copy the folder of the machine nearest to what you want, say `examples/v7-1979/` to
