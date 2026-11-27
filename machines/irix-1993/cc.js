@@ -3101,7 +3101,7 @@ function build(units,X){
   function* start(argv){
     for(var i=0;i<inits.length;i++)yield* inits[i]();
     /* argc, argv and the environment, at the top of the stack */
-    var V=P.env,G0=['PATH','SHELL','MAIL','TZ'],has=function(k){return Object.prototype.hasOwnProperty.call(V,k)}; /* login's order (HOME, PATH, LOGNAME, SHELL, MAIL, TZ), then what was added */
+    var V=P.env,G0=['PATH','SHELL','MAIL','TZ'],has=function(k){return P.has(V,k)}; /* login's order (HOME, PATH, LOGNAME, SHELL, MAIL, TZ), then what was added */
     var env=['HOME='+P.st.home].concat(has('PATH')?['PATH='+V.PATH]:[],['LOGNAME='+P.st.user],G0.slice(1).filter(has).map(function(k){return k+'='+V[k]}),
       Object.keys(V).filter(function(k){return G0.indexOf(k)<0&&k!=='HOME'&&k!=='LOGNAME'}).map(function(k){return k+'='+V[k]})),strs=argv.concat(env),at=STOP-16,ptrs=[];
     strs.forEach(function(s){at-=s.length+1;ptrs.push(at)});
