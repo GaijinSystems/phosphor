@@ -753,7 +753,8 @@ function compileUnit(toks,diag,unitName){
      places (its own tables, read from the binary: before a statement, "error ;" only; at file level the rest of the file; in a parameter list
      the rest of the file too; the real one under qemu-irix, g2-irix/realout/*-A.out) */
   var okAt=0,lost=0; /* lost: accom gave up a block it had begun (its declarations); at the function's end it says goodbye */
-  var rdTk=null,usz=0; /* usz: -cckr, "unknown size"s owed (enumSpec) */
+  var rdTk=null,usz=0,sOpen=[],idl=0; /* usz: -cckr, "unknown size"s owed (enumSpec); sOpen: the structs/unions whose member lists are being read;
+    idl: accom, identifier lists (K&R) since the last function definition (funcDef) */
   var strErr=false,MTS='Missing trailing ; in struct/union element list'; /* -cckr: a struct left open by a syntax error in its members */
   var INCX='Incomplete external data declaration (missing storage class) or function definition missing () before {function body}';
   function la(){var t=pk();return t.t==='str'?Object.assign({},t,{pt:true}):t} /* accom: where it stands at the lookahead (a string at its quote) */
@@ -810,7 +811,7 @@ function compileUnit(toks,diag,unitName){
     if(isOp('{')){
       S=tag&&Object.prototype.hasOwnProperty.call(tags[tags.length-1],tag)?tags[tags.length-1][tag]:null;
       if(!S||S.done){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};if(tag)tags[tags.length-1][tag]=S}
-      p++;
+      p++;sOpen.push(tag);try{
       var bit=0; /* where the next member goes, in bits from the start */
       mem:while(!isOp('}')){
         var sp=specs();if(!sp){if(diag.kr)strErr=true;syn()} /* -cckr: ccom's member list has no "error": it leaves the struct open (below) */
@@ -850,6 +851,7 @@ function compileUnit(toks,diag,unitName){
           warning; anything else there leaves the struct open: its next declarator says goodbye (g2-irix/realout/u1-K.out, u2, u13, u14) */
         exp(';');
       }
+      }finally{sOpen.pop()}
       p++;
       S.sz=Math.ceil((uni?S.sz:Math.ceil(bit/8))/S.al)*S.al;S.done=true;
       return S;
@@ -873,10 +875,14 @@ function compileUnit(toks,diag,unitName){
       }
       exp('}');
       }catch(e){ /* -cckr: a syntax error in the list at file level leaves ccom's enum open (enum_head and its members taken, the enum never
-        closed: the yacc trace of u15, g3-irixcc/yacc): the next function's { says "unknown size" three times for each member taken, and three
-        more (two with no tag); the count from the real one under qemu-irix, the mechanism inside ccom not traced further (g3-irixcc/realout/
-        v1-v13-K.out, g2-irix/realout/u15-K.out) */
-        if(e instanceof SynErr&&diag.kr&&scopes.length===1)usz=3*nm+(tag?3:2);
+        closed: the yacc trace of u15, g3-irixcc/yacc). Traced in the real ccom under qemu-irix with gdb (g5-irix/trace.sh, g2.gdb): ccom's
+        bstruct() pushes instruct, curclass, strucoff and the tag's symbol (-1 with no tag) on the argument stack, and moedef() each member;
+        a struct/union being read around it is left there the same way. The next function's { (dclargs: oalloc() of each entry >= 0; then
+        bfcode(): two tsize() of every entry, -1 too) says "unknown size" once plus twice for each open enum or struct tag and each member
+        taken (their size is still 0), twice for each -1, nothing for the three numbers (empty symbol slots) or complete struct members.
+        Each open enum adds its own; a declaration of a function with no prototype at file level empties the stack first (declaration()).
+        g3-irixcc/realout/v1-v13-K.out, g5-irix/realout/c1-c27, s1-s4, d6-d12-K.out */
+        if(e instanceof SynErr&&diag.kr&&scopes.length===1)usz+=3*nm+(tag?3:2)+sOpen.reduce(function(a,t){return a+(t?3:2)},0);
         throw e;
       }
       if(tag)tags[tags.length-1][tag]={k:'i',sz:4,u:false,n:'int',en:true};
@@ -931,6 +937,9 @@ function compileUnit(toks,diag,unitName){
     if(pk().t==='id'&&!isTypeName()&&!KW[pk().v]){ /* K&R: names only */
       r.knr=true;
       do{var t=nx();if(t.t!=='id')syn(t);r.names.push(t.v);r.tks.push(t);r.types.push(T.int)}while(acc(','));
+      if(scopes.length>1&&isOp(')'))diag.at(pk(),'function declaration in bad context'); /* both: an identifier list inside a function
+        (pcc's blevel!=0), said at its ) (the real ones under qemu-irix, g5-irix/realout/d4-K.out, d4-A.out, a10-A.out) */
+      idl++;
       exp(')');return r;
     }
     r.proto=true;
@@ -1371,12 +1380,14 @@ function compileUnit(toks,diag,unitName){
     for(;;){try{
       var p1=p,d=declarator(sp.type,false),ty=d.type,name=d.name,bare=p-p1===1&&!sp.implicit,inited=false;
       if(strErr){diag.fatal(pk(),'cannot recover from earlier errors: goodbye!');throw new Stop()} /* ccom: pcc's cerror after errors (g2-irix/realout/u1-K.out, u8, u9, u14, u18) */
-      if(sp.st==='typedef'){scopes[scopes.length-1][name]={kind:'typedef',type:ty};if(acc(','))continue;exp(';');return out}
+      if(sp.st==='typedef'){scopes[scopes.length-1][name]={kind:'typedef',type:ty};fdcl(d);if(acc(','))continue;exp(';');return out}
       if(ty.k==='v'){diag.at(d.tk,117,[name]);throw new Stop()}
-      if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart()||diag.kr&&first&&!isOp(';')&&!isOp(',')&&!isOp('='))){funcDef(d,sp);return out} /* ccom: its yacc takes
-        any other token there as the start of a definition (its tables: g3-irixcc/yacc trace of h15; g2-irix/realout/h15-K.out) */
+      if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart()||diag.kr&&first&&!isOp(';')&&!isOp(','))){funcDef(d,sp);return out} /* ccom: its yacc takes
+        any other token there as the start of a definition (its tables: g3-irixcc/yacc trace of h15; g2-irix/realout/h15-K.out), = too: int f() = 1;
+        is a syntax error in the parameter declarations, which then pass over the rest of the file (g5-irix/tr.py trace; g5-irix/realout/d13-K.out) */
       rdTk=pk(); /* redeclared: said when the declarator is taken, its lookahead read (pcc's defid; g3-irixcc/realout/rd1-rd5-K.out, h31-K.out, rd5-A.out) */
       try{var sym=top?globalSym(name,ty,d.tk,sp.st):newLocal(name,ty,d.tk,sp.st)}finally{rdTk=null}
+      fdcl(d);
       if(diag.kr&&sym.local&&(sym.type.k==='a'||sym.type.k==='s')&&isOp('=')){ /* ccom: pcc's beginit for an automatic aggregate, an error; then
         each initializer assigned to the whole name, said where it ends: not an lvalue, and for an array of numbers the types; a struct's
         say nothing more (g3-irixcc/realout/ai1-ai6-K.out, g2-irix/realout/h28-K.out) */
@@ -1404,6 +1415,13 @@ function compileUnit(toks,diag,unitName){
       }
       exp(';');return out;
     }catch(e){if(!(e instanceof SynErr)||!diag.kr||top&&fnNow)throw e;if(declErr())continue;return out}finally{first=false}}
+  }
+  function fdcl(d){ /* -cckr: ccom's init_declarator: fdeclarator, after defid(): a function with no prototype declared while the argument stack
+    is not empty (its own identifier list, or what an enum left open by an error put there) is "Function declarator looks like function call",
+    at the token after the declarator, and the stack is emptied (the real one under qemu-irix, g5-irix/realout/d1-d12-K.out, c1, c11, c18,
+    c23, c27; ccom's code at 0x402130, traced with gdb: g5-irix/trace.sh) */
+    if(d.type.k==='fn'&&!d.type.proto&&(diag.kr&&usz||d.params&&d.params.knr&&d.params.names.length)){diag.at(pk(),'Function declarator looks like function call');usz=0} /* accom
+      too for an identifier list (g5-irix/realout/d1-A.out, d2-A.out, a1-a10-A.out) */
   }
   function declErr(){ /* -cckr: ccom's "error" in place of a declarator after a declaration's type: with a ; there it takes error ; as a declarator
                          that still wants its =, otherwise it passes over tokens up to the , that goes on with the list or the ; that ends it (ccom's
@@ -1486,6 +1504,8 @@ function compileUnit(toks,diag,unitName){
       F.params.push(l);scopes[scopes.length-1][n]=l;
     });
     if(diag.kr&&usz&&isOp('{')){for(var ui=0;ui<usz;ui++)diag.at(pk(),114);usz=0}
+    if(!diag.kr){if(idl>1&&isOp('{'))diag.at(pk(),'Too many indentifier lists in the definition of function '+d.name);idl=0} /* accom: more than one
+      identifier list since the last definition (declarations', the definition's own), at its {; its spelling (g5-irix/realout/d2, a1-a5, a7-a10-A.out) */
     U.order.push({fn:F});F.l0=pk().line;F.body=block(false);if(lost){diag.fatal(toks[p-1],'cannot recover from earlier errors: goodbye!');throw new Stop()} /* accom: a block given up (above) and its function then ended (g2-irix/realout/h12-A.out, z5, z6, z9, z10) */
     F.l1=toks[p-1].line;U.order.push({fe:F});
     scopes.pop();tags.pop();
