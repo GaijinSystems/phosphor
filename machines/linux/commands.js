@@ -529,6 +529,7 @@ BUILTIN.add('hash');
 var HT={},NOHASH=0;
 function htKey(){var S=P.bourne.shells();return P.inScript()?'s'+P.bourne.depth():S.length?'t'+S[S.length-1].pid:'login'}
 P.pathAssigned=function(){var t=P.subshell()?HT.fork:HT[htKey()];if(t)t.m.clear()}; /* PATH=..., its own value too (sv_path's phash_flush), for the shell to call as it assigns PATH */
+P.pathKept=function(){var t=P.subshell()?HT.fork:HT[htKey()];if(t)t.path=P.has(P.env,'PATH')?String(P.env.PATH):''}; /* PATH changed without sv_path (bash's getopts a PATH): the table stays as it was */
 function htab(){
   var k=htKey(),path=P.has(P.env,'PATH')?String(P.env.PATH):'';
   if(!P.inScript())Object.keys(HT).forEach(function(q){if(q.charAt(0)==='s')delete HT[q]});
@@ -1095,7 +1096,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
     if(!m){err((P.bourne.dash()?'bash: ':P.bashAt())+"export: `"+x+"': not a valid identifier");return}
     if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
-    exported()[m[1]]=!un;P.bashVars.asg(x);
+    var en=P.bashVars.xref(m[1]);if(en!==null)exported()[en]=!un;P.bashVars.asg(x); /* through a nameref: the variable it names (real trixie bash 5.2.37, g3-eng/real/c1.out, c6.out) */
   });
 });
 /* PWD: the directory cd went to, or what was assigned to it since (bash's and dash's cd set it, unset or not) */
@@ -1113,7 +1114,7 @@ function unexported(K){return K.filter(function(k){return !exported()[k]&&!/^(PW
 function exported(){if(!EXP){EXP=Object.create(null);Object.keys(P.env).concat(['HOME','LOGNAME','USER','TERM','SHELL','LANG','MAIL','INFOCOM_PATH']).forEach(function(k){EXP[k]=true})}return EXP}
 function declared(n){ /* declare -p's line for n, or null when it is not set */
   var V=P.bashVars,k=V.kind(n),v=V.value(n);
-  if(!k&&v===null)return null;
+  if(k===null&&v===null)return null; /* k '': a local with no value yet */
   var f=(k||'')+(exported()[n]&&!/[aA]/.test(k||'')?'x':''); /* bash's order: a A i, then x */
   return 'declare '+(f?'-'+f:'--')+' '+n+(v===null?'':'='+v);
 }
@@ -1159,13 +1160,14 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   }
   if(o.indexOf('p')>=0){
     var bad=false;
-    (args.length?args:Object.keys(E).concat(P.bashVars.names()).filter(function(k,i,L){return L.indexOf(k)===i}).sort()).forEach(function(n){var t=declared(n);if(t===null){err((P.bourne.dash()?'bash: ':P.bashAt())+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
+    (args.length?args:Object.keys(E).concat(P.bashVars.names(),Object.keys(P.bashVars.refs())).filter(function(k,i,L){return L.indexOf(k)===i&&(o.indexOf('n')<0||/n/.test(P.bashVars.kind(k)||''))}).sort()).forEach(function(n){var t=declared(n);if(t===null){err((P.bourne.dash()?'bash: ':P.bashAt())+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
     if(bad)P.status(1);
     return;
   }
+  if(!args.length&&/n/.test(o)){Object.keys(P.bashVars.refs()).sort().forEach(function(n){P.typeLine(declared(n))});return} /* declare -n: the namerefs, as declare -p shows them (real trixie bash 5.2.37, g3-eng/real/c2.out) */
   if(!args.length&&int){P.bashVars.ints().sort().forEach(function(n){var t=declared(n);if(t!==null)P.typeLine(t)});return} /* declare -i: the integers, as declare -p shows them */
   if(!args.length){
-    var arr=P.bashVars.names();
+    var arr=P.bashVars.names(),NR=P.bashVars.refs();Object.keys(NR).forEach(function(k){if(NR[k])E[k]=NR[k]}); /* a nameref that names one: name=that (real g3-eng/real/c2.out) */
     lines(Object.keys(E).concat(arr).filter(function(k,i,L){return L.indexOf(k)===i}).sort().filter(function(k){return arr.indexOf(k)<0||P.bashVars.value(k)!==null}).map(function(k){return k+'='+(arr.indexOf(k)>=0?P.bashVars.value(k):E[k])}));
     return;
   }
