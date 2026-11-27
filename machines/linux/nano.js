@@ -34,7 +34,7 @@ function keys(K,cols){ /* the two shortcut lines: each key in reverse video, the
   return L;
 }
 function yesno(all){return [R+' Y'+B+' Yes'.padEnd(14)+(all?R+' A'+B+' All':''),R+' N'+B+' No'.padEnd(14)+R+'^C'+B+' Cancel']}
-function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+function esc(s){return P.debian.reEsc(s)}
 function plural(n,w){return n+' '+w+(n===1?'':'s')}
 P.command({names:['nano','rnano'],run:function(a,raw,w){
   var args=w.slice(1),file='',start=null,FILES=[];

@@ -1242,10 +1242,8 @@ function exim(n,W){
   P.input([],function(L){
     if(t&&!rcpt.length&&!L.some(function(l){return /^(to|cc|bcc):\s*\S/i.test(l)})){
       /* the message id, as exim 4.98 makes it: in base 62 (0-9, A-Z, a-z) the second, the process id and the microsecond */
-      var d=new Date(P.now()),p=function(v){return String(v).padStart(2,'0')},c='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-      function b62(v,w){var s='';for(var i=0;i<w;i++){s=c.charAt(v%62)+s;v=Math.floor(v/62)}return s}
-      var id=b62(Math.floor(d.getTime()/1000),6)+'-'+b62(P.newPid?P.newPid():1500,11)+'-'+b62(d.getMilliseconds()*1000+Math.floor(Math.random()*1000),4);
-      err(d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' '+id+' no recipients found in headers');st(1);return}
+      var d=new Date(P.now()),id=D.eximId(d,P.newPid?P.newPid():1500);
+      err(D.ymd(d)+' '+D.hms(d)+' '+id+' no recipients found in headers');st(1);return}
     st(0);
   });
 }

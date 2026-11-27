@@ -190,6 +190,10 @@ function p2(x){return P.p2(x)}
 function hm(d){return p2(d.getHours())+':'+p2(d.getMinutes())}
 function hms(d){return hm(d)+':'+p2(d.getSeconds())}
 function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+/* an exim message id of the moment d, as exim 4.98 makes it: in base 62 (0-9, A-Z, a-z) the second, the process id and the microsecond */
+function b62(v,w){var s='',c='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';for(var i=0;i<w;i++){s=c.charAt(v%62)+s;v=Math.floor(v/62)}return s}
+function eximId(d,pid){return b62(Math.floor(d.getTime()/1000),6)+'-'+b62(pid,11)+'-'+b62(d.getMilliseconds()*1000+Math.floor(Math.random()*1000),4)}
+function reEsc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} /* s as a regular expression that matches it literally */
 function stamp(d){var z=P.tz();return P.days[d.getDay()]+' '+ymd(d)+' '+hms(d)+(z?' '+z:'')}
 function jstamp(d){return P.short(d).replace(/^(\w+) +(\d+)/,function(m,a,b){return a+' '+p2(b)})+':'+p2(d.getSeconds())}
 function since(){return P.now()-BOOT}
@@ -337,7 +341,7 @@ P.argv0=function(t,A){ /* Debian's programs name themselves by argv[0] (cp /bin/
   if(own||BINS.coreutils.indexOf('/usr/bin/'+A.me)>=0||A.me==='chroot')t=t.replace(R[1],'Usage: '+u).replace(R[2],"'"+u+" --$1'");
   if(/^(tic|captoinfo|infotocap|infocmp|toe|tput|tset|reset|tabs|clear)$/.test(A.me)){ /* ncurses' programs: _nc_progname, the last part of argv[0], in their usage
     lines too (tic by another name is tic, named so: ln -s /usr/bin/tic foo; ./foo, "Usage: foo [-e names] ...", "foo: File name needed.  Usage:") */
-    if(!A.nc)A.nc=new RegExp('^(Usage: |usage: |\\t)'+A.me.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?= )','gm');
+    if(!A.nc)A.nc=new RegExp('^(Usage: |usage: |\\t)'+reEsc(A.me)+'(?= )','gm');
     t=t.replace(A.nc,'$1'+A.short.replace(/\$/g,'$$$$'))}
   return t.replace(R[3],(own?A.full:A.short)+': ');
 };
@@ -391,7 +395,8 @@ var SDH={};'busctl hostnamectl journalctl kernel-install localectl loginctl netw
    standard error are both the terminal (on_tty()), TERM is set and not dumb, and there is no $NO_COLOR or SYSTEMD_COLORS=0; plain into a
    file or a pipe (real trixie, systemd 257 booted, as the guest: telinit x, telinit 0, systemctl start cron; telinit 0 2>f, | cat). The
    VT220 shows either as bold */
-function sdTty(){var E=envAll();return !P.piped()&&(!P.errTty||P.errTty())&&!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||'')}
+function sdColors(){var E=envAll();return !!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||'')}
+function sdTty(){return !P.piped()&&(!P.errTty||P.errTty())&&sdColors()}
 function sdErr(s){err(sdTty()?'\u00051'+s+'\u0005z':s)}
 D.sdTty=sdTty;D.sdErr=sdErr;
 /* systemd's tools' getopt_long: their option string and long options (systemd 257.13's systemctl.c, journalctl.c, loginctl.c,
@@ -416,9 +421,10 @@ D.sdGetopt=sdGetopt;
 /* polkit's text agent, which systemctl's unit verbs (and logind's, timedated's ... clients) fork and which is not installed: the child's
    complaint comes on the terminal itself, in colour, wherever systemctl's own output and errors go (real trixie, booted, as the guest:
    systemctl start cron 2>f, >/dev/null, | cat: g1-deb/real/vm2.txt t023-t026) */
-function sdAgent(){var E=envAll(),c=!!E.TERM&&E.TERM!=='dumb'&&E.NO_COLOR===undefined&&!/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||''),m='Failed to execute /usr/bin/pkttyagent: No such file or directory';
+var PK='Failed to execute /usr/bin/pkttyagent: No such file or directory';
+function sdAgent(){var c=sdColors(),m=PK;
   P.typeLine(c?'\u00051'+m+'\u0005z':m,'err',null,{glass:true})}
-D.sdAgent=sdAgent;
+D.sdAgent=sdAgent;D.sdColors=sdColors;
 /* the lines of the systemd programs' captured answers that are their log_error()s, in colour on a terminal like the rest (real trixie,
    booted, as the guest: g1-deb/real/vm1.txt s85-s122; their usage texts and what they print before setting up the log stay plain) */
 var SDPROG=/^(busctl|localectl|kernel-install|udevadm|networkctl|systemd-[\w-]+)$/,
@@ -915,6 +921,15 @@ function inPath(x){ /* is the program's folder in PATH (bin and sbin being /usr'
   return (P.has(P.env,'PATH')?P.env.PATH:'').split(':').some(function(p){return p.replace(/\/+$/,'').replace(/^\/(s?bin)$/,'/usr/$1')===d});
 }
 D.inPath=inPath;
+/* run by the path of a link to it (/usr/sbin/depmod, a link to /usr/bin/kmod): the program is the link's name to itself (argv[0]), whatever
+   file loaded since has put it in place under its own name; a copy (cp /usr/bin/kmod ~/k) is the program it was copied from */
+function byLink(n,a,raw,w){
+  var w0=w&&w[0]||'',b=w0.replace(/^.*\//,'');
+  if(w0.indexOf('/')<0||b===n||!P.has(P.cmds,b)||!P.has(P.paths,b))return false;
+  var x=P.find(w0);if(!x||x.prog||P.find(P.paths[b]+'/'+b)!==x)return false; /* the program's own link by that name (or one to the same file) */
+  P.cmds[b](a,raw,w);return true;
+}
+D.byLink=byLink;
 function where(x){
   if(P.has(P.paths,x)&&P.has(P.cmds,x)&&inPath(x))return P.paths[x]+'/'+x;
   return null;
@@ -2214,7 +2229,7 @@ function gopts(me,W,short,longs,argful,each,say){ /* GNU getopt over the words: 
 function procpsSay(me,U){return function(t){if(t)err(me+': '+t);U.forEach(function(l){err(l)});P.queue(function(){P.status(1)});return null}} /* procps' usage(stderr): getopt's
   complaint (if any), the usage, status 1 */
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
-Object.assign(D,{envAll:envAll,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
+Object.assign(D,{envAll:envAll,ymd:ymd,hms:hms,eximId:eximId,reEsc:reEsc,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':x===''||!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
@@ -3950,7 +3965,6 @@ function guestVerb(verb,names,o){
    --no-ask-password), then the refusal; hibernation is refused for want of swap whoever asks; kexec has no kexec-tools to load with;
    soft-reboot is refused as logind's Reboot; --when= other than an empty one asks logind to schedule it, which it refuses
    (g1-deb/real/vm1.txt p65-p79, vm2.txt t027-t032, t059-t065) */
-var PK='Failed to execute /usr/bin/pkttyagent: No such file or directory';
 var CALL={poweroff:'PowerOff',reboot:'Reboot','soft-reboot':'Reboot',halt:'Halt',suspend:'Suspend',sleep:'Sleep',hibernate:'Hibernate','hybrid-sleep':'HybridSleep','suspend-then-hibernate':'SuspendThenHibernate'};
 function power(v,o,extra){
   var root=P.st.user==='root',call='Call to '+CALL[v]+' failed: ',when=o&&typeof o.L.when==='string'?o.L.when:''; /* logind's D-Bus method */

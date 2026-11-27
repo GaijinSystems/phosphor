@@ -26,7 +26,7 @@ function sd(name,k,L,np){ /* systemd 257: colours and OSC 8 links only on a term
   underline, its colours as plain text, and a link as its text */
   var E=D.envAll?D.envAll():P.env,dumb=!E.TERM||E.TERM==='dumb';
   var link=/\u001b\]8;;[^\u001b]*\u001b\\/g,sgr=/\u001b\[([0-9;]*)m/g;
-  if(P.piped()||dumb||E.NO_COLOR!==undefined||/^(0|no|n|false|f|off)$/i.test(E.SYSTEMD_COLORS||''))L=L.map(function(l){return l.replace(link,'').replace(sgr,'')});
+  if(P.piped()||dumb||!D.sdColors())L=L.map(function(l){return l.replace(link,'').replace(sgr,'')});
   if(P.piped()||dumb)P.say(L);
   else{
     var M=L.map(function(l){return l.replace(link,'').replace(sgr,function(m,p){p=p.split(';');return p.indexOf('1')>=0?'\u00051':p.indexOf('4')>=0?'\u00054':'\u0005z'})});

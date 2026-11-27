@@ -935,9 +935,7 @@ function packMain(kind,me,a,raw,w){
     if(x==='--help'){packHelp(kind,me,false,w[0]);return}
     if(x==='--version'){packVersion(kind,me);return}
     if(kind==='xz'&&x==='--extreme')x='-e';
-    if(kind==='xz'&&/^--format(=|$)/.test(x)){var fv=x.indexOf('=')>0?x.slice(9):W[++i];if(fv===undefined){err(p0()+": option '--format' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}if(!setFmt(fv))return;continue}
-    if(kind==='xz'&&/^--suffix(=|$)/.test(x)){var sv=x.indexOf('=')>0?x.slice(9):W[++i];if(sv===undefined){err(p0()+": option '--suffix' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}suf=sv;continue}
-    if(kind==='xz'&&/^--threads(=|$)/.test(x)){var tv=x.indexOf('=')>0?x.slice(10):W[++i];if(tv===undefined){err(p0()+": option '--threads' requires an argument");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tv===1;continue}
+    var xl=kind==='xz'&&/^--(format|suffix|threads)(=|$)/.exec(x);if(xl){var c0={format:'F',suffix:'S',threads:'T'}[xl[1]],xv=xl[2]?x.slice(xl[1].length+3):W[++i];if(xv===undefined){needArg("option '--"+xl[1]+"' requires an argument");return}if(!xzSet(c0,xv))return;continue}
     if(kind==='zstd'){ /* zstd 1.5.7's own: --ultra opens levels 20 to 22, --fast[=#] the negative ones; it has no --best */
       if(x==='--ultra'){ultra=true;continue}
       var fm=/^--fast(?:=(\d+))?$/.exec(x);if(fm){lv=-(fm[1]===undefined?1:Math.max(1,+fm[1]));continue}
@@ -946,9 +944,7 @@ function packMain(kind,me,a,raw,w){
     if(P.has(LO,x)&&!(kind==='zstd'&&/^--(fast|best)$/.test(x)))x='-'+LO[x];else if(/^--/.test(x)){badOpt(kind,me,x,w[0]);return}
     for(var j=1;j<x.length;j++){var c=x.charAt(j);
       if(kind==='xz'&&c==='e'){extreme=true;continue}
-      if(kind==='xz'&&c==='F'){var fw=x.slice(j+1)||W[++i];if(fw===undefined){err(p0()+": option requires an argument -- 'F'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}if(!setFmt(fw))return;break}
-      if(kind==='xz'&&c==='S'){var sw=x.slice(j+1)||W[++i];if(sw===undefined){err(p0()+": option requires an argument -- 'S'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}suf=sw;break}
-      if(kind==='xz'&&c==='T'){var tn=x.slice(j+1)||W[++i];if(tn===undefined){err(p0()+": option requires an argument -- 'T'");err(p0()+": Try '"+p0()+" --help' for more information.");st(1);return}t1=+tn===1;break} /* -T1: the single-threaded encoder */
+      if(kind==='xz'&&/[FST]/.test(c)){var ov=x.slice(j+1)||W[++i];if(ov===undefined){needArg("option requires an argument -- '"+c+"'");return}if(!xzSet(c,ov))return;break} /* -T1: the single-threaded encoder */
       if(c==='c')out=true;else if(c==='d')dec=true;else if(c==='z')dec=false;else if(c==='f')force=true;else if(c==='k')keep=true;else if(c==='t')test=true;else if(c==='R')keep=false;
       else if(c==='v')verbose=true;else if(c==='q')quiet=true;else if(c==='l'&&kind!=='bzip2')list=true;
       else if(/[0-9]/.test(c)&&kind==='zstd'){var dg=/^\d+/.exec(x.slice(j))[0];lv=+dg||3;j+=dg.length-1} /* -19: one number; -0 is the default */
@@ -957,6 +953,8 @@ function packMain(kind,me,a,raw,w){
       else{badOpt(kind,me,'-'+c,w[0]);return}}
   }
   function setFmt(v){var f={auto:'auto',xz:'xz',lzma:'lzma',alone:'lzma',lzip:'lzip',raw:'raw'}[v];if(!f){err(p0()+': '+v+': Unknown file format type');st(1);return false}fmt=f;return true}
+  function xzSet(c,v){if(c==='F')return setFmt(v);if(c==='S')suf=v;else t1=+v===1;return true}
+  function needArg(m){err(p0()+': '+m);err(p0()+": Try '"+p0()+" --help' for more information.");st(1)}
   var p=kind==='xz'?p0():me;
   if(kind==='xz'){ /* args.c, then coder_set_compression_settings, before any file */
     if(fmt==='raw'&&suf===null&&!out&&!test&&ops.some(function(x){return x!=='-'})){err(p+': With --format=raw, --suffix=.SUF is required unless writing to stdout');st(1);return}

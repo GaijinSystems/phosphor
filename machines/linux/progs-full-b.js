@@ -30,14 +30,7 @@ function take(X){Object.keys(X.P).forEach(function(n){var C=X.P[n],K={};Object.k
     answer(n,a);
   }});
 })}
-/* run by the path of a link to it (/usr/sbin/depmod, a link to /usr/bin/kmod): the program is the link's name to itself (argv[0]), whatever
-   file loaded since has put it in place under its own name; a copy (cp /usr/bin/kmod ~/k) is the program it was copied from */
-function byLink(n,a,raw,w){
-  var w0=w&&w[0]||'',b=w0.replace(/^.*\//,'');
-  if(w0.indexOf('/')<0||b===n||!P.has(P.cmds,b)||!P.has(P.paths,b))return false;
-  var x=P.find(w0);if(!x||x.prog||P.find(P.paths[b]+'/'+b)!==x)return false; /* the program's own link by that name (or one to the same file) */
-  P.cmds[b](a,raw,w);return true;
-}
+var byLink=D.byLink; /* run by the path of a link to it (/usr/sbin/depmod, a link to /usr/bin/kmod): commands.js */
 var CAPS=['cap_chown','cap_dac_override','cap_dac_read_search','cap_fowner','cap_fsetid','cap_kill','cap_setgid','cap_setuid','cap_setpcap','cap_linux_immutable','cap_net_bind_service',
   'cap_net_broadcast','cap_net_admin','cap_net_raw','cap_ipc_lock','cap_ipc_owner','cap_sys_module','cap_sys_rawio','cap_sys_chroot','cap_sys_ptrace','cap_sys_pacct','cap_sys_admin','cap_sys_boot',
   'cap_sys_nice','cap_sys_resource','cap_sys_time','cap_sys_tty_config','cap_mknod','cap_lease','cap_audit_write','cap_audit_control','cap_setfcap','cap_mac_override','cap_mac_admin','cap_syslog',
@@ -97,7 +90,7 @@ function kindOf(x){ /* what the operand a visitor gave is, on this machine */
   return x.indexOf('/')>=0?'missing':'word';
 }
 function isOpt(t){return t.length>1&&t.charAt(0)==='-'}
-function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+function esc(s){return D.reEsc(s)}
 function subst(text,pairs){ /* the captured operands, where they stand as words of their own, become the ones given */
   pairs.forEach(function(p){if(p[0]===p[1])return;text=text.replace(new RegExp('(^|[^\\w./-])'+esc(p[0])+'(?![\\w/-]|\\.[\\w])','g'),function(m,b){return b+p[1]})});
   return text;
@@ -177,24 +170,22 @@ function unameLine(){var u='uname output: Linux '+P.st.hostname+' '+D.krel+' '+D
    \u0001M one with milliseconds (Python logging's ,mmm: debianbts), \u0001N to the minute and \u0001D the day (logrotate -d's "Now:", and the
    midnight a new state starts from), \u0001R as RFC 5322 has it (exim's SMTP greeting), \u0001I an exim message id of that moment (base 62:
    the second, the process, the microsecond), \u0001S systemctl's "since" of a unit that started with the machine (when, and how long ago) */
-var B62='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-function b62(v,w){var s='';for(var i=0;i<w;i++){s=B62.charAt(v%62)+s;v=Math.floor(v/62)}return s}
-function p2(v){return String(v).padStart(2,'0')}
-function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
-function hms(d){return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())}
+function p2(v){return P.p2(v)}
+function ymd(d){return D.ymd(d)}
+function hms(d){return D.hms(d)}
 function ago(ms){var s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60),h=Math.floor(m/60),d=Math.floor(h/24); /* as systemd writes a time span */
   return d?d+' day'+(d>1?'s':'')+' '+h%24+'h ago':h?h+'h '+m%60+'min ago':m?m+'min '+s%60+'s ago':s+'s ago'}
 function clock(l,c){
   if(l.indexOf('\u0001')<0)return l;
   if(!c.d){c.d=new Date(P.now());c.pid=P.newPid?P.newPid():1500}
-  var d=c.d,o=-d.getTimezoneOffset(),boot=new Date(P.st.login.getTime()-52e3),z=P.tz&&P.tz();
+  var d=c.d,boot=new Date(P.st.login.getTime()-52e3),z=P.tz&&P.tz();
   return l.replace(/\u0001([TMNDRIS])/g,function(m,k){switch(k){
     case 'T':return ymd(d)+' '+hms(d);
     case 'M':return ymd(d)+' '+hms(d)+','+String(d.getMilliseconds()).padStart(3,'0');
     case 'N':return ymd(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes());
     case 'D':return ymd(d);
-    case 'R':return P.days[d.getDay()]+', '+p2(d.getDate())+' '+'JanFebMarAprMayJunJulAugSepOctNovDec'.substr(d.getMonth()*3,3)+' '+d.getFullYear()+' '+hms(d)+' '+(o<0?'-':'+')+p2(Math.floor(Math.abs(o)/60))+p2(Math.abs(o)%60);
-    case 'I':return b62(Math.floor(d.getTime()/1000),6)+'-'+b62(c.pid,11)+'-'+b62(d.getMilliseconds()*1000+Math.floor(Math.random()*1000),4);
+    case 'R':return P.days[d.getDay()]+', '+p2(d.getDate())+' '+P.months[d.getMonth()]+' '+d.getFullYear()+' '+hms(d)+' '+P.zoneNum(d);
+    case 'I':return D.eximId(d,c.pid);
     case 'S':return P.days[boot.getDay()]+' '+ymd(boot)+' '+hms(boot)+(z?' '+z:'')+'; '+ago(d-boot)}})}
 function show(t,pairs){
   var rc=t[0],home=P.st.home,me=CUR,now={};

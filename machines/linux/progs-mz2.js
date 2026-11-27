@@ -15,14 +15,7 @@ function say(L){if(L.length)P.say(L)}
 function out(s){var L=String(s).split('\n');if(L[L.length-1]==='')L.pop();say(L)}
 function first(n,a){D.progFirst(n,a)}
 function zero(n,w){var w0=w&&w[0]||n;return w0} /* argv[0], as glibc's getopt names the program: the word typed */
-/* run by the path of a link to it (/usr/bin/systemd-umount, a link to systemd-mount): the program is the link's name to itself (argv[0]),
-   whatever file loaded since has put it in place under its own name; a copy is the program it was copied from */
-function byLink(n,a,raw,w){
-  var w0=w&&w[0]||'',b=w0.replace(/^.*\//,'');
-  if(w0.indexOf('/')<0||b===n||!P.has(P.cmds,b)||!P.has(P.paths,b))return false;
-  var x=P.find(w0);if(!x||x.prog||P.find(P.paths[b]+'/'+b)!==x)return false; /* the program's own link by that name (or one to the same file) */
-  P.cmds[b](a,raw,w);return true;
-}
+var byLink=D.byLink; /* run by the path of a link to it (/usr/bin/systemd-umount, a link to systemd-mount): commands.js */
 /* a program of this file: run(args, name, words). What lives in sbin is not found by its name alone on the guest's PATH */
 function prog(names,run){[].concat(names).forEach(function(n){P.command({names:[n],noHelpFlag:true,run:function(a,raw,w){
   var w0=w&&w[0]||'';
@@ -1449,7 +1442,7 @@ function unsSignal(s){ /* lib/signames.c signame_to_signum: a name, SIG before i
   return UNS_SIGS.indexOf(t)>=0;
 }
 function unsWhy(why,num){return why+(/^-\d+$/.test(num)?': Numerical result out of range':'')} /* strtoul_or_err of a negative number */
-function myUid(){var r=P.colonRows('/etc/passwd').filter(function(x){return x[0]===P.st.user})[0];return r?+r[2]:1001}
+function myUid(){var r=P.pwnam(P.st.user);return r?+r[2]:1001}
 function dirWhy(p){var n=findExact(p);if(!n)return P.shut&&P.shut(p)?'Permission denied':'No such file or directory';if(n.type!=='d')return 'Not a directory';return n.prot||!P.may(n,'x')?'Permission denied':null}
 HOOK.unshare=function(a,w){
   var z=zero('unshare',w),d0=bdef('unshare');
