@@ -20,6 +20,8 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   lists the copies of each file and how they differ.
 - A starter machine, `examples/starter/`: a prompt, five commands and one file, commented, to copy for your own.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
+- A machine's file that starts with `site/` (a game of the site's own, say) is loaded from the page, whatever folder
+  the machine is in; `../../site/...` still works from `examples/`, and now from `live/` too.
 
 ## 1.0.0 (unreleased)
 

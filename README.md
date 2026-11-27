@@ -989,13 +989,14 @@ a new `site/games.js`, with a `<script src="site/games.js"></script>` line after
 `site/` lines in `index.html`:
 
 ```js
-Phosphor.later('../../site/games/coin.js',{names:['coin'],path:'/usr/games',
+Phosphor.later('site/games/coin.js',{names:['coin'],path:'/usr/games',
   enabled:function(){return Phosphor.machine==='bsd'},
   man:{what:'toss a coin',syn:'coin',desc:['prints heads or tails.']}});
 ```
 
-The file path is relative to the machine's folder, hence the `../../`. Without `enabled`, the
-game is on every machine.
+A path that starts with `site/` is the site's, from the page, whatever folder the machine is in
+(`examples/` or `live/`); any other path is relative to the machine's folder. (The `../../site/...` of
+1.x still works.) Without `enabled`, the game is on every machine.
 
 ### Removing a game
 
