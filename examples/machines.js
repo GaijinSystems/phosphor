@@ -22,7 +22,7 @@ Phosphor.machines({
   c128:{name:'commodore 128, basic 7.0',year:1986,saves:'own',dir:'examples/c128-1986',files:['c128.css','machine.js','font.js','editor.js','basic.js','disk.js','games.js','files.js','screen.js']},
   bsd:{name:'vax-11/780, 4.3bsd',year:1987,dir:'examples/bsd-1987',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','bsd.css','later.js','commands.js','machine.js','fs.js','wreck.js']},
   dos:{name:'ibm pc/at, ms-dos 3.30',year:1988,dir:'examples/dos-1988',files:['machine.js','games/zork.js','fcb.js','fs.js','commands.js']},
-  vms:{name:'vax-11/785, vax/vms v4.6',year:1988,dir:'examples/vms-1988',files:['later.js','machine.js','fs.js','commands.js','banner.js','wreck.js']},
+  vms:{name:'vax-11/785, vax/vms v4.6',year:1988,dir:'examples/vms-1988',files:['shell.js','later.js','machine.js','fs.js','commands.js','banner.js','wreck.js']},
   bbs:{name:'dial-up bulletin board, 2400 bps',year:1990,saves:'own',dir:'examples/bbs-1990',files:['machine.js','modem.js','bbs.js','dialer.js']},
   irix:{name:'silicon graphics crimson, irix 4.0.5',year:1993,dir:'examples/irix-1993',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','unix/csh.js','irix.css','machine.js','commands.js','fs.js','wreck.js']},
   linux:{name:'kvm virtual server, debian 13',year:new Date().getFullYear(),dir:'examples/linux',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','later.js','machine.js','commands.js','fs.js','wreck.js']}
