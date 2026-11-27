@@ -412,6 +412,8 @@ function Diag(say,name){ /* the messages of one compilation: say(line) prints, t
 function detab(s){var o='';for(var i=0;i<s.length;i++){var c=s.charAt(i);if(c==='\t')o+=' '.repeat(8-o.length%8);else o+=c}return o}
 
 /* the preprocessor: files is a function name -> lines or null; it gives the tokens, or null after an error */
+var WORK=33554432; /* the most the preprocessor reads through #include in one compilation (bytes and lines): ours, a bound on the work
+   (a header of 1.3 MB that includes itself: 25 deep, not 200; 2000 entries of a 15 KB guarded header still fit) */
 function preprocess(mainName,files,opts,diag){
   var macros=Object.create(null),out=[],now=new Date();
   function mkBody(text,file,ln){var B=lexLine(text,file,ln,diag,null),L=B[B.length-1],tr=L?L.ta||'':text;if(L)delete L.ta;return {body:B,trail:tr}} /* a #define's text: its tokens, and the blanks that end it */
@@ -421,12 +423,12 @@ function preprocess(mainName,files,opts,diag){
   (opts.defs||[]).forEach(function(d){var m=/^([A-Za-z_]\w*)(?:=(.*))?$/.exec(d);if(m)def(m[1],m[2]===undefined?'1':m[2])});
   (opts.undefs||[]).forEach(function(u){delete macros[u]});
   var krNoP=null,krLast=''; /* /usr/lib/cpp: a macro with arguments named with no ( after it (where), the last macro it replaced */
-  var depth=0,entered=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
+  var depth=0,deep=0,work=0,krOpen=0,krMis=false,krEat=null,krUnt=false; /* krMis: /usr/lib/cpp met a macro call it could not take (argument mismatch, unterminated);
      krEat: that #if's text, its macros replaced; krUnt: an unterminated call */
   function openQ(x){var q=null;for(var k=0;k<x.length;k++){var c=x.charAt(k);if(q){if(c==='\\')k++;else if(c===q)q=null}else if(c==='"'||c==="'")q=c;else if(c==='/'&&x.charAt(k+1)==='*'){var e=x.indexOf('*/',k+2);if(e<0)return false;k=e+1}}return !!q} /* the line ends in a string or character constant */
   function cmtEnd(x,c){var q=null;for(var k=0;k<x.length;k++){var ch=x.charAt(k);if(c){if(x.substr(k,2)==='*/'){c=false;k++}}else if(q){if(ch==='\\')k++;else if(ch===q)q=null}else if(ch==='"'||ch==="'")q=ch;else if(x.substr(k,2)==='/*'){c=true;k++}}return c} /* the line ends inside a comment (one open at its start: c) */
   function doFile(name,lines,shown,kname){ /* kname: the name /usr/lib/cpp gives it ("./x.h" for one found beside its includer) */
-    ++depth;entered++;
+    ++depth;
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
     function live(){return cond.every(function(c){return c.on})}
     function flush(){if(chunk.length){var X=expand(chunk,{}),bl=-1,ba=0,bu=0;if(opts.kr)X.forEach(function(t){var o=t.line;if(o!==bl){bl=o;ba=bu}t.line+=ba;if(t.mx&&t.t==='str'&&t.v.indexOf('\x01')>=0)bu+=t.v.split('\x01').length-1});lnOff+=bu;out.push.apply(out,X);chunk=[]}} /* -cckr: a
@@ -509,13 +511,18 @@ function preprocess(mainName,files,opts,diag){
           var hm=/^<([^>]+)>/.exec(rest)||/^"([^"]+)"/.exec(rest);
           if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),{}).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
           if(!hm){if(opts.kr)diag.kre(kn,rest?ln:ln+1,'bad include syntax');else diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
-          if(depth>=(opts.kr?40:200)||entered>=1000){diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* acpp: 200 files deep, the
-            message at the #include's line (realout/inc.out: a file that includes itself). One that includes itself twice the real acpp goes
-            through 2^200 times, the message at each; here no more than 1000 files are read in all, an #include after that given the
-            message (unverified (source): a number of our own). -cckr: /usr/lib/cpp goes 30 deep and says "too much pushback" and
-            "Unreasonable include nesting" (realout/inc2.out); not modelled, the depth kept at 40 */
+          if(depth>=(opts.kr?40:200)||deep>=1000){deep++;diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* acpp: 200 files
+            deep, the message at the #include's line (bsf-irix/realout/inc.out: a file that includes itself). One that includes itself twice
+            the real acpp goes through 2^200 times, the message at each; here after 1000 of them every #include is given it (unverified
+            (source): a number of our own). The real one takes any number of files that stay in that depth: a header with an include guard
+            entered 2000 times, or one with no guard 1500 times (bs2f-vi/realout/guard.out). -cckr: /usr/lib/cpp goes 30 deep and says
+            "too much pushback" and "Unreasonable include nesting" (bsf-irix/realout/inc2.out); not modelled, the depth kept at 40 */
           var got=files(hm[1],hm[0].charAt(0)==='<',path);
           if(!got){if(opts.kr)diag.kre(kn,ln+1,"Can't find include file "+hm[1]);else diag.cpp(name,ln,hm[1]+': No such file or directory');continue} /* /usr/lib/cpp: the line after the #include */
+          var sz=got.lines.length;for(var gi=0;gi<got.lines.length;gi++)sz+=got.lines[gi].length;
+          if(work+sz>WORK){deep++;diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* no more than WORK bytes read through
+            #include in all (a large header that includes itself 200 deep); the message ours, unverified (source) */
+          work+=sz;
           var kf=(got.dot?'./':'')+got.name,sf=opts.kr?kf:got.name; /* /usr/lib/cpp names one found beside its includer "./x.h" in its listing, and so does ccom (f19-irix/realout/a5.out) */
           if(opts.lmarks||opts.marks)out.push({t:'mark',inc:1,file:sf,line:1,from:ln}); /* the listing: "# 1 "file"", and after it "# N "x.c"": acpp's N the #include line, then an empty line for it; cpp's the line after (the real ones under qemu-irix, f19-irix/realout/a1.out, a2.out, a5.out) */
           doFile(got.name,got.lines,sf,kf);
@@ -2021,6 +2028,7 @@ lib('write','i',function*(a,X){
   else{ /* the file: a gap before where it writes filled with zero bytes; what goes past FMAX does not fit: what does is written (the count),
            none of it -1 and ENOSPC, as on a full disk; the engine refusing it (the file made read-only since): -1, ENOSPC too */
     var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;
+    if(!n)return 0; /* nothing to write: 0, wherever the offset is */
     if(o.pos+s.length>FMAX){s=s.slice(0,Math.max(0,FMAX-o.pos));n=s.length;if(!n){X.errno=28;return -1}}
     if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);
     if(!X.putStr(o.name,t)){X.errno=28;return -1}
@@ -2264,7 +2272,7 @@ lib('setvbuf','i',function(a,X){var t=V(a,2),o=V(a,0)===X.iob(1);if(X.badbuf[V(a
 lib('setbuf','v',function(a,X){if(V(a,0)===X.iob(1)){X.drop();X.lbuf=X.nbf=!V(a,1);X.fbf=false}}); /* a buffer of its own: a terminal's line-buffered still */
 lib('fileno','i',function(a,X){var f=X.file(V(a,0));return f?f.fd:-1});
 lib('fread','i',function*(a,X){var n=V(a,1)*V(a,2),k=0;for(;k<n;k++){var c=yield* X.getc(V(a,3));if(c<0)break;X.M.S8(V(a,0)+k,c)}return V(a,1)?Math.floor(k/V(a,1)):0},true);
-lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));X.fout(V(a,3),s);return V(a,2)});
+lib('fwrite','i',function(a,X){var s='';for(var k=0;k<V(a,1)*V(a,2);k++)s+=String.fromCharCode(X.M.L8(V(a,0)+k));return X.fout(V(a,3),s)?V(a,2):0}); /* past what the file holds (fout): none of it */
 lib('perror','v',function(a,X){var s=V(a,0)?X.M.str(V(a,0)):'';X.err((s?s+': ':'')+(errText(X.errno)||'Unknown error')+'\n')});
 /* ---------- more of libc.a: strings and memory, numbers, the random number generators, searching, locales ---------- */
 /* strcasecmp and strncasecmp: the difference of the first two characters that differ once lower case, ISO 8859-1's letters too, as
@@ -3351,7 +3359,8 @@ function run(prog,words,node){
       f.buf=how==='s'&&f.buf.length>s.length?'\0'+f.buf.slice(s.length+1):f.buf.slice(s.length);
       return true;
     }
-    if((f.at!==undefined?f.at:f.ov?f.text.length-f.buf.length:f.text.length)+s.length>FMAX){ /* past what a file holds here (FMAX): stdio's
+    if(!f.pipe&&f.pcmd===undefined&&!f.nowr&&(f.at!==undefined?f.at:f.ov?f.text.length-f.buf.length:f.text.length)+s.length>FMAX){ /* past what a
+      file holds here (FMAX; a file's stream only: a pipe's, popen's or fdopen's on a descriptor that cannot write never runs out of room): stdio's
       write of its buffer fails (ENOSPC), what was in it lost; the call gives EOF and fclose -1. Unverified (source): the real one's putc takes
       the character into its buffer and only the write that empties it fails */
       if(f.at===undefined&&!f.ov&&f.text.length<=FMAX)f.text+=s.slice(0,FMAX+1-f.text.length); /* the engine's own "No space left on device" when it is written */

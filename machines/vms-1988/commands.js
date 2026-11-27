@@ -1334,7 +1334,7 @@ function systemD(e){return bypass()||!(e.node.type==='d'||e.typ==='dir'||e.name=
    132 (r7-vms/vax/f18a.lpt). /FLAG, /BURST and /TRAILER pages are banner.js's (r7-vms/vax/f18d.lpt, g1d.lpt, g1bf1-3.lpt) */
 var LPKEY='vms/lpa0',LPMAX=262144,LP=null;
 function lpText(){if(LP===null){var s=P.saved(LPKEY);LP=typeof s==='string'?s:''}return LP}
-function lpTail(s,max){if(s.length<=max)return s;var j=s.indexOf('\f',s.length-LPMAX);return s.slice(j>=0?j:s.length-LPMAX)} /* past max: the last LPMAX's pages */
+function lpTail(s,max){if(s.length<=max)return s;var j=s.indexOf('\f',s.length-max);return s.slice(j>=0?j:s.length-max)} /* past max: the last max's pages */
 function lpOut(s){
   LP=lpTail(lpText()+s,LPMAX); /* the oldest pages go, past what the browser is asked to keep */
   if(P.profile.persist!==false)P.save(LPKEY,LP);
@@ -1836,7 +1836,7 @@ function evaluate(src,ifs){ /* the value, or undefined after saying why; ifs: IF
     if(m[4]&&up(m[4])==='THEN'&&last&&(last.op===undefined||last.op===')')){stop=x;rest=src.slice(re.lastIndex);break} /* elsewhere too the expression ends there: IF 1 THEN WRITE SYS$OUTPUT "C" THEN writes C (VAX/VMS V4.6) */
     if(op&&!CMPOP.test(op)&&!/^\.(NOT|AND|OR)\.$/.test(op)){err('%DCL-W-IVOPER, unrecognized operator in expression - check spelling and syntax',' \\'+op+'\\');return undefined}
     if(m[7]!==undefined){var y7=lookupSym(m[7]);T.push({s:y7?String(y7.v):'',x:x});i=re.lastIndex;continue} /* ''NAME' outside quotes: its value, a string (VAX/VMS V4.6: Y = "SUBST", X = ''Y' gives X = "SUBST"; WRITE SYS$OUTPUT ''Y' SUBST, r7-vms/vax/f17c.txt) */
-    T.push(m[1]!==undefined?{n:parseInt(m[1],10)|0}:m[2]!==undefined?{n:parseInt(m[2],16)|0}:m[3]!==undefined?{s:m[3].replace(/""/g,'"')}:m[4]!==undefined?{id:m[4]}:{op:op||m[6]});
+    T.push(m[1]!==undefined?{n:parseInt(m[1],10)|0}:m[2]!==undefined?{n:parseInt(m[2],16)|0}:m[3]!==undefined?{s:m[3].replace(/""/g,'"'),lit:true}:m[4]!==undefined?{id:m[4]}:{op:op||m[6]});
     T[T.length-1].x=x;
     i=re.lastIndex;
   }
@@ -1846,7 +1846,8 @@ function evaluate(src,ifs){ /* the value, or undefined after saying why; ifs: IF
     var t=T[k++];
     if(!t){fail=fail||true;return 0}
     if(t.n!==undefined)return t.n;
-    if(t.s!==undefined)return fits(t.s);
+    if(t.s!==undefined)return t.lit?t.s:fits(t.s); /* a "string" is in the line already: not counted again (VAX/VMS V4.6: X=F$LENGTH("<180 A>")+ - ... over five
+      lines, 896 characters with five strings of 180 and 110, is 830; bs2f-vi, r7-vms/vax/bvi2.txt) */
     if(t.id!==undefined){
       if(/^F\$/i.test(t.id)&&T[k]&&T[k].op==='(')return fits(lexical(t.id));
       var y=lookupSym(t.id);if(!y){if(!fail)symErr(t.id);fail='said';return 0}return fits(y.v);
