@@ -755,6 +755,8 @@ function compileUnit(toks,diag,unitName){
   var okAt=0,lost=0; /* lost: accom gave up a block it had begun (its declarations); at the function's end it says goodbye */
   var rdTk=null,usz=0,sOpen=[],idl=0; /* usz: -cckr, "unknown size"s owed (enumSpec); sOpen: the structs/unions whose member lists are being read;
     idl: accom, identifier lists (K&R) since the last function definition (funcDef) */
+  var uStk=[],uErr=[],kSo=0; /* -cckr: what enums left open put on ccom's argument stack (enumSpec, uCount), where their errors were, and ccom's
+    strucoff at file level (an enum left open leaves its counter there) */
   var strErr=false,MTS='Missing trailing ; in struct/union element list'; /* -cckr: a struct left open by a syntax error in its members */
   var INCX='Incomplete external data declaration (missing storage class) or function definition missing () before {function body}';
   function la(){var t=pk();return t.t==='str'?Object.assign({},t,{pt:true}):t} /* accom: where it stands at the lookahead (a string at its quote) */
@@ -811,7 +813,8 @@ function compileUnit(toks,diag,unitName){
     if(isOp('{')){
       S=tag&&Object.prototype.hasOwnProperty.call(tags[tags.length-1],tag)?tags[tags.length-1][tag]:null;
       if(!S||S.done){S={k:'s',tag:tag,uni:uni,fields:[],sz:0,al:1,done:false};if(tag)tags[tags.length-1][tag]=S}
-      p++;sOpen.push(tag);try{
+      p++;sOpen.push({tag:tag,so:sOpen.length?sOpen[sOpen.length-1].b():kSo,b:function(){return bit||0}});try{ /* so: the strucoff ccom's
+        bstruct() pushes: the enclosing struct's offset in bits so far, at file level what is left there (enumSpec) */
       var bit=0; /* where the next member goes, in bits from the start */
       mem:while(!isOp('}')){
         var sp=specs();if(!sp){if(diag.kr)strErr=true;syn()} /* -cckr: ccom's member list has no "error": it leaves the struct open (below) */
@@ -864,12 +867,12 @@ function compileUnit(toks,diag,unitName){
   function enumSpec(){
     var tag=pk().t==='id'&&!KW[pk().v]?nx().v:null;
     if(acc('{')){
-      var v=0,nm=0;
+      var v=0,nm=0,mo=[];
       try{
       while(!isOp('}')){
         var t=nx();if(t.t!=='id')syn(t);
         if(acc('='))v=constInt(condExpr(),t);
-        scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;nm++;
+        scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;nm++;mo.push(t.v);
         if(!acc(','))break;
         if(isOp('}')&&!diag.kr)diag.at(pk(),314,null,true); /* accom (g2-irix/realout/u11-A.out) */
       }
@@ -881,8 +884,14 @@ function compileUnit(toks,diag,unitName){
         bfcode(): two tsize() of every entry, -1 too) says "unknown size" once plus twice for each open enum or struct tag and each member
         taken (their size is still 0), twice for each -1, nothing for the three numbers (empty symbol slots) or complete struct members.
         Each open enum adds its own; a declaration of a function with no prototype at file level empties the stack first (declaration()).
-        g3-irixcc/realout/v1-v13-K.out, g5-irix/realout/c1-c27, s1-s4, d6-d12-K.out */
-        if(e instanceof SynErr&&diag.kr&&scopes.length===1)usz+=3*nm+(tag?3:2)+sOpen.reduce(function(a,t){return a+(t?3:2)},0);
+        g3-irixcc/realout/v1-v13-K.out, g5-irix/realout/c1-c27, s1-s4, d6-d12-K.out. The pushed strucoff is a symbol slot to oalloc() too:
+        the enclosing struct's offset in bits (char a[337] before the enum: 2696), at file level the counter an earlier enum left open stopped
+        at; when a symbol is there it counts as its kind does (uCount; g6-irix/realout/n*, k*, m*, w*-K.out) */
+        if(e instanceof SynErr&&diag.kr&&scopes.length===1){
+          sOpen.forEach(function(o){uStk.push({v:o.so},{k:o.tag?'u':'m'})});
+          uStk.push({v:sOpen.length?sOpen[sOpen.length-1].b():kSo},{k:tag?'u':'m'});mo.forEach(function(n){uStk.push({k:'u'});scopes[0][n].open=true});
+          uErr.push({at:p,lv:sOpen.length+1});kSo=v;usz=uStk.length;
+        }
         throw e;
       }
       if(tag)tags[tags.length-1][tag]={k:'i',sz:4,u:false,n:'int',en:true};
@@ -1420,7 +1429,7 @@ function compileUnit(toks,diag,unitName){
     is not empty (its own identifier list, or what an enum left open by an error put there) is "Function declarator looks like function call",
     at the token after the declarator, and the stack is emptied (the real one under qemu-irix, g5-irix/realout/d1-d12-K.out, c1, c11, c18,
     c23, c27; ccom's code at 0x402130, traced with gdb: g5-irix/trace.sh) */
-    if(d.type.k==='fn'&&!d.type.proto&&(diag.kr&&usz||d.params&&d.params.knr&&d.params.names.length)){diag.at(pk(),'Function declarator looks like function call');usz=0} /* accom
+    if(d.type.k==='fn'&&!d.type.proto&&(diag.kr&&usz||d.params&&d.params.knr&&d.params.names.length)){diag.at(pk(),'Function declarator looks like function call');usz=0;uStk=[]} /* accom
       too for an identifier list (g5-irix/realout/d1-A.out, d2-A.out, a1-a10-A.out) */
   }
   function declErr(){ /* -cckr: ccom's "error" in place of a declarator after a declaration's type: with a ; there it takes error ; as a declarator
@@ -1476,6 +1485,55 @@ function compileUnit(toks,diag,unitName){
     count=one(ty,0,false);
     return {items:items,count:count};
   }
+  function uCount(){ /* -cckr: the "unknown size"s at a function's { from what enums left open put on the argument stack (enumSpec): 3 for each
+    entry whose size is unknown (1 from oalloc(), 2 from bfcode()), 2 for each -1. A pushed strucoff is a slot of ccom's symbol table:
+    traced in the real ccom under qemu-irix with gdb (g6-irix/trace2.sh, g5.gdb, g9.gdb): 5000 slots, a name's slot its interned string's
+    address modulo 5000 (then the next free one: ordinary, member and tag names apart); the strings are laid end to end, each first spelling of
+    a name in the order read, the first at slot 2696 when the file name has up to 7 characters, 8 further for each 8 more. Left there: file
+    level names, tags and members, functions called undeclared; names local to a function or a prototype are gone at its end. What a slot
+    holds gives: nothing for an empty slot, a complete type, a pointer or an array of either; unknown size for a name only read so far (after
+    the error), an incomplete tag (the open ones too) or the open enum's members; for a function tsize()'s compiler error, and with errors
+    before it "goodbye" after the oalloc() ones before it (g6-irix/realout/n*, u*, y*, k*, m*, b*, p1, w*, h399, fn338xx-K.out). Not here:
+    slots past 5000 (outside the table; real ccom reads whatever is there and from about 4000 bytes dies), names past the first 8192
+    bytes of strings (another block), and a file that includes a system header: the messages here are made with the shorter header text
+    of HDR, not the names the real header puts in the table (with <stdio.h> they fill slots 2696-3212: g6-irix/out/h337.stab) */
+    var tab=null,n=0,o=0;
+    for(var i=0;i<uStk.length;i++){var e=uStk[i],k;
+      if(e.v!=null){if(e.v<0||e.v>=5000)continue;tab=tab||uSlots()||[];k=tab[e.v];if(k==='f')return {n:o,f:true}}else k=e.k;
+      if(k==='u'){n+=3;o++}else if(k==='m')n+=2;
+    }
+    return {n:n};
+  }
+  function uKind(s){if(!s)return 'u';if(s.kind==='enumc')return s.open?'u':'z';var t=s.type;if(!t)return 'z';if(t.k==='fn')return 'f';while(t.k==='a')t=t.of;return t.k==='s'&&!t.done?'u':'z'}
+  function uSlots(){ /* uCount: what each symbol slot holds at the { (toks before p): 'u' unknown size, 'f' a function, 'z' anything else */
+    var L=unitName.length,base=2688+8*Math.ceil((L+1)/8),off=0,at={},tab=[],has={},st=[],par=0,brk=0,ef=-1,ea=-1,knr=false,fp=false;
+    for(var i=0;i<p;i++){var t=toks[i],pv=toks[i-1],e=uErr.filter(function(x){return x.at===i})[0];
+      if(t.file&&t.file.indexOf('/usr/include/')===0&&HDR[t.file.slice(13)]!==undefined)return null;
+      if(e&&ef<0){ef=Math.max(0,st.length-e.lv);ea=i}
+      if(t.t==='op'){
+        if(t.v==='{'){var q=pv&&pv.t==='id'&&!KW[pv.v]?toks[i-2]:pv,ag=q&&q.t==='id'&&/^(struct|union|enum)$/.test(q.v);
+          st.push(ag?(q.v==='enum'?'e':'s'):pv&&pv.v==='='||st[st.length-1]==='i'?'i':'b');knr=false}
+        else if(t.v==='}'){st.pop();if(ef>=0&&st.length<=ef)ef=-1}
+        else if(t.v==='('){if(!par++)fp=!!pv&&pv.t==='id'&&!KW[pv.v]}
+        else if(t.v===')'){par--;if(!par&&fp&&!st.length&&toks[i+1]&&toks[i+1].t==='id')knr=true} /* f(x) int x; {: its parameters */
+        else if(t.v==='[')brk++;else if(t.v===']')brk--;
+        else if(t.v===';'&&!st.length&&!knr)par=brk=0;
+        continue;
+      }
+      if(t.t!=='id'||KW[t.v])continue;
+      var nm=t.v;if(at[nm]==null){if(off+nm.length+1>8192)break;at[nm]=base+off;off+=nm.length+1}
+      var tg=pv&&pv.t==='id'&&/^(struct|union|enum)$/.test(pv.v),top=st[st.length-1],ns,k,g=scopes[0][nm];
+      if(st.indexOf('b')>=0){if(tg||!g||g.kind!=='fn')continue;ns='o';k='f'}
+      else if(tg){var S=Object.prototype.hasOwnProperty.call(tags[0],nm)?tags[0][nm]:null;ns='t';k=!S||S.k==='s'&&!S.done?'u':'z'}
+      else if(ef>=0){ns='o';k=i===ea?'z':uKind(g)} /* the name at the error becomes an extern int (g6-irix/realout/m3-K.out) */
+      else if(knr||par>0||brk>0){if(knr||!g)continue;ns='o';k=uKind(g)} /* parameters gone; a name declared in parentheses, (*fp)() */
+      else if(top==='s'){if(g&&g.kind==='typedef'&&!/^[;,:[)]$/.test((toks[i+1]||{}).v))continue;ns='m';k='z'}
+      else{ns='o';k=uKind(g)}
+      if(has[ns+' '+nm])continue;
+      var h=at[nm]%5000,c=0;while(tab[h]&&c++<5000)h=(h+1)%5000;tab[h]=k;has[ns+' '+nm]=1;
+    }
+    return tab;
+  }
   function funcDef(d,sp){
     var ty=d.type,ps=d.params||{types:[],names:[],tks:[]};
     var kt={},kx=[];
@@ -1503,7 +1561,7 @@ function compileUnit(toks,diag,unitName){
       if(ty.knr&&pt.k==='f'&&pt.sz===4)l.fromDouble=true; /* a K&R float parameter came as a double */
       F.params.push(l);scopes[scopes.length-1][n]=l;
     });
-    if(diag.kr&&usz&&isOp('{')){for(var ui=0;ui<usz;ui++)diag.at(pk(),114);usz=0}
+    if(diag.kr&&usz&&isOp('{')){var uc=uCount();for(var ui=0;ui<uc.n;ui++)diag.at(pk(),114);usz=0;uStk=[];if(uc.f){diag.fatal(pk(),'cannot recover from earlier errors: goodbye!');throw new Stop()}}
     if(!diag.kr){if(idl>1&&isOp('{'))diag.at(pk(),'Too many indentifier lists in the definition of function '+d.name);idl=0} /* accom: more than one
       identifier list since the last definition (declarations', the definition's own), at its {; its spelling (g5-irix/realout/d2, a1-a5, a7-a10-A.out) */
     U.order.push({fn:F});F.l0=pk().line;F.body=block(false);if(lost){diag.fatal(toks[p-1],'cannot recover from earlier errors: goodbye!');throw new Stop()} /* accom: a block given up (above) and its function then ended (g2-irix/realout/h12-A.out, z5, z6, z9, z10) */
