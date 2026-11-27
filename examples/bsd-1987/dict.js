@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "bsd-1987", 4.3BSD's /usr/dict/words, byte for byte (24259 words, 198596 bytes, sum 03372 as the
    real system reports it), for look. Stored front-coded: each word is a letter, A for none, B for one and so on, saying how much it
-   shares with the word before, then the rest of it. It is V7's list (machines/v7-1979/games/dict.js) with 4.3BSD's changes; from
+   shares with the word before, then the rest of it. It is V7's list (examples/v7-1979/games/dict.js) with 4.3BSD's changes; from
    the 4.3BSD distribution, under this notice:
 
 Copyright(C) Caldera International Inc. 2001-2002. All rights reserved.

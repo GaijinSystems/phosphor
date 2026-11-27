@@ -1,6 +1,6 @@
 /* PHOSPHOR-9 terminal: machine "trs80-1981", the Model III's BASIC: Level II in the ROM, and Disk BASIC on top of
    it once TRSDOS has loaded it. A new interpreter, written for this terminal on the pattern of the Apple IIe's
-   Applesoft one (machines/apple2-1984/basic.js), to behave as the Model III's does: its keywords, its LIST, its
+   Applesoft one (examples/apple2-1984/basic.js), to behave as the Model III's does: its keywords, its LIST, its
    three kinds of number and its messages, checked against a Model III in the xtrs and MAME emulators. No Microsoft
    or Tandy code is in it.
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
