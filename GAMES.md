@@ -63,8 +63,8 @@ behave like the real one; the tables say which.
 | `trek` | Star Trek |
 | `zork` | Dungeon, which is what `zork` was on the 4.3BSD tape: V2.0a, its own text from the tape and the game from New Mexico Tech's FORTRAN of V2.0a, the nearest that survives, without that site's additions (no Puzzle Room; 560 points) |
 
-**VAX/VMS**, `RUN [GAMES]name`, or the name on its own (`DIR [GAMES]` lists them; all six answer to their names,
-though `LOGIN.COM` defines only four of them as foreign commands):
+**VAX/VMS**, `RUN [GAMES]name`, or the name on its own (`DIR [GAMES]` lists them; `LOGIN.COM` defines all six as
+foreign commands):
 
 | Game | |
 |---|---|
