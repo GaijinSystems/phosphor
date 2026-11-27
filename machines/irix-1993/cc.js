@@ -519,9 +519,9 @@ function preprocess(mainName,files,opts,diag){
             "too much pushback" and "Unreasonable include nesting" (bsf-irix/realout/inc2.out); not modelled, the depth kept at 40 */
           var got=files(hm[1],hm[0].charAt(0)==='<',path);
           if(!got){if(opts.kr)diag.kre(kn,ln+1,"Can't find include file "+hm[1]);else diag.cpp(name,ln,hm[1]+': No such file or directory');continue} /* /usr/lib/cpp: the line after the #include */
-          var sz=got.lines.length;for(var gi=0;gi<got.lines.length;gi++)sz+=got.lines[gi].length;
+          var sz=256+got.lines.length;for(var gi=0;gi<got.lines.length;gi++)sz+=got.lines[gi].length;
           if(work+sz>WORK){deep++;diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* no more than WORK bytes read through
-            #include in all (a large header that includes itself 200 deep); the message ours, unverified (source) */
+            #include in all, each file entered counted as 256 more (a large header that includes itself 200 deep, or an empty one entered millions of times); the message ours, unverified (source) */
           work+=sz;
           var kf=(got.dot?'./':'')+got.name,sf=opts.kr?kf:got.name; /* /usr/lib/cpp names one found beside its includer "./x.h" in its listing, and so does ccom (f19-irix/realout/a5.out) */
           if(opts.lmarks||opts.marks)out.push({t:'mark',inc:1,file:sf,line:1,from:ln}); /* the listing: "# 1 "file"", and after it "# N "x.c"": acpp's N the #include line, then an empty line for it; cpp's the line after (the real ones under qemu-irix, f19-irix/realout/a1.out, a2.out, a5.out) */
@@ -3359,6 +3359,9 @@ function run(prog,words,node){
       f.buf=how==='s'&&f.buf.length>s.length?'\0'+f.buf.slice(s.length+1):f.buf.slice(s.length);
       return true;
     }
+    if(f.nowr&&!f.pipe&&f.pcmd===undefined)return true; /* fdopen's on a descriptor that cannot write: its flush throws the text away, so nothing is kept */
+    if((f.pipe||f.pcmd!==undefined)&&f.text.length+s.length>4*FMAX){f.bad=true;X.errno=28;return false} /* a pipe's or popen's: kept until it is handed on, so
+      no more than 4*FMAX of it (the sim's own bound, unverified (source): a real one's writer blocks until the reader takes it) */
     if(!f.pipe&&f.pcmd===undefined&&!f.nowr&&(f.at!==undefined?f.at:f.ov?f.text.length-f.buf.length:f.text.length)+s.length>FMAX){ /* past what a
       file holds here (FMAX; a file's stream only: a pipe's, popen's or fdopen's on a descriptor that cannot write never runs out of room): stdio's
       write of its buffer fails (ENOSPC), what was in it lost; the call gives EOF and fclose -1. Unverified (source): the real one's putc takes
