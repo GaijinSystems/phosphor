@@ -18,7 +18,7 @@
 'use strict';
 
 /* ---------- accom's messages, by number (its message table) ---------- */
-var MSG={4:'%s undefined',156:'unsupported character escape \\%s, using %s',51:'illegal character: %s (octal)',314:'Trailing comma in enumeration is illegal: accepted as extension (ANSI C 3.5.2.2)',111:'undeclared initializer name %s',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
+var MSG={4:'%s undefined',308:'variable in outer block of function renames parameter %s',75:'loop not entered at top',100:'statement not reached',156:'unsupported character escape \\%s, using %s',51:'illegal character: %s (octal)',314:'Trailing comma in enumeration is illegal: accepted as extension (ANSI C 3.5.2.2)',111:'undeclared initializer name %s',18:"can't take & of %s",20:'case not in switch',23:'integer constant expected',29:'default not inside switch',31:'integer division by 0',
   33:'duplicate case in switch, %d',34:'duplicate default in switch',36:'empty character constant illegal(ANSI 3.1.3.4)',50:'illegal break',53:'illegal combination of pointer and integer, op %s',
   55:'illegal continue',58:'illegal function',60:'illegal indirection',61:'illegal initialization',63:'illegal member use: %s',66:'illegal pointer combination',67:'illegal pointer subtraction',
   76:'member of structure or union required',85:'null dimension',89:'operands of %s have 1) incompatible types or 2) disallowed type(s)',90:'pointer required',96:'redeclaration of %s',
@@ -429,7 +429,8 @@ function preprocess(mainName,files,opts,diag){
     if(++depth>40){diag.cpp(name,1,'macro or #include recursion too deep');depth--;return}
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
     function live(){return cond.every(function(c){return c.on})}
-    function flush(){if(chunk.length){out.push.apply(out,expand(chunk,{}));chunk=[]}}
+    function flush(){if(chunk.length){var X=expand(chunk,{}),bl=-1,ba=0,bu=0;if(opts.kr)X.forEach(function(t){var o=t.line;if(o!==bl){bl=o;ba=bu}t.line+=ba;if(t.mx&&t.t==='str'&&t.v.indexOf('\x01')>=0)bu+=t.v.split('\x01').length-1});lnOff+=bu;out.push.apply(out,X);chunk=[]}} /* -cckr: a
+      #define's string that goes on past a \ (below) puts its line breaks back where it is used: the lines after it count them again (x4c-KE.out, x4d) */
     var inComment=false,cline=0,eat=false,wasOn=true,prevLn=0,offAt=0,lnOff=0,cmn=0,kcm=0,krRs=false,krMang=false; /* cmn: line breaks so far inside comments; krMang: the next line gets quotes (#line) */
     /* /usr/lib/cpp (cc -cckr) reads an #if with yacc: a syntax error makes it true (yyparse gives 1). "defined" with no name before the end of
        the line leaves the lines after it skipped as well (yylex.c raises flslvl until a name comes), up to the next #endif or #else. After a
@@ -450,6 +451,9 @@ function preprocess(mainName,files,opts,diag){
           if(openQ(text)&&/(^|[^\\])(\\\\)*\\$/.test(text)){text=text.slice(0,-1)+'\x01'+lines[i++];continue}
           break;
         }
+        if(opts.kr&&!inComment&&/^\s*#\s*define\b/.test(text)&&openQ(text)&&/(^|[^\\])(\\\\)*\\$/.test(text)){text=text.slice(0,-1)+'\x01'+lines[i++];lnOff--;continue} /* -cckr: a
+          #define's string going on past a \ keeps the \ and the line break in the macro's text; /usr/lib/cpp writes one line for the #define and
+          counts one line fewer from there (g2-irix/realout/x4-KE.out; g3-irixcc/realout/x4c-KE.out, x4d-KE.out) */
         if(!opts.kr&&cmtEnd(text,inComment))break; /* acpp: a \ at the end of a line inside a comment joins nothing: the comment's line
           break stays (g2-irix/realout/x6-AE.out) */
         text=text.slice(0,-1)+lines[i++];
@@ -716,20 +720,31 @@ function decode(s){ /* escapes: the bytes */
 function compileUnit(toks,diag,unitName){
   if(diag.kr)for(var k0=0;k0<toks.length;k0++){var t0=toks[k0]; /* ccom takes a \ or a # as a name ("undeclared initializer name \", "... #": f19-irix/realout/a3.out, c2.out); ## is two of them */
     if(t0.t==='op'&&(t0.v==='\\'||t0.v==='#'))t0.t='id';
-    else if(t0.t==='op'&&t0.v==='##'){toks.splice(k0,1,Object.assign({},t0,{t:'id',v:'#'}),Object.assign({},t0,{t:'id',v:'#',col:t0.col+1,kc:t0.kc!=null?t0.kc+1:t0.kc,wt:'',ws:false}))}}
+    else if(t0.t==='op'&&t0.v==='##'){toks.splice(k0,1,Object.assign({},t0,{t:'id',v:'#'}),Object.assign({},t0,{t:'id',v:'#',col:t0.col+1,kc:t0.kc!=null?t0.kc+1:t0.kc,wt:'',ws:false}))}
+    else if(t0.t==='op'&&t0.v==='`'&&t0.kt!=null){ /* ccom: pcc's GCOS BCD constant, read up to the next ` or the line's end: its errors when it is
+        read, there, and then an ICON (the real one under qemu-irix: g3-irixcc/realout/b1-b8-K.out, g2-irix/realout/h38-K.out) */
+      var bl=t0.kt,e0=bl.indexOf('`',t0.kc+1),bn=e0<0,be=bn?bl.length:e0,BM=[],j0=k0+1;
+      if(bn)BM.push('newline in BCD constant');if(be-t0.kc-1>6)BM.push('BCD constant exceeds 6 characters');BM.push('gcos BCD constant illegal');
+      while(j0<toks.length&&toks[j0].file===t0.file&&toks[j0].line===t0.line&&toks[j0].kt===bl)j0++;
+      var BR=bn?[]:lexLine(bl.slice(be+1),t0.file,t0.line,diag,t0.src);BR.forEach(function(q){q.kt=bl;q.kc=be+1+q.col;q.col=q.kc});
+      toks.splice.apply(toks,[k0,j0-k0,Object.assign({},t0,{t:'pnum',v:'0',kc:be,col:be,bcd:BM})].concat(BR));
+      if(bn){for(var j1=k0+1;j1<toks.length;j1++)if(toks[j1].file===t0.file)toks[j1]=Object.assign({},toks[j1],{line:toks[j1].line-1});if(toks.eofLine)toks.eofLine--} /* the line
+        break it read is not counted: ccom's numbers after it are one less (b3-K.out, b7, b8) */
+    }}
   else toks.forEach(illCh);
   function illCh(t){ /* accom: a \ or @ is "illegal character" (warning 51) when its reader comes to it, and then a name of that character;
                         a ` stops it: "Internal: yylex error" (the real one under qemu-irix: g2-irix/realout/z7-A.out, z8-A.out, h37-A.out, h38-A.out) */
     if(t.t==='op'&&(t.v==='\\'||t.v==='@')){t.t='id';t.ill=true}else if(t.t==='op'&&t.v==='`')t.yyl=true}
   function lexd(t){ /* accom has read up to t: the warnings for what it met on the way */
+    if(t.bcd){var bm=t.bcd;t.bcd=null;bm.forEach(function(m){diag.at(t,m)})} /* ccom: a BCD constant's errors (above) */
     if(t.ill){t.ill=false;diag.at(t,51,[t.v.charCodeAt(0).toString(8).padStart(3,'0')],true)}
     if(t.yyl){diag.fatal(t,'accom: Internal: yylex error, character '+t.v.charCodeAt(0).toString(8).padStart(3,'0')+' (octal)');throw new Stop()}
   }
   var p=0,EOF={t:'eof',v:'',file:unitName,line:toks.length?toks[toks.length-1].line:1,col:0,src:null};
   if(toks.length){var lt=toks[toks.length-1];EOF.src=lt.src;EOF.col=lt.src?lt.src.length:0;if(lt.kt!=null){EOF.kt=lt.kt;EOF.kc=lt.kt.length}}
   if(toks.eofLine)EOF.line=toks.eofLine;EOF.eofl=true; /* ccom and accom: the line after the file's last (g1-irixcc/realout/s3.out; g2-irix/realout/s3-A.out) */
-  function pk(o){var t=toks[p+(o||0)]||EOF;if(!o&&(t.ill||t.yyl))lexd(t);return t}
-  function nx(){var t=toks[p++]||EOF;if(t.ill||t.yyl)lexd(t);return t}
+  function pk(o){var t=toks[p+(o||0)]||EOF;if(!o&&(t.ill||t.yyl||t.bcd))lexd(t);return t}
+  function nx(){var t=toks[p++]||EOF;if(t.ill||t.yyl||t.bcd)lexd(t);return t}
   function isOp(v,o){var t=pk(o);return t.t==='op'&&t.v===v}
   function acc(v){if(isOp(v)){p++;return true}return false}
   /* cc -cckr: /usr/lib/ccom is yacc's (pcc's cgram.y): after a syntax error it gives no new one until three tokens have been taken (yacc's
@@ -738,6 +753,7 @@ function compileUnit(toks,diag,unitName){
      places (its own tables, read from the binary: before a statement, "error ;" only; at file level the rest of the file; in a parameter list
      the rest of the file too; the real one under qemu-irix, g2-irix/realout/*-A.out) */
   var okAt=0,lost=0; /* lost: accom gave up a block it had begun (its declarations); at the function's end it says goodbye */
+  var rdTk=null,usz=0; /* usz: -cckr, "unknown size"s owed (enumSpec) */
   var strErr=false,MTS='Missing trailing ; in struct/union element list'; /* -cckr: a struct left open by a syntax error in its members */
   var INCX='Incomplete external data declaration (missing storage class) or function definition missing () before {function body}';
   function la(){var t=pk();return t.t==='str'?Object.assign({},t,{pt:true}):t} /* accom: where it stands at the lookahead (a string at its quote) */
@@ -846,15 +862,23 @@ function compileUnit(toks,diag,unitName){
   function enumSpec(){
     var tag=pk().t==='id'&&!KW[pk().v]?nx().v:null;
     if(acc('{')){
-      var v=0;
+      var v=0,nm=0;
+      try{
       while(!isOp('}')){
         var t=nx();if(t.t!=='id')syn(t);
         if(acc('='))v=constInt(condExpr(),t);
-        scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;
+        scopes[scopes.length-1][t.v]={kind:'enumc',v:v,type:T.int};v++;nm++;
         if(!acc(','))break;
         if(isOp('}')&&!diag.kr)diag.at(pk(),314,null,true); /* accom (g2-irix/realout/u11-A.out) */
       }
       exp('}');
+      }catch(e){ /* -cckr: a syntax error in the list at file level leaves ccom's enum open (enum_head and its members taken, the enum never
+        closed: the yacc trace of u15, g3-irixcc/yacc): the next function's { says "unknown size" three times for each member taken, and three
+        more (two with no tag); the count from the real one under qemu-irix, the mechanism inside ccom not traced further (g3-irixcc/realout/
+        v1-v13-K.out, g2-irix/realout/u15-K.out) */
+        if(e instanceof SynErr&&diag.kr&&scopes.length===1)usz=3*nm+(tag?3:2);
+        throw e;
+      }
       if(tag)tags[tags.length-1][tag]={k:'i',sz:4,u:false,n:'int',en:true};
     }
     return T.int;
@@ -1071,10 +1095,12 @@ function compileUnit(toks,diag,unitName){
       if(fn.proto&&i<fn.params.length)A.push(conv(a,fn.params[i],'arg',a.tk||t));
       else A.push(a.ty.k==='f'?cast(a,T.double):a.ty.k==='i'?cast(a,promote(a.ty)):a);
     });
+    if(!diag.kr&&f.o==='var'&&/^(exit|abort)$/.test(f.sym.name))exits++; /* accom: these do not return (g3-irixcc/realout/n18, m8, m9, q15-A.out) */
     var cn=N('call',fn.ret,t,{f:f.ty.k==='fn'?f:rv(f),args:A,fn:fn});U.order.push({c:cn});return cn;
   }
   function conv(e,ty,why,t){ /* assignment conversion, with accom's warnings */
     e=rv(e);
+    if(e.ty.k==='v'&&(why==='='||why==='init')){diag.at(pk(),'Right operand of = is void.');throw new Stop()} /* both front ends (g3-irixcc/realout/vr2, vr3-A.out, -K.out) */
     var op=why==='return'?'RETURN':'=';
     if(ty.k==='s'){if(e.ty!==ty){diag.at(why==='arg'?t:pk(),diag.kr?'operands of '+op+' have incompatible types':89,[op]);throw new Stop()}return e} /* a struct returned from 0: RETURN; ccom in pcc's words (g2-irix/realout/h7-A.out, h7-K.out) */
     if(isArith(ty)&&isArith(e.ty))return cast(e,ty);
@@ -1143,6 +1169,7 @@ function compileUnit(toks,diag,unitName){
     if(op==='&&'||op==='||'){a=rv(a);b=rv(b);if(!isScalar(a.ty)||!isScalar(b.ty)){diag.at(t,89,[op]);throw new Stop()}return fold(N(op==='&&'?'and':'or',T.int,t,{a:a,b:b}))}
     if((op==='&'||op==='|'||op==='^')&&(isCmp(a)||isCmp(b)))diag.at(pk(),201,[op,isCmp(a)?a.op:b.op],true); /* a comparison beside a bit operator, in parentheses or not (the C 3.10 release notes: "z = (x==y)|k[y+1].j;" draws it, the caret under the ;) */
     a=rv(a);b=rv(b);
+    if(b.ty.k==='v'&&a.ty.k!=='v'){diag.at(pk(),'Right operand of '+op+' is void.');throw new Stop()} /* both front ends' words, where the operand ends (g3-irixcc/realout/vr4-A.out, vr4-K.out) */
     if(a.ty.k==='v'||b.ty.k==='v'){diag.at(t,118);throw new Stop()}
     if(op==='+'||op==='-'){
       if(isPtr(a.ty)&&isInt(b.ty))return N('bin',a.ty,t,{op:op,a:a,b:scale(b,a.ty.to,t)});
@@ -1220,15 +1247,25 @@ function compileUnit(toks,diag,unitName){
 
   /* ---------- statements ---------- */
   var loops=0,switches=[],labels={},gotos=[];
+  /* accom's Warning 100 "statement not reached" and 75 "loop not entered at top" (ccom's the same, unnumbered), as pcc's reached flag: what
+     follows a return, goto, break or continue, a loop that ends only by break, an if whose both arms do not go on, a switch with a default
+     and no break, or (accom) an expression calling exit or abort; a label, case or default is reached again. A while or for loop tests at
+     its foot (and steps there): a body that does not go on leaves that unreached, unless a continue goes there. Said at the token the
+     statement ends with (the real accom and ccom under qemu-irix: g3-irixcc/realout/n*, m*, q*, r*-A.out, -K.out) */
+  var reached=true,fls=[],exits=0;
+  function nrw(t,n,m){if(diag.kr)diag.ccw(t,m);else diag.at(t,n,null,true)}
+  function ecomp(t){if(!reached){nrw(t,100,'statement not reached');reached=true}}
+  function lnt(t){if(!reached)nrw(t,75,'loop not entered at top');reached=true}
+  function foot(f,tests,inf){if(f.cont)reached=true;if(tests)ecomp(toks[p-1]);reached=f.brk||!inf} /* a loop's end: its step and test */
   function stmt(){ /* each statement knows its line, for the assembler listing (cc -S) */
-    var t=pk(),n=[scopes.length,tags.length,loops,switches.length],r;
+    var t=pk(),n=[scopes.length,tags.length,loops,switches.length,fls.length],r;
     try{r=stmt0()}
     catch(e){ /* -cckr: ccom's "statement: error SM | error RC": tokens passed over up to a ; or a } it takes (g1-irixcc/realout/e3-e5, q2-q4) */
       if(!(e instanceof SynErr))throw e;
       if(!diag.kr&&scopes.length>n[0])lost++; /* accom: a block given up in its declarations stays open to it: what it declared there is
                                                    still known (g2-irix/realout/z6-A.out, z10-A.out) */
       else{scopes.length=n[0];tags.length=n[1]}
-      loops=n[2];switches.length=n[3];
+      loops=n[2];switches.length=n[3];fls.length=n[4];
       while(!isOp(';')&&!(diag.kr&&isOp('}'))){if(pk().t==='eof')throw new Stop();drop()} /* accom: "error ;" alone, a } passed over too
                                                    (its tables; g2-irix/realout/s9-A.out, h36-A.out) */
       okAt=p+3;p++;r={o:'nop'};
@@ -1239,22 +1276,22 @@ function compileUnit(toks,diag,unitName){
     var t=pk();
     if(t.t==='op'&&t.v==='{')return block(true);
     if(t.t==='op'&&t.v===';'){p++;return {o:'nop'}}
-    if(t.t==='id'&&!KW[t.v]&&isOp(':',1)){p+=2;if(labels[t.v]){diag.at(t,'redeclaration of '+t.v)}labels[t.v]=1;return {o:'label',name:t.v,s:stmt(),tk:t}}
+    if(t.t==='id'&&!KW[t.v]&&isOp(':',1)){p+=2;if(labels[t.v]){diag.at(t,'redeclaration of '+t.v)}labels[t.v]=1;reached=true;return {o:'label',name:t.v,s:stmt(),tk:t}}
     if(t.t==='id')switch(t.v){
-      case 'if':{p++;exp('(');var c=cond();exp(')');var a=stmt(),b=null;if(pk().t==='id'&&pk().v==='else'){p++;b=stmt()}return {o:'if',c:c,a:a,b:b}}
-      case 'while':{p++;exp('(');var c2=cond();exp(')');loops++;var s=stmt();loops--;return {o:'while',c:c2,s:s}}
-      case 'do':{p++;loops++;var s2=stmt();loops--;var w=nx();if(w.v!=='while')syn(w);exp('(');var c3=cond();exp(')');exp(';');return {o:'do',c:c3,s:s2}}
+      case 'if':{p++;exp('(');var c=cond();exp(')');ecomp(toks[p-1]);var a=stmt(),b=null;if(pk().t==='id'&&pk().v==='else'){p++;var r1=reached;reached=true;b=stmt();reached=reached||r1}else reached=true;return {o:'if',c:c,a:a,b:b}}
+      case 'while':{p++;exp('(');var c2=cond();exp(')');lnt(toks[p-1]);var f1={loop:true};fls.push(f1);loops++;var s=stmt();loops--;fls.pop();var inf=c2.o==='num'&&c2.v!=0;foot(f1,!inf,inf);return {o:'while',c:c2,s:s}}
+      case 'do':{p++;lnt(t);var f2={loop:true};fls.push(f2);loops++;var s2=stmt();loops--;fls.pop();var w=nx();if(w.v!=='while')syn(w);exp('(');var c3=cond();exp(')');exp(';');foot(f2,true,false);return {o:'do',c:c3,s:s2}}
       case 'for':{
-        p++;exp('(');var i=isOp(';')?null:full(expr);exp(';');var c4=isOp(';')?null:cond();exp(';');var st=isOp(')')?null:full(expr);exp(')');
-        loops++;var s3=stmt();loops--;return {o:'for',i:i,c:c4,st:st,s:s3,next:pk().line};
+        p++;exp('(');var i=isOp(';')?null:full(expr);exp(';');var c4=isOp(';')?null:cond();exp(';');if(i)ecomp(toks[p-1]);else lnt(toks[p-1]);var st=isOp(')')?null:full(expr);exp(')');
+        var f3={loop:true};fls.push(f3);loops++;var s3=stmt();loops--;fls.pop();var inf3=!c4||c4.o==='num'&&c4.v!=0;foot(f3,st||!inf3,inf3);return {o:'for',i:i,c:c4,st:st,s:s3,next:pk().line};
       }
       case 'switch':{
-        p++;exp('(');var e=rv(full(expr));exp(')');
+        p++;exp('(');var e=rv(full(expr));exp(')');var rp=toks[p-1];
         if(!isInt(e.ty)){diag.at(t,'expression must have integral type');throw new Stop()}
         if(e.ty.sz===8){diag.at(t,324,null,true);e=cast(e,e.ty.u?T.uint:T.int)}
         e=cast(e,promote(e.ty));
-        var sw={cases:[],def:false};switches.push(sw);loops+=0;
-        var s4=stmt();switches.pop();
+        var sw={cases:[],def:false};switches.push(sw);loops+=0;ecomp(rp);reached=false;var f4={};fls.push(f4);
+        var s4=stmt();switches.pop();fls.pop();if(f4.brk||!sw.def)reached=true;
         return {o:'switch',e:e,s:s4,sw:sw};
       }
       case 'case':{
@@ -1262,28 +1299,28 @@ function compileUnit(toks,diag,unitName){
         var cur=switches[switches.length-1];
         if(!cur)diag.at(t,20);
         else{if(cur.cases.indexOf(v)>=0)diag.at(t,33,[v]);cur.cases.push(v)}
-        return {o:'case',v:v,s:stmt()};
+        reached=true;return {o:'case',v:v,s:stmt()};
       }
       case 'default':{
         p++;exp(':');var cd=switches[switches.length-1];
         if(!cd)diag.at(t,29);else{if(cd.def)diag.at(t,34);cd.def=true}
-        return {o:'default',s:stmt()};
+        reached=true;return {o:'default',s:stmt()};
       }
-      case 'break':p++;exp(';');if(!loops&&!switches.length)diag.at(t,50);return {o:'break'};
-      case 'continue':p++;exp(';');if(!loops)diag.at(t,55);return {o:'continue'};
+      case 'break':p++;exp(';');if(!loops&&!switches.length)diag.at(t,50);if(fls.length)fls[fls.length-1].brk=true;reached=false;return {o:'break'};
+      case 'continue':{p++;exp(';');if(!loops)diag.at(t,55);ecomp(toks[p-1]);for(var fi=fls.length-1;fi>=0;fi--)if(fls[fi].loop){fls[fi].cont=true;break}reached=false;return {o:'continue'}}
       case 'return':{
         p++;var r=null;
         if(!isOp(';')){
           r=full(expr);
-          if(fnNow.type.ret.k==='v'){diag.at(pk(),328);r=null}
+          if(fnNow.type.ret.k==='v'){diag.at(pk(),diag.kr?'left operand is void':328);r=null} /* ccom's words (g3-irixcc/realout/vr1-K.out, h33-K.out) */
           else r=conv(r,fnNow.type.ret,'return',t);
         }
-        exp(';');return {o:'return',e:r};
+        exp(';');ecomp(toks[p-1]);reached=false;return {o:'return',e:r};
       }
-      case 'goto':{p++;var lt=nx();if(lt.t!=='id')syn(lt);exp(';');gotos.push(lt);return {o:'goto',name:lt.v}}
+      case 'goto':{p++;var lt=nx();if(lt.t!=='id')syn(lt);exp(';');ecomp(toks[p-1]);reached=false;gotos.push(lt);return {o:'goto',name:lt.v}}
     }
     if(isDeclStart())syn(t);
-    var x=full(expr);exp(';');return {o:'expr',e:x};
+    var x0=exits,x=full(expr);exp(';');ecomp(toks[p-1]);if(exits>x0)reached=false;return {o:'expr',e:x};
   }
   function cond(){var e=rv(full(expr));if(!isScalar(e.ty)){diag.at(e.tk,89,['?']);throw new Stop()}return e}
   function block(scope){
@@ -1300,7 +1337,8 @@ function compileUnit(toks,diag,unitName){
   /* ---------- declarations ---------- */
   function newLocal(name,ty,tk,st){
     var sc=scopes[scopes.length-1];
-    if(Object.prototype.hasOwnProperty.call(sc,name)&&!(st==='extern'&&sc[name].ext))diag.at(tk,96,[name]);
+    if(Object.prototype.hasOwnProperty.call(sc,name)&&!(st==='extern'&&sc[name].ext)){if(!sc[name].param)diag.at(rdTk||tk,96,[name]);else if(!diag.kr)diag.at(rdTk||tk,308,[name],true)} /* a parameter
+      named again in the function's block: accom's warning, ccom silent (g3-irixcc/realout/rd6-A.out, rd6-K.out) */
     if(st==='extern'||ty.k==='fn'){var g=globalSym(name,ty,tk,'extern',true);sc[name]=g;return g}
     if(st==='static'){var s={kind:'var',type:ty,name:name,glob:true,stat:true,id:U.globals.length,line:tk&&tk.line,fn:fnNow};U.globals.push(s);U.order.push({g:s});sc[name]=s;return s}
     var l={kind:'var',type:ty,name:name,local:true,reg:st==='register'};fnNow.locals.push(l);sc[name]=l;return l;
@@ -1309,9 +1347,9 @@ function compileUnit(toks,diag,unitName){
     var old=scopes[0][name];
     if(old&&old.kind!=='typedef'&&old.kind!=='enumc'){
       if(old.implicit){old.type=ty;old.implicit=false;old.kind=ty.k==='fn'?'fn':'var';return old}
-      if(old.kind==='fn'&&ty.k==='fn'){if(ty.proto&&!old.type.proto)old.type=ty;else if(ty.proto&&old.type.proto&&!same(old.type.ret,ty.ret))diag.at(tk,96,[name]);return old}
-      if(old.kind!=='fn'&&ty.k!=='fn'){if(old.type.k==='a'&&old.type.n==null&&ty.k==='a')old.type=ty;else if(!same(old.type,ty))diag.at(tk,96,[name]);if(st!=='extern'){old.ext=false}return old}
-      diag.at(tk,96,[name]);return old;
+      if(old.kind==='fn'&&ty.k==='fn'){if(ty.proto&&!old.type.proto)old.type=ty;else if(ty.proto&&old.type.proto&&!same(old.type.ret,ty.ret))diag.at(rdTk||tk,96,[name]);return old}
+      if(old.kind!=='fn'&&ty.k!=='fn'){if(old.type.k==='a'&&old.type.n==null&&ty.k==='a')old.type=ty;else if(!same(old.type,ty)||old.type.k==='a'&&ty.k==='a'&&old.type.n!=null&&ty.n!=null&&old.type.n!==ty.n)diag.at(rdTk||tk,96,[name]);if(st!=='extern'){old.ext=false}return old} /* int x[2]; int x[3]; (rd5-A.out, rd5-K.out) */
+      diag.at(rdTk||tk,96,[name]);return old;
     }
     var s=ty.k==='fn'?{kind:'fn',type:ty,name:name,ext:true,stat:st==='static',file:tk&&tk.file}:{kind:'var',type:ty,name:name,glob:true,ext:st==='extern',stat:st==='static',id:U.globals.length,file:tk&&tk.file};
     if(s.kind==='var'){U.globals.push(s);U.order.push({g:s})}else U.order.push({pf:s});
@@ -1335,8 +1373,18 @@ function compileUnit(toks,diag,unitName){
       if(strErr){diag.fatal(pk(),'cannot recover from earlier errors: goodbye!');throw new Stop()} /* ccom: pcc's cerror after errors (g2-irix/realout/u1-K.out, u8, u9, u14, u18) */
       if(sp.st==='typedef'){scopes[scopes.length-1][name]={kind:'typedef',type:ty};if(acc(','))continue;exp(';');return out}
       if(ty.k==='v'){diag.at(d.tk,117,[name]);throw new Stop()}
-      if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart())){funcDef(d,sp);return out}
-      var sym=top?globalSym(name,ty,d.tk,sp.st):newLocal(name,ty,d.tk,sp.st);
+      if(top&&ty.k==='fn'&&(isOp('{')||ty.knr&&isDeclStart()||diag.kr&&first&&!isOp(';')&&!isOp(',')&&!isOp('='))){funcDef(d,sp);return out} /* ccom: its yacc takes
+        any other token there as the start of a definition (its tables: g3-irixcc/yacc trace of h15; g2-irix/realout/h15-K.out) */
+      rdTk=pk(); /* redeclared: said when the declarator is taken, its lookahead read (pcc's defid; g3-irixcc/realout/rd1-rd5-K.out, h31-K.out, rd5-A.out) */
+      try{var sym=top?globalSym(name,ty,d.tk,sp.st):newLocal(name,ty,d.tk,sp.st)}finally{rdTk=null}
+      if(diag.kr&&sym.local&&(sym.type.k==='a'||sym.type.k==='s')&&isOp('=')){ /* ccom: pcc's beginit for an automatic aggregate, an error; then
+        each initializer assigned to the whole name, said where it ends: not an lvalue, and for an array of numbers the types; a struct's
+        say nothing more (g3-irixcc/realout/ai1-ai6-K.out, g2-irix/realout/h28-K.out) */
+        diag.at(pk(),'no automatic aggregate initialization');p++;
+        (function els(){var br=acc('{');do{if(br&&isOp('{')){els();continue}var e=rv(full(assign));
+          if(sym.type.k==='a'){diag.at(pk(),'illegal lhs of assignment operator');if(isArith(e.ty)&&!(e.o==='num'&&e.v===0))mixed('=',ptr(sym.type.of),e.ty)}}while(br&&acc(',')&&!isOp('}'));if(br)exp('}')})();
+        if(acc(','))continue;exp(';');return out;
+      }
       if(acc('=')){
         inited=true;
         if(ty.k==='fn'){diag.at(d.tk,61);throw new Stop()}
@@ -1344,7 +1392,7 @@ function compileUnit(toks,diag,unitName){
         gInit=top;try{var ini=initializer(sym.type,d.tk)}finally{gInit=false}
         if(sym.type.k==='a'&&sym.type.n==null){sym.type=arr(sym.type.of,ini.count);}
         if(sym.glob){if(sym.init)diag.at(d.tk,'Redeclaration of external or static '+name+': duplicate initializers');sym.init=ini;sym.ext=false;U.defined[name]=true}
-        else out.push({o:'init',sym:sym,ini:ini,line:d.tk.line});
+        else{out.push({o:'init',sym:sym,ini:ini,line:d.tk.line});ecomp(pk())} /* an automatic's initializer is code (g3-irixcc/realout/m7, r4) */
       }else if(sym.glob&&!sym.ext&&ty.k!=='fn'){U.defined[name]=true}
       if(sym.type.k==='a'&&sym.type.n==null&&sym.local){diag.at(d.tk,"size of array "+name+" is required unless 'extern' specified");throw new Stop()}
       if(sym.type.k==='s'&&!sym.type.done&&!sym.ext&&ty.k!=='p'){diag.at(d.tk,'Tentative definition with internal linkage must not be an incomplete type. (ANSI C 3.7.2)');throw new Stop()}
@@ -1412,24 +1460,32 @@ function compileUnit(toks,diag,unitName){
   }
   function funcDef(d,sp){
     var ty=d.type,ps=d.params||{types:[],names:[],tks:[]};
-    if(ty.knr){ /* the parameters' types, declared before the { */
-      var kt={};
-      while(isDeclStart()){var s=specs();if(isOp(';')){if(!diag.kr)diag.at(pk(),'No parameter mentioned');p++;continue} /* a type alone: accom's error, ccom says nothing (g2-irix/realout/u12-A.out, u12-K.out) */do{var pd=declarator(s.type,false),pt=pd.type;if(ps.names.indexOf(pd.name)<0){if(diag.kr)diag.at(pk(),'declared argument '+pd.name+' is missing');else diag.at(pd.tk,'"'+pd.name+'" in argument declaration list is not in list of argument names')} /* ccom's words, at the token after the name (g1-irixcc/realout/n2.out) */kt[pd.name]=pt.k==='a'?ptr(pt.of):pt.k==='fn'?ptr(pt):pt}while(acc(','));exp(';')}
-      ty=fnT(ty.ret,ps.names.map(function(n){return kt[n]||T.int}),false,false);ty.knr=true;
+    var kt={},kx=[];
+    if(ty.knr||diag.kr&&!ty.proto){ /* the parameters' types, declared before the { */
+      for(;;)try{ /* ccom: "error ;" in that list, and "error" as a declarator there (up to a , or the ;): its tables (g3-irixcc/yacc trace of h15;
+                     g3-irixcc/realout/hf1-hf4-K.out, g2-irix/realout/h15-K.out); a name not in the list still declared (hf4) */
+        while(isDeclStart()){var s=specs();if(isOp(';')){if(!diag.kr)diag.at(pk(),'No parameter mentioned');p++;continue} /* a type alone: accom's error, ccom says nothing (g2-irix/realout/u12-A.out, u12-K.out) */do{try{var pd=declarator(s.type,false),pt=pd.type;if(ps.names.indexOf(pd.name)<0){if(diag.kr){diag.at(pk(),'declared argument '+pd.name+' is missing');kx.push(pd.name)}else diag.at(pd.tk,'"'+pd.name+'" in argument declaration list is not in list of argument names')} /* ccom's words, at the token after the name (g1-irixcc/realout/n2.out) */kt[pd.name]=pt.k==='a'?ptr(pt.of):pt.k==='fn'?ptr(pt):pt;if(diag.kr&&!isOp(',')&&!isOp(';'))syn()}
+          catch(e){if(!(e instanceof SynErr)||!diag.kr)throw e;while(!isOp(',')&&!isOp(';')){if(pk().t==='eof')throw new Stop();drop()}okAt=p+3}}while(acc(','));exp(';')}
+        if(diag.kr&&!isOp('{'))syn();
+        break;
+      }catch(e){if(!(e instanceof SynErr)||!diag.kr)throw e;while(!isOp(';')){if(pk().t==='eof')throw new Stop();drop()}okAt=p+3;p++}
+      if(ty.knr){ty=fnT(ty.ret,ps.names.map(function(n){return kt[n]||T.int}),false,false);ty.knr=true}
     }
     var sym=globalSym(d.name,ty,d.tk,sp.st);
     if(U.funcs[d.name]){diag.at(d.tk,336,[d.name]);throw new Stop()}
     if(!sym.type.proto&&ty.proto)sym.type=ty;
     U.defined[d.name]=true;
     var F={name:d.name,type:ty,params:[],locals:[],tk:d.tk,stat:sp.st==='static',implicit:!!sp.implicit};
-    fnNow=F;labels={};gotos=[];
+    fnNow=F;labels={};gotos=[];reached=true;fls=[];
     scopes.push({});tags.push({});
+    kx.forEach(function(n){var l={kind:'var',type:kt[n],name:n,local:true,param:true};scopes[scopes.length-1][n]=l});
     ps.names.forEach(function(n,i){
       if(!n)return;
       var pt=ty.params[i],l={kind:'var',type:pt,name:n,local:true,param:true};
       if(ty.knr&&pt.k==='f'&&pt.sz===4)l.fromDouble=true; /* a K&R float parameter came as a double */
       F.params.push(l);scopes[scopes.length-1][n]=l;
     });
+    if(diag.kr&&usz&&isOp('{')){for(var ui=0;ui<usz;ui++)diag.at(pk(),114);usz=0}
     U.order.push({fn:F});F.l0=pk().line;F.body=block(false);if(lost){diag.fatal(toks[p-1],'cannot recover from earlier errors: goodbye!');throw new Stop()} /* accom: a block given up (above) and its function then ended (g2-irix/realout/h12-A.out, z5, z6, z9, z10) */
     F.l1=toks[p-1].line;U.order.push({fe:F});
     scopes.pop();tags.pop();
@@ -1448,7 +1504,7 @@ function compileUnit(toks,diag,unitName){
                    ) or ] in error it takes whole: its tables; g2-irix/realout/e1-A.out, p1, s1, h22) */
         if(strErr&&fnNow)while(pk().t!=="eof"&&!isOp(";")&&!isOp(","))drop(); /* -cckr: a struct member error inside a function: ccom's "error" as
                    the definition's declarator, the tokens up to its ; passed over (its tables; g2-irix/realout/u9-K.out) */
-        scopes.length=1;tags.length=1;fnNow=null;loops=0;switches.length=0;if(p===p0)drop();
+        scopes.length=1;tags.length=1;fnNow=null;loops=0;switches.length=0;fls.length=0;if(p===p0)drop();
         while(pk().t!=='eof'&&!(pk().t==='id'&&(!KW[pk().v]||isDeclStart())||isOp('*')||isOp('(')||isOp(';')))drop();
         okAt=p+3;
       }
@@ -1568,8 +1624,9 @@ function Machine(){
   };
   M.free=function(a){if(!a)return;var n=M.ld(T.uint)(a-4);free.push({a:a,n:n})};
   M.size=function(a){return M.ld(T.uint)(a-4)};
-  /* fork: the parent's memory kept while its child runs, and given back to it */
+  /* fork: a copy of the memory for the child (snap); each process's own put aside while another runs (state) and given back (restore) */
   M.snap=function(){return {buf:buf.slice(0),sv:sv.buffer.slice(0),brk:M.brk,dsz:M.dsz,free:free.map(function(f){return {a:f.a,n:f.n}})}};
+  M.state=function(){return {buf:buf,sv:sv.buffer,brk:M.brk,dsz:M.dsz,free:free}};
   M.restore=function(s){buf=s.buf;dv=new DataView(buf);sv=new DataView(s.sv);M.brk=s.brk;M.dsz=s.dsz;free=s.free};
   return M;
 }
@@ -1731,7 +1788,10 @@ function setSig(a,X,keep){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return -1}var 
   return o;
 }
 function sigArg(a,X){var s=V(a,0)|0;if(!sigOk(s)){X.errno=22;return 0}return s}
-function* sigWait(X){X.woke=false;yield* X.unheld();while(!X.woke)yield {sleep:X.alarmAt?Math.max(1,Math.min(250,X.alarmAt-clockMs())):250};X.errno=4;return -1}
+/* {block:cond, until:t}: the process sleeps (another one runs) until cond() holds, the time t has come or a signal is sent to it (run's
+   scheduler); NEVER: only a signal ends it */
+function NEVER(){return false}
+function* sigWait(X){X.woke=false;yield* X.unheld();while(!X.woke)yield {block:NEVER};X.errno=4;return -1}
 lib('signal','p',function(a,X){return setSig(a,X,false)});
 lib('sigset','p',function*(a,X){var o=setSig(a,X,true);yield* X.unheld();return o},true);
 lib('sighold','i',function(a,X){var s=sigArg(a,X);if(!s)return -1;X.hold=(X.hold|sbit(s))>>>0;return 0});
@@ -1764,7 +1824,10 @@ lib('sigaddset','i',function(a,X){var s=setArg(a,X);if(!s)return -1;X.M.st(T.int
 lib('sigdelset','i',function(a,X){var s=setArg(a,X);if(!s)return -1;X.M.st(T.int)(V(a,0),X.M.ld(T.uint)(V(a,0))&~sbit(s));return 0});
 lib('sigismember','i',function(a,X){var s=setArg(a,X);if(!s)return -1;return X.M.ld(T.uint)(V(a,0))&sbit(s)?1:0});
 lib('raise','i',function*(a,X){var s=V(a,0)|0;if(s<0||s>32){X.errno=22;return -1}if(s)yield* X.deliver(s);return 0},true);
-lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=22;return -1}if(pid!==X.pid&&pid!==0&&pid!==-1){X.errno=3;return -1}if(s)yield* X.deliver(s);return 0},true);
+/* kill(2): this process, a child or another of the program's (0 and -1: all of them, -pgrp the group), signalled; one that has ended and
+   waits to be reaped takes it and nothing happens; anyone else ESRCH. A process asleep that a signal wakes runs next (SVR3 os/sig.c psignal,
+   os/slp.c setrun: its kernel priority is better than the sender's) */
+lib('kill','i',function*(a,X){var pid=V(a,0)|0,s=V(a,1)|0;if(s<0||s>32){X.errno=22;return -1}var r=X.sendSig(pid,s);if(r<0){X.errno=3;return -1}if(r&1&&s)yield* X.deliver(s);if(r&2)yield {resched:true};return 0},true);
 /* alarm(2): SIGALRM after so many seconds, what was left of the last one given back; pause(2): until a caught signal, then -1 with EINTR.
    sleep(3C), alarm and pause underneath: what is left unslept when a caught signal (or an earlier alarm) ends it */
 function clockMs(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now()} /* the time alarms and sleeps run by: the machine's own */
@@ -1772,7 +1835,7 @@ function alarmLeft(X){return X.alarmAt?Math.max(1,Math.ceil((X.alarmAt-clockMs()
 lib('alarm','i',function(a,X){var left=alarmLeft(X),n=V(a,0)>>>0;X.alarmAt=n?clockMs()+n*1000:0;return left});
 lib('pause','i',function*(a,X){return yield* sigWait(X)},true);
 lib('sleep','i',function*(a,X){var n=V(a,0)>>>0;if(!n)return 0;var end=clockMs()+n*1000;X.woke=false;
-  while(!X.woke&&clockMs()<end)yield {sleep:Math.max(1,Math.min(250,end-clockMs(),X.alarmAt?X.alarmAt-clockMs():250))};
+  while(!X.woke&&clockMs()<end)yield {block:function(){return clockMs()>=end},until:end};
   return X.woke?Math.max(0,Math.ceil((end-clockMs())/1000)):0},true);
 /* setjmp(3C) and longjmp: setjmp.s keeps the caller's stack pointer and return address (words 2 and 3 of the jmp_buf); longjmp returns from
    that setjmp again, with its value, 1 for 0. The call itself is the program's (build: callx), these only for a call through a pointer.
@@ -1818,22 +1881,35 @@ function openFd(a,X,fl){
 }
 lib('open','i',function(a,X){return openFd(a,X,V(a,1)|0)});
 lib('creat','i',function(a,X){return openFd(a,X,0x301)}); /* O_WRONLY|O_CREAT|O_TRUNC */
-/* close: a pipe's end goes when no descriptor (here or in a child) has it; a child whose exec waits for that input runs then (X.runJobs).
+/* close: a pipe's end goes when no descriptor (here or in another process) has it.
    dup and dup2 onto 0, 1 or 2 put stdin's, stdout's or stderr's stdio on what the descriptor is (X.stdMap) */
-lib('close','i',function*(a,X){var fd=V(a,0)|0;if(!fdOf(X,fd)){X.errno=9;return -1}X.closeFd(fd);yield* X.runJobs(false);return 0},true);
+lib('close','i',function*(a,X){var fd=V(a,0)|0;if(!fdOf(X,fd)){X.errno=9;return -1}X.closeFd(fd);return 0},true);
 lib('dup','i',function(a,X){var d=fdOf(X,V(a,0)|0),fd=X.freeFd();if(!d){X.errno=9;return -1}if(fd<0){X.errno=24;return -1}X.fds[fd]=d;X.pipeRef(d,1);X.stdMap(fd);return fd});
-lib('dup2','i',function*(a,X){var d=fdOf(X,V(a,0)|0),to=V(a,1)|0;if(!d||to<0||to>=20){X.errno=9;return -1}if(X.fds[to]===d)return to;if(X.fds[to])X.closeFd(to);X.fds[to]=d;X.pipeRef(d,1);X.stdMap(to);yield* X.runJobs(false);return to},true);
-/* pipe(2): fd[0] reads, fd[1] writes. read waits while anyone may still write (a caught signal ends the wait: EINTR), then gives 0; a write
-   with no one left to read: SIGPIPE, EPIPE when it is caught or ignored. A pipe here holds all that is written (a real one 10240 bytes, the
-   writer then waiting for its reader, which here runs only after it) */
+lib('dup2','i',function*(a,X){var d=fdOf(X,V(a,0)|0),to=V(a,1)|0;if(!d||to<0||to>=20){X.errno=9;return -1}if(X.fds[to]===d)return to;if(X.fds[to])X.closeFd(to);X.fds[to]=d;X.pipeRef(d,1);X.stdMap(to);return to},true);
+/* pipe(2): fd[0] reads, fd[1] writes, a pipe holding PIPSIZ (10240) bytes (SVR3 fs/s5/s5rdwri.c, readi and writei for a FIFO). read gives
+   what is there, up to what was asked; with nothing there it sleeps while anyone may still write (another process runs; a caught signal
+   ends the wait: EINTR), then gives 0. A write of PIPSIZ bytes or less goes in whole: it sleeps until there is room for all of it; a longer
+   one puts in what fits and sleeps for the rest. With no one left to read: SIGPIPE, EPIPE when it is caught or ignored. A reader or writer
+   woken by the other does not run at once: the one that woke it goes on (curpri = PPIPE before the wakeup) */
 function* pipeRead(X,d,n){
   if(d.w){X.errno=9;return null}
-  X.woke=false;
+  X.woke=false;var p=d.p;
   for(;;){
-    if(d.p.data.length){var s=d.p.data.slice(0,n);d.p.data=d.p.data.slice(s.length);return s}
-    if(!d.p.writers)return '';
-    if(yield* X.runJobs(false))continue;
-    yield {sleep:250};if(X.woke){X.errno=4;return null}
+    if(p.data.length){var s=p.data.slice(0,n);p.data=p.data.slice(s.length);return s}
+    if(!p.writers)return '';
+    yield {block:function(){return p.data.length>0||!p.writers}};if(X.woke){X.errno=4;return null}
+  }
+}
+function* pipeWrite(X,p,s){
+  var done=0;X.woke=false;
+  for(;;){
+    if(!p.readers){yield* X.deliver(13);X.errno=32;return -1}
+    var rest=s.length-done,room=PIPSIZ-p.data.length;
+    if(p.sink||rest<=room){p.data+=s.slice(done);return s.length} /* sink: a reader that takes it all at once (an exec waiting for its input) */
+    if(rest>PIPSIZ&&room>0){p.data+=s.slice(done,done+room);done+=room;continue}
+    var need=rest>PIPSIZ?1:rest;
+    yield {block:function(){return !p.readers||p.data.length+need<=PIPSIZ}};
+    if(X.woke){if(done)return done;X.errno=4;return -1} /* unverified (source): what a signal leaves of a part-written long write */
   }
 }
 lib('pipe','i',function(a,X){
@@ -1855,14 +1931,8 @@ lib('write','i',function*(a,X){
   if(d&&d.p){if(!d.w){X.errno=9;return -1}if(!d.p.readers){yield* X.deliver(13);X.errno=32;return -1}}
   else if(!d||d.o&&!d.o.wr||d.std===0||d.f&&!d.f.wr){X.errno=9;return -1}
   for(var i=0;i<n;i++)s+=String.fromCharCode(X.M.L8(b+i));
-  if(d.p&&d.p.data.length+s.length>PIPSIZ&&Object.keys(X.fds).filter(function(k){return X.fds[k].p===d.p&&!X.fds[k].w}).length>=d.p.readers){
-    /* a full pipe whose every reader is this process: the writer waits for room that never comes, until a signal it catches (it then
-       has written what fitted). Unverified (source): SVR3's pipe write (sleeps while the pipe holds PIPE_MAX, 10240 bytes) */
-    var fit=Math.max(0,PIPSIZ-d.p.data.length);d.p.data+=s.slice(0,fit);X.woke=false;
-    for(;;){yield {sleep:250};if(X.woke){if(fit)return fit;X.errno=4;return -1}}
-  }
-  if(d.p)d.p.data+=s;
-  else if(d.std)X.wout(d.std,s);
+  if(d.p)return yield* pipeWrite(X,d.p,s);
+  if(d.std)X.wout(d.std,s);
   else if(d.f)X.fout(d.a,s,'w');
   else{var o=d.o,t=X.fileStr(o.name);if(o.app)o.pos=t.length;if(o.pos>t.length)t+='\0'.repeat(o.pos-t.length);t=t.slice(0,o.pos)+s+t.slice(o.pos+s.length);o.pos+=s.length;X.putStr(o.name,t)}
   return n;
@@ -2464,16 +2534,18 @@ lib('mkstemp','i',function(a,X){var t=mktempIn(X,X.M.str(V(a,0)));X.M.put(V(a,0)
 lib('utime','i',function(a,X){var p=X.M.str(V(a,0)),n=nodeAt(X,p);if(!n)return -1;if(V(a,1)?!P.mayChmod(n,pathIn(X,p)):!P.mayChmod(n,pathIn(X,p))&&!P.may(n,'w')){X.errno=V(a,1)?1:13;return -1}
   n.date=V(a,1)?new Date(X.M.ld(T.int)(V(a,1)+4)*1000):P.now();return 0});
 /* ---------- processes: fork, the exec family, wait ---------- */
-/* fork (in build and X.fork): the child runs first, to its end, and then the parent goes on with its memory as it was, fork giving it
-   the child's process ID; what stdio held is in both (realout p7b: a line buffered before fork comes out twice into a file). Unverified
-   (source): the real order of the two, which the scheduler decides (under qemu-irix the parent went first); a child that waits for its
-   parent (reads a pipe the parent writes into, without exec) is not modelled; a child that returns from the function that forked it,
-   other than main, takes its parent with it.
+/* fork (in build and run's scheduler): the child is a process of its own, with a copy of the memory, stdio's buffers (realout p7b: a line
+   buffered before fork comes out twice into a file), the descriptors (a file's offset and a pipe shared) and the signals; fork gives it
+   0, and its parent the child's process ID. The child runs first (SVR3 os/fork.c newproc: the parent gives up the processor "so that the
+   child runs first"), until it sleeps (a pipe, wait, pause, sleep) or ends; then the parent, and so on: one runs until it sleeps, ends or
+   has had its second, and one woken by a signal or a timer runs next. A process's memory, stack and calls are its own: a child may return
+   from the function that forked it, or read a pipe its parent writes into. Unverified (source): the order under the real IRIX's
+   scheduler (under qemu-irix the host's decides).
    The exec family: the program named (execlp and execvp look along PATH and hand a text file to sh), with its arguments and execle's or
    execve's environment (else environ, with putenv's changes), in this process's place: what stdio held is lost, and the process ends
    with the program's status. ENOENT, EACCES for a directory or a file without x, ENOEXEC for a text file with no "#!" (execl, execv,
    execle, execve). It runs as a command of the system, its input and output what descriptors 0 and 1 are (a pipe, a file, the terminal);
-   one reading a pipe its parent still writes into runs once the parent has closed it (close, dup2, wait, exit) */
+   one reading a pipe that another process may still write into waits until no one else can, and then has all that was written */
 function strList(X,p){var M=X.M,L=[];if(!p)return L;for(;;p+=4){var s=M.ld(T.uint)(p);if(!s)break;L.push(M.str(s))}return L}
 function* execLib(a,X,nm){
   var M=X.M,path=M.str(V(a,0)),argv=[],env=null,i,n;
@@ -2489,21 +2561,23 @@ function* execLib(a,X,nm){
   if(!d1)out={drop:true};else if(d1.p)out={pipe:d1.p};else if(d1.o)out={o:d1.o};
   var spec={line:[srch?path:pathIn(X,path)].concat(argv.slice(1)).map(P.shQuote).join(' '),env:env||X.envList(),cwd:X.cwd,inp:inp,out:out};
   X.drop();
-  if(inp&&inp.pipe&&X.kids.length){var own=0;Object.keys(X.fds).forEach(function(k){var e=X.fds[k];if(e.p===inp.pipe&&e.w)own++});
-    if(inp.pipe.writers-own>0){var e1=new Exit(0);e1.raw=true;e1.defer=spec;throw e1}} /* its input still open in the parent: it runs later */
+  if(inp&&inp.pipe){var ip=inp.pipe,own=0;Object.keys(X.fds).forEach(function(k){var e=X.fds[k];if(e.p===ip&&e.w)own++});
+    if(ip.writers-own>0){ip.sink=(ip.sink||0)+1;try{while(ip.writers-own>0)yield {block:function(){return ip.writers-own<=0}}}finally{ip.sink--}}}
   var e2=new Exit((yield {exec:spec})&255);e2.raw=true;throw e2;
 }
 'execl execv execle execve execlp execvp'.split(' ').forEach(function(nm){lib(nm,'i',function*(a,X){return yield* execLib(a,X,nm)},true)});
-/* wait, waitpid and wait3: a child that has ended (exit status << 8; a signal's number, 0200 if it left a core), the oldest first; none
-   at all ECHILD; WNOHANG 0 while one still runs; a caught signal ends the wait, EINTR. SIGCLD ignored: no child waits to be reaped */
+/* wait, waitpid and wait3: a child that has ended (exit status << 8; a signal's number, 0200 if it left a core), the one forked last
+   first (SVR3 os/exit.c wait: p_child, where newproc puts each new child in front; unverified (source) for IRIX); none at all ECHILD;
+   WNOHANG 0 while one still runs; otherwise it sleeps until one ends; a caught signal ends the wait, EINTR. SIGCLD ignored: no child
+   waits to be reaped */
 function* waitFor(X,pid,stp,opt){
   X.woke=false;
+  var zs=X.zombies,me=X.self(),pick=function(){var b=-1;for(var i=0;i<zs.length;i++)if((pid<=0||zs[i].pid===pid)&&(b<0||zs[i].seq>zs[b].seq))b=i;return b};
   for(;;){
-    for(var i=0;i<X.zombies.length;i++){var z=X.zombies[i];if(pid>0&&z.pid!==pid)continue;X.zombies.splice(i,1);if(stp)X.M.st(T.int)(stp,z.st);return z.pid}
-    if(!X.jobs.some(function(j){return !j.orphan&&(pid<=0||j.pid===pid)})){X.errno=10;return -1}
+    var i=pick();if(i>=0){var z=zs.splice(i,1)[0];if(stp)X.M.st(T.int)(stp,z.st);return z.pid}
+    if(!X.liveKids(me,pid)){X.errno=10;return -1}
     if(opt&1)return 0;
-    if(yield* X.runJobs(false))continue;
-    yield {sleep:250};if(X.woke){X.errno=4;return -1}
+    yield {block:function(){return pick()>=0||!X.liveKids(me,pid)}};if(X.woke){X.errno=4;return -1}
   }
 }
 lib('wait','i',function*(a,X){return yield* waitFor(X,-1,V(a,0),0)},true);
@@ -2535,6 +2609,8 @@ function build(units,X){
   if(GL._iob)GL._iob.a=iob;
   /* the C library's data a program may name: getopt's optind, opterr, optopt and optarg, sys_nerr and sys_errlist, crt1's environ */
   var DAT={},CURF=null,CURST=null,SJN=0,SJS=[],SJLIVE={},SJSTMT=[];
+  var FRS=[],REPLAY=[],RING={f:[],e:[],v:[],l:[],n:0}; /* the calls under way, main's first; a forked child's calls still to be made again
+                                                           (X.forkChain); the last 64 calls made and what they gave (rec) */
   [['optind',1],['opterr',1],['optopt',0],['optarg',0],['sys_nerr',136]].forEach(function(d){var a=GL[d[0]]?GL[d[0]].a:M.malloc(4);M.st(T.int)(a,d[1]);DAT[d[0]]=a});
   if(GL.sys_errlist){var el=M.sbrk(4*136);for(var ei=0;ei<136;ei++){var es=errText(ei),ea=M.sbrk(es.length+1);M.put(ea,es);M.st(T.uint)(el+4*ei,ea)}GL.sys_errlist.a=el}
   DAT.environ=GL.environ?GL.environ.a:M.malloc(4);
@@ -2642,13 +2718,12 @@ function build(units,X){
     var args=e.args.map(function(a){return cx(a,u)}),types=e.args.map(function(a){return a.ty}),ret=e.ty;
     var direct=e.f.o==='var'&&e.f.sym.kind==='fn'?e.f.sym.name:null,F=direct?fnFor(u,direct):null;
     function pack(vals){return vals.map(function(v,i){return {v:v,t:types[i]}})}
-    if(direct==='fork'&&!F&&CURF){ /* fork: the child goes on from here at once; when it ends, its parent's memory comes back and the parent
-                                      goes on at this statement again, fork giving it the child's process ID (X.fork, X.kidEnd) */
-      var fkAt=CURST;CURF.sj=true;
+    if(direct==='fork'&&!F&&CURF){ /* fork: run's scheduler makes the child from the calls under way (X.forkChain); in the parent this gives
+                                      the child's process ID (or -1), in the child, whose calls are made again up to here (REPLAY), 0 */
+      var fkSt=CURST;
       return {g:function*(){
-        var me=SJS[SJS.length-1];
-        if(me&&me.v!==undefined&&me.at===fkAt){var v=me.v;me.v=undefined;LAST=v;return v}
-        LAST=X.fork(me,fkAt);return LAST;
+        if(REPLAY.length){var rp=REPLAY[0],rv=replayed(e);if(rp.fork&&rp.site===e&&rp.fr===FRS[FRS.length-1]){REPLAY.shift();LAST=0;return 0}if(rv)return rv.v}
+        LAST=yield {fork:{site:e,st:fkSt}};return rec(e,LAST);
       }};
     }
     if(direct&&!F&&/^(_?setjmp|_sigsetjmp|BSDsetjmp)$/.test(direct)&&CURF){ /* setjmp: where it was called from, in the jmp_buf (words 2 and 3) */
@@ -2665,22 +2740,25 @@ function build(units,X){
     if(direct&&!F){ /* the library */
       var L=libFn(direct),noProto=!e.fn.proto;
       return {g:function*(){
+        if(REPLAY.length){var rv=replayed(e);if(rv)return rv.v}
         var vals=[];for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
         if(++TICK>=4000){TICK=0;yield 0}
         var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);
         if(X.wq.length)yield* X.pwait();
-        if(noProto&&L.r==='d'&&ret.k==='i')return LAST; /* a double where an int was expected: the register the caller reads has none of it */
+        if(noProto&&L.r==='d'&&ret.k==='i')return rec(e,LAST); /* a double where an int was expected: the register the caller reads has none of it */
         if(L.r!=='v'&&L.r!=='d')LAST=r|0;
-        return ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret);
+        return rec(e,ret.k==='v'||ret.k==='s'?r:cvt(r===undefined?LAST:r,ret));
       }};
     }
-    var fe=F?null:cx(e.f,u);
+    var fe=F?null:cx(e.f,u),cst=CURST;
     return {g:function*(){
+      if(REPLAY.length){ /* a forked child: the call it was in goes on into the next of its calls; one made before it gives what it gave */
+        var rp=REPLAY[0],rv=replayed(e);if(!rp.fork&&rp.site===e&&rp.fr===FRS[FRS.length-1]){REPLAY.shift();return yield* resume(rp.ch,rp.j,rp.st)}if(rv)return rv.v}
       var f=F,vals=[];
       if(!f){var fa=fe.s?fe.s():yield* fe.g();f=FADDR[fa];if(!f)throw new Sig(fa<TEXT||fa>LNEXT?11:4,fa)}
       for(var i=0;i<args.length;i++){var a=args[i];vals.push(a.s?a.s():yield* a.g())}
-      if(f.lib){var L=libFn(f.lib);var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);if(L.r!=='v'&&L.r!=='d')LAST=r|0;return ret.k==='v'?r:cvt(r===undefined?LAST:r,ret)}
-      return yield* invoke(f,vals,types);
+      if(f.lib){var L=libFn(f.lib);var r=L.g?yield* L.f(pack(vals),X):L.f(pack(vals),X);if(L.r!=='v'&&L.r!=='d')LAST=r|0;return rec(e,ret.k==='v'?r:cvt(r===undefined?LAST:r,ret))}
+      return rec(e,yield* invoke(f,vals,types,e,cst));
     }};
   }
   X.calls=calls;
@@ -2699,7 +2777,7 @@ function build(units,X){
     }
     return {next:function(v){return step('next',v)},throw:function(e){return step('throw',e)}};
   }
-  function* invoke(F,vals,types){
+  function* invoke(F,vals,types,site,st){ /* site, st: the call and its statement, when the program makes it (FRS: the calls under way) */
     if(!F.run)prepare(F);
     var oFP=FP,oSP=SP,lay=null,extra=0;
     if(F.va){ /* a function that takes a variable list (... or va_alist): every argument in memory, one after another, as the MIPS's calling
@@ -2726,8 +2804,11 @@ function build(units,X){
     }
     if(lay)for(var j=F.params.length;j<vals.length;j++)raw((types&&types[j])||T.int,lay[j],vals[j]);
     if(++TICK>=4000){TICK=0;yield 0}
-    var r;
-    try{r=yield {run:F.run}}finally{FP=oFP;SP=oSP} /* the body runs on the call stack below (calls), as deep as the stack it has */
+    var r,fr={F:F,fp:FP,sp:SP,ofp:oFP,osp:oSP,site:site||null,st:st||null,me:null};FRS.push(fr);
+    try{r=yield {run:F.run}}finally{FP=oFP;SP=oSP;FRS.splice(FRS.lastIndexOf(fr),1)} /* the body runs on the call stack below (calls), as deep as the stack it has */
+    return retOf(F,r);
+  }
+  function retOf(F,r){ /* what a call gives its caller */
     if(r&&r.ret!==undefined){
       if(F.type.ret.k==='s'){M.copy(F.retbuf,r.ret,F.type.ret.sz);return F.retbuf}
       if(F.type.ret.k!=='f')LAST=typeof r.ret==='bigint'?Number(BigInt.asIntN(32,r.ret)):r.ret|0;
@@ -2735,6 +2816,34 @@ function build(units,X){
     }
     return F.type.ret.k==='s'?F.retbuf:F.type.ret.k==='f'?0:cvt(LAST,F.type.ret); /* no return: the caller gets whatever the result register held, often what the last call gave back */
   }
+  /* fork: the child's calls are the parent's (ch, a copy of FRS, main's first), each entered again at the statement its call was in, with its
+     frame where it was (the child's copy of the memory); the calls the child meets there that are the ones under way (REPLAY, in order)
+     go on into the next frame of ch, and the fork itself gives 0; a call made there before it gives what it gave in the parent, without
+     being made again (vals), but the rest of what the statement did before it (an i++) is done again. A fork under a call the program did not make itself (a signal's handler, qsort's comparison, atexit's
+     function) is refused: EAGAIN */
+  function rec(e,v){var R=RING,i=R.n++&63;R.f[i]=FRS[FRS.length-1];R.e[i]=e;R.v[i]=v;R.l[i]=LAST;return v} /* the last calls made, what each gave */
+  function replayed(e){var rp=REPLAY[0];if(rp.fr!==FRS[FRS.length-1]||!rp.vals.has(e))return null;var x=rp.vals.get(e);LAST=x.l;return x}
+  function* resume(ch,j,fkSt){
+    var fr=ch[j],F=fr.F,at=j+1<ch.length?ch[j+1].st:fkSt,nf={F:F,fp:fr.fp,sp:fr.sp,ofp:fr.ofp,osp:fr.osp,site:fr.site,st:fr.st,me:null},r;
+    FP=fr.fp;SP=fr.sp;FRS.push(nf);if(REPLAY.length)REPLAY[0].fr=nf;
+    try{r=yield {run:function(){return F.runAt(at,fr.me?fr.me.id:0)}}}finally{FP=fr.ofp;SP=fr.osp;FRS.splice(FRS.lastIndexOf(nf),1)}
+    return retOf(F,r);
+  }
+  X.forkChain=function(fk){
+    if(!FRS.length||!fk.st||FRS.some(function(f,i){return i>0&&(!f.site||!f.st)}))return null;
+    FLIST.forEach(function(f){if(!f.run)prepare(f)}); /* each function's own data (a struct's return buffer) in both */
+    var R=RING,ch=FRS.map(function(f){ /* each frame's calls made so far, the last of each (in the statement under way) */
+      var m=new Map();for(var i=Math.max(0,R.n-64);i<R.n;i++){var k=i&63;if(R.f[k]===f)m.set(R.e[k],{v:R.v[k],l:R.l[k]})}
+      return Object.assign({},f,{vals:m});
+    }),rp=[];
+    for(var j=1;j<ch.length;j++)rp.push({site:ch[j].site,ch:ch,j:j,st:fk.st,vals:ch[j-1].vals,fr:null});
+    rp.push({site:fk.site,fork:true,vals:ch[ch.length-1].vals,fr:null});
+    return {gen:calls(atExit(resume(ch,0,fk.st))),b:{FP:FP,SP:SP,LAST:0,TICK:0,SJS:[],SJLIVE:{},FRS:[],REPLAY:rp,RING:{f:[],e:[],v:[],l:[],n:0}}};
+  };
+  X.bctx=function(c){ /* the running process's registers and calls, put aside and given back as run's scheduler switches */
+    if(!c)return {FP:FP,SP:SP,LAST:LAST,TICK:TICK,SJS:SJS,SJLIVE:SJLIVE,FRS:FRS,REPLAY:REPLAY,RING:RING};
+    FP=c.FP;SP=c.SP;LAST=c.LAST;TICK=c.TICK;SJS=c.SJS;SJLIVE=c.SJLIVE;FRS=c.FRS;REPLAY=c.REPLAY;RING=c.RING;
+  };
   function prepare(F){
     var off=0;
     function place(l){var al=Math.max(4,align(l.type));off=Math.ceil(off/al)*al;l.off=off;off+=Math.max(4,l.type.sz)}
@@ -2744,28 +2853,18 @@ function build(units,X){
     F.frame=Math.ceil((off+8)/8)*8;
     F.pst=F.params.map(function(p){return M.st(p.type)});
     if(F.type.ret.k==='s')F.retbuf=M.sbrk(F.type.ret.sz);
-    F.sj=!FUN.setjmp&&!FUN._setjmp&&callsSJ(F.body,new Set())||!FUN.fork&&callsSJ(F.body,new Set(),/^fork$/); /* a setjmp (or fork) anywhere in it, a switch's cases too (made when first entered) */
+    F.sj=!FUN.setjmp&&!FUN._setjmp&&callsSJ(F.body,new Set()); /* a setjmp anywhere in it, a switch's cases too (made when first entered) */
     var oF=CURF;CURF=F;
     try{var body=cs(F.body,F.unit,{})}finally{CURF=oF}
-    F.run=body.g||function*(){return body.s()};
-    if(F.sj){ /* it calls setjmp: a longjmp to it unwinds the calls above, and the function goes on at that setjmp's statement, which gives
-                 longjmp's value (its locals keep what memory holds) */
-      var plain=F.run,memo=new Map();
-      F.run=function*(){
-        var me={id:++SJN,v:undefined,at:null},g=plain;SJS.push(me);SJLIVE[me.id]=me;
-        try{for(;;){var how=null,k=null;try{
-          var rv=yield* g();k=X.kids[X.kids.length-1];
-          if(!k||k.me!==me||F!==FUN.main)return rv;
-          how={code:rv&&rv.ret!==undefined?rv.ret|0:LAST|0}; /* a child forked in main returns from it: its exit */
-        }catch(e){
-          k=X.kids[X.kids.length-1];
-          if(k&&k.me===me&&(e instanceof Exit||e instanceof Sig||e instanceof RangeError))how=e instanceof Exit?{code:e.code,raw:e.raw,defer:e.defer}:{sig:e instanceof Sig?e.sig:11}; /* the child's exit, _exit, exec or death */
-          else{if(!(e instanceof LJump)||e.to!==me)throw e;me.v=e.v;me.at=e.at;g=enterAt(F.body,e.at,F.unit,{},contains,memo,F);continue}
-        }
-        me.v=yield* X.kidEnd(how);me.at=k.at;g=enterAt(F.body,k.at,F.unit,{},contains,memo,F);
-        }}
-        finally{delete SJLIVE[me.id];SJS.splice(SJS.lastIndexOf(me),1)}
-      };
+    var plain=body.g||function*(){return body.s()},memo=new Map();
+    function from(at){return at?enterAt(F.body,at,F.unit,{},contains,memo,F):plain}
+    F.runAt=function(at,id){return F.sj?sjRun(from(at),id):from(at)()}; /* the body from its start, or from the statement at (a forked child) */
+    F.run=function(){return F.runAt(null)};
+    function* sjRun(g,id){ /* it calls setjmp: a longjmp to it unwinds the calls above, and the function goes on at that setjmp's statement, which
+                              gives longjmp's value (its locals keep what memory holds); id: a forked child's, the parent's frame's own */
+      var me={id:id||++SJN,v:undefined,at:null},fr=FRS[FRS.length-1];SJS.push(me);SJLIVE[me.id]=me;if(fr&&fr.F===F)fr.me=me;
+      try{for(;;){try{return yield* g()}catch(e){if(!(e instanceof LJump)||e.to!==me)throw e;me.v=e.v;me.at=e.at;g=enterAt(F.body,e.at,F.unit,{},contains,memo,F)}}}
+      finally{delete SJLIVE[me.id];SJS.splice(SJS.lastIndexOf(me),1)}
     }
   }
   function cs(s,u,ctx){var o=CURST;CURST=s;try{return cs1(s,u,ctx)}finally{CURST=o}} /* CURST: the statement being made, where a setjmp in it returns again */
@@ -2857,6 +2956,7 @@ function build(units,X){
       var f;
       if(st.o==='case'||st.o==='default'||st.o==='label')f=entry(st.s,T);
       else if(st.o==='if')f=entry(has(st.a,T)?st.a:st.b,T);
+      else if(st.o==='switch'){var EW=entry(st.s,T);f=function*(){var r=yield* EW();return r===BRK?undefined:r}} /* inside a case: on from there */
       else if(st.o==='while'||st.o==='for'||st.o==='do'){
         var EB=entry(st.s,T),rest=loopRest(st,st.c?cx(st.c,u):S(function(){return 1}),G(cs(st.s,u,ctx)),st.st?cx(st.st,u):null,st.o==='do');
         f=function*(){var r=yield* EB();return yield* rest(r)};
@@ -2917,7 +3017,7 @@ function build(units,X){
     });
   });
   var main=FUN.main;
-  function* atExit(g){var code;try{code=yield* g}catch(e){if(!(e instanceof Exit))throw e;code=e.code;if(e.raw){X.raw=true;yield* X.lastJobs(false);return code}}while(X.atexit.length)yield* X.callPtr(X.atexit.pop(),[]);yield* X.lastJobs(true);return code} /* exit's, or main's return: atexit's functions, the last first; _exit and exec: none, and nothing of stdio's written */
+  function* atExit(g){var code;try{code=yield* g}catch(e){if(!(e instanceof Exit))throw e;code=e.code;if(e.raw){X.raw=true;return code}}while(X.atexit.length)yield* X.callPtr(X.atexit.pop(),[]);return code} /* exit's, or main's return: atexit's functions, the last first; _exit and exec: none, and nothing of stdio's written */
   return function(argv){return calls(atExit(start(argv)))};
   function* start(argv){
     for(var i=0;i<inits.length;i++)yield* inits[i]();
@@ -2979,9 +3079,11 @@ function run(prog,words,node){
   };
   function outPart(){if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}return}lines(0);if(outb[0]){P.typeLine(outb[0],undefined,null,{open:true});outb[0]=''}} /* stdout's buffer written out, a line left open */
   X.held=function(){return outb[0].length};X.atexit=[];X.drop=function(){outb[0]=''};
-  /* processes: the children forked (X.kids, the one running last), those that have ended and wait to be reaped (zombies), and those whose
-     exec waits for its input (jobs) */
-  X.kids=[];X.zombies=[];X.jobs=[];
+  /* processes: the program's own (PT: this one, ROOT, then each child as it is forked). The one running (CUR) has its state in X, the memory,
+     stdio's buffers (outb) and build's registers and calls; the others' are put aside (ctx) until it is their turn. zombies: a process's
+     children that have ended and wait to be reaped */
+  X.zombies=[];
+  var ROOT={pid:X.pid,seq:0,cond:null},PT=[ROOT],CUR=ROOT,FORKS=0;
   X.envList=function(){var p=M.ld(T.uint)(X.envAt()),L=[];for(;p&&M.ld(T.uint)(p);p+=4)L.push(M.str(M.ld(T.uint)(p)));return L};
   X.pipeRef=function(d,n){if(d&&d.p){if(d.w)d.p.writers+=n;else d.p.readers+=n}};
   X.closeFd=function(fd){var d=X.fds[fd];if(!d)return;delete X.fds[fd];X.pipeRef(d,-1);if(fd<3)X.stdMap(fd)};
@@ -3004,66 +3106,88 @@ function run(prog,words,node){
     if(cwd&&P.find(cwd,true))P.st.cwd=cwd;
     return back;
   }
-  var KEEPX={M:1,libs:1,t0:1,IN:1,piped:1,gl:1,wq:1,pin:1,iobBase:1,errnoAt:1,kids:1,files:1,fds:1,jobs:1,zombies:1};
-  function xsnap(){ /* the process as fork leaves it to its parent: memory, stdio's buffers and streams, descriptors (a file's offset and a
-                       pipe shared), signals, the library's own state */
+  var SHAREDX={M:1,libs:1,t0:1,IN:1,piped:1,gl:1,wq:1,pin:1,iobBase:1,errnoAt:1}; /* what the program's processes have in common */
+  function own(k){var d=Object.getOwnPropertyDescriptor(X,k);return d&&!d.get&&typeof d.value!=='function'&&!SHAREDX[k]}
+  function xsnap(){ /* a copy of the process for its child: memory, stdio's buffers and streams, descriptors (a file's offset and a pipe
+                       shared), signals, the library's own state */
     var plain={},fm=new Map(),files={},fds={},c;
-    Object.keys(X).forEach(function(k){var d=Object.getOwnPropertyDescriptor(X,k);if(d&&!d.get&&typeof d.value!=='function'&&!KEEPX[k])plain[k]=d.value});
+    Object.keys(X).forEach(function(k){if(own(k)&&k!=='files'&&k!=='fds'&&k!=='zombies')plain[k]=X[k]});
     try{c=structuredClone(plain)}catch(e){c={};Object.keys(plain).forEach(function(k){var v=plain[k];c[k]=Array.isArray(v)?v.slice():v&&typeof v==='object'?Object.assign({},v):v})}
     Object.keys(X.files).forEach(function(k){var f=X.files[k],g=Object.assign({},f);fm.set(f,g);files[k]=g});
     Object.keys(X.fds).forEach(function(k){var d=X.fds[k];fds[k]=d.f?Object.assign({},d,{f:fm.get(d.f)||d.f}):d});
-    c.files=files;c.fds=fds;c.jobs=X.jobs;c.zombies=X.zombies;
+    c.files=files;c.fds=fds;c.zombies=[];
     return {x:c,mem:M.snap(),outb:outb.slice()};
   }
-  function xrestore(S){
-    M.restore(S.mem);outb[0]=S.outb[0];outb[1]=S.outb[1];
-    Object.keys(X).forEach(function(k){var d=Object.getOwnPropertyDescriptor(X,k);if(d&&!d.get&&typeof d.value!=='function'&&!KEEPX[k]&&!(k in S.x))delete X[k]});
-    Object.keys(S.x).forEach(function(k){X[k]=S.x[k]});
+  function xout(){var c={};Object.keys(X).forEach(function(k){if(own(k)){c[k]=X[k];delete X[k]}});return {x:c,mem:M.state(),outb:outb.slice(),b:X.bctx()}} /* the running process put aside */
+  function xin(S){Object.keys(X).forEach(function(k){if(own(k))delete X[k]});Object.keys(S.x).forEach(function(k){X[k]=S.x[k]});M.restore(S.mem);outb[0]=S.outb[0];outb[1]=S.outb[1];X.bctx(S.b)}
+  function px(p){return p===CUR?X:p.ctx.x} /* a process's own state, whether it runs or not */
+  function switchTo(q){ /* the processor to q */
+    if(q===CUR)return;
+    CUR.gen=gen;CUR.input=input;CUR.ctx=xout();
+    CUR=q;xin(q.ctx);q.ctx=null;gen=q.gen;input=q.input;q.gen=null;q.input=undefined;q.since=clockMs();
   }
-  X.fork=function(me,at){
-    if(!me||X.kids.length>=20){X.errno=11;return -1} /* EAGAIN */
-    var S=xsnap(),pid=P.newPid();
-    X.kids.push({pid:pid,me:me,at:at,snap:S});
+  X.self=function(){return CUR};
+  X.liveKids=function(p,pid){return PT.some(function(q){return q.ppid===p.pid&&!q.done&&(pid<=0||q.pid===pid)})};
+  X.forkProc=function(fk){ /* fork(2): the child, ready to run; null: EAGAIN (too many, or a fork under a call the program did not make) */
+    var c=PT.filter(function(p){return !p.done}).length<=20?X.forkChain(fk):null;
+    if(!c){X.errno=11;return null}
+    var S=xsnap(),x=S.x,pid=P.newPid();
     Object.keys(X.fds).forEach(function(fd){X.pipeRef(X.fds[fd],1)});
-    X.ppid=X.pid;X.pid=pid;X.alarmAt=0;X.psig=0;X.pend=[];X.jobs=[];X.zombies=[];X.cut=0;
-    return 0;
+    x.ppid=X.pid;x.pid=pid;x.alarmAt=0;x.psig=0;x.pend=[];x.cut=0;x.isKid=true;x.woke=false;delete x.raw;
+    var kid={pid:pid,ppid:X.pid,seq:++FORKS,gen:c.gen,ctx:{x:x,mem:S.mem,outb:S.outb,b:c.b},cond:null};
+    PT.push(kid);return kid;
   };
-  function reap(pid,st){if((X.sigs[18]>>>0)===1)return;X.zombies.push({pid:pid,st:st});if((X.sigs[18]>>>0)>2)X.pend.push(18)} /* SIGCLD caught: delivered */
-  X.kidEnd=function*(how){ /* the child ends (exit, _exit, exec done or deferred, a signal): its parent comes back; the child's ID */
-    var k=X.kids[X.kids.length-1];
-    if(how.sig===undefined&&!how.raw){
-      while(X.atexit.length)yield* X.callPtr(X.atexit.pop(),[]);
+  X.sendSig=function(pid,s){ /* kill(2) among the program's processes: -1 none such; 1 this one is among them, 2 one asleep was woken */
+    var L=PT.filter(function(p){return !p.done&&(pid>0?p.pid===pid:pid===0||pid===-1||-pid===ROOT.pid)}),r=0;
+    if(!L.length)return pid>0&&PT.some(function(p){return !p.done&&px(p).zombies.some(function(z){return z.pid===pid})})?0:-1;
+    L.forEach(function(p){if(p===CUR){r|=1;return}if(s){px(p).pend.push(s);if(p.cond)r|=2}});
+    return r;
+  };
+  function due(p){var x=px(p),t=clockMs();return x.pend.length>0||!!x.alarmAt&&t>=x.alarmAt||!!p.until&&t>=p.until} /* a signal or the time has come */
+  function ready(p){return !p.done&&(!p.cond||due(p)||!!p.cond())}
+  function nextReady(){var i=PT.indexOf(CUR);for(var k=1;k<=PT.length;k++){var q=PT[(i+k)%PT.length];if(q!==CUR&&ready(q))return q}return null} /* in turn */
+  function runnable(){ /* the running process, or the next that can run; false: all sleep */
+    if(PT.length>1){ /* one asleep that a signal or its time wakes runs before one that has not slept (SVR3 os/slp.c setrun: runrun), and one
+                        that has run on for a second gives way (unverified (source): the real quantum) */
+      var w=PT.filter(function(q){return q!==CUR&&q.cond&&!q.done&&due(q)})[0]||(CUR.since&&clockMs()-CUR.since>1000&&ready(CUR)?nextReady():null);
+      if(w)switchTo(w);
+    }
+    if(!ready(CUR)){var q=nextReady();if(!q)return false;switchTo(q)}
+    CUR.cond=null;CUR.until=0;return true;
+  }
+  function idle(){ /* all asleep: how long until a timer may wake one */
+    var t=clockMs(),w=250;
+    PT.forEach(function(p){if(p.done)return;var x=px(p);if(x.alarmAt)w=Math.min(w,x.alarmAt-t);if(p.until)w=Math.min(w,p.until-t)});
+    return Math.max(1,Math.ceil(w));
+  }
+  function stuck(){return ROOT.done&&PT.every(function(p){return p.done||!px(p).alarmAt&&!p.until&&!px(p).pend.length})} /* the program has ended and those left sleep for good */
+  function reap(par,k,st){var x=px(par);if((x.sigs[18]>>>0)===1)return;x.zombies.push({pid:k.pid,seq:k.seq,st:st});if((x.sigs[18]>>>0)>2)x.pend.push(18)} /* SIGCLD caught: delivered */
+  function kidEnd(how){ /* a child has ended (exit or main's return; _exit or exec: X.raw; a signal): what stdio holds written (not after
+                           _exit, exec or a signal), its descriptors closed, a core, its status for its parent; true: the program is over */
+    if(how.sig===undefined&&!X.raw){
       Object.keys(X.files).forEach(function(f){qflush(X.files[f]);flushFile(X.files[f])});
       if(pout){if(outb[0]){toPipe(outb[0]);outb[0]=''}}else{lines(0);if(outb[0]){P.typeLine(outb[0],undefined,null,{open:true});outb[0]=''}}
       lines(1);if(outb[1]){P.typeLine(outb[1],'err',null,{open:true});outb[1]=''}
     }
     if(how.sig!==undefined&&CORE[how.sig]){var cp=pathIn(X,'core'),cn=P.writeFile(cp,[],false)&&P.find(cp,true);if(cn){cn.bin=true;cn.size=Math.max(65536,M.brk-DB+SSZ/4);cn.mode='-rw-r--r--'}}
-    var j=how.defer;
-    if(j){if(j.inp&&j.inp.pipe)j.inp.pipe.readers++;if(j.out&&j.out.pipe)j.out.pipe.writers++}
     Object.keys(X.fds).forEach(function(fd){X.closeFd(+fd)});
-    var mine=X.jobs;X.kids.pop();xrestore(k.snap);
-    mine.forEach(function(x){x.orphan=true;X.jobs.push(x)}); /* what it left running goes on without it */
-    if(j){j.pid=k.pid;X.jobs.push(j);return k.pid}
-    reap(k.pid,how.sig!==undefined?how.sig|(CORE[how.sig]?128:0):((how.code|0)&255)<<8);
-    return k.pid;
-  };
-  X.runJobs=function*(all){ /* the deferred execs whose input has ended (all: every one, as the process ends) */
-    var ran=false;
-    for(var i=0;i<X.jobs.length;){
-      var j=X.jobs[i];if(!all&&j.inp.pipe.writers>0){i++;continue}
-      X.jobs.splice(i,1);ran=true;
-      var st=yield {exec:j};
-      j.inp.pipe.readers--;if(j.out&&j.out.pipe)j.out.pipe.writers--;
-      if(!j.orphan)reap(j.pid,(st&255)<<8);
-    }
-    return ran;
-  };
-  X.lastJobs=function*(flush){ /* the process ends: its descriptors close, and what waited for them runs */
-    if(!X.jobs.length)return;
-    if(flush)X.flushAll(0);
+    var k=CUR,par=null;k.done=true;PT.splice(PT.indexOf(k),1);
+    PT.forEach(function(q){if(q.ppid===k.pid){q.ppid=1;px(q).ppid=1}if(q.pid===k.ppid&&!q.done)par=q}); /* its own children go to init */
+    if(par)reap(par,k,how.sig!==undefined?how.sig|(CORE[how.sig]?128:0):((how.code|0)&255)<<8);
+    var to=par||ROOT;xout();CUR=to;xin(to.ctx);to.ctx=null;gen=to.gen;input=to.input;to.gen=null;to.input=undefined;to.since=clockMs(); /* its parent, woken from wait, runs first */
+    if(ROOT.done&&PT.every(function(p){return p.done})){finish(ROOT.code);return true}
+    return false;
+  }
+  function rootEnd(code){ /* the program's own process has ended: true when it is over; otherwise its children run on, its stdio written and its
+                             descriptors closed (a child reading its pipe gets the end), and the shell gets its status when they have ended
+                             too (unverified (source): there the shell's prompt comes first, and the children's output after it) */
+    ROOT.done=true;ROOT.code=code;
+    if(PT.every(function(p){return p.done})){finish(code);return true}
+    PT.forEach(function(q){if(q.ppid===ROOT.pid){q.ppid=1;px(q).ppid=1}}); /* its children go to init */
+    if(!X.raw){Object.keys(X.files).forEach(function(k){qflush(X.files[k]);flushFile(X.files[k])});if(!pout)lines(0);lines(1)}
     Object.keys(X.fds).forEach(function(fd){X.closeFd(+fd)});
-    yield* X.runJobs(true);
-  };
+    return false;
+  }
   X.pwait=function*(){while(pout&&wq.length){if(!pout.readers)throw new Sig(13);if(!fits())yield {pipe:room(wq[0].length),want:'w'}}}; /* after a library call: its write waits for room */
   function lines(k){var s=outb[k],i=s.lastIndexOf('\n');if(i<0)return;outb[k]=s.slice(i+1);s.slice(0,i).split('\n').forEach(function(l){P.typeLine(l,k?'err':undefined)})}
   function partial(){ /* what waits at the end of the line when the program reads the terminal: the prompt; stdout into a pipe or file keeps its own */
@@ -3106,7 +3230,7 @@ function run(prog,words,node){
     if(f.fd>=3)f.filled=true; /* stdio's first read takes in the whole of a small file */
     while(!f.buf.length){
       if(f.eof||f.str)return -1;
-      if(f.pipe){var pp=f.pipe;if(pp.data.length){f.buf=pp.data.slice(0,BUFSZ);pp.data=pp.data.slice(f.buf.length);continue}if(!pp.writers){f.eof=true;return -1}yield {sleep:250};continue} /* a pipe(2) made: what is in it, EOF once no one can write */
+      if(f.pipe){var pp=f.pipe;if(pp.data.length){f.buf=pp.data.slice(0,BUFSZ);pp.data=pp.data.slice(f.buf.length);continue}if(!pp.writers){f.eof=true;return -1}yield {block:function(){return pp.data.length>0||!pp.writers}};continue} /* a pipe(2) made: what is in it, EOF once no one can write */
       if(f.fd!==0||f.name!==undefined||f.nowr){f.eof=true;delete f.rs;delete f.q;delete f.wrt;return -1} /* the end: stdio's buffer is empty again */
       if(f.fd===0&&X.raw0){f.buf=X.raw0;X.raw0='';if(IN)f.inFill=true;continue} /* what read(2) left of the line */
       if(pin){if(pin.data.length){f.buf=pin.data.slice(0,BUFSZ);pin.data=pin.data.slice(BUFSZ);continue}if(!pin.writers){f.eof=true;return -1}yield {pipe:pin,want:'r'};continue} /* the pipe from the program before it: it waits for what that writes */
@@ -3286,7 +3410,7 @@ function run(prog,words,node){
         says why ("Stopped (signal)", "Stopped", "Stopped (tty input)", "Stopped (tty output)"); it goes on at fg, bg or SIGCONT (4.3BSD csh's
         pjwait and its mesg[], IRIX 4.0.5 <sys/signal.h>; unverified (source): qemu-irix has no job control). A forked child that stops
         itself is not modelled: it goes on */
-      if(X.kids.length||!P.stopSelf)return;
+      if(X.isKid||!P.stopSelf)return;
       P.stopSelf(s);yield {sleep:1};return;
     }
     if(h===0){if(SIGNONE[s])return;throw new Sig(s)}
@@ -3307,11 +3431,21 @@ function run(prog,words,node){
     if(piped&&!pout&&P.pipeGone&&P.pipeGone()){killed(new Sig(13));return} /* the command it writes into has read what it wants and gone: SIGPIPE */
     try{
       for(;;){
-        if(X.alarmAt&&clockMs()>=X.alarmAt){X.alarmAt=0;X.pend.push(14)}
-        if(X.pend.length){gen=X.calls(sigRun(gen,X.pend.shift(),input));input=undefined}
-        var r=gen.next(input);input=undefined;
-        if(r.done){finish(r.value===undefined?0:r.value);return}
-        var y=r.value;
+        if(!runnable()){ /* all asleep: the time goes by; those left after the program's end sleeping for good are left */
+          if(stuck()){switchTo(ROOT);finish(ROOT.code);return}
+          var w=idle();if(me.g){me.g.wait(me,w);return}P.queue(function(){return P.sleep(w)});more();return;
+        }
+        var y;
+        try{
+          if(X.alarmAt&&clockMs()>=X.alarmAt){X.alarmAt=0;X.pend.push(14)}
+          if(X.pend.length){gen=X.calls(sigRun(gen,X.pend.shift(),input));input=undefined}
+          var r=gen.next(input);input=undefined;
+          if(r.done){if(CUR===ROOT?rootEnd(r.value===undefined?0:r.value):kidEnd({code:r.value|0}))return;continue}
+          y=r.value;
+        }catch(e){if(CUR===ROOT||!(e instanceof Sig||e instanceof RangeError))throw e;if(kidEnd({sig:e instanceof Sig?e.sig:11}))return;continue} /* a child killed */
+        if(y&&y.block){CUR.cond=y.block;CUR.until=y.until||0;continue} /* it sleeps: another runs */
+        if(y&&y.fork){var kid=X.forkProc(y.fork);input=kid?kid.pid:-1;if(kid)switchTo(kid);continue} /* the child first */
+        if(y&&y.resched)continue; /* kill woke one that sleeps: it runs (runnable) */
         if(y&&y.pipe){me.state='blocked';me.pb=y.pipe;me.want=y.want;return} /* its pipe is empty: it waits for the program before it */
         if(y&&y.read){
           var pr=partial();me.state='ask';
@@ -3362,7 +3496,8 @@ function run(prog,words,node){
     }
   }
   function more(){if(!me.g){P.queue(slice);return}if(me.state!=='done'){me.state='ready';me.g.kick()}}
-  me.step=slice;me.catches=intTrap;me.interrupt=function(t){if(!t&&(X.sigs[2]>>>0)!==1)X.pend.push(2)};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
+  me.step=slice;me.catches=function(){return PT.some(function(p){if(p.done)return false;var x=px(p);return (x.sigs[2]>>>0)!==0||!!(x.hold&2)})}; /* ^C goes to all of them */
+  me.interrupt=function(t){PT.forEach(function(p){if(p.done)return;var x=px(p);if(!t&&(x.sigs[2]>>>0)!==1)x.pend.push(2)})};me.kill=function(){shut();me.g.exited(me,{code:130,sig:2})};
   var g=GRP?GRP.g:pout?P.pipeGroup(function(order,alone){ /* all have ended: the status, as csh's pjwait takes it (the last that is not 0, in
                                                               the pipeline's order) or sh's await (the first that is not 0, as they ended) */
     var rc=0;
