@@ -1,17 +1,17 @@
 #!/bin/sh
 # Builds the generated files of the Debian machine from the sources in this directory, in podman:
-#   machines/linux/groff.js           groff 1.23.0 (Debian's 1.23.0-9) and uchardet 0.0.8 as WebAssembly, and
+#   examples/linux/groff.js           groff 1.23.0 (Debian's 1.23.0-9) and uchardet 0.0.8 as WebAssembly, and
 #                                     groff-base's data files
-#   machines/linux/kmods.js           what modinfo says of every module of the machine's kernel, and the symbols they export
-#   machines/linux/tzdata.js          the time zone files of Debian's tzdata 2026f-0+deb13u1, built with zic as Debian builds them
-#   machines/linux/manpages.js        the manual pages of the machine's packages, and man-db's index of them
-#   machines/linux/games/nethack.js   NetHack 3.6.7, translated from C to JavaScript, and its data files
-# Usage: sh _build/build.sh [--rmi]
+#   examples/linux/kmods.js           what modinfo says of every module of the machine's kernel, and the symbols they export
+#   examples/linux/tzdata.js          the time zone files of Debian's tzdata 2026f-0+deb13u1, built with zic as Debian builds them
+#   examples/linux/manpages.js        the manual pages of the machine's packages, and man-db's index of them
+#   examples/linux/games/nethack.js   NetHack 3.6.7, translated from C to JavaScript, and its data files
+# Usage: sh examples/linux/_build/build.sh [--rmi]
 #   --rmi  remove the container images this script builds when it is done (they are rebuilt next time)
 # Needs podman and the network (the base images, and Debian's and Ubuntu's package snapshots, the first time).
 set -eu
 B=$(cd "$(dirname "$0")" && pwd)
-R=$(dirname "$B")
+L=$(dirname "$B")  # the Debian machine's folder, examples/linux
 V=phosphor-build-$$
 PY=docker.io/library/python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
 RMI=no; [ "${1:-}" = --rmi ] && RMI=yes
@@ -54,7 +54,7 @@ step "NetHack: data files, translation, nethack.js"
 run /out -e SOURCE_DATE_EPOCH=1793925249 -v "$B/nethack/NetHack-3.6.7:/src:ro" -v "$B/nethack/port:/nh:ro" \
   -v "$B/nethack/patches:/patches:ro" phosphor-build-nethack sh /nh/build.sh
 
-step "copying the files into machines/linux"
-run /src -v "$R/machines/linux:/dst" $PY sh -c 'cp /src/groff.js /src/kmods/kmods.js /src/tz/tzdata.js /src/man/manpages.js /dst/ && cp /src/nethack.js /dst/games/'
-ls -l "$R/machines/linux/groff.js" "$R/machines/linux/kmods.js" "$R/machines/linux/tzdata.js" "$R/machines/linux/manpages.js" "$R/machines/linux/games/nethack.js"
+step "copying the files into examples/linux"
+run /src -v "$L:/dst" $PY sh -c 'cp /src/groff.js /src/kmods/kmods.js /src/tz/tzdata.js /src/man/manpages.js /dst/ && cp /src/nethack.js /dst/games/'
+ls -l "$L/groff.js" "$L/kmods.js" "$L/tzdata.js" "$L/manpages.js" "$L/games/nethack.js"
 step "done"

@@ -3,7 +3,7 @@
    The programs are groff's own, built from Debian's source package (groff_1.23.0-9: the upstream source with Debian's patches) for
    WebAssembly with Emscripten 7.0.0, preconv with uchardet 0.0.8 (Debian's uchardet_0.0.8-1, which has no patches) to guess an
    input's encoding; they run here one after another, each on the one before's output, as groff's pipeline runs them. The
-   sources, the patches and the build are in this project's _build directory (_build/build.sh makes this file). groff's own
+   sources, the patches and the build are in this project's examples/linux/_build directory (examples/linux/_build/build.sh makes this file). groff's own
    data are groff-base's files, built from the same source as Debian builds them: the macro packages, hyphenation patterns and
    fonts of /usr/share/groff/1.23.0, /etc/groff and /usr/lib/groff/site-tmac. Any other file a program opens is this server's.
    GNU groff is free software: Copyright (C) 1989-2023 Free Software Foundation, Inc.; you can redistribute it and/or modify it

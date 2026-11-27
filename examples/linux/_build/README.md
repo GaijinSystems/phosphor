@@ -1,14 +1,14 @@
 # Building the generated files
 
-Five files of the Debian machine (`machines/linux`) are made from source instead of being kept in `main`:
+Five files of the Debian machine (`examples/linux`) are made from source instead of being kept in `main`:
 
 | File | What it is | Made from |
 | :--- | :--- | :--- |
-| `machines/linux/groff.js` | GNU groff 1.23.0 as Debian 13 has it (groff-base 1.23.0-9): `groff`, `troff`, `tbl`, `eqn`, `pic`, `soelim`, `preconv`, `grotty` and `grops` compiled to WebAssembly, `preconv` with uchardet 0.0.8, and groff-base's macro, font and configuration files | `groff/`, `uchardet/` |
-| `machines/linux/kmods.js` | what kmod 34.2's `modinfo` says of every module of the machine's kernel, linux-image-6.12.117+deb13-amd64 (4230 modules and 191 built-in ones), and the symbols the modules export (`modules.symbols`, for `modinfo symbol:NAME`) | `kmods/` |
-| `machines/linux/tzdata.js` | the time zone files of Debian 13's tzdata 2026f-0+deb13u1 (`/usr/share/zoneinfo`), built with zic as Debian builds them, for `zdump` | `tzdata/` |
-| `machines/linux/manpages.js` | the manual pages of the 358 packages the machine has (1699 pages and 477 links in `/usr/share/man/man*`), with man-db 2.13.1's index of them, for `man`, `whatis` and `apropos` | `manpages/` |
-| `machines/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
+| `examples/linux/groff.js` | GNU groff 1.23.0 as Debian 13 has it (groff-base 1.23.0-9): `groff`, `troff`, `tbl`, `eqn`, `pic`, `soelim`, `preconv`, `grotty` and `grops` compiled to WebAssembly, `preconv` with uchardet 0.0.8, and groff-base's macro, font and configuration files | `groff/`, `uchardet/` |
+| `examples/linux/kmods.js` | what kmod 34.2's `modinfo` says of every module of the machine's kernel, linux-image-6.12.117+deb13-amd64 (4230 modules and 191 built-in ones), and the symbols the modules export (`modules.symbols`, for `modinfo symbol:NAME`) | `kmods/` |
+| `examples/linux/tzdata.js` | the time zone files of Debian 13's tzdata 2026f-0+deb13u1 (`/usr/share/zoneinfo`), built with zic as Debian builds them, for `zdump` | `tzdata/` |
+| `examples/linux/manpages.js` | the manual pages of the 358 packages the machine has (1699 pages and 477 links in `/usr/share/man/man*`), with man-db 2.13.1's index of them, for `man`, `whatis` and `apropos` | `manpages/` |
+| `examples/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
 
 `main` does not track them: don't commit them there. The `gh-pages` build runs the build and adds them with
 `git add -f`. A checkout that never ran the build still works: the groff programs give their first answers,
@@ -24,12 +24,12 @@ You need podman, and the network the first time (for the base images and the pac
 repository's root:
 
 ```sh
-sh _build/build.sh          # or: sh _build/build.sh --rmi   to remove the build images afterwards
+sh examples/linux/_build/build.sh   # or: sh examples/linux/_build/build.sh --rmi   to remove the build images afterwards
 ```
 
 It builds four container images (`phosphor-build-emscripten`, `phosphor-build-groff-data`,
 `phosphor-build-nethack`, `phosphor-build-tzdata`), works in a podman volume that it removes when it is done, and writes the five
-files into `machines/linux`. Every step after the images runs without the network. Once the images are built it takes
+files into `examples/linux`. Every step after the images runs without the network. Once the images are built it takes
 about five minutes on a laptop. Building the images the first time takes longer: they take about 3.5 GB of disk,
 most of it the Emscripten image.
 

@@ -794,7 +794,7 @@ a while. Refresh it about once per Debian release, when a new major version come
    `dpkg.log`, `unattended-upgrades/`) so their last run is a few weeks before the refresh.
 5. Recapture the texts taken from a running trixie (`helps.js`, the `sd*.js` files, `pmaps.js`,
    `terminfo.js`, the `progs-*.js` files; `grep -rl 6.12.117` finds those that name the kernel),
-   update `_build/` for the new packages, and run `sh _build/build.sh` (see [Building](#building)).
+   update `examples/linux/_build/` for the new packages, and run `sh examples/linux/_build/build.sh` (see [Building](#building)).
 6. Check the messages a visitor is likely to see against the container, as a non-root user:
    `sudo`, `su`, `apt install`, `apt update`, `dpkg`, and `man` for a missing page. Check that
    each program the machine runs is still packaged (`neofetch`, for example, was dropped in
@@ -1010,7 +1010,7 @@ keep them: `examples/linux/groff.js` (groff and its data files compiled from sou
 (`modinfo`'s data for every kernel module), `examples/linux/tzdata.js` (Debian's time zone files, for `zdump`),
 `examples/linux/manpages.js` (the manual pages of the machine's packages and man-db's index of them, which `man`
 formats with groff.js, and `whatis` and `apropos` search) and `examples/linux/games/nethack.js` (NetHack translated from its
-C source). To make them, run `sh _build/build.sh` with podman installed. [`_build/README.md`](_build/README.md)
+C source). To make them, run `sh examples/linux/_build/build.sh` with podman installed. [`examples/linux/_build/README.md`](examples/linux/_build/README.md)
 lists the sources, versions, checksums and licences, and explains each step. Without these files the Debian
 machine still works: groff and its programs give their first answers, `modinfo` finds no modules, `man`,
 `whatis` and `apropos` give short summaries of the commands instead of the real pages, `nethack`
@@ -1021,8 +1021,8 @@ reports that the game is missing, and `zdump` uses the browser's own time zone d
 Replace `engine/` and `examples/` (and `index.html`, putting your `<title>` back in it, and any
 `site/` script lines you added) with the new release. Leave `site/` alone. Changes made inside
 `examples/` are lost, so keep a note of them, or do them from `site/` where this README shows
-how. If you built the Debian machine's optional files, replace `_build/` as well and run
-`sh _build/build.sh` again (see [Building](#building)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+how. If you built the Debian machine's optional files, replace `examples/linux/_build/` as well and run
+`sh examples/linux/_build/build.sh` again (see [Building](#building)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
@@ -1053,18 +1053,18 @@ how. If you built the Debian machine's optional files, replace `_build/` as well
 - **The Debian machine's zstd** (`examples/linux/zstd.js`) is a port of zstd 1.5.7's compressor, whose C source is
   Copyright (c) Meta Platforms, Inc. and affiliates, under the BSD licence whose text is kept in the file; the port is
   under the AGPL.
-- **The Debian machine's groff** (`examples/linux/groff.js`, made by `_build/build.sh`): GNU groff 1.23.0 with Debian's
+- **The Debian machine's groff** (`examples/linux/groff.js`, made by `examples/linux/_build/build.sh`): GNU groff 1.23.0 with Debian's
   patches, compiled to WebAssembly, and groff-base's macro and font files, under the GNU GPL version 3 or later (the macro
   files keep their own notices). Its `preconv` includes uchardet 0.0.8, under the Mozilla Public License 1.1 or the GNU GPL
   version 2 or later or the GNU LGPL version 2.1 or later. Emscripten's runtime in it is under the MIT licence. The complete
-  source is in `_build/`.
-- **The Debian machine's time zone data** (`examples/linux/tzdata.js`, made by `_build/build.sh` from tzdata 2026f in
-  `_build/tzdata/`) is in the public domain, as the tz database is.
-- **The Debian machine's manual pages** (`examples/linux/manpages.js`, made by `_build/build.sh` from the page sources in
-  `_build/manpages/`) are the pages Debian 13's packages ship, each under its package's licence, as the package's
+  source is in `examples/linux/_build/`.
+- **The Debian machine's time zone data** (`examples/linux/tzdata.js`, made by `examples/linux/_build/build.sh` from tzdata 2026f in
+  `examples/linux/_build/tzdata/`) is in the public domain, as the tz database is.
+- **The Debian machine's manual pages** (`examples/linux/manpages.js`, made by `examples/linux/_build/build.sh` from the page sources in
+  `examples/linux/_build/manpages/`) are the pages Debian 13's packages ship, each under its package's licence, as the package's
   `/usr/share/doc/*/copyright` says.
-- **The Debian machine's module data** (`examples/linux/kmods.js`, made by `_build/build.sh` from the captures in
-  `_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
+- **The Debian machine's module data** (`examples/linux/kmods.js`, made by `examples/linux/_build/build.sh` from the captures in
+  `examples/linux/_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
   licence, GPL version 2.
 - **4.3BSD's own programs ported from its sources** (`examples/bsd-1987/calc.js`: bc and dc, with bc's `lib.b`;
   `roff.js`: nroff, tbl, eqn, col and the rest, with the -man and -me macros; `ucb.js`: compress, units, spell and the
@@ -1108,8 +1108,8 @@ how. If you built the Debian machine's optional files, replace `_build/` as well
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
   without source, Debian's `frotz`, `sl`, `cowsay`, `fortune` and `cmatrix` programs, the Apple's, the TRS-80's and the Commodores' BASICs and TRSDOS, the C128's READ program, and the bulletin board's doors) is under the AGPL with the rest.
   NetHack is the exception: its file, including the C library, file system and vt100 written for
-  its port, is under the NetHack General Public License, as the file says; `_build/build.sh` makes it, and its complete
-  source (the release, the patches and the translator) is in `_build/nethack/`. The table below sums up what each notice
+  its port, is under the NetHack General Public License, as the file says; `examples/linux/_build/build.sh` makes it, and its complete
+  source (the release, the patches and the translator) is in `examples/linux/_build/nethack/`. The table below sums up what each notice
   says and where the doubts are. It is a summary, not legal advice: if you publish the games,
   read the notices and decide for yourself, and remove any you are not comfortable with
   (see [Removing a game](#removing-a-game)).

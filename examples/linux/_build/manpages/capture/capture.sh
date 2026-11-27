@@ -1,6 +1,6 @@
 #!/bin/sh
 # How the manual pages here were captured (not part of the build). From the repository's root:
-#   sh _build/manpages/capture/capture.sh
+#   sh examples/linux/_build/manpages/capture/capture.sh
 # In a Debian 13 container: every package the machine has (packages.list, name=version), downloaded at that version from
 # deb.debian.org, or from snapshot.debian.org on 15 Nov 2026 for those the archive has since replaced; the manual pages
 # each ships under /usr/share/man/man* (the C locale's: the machine has no other), the links update-alternatives makes
