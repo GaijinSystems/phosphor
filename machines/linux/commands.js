@@ -109,7 +109,7 @@ P.setup(function(){
       if(x==='-'){if(i+1<W.length)pos=W.slice(i+1);break}
       if(!/^[-+]./.test(x)){pos=W.slice(i);break}
       var bad=x.slice(1).replace(/[abefhkmnptuvxBCEHPTo]/g,'');
-      if(bad){err((P.bourne.dash()?'bash: ':P.bashAt())+'set: '+x.charAt(0)+bad.charAt(0)+': invalid option');err('set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]');P.queue(function(){P.status(2)});return}
+      if(bad){err(P.bashPre()+'set: '+x.charAt(0)+bad.charAt(0)+': invalid option');err('set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]');P.queue(function(){P.status(2)});return}
       var on=x.charAt(0)==='-';
       x.slice(1).split('').forEach(function(c){if(P.has(SETF,c))SETO[SETF[c]]=on?1:0});
       if(/o/.test(x)&&i+1<W.length){ /* -o name */
@@ -349,7 +349,7 @@ P.diskFull=function(by,nm){ /* a write that did not fit: each GNU program its ow
   if(by==='tee'&&nm)return 'tee: '+nm+': '+E;
   if(by==='sort')return "sort: write failed: 'standard output': "+E+'\nsort: write error';
   if(by==='head')return "head: error writing 'standard output': "+E;
-  if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return (P.bourne.dash()?'bash: ':P.bashAt())+by+': write error: '+E; /* a builtin's: the shell names itself first */
+  if(/^(echo|printf|pwd|type|help|history|jobs|alias|declare|typeset|set|export|times|ulimit|umask|dirs|kill)$/.test(by))return P.bashPre()+by+': write error: '+E; /* a builtin's: the shell names itself first */
   return by+': write error: '+E;
 };
 /* the programs whose --help (and --version) trixie's own texts answer (helps.js): 1 where getopt finds --help among the operands too,
@@ -962,7 +962,7 @@ cmd('command','','execute a simple command or display information about commands
   var W=w.slice(1),v=false,V=false,i=0;
   for(;i<W.length&&/^-[pvV]+$/.test(W[i]);i++){if(/v/.test(W[i]))v=true;if(/V/.test(W[i]))V=true} /* bash's command.def: -p, -v, -V, then the name */
   if(i<W.length&&W[i]==='--')i++; /* after --, the command's name even if it starts with - (real trixie: command -V -- --help, "command: --help: not found") */
-  else if(i<W.length&&/^-./.test(W[i])){if(P.bashHelpOpt('command',W[i]))return;err((P.bourne.dash()?'bash: ':P.bashAt())+'command: -'+(/[^pvV]/.exec(W[i].slice(1))||[W[i].charAt(1)])[0]+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.queue(function(){P.status(2)});return}
+  else if(i<W.length&&/^-./.test(W[i])){if(P.bashHelpOpt('command',W[i]))return;err(P.bashPre()+'command: -'+(/[^pvV]/.exec(W[i].slice(1))||[W[i].charAt(1)])[0]+': invalid option');err('command: usage: command [-pVv] command [arg ...]');P.queue(function(){P.status(2)});return}
   var N=W.slice(i);
   if(!N.length)return;
   if(v||V){ /* bash: -V wins over -v */
@@ -977,7 +977,7 @@ cmd('command','','execute a simple command or display information about commands
         else if(BUILTIN.has(x))P.typeLine(x+' is a shell builtin');
         else if((f=hashed(x,true)))P.typeLine(P.bourne.dash()?x+' is a tracked alias for '+f:x+' is hashed ('+f+')');
         else if((f=where(x)))P.typeLine(x+' is '+f);
-        else{err((P.bourne.dash()?'bash: ':P.bashAt())+'command: '+x+': not found');bad=true}
+        else{err(P.bashPre()+'command: '+x+': not found');bad=true}
       }
       else if(al)P.typeLine("alias "+x+"='"+al.to+"'");
       else if(fn||BUILTIN.has(x))P.typeLine(x);
@@ -1095,7 +1095,7 @@ cmd('export','','set export attribute for shell variables','export [-fn] [name[=
   if(!W.length){var E=envAll();lines(Object.keys(E).sort().map(function(k){return 'declare -x '+k+'="'+E[k]+'"'}));return}
   W.forEach(function(x){
     var m=x.match(/^([A-Za-z_]\w*)(?:\+?=[\s\S]*)?$/);
-    if(!m){err((P.bourne.dash()?'bash: ':P.bashAt())+"export: `"+x+"': not a valid identifier");return}
+    if(!m){err(P.bashPre()+"export: `"+x+"': not a valid identifier");return}
     if(fn){if(!P.fn.export(m[1],!un))err(P.bashAt()+'export: '+m[1]+': not a function');return} /* export -f: BASH_FUNC_name%% for each bash it starts */
     var en=P.bashVars.xref(m[1],'export');
     if(en===null){if(x!==m[1]){P.bashVars.asg(x);xbad=true}return} /* a circle of namerefs: xref's two warnings; with a value the assignment's third, and status 1 (real trixie bash 5.2.37, g3-eng/real/c6.out, c7.out) */
@@ -1130,8 +1130,8 @@ function assigns(name,w,decl,int){ /* declare, typeset and readonly: name=value,
   var ok=true,V=P.bashVars;
   w.forEach(function(x){
     var m=x.match(/^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?=[\s\S]*)?$/);
-    if(!m||m[2]&&m[3]===undefined){err((P.bourne.dash()?'bash: ':P.bashAt())+name+": `"+x+"': not a valid identifier");ok=false;return}
-    if(decl&&!V.make(m[1],decl==='A')){err((P.bourne.dash()?'bash: ':P.bashAt())+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
+    if(!m||m[2]&&m[3]===undefined){err(P.bashPre()+name+": `"+x+"': not a valid identifier");ok=false;return}
+    if(decl&&!V.make(m[1],decl==='A')){err(P.bashPre()+name+': '+m[1]+': cannot convert '+(decl==='A'?'indexed to associative':'associative to indexed')+' array');ok=false;return}
     if(int!==undefined)V.int(m[1],int);
     if(m[3]!==undefined&&name!=='readonly'&&/n/.test(V.kind(m[1])||'')&&V.xref(m[1])===null)return; /* declare c1=5 on a circle of namerefs: xref's two warnings, status 0 (real g3-eng/real/c7.out) */
     if(m[3]!==undefined&&V.asg(x,decl)===false)ok=false;
@@ -1168,7 +1168,7 @@ cmd(['declare','typeset'],'','set variable values and attributes','declare [-aAf
   }
   if(o.indexOf('p')>=0){
     var bad=false;
-    (args.length?args:Object.keys(E).concat(P.bashVars.names(),Object.keys(P.bashVars.refs())).filter(function(k,i,L){return L.indexOf(k)===i&&(o.indexOf('n')<0||/n/.test(P.bashVars.kind(k)||''))}).sort()).forEach(function(n){var t=declared(n);if(t===null){err((P.bourne.dash()?'bash: ':P.bashAt())+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
+    (args.length?args:Object.keys(E).concat(P.bashVars.names(),Object.keys(P.bashVars.refs())).filter(function(k,i,L){return L.indexOf(k)===i&&(o.indexOf('n')<0||/n/.test(P.bashVars.kind(k)||''))}).sort()).forEach(function(n){var t=declared(n);if(t===null){err(P.bashPre()+w[0]+': '+n+': not found');bad=true}else P.typeLine(t)});
     if(bad)P.status(1);
     return;
   }
@@ -1373,7 +1373,7 @@ cmd('unset','','unset values and attributes of shell variables and functions','u
     if(!dash&&!/v/.test(fl)&&!/^[A-Za-z_]\w*(\[[^\]]*\])?$/.test(k))return; /* bash: a name that is no identifier is taken for a function's, silently, unless -v (real trixie: unset 1abc, unset x --help: status 0; unset -v 1abc: not a valid identifier) */
     if(!dash&&/n/.test(fl)&&/n/.test(P.bashVars.kind(k)||'')){P.bashVars.nameref(k,null);return} /* unset -n: the nameref itself */
     var ux=qref(k);if(ux)delete XU[ux];
-    if(!P.bashVars.unset(k)){err((P.bourne.dash()?'bash: ':P.bashAt())+"unset: `"+k+"': not a valid identifier");bad=true}});
+    if(!P.bashVars.unset(k)){err(P.bashPre()+"unset: `"+k+"': not a valid identifier");bad=true}});
   if(bad&&!stop)P.status(1);
 });
 cmd('env','/usr/bin','run a program in a modified environment','env [OPTION]... [-] [NAME=VALUE]... [COMMAND [ARG]...]',['sets each NAME to VALUE in the environment and runs COMMAND. with no command, prints the resulting environment, one NAME=value to a line.','',
