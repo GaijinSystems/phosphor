@@ -11,7 +11,7 @@
    teletype:true: a machine that can drive a Teletype Model 33 ("teletype: yes" in site/config.js); the others ignore that setting.
    Listed oldest first; CONNECT lists them by year whatever order a site gives. */
 Phosphor.machines({
-  v7:{name:'pdp-11/70, version 7 unix',year:1979,default:true,teletype:true,dir:'examples/v7-1979',files:['unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
+  v7:{name:'pdp-11/70, version 7 unix',year:1979,default:true,teletype:true,dir:'examples/v7-1979',files:['shell.js','unix/files.js','unix/shell.js','unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
   vm370:{name:'ibm system/370, vm/370 release 6',year:1980,saves:'own',dir:'examples/vm370-1980',files:['shell.js','machine.js','disk.js','cp.js','edit.js','exec.js','sys.js','cms.js','wreck.js']},
   trs80:{name:'trs-80 model iii, trsdos 1.3',year:1981,saves:'own',dir:'examples/trs80-1981',files:['shell.js','trs80.css','machine.js','basic.js','disk.js','trs80.js']},
   multics:{name:'honeywell level 68, multics mr8.0',year:1981,saves:'own',dir:'examples/multics-1981',files:['shell.js','machine.js','commands.js','qedx.js','fs.js','info.js','wreck.js']},
