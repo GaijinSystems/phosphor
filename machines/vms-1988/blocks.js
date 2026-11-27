@@ -1,7 +1,7 @@
 /* PHOSPHOR-9 terminal: machine "vms-1988", the first block of the system's images and libraries: an image's header (its
    fixed part, ident and image section descriptors), a library's header, as the VAX/VMS V4.6 system disk holds them (read off
-   a V4.6 system disk installed from the VAXVMS046A kit under simh): DIGITAL's bytes, unchanged. Their other blocks, the code
-   and data, are made up. SYSUAF.DAT is there whole, as installed (a record for each account that disk has).
+   a V4.6 system disk installed from the VAXVMS046A kit under simh): DIGITAL's bytes, unchanged. The whole files are in blocks/,
+   each loaded when DUMP, TYPE or ANALYZE/RMS_FILE/INTERACTIVE reads that file. SYSUAF.DAT is there whole, as installed (a record for each account that disk has).
    commands.js loads it the first time DUMP or TYPE reads one. Base64, 512 bytes a block. */
 Phosphor.setup(function(P){P.vmsBlocks={
 '/sys0/sysexe/authorize.exe':'qAAwAEQAWAAAAAAAMDIwNQEBAAD//////////wAAAAAoAAABE2YKFFgyUUgAFAEAwFMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlBVVRIT1JJWkUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADWC03AAAAAAAAAAAAAAAA4D0TZgoUkAAFMDQtMDAAAAAAAAAAAAAAEAAUAAEAAACKAAAAAgAAABAAdAAVAAAAgAAAABYAAAAQAAEAiQAAAIoABgCKAAAAEAACAIoAAAAKBAAAiwAAAAwAFADs/z8AjAAA/R8AAQAAAAAAIQAAAQAAAAAJAAACCkxCUlNIUl8wMDEfAIIAAAAAACEAAAMAAAAADQAAAQpMSUJSVExfMDAxHwB5AAAAAAAhAAADAAAAAAyAAIEKTVRIUlRMXzAwMR8ATAAAAAAAIQAAAwAAAADJAAABClBMSVJUTF8wMDEiAAEAAAAAACEABAMAAAAAAQAAAQ1TRUNVUkVTSFJfMDAxAAD///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8=',

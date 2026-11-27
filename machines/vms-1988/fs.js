@@ -27,7 +27,8 @@ Phosphor.setup(function(P){
    ['latcp',27],['mailhelp',114],['mnrhelp',26],['ncphelp',240],['patchhelp',56],['phonehelp',13],['sda',53],['shwclhelp',91],['sysgen',66],['teco',45],['tpuhelp',280],
    ['uafhelp',116],['vmstlrhlp',20],['wp',21]].forEach(function(r){exe('/sys0/syshlp/'+r[0]+'.hlb;1',r[1]*512)});
   exe('/sys0/syslib/dcltables.exe;1',265*512);exe('/sys0/syslib/librtl.exe;1',144*512);exe('/sys0/syslib/starlet.olb;1',2950*512); /* (the same disk) */
-  exe('/sys0/sysmsg/sysmsg.exe;1',293*512);exe('/sys0/syserr/errlog.sys;1',2*512);
+  exe('/sys0/sysmsg/sysmsg.exe;1',293*512);
+  P.put('/sys0/syserr/errlog.sys;1','f',{owner:'system',date:SD,bin:true,size:2*512,prot:true,vprot:'(S:RWED,O:RWED,G:RE,W)'}); /* the error log: not the guest's to read (DIRECTORY/SIZE: no privilege; DUMP: -RMS-E-PRV; r7-vms/vax/g5v1.txt, g5v2.txt) */
   f('/sys0/sysmgr/operator.log;1',['%%%%%%%%%%%  OPCOM   1-JAN-'+P.profile.year+' 09:12:38.71  %%%%%%%%%%%','Logfile has been initialized by operator _OPA0:','Logfile is SYS$SYSROOT:[SYSMGR]OPERATOR.LOG;1']);
   d('/games');
   function monsterDate(){ /* posted 30 Nov 1988 (comp.sources.games v05i088), and built here that day: never ahead of the clock, nor before

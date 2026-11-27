@@ -62,7 +62,7 @@ function deliver(me,pname,to,subj,body,copyMe){
 
 /* ---------- the session ---------- */
 var S=null; /* {me, all: every message in the file, sel: {name, list, gone}, at: where in the list, cur: the message being read, more: the rest of it, set, printed, searched} */
-function save(){if(!S.none||S.all.length){MB.write(S.me,S.all);S.none=false}} /* the file is made with the first message in it */
+function save(){if(!S.none||S.all.length){MB.write(S.me,S.all,S);S.none=false}} /* the file is made with the first message in it */
 function folders(){var F=[];S.all.forEach(function(m){if(F.indexOf(m.f)<0)F.push(m.f)});return F.sort()}
 function inFolder(name){return S.all.filter(function(m){return m.f===name}).sort(function(a,b){return a.d-b.d})}
 function select(name,quiet){ /* the folder's messages, as a list to read; none: the folder is not there */
