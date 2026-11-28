@@ -757,6 +757,46 @@ start is the starter machine, `examples/starter/`: a prompt, five commands (`hel
 The id (`mine`) is what the browser keeps the visitor's files and saves under, so choose it once. `?machine=` and
 `machines:` still reach the examples (see [Choosing machines](#choosing-machines)).
 
+### Starting on a program of your own
+
+A machine or site file can give the terminal a start program: something that has the glass at power-on, before any
+boot line, instead of the self-test, the boot and the login (a title screen, say). The examples have none.
+
+```js
+Phosphor.poweron(function (S) {
+  if (new URLSearchParams(location.search).has('machine')) return false;   // false: the usual start instead
+  Phosphor.setupButton(false);                // SET-UP's button away (the bezel's and the phone row's), its place kept
+  Phosphor.resetMenu(false);                  // holding the power button opens no reset menu; a quick press still restarts
+  document.getElementById('out').textContent = 'press ^C';                    // the glass is the program's to draw on
+  S.onkey = function (key, event) {           // every key, wherever the focus is: 'a', 'Enter', 'Delete', 'C-c' for ^C ...
+    if (key !== 'C-c') return false;          // false: the browser keeps it (Tab, Enter on a link)
+    Phosphor.setupButton(true);
+    Phosphor.resetMenu(true);
+    S.login();                                // the guest logged in at once, the prompt at the top left
+    return true;                              // true: the browser does nothing more with it
+  };
+});
+```
+
+It runs at every start: a visit, a reload, and the power button's restart too. Until the program lets go, nothing
+typed reaches the machine: `S.onkey(key, event)`, if it sets one, gets each key typed anywhere on the page (not SET-UP's
+own keys, a bare Shift, Ctrl or Alt, an Alt or Meta chord, a key still being composed, nor Enter or Space on the
+monitor's own buttons) and each of the phone's soft keys (`event` null). It lets go with one of:
+
+- `S.boot()`: the usual start, the warm-up, self-test, boot lines and login, as if it had not been there.
+- `S.login()`: the glass cleared and the guest logged in at once, with none of the login's lines (the welcome, the mail
+  notice, the phone's tap hint): the machine's prompt at the top left. A content mistake is still shown first, and a
+  wrecked machine still fails to start as it does.
+
+A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's does) gets no start program: its failing
+start comes straight away.
+
+`Phosphor.setupButton(false)` hides the SET-UP button at any time, and `Phosphor.setupButton(true)` shows it again; the
+power button and the other soft keys stay. `Phosphor.resetMenu(false)` makes holding the power button do nothing (no
+ring, no amber lamp, no reset menu) while a quick press still restarts, and `Phosphor.resetMenu(true)` gives the hold
+back. Keep the way out obvious to everyone, screen readers included: the terminal's own `#log` region is what they
+hear.
+
 ### Adding a machine
 
 1. Copy the folder of the machine nearest to what you want, say `examples/v7-1979/` to

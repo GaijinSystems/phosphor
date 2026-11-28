@@ -34,6 +34,12 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   it already did over the shared Unix commands; the machine's files are taken first, whatever order they load in.
 - A machine's file that starts with `site/` (a game of the site's own, say) is loaded from the page, whatever folder
   the machine is in; `../../site/...` still works from `examples/`, and now from `live/` too.
+- A start program: `Phosphor.poweron(fn)` has the glass at power-on instead of the boot and the login (a title screen,
+  say), and lets go with the usual start or with the guest logged in at once. `Phosphor.setupButton(false)` hides the
+  SET-UP button and `Phosphor.resetMenu(false)` makes holding the power button open no reset menu, each until turned
+  back on. A machine whose start will fail (`Phosphor.wreck.fails()`, as V7's `wreck.js` now says) gets no start program.
+- In SET-UP's CONNECT, an entry of a site's `connectOffer` with its own `go()` is followed even for the machine that is
+  on now, instead of "already on".
 
 ## 1.0.0 (unreleased)
 
