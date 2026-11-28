@@ -9,10 +9,11 @@
    What a command can use, from the terminal (P below):
      P.say(lines)         print lines: each a string, or [text, class] (class 'dim', 'err', ...)
      P.typeLine(text)     print one line
-     P.status(n)          the command's exit status (0: it worked)
+     P.status(n)          the command's exit status (0: it worked); shell.js gives it
      P.find(path)         a file or folder, or null: {type:'f' or 'd', kids (a folder's), body (a file's lines)}
      P.st                 the session: P.st.cwd (the current folder), P.st.user
      P.now()              the machine's clock, a Date in the machine's year
+     P.p2(n)              a number as two digits
      P.help()             the commands that have help lines, as [name, help]
    The machines in examples/ use many more; look at their commands.js files for what they do. */
 (function(P){

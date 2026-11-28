@@ -42,7 +42,7 @@ placeholder and generic line in it, so nothing is missed.
 
 - Nothing to replace: the board fills itself from the sections above. Unset, it is called Afterglow BBS, at
   555-0142, with `{owner}` as its sysop; a `== board ==` section in `site/content.js` (`name:`, `number:`,
-  `sysop:`, `password:`) makes it yours.
+  `sysop:`, `node:`, `password:`) makes it yours.
 
 ## Look (`site/theme.css`)
 

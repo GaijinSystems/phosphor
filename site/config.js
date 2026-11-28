@@ -20,7 +20,7 @@ Phosphor.content(String.raw`
 # machines: v7, bsd
 # machines: all
 
-# Your name. The first word (up to 8 letters) is the owner's login, shown in ls -l,
+# Your name. The first word (up to 8 letters and digits, in lower case) is the owner's login, shown in ls -l,
 # who and on the mail. {owner} in any section's text becomes that word.
 name:      operator
 
@@ -41,7 +41,7 @@ uppercase: no
 sound:     on
 
 # Tube effects. full: the double glow, rolling band, flicker and swaying cable. lite: the same
-# look for much less drawing. auto: lite when the browser draws without a graphics chip.
+# look for much less drawing. auto: lite when the browser draws without a graphics chip, or draws slowly.
 # Visitors can switch in SET-UP.
 effects:   auto
 
@@ -66,7 +66,8 @@ commands:
 protected: photo01.pic, photo02.pic, secrets, .trash/core
 
 # Files and folders in the home that are the visitor's own, as their shell startup files are: they may
-# change or remove them, and add to a folder named here. Every other file the site gives is read-only.
+# change them, remove the ones at the top of the home or in a folder named here, and add to a folder named
+# here. On the Unix machines every other file the site gives is read-only.
 # guest files: .plan, .trash
 
 # What visitors change in the files (their own, and whatever root changes) is kept in their

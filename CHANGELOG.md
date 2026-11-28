@@ -1,11 +1,21 @@
 # Changelog
 
+## 2.0.1 (unreleased)
+
+- `Phosphor.version` says the release it is (it still said 1.0.0).
+- SET-UP's reset menu says that the teletype setting is kept too, on the machines that have one.
+- 4.3BSD's `wump` and TOPS-20's DUNGEON no longer load files from another machine's folder: 4.3BSD keeps its own
+  copies of V7's `wump.js` and `cstdio.js`, and DUNGEON moves to `examples/tops20-1986/dungeon.js`.
+- `sh tools/copies.sh FILE` also compares a copy with its original when that file is still in the repository.
+- The documentation was checked against the code throughout: the README, `GAMES.md`, `site/CUSTOMIZE.md`, the build
+  notes and the comments in `site/` and the starter machine say what the code does.
+
 ## 2.0.0 (2026-11-28)
 
 The engine is the terminal; every machine is an example beside it, and a site's own machine has a folder of its own.
 
 - The machines move from `machines/` to `examples/`, and the catalog to `examples/machines.js`. V7 is still the
-  default, marked `default:true` there rather than by being first.
+  default, marked `default:true` there rather than by being the oldest.
 - A site's own machine goes in `live/`: `live/live.js` registers it with `Phosphor.machines({...})`, and the engine
   finds it without a line in `index.html`. It runs instead of V7. Without `live/live.js` nothing is said; one that
   registers no machine is named on the glass.
@@ -25,10 +35,12 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   starter has a small shell of its own. A machine without one, or whose factory returns nothing, has no system (the
   glass says so, and SET-UP still works). What the terminal lends a shell, and asks of it, is internal and may change.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
-- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in, ready to serve.
+- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in,
+  ready to serve.
 - The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
-  IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their
-  `files`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for its shell and files.
+  IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed in their
+  `files` right after `shell.js`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for
+  its shell, its files and the escape sequences the glass takes.
 - SET-UP's FILES key no longer knows about V7's a.out: a machine gives the bytes of files it keeps its own way through
   `Phosphor.exportBytes`, as V7's `later.js` now does.
 - A command that a file of the site's defines with `Phosphor.command` wins over the machine's own of the same name, as
@@ -38,7 +50,8 @@ The engine is the terminal; every machine is an example beside it, and a site's 
 - A start program: `Phosphor.poweron(fn)` has the glass at power-on instead of the boot and the login (a title screen,
   say), and lets go with the usual start or with the guest logged in at once. `Phosphor.setupButton(false)` hides the
   SET-UP button and `Phosphor.resetMenu(false)` makes holding the power button open no reset menu, each until turned
-  back on. A machine whose start will fail (`Phosphor.wreck.fails()`, as V7's `wreck.js` now says) gets no start program.
+  back on. A machine whose `wreck.js` says its start will fail (`Phosphor.wreck.fails()`; so far only V7's does) gets
+  no start program.
 - In SET-UP's CONNECT, an entry of a site's `connectOffer` with its own `go()` is followed even for the machine that is
   on now, instead of "already on".
 
