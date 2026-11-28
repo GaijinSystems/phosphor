@@ -190,6 +190,10 @@ function feed(k){
   lastKey=c;
   if(c===3&&mode!=='getln'&&mode!=='key')brkFlag=true;
   if(mode==='getln'){glKey(c);idleNow();return}
+  if(mode==='key'&&c===3&&basic&&basic.running()&&(basic.want()||{}).wait==='key'){ /* GET takes ^C as a key; a second within a second is reset, as at a running program (MACH.broken) */
+    var t=performance.now(),hard=t-lastBrk<1000;lastBrk=t;
+    if(hard){keyCb=null;mode='busy';basic.brk();basicPrompt();idleNow();return}
+  }
   if(mode==='key'){var f=keyCb;keyCb=null;mode='busy';f(c);idleNow();return}
   if(c!==3&&kq.length<16)kq.push(c);
 }
@@ -201,7 +205,7 @@ function getln(prompt,cb,brk,pre){ /* pre: text already in the line as it starts
   if(prompt)out(prompt.charCodeAt(0));
   GL={buf:'',cb:cb,esc:false,prompt:prompt,brk:brk};
   mode='getln';dirty=true;
-  if(DOS.exec&&DOS.exec.length){var l=DOS.exec.shift();say(l);glKey(13);return}
+  if(DOS.exec&&DOS.exec.length){var l=DOS.exec.shift();say(l);GL.buf=l.slice(0,239);mode='exec';return} /* EXEC: the file's next line, as typed; its return comes on the next tick (tick), so a long file does not nest */
   if(pre)for(var i=0;i<pre.length;i++)glKey(pre.charCodeAt(i));
   while(mode==='getln'&&kq.length)glKey(kq.shift());
   if(mode==='getln'&&S)S.say(lineText(mem[CV]));
@@ -233,7 +237,7 @@ function glKey(c){
 }
 
 /* ---------- the disk in drive 1, kept in this browser ---------- */
-var TYPES={A:1,I:1,T:1,B:1};
+var TYPES=Object.assign(Object.create(null),{A:1,I:1,T:1,B:1}); /* no prototype: a saved type of toString is no type */
 function loadDisk(){
   var d=P.saved(KEY);
   if(d&&d.v===1&&Array.isArray(d.files)&&d.files.every(function(f){return f===null||f&&typeof f.n==='string'&&TYPES[f.t]})){
@@ -251,7 +255,9 @@ function loadDisk(){
 function basicLines(src){
   return src.split('\n').filter(Boolean).map(function(l){var m=l.match(/^(\d+)\s?(.*)$/);return [+m[1],P.applesoft.parse(m[2])]});
 }
-function saveDisk(){return P.save(KEY,disk)}
+var saveTimer=0;
+function saveDisk(){clearTimeout(saveTimer);saveTimer=0;return P.save(KEY,disk)}
+function saveSoon(){if(!saveTimer)saveTimer=setTimeout(saveDisk,0)} /* a change that adds nothing to the disk (DELETE, LOCK, RENAME): one save after the step, however many came in it */
 function put(f,n,t,d){ /* SAVE and BSAVE: file f, or a new one named n, of type t now holds d. The browser's storage full is a full disk, and the file is not written. A browser that keeps nothing still has this visit's disk */
   if(!f){create(n,t,d);return}
   if(f.l)throw {dos:10};if(f.t!==t)throw {dos:13};
@@ -362,17 +368,18 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
     return {job:function(done){sleep(400,function(){done()})}};
   case 'DELETE':
     if(!f)throw {dos:6};if(f.l)throw {dos:10};
-    x=disk.files.indexOf(f);disk.files[x]=null;commit(function(){disk.files[x]=f},8);return 'ok'; /* the catalog not written: I/O ERROR */
+    disk.files[disk.files.indexOf(f)]=null;saveSoon();return 'ok';
   case 'LOCK':case 'UNLOCK':
-    if(!f)throw {dos:6};x=f.l;f.l=c==='LOCK';commit(function(){f.l=x},8);return 'ok';
+    if(!f)throw {dos:6};f.l=c==='LOCK';saveSoon();return 'ok';
   case 'RENAME':
     if(!f)throw {dos:6};if(!D.name2||!/^[A-Z]/.test(D.name2))throw {dos:11};if(f.l)throw {dos:10};
-    x=f.n;f.n=D.name2.slice(0,30);commit(function(){f.n=x},8);return 'ok';
+    f.n=D.name2.slice(0,30);saveSoon();return 'ok';
   case 'VERIFY':if(!f)throw {dos:6};return 'ok';
   case 'BLOAD':case 'BRUN':
     if(!f)throw {dos:6};if(f.t!=='B')throw {dos:13};
     var a=D.opt.A!==undefined?D.opt.A:f.d.a;
     f.d.b.forEach(function(b,i){if(a+i<0xC000)mem[a+i]=b});
+    fixWindow();if(a<0x800&&a+f.d.b.length>0x400)dirty=true; /* as a POKE would leave them: the text window kept on the screen (else HTAB never ends), and the text page drawn */
     if(c==='BLOAD')return 'ok';
     return {cpu:a};
   case 'BSAVE':
@@ -386,7 +393,7 @@ function dos(line,inProg){ /* a DOS command: null when it is not one; else what 
   case 'CLOSE': /* the text written goes to the disk now; with the browser's storage full, DISK FULL and the files as they were */
     var shut=(D.name?[DOS.open[D.name]]:Object.keys(DOS.open).map(function(k){return DOS.open[k]})).filter(function(o){return o&&o.wrote});
     if(D.name)delete DOS.open[D.name];else DOS.open={};
-    if(shut.length)commit(function(){shut.forEach(function(o){o.f.d=o.keep})},9);else saveDisk();
+    if(shut.length)commit(function(){shut.forEach(function(o){o.f.d=o.keep})},9);else saveSoon();
     return 'ok';
   case 'APPEND':
     if(!f)throw {dos:6};if(f.t!=='T')throw {dos:13};
@@ -458,7 +465,7 @@ function peek(a){
   a&=0xFFFF;
   if(a===0xC000)return kq.length?kq[0]|0x80:lastKey&0x7F;
   if(a===0xC010){var k=kq.length?kq[0]:lastKey;if(kq.length)kq.shift();return k&0x7F}
-  if(a===0xC030){P.click(.3,400);return 0}
+  if(a===0xC030){speaker();return 0}
   if(a>=0xC050&&a<=0xC057){softSwitch(a);return 0}
   if(a>=0xC000)return 0; /* soft switches, cards and the ROM: the ROM is not copied here */
   if(a===222)return basic.errInfo().code;
@@ -468,10 +475,12 @@ function peek(a){
   if(a===241)return 256-basic.speed()&255;
   return mem[a];
 }
+var lastTick=-1e9;
+function speaker(){var t=performance.now();if(t-lastTick<4)return;lastTick=t;P.click(.3,400)} /* $C030: a loop toggling it is a tone, not a click per access (which would swamp the browser's audio) */
 function poke(a,v){
   a&=0xFFFF;v&=255;
   if(a===0xC010){if(kq.length)kq.shift();return}
-  if(a===0xC030){P.click(.3,400);return}
+  if(a===0xC030){speaker();return}
   if(a>=0xC050&&a<=0xC057){softSwitch(a);return}
   if(a>=0xC000)return;
   if(a===216&&!(v&0x80)){basic.clearOnerr();return}
@@ -1009,7 +1018,7 @@ function disks(a){
     return;
   }
   if(a==='BACKUP'){
-    P.save(KEY,null);booted=false;
+    clearTimeout(saveTimer);saveTimer=0;P.save(KEY,null);booted=false;
     boot();
   }
 }
@@ -1020,6 +1029,7 @@ function tick(){
     if(mode==='run')runBasic();
     else if(mode==='cpu')cpuTick();
     else if(mode==='waitmem')waitMem();
+    else if(mode==='exec'){mode='getln';glKey(13)}
     else if(mode==='tape'&&brkFlag){brkFlag=false;basic.stop();basicPrompt()}
     else if(mode==='spin'&&brkFlag)spin();
     else if(mode==='sleep'&&performance.now()>=sleepUntil){mode='busy';var f=sleepCb;sleepCb=null;f()}

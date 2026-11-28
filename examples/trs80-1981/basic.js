@@ -123,12 +123,13 @@ function varSize(){
 }
 function sizeOf(n){var t=typeOf(n);return t==='%'?2:t==='$'?3:t==='#'?8:4}
 function fre(){return memTop-strSpace-progSize()-varSize()}
-function strUsed(){
+function strUsed(){ /* what the string variables take of the string space: not those whose string is in the program's text (a literal, DATA that READ gave) */
   var s=0;
-  Object.keys(vars).forEach(function(k){if(isStr(k))s+=vars[k].length});
-  Object.keys(arrays).forEach(function(k){if(isStr(k))arrays[k].v.forEach(function(x){s+=x.length})});
+  Object.keys(vars).forEach(function(k){if(isStr(k)&&!inText['v'+k])s+=vars[k].length});
+  Object.keys(arrays).forEach(function(k){if(isStr(k))arrays[k].v.forEach(function(x,i){if(!inText['a'+k+','+i])s+=x.length})});
   return s;
 }
+var inText={}; /* the string variables (v and the name; a, the array's name and the element) that point into the program's text, as Level II's descriptors do */
 
 /* ---------- reading the line ---------- */
 function at(){while(cur&&pos<cur.length&&(cur[pos]===32||cur[pos]===10))pos++;return cur&&pos<cur.length?cur[pos]:0}
@@ -195,9 +196,9 @@ function ref(){
     if(A.dims.length!==ix.length)E('BS');
     var off=0;
     for(var i=0;i<ix.length;i++){if(ix[i]<0||ix[i]>A.dims[i])E('BS');off=off*(A.dims[i]+1)+ix[i]}
-    return {name:n,get:function(){return A.v[off]},set:function(x){A.v[off]=x}};
+    return {name:n,key:'a'+n+','+off,get:function(){return A.v[off]},set:function(x){A.v[off]=x}};
   }
-  return {name:n,get:function(){return has(vars,n)?vars[n]:zero(n)},set:function(x){vars[n]=x}};
+  return {name:n,key:'v'+n,get:function(){return has(vars,n)?vars[n]:zero(n)},set:function(x){vars[n]=x}};
 }
 function has(o,k){return Object.prototype.hasOwnProperty.call(o,k)}
 function mkArray(n,d){
@@ -208,7 +209,8 @@ function mkArray(n,d){
 }
 function assign(r,val,lit){
   var x=conv(r.name,val);
-  if(isStr(r.name)&&!lit){var old=r.get()||'';if(strUsed()-old.length+x.length>strSpace)E('OS')}
+  if(isStr(r.name)&&!lit){var old=inText[r.key]?'':r.get()||'';if(strUsed()-old.length+x.length>strSpace)E('OS')}
+  if(isStr(r.name)){if(lit)inText[r.key]=true;else delete inText[r.key]}
   r.set(x);
 }
 
@@ -625,7 +627,7 @@ S[T.CLEAR]=function(){
   if(!endStmt()){var n=Math.floor(v(num()));if(n<0||n>fre()+strSpace-50)E(n<0?'FC':'OM');clear();strSpace=n;return}
   clear();
 };
-function clear(){vars={};arrays={};fns={};stack=[];data=null;onerr=null;cont=null;deftype={};errAt=null;inErr=false}
+function clear(){vars={};arrays={};inText={};fns={};stack=[];data=null;onerr=null;cont=null;deftype={};errAt=null;inErr=false}
 S[T.NEW]=function(){prog=[];reindex();clear();finish()};
 S[T.CONT]=function(){
   if(running)return;

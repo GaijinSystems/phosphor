@@ -1375,8 +1375,8 @@ function f2i(x){
 
 function Prog(mods,opt,argv){ /* mods: [{units, file}] linked */
   var self=this;
-  this.units={};this.commons={};this.opt=opt||{};this.argv=argv||[];this.randx=1;this.steps=0;
-  this.entries={}; /* ENTRY names: the unit, and where in it they start */
+  this.units=Object.create(null);this.commons=Object.create(null);this.opt=opt||{};this.argv=argv||[];this.randx=1;this.steps=0;
+  this.entries=Object.create(null); /* ENTRY names: the unit, and where in it they start */
   mods.forEach(function(md){md.units.forEach(function(u){u.file=md.file;u.check=md.check;self.units[u.kind==='main'?'MAIN_':u.kind==='bdata'?'BLOCKDATA_'+(u.name||''):u.name]=u;(u.entries||[]).forEach(function(e){self.entries[e.name]={u:u,e:e}})})});
   Object.keys(this.units).forEach(function(k){self.alloc(self.units[k])});
   Object.keys(this.units).forEach(function(k){self.initData(self.units[k])});
@@ -1838,7 +1838,7 @@ Runtime.prototype={
     var text='';
     if(exists){
       if(node.type==='d'){text=''}
-      else{var r=P.unread(node);if(r.prot)throw new IOErr(13,name,{n:n,name:name});text=node.bin&&!node.body?'':joinText(P.text(node))}
+      else{var r=P.unread(node);if(r.prot)throw new IOErr(13,name,{n:n,name:name});text=node.bin&&!node.body?'':P.joined(P.text(node))}
     }else if(!P.writeFile(name,[],false))throw new IOErr(P.find(name.replace(/\/[^\/]*$/,'')||'.')?13:2,name,{n:n,name:name});
     var u={n:n,name:name,ib:text,ip:0,ieof:true,useek:true,uend:false,uwrt:false,ufmt:form!=='u',rec:'',rp:0,reclen:0,file:true,scratch:st==='s'};
     this.units[n]=u;
@@ -1850,7 +1850,7 @@ Runtime.prototype={
     if(u.file){
       var del=status==='d'||u.scratch&&status!=='k';
       if(del)P.unlink(P.norm(u.name));
-      else if(u.dirty||u.uwrt){var L=u.ib.split('\n'),o=L.length&&L[L.length-1]==='';if(o)L.pop();else L.open=true;if(!o&&!L.length)L.open=false;P.writeFile(u.name,L,false)}
+      else if(u.dirty||u.uwrt)P.writeFile(u.name,P.lines(u.ib),false)
     }else if(n===6)this.flush(true);
     delete this.units[n];
   },
@@ -1865,7 +1865,6 @@ Runtime.prototype={
   nowReading:function(u){if(u.uwrt&&u.file){u.uwrt=false}},
   nowWriting:function(u){if(!u.uwrt&&u.file){u.ib=u.ib.slice(0,u.ip);u.uwrt=true;u.dirty=true}else u.uwrt=true}
 };
-function joinText(L){return L.length?L.join('\n')+(L.open?'':'\n'):''}
 function clean(s){return s.replace(/\0/g,'')}
 
 /* the context fatal() tells of: what kind of I/O was going on */

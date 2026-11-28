@@ -60,16 +60,7 @@ POSSIBILITY OF SUCH DAMAGE.
 'use strict';
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
-function open(t){return Object.assign([t],{open:true})} /* text with no newline after it: a prompt */
-function readable(f){var n=P.named(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null}
-function reader(){ /* a line at a time from the pipe or the file given with <, else from the keyboard; null at the end or an interrupt */
-  var S=P.stdin();
-  return function(prompt,then){
-    if(!S){P.ask(prompt,function(l){then(l===P.INT?null:l)});return}
-    if(prompt)P.say(open(prompt));
-    var l=S.length?S.shift():null;P.queue(function(){then(l)});
-  };
-}
+var IO=P.bsdIo,open=IO.open,readable=IO.readable,reader=IO.reader; /* commands.js */
 /* ---------- the writing tools: explain, diction and style (usr.bin/diction). Each is the shell script 4.3BSD installs, and the
    programs it runs: deroff (roff.js) through P.capture, then dprog (diction.c), or style1, style2 and style3 (nwords.l with
    nhash.c, dict.c, ydict.c and abbrev.c; end.l with ehash.c and edict.c; part.l with pscan.c and outp.c), each ported routine by
@@ -92,7 +83,7 @@ function deroff(args,then){
   else P.input([],function(L){run(L)});
 }
 function sayText(t){ /* printed text: whole lines, and the last one open if it has no newline */
-  if(t==='')return;var L=t.split('\n');if(L[L.length-1]==='')L.pop();else L.open=true;P.say(L);
+  if(t==='')return;P.say(P.lines(t));
 }
 
 /* explain: explain.sh. "phrase?", and sed prints each line of /usr/lib/explain.d the phrase (a pattern) matches before its tab */
@@ -105,7 +96,7 @@ cmd('explain','/usr/bin',function(){
       var x=l.replace(/^[ \t]+|[ \t]+$/g,''),out=[];
       if(/^[a-z]/.test(x)){
         var t=libText('/usr/lib/explain.d'),re=null;
-        try{re=new RegExp(P.bre(x)+'.*\t')}catch(e){}
+        try{re=P.safeRe(P.bre(x)+'.*\t')}catch(e){}
         if(t===null)P.typeLine("sed: can't read /usr/lib/explain.d: No such file or directory",'err'); /* unverified */
         else if(re&&x.indexOf('/')<0)t.split('\n').forEach(function(s){var m;if(re.test(s)&&(m=/^(.*)\t(.*)$/.exec(s)))out.push('use "'+m[2]+'" for "'+m[1]+'"')});
       }
@@ -1750,7 +1741,7 @@ cmd('window','/usr/ucb',function(a){
   P.program(function(S,done){
     var NROW=24,NCOL=80,start=Date.now(),nkeys=0,nout=0;
     var cmdtext='',cmdcur=0,incmd=false,terse=false,quit=false,iwins=[],box=null,cursor=[0,0],bells=0;
-    var aliases={},vars={},nbufline=48,shellfile=P.env.SHELL||'/bin/csh',shell=[shellfile.replace(/.*\//,'')];
+    var aliases=Object.create(null),vars=Object.create(null),nbufline=48,shellfile=P.env.SHELL||'/bin/csh',shell=[shellfile.replace(/.*\//,'')];
     var selwin=null,lastselwin=null;
     vars.nrow=NROW;vars.ncol=NCOL;vars.baud=9600;vars.m_rev=1;vars.m_blk=2;vars.m_ul=4;vars.m_grp=8;vars.term=P.env.TERM||'vt100';vars.modes=5;
     function unctrl(c){var n=c.charCodeAt(0);return n<32?'^'+String.fromCharCode(n+64):n===127?'^?':c}

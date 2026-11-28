@@ -20,7 +20,7 @@ function regex(src){ /* qedx's expressions: . * ^ $ and \c for a literal charact
     if(c==='*'){o+='*';continue}
     o+=c.replace(/[+?^${}()|[\]\\\/]/g,'\\$&');
   }
-  try{return new RegExp(o)}catch(e){throw new E('Syntax error in regular expression.')}
+  try{return P.safeRe(o)}catch(e){throw new E('Syntax error in regular expression.')} /* (the engine's matcher: a*a*a*a*b against a long line cannot freeze the page) */
 }
 function delim(s,i){ /* the text up to the next unescaped copy of the delimiter at s[i] */
   var d=s.charAt(i),j=i+1,t='';
@@ -78,7 +78,7 @@ function start(macro){
   function sub(a,b,s,i,quiet){ /* s/old/new/: every match on each line */
     var r1=delim(s,i);if(!r1)throw new E('Syntax error in substitute request.'); /* null too when there is no delimiter */
     var r2=delim(s,r1.end-1);if(!r2)throw new E('Syntax error in substitute request.');
-    var re=new RegExp(regex(remember(r1.t)).source,'g'),rep=r2.t,hit=false;
+    var re=P.safeRe(regex(remember(r1.t)).source,'g'),rep=r2.t,hit=false;
     for(var k=a;k<=b;k++){
       var L=B.lines[k-1],n=L.replace(re,function(m){
         hit=true;

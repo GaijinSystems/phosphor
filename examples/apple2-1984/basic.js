@@ -136,7 +136,7 @@ function parse(s){ /* s: the typed text after any line number; returns an array 
 function lineBytes(L){return 5+L.t.length}
 
 P.applesoft=function(M){ /* M: the machine around it (screen, keyboard, memory, DOS) */
-var prog=[],byNum={},vars={},arrays={},fns={},stack=[],data=null,dataLine=0,dataPos=0;
+var prog=[],byNum={},vars={},arrays={},fns={},stack=[],data=null;
 var cur=null,line=-1,pos=0,running=false,cont=null,trace=false,onerr=null,errLine=0,errCode=0,errAt=null;
 var want=null,listing=null,speed=255,spent=0;
 function reindex(){byNum={};prog.forEach(function(L,i){byNum[L.n]=i})}
@@ -219,7 +219,6 @@ function assign(r,v){
 
 /* ---------- expressions ---------- */
 function num(){var v=expr();if(typeof v==='string')E('TM');return v}
-function str(){var v=expr();if(typeof v!=='string')E('TM');return v}
 var depth=0;
 function expr(){ /* OR, AND, NOT, relations, + -, * /, ^, then the signs and the values */
   depth++;
@@ -959,7 +958,7 @@ function mul(){
 }
 function pow(){
   var v=unary();
-  while(is('^')){pos++;var e=unary();if(X){if(e<0)E('RG');var r=1;for(var k=0;k<e;k++){r=num(r*v);if(r===0||r===1&&v===1)break}v=r}}
+  while(is('^')){pos++;var e=unary();if(X){if(e<0)E('RG');var r=1;if(v===-1)r=e%2?-1:1;else for(var k=0;k<e;k++){r=num(r*v);if(r===0||r===1&&v===1)break}v=r}}
   return v;
 }
 function unary(){

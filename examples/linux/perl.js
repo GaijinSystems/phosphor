@@ -308,7 +308,7 @@ function mkRe(R,src,fl){
     var why=/Unterminated group/i.test(msg)?'Unmatched (':/Unmatched '\)'/i.test(msg)?'Unmatched )':/Nothing to repeat/i.test(msg)?'Quantifier follows nothing':/Unterminated character class/i.test(msg)?'Unmatched [':'Sequence not recognized';
     die(why+' in regex; marked by <-- HERE in m/'+src+' <-- HERE /');
   }
-  if(!R.needIdx&&P.debian.reRisky(t.src)){var t2=xlateRe(src,fl,true),a=null;try{a=P.safeRe(t2.src,f)}catch(e){}if(a&&a.safe&&!a.safe.big){r.alt=a;r.nl=t2.src!==t.src}}
+  if(!R.needIdx&&P.debian.reRisky(t.src)){var t2=xlateRe(src,fl,true),a=null;try{a=P.safeRe(t2.src,f)}catch(e){}if(a&&a.safe){r.alt=a;r.nl=t2.src!==t.src}} /* one too big for the matcher matches nothing (as overflow), never the RegExp's own */
   if(RECACHE.size>500)RECACHE.clear();
   RECACHE.set(key,r);return r;
 }

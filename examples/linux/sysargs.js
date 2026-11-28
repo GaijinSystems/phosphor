@@ -11,7 +11,7 @@ Phosphor.setup(function(P){
 'use strict';
 var D=P.debian,withCore=D.withCore,concat=D.concat;
 function err(s){String(s).split('\n').forEach(function(l){P.typeLine(D.progW?D.getoptName(l,D.progW.n,D.progW.w&&D.progW.w[0]):l,'err')})} /* run by its path or a link: getopt's lines by argv[0] */
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 function say(L){if(L.length)P.say(L)}
 function out(s){var L=s.split('\n');if(L[L.length-1]==='')L.pop();say(L)}
 function isRoot(){return P.st.user==='root'}
@@ -758,7 +758,7 @@ function sysctl(a){
       else if(c==='V'){P.typeLine('sysctl from procps-ng 4.0.4');return}
       else{err("sysctl: invalid option -- '"+c+"'");err(SY_USAGE.join('\n'));st(1);return}}
   }
-  var re=null;if(pat!==null){try{re=new RegExp(pat)}catch(x){err('sysctl: '+pat+': invalid regular expression');st(1);return}}
+  var re=null;if(pat!==null){try{re=D.safeRe(pat)}catch(x){err('sysctl: '+pat+': invalid regular expression');st(1);return}}
   function show(k){
     if(SYSDEN[k]&&!isRoot()){err("sysctl: permission denied on key '"+k+"'");rc=Math.max(rc,2);return}
     var v=sysVal(k);if(v===undefined)v='0';

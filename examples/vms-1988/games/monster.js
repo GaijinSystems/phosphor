@@ -1,7 +1,9 @@
+/* origin: phosphor:examples/vms-1988/games/moria.js @ v2.0.0 */
 /* PHOSPHOR-9 terminal: machine "vms-1988", MONSTER. Ported to JavaScript for this terminal from Rich Skrenta's mon.pas
    and guts.pas (VMS Pascal, comp.sources.games v05i088, November 1988): mon.pas is translated statement by statement,
    by a tool, with its comments, and guts.pas by hand. VMS Pascal can't be run here, so this was never compared with
-   the original running. "Written by Rich Skrenta at Northwestern University, 1988."
+   the original running. "Written by Rich Skrenta at Northwestern University, 1988." What VAX Pascal gives the source,
+   below, is a copy of moria.js's (the origin line above): only that part, the rest is MONSTER's own; a fix to one goes in both.
 
 This is README.TXT for Monster, a multiplayer adventure game for VMS.
 Monster was written by Rich Skrenta at Northwestern University.
@@ -229,7 +231,7 @@ function* grab_line(prompt,s,echo=true){
   s.v=l;
 }
 /* The files, each record kept by number, and each file a JSON record in this browser's storage */
-function $file(mk){return {mk:mk,recs:{},buf:mk(),st:0,pos:1,key:null,text:null}}
+function $file(mk){return {mk:mk,recs:{},buf:mk(),st:0,pos:1,key:null,text:null,enc:null,chg:{}}} /* enc: each record as it is saved, chg: those changed since */
 function $enc(x){
   if(Array.isArray(x)&&typeof x[1]==='boolean'){var b='';for(var i=1;i<x.length;i++)b+=x[i]?'1':'0';return {b:b}}
   if(Array.isArray(x))return x.map($enc);
@@ -261,7 +263,7 @@ function $dec(x,t){
 }
 function $open(f,name,kw){
   f.key=String(name).toLowerCase();
-  f.st=0;
+  f.st=0;f.enc=null;f.chg={};
   $files[f.key]=f;
   if(kw&&kw.history==='new'){f.text=[];return}
   var d=P.saved('monster/'+f.key);
@@ -280,8 +282,11 @@ function $open(f,name,kw){
 function $flush(){ /* all the changed files, or none: half a world, saved, would not load */
   var done=[],ok=true;
   for(var k in $dirty){
-    var f=$files[k],o={},was=P.has($last,k)?$last[k]:P.saved('monster/'+k);
-    for(var n in f.recs)o[n]=$enc(f.recs[n]);
+    var f=$files[k],was=P.has($last,k)?$last[k]:P.saved('monster/'+k),n;
+    if(!f.enc){f.enc={};for(n in f.recs)f.enc[n]=$enc(f.recs[n])}
+    else for(n in f.chg)f.enc[n]=$enc(f.recs[n]); /* only the records written since: the rest are as they were */
+    f.chg={};
+    var o=Object.assign({},f.enc);
     if(!P.save('monster/'+k,o)){ok=false;break}
     done.push([k,was,o]);
   }
@@ -308,8 +313,7 @@ function $find(f,n){
   f.st=0;
 }
 function $locate(f,n){f.pos=n;f.st=0}
-function $put(f){f.recs[f.pos]=$clone(f.buf);$dirty[f.key]=true;f.pos++;f.st=0}
-function $update(f){f.recs[f.pos]=$clone(f.buf);$dirty[f.key]=true;f.st=0}
+function $put(f){f.recs[f.pos]=$clone(f.buf);f.chg[f.pos]=true;$dirty[f.key]=true;f.pos++;f.st=0}
 function $unlock(f){}
 function $rewrite(f){if(f.text)f.text=[]}
 function $fwrite(f,s,nl){if(f.text===null)f.text=[];var L=f.text;if(!L.length||L.$nl)L.push('');L[L.length-1]+=s;L.$nl=!!nl}
@@ -348,81 +352,25 @@ function* relink_room(origdir,targdir,targroom){
   init_exit(origdir);
   putroom();
 }
-/* the add* routines of mon.pas, capped: the Pascal adds whatever number SYSTEM is given, past the index and name tables */
-function* addrooms(n){
-  var i=0;
-  (yield* getindex(i_room));
-  n=Math.max(0,Math.min(n,maxroom-indx.top));
-  n=$roomfor(roomfile,n);
-  for(var $e63=(indx.top+n),$ie63=(indx.top+1);$ie63<=$e63;$ie63++){
-    i=$ie63;
-    $locate(roomfile,i);
-    roomfile.buf.valid=i;
-    roomfile.buf.locnum=i;
-    roomfile.buf.primary=0;
-    roomfile.buf.secondary=0;
-    roomfile.buf.which=0;
-    $put(roomfile);
+/* the add* routines of mon.pas, capped: the Pascal adds whatever number SYSTEM is given, past the index and name tables.
+   Each is the same loop: the next n records, numbered, each set as the source sets it */
+function* $addrecs(which,f,max,n,set){
+  (yield* getindex(which));
+  n=Math.max(0,Math.min(n,max-indx.top));
+  n=$roomfor(f,n);
+  for(var e=indx.top+n,i=indx.top+1;i<=e;i++){
+    $locate(f,i);
+    set(f.buf,i);
+    $put(f);
   }
   indx.top=(indx.top+n);
   putindex();
 }
-function* addobjects(n){
-  var i=0;
-  (yield* getindex(i_object));
-  n=Math.max(0,Math.min(n,maxroom-indx.top));
-  n=$roomfor(objfile,n);
-  for(var $e67=(indx.top+n),$ie67=(indx.top+1);$ie67<=$e67;$ie67++){
-    i=$ie67;
-    $locate(objfile,i);
-    objfile.buf.objnum=i;
-    $put(objfile);
-  }
-  indx.top=(indx.top+n);
-  putindex();
-}
-function* addints(n){
-  var i=0;
-  (yield* getindex(i_int));
-  n=Math.max(0,Math.min(n,maxindex-indx.top));
-  n=$roomfor(intfile,n);
-  for(var $e64=(indx.top+n),$ie64=(indx.top+1);$ie64<=$e64;$ie64++){
-    i=$ie64;
-    $locate(intfile,i);
-    intfile.buf.intnum=i;
-    $put(intfile);
-  }
-  indx.top=(indx.top+n);
-  putindex();
-}
-function* addlines(n){
-  var i=0;
-  (yield* getindex(i_line));
-  n=Math.max(0,Math.min(n,maxindex-indx.top));
-  n=$roomfor(linefile,n);
-  for(var $e65=(indx.top+n),$ie65=(indx.top+1);$ie65<=$e65;$ie65++){
-    i=$ie65;
-    $locate(linefile,i);
-    linefile.buf.linenum=i;
-    $put(linefile);
-  }
-  indx.top=(indx.top+n);
-  putindex();
-}
-function* addblocks(n){
-  var i=0;
-  (yield* getindex(i_block));
-  n=Math.max(0,Math.min(n,maxindex-indx.top));
-  n=$roomfor(descfile,n);
-  for(var $e66=(indx.top+n),$ie66=(indx.top+1);$ie66<=$e66;$ie66++){
-    i=$ie66;
-    $locate(descfile,i);
-    descfile.buf.descrinum=i;
-    $put(descfile);
-  }
-  indx.top=(indx.top+n);
-  putindex();
-}
+function* addrooms(n){yield* $addrecs(i_room,roomfile,maxroom,n,function(b,i){b.valid=i;b.locnum=i;b.primary=0;b.secondary=0;b.which=0})}
+function* addobjects(n){yield* $addrecs(i_object,objfile,maxroom,n,function(b,i){b.objnum=i})}
+function* addints(n){yield* $addrecs(i_int,intfile,maxindex,n,function(b,i){b.intnum=i})}
+function* addlines(n){yield* $addrecs(i_line,linefile,maxindex,n,function(b,i){b.linenum=i})}
+function* addblocks(n){yield* $addrecs(i_block,descfile,maxindex,n,function(b,i){b.descrinum=i})}
 /* ---------- mon.pas ---------- */
 var $S1=$set([...$rng("A","Z")]),$S2=$set([...$rng("0","9")]),$S3=$set([...$rng(0,40)]),$S4=$set([...$rng(41,60)]),$S5=$set([2,3,6,7,8,11,12]),$S6=$set([4,9,10]),$S7=$set(["a","A","e","E","i","I","o","O","u","U"]),$S8=$set(["1","3","5","7","9"]),$S9=$set([...$rng("a","z")]),$S10=$set([...$rng("a","z"),...$rng("A","Z")]),$S11=$set([...$rng(0,100)]),$S12=$set([...$rng(0,4)]),$S13=$set([...$rng(0,2)]),$S14=$set([...$rng(0,4),...$rng(6,7)]),$S15=$set([2,6]),$S16=$set([...$rng(1,20)]),$S17=$set([...$rng(21,40)]),$S18=$set([...$rng(0,3),...$rng(100,103)]);
 /* This is Monster, a multiuser adventure game system

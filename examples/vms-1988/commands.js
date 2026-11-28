@@ -34,11 +34,11 @@ function sysLogicals(){
     'SYS$EXAMPLES':'SYS$SYSROOT:[SYSHLP.EXAMPLES]','SYS$SPECIFIC':'DUA0:[SYS0.]','SYS$SYSDISK':'SYS$SYSROOT:','SYS$TOPSYS':'SYS0'};
   return T;
 }
+var SYSLNM=sysLogicals(); /* the system's own names, as it came up: the table may change, these do not */
 LNM.system=sysLogicals();
-function tt(){return P.vmsTT||'TXA2'} /* the terminal this process has: the visitor's own line, or the console, OPA0: (wreck.js) */
+function tt(){return 'TXA2'} /* the terminal this process has: the visitor's own line */
 function newProcess(){ /* a login: the process's and the job's own names, and the default device */
   var home=dirName(P.st.home,DEFDEV),dev=home.replace(/\[.*$/,''),t=tt();
-  WHO=null;
   LNM.process={'SYS$COMMAND':'_'+t+':','SYS$DISK':DEFDEV,'SYS$ERROR':'_'+t+':','SYS$INPUT':'_'+t+':','SYS$OUTPUT':'_'+t+':','TT':t+':'};
   LNM.job={'SYS$LOGIN':home,'SYS$LOGIN_DEVICE':dev,'SYS$SCRATCH':home};
   ST={v:null,cur:null,msgs:null};
@@ -264,8 +264,8 @@ verb('directory',3,function(a,q){
         /* the columns after the name: the size first with no blank before it, any other first after one, the rest after two; /OWNER's
            UIC in 20 when the protection follows it (VAX/VMS V4.6, r7-vms/vax/g5v1.txt, g5v2.txt; /OWNER alone unverified) */
         var cs=[];if(size)cs.push(sv);if(date)cs.push(stamp(e.node.date).padStart(17));
-        if(owner)cs.push(prot?fatOf(e,folder(P.pathOf(e.node).replace(/\/[^\/]*$/,'')||'/')).UIC.padEnd(20):fatOf(e,folder(P.pathOf(e.node).replace(/\/[^\/]*$/,'')||'/')).UIC);
-        if(prot)cs.push('('+String(e.node.vprot||(e.node.type==='d'?'(S:RWE,O:RWE,G:RE,W:E)':e.typ==='mai'?'(S:RW,O:RW,G,W)':e.node.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(',').map(function(x){return x.slice(2)}).join(',')+')');
+        if(owner){var uic=fatHere(e).UIC;cs.push(prot?uic.padEnd(20):uic)}
+        if(prot)cs.push('('+defProt(e).replace(/[()]/g,'').split(',').map(function(x){return x.slice(2)}).join(',')+')');
         out.push(name.padEnd(20)+fc+cs.map(function(c,i){return (i?'  ':size?'':' ')+c}).join('')); /* /DATE alone: the date a column further in (VAX/VMS V4.6) */
         return;
       }
@@ -290,8 +290,8 @@ verb('directory',3,function(a,q){
    and protection, a blank line after each, the total used/allocated (VAX/VMS V4.6, r7-vms/vax/g2vc.txt, a text file's; a VFC,
    fixed-length or directory file's record lines in the same form, unverified) */
 function dirFull(e,blocks){
-  var n=e.node,F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),alq=allocOf(n),d=stamp(n.date||P.systemDate).padStart(17),
-    pc=String(n.vprot||(n.type==='d'?'(S:RWE,O:RWE,G:RE,W:E)':n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(','),
+  var n=e.node,F=fatHere(e),alq=allocOf(n),d=stamp(n.date||P.systemDate).padStart(17),
+    pc=defProt(e).replace(/[()]/g,'').split(','),
     longest=n.type==='d'||n.bin?512:P.text(n).reduce(function(m,l){return Math.max(m,String(l).length)},0);
   return [(show(e).padEnd(29)+' ').padEnd(30)+'File ID:  '+F.FID.padEnd(19),('Size:'+(blocks+'/'+alq).padStart(15)).padEnd(30)+'Owner:    '+F.UIC,
     ('Created:  '+d).padEnd(30)+'Revised:  '+d+' (1)','Expires:   <None specified>   Backup:    <No backup recorded>','File organization:  Sequential',
@@ -438,7 +438,7 @@ function bytes(t){return String(t).split('').map(function(c){return c.charCodeAt
    to a word, as DUMP and ANALYZE/RMS_FILE show it (VAX/VMS V4.6, r7-vms/vax/g2vb.txt, g3vc.txt); others' as they are */
 function vblocks(n){
   if(n.type==='d'||n.bin)return Math.ceil(P.fsize(n)/512);
-  var t=0;P.text(n).forEach(function(l){var m=bytes(String(l)).length+(n.vfc?2:0);t+=2+m+(m&1)});
+  var t=0;P.text(n).forEach(function(l){var m=String(l).length+(n.vfc?2:0);t+=2+m+(m&1)});
   return Math.ceil(t/512);
 }
 function typeMail(L){
@@ -816,9 +816,7 @@ function showKey(w){
   var k=SHOWK.filter(function(x){return abbr(w,x[0],x[1])})[0];
   return k||(SHOWK.some(function(x){return x[0].indexOf(w)===0})?'ambiguous':'unknown');
 }
-var PID_OPER='0000008B',PID_ME='00000094',PID_CON='00000096'; /* VAX/VMS V4 PIDs: eight hex digits, the low ones the process slot */
-function pid(t){return t==='OPA0'?PID_CON:PID_ME} /* the visitor's process on TXA2:, or the one logged in at the console */
-function others(){return P.vmsOther&&P.vmsOther()||[]} /* the visitor's process on the other terminal, logged in there too: [{user, tt}] */
+var PID_OPER='0000008B',PID_ME='00000094'; /* VAX/VMS V4 PIDs: eight hex digits, the low ones the process slot; PID_ME the visitor's, on TXA2: */
 var SHOWK=[
   ['time',2,[],function(){P.typeLine('  '+timeStr(now()).padStart(20))}],['daytime',2,[],function(){P.typeLine('  '+timeStr(now()).padStart(20))}], /* a one-digit day after a blank: '   4-DEC-1988 12:00:02' (VAX/VMS V4.6, r7-vms/vax/g3vd.txt) */
   ['default',3,[],function(){var d=dirName(P.st.cwd,DEFDEV);P.typeLine('  '+d);var k=devOf(DEFDEV);if(k==='nodev'||(k==='op'||k==='tx')&&!bypass()||k==='disk'&&!folder(P.st.cwd))P.typeLine('%DCL-I-INVDEF, '+d+' does not exist')}], /* VAX/VMS V4.6, after SET DEFAULT NOSUCHDEV:[GUEST], OPA0: or another line for the guest, or [NOSUCH] */
@@ -826,9 +824,9 @@ var SHOWK=[
      so OPERATOR's is OPERATOR and yours is yours. Their layouts, and the PIDs' form, are VAX/VMS V4.6's own, as it shows
      them run under SIMH (SHOW SYSTEM lists the NULL process too) */
   ['users',1,['output'],function(me){
-    var U=[{user:me,tt:tt()}].concat(others());
+    var U=[{user:me,tt:tt()}];
     say(['          VAX/VMS Interactive Users','           '+absTime(now()),'    Total number of interactive users = '+(1+U.length),'',' Username     Process Name      PID     Terminal',
-      ' '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(16)+PID_OPER+'  TXA0:'].concat(U.map(function(u){return ' '+up(u.user).slice(0,12).padEnd(13)+up(u.user).slice(0,15).padEnd(16)+pid(u.tt)+'  '+u.tt+':'})));
+      ' '+'OPERATOR'.padEnd(13)+'OPERATOR'.padEnd(16)+PID_OPER+'  TXA0:'].concat(U.map(function(u){return ' '+up(u.user).slice(0,12).padEnd(13)+up(u.user).slice(0,15).padEnd(16)+PID_ME+'  '+u.tt+':'})));
   }],
   ['system',3,['batch','full','network','output','process','subprocess'],function(me){
     var T=now();
@@ -841,18 +839,17 @@ var SHOWK=[
       '00000086 JOB_CONTROL     HIB      9      690   0 00:00:03.67        96     88',
       '00000087 SYMBIONT_0001   HIB      4       42   0 00:00:00.51        65     44',
       PID_OPER+' OPERATOR        LEF      4     3120   0 00:02:12.40      2714    301',
-      pid(tt())+' '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02       402    187'].concat(others().map(function(u){
-        return pid(u.tt)+' '+up(u.user).slice(0,15).padEnd(16)+'LEF      4       27   0 00:00:00.84       388    181'}))); /* the other one waits for its terminal */
+      PID_ME+' '+me.slice(0,15).padEnd(16)+'CUR      4       31   0 00:00:01.02       402    187']);
   }],
   ['process',1,['accounting','all','continuous','identification','memory','output','privileges','quotas','subprocesses'],function(me,a,q){
     if(has(q||[],'privileges')){ /* the privileges on, each with its words, and the rights identifiers (VAX/VMS V4.6, r7-vms/vax/f15b.txt;
       UPGRADE and DOWNGRADE, which have none, are not listed) */
       var cur=privCur();
-      say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+(WHO?WHO.user:me).padEnd(12),' ','Process privileges:'].concat(PRIVS.filter(function(p){return cur.indexOf(p)>=0&&PRIVTXT[p]}).map(function(p){return ' '+p.padEnd(21)+PRIVTXT[p]}),[' ','Process rights identifiers:',' INTERACTIVE',' LOCAL']));
+      say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+me.padEnd(12),' ','Process privileges:'].concat(PRIVS.filter(function(p){return cur.indexOf(p)>=0&&PRIVTXT[p]}).map(function(p){return ' '+p.padEnd(21)+PRIVTXT[p]}),[' ','Process rights identifiers:',' INTERACTIVE',' LOCAL']));
       return;
     }
-    if(SUBP){say([absTime(now())+' '.repeat(22)+'User: '+(WHO?WHO.user:me).padEnd(12),'Pid: '+SUBP.pid+'   Proc. name: '+SUBP.name.padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV)]);return} /* the subprocess: no terminal (VAX/VMS V4.6, r7-vms/vax/g5v1.txt) */
-    say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+(WHO?WHO.user:me),'Pid: '+pid(tt())+'   Proc. name: '+(WHO?WHO.proc:me.slice(0,15)).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: '+tt()+':']);
+    if(SUBP){say([absTime(now())+' '.repeat(22)+'User: '+me.padEnd(12),'Pid: '+SUBP.pid+'   Proc. name: '+SUBP.name.padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV)]);return} /* the subprocess: no terminal (VAX/VMS V4.6, r7-vms/vax/g5v1.txt) */
+    say(['',absTime(now())+'   '+(tt()+':').padEnd(19)+'User: '+me,'Pid: '+PID_ME+'   Proc. name: '+me.slice(0,15).padEnd(17)+'UIC: ['+me+']','Priority:   4   Default file spec: '+dirName(P.st.cwd,DEFDEV),'','Devices allocated: '+tt()+':']);
   }],
   /* SHOW MEMORY and SHOW DEVICES in VAX/VMS V4.6's layouts: the first count right-aligned at column 40 (a paging file's at 52),
      the others each in a column of twelve; the devices by class, disks, tapes, terminals, printers, each class under its own
@@ -936,8 +933,8 @@ function wrapTo(first,more,text){
 function procName(pd){
   if(pd==='00000087')return 'SYMBIONT_0001';
   if(pd===PID_OPER)return 'OPERATOR';
-  if(pd===pid(tt()))return WHO?WHO.proc:up(P.st.user).slice(0,15);
-  var o=others().filter(function(u){return pid(u.tt)===pd})[0];return o?up(o.user).slice(0,15):'';
+  if(pd===PID_ME)return up(P.st.user).slice(0,15);
+  return '';
 }
 function devFull(d){
   var R=dviRec(d),pd=R.PID||'',lp=d==='LPA0',tape=d==='MUA0',term=/^(OPA0|TXA)/.test(d),disk=/^DUA/.test(d),mnt=disk&&!(d==='DUA1'&&DUA1OFF),nl=d==='NLA0';
@@ -1290,12 +1287,11 @@ verb('continue',1,function(){
 var SUBP=null; /* SDA's SPAWN: the subprocess at DCL's prompt, {name, pid, back}: its LOGOUT goes back to SDA> (VAX/VMS V4.6, r7-vms/vax/g5v1.txt) */
 verb('logout',2,function(a,q){
   if(SUBP){var sp=SUBP;SUBP=null;P.say(['  Process '+sp.name+' logged out at '+absTime(now())]);sp.back();return}
-  if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);if(P.vmsStuck)P.vmsStuck();return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
-  P.say(['  '+(WHO?WHO.user:up(P.st.user)).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
+  if(P.vmsLogoutShut&&P.vmsLogoutShut(P.st.user)){err('%DCL-W-ACTIMAGE, error activating image LOGINOUT','-CLI-E-IMGNAME, image file DUA0:[SYS0.][SYSEXE]LOGINOUT.EXE;',PRV);return} /* LOGINOUT.EXE shut to the system since the start (wreck.js): VAX/VMS V4.6's words */
+  P.say(['  '+up(P.st.user).padEnd(12)+' logged out at '+absTime(now())]); /* the name in 12 columns: HIGGINS        logged out at 15-APR-1988 17:48:56.73 (the VMS 5.0 DCL Dictionary, LOGOUT) */
   procAbort();closeAll();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false; /* the process's symbols go with it, its procedures, and its prompt, and its logical names; its files are closed, what was written kept (VAX/VMS V4.6, r7-vms/vax/f17b.txt) */
   promptBack();
   LNM.process={};LNM.job={};
-  if(P.vmsConsoleOut&&P.vmsConsoleOut())return; /* at the console, OPA0: its line is idle again (wreck.js) */
   OUT=true;
   if(P.vmsUafGone&&P.vmsUafGone()){P.vmsLoginDead();return} /* SYSUAF.DAT gone: the line's next login cannot be checked (wreck.js) */
   P.logout();
@@ -1416,7 +1412,7 @@ verb('print',2,function(a,q,raw){
     blocks:L.reduce(function(n,e){return n+(vblocks(e.node)||1)},0),copies:cp>0?Math.min(cp,255):1,
     feed:!has(q,'nofeed'),space:has(q,'space'),notify:has(q,'notify'),del:has(q,'delete'),header:has(q,'header'),
     flag:has(q,'flag'),burst:has(q,'burst'),trailer:has(q,'trailer'),queued:stamp(now()),
-    files:L.map(function(e){var p=P.pathOf(e.node);return {e:e,path:p,L:e.node.bin?[]:P.text(e.node).slice(),spec:'_'+dirName(p.replace(/\/[^\/]*$/,'')||'/','DUA0:')+show(e),date:stamp(new Date(e.node.date||now()))}}),
+    files:L.map(function(e){var p=P.pathOf(e.node);return {e:e,path:p,L:e.node.bin?[]:P.text(e.node).slice(),spec:'_'+dirName(P.dirOf(p),'DUA0:')+show(e),date:stamp(new Date(e.node.date||now()))}}),
     state:has(q,'hold')?'Holding':has(q,'lowercase')?'Pending':null};
   lpSubmit(j);
 },['after','burst','characteristics','copies','delete','feed','flag','form','header','hold','identify','job_count','lowercase','name','note','notify','operator','pages','parameters','passall','priority','queue','remote','restart','setup','space','trailer','user']);
@@ -1747,17 +1743,6 @@ function diffSections(X,Y){ /* the runs where the files differ, by their longest
 /* symbols: NAME = expression and NAME := string define a local one, == and :== a global one; SHOW SYMBOL shows them.
    An expression here is integers, "strings" and symbols, with + - * / and parentheses */
 var SYM={local:{},global:{}};
-/* WHO: a process LOGINOUT let in on the console with no SYSUAF.DAT to check it against: the user name as typed and the
-   process name _OPA0:, though its UIC and privileges are SYSTEM's (wreck.js); null for any other */
-var WHO=null;
-P.vmsWho=function(w){WHO=w};
-P.vmsProcess=function(s){ /* what a process has of its own, to put aside while the visitor is at the other terminal (wreck.js), and to give back */
-  if(!s)return {sym:SYM,lp:LNM.process,lj:LNM.job,dev:DEFDEV,pr:[P.profile.prompt,P.profile.rootPrompt],who:WHO,st:ST,of:OPENF};
-  if(s.st)ST=s.st;
-  OPENF=s.of||{};
-  SYM=s.sym;LNM.process=s.lp;LNM.job=s.lj;DEFDEV=s.dev;WHO=s.who||null;PROMPT0=PROMPT0||[P.profile.prompt,P.profile.rootPrompt];P.profile.prompt=s.pr[0];P.profile.rootPrompt=s.pr[1];
-};
-P.vmsNewProcess=function(){procAbort();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false;promptBack();DEFDEV=rootish()?'SYS$SYSROOT:':'DUA0:';newProcess()}; /* a login with no LOGINOUT welcome: a fresh process all the same */
 /* $STATUS and $SEVERITY: the condition value the last command left, and its low three bits; "" in a new process until a command
    has run (VAX/VMS V4.6: SHOW SYMBOL/GLOBAL/ALL lists $RESTART == "FALSE", $SEVERITY == "", $STATUS == ""). A command's value is
    its verb's success (okFor), or what its messages say it failed with (stFrom); SHOW SYMBOL, and a command CTRL/Y stops, leave it as
@@ -1946,7 +1931,7 @@ var LEX={
   DIRECTORY:{min:0,max:0,run:function(){return dirName(P.st.cwd,DEFDEV).replace(/^[^\[<]*/,'')}}, /* [GUEST] */
   MESSAGE:{min:1,max:1,run:function(a){return message(num(a[0]))}},
   USER:{min:0,max:0,run:function(){return '['+up(P.st.user)+']'}}, /* the UIC */
-  PROCESS:{min:0,max:0,run:function(){return WHO?WHO.proc:up(P.st.user).slice(0,15)}},
+  PROCESS:{min:0,max:0,run:function(){return up(P.st.user).slice(0,15)}},
   TRNLNM:{min:1,max:6,run:trnlnm},
   LOGICAL:{min:1,max:1,run:function(a){var t=lnm(String(a[0]));return t===null?'':t}},
   TYPE:{min:1,max:1,sym:true,run:function(a){var y=lookupSym(a[0]);return !y?'':typeof y.v==='number'?'INTEGER':'STRING'}},
@@ -1993,7 +1978,7 @@ function lnmAttr(t,n){ /* {vals, mode, conc, term, conf} of a name in table t */
   if(t==='process'&&n==='SYS$OUTPUT')a={vals:[v],mode:'SUPERVISOR',conc:true,term:true,conf:true,exec:true,ppf:true}; /* and an executive-mode one */
   else if(t==='process'&&/^SYS\$(INPUT|COMMAND|ERROR)$/.test(n))a={vals:[v],mode:'EXECUTIVE',conc:true,term:true,ppf:true}; /* ppf: a process-permanent file's, whose equivalence has the file's four bytes in front, which LENGTH counts and VALUE does not show (SYS$OUTPUT: 10) */
   else if(t==='process'&&/^(SYS\$DISK|TT)$/.test(n)||t==='job'&&/^SYS\$(LOGIN|LOGIN_DEVICE|SCRATCH)$/.test(n))a.mode='EXECUTIVE';
-  else if(t==='system'&&P.has(sysLogicals(),n)){a.mode='EXECUTIVE';a.conc=a.term=/^SYS\$(SYSROOT|COMMON|SPECIFIC)$/.test(n)}
+  else if(t==='system'&&P.has(SYSLNM,n)){a.mode='EXECUTIVE';a.conc=a.term=/^SYS\$(SYSROOT|COMMON|SPECIFIC)$/.test(n)}
   return a;
 }
 function trnlnm(a){
@@ -2063,7 +2048,7 @@ var JPI=lexTab('ACCOUNT=        |APTCNT=0|ASTACT=0|ASTCNT=23|ASTEN=15|ASTLM=24|A
 var UICS={guest:[128,129],system:[1,4],field:[1,8],operator:[1,3]}; /* the UAF's: GUEST [200,201] (r7-vms/vs/s0.txt), SYSTEM [1,4], FIELD [1,10] */
 function uicOf(u){return UICS[String(u).toLowerCase()]||UICS.guest}
 function jpiOwn(w){
-  var me=WHO?WHO.user:up(P.st.user),u=uicOf(P.st.user);
+  var me=up(P.st.user),u=uicOf(P.st.user);
   switch(w){
     case 'AUTHPRIV':case 'PROCPRIV':return privOut(privList(privAuth()));
     case 'CURPRIV':return privOut(privList(privCur()));
@@ -2073,7 +2058,7 @@ function jpiOwn(w){
     case 'PRI':return inProc()?6:5; /* raised while it works: 5 at the prompt, 6 in a procedure (r7-vms/vax/f15b.txt) */
     case 'GRP':return u[0];case 'MEM':return u[1];
     case 'LOGINTIM':return absTime(LAST[P.st.user]||now());
-    case 'MASTER_PID':case 'PID':return pid(tt());
+    case 'MASTER_PID':case 'PID':return PID_ME;
     case 'PRCNAM':return LEX.PROCESS.run();
     case 'TERMINAL':return tt()+':';
     case 'UIC':return LEX.USER.run();
@@ -2146,12 +2131,11 @@ function dviRec(d){ /* the device's items */
       R.VOLNAM=v;R.LOGVOLNAM='DISK$'+v;R.ROOTDEVNAM='_'+d+':';R.DEVLOCKNAM=lockHex('\u0002'+v.padEnd(12)+'\u0000\u0000\u0000');
     }
   }else if(/^TXA/.test(d)){
-    var who=d===tt()?pid(tt()):d==='TXA0'?PID_OPER:(others().filter(function(u){return u.tt===d})[0]?pid(d):null);
+    var who=d===tt()?PID_ME:d==='TXA0'?PID_OPER:null;
     if(who!==null){put(DVTERM);R.PID=who}else put(DVX.TXA);
     R.UNIT=+d.charAt(3);
   }else{
     put(DVX[d]);
-    if(d==='OPA0'&&tt()==='OPA0')R.PID=PID_CON;
   }
   R.DEVNAM=R.FULLDEVNAM='_'+d+':';if(d!=='LPA0')R.SPLDEVNAM=R.DEVNAM; /* the spooled printer's: its intermediate device */
   if(R.DEVCLASS===66)R.TT_PHYDEVNAM='_'+d+':';
@@ -2194,6 +2178,13 @@ function fidOf(n){
   }
   return FIDS.get(n);
 }
+/* a file's protection: its own if it was set, or the one it was made with: a directory (S:RWE,O:RWE,G:RE,W:E), a mail file
+   (S:RW,O:RW,G,W: MAIL's help, /MAIL), the system's files (S:RWED,O:RWED,G:RWED,W:RE), anyone else's (S:RWED,O:RWED,G:RE,W) */
+function defProt(e){
+  var n=e.node;
+  return String(n.vprot||(n.type==='d'?'(S:RWE,O:RWE,G:RE,W:E)':e.typ==='mai'?'(S:RW,O:RW,G,W)':String(n.owner||'system')==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)'));
+}
+function fatHere(e){return fatOf(e,folder(P.dirOf(P.pathOf(e.node))))} /* in the folder it is in */
 function fatOf(e,dir){
   var n=e.node,blocks=vblocks(n),own=String(n.owner||'system'),u=uicOf(own),idx=e.typ==='mai',isDir=n.type==='d',bin=isDir||n.bin,
     cd=absTime(n.date||P.systemDate),epoch='17-NOV-1858 00:00:00.00';
@@ -2205,7 +2196,7 @@ function fatOf(e,dir){
   else if(idx)Object.assign(R,lexTab('BKS=5|CBT=TRUE|DEQ=15|MRS=2048|NOA=3|NOK=2|ORG=IDX|PVN=3|RAT='));
   else if(n.vfc){R.RFM='VFC';R.RAT='PRN'}
   else if(bin){R.RFM='FIX';R.MRS=512;R.RAT='';R.CBT=e.typ==='exe'||e.typ==='hlb'||e.name==='sysuaf'&&e.typ==='dat'?'TRUE':'FALSE';R.KNOWN=e.typ==='exe'&&/^\/sys0\/sys(exe|lib)\//.test(P.pathOf(n))&&KNOWNIMG.indexOf(e.name)>=0?'TRUE':'FALSE'}
-  R.PRO=protWords(n.vprot||(isDir?'(S:RWE,O:RWE,G:RE,W:E)':idx?'(S:RW,O:RW,G,W)':own==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)'));
+  R.PRO=protWords(defProt(e));
   return R;
 }
 /* F$SEARCH(spec[,stream]): the full spec of the next file the spec names, "" after the last (and the search starts again).
@@ -2469,10 +2460,9 @@ function lexIdentifier(a){
    GUEST sees only its own process; SYSTEM, with WORLD, every one (VAX/VMS V4.6, r7-vms/vax/f15b.txt). A string, not a
    symbol, is ARGREQ */
 function procs(){ /* the processes, as SHOW SYSTEM lists them here: [{pid, user, name, tt}] */
-  var me=WHO?WHO.user:up(P.st.user),L=[['00000080','SYSTEM','NULL'],['00000081','SYSTEM','SWAPPER'],['00000084','SYSTEM','ERRFMT'],['00000085','SYSTEM','OPCOM'],
+  var me=up(P.st.user),L=[['00000080','SYSTEM','NULL'],['00000081','SYSTEM','SWAPPER'],['00000084','SYSTEM','ERRFMT'],['00000085','SYSTEM','OPCOM'],
     ['00000086','SYSTEM','JOB_CONTROL'],['00000087','SYSTEM','SYMBIONT_0001'],[PID_OPER,'OPERATOR','OPERATOR','TXA0']].map(function(x){return {pid:x[0],user:x[1],name:x[2],tt:x[3]||''}});
-  L.push({pid:pid(tt()),user:me,name:LEX.PROCESS.run(),tt:tt(),me:true});
-  others().forEach(function(u){L.push({pid:pid(u.tt),user:up(u.user),name:up(u.user).slice(0,15),tt:u.tt})});
+  L.push({pid:PID_ME,user:me,name:LEX.PROCESS.run(),tt:tt(),me:true});
   return L.sort(function(x,y){return parseInt(x.pid,16)-parseInt(y.pid,16)});
 }
 function lexPid(a){
@@ -2565,13 +2555,18 @@ function assign(raw){ /* true if raw defines a symbol */
 /* 'NAME' in a command line is the symbol's value, before anything else is done with the line; inside quotes it is ''NAME'.
    An undefined symbol is the null string, and an integer its decimal digits. Outside quotes what is put in is looked at again,
    so its own 'NAME's are put in too; inside quotes it is not (OpenVMS User's Manual, 12.12-12.13: forced substitution) */
+/* (a string in the arguments ends only where no quote follows its closing one: "A""B" is one string, as DCL reads it, and a
+   run of quotes has one reading, not one per way of pairing them up, which took the old pattern exponential time) */
+var SUBQQ=/''[A-Za-z_$][\w$]*'/y,SUBARG='(\\s*\\((?:"(?:[^"]|"")*"(?!")|[^()"])*\\))?\'',SUBIN=new RegExp("''([A-Za-z_$][\\w$]*)"+SUBARG,'y'),SUBOUT=new RegExp("'([A-Za-z_$][\\w$]*)"+SUBARG,'y');
 function substitute(s){
   var o='',q=false,n=0,m;
   for(var i=0;i<s.length;i++){
     var c=s.charAt(i);
     if(c==='"'){q=!q;o+=c;continue}
-    if(!q&&(m=/^''[A-Za-z_$][\w$]*'/.exec(s.slice(i)))){o+=m[0];i+=m[0].length-1;continue} /* outside quotes ''NAME' is left for the expression, where it is the value as a string (evaluate) */
-    if(c==="'"&&(m=(q?/^''([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/:/^'([A-Za-z_$][\w$]*)(\s*\((?:"(?:[^"]|"")*"|[^()"])*\))?'/).exec(s.slice(i)))){
+    if(c!=="'"){o+=c;continue}
+    if(!q&&(SUBQQ.lastIndex=i,m=SUBQQ.exec(s))){o+=m[0];i+=m[0].length-1;continue} /* outside quotes ''NAME' is left for the expression, where it is the value as a string (evaluate) */
+    var re=q?SUBIN:SUBOUT;re.lastIndex=i;
+    if((m=re.exec(s))){
       var y=m[2]?{v:evaluate(m[1]+m[2])}:lookupSym(m[1]),v=y&&y.v!==undefined?String(y.v):''; /* 'F$LENGTH("ABC")': the function's value (VAX/VMS V4.6) */
       if(m[2]&&y.v===undefined)return null; /* 'F$NOSUCH()': said, and the line goes no further */
       if(q){o+=v;i+=m[0].length-1;continue}
@@ -2959,7 +2954,7 @@ function dumpFile(e,S,q,file){
     }
   }
   function headerPage(){ /* the file header, formatted (DUMP/HEADER, as VAX/VMS V4.6 shows A.TXT's) */
-    var F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),pc=String(n.vprot||(e.typ==='mai'?'(S:RW,O:RW,G,W)':n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(',').map(function(x){return x.charAt(0)+':'+x.slice(2)}).join(', ');
+    var F=fatHere(e),pc=defProt(e).replace(/[()]/g,'').split(',').map(function(x){return x.charAt(0)+':'+x.slice(2)}).join(', ');
     function f(l,v){return ('    '+l).padEnd(42)+v}
     var h=P.hash(spec,1<<30);
     page();L.push('','                             File Header','','Header area',f('Identification area offset:',40),f('Map area offset:',100),f('Access control area offset:',255),
@@ -3014,8 +3009,8 @@ verb('dump',2,function(a,q,raw){
 var ANLQ=['crash_dump','disk_structure','error_log','image','media','object','process_dump','rms_file','system','fdl','interactive','output','statistics','summary','check','confirm','list','read_check','usage','since','before','brief','full','exclude','include','binary','reject','register','entry','sid_register','dbg','eom','gsd','link','mhd','tbt','tir','fixups','gst','header','patch_text','page_breaks','records','repair','lock_volume'];
 function anlHead(title,spec,pg){return ['\f',title.padEnd(45)+absTime(now())+'   Page '+pg,spec,'','']}
 function anlRms(e,S,q,raw){
-  var n=e.node,X=rmsLayout(e),spec=dirName(S.abs,S.dev)+show(e),F=fatOf(e,folder(P.pathOf(n).replace(/\/[^\/]*$/,'')||'/')),
-    pc=String(n.vprot||(X.idx?'(S:RW,O:RW,G,W)':n.owner==='system'?'(S:RWED,O:RWED,G:RWED,W:RE)':'(S:RWED,O:RWED,G:RE,W)')).replace(/[()]/g,'').split(','),
+  var n=e.node,X=rmsLayout(e),spec=dirName(S.abs,S.dev)+show(e),F=fatHere(e),
+    pc=defProt(e).replace(/[()]/g,'').split(','),
     prot=['System','Owner','Group','World'].map(function(w,i){return w+': '+(pc[i]||'').slice(2)}).join(', '),
     alq=F.ALQ,d=absTime(n.date||P.systemDate),
     fmt=X.fixed?'fixed':X.vfc?'variable-with-fixed-control':'variable',att=X.fixed||n.type==='d'?'':X.vfc?'print':'carriage-return'; /* (VAX/VMS V4.6, r7-vms/vax/g2ve.txt: V.DAT, TYPE.EXE) */
@@ -3283,7 +3278,7 @@ function rmsSqueeze(D){ /* a prologue 3 record's data, compressed: pieces of a l
    header and the line, padded to a word), it would take more than three blocks: 28 lines of 50 characters stay in MAIL.MAI, 29
    go to MAIL$ and the text key in hexadecimal, .MAI, in the mail file's directory (VAX/VMS V4.6, r7-vms/vax/g5v1.txt, g5v2.txt) */
 function mailLines(m){return (m.body[0]==='\u0002'?P.profile.mail:m.body).map(function(l){return String(P.lineOf(l)[0])})}
-function mailExt(m){return mailLines(m).reduce(function(t,l){var n=2+bytes(l).length;return t+2+n+(n&1)},0)>1536}
+function mailExt(m){return mailLines(m).reduce(function(t,l){var n=2+String(l).length;return t+2+n+(n&1)},0)>1536}
 function mailExtName(m){var T=quad(m.d);return 'mail$'+[0,4].concat(T.slice(2).reverse()).map(function(x){return (x<16?'0':'')+x.toString(16)}).join('')+'.mai;1'}
 function mailRecs(L,arrived,C){ /* the records, in key order (arrived: as they were when they came, new in NEWMAIL); C: a cache of
   each message's bytes by its state, for the replays of mailLayout */
@@ -3540,7 +3535,6 @@ var OUT=false; /* the visitor's line, TXA2:, has no one logged in since a LOGOUT
 P.vmsOut=function(){return OUT};
 P.vmsAbsTime=absTime;
 var LAST={},FAILS={}; /* each user's last interactive login, and the wrong passwords typed for it since */
-var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 /* an idle terminal line: Username: comes only once RETURN (or CTRL/C) is pressed, after the boot, a LOGOUT or a failed login,
    as the job controller starts LOGINOUT for a terminal's unsolicited input */
 P.loginOnReturn=true;
@@ -3548,7 +3542,7 @@ P.onLoginFail=function(name){FAILS[name]=(FAILS[name]||0)+1};
 P.setup(function(){
   var site=P.profile.welcome,note=P.profile.mailNotice;
   P.profile.mailNotice='';
-  Object.defineProperty(P.profile,'welcome',{configurable:true,set:function(v){site=v},get:function(){if(!P.vmsQuiet)loggedIn(site,note);return []}}); /* vmsQuiet: the shell taken up again, not a login (wreck.js) */
+  Object.defineProperty(P.profile,'welcome',{configurable:true,set:function(v){site=v},get:function(){loggedIn(site,note);return []}});
 });
 function loggedIn(site,note){
   var me=P.st.user,t=now(),prev=LAST[me],fails=FAILS[me]||0;
@@ -3557,14 +3551,14 @@ function loggedIn(site,note){
     P.vmsLineDrop();
     return;
   }
-  if(P.vmsTT!=='OPA0')OUT=false;
+  OUT=false;
   if(!prev){prev=new Date(P.fileDate.getTime());prev.setSeconds(7,120)} /* the first time: last night, when the files were */
   LAST[me]=t;delete FAILS[me];
   DEFDEV='DUA0:';
   if(rootish()){DEFDEV='SYS$SYSROOT:';P.st.home=P.st.cwd=me===P.profile.alsoRoot?'/sys0/sysmaint':'/sys0/sysmgr'}
   newProcess();
   P.queue(function(){
-    say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'    Last interactive login on '+DAYS[prev.getDay()]+', '+absTime(prev).slice(0,17)]); /* LOGINOUT's own: "    Last interactive login on !AC, !17%D", the date to the minute */
+    say(['        Welcome to VAX/VMS version V4.6 on node '+nodeName(),'    Last interactive login on '+WDAYS[prev.getDay()]+', '+absTime(prev).slice(0,17)]); /* LOGINOUT's own: "    Last interactive login on !AC, !17%D", the date to the minute */
     if(fails)P.typeLine('        '+fails+' failure'+(fails===1?'':'s')+' since last successful login'); /* LOGINOUT's "<TAB>!UW failure!%S since last successful login", no full stop */
     say(site||[]);
     var nm=mailNew(me);

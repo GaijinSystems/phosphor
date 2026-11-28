@@ -236,23 +236,20 @@ T.edit=function(spec,how,outSpec){
     var a=X[0];L=L.filter(function(x){return X.indexOf(x)<0});dirty=true;
     insert(a.n,inc,a.p,later(),function(){say([gone(X)])});
   }
-  /* F and S: the strings end at ESCAPE; a RETURN in one starts another line of it, F* and S* asking for the next */
+  /* F and S: the strings end at ESCAPE, and the command at RETURN; a RETURN in a string starts another line of it, F* and S* asking for
+     the next. After an ESCAPE the line goes on where it is. The whole of it is read again from the start with each piece added */
   function strings(first,k,kind,then){
-    var parts=[],got=first;
-    (function more(s){
-      var e=s.indexOf('\u001b');
+    (function more(all){
+      var parts=[],s=all,e=s.indexOf('\u001b'),esc=/\u001b$/.test(all);
       if(e<0){var d=s.search(/\$/);if(d>=0)e=d}
       while(e>=0&&parts.length<k-1){parts.push(s.slice(0,e));s=s.slice(e+1);e=s.indexOf('\u001b');if(e<0)e=s.search(/\$/)}
-      if(parts.length>=k-1){then(parts,s);return}
-      var buf=(more.buf||'')+s+'\n';more.buf=buf;
+      if(parts.length>=k-1&&!esc){then(parts,s);return}
+      var buf=all+(esc||/\$$/.test(all)?'':'\n');
       if(buf.split('\n').length>6){oops('%Too many strings');pending=false;star();return}
       pending=true;
-      P.ask(kind+'*',function(l){if(l===null||l===P.INT){pending=false;star();return}
-        var b=more.buf;more.buf='';
-        var x=b+l.replace(/\u001b$/,'\u001b');
-        parts=[];more(x);
-      },true,false,{esc:'$'});
-    })(got);
+      if(esc){P.joinLast();P.typeLine('',null,null,{open:true})} /* the next piece is read on in the same line */
+      P.ask(esc?'':kind+'*',function(l){if(l===null||l===P.INT){pending=false;star();return}more(buf+l)},true,false,{esc:'$'});
+    })(first);
   }
   function cmdF(t){
     strings(t,2,'F',function(parts,rest){

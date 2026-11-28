@@ -41,7 +41,7 @@ function suffix(f){var b=baseName(f);return b.length>2&&b.length<=255&&b.charAt(
 function setSuf(f,c){return baseName(f).slice(0,-1)+c} /* cc.c setsuf: in the current folder */
 function fileNode(f){var n=P.named(f);return n&&n.type==='f'?n:null}
 function readText(n){return P.bytes(P.unread(n))}
-function hashOf(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)+s.length.toString(36)}
+var hashOf=P.bsdAout.hash; /* commands.js's, which its tidy() goes by */
 
 /* ---------- /usr/include: the headers a program finds there (4.3BSD's own text; sys/ and the files linked into it are not on this
    machine, as on the distribution's disk, so <signal.h>, <errno.h> and <sys/types.h> are not found) ---------- */
@@ -3165,7 +3165,7 @@ cmd('cc','/bin',function(a,raw,w){
   }
   P.queue(function(){P.status(eflag)});
 });
-var ASMKEY='bsd-asm/';
+var ASMKEY=P.bsdAout.ASKEY;
 P.bsdAs={vaxAs:vaxAs,objSize:objSize}; /* f77 assembles what its passes write with the same as */
 P.bsdCcS=function(name,text,opt){ /* cc -S of a source given as text (no #include), with opt.p (-p) and opt.g (-g): the assembly language, or null */
   var r=cpp({name:name,text:text,D:[],U:[],I:[]});if(r.fail)return null;

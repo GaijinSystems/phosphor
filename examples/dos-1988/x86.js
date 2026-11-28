@@ -111,6 +111,7 @@ function Cpu(){
   this.m=new Uint8Array(0x100000);
   this.r=[0,0,0,0,0,0,0,0];this.s=[0,0,0,0];this.ip=0;this.f=0x0202;
   this.seg=-1;this.rep=0;this.hooks={};this.inPort=null;this.outPort=null;
+  this.dc=new Map(); /* instructions already taken apart, by segment and offset, with the bytes they were made from */
 }
 var C=Cpu.prototype;
 C.lin=function(s,o){return ((s<<4)+(o&0xFFFF))&0xFFFFF};
@@ -121,10 +122,23 @@ C.ww=function(s,o,v){this.wb(s,o,v);this.wb(s,o+1,v>>8)};
 C.g8=function(n){return n<4?this.r[n]&255:this.r[n-4]>>8};
 C.s8=function(n,v){v&=255;if(n<4)this.r[n]=this.r[n]&0xFF00|v;else this.r[n-4]=this.r[n-4]&255|v<<8};
 C.decodeAt=function(s,o){var c=this;return decode(function(i){return c.rb(s,o+i)},o&0xFFFF)};
+C.decoded=function(s,o){ /* decodeAt for the instructions run: again only when the bytes there have changed */
+  var k=s*65536+o,e=this.dc.get(k),i;
+  if(e){for(i=0;i<e.b.length&&this.rb(s,o+i)===e.b[i];i++);if(i===e.b.length)return e.I}
+  var I=this.decodeAt(s,o),b=new Uint8Array(I.n);
+  for(i=0;i<I.n;i++)b[i]=this.rb(s,o+i);
+  if(this.dc.size>=65536)this.dc.clear();
+  this.dc.set(k,{I:I,b:b});
+  return I;
+};
 C.ea=function(o){ /* a memory operand's segment and offset */
   var r=this.r,off,ss;
   if(o.dir)off=o.d;
-  else off=[r[3]+r[6],r[3]+r[7],r[5]+r[6],r[5]+r[7],r[6],r[7],r[5],r[3]][o.rm]+o.d;
+  else{
+    switch(o.rm){case 0:off=r[3]+r[6];break;case 1:off=r[3]+r[7];break;case 2:off=r[5]+r[6];break;case 3:off=r[5]+r[7];break;
+      case 4:off=r[6];break;case 5:off=r[7];break;case 6:off=r[5];break;default:off=r[3]}
+    off+=o.d;
+  }
   ss=!o.dir&&(o.rm===2||o.rm===3||o.rm===6);
   return {s:this.seg>=0?this.s[this.seg]:this.s[ss?2:3],o:off&0xFFFF,sn:this.seg>=0?this.seg:ss?2:3};
 };
@@ -155,7 +169,7 @@ C.alu=function(op,a,b,w){ /* ADD OR ADC SBB AND SUB XOR CMP, with their flags */
   return this.szp(r,w);
 };
 C.shift=function(op,v,n,w){ /* ROL ROR RCL RCR SHL SHR (SAL) SAR, a bit at a time; the 80286 counts only to 31 */
-  var bits=w?16:8,m=w?0xFFFF:0xFF,top=w?0x8000:0x80;n&=31;
+  var m=w?0xFFFF:0xFF,top=w?0x8000:0x80;n&=31;
   if(!n)return v;
   for(var i=0;i<n;i++){
     var c=this.f&CF?1:0,out;
@@ -194,7 +208,7 @@ C.step=function(){
   if(h)return {hook:h};
   this.seg=-1;this.rep=0;
   for(;;){
-    I=this.decodeAt(cs,(start+pre)&0xFFFF);
+    I=this.decoded(cs,(start+pre)&0xFFFF);
     if(!I.prefix)break;
     if(I.op===0xF2)this.rep=2;else if(I.op===0xF3)this.rep=3;else if(I.op!==0xF0)this.seg={0x26:0,0x2E:1,0x36:2,0x3E:3}[I.op];
     if(++pre>15)break;
@@ -438,7 +452,6 @@ function assemble(line,ip){
   function emit(){pre(A&&A.k==='m'?A:B);out=out.concat([].slice.call(arguments).reduce(function(a,x){return a.concat(x)},[]));return out}
   function rel(target,len){return (target-((ip+out.length+len)&0xFFFF))}
   function imm(v,w){return w?[v&255,v>>8&255]:[v&255]}
-  function fits8(v,w){return w?(v<=0x7F||v>=0xFF80):v<=0xFF}
   if(NOOP[mn]!==undefined&&!/^(ES|CS|SS|DS):$/.test(mn)){if(n)bad(0);return out.concat([NOOP[mn]])}
   var ai=ALU.indexOf(mn);
   if(ai>=0){
@@ -543,5 +556,5 @@ function assemble(line,ip){
   if(mn==='ESC'){if(n!==2||A.k!=='i')bad(0);return emit([0xD8|A.v>>3&7],modrm(B.k==='r'?{k:'r',n:B.n}:B,A.v&7))}
   fail(m0);
 }
-P.dos.cpu={Cpu:Cpu,decode:decode,text:text,opText:opText,assemble:assemble,Bad:Bad,hx:hx,flags:{CF:CF,PF:PF,AF:AF,ZF:ZF,SF:SF,TF:TF,IF:IF,DF:DF,OF:OF}};
+P.dos.cpu={Cpu:Cpu,text:text,assemble:assemble,Bad:Bad,hx:hx,flags:{CF:CF,PF:PF,AF:AF,ZF:ZF,SF:SF,TF:TF,IF:IF,DF:DF,OF:OF}};
 });

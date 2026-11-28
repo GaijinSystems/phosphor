@@ -32,7 +32,7 @@ V.edit=function(a,o){
   }
   if(!V.okName(fn)||!V.okName(ft)){err('DMSEDI062E INVALID CHAR IN FILEID');return 20}
   var r=V.find(fn,ft,fm||null),E;
-  if(r&&r.f.prot&&!V.mayRead()){err('DMSEDI104S ERROR \'3\' READING FILE \''+V.fid(r.f,r.mode)+'\' FROM DISK');return 100}
+  if(r&&r.f.prot&&!V.mayRead()){V.unread('EDI',r.f,r.mode);return 100}
   var mode=fm?fm.charAt(0):'A';
   if(r){var parent=r.acc.ext||r.mode;mode=fm?fm.charAt(0):parent}
   if(!V.acc[mode]){err('DMSEDI069E DISK \''+mode+'\' NOT ACCESSED');return 36}
@@ -263,7 +263,7 @@ function sub(E,raw){
     case 'GETFILE':{
       var g=V.find(A[0]||'',A[1]||E.ft,A[2]||'*');
       if(!g){out('FILE NOT FOUND');return}
-      if(g.f.prot&&!V.mayRead()){err('DMSEDI104S ERROR \'3\' READING FILE \''+V.fid(g.f,g.mode)+'\' FROM DISK');return}
+      if(g.f.prot&&!V.mayRead()){V.unread('EDI',g.f,g.mode);return}
       var first=+A[3]||1,num=A[4]==='*'||!A[4]?Infinity:+A[4],G=g.f.lines.map(lineText).slice(first-1,num===Infinity?undefined:first-1+num);
       G.forEach(function(t){E.lines.splice(++E.cur,0,t)});changed(E);
       if(E.cur>=E.lines.length-1&&G.length)out('EOF REACHED');

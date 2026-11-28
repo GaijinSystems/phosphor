@@ -188,6 +188,7 @@ function fpi(){if(FPI===null)FPI=BigInt(16)*fatanInv(5)-BigInt(4)*fatanInv(239);
 function fatanh(y){var y2=fmul(y,y),t=y,s=y,n=Z1;for(;;){t=fmul(t,y2);var term=t/(Z2*n+Z1);if(!term)break;s+=term;n++}return s}
 function fln2(){if(FLN2===null)FLN2=Z2*fatanh(FX/BigInt(3));return FLN2}
 function isqrt(n){if(n<Z2)return n;var x=BigInt(1)<<BigInt(Math.ceil(zlen(n,2)/2)),y;for(;;){y=(x+n/x)>>Z1;if(y>=x)return x;x=y}}
+var QLN10=null;function qln10(){return QLN10||(QLN10=QM.log(qstr('10')))} /* ln 10, worked out the first time it is wanted */
 var QM={
   sqrt:function(q){return Q(isqrt((q.n<<(Z2*FB))/q.d),FX)},
   exp:function(q){
@@ -384,7 +385,6 @@ function drive(gen,st,where,input){ /* input: the line a get list or read is giv
 /* =================================================================================================================
    PL/I
    ================================================================================================================= */
-var KEYW=/^(dcl|declare|proc|procedure|call|put|get|if|do|end|goto|go|return|stop|begin|else|on|revert|signal|format|entry|allocate|free|close|open)$/;
 var BUILTINS={abs:1,mod:2,max:-2,min:-2,sqrt:1,sin:1,cos:1,tan:1,atan:-1,exp:1,log:1,log10:1,floor:1,ceil:1,trunc:1,round:2,fixed:-1,float:-1,
   length:1,substr:-2,index:2,verify:2,search:2,ltrim:-1,rtrim:-1,copy:2,reverse:1,translate:-2,char:-1,character:-1,bit:-1,divide:-3,
   sign:1,hbound:2,lbound:2,dim:2,date:0,time:0,null:0,binary:-1,bin:-1,decimal:-1,dec:-1,unspec:1,string:1,collate:0,high:1,low:1,before:2,after:2,
@@ -873,7 +873,7 @@ function* pl1Run(prog,st,where,args){
     if(f.b==='b'&&f.p<=27)r=qbits(qnum(name==='exp'?ovf(Math.exp(num(x)),'exponential_'):Math[name](num(x))),27,false);
     else{
       if(name==='exp'&&f.b==='b'){r=DX(q);if(!r)ovf(Infinity,'double_exponential_')} /* double_exponential_, as the processor computes it */
-      if(!r){r=name==='log10'?qdiv(QM.log(q),QM.log(qstr('10'))):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
+      if(!r){r=name==='log10'?qdiv(QM.log(q),qln10()):QM[name](q);r=f.b==='b'?qbits(r,63,name==='sqrt'):qprec(r,f.p,10,false)}
     }
     return N(qval(r),true,{bs:f.b,p:f.p,q:r});
   }
@@ -1205,7 +1205,8 @@ function* pl1Run(prog,st,where,args){
   function fmtExprs(L){var o=[];(L||[]).forEach(function(f){o.push(f.rep,f.args);if(f.items)o.push(fmtExprs(f.items))});return o}
   function* editItems(items,fmts,F){
     var flat=[];
-    (function expand(L){L.forEach(function(f){var n=f.rep?room(Math.trunc(num(val(f.rep,F))),MAXC):1;for(var i=0;i<n;i++){if(f.k==='group')expand(f.items);else room(flat.push(f),MAXC)}})})(fmts);
+    var work=0; /* (and groups of nothing, repeated in each other: as many rounds as items at most) */
+    (function expand(L){L.forEach(function(f){var n=f.rep?room(Math.trunc(num(val(f.rep,F))),MAXC):1;for(var i=0;i<n;i++){room(++work,MAXC);if(f.k==='group')expand(f.items);else room(flat.push(f),MAXC)}})})(fmts);
     if(!flat.length)return;
     var fi=0;
     function nextData(){
@@ -1257,7 +1258,7 @@ function* pl1Run(prog,st,where,args){
     try{
       switch(s.k){
         case 'null':return;
-        case 'assign':{yield* pre([s.e,s.targets.map(function(t){return t.args})],F);var v=val(s.e,F);s.targets.forEach(function(t){
+        case 'assign':{yield* pre(s.pe||(s.pe=[s.e,s.targets.map(function(t){return t.args})]),F);var v=val(s.e,F); /* pe: what is evaluated first, made once */s.targets.forEach(function(t){
           if(t.d&&t.d.builtin&&t.name==='substr'){ /* substr as a pseudovariable */
             var base=t.args[0],cur2=str(get(base,F)),i=Math.trunc(num(val(t.args[1],F))),l=t.args.length>2?Math.trunc(num(val(t.args[2],F))):cur2.length-i+1;
             if(i<1||l<0||i+l-1>cur2.length)throw new RunErr('stringrange');
@@ -1267,8 +1268,8 @@ function* pl1Run(prog,st,where,args){
           /* the value stays in the EAQ, as long as the operation left it, for the statements after this one to use in
              place of the stored variable (MR12.8: f = f/3; f = f*3 - 1 in float bin (27) gives -1.45519152e-011, the
              35-bit quotient, where f = f/3; put list (f); f = f*3 - 1 gives -3.72529030e-009) */
-          var tv=s.targets.map(function(t){var x=!t.args&&!(t.d&&t.d.builtin)&&lookup(F,t.name);return x&&!x.a&&x.type==='float'&&x.base==='b'?x:null});
-          if(isNum(v)&&v.fl&&v.bs==='b'&&v.q&&tv.every(Boolean))REG={q:v.q,vars:(REG&&REG.q===v.q?REG.vars:[]).concat(tv)};
+          var tv=isNum(v)&&v.fl&&v.bs==='b'&&v.q?s.targets.map(function(t){var x=!t.args&&!(t.d&&t.d.builtin)&&lookup(F,t.name);return x&&!x.a&&x.type==='float'&&x.base==='b'?x:null}):null; /* (looked for only when the value can stay) */
+          if(tv&&tv.every(Boolean))REG={q:v.q,vars:(REG&&REG.q===v.q?REG.vars:[]).concat(tv)};
           else REG=null;
           return}
         case 'call':yield* callG(s.ref,F);return;
@@ -1432,7 +1433,6 @@ function ftConsts(r,line,diag){
     (Array.isArray(x)?x:Object.keys(x).map(function(k){return x[k]})).forEach(walk);
   })(r);
 }
-var FKW=/^(integer|real|double\s*precision|logical|character|dimension|print|write|read|format|do|continue|goto|go\s*to|if|else\s*if|elseif|else|end\s*if|endif|end\s*do|enddo|stop|end|call|return|program|implicit|parameter|data|common|save|external|intrinsic|pause)\b/i;
 function ftStmt(s,diag){
   var t=s.t,low=t.toLowerCase(),m;
   try{
@@ -1553,7 +1553,8 @@ function fparse(s){ /* a format: I F E A X L / and 'text', with counts and group
       if(c==='t'){var tm=s.slice(i).match(/^\d+/);i+=tm?tm[0].length:0;L.push({k:'t',n:tm?+tm[0]:1});continue}
       var wm=s.slice(i).match(/^(\d+)(?:\.(\d+))?(?:[eE](\d+))?/);
       if(wm)i+=wm[0].length;
-      for(var r=0;r<rep;r++)L.push({k:c,w:wm?+wm[1]:null,d:wm&&wm[2]!==undefined?+wm[2]:null});
+      var it={k:c,w:wm?+wm[1]:null,d:wm&&wm[2]!==undefined?+wm[2]:null};
+      L.push(rep===1?it:{k:'group',rep:rep,items:[it]}); /* 5i4 as the group 5(i4): run so, not written out a billion times over */
     }
   }
   o=list();
@@ -1591,7 +1592,7 @@ M.fortran=function(a){
   objectFor(r.n,r.name,'fortran',C.prog);
 };
 function* ftRun(prog,st,where){
-  var V={},steps=0,S2=prog.stmts,inbuf=[];
+  var V=Object.create(null),steps=0,S2=prog.stmts,inbuf=[]; /* (no Object.prototype: a variable named constructor is a variable) */
   function decl(s){
     s.items.forEach(function(it){
       var ty=s.type||(V[it.name]&&V[it.name].type)||implicitType(it.name);
@@ -1638,7 +1639,7 @@ function* ftRun(prog,st,where){
         case 'sqrt':if(q.n<Z0)throw new RunErr('error',['dsqrt: argument is negative']);return D(qbits(QM.sqrt(q),63,true)); /* the square root rounded, the others cut */
         case 'exp':{var dx=DX(q);if(!dx)ovf(Infinity,'double_exponential_');return D(dx)}
         case 'log':case 'alog':if(q.n<=Z0)throw new RunErr('error',['dlog: argument is zero or negative']);return D(qbits(QM.log(q),63,false));
-        case 'log10':case 'alog10':if(q.n<=Z0)throw new RunErr('error',['dlog10: argument is zero or negative']);return D(qbits(qdiv(QM.log(q),QM.log(qstr('10'))),63,false));
+        case 'log10':case 'alog10':if(q.n<=Z0)throw new RunErr('error',['dlog10: argument is zero or negative']);return D(qbits(qdiv(QM.log(q),qln10()),63,false));
         case 'sin':return D(qbits(QM.sin(q),63,false));case 'cos':return D(qbits(QM.cos(q),63,false));
         case 'tan':return D(qbits(QM.tan(q),63,false));
         case 'atan':return D(qbits(QM.atan(q),63,false));
@@ -1736,19 +1737,22 @@ function* ftRun(prog,st,where){
   }
   function fmtOut(F,items,cc){ /* cc: write's records, whose first character is carriage control and is not printed
       (MR12.8: write with ("ab", 1x, "cd") prints "b cd"; print with the same format prints all of it) */
-    var line='',k=0,scale=0;
+    var line='',k=0,scale=0,work=0;
     function out(){st.put((cc?line.slice(1):line)+'\n');line=''}
+    /* a record longer than a segment holds, or a format that goes round more than that many times (1000000000(1x), groups
+       in groups), is the storage condition, as put edit's is, and not a tab that never comes back */
     function run(L){
       for(var i=0;i<L.length;i++){
         var f=L[i];
-        if(f.k==='group'){for(var r=0;r<f.rep;r++)if(run(f.items)===false)return false;continue}
-        if(f.k==='lit'){line+=f.v;continue}
-        if(f.k==='x'){line+=' '.repeat(f.n);continue}
+        room(++work,MAXC);
+        if(f.k==='group'){for(var r=0;r<f.rep;r++){room(++work,MAXC);if(run(f.items)===false)return false}continue}
+        if(f.k==='lit'){line+=f.v;room(line.length,MAXC);continue}
+        if(f.k==='x'){line+=' '.repeat(room(f.n,MAXC-line.length));continue}
         if(f.k==='p'){scale=f.n;continue}
-        if(f.k==='t'){line=(line+' '.repeat(f.n)).slice(0,f.n-1);continue}
+        if(f.k==='t'){line=(line+' '.repeat(room(f.n,MAXC))).slice(0,f.n-1);continue}
         if(f.k==='/'){out();continue}
         if(k>=items.length)return false;
-        var x=items[k++],w=f.w,s;
+        var x=items[k++],w=f.w===null?null:room(f.w,MAXC),s;
         if(f.k==='i'){s=String(Math.trunc(num(x)));if(w===null)w=s.length;s=s.length>w?'*'.repeat(w):s.padStart(w)}
         else if(f.k==='f'||f.k==='e'||f.k==='d'||f.k==='g'){
           s=ftEdit(f.k,qOf(x),w,f.d===null?(f.k==='f'?0:6):f.d,scale);
@@ -1756,7 +1760,7 @@ function* ftRun(prog,st,where){
         else if(f.k==='a'){s=typeof x==='string'?x:String(listItem(x));if(w!==null)s=s.length>w?s.slice(0,w):s.padStart(w)}
         else if(f.k==='l'){s=truth(x)?'T':'F';if(w)s=s.padStart(w)}
         else s=String(listItem(x));
-        line+=s;
+        line+=s;room(line.length,MAXC);
       }
       return true;
     }

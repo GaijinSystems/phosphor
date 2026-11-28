@@ -76,7 +76,7 @@ function layout(){
   cv.style.width=64*cellW+'px';cv.style.height=16*cellH+'px';
   cv.style.left=cs.paddingLeft;cv.style.top=cs.paddingTop;
   el.appendChild(cv);
-  dirty=true;
+  shown='';dirty=true;
 }
 function charWidth(){
   var p=document.createElement('span');p.textContent='0000000000';
@@ -89,6 +89,7 @@ function idleNow(){
   if(term&&term.classList.contains('idle')!==w)term.classList.toggle('idle',w);
   return w;
 }
+var look={t:-1e9},blocks=new Uint8Array(1024),shown=''; /* what the canvas shows now */
 function draw(){
   if(!el)return;
   var w=idleNow();
@@ -102,17 +103,22 @@ function draw(){
     rows[r]={d:d,s:s};
   }
   if(!cv)return;
+  var t=performance.now();
+  if(t-look.t>500)look={t:t,colr:getComputedStyle(document.documentElement).getPropertyValue('--phos').trim()||'#3dff7e',lite:document.documentElement.classList.contains('lite')}; /* the colours SET-UP gives, read twice a second, not at every frame */
+  var colr=look.colr,lite=look.lite,cur=w&&cursorOn&&(blinkOn||calm),key=[cv.width,cv.height,colr,lite,calm,cur&&cp].join(),same=key===shown;
+  for(var a=0;a<1024;a++){var v=vram[a],b=v<129||v>191?0:v;if(blocks[a]!==b){blocks[a]=b;same=false}}
+  if(same)return; /* the blocks and the cursor as they are drawn: the text alone changed */
+  shown=key;
   var g=cv.getContext('2d'),dpr=cv.width/(64*cellW),bw=cellW/2*dpr,bh=cellH/3*dpr;
   g.clearRect(0,0,cv.width,cv.height);
-  var colr=getComputedStyle(document.documentElement).getPropertyValue('--phos').trim()||'#3dff7e',lite=document.documentElement.classList.contains('lite');
   g.fillStyle=colr;
   if(!lite&&!calm){g.shadowColor=colr;g.shadowBlur=5*dpr}
-  for(var a=0;a<1024;a++){
-    var v=vram[a];if(v<129||v>191)continue;
+  for(a=0;a<1024;a++){
+    v=vram[a];if(v<129||v>191)continue;
     var x0=(a&63)*cellW*dpr,y0=(a>>6)*cellH*dpr;
     for(var k=0;k<6;k++)if(v&(1<<k))g.fillRect(Math.floor(x0+(k&1)*bw),Math.floor(y0+(k>>1)*bh),Math.ceil(bw),Math.ceil(bh));
   }
-  if(w&&cursorOn&&(blinkOn||calm)){ /* the cursor: the bottom row of blocks, blinking */
+  if(cur){ /* the cursor: the bottom row of blocks, blinking */
     g.fillRect(Math.floor((cp&63)*cellW*dpr),Math.floor(((cp>>6)*cellH+cellH*2/3)*dpr),Math.ceil(cellW*dpr),Math.ceil(bh));
   }
 }

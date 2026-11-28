@@ -27,8 +27,7 @@ function say(s,cls){ /* text as printf writes it: a last line with no newline is
   L.forEach(function(t,i){P.typeLine(t,cls,null,open&&i===L.length-1?{open:true}:undefined)});
 }
 function err(s){say(s,'err')}
-function textOf(n){var L=P.text(n);return L.join('\n')+(L.length&&!L.open?'\n':'')}
-function lines(s){var L=s?s.split('\n'):[''],open=L[L.length-1]!=='';if(!open)L.pop();L.open=open;return L}
+function textOf(n){return P.joined(P.text(n))}
 /* a stdio stream on a file's text: fgets, getc, feof */
 function stream(t){return {t:t,p:0,eof:false}}
 function fgets(f,n){
@@ -75,7 +74,7 @@ function learn(args){
   function acc(p,bit){var n=node(p);return !!n&&P.access(n,bit)}
   function readable(p){var n=node(p);return n&&n.type==='f'&&P.access(n,'r')?n:null}
   function fileText(p){var n=readable(p);return n?textOf(n):null}
-  function writeText(p,s,app){return P.writeFile(abs(p),lines(s),app)}
+  function writeText(p,s,app){return P.writeFile(abs(p),P.lines(s),app)}
   function perror(p){var n=node(p);err(p+': '+(n?'Permission denied':'No such file or directory')+'\n')}
   function read(prompt,then,trap){ASK.call(P,prompt,then,trap)}
   function chdir(p){var n=node(p);if(!n||n.type!=='d'||!P.access(n,'x'))return false;L.cwd=P.pathOf(n);P.st.cwd=L.cwd;return true}

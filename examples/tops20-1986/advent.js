@@ -120,8 +120,15 @@ function Advent(img){
   }
   function fits(G){
     var A=[PLACE,PROP,FIXED,LINK,ATLOC,ABB,DSEEN,DLOC,ODLOC,HINTED,HINTLC,TK];
-    return !!G&&G.v===FORMAT&&Array.isArray(G.a)&&G.a.length===A.length&&G.a.every(function(x,i){return Array.isArray(x)&&x.length===A[i].length})&&
-      Array.isArray(G.n)&&G.n.length===49&&Array.isArray(G.h)&&Array.isArray(G.m);
+    if(!(!!G&&G.v===FORMAT&&Array.isArray(G.a)&&G.a.length===A.length&&G.a.every(function(x,i){return Array.isArray(x)&&x.length===A[i].length&&x.every(Number.isInteger)})&&
+      Array.isArray(G.n)&&G.n.length===49&&Array.isArray(G.h)&&Array.isArray(G.m)))return false;
+    /* and what the program walks or prints: each place's list of objects (ATLOC, then LINK) ends, the flags are flags, the
+       numbers numbers, the words words: a spoiled image would otherwise loop for ever or stop the program halfway */
+    var L=G.a[3],AT=G.a[4],at,k;
+    if(!L.every(function(o){return o>=0&&o<L.length})||!AT.every(function(o){return o>=0&&o<L.length}))return false;
+    for(at=0;at<AT.length;at++)for(var o=AT[at],steps=0;o!==0;o=L[o])if(++steps>L.length)return false;
+    for(k=0;k<49;k++)if(k>=4&&k<=11?typeof G.n[k]!=='boolean':k===45?typeof G.n[k]!=='string':!Number.isFinite(G.n[k]))return false;
+    return G.h.length===4&&G.m.length<=6&&G.h.concat(G.m).every(function(x){return typeof x==='string'&&x.length<=80});
   }
   function unpack(G){
     var A=[PLACE,PROP,FIXED,LINK,ATLOC,ABB,DSEEN,DLOC,ODLOC,HINTED,HINTLC,TK];

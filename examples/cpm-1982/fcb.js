@@ -9,6 +9,7 @@ P.fcb={
   cmd:function(names,help,run){var d={names:names,noHelpFlag:true,run:run};if(help)d.help=help;P.command(d)},
   split:split,cut:cut,
   name:function(k){var s=split(k);return s[0].slice(0,8).toUpperCase().padEnd(8)+' '+s[1].slice(0,3).toUpperCase().padEnd(3)},
+  name11:function(k){var s=split(k);return (s[0].toUpperCase()+'        ').slice(0,8)+(s[1].toUpperCase()+'   ').slice(0,3)}, /* the eleven bytes of an FCB's or a directory entry's name */
   matcher:function(pat){ /* *.* and ?, the way COMMAND.COM reads them: name and extension apart */
     var re=split(pat.toLowerCase()).map(function(x,i){ /* the FCB holds eight and three: the rest of a name is dropped */
       return new RegExp('^'+x.slice(0,i?3:8).replace(/[.+^${}()|\\\[\]]/g,'\\$&').replace(/\*.*$/,'.*').replace(/\?/g,'.?')+'$');

@@ -167,7 +167,12 @@ function symClean(n){ /* can read take the name back as it is, or does it need |
   for(var k=0;k<n.length;k++){var d=n.charAt(k);if(ALWAYS.indexOf(d)>=0||d<' '||d==='\x7f')return false}
   return true;
 }
+var PRN=0,PRD=0; /* the elements one print has gone through so far, and how deep in it prin is */
 function prin(x,esc){ /* esc: print, which quotes what read would need quoted; else patom and princ */
+  if(PRD===0)PRN=0;
+  PRD++;try{return prin0(x,esc)}finally{PRD--}
+}
+function prin0(x,esc){ /* a list of lists that come round again (or share their parts thousands of times over) is cut short, as one list of 100000 is */
   if(x===null)return 'nil';
   if(x instanceof Sym){
     if(!esc||symClean(x.n))return x.n;
@@ -183,12 +188,12 @@ function prin(x,esc){ /* esc: print, which quotes what read would need quoted; e
     while(x instanceof Cons){
       if(!first)s+=' ';first=false;
       s+=prin(x.car,esc);x=x.cdr;
-      if(++guard>100000){s+=' ...';x=null;break}
+      if(++guard>100000||++PRN>1e6){s+=' ...';x=null;break}
     }
     if(x!==null)s+=' . '+prin(x,esc);
     return s+')';
   }
-  if(x instanceof Hunk)return '{'+x.v.map(function(y){return prin(y,esc)}).join(' ')+'}';
+  if(x instanceof Hunk)return '{'+x.v.map(function(y){return ++PRN>1e6?'...':prin(y,esc)}).join(' ')+'}';
   if(x instanceof Port)return x.name?'%'+x.name:'%$unopenedport';
   if(x instanceof Bin)return '#'+x.addr.toString(16).toUpperCase()+'-'+(x.mac?'macro':x.nl?'nlambda':'lambda');
   if(x instanceof LArr)return 'array['+x.v.length+']';
@@ -489,6 +494,11 @@ function* progn(body){var r=null;for(var b=body;b instanceof Cons;b=b.cdr)r=yiel
 
 /* ---------- errors: an errset catches them; else the break handler (toplevel.l: break-err-handler) reads and evaluates
    at a new level, <n>:, in the middle of what went wrong ---------- */
+function* topPrin(v){ /* the top level's print of what it got: a list that comes round again in its car ((rplaca x x)) fills the browser's
+                         stack, which is Franz's NAMESTACK OVERFLOW here as it is in eval, not the end of lisp */
+  var t;try{t=prin(v,true)}catch(e){if(!(e instanceof RangeError))throw e;yield* signal(new LErr('NAMESTACK OVERFLOW',[]));return}
+  out(t+'\n');
+}
 function* signal(e){
   if(ESET>0)throw new ErrsetEx(e);
   return yield* breakLoop(e,null);
@@ -520,7 +530,7 @@ function* breakLoop(e,msg){ /* e: the error; else a (break) */
             throw new BrkEx(typeof n==='number'?n:lev-1);
           }
           var r=yield* evTop(form);
-          out(prin(r,true)+'\n');
+          yield* topPrin(r);
         }
       }catch(x){
         if(x instanceof BrkEx&&x.lev>=lev&&x.val===undefined){out('\n');continue}
@@ -1567,7 +1577,7 @@ function* franzLoop(){
         var v=yield* evTop(form);
         S('+++').v=S('++').v;S('++').v=S('+').v;S('+').v=form;
         S('***').v=S('**').v;S('**').v=S('*').v;S('*').v=v;
-        out(prin(v,true)+'\n');
+        yield* topPrin(v);
       }
     }catch(e){
       if(e instanceof BrkEx){out('\n[Return to top level]\n');continue}

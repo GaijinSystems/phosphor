@@ -445,7 +445,7 @@ function Roff(seg,o,errs){
   function skipToLabel(fwd){
     var want='.la'+Raw.slice(3);
     if(!fwd){input.i=0;inputLines=0}
-    while(readline()){if(Raw===want)return}
+    while(readline()){if(Raw===want)return;if(++guard>200000)return} /* the lines read again count against the run's limit: a .gb back to a label loops otherwise */
     Nr=0;report('Target label not found');
   }
   function insertFile(){

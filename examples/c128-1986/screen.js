@@ -100,6 +100,7 @@ P.program(function(S){
     readLine:function(cb,yesno){M.editing={cb:cb,scr:M.scr,r:M.scr.r,c:M.scr.c,sc:M.scr.scrolled,yesno:!!yesno};M.blinkAt=0;M.blink=true;flushKeys()},
     endInput:function(){M.editing=null},
     ready:function(){
+      M.stop=false; /* a RUN/STOP that came as the program ended has nothing left to stop: the next RUN runs */
       M.editing={cb:function(text){
         var t=text.replace(/^ +/,'').toUpperCase();
         if(rival(t))return;
@@ -216,8 +217,8 @@ P.program(function(S){
     M.ram[a]=v;
     if((i=cell(a,1024))>=0){s.ch[i]=v;s.touch();return}
     if((i=cell(a,55296))>=0){s.co[i]=v&15;s.touch();return}
-    if(a===53280){M.border=v&15;layout();return}
-    if(a===53281){M.bg=v&15;s.touch();layout();return}
+    if(a===53280){M.border=v&15;if(M.scr!==M.vdc)box.style.background='rgb('+PAL.vic[M.border].join(',')+')';return} /* only the border's colour: no new layout */
+    if(a===53281){M.bg=v&15;s.touch();return}
     if(a===53272){s.lower=(v&2)!==0;s.touch();return}
     if(a>=54272&&a<54297){M.sid[a-54272]=v;sid(a-54272);return}
     if(M.mode===64){
@@ -350,7 +351,7 @@ P.program(function(S){
     if(k>=2)k=Math.floor(k*2)/2;
     if(v&&k*8<6)k=.75; /* 80 columns on a phone: readable, and the glass follows the cursor */
     paper.style.width=pw*k+'px';paper.style.height=ph*k+'px';
-    if(cv.width!==s.cols*8){cv.width=s.cols*8;cv.height=s.rows*8;img=g.createImageData(cv.width,cv.height)}
+    if(cv.width!==s.cols*8){cv.width=s.cols*8;cv.height=s.rows*8;img=g.createImageData(cv.width,cv.height);seen=null}
     var pal=v?PAL.vdc:PAL.vic,bc=pal[v?M.vdcBg:M.border],tc=pal[s.colour];
     box.style.background='rgb('+bc.join(',')+')';
     html.style.setProperty('--phos-rgb',tc.join(','));
@@ -366,13 +367,18 @@ P.program(function(S){
     var cx=(s.c+.5)/s.cols*pw,x=Math.min(0,Math.max(W-pw,W/2-cx));
     paper.style.transform='translateX('+(x+(pw-W)/2)+'px)';
   }
-  var lastText='';
+  var lastText='',seen=null; /* seen: what each cell of the canvas shows, so only the cells that changed are drawn again */
   function draw(){
     var s=M.scr,v=s===M.vdc,pal=v?PAL.vdc:PAL.vic,bg=pal[v?M.vdcBg:M.bg],set=C.font.sets[s.lower?1:0],G=C.font.glyphs,d=img.data,W=cv.width;
-    var curOn=M.editing&&M.editing.scr===s&&(M.blink||calm.matches),ci=s.at(s.r,s.c);
+    var curOn=M.editing&&M.editing.scr===s&&(M.blink||calm.matches),ci=s.at(s.r,s.c),n=s.rows*s.cols,base=((v?M.vdcBg:M.bg)<<1|(v?1:0))<<1|(s.lower?1:0);
+    if(!seen||seen.length!==n){seen=new Int32Array(n).fill(-1)}
     for(var r=0;r<s.rows;r++)for(var c=0;c<s.cols;c++){
-      var i=r*s.cols+c,code=s.ch[i],rows=G[set[code&127]]||G[' '],fg=pal[s.co[i]&15],inv=(code&128)!==0;
+      var i=r*s.cols+c,code=s.ch[i],inv=(code&128)!==0;
       if(curOn&&i===ci)inv=!inv;
+      var key=((base<<4|s.co[i]&15)<<1|(inv?1:0))<<7|code&127;
+      if(seen[i]===key)continue;
+      seen[i]=key;
+      var rows=G[set[code&127]]||G[' '],fg=pal[s.co[i]&15];
       for(var y=0;y<8;y++){
         var bits=rows[y],o=((r*8+y)*W+c*8)*4;
         for(var x=0;x<8;x++){
@@ -391,7 +397,10 @@ P.program(function(S){
   var last=performance.now();
   S.every(16,function(){
     var now=performance.now(),dt=Math.min(100,now-last);last=now;
-    try{M.basic.exec(dt)}catch(e){console.error(e);M.basic.state='run';M.basic.error(C.E.syntax)}
+    try{M.basic.exec(dt)}catch(e){ /* a fault of this emulation: what was under way is dropped (else it fails again at every tick), and BASIC says SYNTAX ERROR */
+      console.error(e);var b=M.basic;b.task=null;b.waitFor=null;M.editing=null;b.state='run';
+      try{b.error(C.E.syntax)}catch(x){console.error(x);b.state='ready'}
+    }
     if(now-M.blinkAt>333){M.blinkAt=now;M.blink=!M.blink;if(M.editing)M.scr.touch()}
     if(M.scr.dirty){M.scr.dirty=false;draw()}
   });

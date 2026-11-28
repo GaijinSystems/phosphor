@@ -2194,7 +2194,7 @@ function shower(){
   var piped=P.piped(),ob='',eb='';
   function so(end){ /* into a file or a pipe, what fills whole blocks of its obuf (OBUFSZ 8192, n2.c oput() and flusho()) */
     var L;
-    if(piped&&!end){var i=P.bsdBlocks(ob);if(!i)return;L=ob.slice(0,i).split('\n');ob=ob.slice(i);if(L[L.length-1]==='')L.pop();else L.open=true}
+    if(piped&&!end){var i=P.bsdBlocks(ob);if(!i)return;L=P.lines(ob.slice(0,i));ob=ob.slice(i)}
     else{L=ob.split('\n');ob=L.pop()}
     if(end&&ob){L.push(ob);ob='';L.open=true}
     if(!L.length)return;

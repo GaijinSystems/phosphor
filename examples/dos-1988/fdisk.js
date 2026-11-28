@@ -6,8 +6,8 @@
    question's answer in brackets with the cursor on it, what was wrong on line 23, and ESC on line 24. Logical drives are
    made only straight after an Extended DOS partition (3.30's menu has no choice for them), and deleted from the delete
    menu while there are some. What it changes is written when it ends (and kept, as the disk keeps it), and then it
-   restarts the machine from the DOS diskette in A:. Once the primary DOS partition has gone, C:'s files have gone with
-   it, and a partition made where it was has no file system until FORMAT (commands.js, newTable) */
+   restarts the machine. Once the primary DOS partition has gone, C:'s files have gone with it, and a partition made
+   where it was has no file system until FORMAT (commands.js, newTable) */
 Phosphor.setup(function(P){
 'use strict';
 var CYLS=614;
@@ -210,7 +210,7 @@ P.dos.fdisk=function(){
       if(!changed){S.close();done();return}
       restart();
     }
-    function restart(){ /* what changed is written, and the machine starts again from a diskette in A: */
+    function restart(){ /* what changed is written, and the machine starts again: FDISK asks for the DOS diskette, which nobody puts in A:, so it starts from C: */
       if(P.dos.locked()){ /* destroy: no (commands.js, locked): the master boot record will not be written. FDISK clears
         the screen, says so on line 22 (MS-DOS 4.0's INT13.C, write_boot_record, and FDISK.SKL's "Error writing fixed
         disk", which 3.30's FDISK.COM has too, on line 22) and ends, the table on the disk as it was */

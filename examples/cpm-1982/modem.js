@@ -139,8 +139,9 @@ P.modem={
         else if(c==='A'){ans=true;break} /* nobody is calling */
         else if(c==='&'){if(/[A-Z]/.test(s.charAt(i))){i++;num()}else err=true}
         else if(c==='S'){
-          n=num();
-          if(s.charAt(i)==='='){i++;M.regs[n]=num()}
+          n=num(); /* S0 to S255, each holding 0 to 255 (Hayes): another register, or value, is an ERROR */
+          if(n>255)err=true;
+          else if(s.charAt(i)==='='){i++;var v=num();if(v>255)err=true;else M.regs[n]=v}
           else if(s.charAt(i)==='?'){i++;info.push(String(M.regs[n]||0).padStart(3,'0'))}
           else err=true;
         }

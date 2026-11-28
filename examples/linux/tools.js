@@ -9,9 +9,9 @@
 (function(P){
 'use strict';
 var D=P.debian,TE=D.TE,TD=D.TD,toBin=D.toBin,isText=D.isText,concat=D.concat;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function say(L){P.say(L)}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 
 /* ---------- bytes and the file system ---------- */
 function fromBin(s){var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);u[i]=c>=0xE001&&c<=0xE005?c-0xE000:c&255}return u}
@@ -45,10 +45,17 @@ function crc64(u){ /* xz's CRC64 (ECMA-182, reflected) */
 }
 
 /* ---------- gzip: RFC 1952 around the browser's deflate (zlib's level 6, gzip's own default) ---------- */
-function stream(kind,u,de){
+var GZCAP=64*1048576; /* the most gunzip makes of one file: a few kilobytes that would unpack to gigabytes fill the disk instead of the page */
+function stream(kind,u,de){ /* de: unpacking, which gives false past GZCAP */
   var cs=de?new DecompressionStream(kind):new CompressionStream(kind),w=cs.writable.getWriter();
   w.write(u).catch(function(){});w.close().catch(function(){});
-  return new Response(cs.readable).arrayBuffer().then(function(b){return new Uint8Array(b)});
+  if(!de)return new Response(cs.readable).arrayBuffer().then(function(b){return new Uint8Array(b)});
+  var rd=cs.readable.getReader(),parts=[],n=0;
+  return (function more(){return rd.read().then(function(r){
+    if(r.done)return concat(parts);
+    n+=r.value.length;if(n>GZCAP){rd.cancel().catch(function(){});return false}
+    parts.push(r.value);return more();
+  })})();
 }
 function le32(x){return [x&255,x>>>8&255,x>>>16&255,x>>>24&255]}
 function gzipOf(u,name,mtime,level){
@@ -67,9 +74,9 @@ function gzHead(u){ /* the header's fields, or null when it is no gzip data */
   if(f&2)i+=2;
   return {at:i,name:name,mtime:(u[4]|u[5]<<8|u[6]<<16|u[7]<<24)>>>0,xfl:u[8],size:(u[u.length-4]|u[u.length-3]<<8|u[u.length-2]<<16|u[u.length-1]<<24)>>>0};
 }
-function gunzipOf(u){ /* the data, or a promise of null when it is not gzip's or is damaged */
+function gunzipOf(u){ /* the data, or a promise of null when it is not gzip's or is damaged, false when it is more than GZCAP */
   var h=gzHead(u);if(!h)return Promise.resolve(null);
-  return stream('deflate-raw',u.subarray(h.at,u.length-8),true).then(function(d){return crc32(d)===((u[u.length-8]|u[u.length-7]<<8|u[u.length-6]<<16|u[u.length-5]<<24)>>>0)?d:null},function(){return null});
+  return stream('deflate-raw',u.subarray(h.at,u.length-8),true).then(function(d){return d===false?false:crc32(d)===((u[u.length-8]|u[u.length-7]<<8|u[u.length-6]<<16|u[u.length-5]<<24)>>>0)?d:null},function(){return null});
 }
 
 /* ---------- bzip2: one Burrows-Wheeler block after another, two Huffman tables ---------- */
@@ -809,7 +816,7 @@ function unlzipOf(u){ /* {data}, or {bad} and the data so far */
 
 /* ---------- the compressors' front ends ---------- */
 var KIND={
-  gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:gzHead(u)?'data':'magic'}})}},
+  gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:d===false?'space':gzHead(u)?'data':'magic'}})}},
   bzip2:{suf:/\.(bz2|bz|tbz2|tbz)$/,ext:'.bz2',pack:function(u,n,m,lv){return Promise.resolve(bzip2Of(u,lv))},unpack:function(u){return Promise.resolve(bunzip2Of(u))}},
   xz:{suf:/\.(xz|txz|lzma|tlz)$/,ext:'.xz',pack:function(u,n,m,lv,o){return Promise.resolve(xzOf(u,lv,o&&o.extreme,!(o&&o.t1)))},unpack:function(u){return Promise.resolve(unxzOf(u))}},
   zstd:{suf:/\.(zst|tzst)$/,ext:'.zst',pack:function(u,n,m,lv,o){return zstdOf(u,lv,!!(o&&o.piped))},unpack:function(u){return unzstdOf(u)}}
@@ -876,6 +883,7 @@ function gzipMain(me,a,raw,w){
     P.queue(function(){
       if(!res)return;
       if(res.bad==='magic'&&dec&&!test&&force&&(out||x==='-')){emit(u);return} /* -f to standard output: what is not gzip's is copied as it is (gzip.c get_method) */
+      if(res.bad==='space'){err('');err('gzip: '+(out||x==='-'?'stdout':dest)+': No space left on device');rc=1;return} /* write_error(): perror(ofname) */
       if(res.bad){err('');err('gzip: '+(x==='-'?'stdin':x)+': ' /* gzip.c's messages about the data start with a newline */+(res.bad==='magic'?'not in gzip format':'invalid compressed data--crc error'));rc=1;return}
       if(test){if(verbose)err(x+':\t OK');return}
       if(out||x==='-'){

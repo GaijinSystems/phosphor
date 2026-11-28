@@ -37,10 +37,7 @@ POSSIBILITY OF SUCH DAMAGE.
 'use strict';
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
-function open(t){return Object.assign([t],{open:true})} /* text with no newline after it: a prompt */
-function readable(f){var n=P.named(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null} /* by its full name (P.find also takes photo01 for photo01.pic) */
-function cannot(f){return P.named(f)?'Permission denied':P.why(f)}
-function stdinStream(then){P.input([],function(L){then(P.joined(L))})}
+var IO=P.bsdIo,open=IO.open,readable=IO.readable,cannot=IO.cannot,stdinStream=IO.stdin,reader=IO.reader; /* commands.js */
 function isRoot(){return P.isRoot()}
 function denied(w){err((w&&w[0]||'')+': Permission denied.');P.status(1)} /* csh, for a program its mode does not let you run */
 function chars(A){var r='';for(var i=0;i<A.length;i+=8192)r+=String.fromCharCode.apply(null,A.slice(i,i+8192));return r}
@@ -48,14 +45,6 @@ function writeBytes(f,s){ /* a file holding the bytes s as they are (n.raw, whic
   if(!P.writeFile(f,P.lines(s),false))return false;
   var n=P.named(f);if(n){n.raw=s;n.size=s.length}
   return true;
-}
-function reader(){ /* a line at a time from the pipe or the file given with <, else from the keyboard; null at the end or an interrupt */
-  var S=P.stdin();
-  return function(prompt,then){
-    if(!S){P.ask(prompt,function(l){then(l===P.INT?null:l)});return}
-    if(prompt)P.say(open(prompt));
-    var l=S.length?S.shift():null;P.queue(function(){then(l)});
-  };
 }
 function known(h){ /* gethostbyname: /etc/hosts, or an address */
   var n=P.find('/etc/hosts');
@@ -934,7 +923,7 @@ cmd('m4','/usr/bin',function(a){
     }
     var tk=lt();function nx(){tk=lt()}
     function prim(){if(tk==='('){nx();var v=or();if(tk!==')')throw 0;nx();return v}if(tk==='-'){nx();return -pw()}if(tk==='+'){nx();return pw()}if(tk==='!'){nx();return cmp()===0?1:0}if(tk&&tk.v!==undefined){var x=tk.v;nx();return x}throw 0}
-    function pw(){var b=prim();if(tk==='**'){nx();var e=pw(),r=1;while(e-->0)r=Math.imul(r,b);return r}return b}
+    function pw(){var b=prim();if(tk==='**'){nx();var e=pw(),r=1;for(;e>0;e=Math.floor(e/2)){if(e%2)r=Math.imul(r,b);b=Math.imul(b,b)}return r}return b} /* m4y.y's loop of $3 multiplications, by squaring: the same 32 bits, without 2**2147483647 taking minutes */
     function mul(){var v=pw();while(tk==='*'||tk==='/'||tk==='%'){var o=tk;nx();var r=pw();if(o!=='*'&&r===0)throw 0;v=o==='*'?Math.imul(v,r):o==='/'?Math.trunc(v/r):v%r}return v}
     function add(){var v=mul();while(tk==='+'||tk==='-'){var o=tk;nx();var r=mul();v=o==='+'?(v+r)|0:(v-r)|0}return v}
     function cmp(){var v=add();if(['==','!=','<','<=','>','>='].indexOf(tk)>=0){var o=tk;nx();var r=add();v=+(o==='=='?v===r:o==='!='?v!==r:o==='<'?v<r:o==='<='?v<=r:o==='>'?v>r:v>=r)}return v}

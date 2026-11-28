@@ -3068,8 +3068,9 @@ function IOPEN(name,status){
   save=[];saveat=0;writing=true;
   return true;
 }
-function ICLOSE(){
-  if(writing&&save){P.save('zork/dsave',save);writing=false}
+function ICLOSE(){ /* false: what was written could not be kept (the browser would not store it) */
+  if(writing&&save){writing=false;return P.save('zork/dsave',save)}
+  return true;
 }
 function SAVEPUT(v){save.push(v)}
 function SAVEGET(){return save[saveat++]}
@@ -8597,7 +8598,7 @@ for(var ii=0;ii<250;ii++){SAVEPUT(C_OBJCTS[1+ii]);}for(var ii=0;ii<250;ii++){SAV
 for(var ii=0;ii<215;ii++){SAVEPUT(C_ROOMS[647+ii]);}for(var ii=0;ii<215;ii++){SAVEPUT(C_ROOMS[862+ii]);}
 for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[1+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[5+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[9+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[21+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_ADVS[25+ii]);}
 for(var ii=0;ii<50;ii++){SAVEPUT(C_FINDEX[0+ii]);}for(var ii=0;ii<27;ii++){SAVEPUT(C_FINDEX[50+ii]);}for(var ii=0;ii<4;ii++){SAVEPUT(C_VILL[5+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[51+ii]);}for(var ii=0;ii<25;ii++){SAVEPUT(C_CEVENT[1+ii]);}
-ICLOSE("11");
+if(!ICLOSE("11")){pc=100;continue L;} /* a write that fails: its ERR= branch */
 RSPEAK([597],0);
 return;
 case 100:

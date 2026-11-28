@@ -17,7 +17,7 @@ root login:   system
 root password: manager
 root prompt:  "$ "
 also root:    field/service
-# SYSTEM and FIELD may wreck it (DELETE or SET PROTECTION of the system's own files), and it then does not come up until restored (wreck.js)
+# SYSTEM and FIELD may wreck it (DELETE or SET PROTECTION of the system's own files), and it then does not come up until SET-UP's reset (wreck.js)
 destroy:      yes
 login failed: User authorization failure
 closed door:  yes

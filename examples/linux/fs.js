@@ -97,21 +97,9 @@ Phosphor.setup(function(P){
   Object.keys(P.paths).forEach(function(b){if(!/^\/usr\/(local\/)?(s?bin|games)$/.test(P.paths[b]))P.paths[b]='/usr/bin'});
   ['dfrotz','frotz-launcher','zcode-interpreter','nethack-console'].forEach(function(n){if(P.has(P.cmds,n)&&!P.has(P.paths,n))P.paths[n]='/usr/games'}); /* the games' other names, beside them */
   P.programs(function(dir,h){return {bin:true,size:14336+h*23}});
-  sys('/usr/bin/bash','f',{bin:true,size:1265648});
-  sys('/usr/bin/sudo','f',{bin:true,size:277936,mode:'-rwsr-xr-x'});
-  sys('/usr/bin/su','f',{bin:true,size:84360,mode:'-rwsr-xr-x'});
-  sys('/usr/bin/ls','f',{bin:true,size:151344});
-  /* the games the administrator installed, at Debian 13's sizes */
-  /* dpkg keeps each file's date from the package, and update-alternatives' links are its own (ls -l /usr/games on trixie) */
-  var GAMES={'/usr/games/frotz':[139152,2025,1,7],'/usr/games/dfrotz':[124696,2025,1,7],'/usr/games/sl':[26568,2019,7,7],'/usr/games/cowsay':[4664,2020,4,11],
-    '/usr/games/fortune':[35664,2024,9,30],'/usr/bin/cmatrix':[22608,2023,8,8]};
-  Object.keys(GAMES).forEach(function(f){var g=GAMES[f];if(P.find(f,true))sys(f,'f',{bin:true,size:g[0],date:new Date(g[1],g[2],g[3],12,0)})});
-  if(P.find('/usr/games/frotz',true)){
-    sys('/usr/games/frotz-launcher','f',{mode:'-rwxr-xr-x',date:new Date(2020,6,25,12,0),body:['#!/bin/sh','','if [ -t 0 ]; then','    frotz "$@"','else','    x-terminal-emulator -e frotz "$@"','fi']});
-    sys('/etc/alternatives/zcode-interpreter','s',{sym:'/usr/games/frotz-launcher',size:25,mode:'lrwxrwxrwx',date:new Date(2020,6,25,12,0)});
-    sys('/usr/games/zcode-interpreter','s',{sym:'/etc/alternatives/zcode-interpreter',size:35,mode:'lrwxrwxrwx',date:new Date(2020,6,25,12,0)});
-  }
-  if(P.find('/usr/games/cowsay',true))P.find('/usr/games',true).kids.cowthink=P.find('/usr/games/cowsay',true);
+  /* the games the administrator installed: their program files and update-alternatives' links are with the rest below (ls -l /usr/games on
+     trixie); what nethack's package has elsewhere is here. The two links made here first keep their places in /etc/alternatives (find's order) */
+  if(P.find('/usr/games/frotz',true))sys('/etc/alternatives/zcode-interpreter','s',{sym:'/usr/games/frotz-launcher',size:25,mode:'lrwxrwxrwx',date:new Date(2020,6,25,12,0)});
   if(P.find('/usr/games/nethack',true)){ /* nethack is the alternative that runs Debian's script, which runs the real program in /usr/lib/games/nethack */
     sys('/usr/lib/games/nethack/nethack-console.sh','f',{mode:'-rwxr-xr-x',date:new Date(2023,5,18,12,0),body:['#!/bin/sh','','set -e','','HACKSTYLE=console','',
       'if [ -z "$NETHACKOPTIONS" ]; then','  if [ -e $HOME/.nethackrc ]; then','    NETHACKOPTIONS=$HOME/.nethackrc','    export NETHACKOPTIONS','  elif [ -e $HOME/.nethackrc.$HACKSTYLE ]; then',
@@ -120,13 +108,8 @@ Phosphor.setup(function(P){
       'cd $HACKDIR','exec $HACK "$@"']});
     sys('/usr/lib/games/nethack/nethack-console','f',{bin:true,mode:'-rwxr-sr-x',group:'games',size:2850352,date:new Date(2024,2,12,12,0)});
     sys('/etc/alternatives/nethack','s',{sym:'/usr/lib/games/nethack/nethack-console.sh',size:41,mode:'lrwxrwxrwx',date:new Date(2023,5,18,12,0)});
-    sys('/usr/games/nethack','s',{sym:'/etc/alternatives/nethack',size:25,mode:'lrwxrwxrwx',date:new Date(2023,5,18,12,0)});
-    sys('/usr/games/nethack-console','s',{sym:'../lib/games/nethack/nethack-console.sh',size:39,mode:'lrwxrwxrwx',date:new Date(2024,2,12,12,0)});
     sys('/etc/nethack/nethackrc.console','f',{mode:'-rw-r--r--',date:new Date(2023,5,18,15,59),body:["#", "# System-wide NetHack configuration file for console-only NetHack.", "#", "OPTIONS=windowtype:tty", "#OPTIONS=windowtype:curses", "OPTIONS=toptenwin,hilite_pet,!number_pad", "OPTIONS=fixinv,safe_pet,sortpack,tombstone,color", "OPTIONS=verbose,news,fruit:potato", "OPTIONS=dogname:Slinky", "OPTIONS=catname:Rex", "OPTIONS=pickup_types:$", "OPTIONS=nomail", "OPTIONS=hitpointbar", "", "# Options for curses windowtype", "OPTIONS=popup_dialog", "OPTIONS=perm_invent", "", "# Enable this if you want to see your inventory sorted in alphabetical", "# order by item instead of by index letter:", "# OPTIONS=sortloot:full", "# or if you just want containers sorted:", "# OPTIONS=sortloot:loot", "", "#", "# Some sane defaults for menucolor", "#", "", "OPTIONS=menucolors", "MENUCOLOR=\" blessed \"=green", "MENUCOLOR=\" holy \"=green", "MENUCOLOR=\" uncursed \"=yellow", "MENUCOLOR=\" cursed \"=red", "MENUCOLOR=\" unholy \"=red", "MENUCOLOR=\" cursed .* (being worn)\"=orange&underline", ""]}); /* nethack-console 3.6.7-1+b2's conffile, which the script names when the guest has no .nethackrc */
   }
-  /* /bin/sh is dash (dash's own link, as the package ships it) */
-  if(P.find('/usr/bin/sh',true)){sys('/usr/bin/dash','f',{bin:true,size:129736,date:new Date(2025,1,4,13,14)});sys('/usr/bin/sh','s',{sym:'dash',size:4,mode:'lrwxrwxrwx',date:new Date(2025,1,4,13,14)})}
-  if(P.find('/usr/bin/python3.13',true)){sys('/usr/bin/python3.13','f',{bin:true,size:6832784,date:new Date(2026,7,10,12,6)});P.find('/usr/bin',true).kids.python3=P.find('/usr/bin/python3.13',true)} /* python3 is python3.13 */
 
   /* wamerican's word list, which look reads: its text loads when the file is first read */
   sys('/usr/share/dict/american-english','f',{size:985084,date:new Date(2025,2,15,3,13),later:['dict.js'],body:function(){return D.words?D.words.slice():[]}});
@@ -147,6 +130,7 @@ Phosphor.setup(function(P){
   ALT.split('|').forEach(function(e){var m=/^(.*)>(.*)@(\d+)$/.exec(e);sys('/etc/alternatives/'+m[1],'s',{sym:m[2],size:m[2].length,mode:'lrwxrwxrwx',date:when(m[3])})});
   ['/usr/bin','/usr/sbin','/usr/games'].forEach(function(dir){var n=P.find(dir,true);Object.keys(n.kids).forEach(function(k){if(!REAL[dir+'/'+k]){delete n.kids[k];if(P.paths[k]===dir)delete P.paths[k]}})});
   /* ---- end of the program files ---- */
+  if(REAL['/usr/games/frotz-launcher'])sys('/usr/games/frotz-launcher','f',{mode:'-rwxr-xr-x',date:when('2007251737'),body:['#!/bin/sh','','if [ -t 0 ]; then','    frotz "$@"','else','    x-terminal-emulator -e frotz "$@"','fi']}); /* frotz's launcher is a script (90 bytes), the one file above with its text */
   sys('/usr/lib/systemd/systemd','f',{bin:true,size:133504,mode:'-rwxr-xr-x',date:new Date(2026,3,13,19,38,5)}); /* systemd itself: /usr/sbin/init links to it (real trixie) */
   var V=['/boot/vmlinuz-'+D.krel,'/boot/initrd.img-'+D.krel];
   sys(V[0],'f',{bin:true,size:11829952,date:UPG,mode:'-rw-r--r--'});
@@ -183,7 +167,7 @@ Phosphor.setup(function(P){
     '\taddress '+D.ip4+'/24','\tgateway '+D.gw,'\t# dns-* options are implemented by the resolvconf package, if installed','\tdns-nameservers 192.0.2.53 192.0.2.54'].concat(ST.domain?['\tdns-search '+ST.domain]:[],
     ['','iface ens3 inet6 static','\taddress '+D.ip6+'/64','\tgateway 2001:db8:4f2::1'])},date:new Date(2025,7,21,10,14)});
   ['interfaces.d','if-pre-up.d','if-post-down.d'].forEach(function(d){sys('/etc/network/'+d,'d',{date:new Date(2025,0,8,12,0)})});
-  sys('/etc/fstab','f',{body:['# <file system>                           <mount point>  <type>  <options>          <dump> <pass>','UUID=7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7 /              ext4    errors=remount-ro  0      1','UUID=4E1A-93C2                            /boot/efi      vfat    umask=0077         0      1']});
+  sys('/etc/fstab','f',{body:['# <file system>                           <mount point>  <type>  <options>          <dump> <pass>','UUID='+D.uuid+' /              ext4    errors=remount-ro  0      1','UUID=4E1A-93C2                            /boot/efi      vfat    umask=0077         0      1']});
   sys('/etc/apt/sources.list.d/debian.sources','f',{body:['Types: deb','URIs: http://deb.debian.org/debian','Suites: trixie trixie-updates','Components: main non-free-firmware','Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp','',
     'Types: deb','URIs: http://security.debian.org/debian-security','Suites: trixie-security','Components: main non-free-firmware','Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp']});
   sys('/etc/ssh/sshd_config','f',{body:['# only keys get in; the console is for whoever is plugged into it','Include /etc/ssh/sshd_config.d/*.conf','PermitRootLogin no','PasswordAuthentication no','KbdInteractiveAuthentication no','UsePAM yes','X11Forwarding no','Subsystem\tsftp\t/usr/lib/openssh/sftp-server']});
@@ -261,7 +245,15 @@ Phosphor.setup(function(P){
   sys('/usr/lib64/ld-linux-x86-64.so.2','s',{sym:'../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2',size:44,mode:'lrwxrwxrwx',date:new Date(2026,5,29,21,37)});
   sys('/etc/default/locale','s',{sym:'../locale.conf',size:14,mode:'lrwxrwxrwx'});
   sys('/etc/locale.conf','f',{body:['LANG=C.UTF-8']});
-  sys('/etc/shadow','f',{prot:true,mode:'-rw-r-----',group:'shadow',size:1021});
+  /* shadow's lines for /etc/passwd's accounts, all changed on the day of the install with passwd -S's ageing (0 99999 7): a yescrypt hash for
+     those that log in (root, the users), '*' for base-passwd's, '!*' for systemd-sysusers' (uid 989 to 999), '!' for adduser --system's */
+  sys('/etc/shadow','f',{prot:true,mode:'-rw-r-----',group:'shadow',body:function(){
+    var A='./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    function yes(n){var h=7,o='';for(var i=0;i<n.length;i++)h=Math.imul(h^n.charCodeAt(i),16777619)>>>0; /* the same hash for a name each time */
+      for(i=0;i<65;i++){h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);h=(h^h>>>16)>>>0;o+=A.charAt(h&63);if(i===21)o+='$'}return '$y$j9T$'+o}
+    return P.text(P.find('/etc/passwd')).map(function(l){var u=l.split(':'),id=+u[2],has=id===0||id>=1000&&id<65534&&u[6]!=='/usr/sbin/nologin';
+      return u[0]+':'+(has?yes(u[0]):id>=989&&id<=999?'!*':id>=100&&id<1000?'!':'*')+':20321:0:99999:7:::'});
+  }});
   sys('/etc/sudoers','f',{prot:true,mode:'-r--r-----',size:1714});
   sys('/etc/sudoers.d','d',{prot:true,mode:'drwxr-x---'});
   /* cron's own placeholder, and the administrator's backup job: cron.d is for everyone to read, and so is this */
@@ -273,8 +265,8 @@ Phosphor.setup(function(P){
   sys('/etc/motd','f',{body:function(){return MOTD.concat([''],P.profile.welcome.slice(WEL))}});
   /* the users and groups root adds this session (adduser's and useradd's): D.added the users {n, uid, gid, gecos, home, shell}, D.grps the
      groups [name, gid], in the order made, and D.member the users added to groups that were there before */
-  D.added=[];D.grps=[];D.member={};
-  D.pwSet={}; /* what root's chsh and chfn changed this session: a user's {gecos, shell} */
+  D.added=[];D.grps=[];D.member=Object.create(null);
+  D.pwSet=Object.create(null); /* what root's chsh and chfn changed this session: a user's {gecos, shell} */
   sys('/etc/passwd','f',{body:function(){
     return pwSet(['root:x:0:0:root:/root:/bin/bash','daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin','bin:x:2:2:bin:/bin:/usr/sbin/nologin','sys:x:3:3:sys:/dev:/usr/sbin/nologin','sync:x:4:65534:sync:/bin:/bin/sync',
       'games:x:5:60:games:/usr/games:/usr/sbin/nologin','man:x:6:12:man:/var/cache/man:/usr/sbin/nologin','lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin','mail:x:8:8:mail:/var/mail:/usr/sbin/nologin',
@@ -305,7 +297,7 @@ Phosphor.setup(function(P){
      and as lsmod does (from sysfs; = the same), and where it is loaded (0xffffffff then these; 0 for a user, as the kernel hides them) */
   D.mods='cfg80211 1404928 0 - = c0ce2000|rfkill 40960 2 cfg80211 = c0cd5000|8021q 53248 0 - = c0cc5000|garp 16384 1 8021q = c0cbe000|stp 12288 1 garp = c0cb8000|mrp 20480 1 8021q = c0cb0000|llc 16384 2 garp,stp stp,garp c0ca9000|intel_rapl_msr 20480 0 - = c0ca0000|intel_rapl_common 53248 1 intel_rapl_msr = c0c8f000|kvm_amd 221184 0 - = c0c55000|ccp 163840 1 kvm_amd = c0c29000|kvm 1404928 1 kvm_amd = c0ace000|irqbypass 12288 1 kvm = c0ac8000|crct10dif_pclmul 12288 1 - = c0ac2000|ghash_clmulni_intel 16384 0 - = c0aa7000|sha512_ssse3 53248 0 - = c0ab5000|bochs 16384 0 - = c0aa9000|sha256_ssse3 32768 0 - = c0a8f000|drm_vram_helper 28672 1 bochs = c0a94000|ppdev 24576 0 - = c0a85000|sha1_ssse3 32768 0 - = c0a7d000|drm_ttm_helper 16384 3 bochs,drm_vram_helper = c0a52000|aesni_intel 122880 0 - = c0a5c000|ttm 102400 2 drm_vram_helper,drm_ttm_helper = c0a2e000|gf128mul 16384 1 aesni_intel = c0a27000|crypto_simd 16384 1 aesni_intel = c0a41000|drm_kms_helper 253952 3 bochs,drm_vram_helper,drm_ttm_helper = c09e6000|cryptd 28672 2 ghash_clmulni_intel,crypto_simd crypto_simd,ghash_clmulni_intel c09cf000|virtio_balloon 32768 0 - = c09d3000|pcspkr 12288 0 - = c09c9000|parport_pc 40960 0 - = c09bb000|parport 81920 2 ppdev,parport_pc parport_pc,ppdev c09a3000|binfmt_misc 28672 1 - = c0998000|button 24576 0 - = c0988000|nls_ascii 12288 1 - = c0982000|nls_cp437 16384 1 - = c097b000|vfat 24576 1 - = c0972000|fat 102400 1 vfat = c0956000|evdev 28672 2 - = c094c000|efi_pstore 12288 0 - = c098a000|drm 774144 6 bochs,drm_vram_helper,drm_ttm_helper,ttm,drm_kms_helper drm_kms_helper,bochs,drm_vram_helper,drm_ttm_helper,ttm c088b000|configfs 69632 1 - = c0876000|nfnetlink 20480 1 - = c086e000|vsock_loopback 12288 0 - = c0868000|vmw_vsock_virtio_transport_common 61440 1 vsock_loopback = c0855000|vmw_vsock_vmci_transport 45056 0 - = c0847000|vsock 61440 3 vsock_loopback,vmw_vsock_virtio_transport_common,vmw_vsock_vmci_transport vmw_vsock_virtio_transport_common,vsock_loopback,vmw_vsock_vmci_transport c0835000|vmw_vmci 110592 1 vmw_vsock_vmci_transport = c0816000|efivarfs 28672 1 - = c080c000|qemu_fw_cfg 20480 0 - = c0803000|ip_tables 28672 0 - = c07f8000|x_tables 53248 1 ip_tables = c07e7000|autofs4 61440 2 - = c07d4000|ext4 1146880 1 - = c06b8000|crc16 12288 1 ext4 = c06b2000|mbcache 16384 1 ext4 = c06ab000|jbd2 200704 1 ext4 = c0676000|crc32c_generic 12288 0 - = c05cd000|ata_generic 12288 0 - = c04fa000|ata_piix 45056 0 - = c05c4000|uhci_hcd 61440 0 - = c0574000|ehci_pci 16384 0 - = c04fc000|libata 471040 2 ata_generic,ata_piix ata_piix,ata_generic c0601000|ehci_hcd 110592 1 ehci_pci = c04e5000|crc32_pclmul 12288 0 - = c05fb000|virtio_net 118784 0 - = c05d0000|psmouse 221184 0 - = c0586000|scsi_mod 331776 1 libata = c0492000|usbcore 409600 3 uhci_hcd,ehci_pci,ehci_hcd ehci_pci,ehci_hcd,uhci_hcd c04fe000|crc32c_intel 16384 2 - = c0477000|serio_raw 16384 0 - = c048a000|i2c_piix4 28672 0 - = c047a000|net_failover 24576 1 virtio_net = c0446000|virtio_blk 32768 2 - = c0462000|failover 12288 1 net_failover = c0429000|i2c_smbus 16384 1 i2c_piix4 = c045a000|usb_common 16384 3 uhci_hcd,ehci_hcd,usbcore usbcore,ehci_hcd,uhci_hcd c044e000|floppy 94208 0 - = c042c000|scsi_common 16384 2 libata,scsi_mod scsi_mod,libata c0422000'.split('|').map(function(r){var f=r.split(' ');return {name:f[0],size:+f[1],used:+f[2],by:f[3]==='-'?[]:f[3].split(','),lsby:(f[4]==='='?f[3]:f[4]).replace(/^-$/,''),at:f[5]}});
   sys('/proc/modules','f',{mode:'-r--r--r--',body:function(){return D.mods.map(function(m){return [m.name,m.size,m.used,m.by.length?m.by.join(',')+',':'-','Live','0x'+(ST.user==='root'?'ffffffff'+m.at:'0000000000000000')].join(' ')})}});
-  sys('/proc/cmdline','f',{body:['BOOT_IMAGE=/boot/vmlinuz-'+D.krel+' root=UUID=7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7 ro console=tty0 console=ttyS0,115200n8']});
+  sys('/proc/cmdline','f',{body:['BOOT_IMAGE=/boot/vmlinuz-'+D.krel+' root=UUID='+D.uuid+' ro console=tty0 console=ttyS0,115200n8']});
   sys('/proc/meminfo','f',{body:function(){
     var R=[['MemTotal',M.MemTotal],['MemFree',M.MemFree],['MemAvailable',M.MemAvailable],['Buffers',M.Buffers],['Cached',M.Cached],['SwapCached',0],['Active',301452],['Inactive',198320],
       ['SwapTotal',0],['SwapFree',0],['Dirty',48],['Writeback',0],['AnonPages',118904],['Mapped',87212],['Shmem',M.Shmem],['Slab',61840],['SReclaimable',M.SReclaimable],['SUnreclaim',36612],

@@ -7,9 +7,9 @@
 'use strict';
 var D=P.debian;
 var F={};
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function say(L){if(L.length)P.say(L)}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 
 /* ---------- ncurses' captoinfo and infotocap: tic -I and tic -C, by the names they are run as ---------- */
 ['captoinfo','infotocap'].forEach(function(n){F[n]=function(a,raw,w){P.queue(function(){if(!D.ncProg)return P.load(['progs-full-d2.js'])});P.queue(function(){if(D.ncProg)D.ncProg(n,a,w&&w[0])})}});

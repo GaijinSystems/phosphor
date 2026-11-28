@@ -44,7 +44,7 @@ examples/             the example machines: machines.js lists them, one folder f
                         and on some machines bigger programs too)
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
-    wreck.js            how it is wrecked and put right again (most machines; see Wrecking a machine)
+    wreck.js            how it is wrecked, and what its start does then (most machines; see Wrecking a machine)
     unix/               its Unix commands (ls, cat, ed, vi, mail, ps, grep and the rest, a few
                         per file, the same on V7, 4.3BSD, IRIX and Linux; csh.js on 4.3BSD and IRIX
                         only), and unix.js, the helpers its Unix programs load (diff, pr, more,
@@ -116,7 +116,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `email:` | Your address. `{email}` in any section's text becomes this. |
 | `title:` | The browser tab title. |
 | `badge:` | The name on the monitor's bezel (desktop only). |
-| `speed:` | Typing speed. `1` is normal, `1.25` is 25% faster. |
+| `speed:` | Typing speed. `1` is normal, `1.25` is 25% faster; from `0.1` to `10`. |
 | `uppercase:` | `yes` prints everything in capitals, like an uppercase-only teletype; `no` does not. Without this line, `no`. |
 | `prompt:` | The shell prompt, normally `$ `. Use quotes to keep a trailing space: `prompt: "% "`. It replaces the prompt on V7, 4.3BSD, VMS and the starter machine (and a machine of your own made from it); the other machines make their own. |
 | `sound:` | `on`: keyclicks from the first tap or keypress. `off`: silent until the visitor turns them on in [SET-UP](#set-up-and-the-power-button); their browser remembers. Without this line, `off`. |
@@ -297,7 +297,7 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
 | f6 | your own `== command: ==` pages, every one, each titled with its name: the first; with several, once one is showing f6 reads MORE and steps to the next |
-| f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore, CONSOLE on VMS (DISKS and CONSOLE only while `destroy:` is on); and first, the terminal's own FILES, below. With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
+| f7 | the machine's own keys, the owner's hands at it: DISKS on the CP/M machine, the TRS-80, the Apple and the Commodore, RESET on the Commodore (DISKS only while `destroy:` is on); and first, the terminal's own FILES, below. With several, f7 shows the first and then reads MORE, as f6 does. The HELP page lists them |
 | f8 DEFAULTS | the settings back to the site's own, after a Y/N question |
 
 F1 to F8 press the keys while SET-UP is up (and only then: otherwise they are the machine's, as on the C128), and so does
@@ -692,22 +692,27 @@ menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
 
 ### Wrecking a machine
 
-The machines can be wrecked the way the real ones could, by whoever has the power to do it there, and they stay
-wrecked across reloads until they are put right the way their owners would have done it. The power button's reset
-(see [SET-UP and the power button](#set-up-and-the-power-button)) and clearing the site's data in the browser also put
-a machine back as it came. A guest can only harm what was a guest's to harm. It is part of
-what the terminal does, and on for the example machines (their `machine.js` says `destroy: yes`); `destroy: no` in
-`site/config.js` turns it off on all of them.
+The machines can be wrecked the way the real ones could, by whoever has the power to do it there. A guest can only
+harm what was a guest's to harm. It is part of what the terminal does, and on for the example machines (their
+`machine.js` says `destroy: yes`); `destroy: no` in `site/config.js` turns it off on all of them.
 
-| Machine | What wrecks it | The way back |
+A wrecked machine stays wrecked across reloads. On V7, 4.3BSD, IRIX, Debian, MS-DOS, VMS, TOPS-20, VM/370 and Multics
+nobody comes to put it right: its next start fails where the real one's did, shows only what the machine itself
+printed (V7's boot program asking at `:` for a system it never finds, the PROM's error, the kernel stopping), and
+nothing more comes. The reset menu's **This machine** (hold the power button; see
+[SET-UP and the power button](#set-up-and-the-power-button)) puts it back as it came, the site's files there and the
+visitor's gone, and so does clearing the site's data in the browser. The personal machines can also be put right
+from their owner's diskettes, and the bulletin board from its nightly backup, as their owners would have.
+
+| Machine | What wrecks it | Afterwards |
 |---|---|---|
-| V7, 4.3BSD, IRIX, Debian | root: `rm -rf /` (Debian's needs `--no-preserve-root`), removing the kernel, `init`, the shell or `/etc/passwd`, writing onto the disk devices, a new file system on the root | V7: the distribution tape's `mkfs` and `restor`; 4.3BSD: ^P to the console, its floppy's COPY to put the tape's mini-root on the disk, then `xtr`; IRIX: an install from the CD; Debian: a reinstall from the DVD |
-| MS-DOS | `FORMAT C:`, FDISK, DEBUG writing over the disk's system sectors | boot the DOS diskette in A:, FDISK, `FORMAT C: /S` |
+| V7, 4.3BSD, IRIX, Debian | root: `rm -rf /` (Debian's needs `--no-preserve-root`), removing the kernel, `init`, the shell or `/etc/passwd`, writing onto the disk devices, a new file system on the root | it stays wrecked until the reset |
+| MS-DOS | `FORMAT C:`, FDISK, DEBUG writing over the disk's system sectors | it stays wrecked until the reset |
+| VMS | SYSTEM deleting the files the system starts from, or shutting their protection | it stays wrecked until the reset |
+| TOPS-20 | an `ENABLE`d OPERATOR deleting or replacing the monitor or the EXEC | it stays wrecked until the reset |
+| VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | it stays wrecked until the reset |
+| Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | it stays wrecked until the reset |
 | CP/M | `ERA *.*`, SYSGEN of a bad image, a program writing raw sectors | DISKS in SET-UP: the distribution diskette, SYSGEN and PIP, then DISKS again for the own disk |
-| VMS | SYSTEM deleting the files the system starts from, or shutting their protection | ^P for the console (or CONSOLE in SET-UP to walk to it), `B CS1` for stand-alone BACKUP, restore the save set |
-| TOPS-20 | an `ENABLE`d OPERATOR deleting or replacing the monitor or the EXEC | Ctrl-\ for the front end, KLINIT and MTBOOT from the installation tape, DUMPER |
-| VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | DDR from the installation's own dump; MAINT's `RESTORE NOTES` gives the steps |
-| Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | BOS's `restor`, then `boot` |
 | TRS-80 | `FORMAT` or `BACKUP` over drive 0, `PURGE (SYS)` with the master password | hold BREAK at power-on (Escape in the first second) for ROM BASIC; DISKS in SET-UP puts the backup diskette in |
 | Apple IIe | `DELETE HELLO`, `INIT`, a disk left unformatted | DISKS in SET-UP: the DOS 3.3 System Master boots, for `INIT HELLO`; or the backup, the disk as it came |
 | Commodore 128 | `HEADER`, `SCRATCH`, a disk left unformatted | DISKS in SET-UP: the backup |
@@ -716,10 +721,8 @@ what the terminal does, and on for the example machines (their `machine.js` says
 SET-UP's DISKS key (f7) on the CP/M machine, the TRS-80, the Apple and the Commodore is the owner's hand at the drive:
 it shows what is in each drive and offers the diskettes to put in (on the Apple and the Commodore also a new one,
 never formatted, as the real drive could have). Choosing one swaps it, and boots or resets where the owner would
-have, and the machine goes on. On VMS, SET-UP's CONSOLE key walks to the machine room's console terminal, OPA0:, and
-back to your own, TXA2:; ^P at your own terminal walks there and types ^P on it. The machines answer `DISK` and
-`CONSOLE`, typed, as they do any word they don't know. The Commodore, the Apple and the TRS-80 still start from their
-ROMs with nothing usable on the disk, as the real ones did.
+have, and the machine goes on. The machines answer `DISK`, typed, as they do any word they don't know. The Commodore,
+the Apple and the TRS-80 still start from their ROMs with nothing usable on the disk, as the real ones did.
 
 ### Choosing machines
 
@@ -799,8 +802,9 @@ monitor's own buttons) and each of the phone's soft keys (`event` null). It lets
   notice, the phone's tap hint): the machine's prompt at the top left. A content mistake is still shown first, and a
   wrecked machine still fails to start as it does.
 
-A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's does) gets no start program: its failing
-start comes straight away.
+A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's and IRIX's do) gets no start program: its
+failing start comes straight away. A start program that returns `false` gets SET-UP's button and the reset menu back if it
+took them away; one that never lets go keeps the glass, and no key reaches the machine until the page is reloaded.
 
 `Phosphor.setupButton(false)` hides the SET-UP button at any time, and `Phosphor.setupButton(true)` shows it again; the
 power button and the other soft keys stay. `Phosphor.resetMenu(false)` makes holding the power button do nothing (no
@@ -816,7 +820,7 @@ hear.
 
    ```js
    pdp:{name:'pdp-11/45, sixth edition',year:1975,dir:'examples/pdp-1975',files:['shell.js','unix/files.js','unix/shell.js',
-     'unix/people.js','unix/system.js','unix/text.js','unix/ed.js','unix/vi.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
+     'unix/people.js','unix/system.js','unix/text.js','unix/ed.js','v7.css','later.js','machine.js','fs.js','wreck.js']},
    ```
 
    `name` is what CONNECT shows. `year` is the machine's clock and `{year}`; its
@@ -931,7 +935,8 @@ your site.
 ### Saves
 
 Games that kept a save file or a score file in their day keep it in the visitor's own
-browser (`localStorage`), under keys starting `phosphor-9/` and then the game's name:
+browser (`localStorage`), under keys starting `phosphor-9/` and then the game's name (one machine open in two tabs
+shares them: when one tab changes the machine's files, the other says so once and keeps no more until it is reloaded):
 `phosphor-9/rogue/...`, `phosphor-9/moria/files`, `phosphor-9/nethack/files`, `phosphor-9/adventure/...`,
 `phosphor-9/startrek/...`, `phosphor-9/empire/save`, `phosphor-9/monster/...`, `phosphor-9/conquest/common` and so on.
 A game on more than one machine keeps one set for all of them: Zork I, II and III releases 119, 63 and 25 save under
