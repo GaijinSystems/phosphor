@@ -9,7 +9,8 @@ They are examples: a starter machine shows how to make your own, which then runs
 
 Plain HTML, CSS and JavaScript. The terminal needs no build step, no frameworks, no server code,
 and no requests to anyone else's servers. A few optional files for the Debian machine (groff, the
-manual pages, NetHack and others) are built from source with podman; see [Building](#building).
+manual pages, NetHack and others) are built from source with podman (from 2.0.0, each release's zip has
+them built in); see [Building](#building).
 
 ## Quick start
 
@@ -1113,6 +1114,9 @@ lists the sources, versions, checksums and licences, and explains each step. Wit
 machine still works: groff and its programs give their first answers, `modinfo` finds no modules, `man`,
 `whatis` and `apropos` give short summaries of the commands instead of the real pages, `nethack`
 reports that the game is missing, and `zdump` uses the browser's own time zone data. The live demo has them.
+From 2.0.0, so does the zip attached to each [release](https://github.com/GaijinSystems/phosphor/releases),
+`phosphor-vX.Y.Z.zip`: the release's files, ready to serve, without the build sources, which are in the repository at
+the release's tag and in the release's source code archives.
 
 ## Upgrading
 

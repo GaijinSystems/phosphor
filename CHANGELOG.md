@@ -13,7 +13,7 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   now only lists what SET-UP's CONNECT offers, and `machines: all` offers every machine; unset, CONNECT says there
   are no machines to connect to. `?machine=` reaches the listed machines, or, with `machines:` unset, any machine.
 - After a hang-up the bulletin board goes back to the site's default machine when it cannot tell where the caller
-  came from.
+  came from, else to another machine CONNECT offers, and stays at the modem when there is none.
 - `machines/shared/` is gone: each machine keeps its own copies of what it used from there (Zork and its Z-machine,
   with only the story releases that machine has, the bulletin board and its modem, eight-dot-three names, V7's and
   4.3BSD's shared games, `unix.js`, adventure). Every copy starts with an `origin:` line, and `tools/copies.sh`
@@ -25,6 +25,7 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   starter has a small shell of its own. A machine without one, or whose factory returns nothing, has no system (the
   glass says so, and SET-UP still works). What the terminal lends a shell, and asks of it, is internal and may change.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
+- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in, ready to serve.
 - The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
   IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their
   `files`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for its shell and files.
