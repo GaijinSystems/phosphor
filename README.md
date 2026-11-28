@@ -119,7 +119,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `speed:` | Typing speed. `1` is normal, `1.25` is 25% faster. |
 | `uppercase:` | `yes` prints everything in capitals, like an uppercase-only teletype; `no` does not. Without this line, `no`. |
 | `prompt:` | The shell prompt, normally `$ `. Use quotes to keep a trailing space: `prompt: "% "`. It replaces the prompt on V7, 4.3BSD, VMS and the starter machine (and a machine of your own made from it); the other machines make their own. |
-| `sound:` | `on`: keyclicks from the first tap or keypress. `off`: silent until the visitor turns them on in [SET-UP](#set-up-and-the-power-button); their browser remembers. |
+| `sound:` | `on`: keyclicks from the first tap or keypress. `off`: silent until the visitor turns them on in [SET-UP](#set-up-and-the-power-button); their browser remembers. Without this line, `off`. |
 | `teletype:` | `yes` offers visitors of the V7 machine a Teletype Model 33 instead of the video terminal, on SET-UP's Teletype row (off until they turn it on, and their browser remembers): paper speed, capitals only and its sounds; see [Version 7 Unix](#version-7-unix). The other machines ignore it. Without this line, `no`. |
 | `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice in SET-UP wins in their browser. |
 | `source:` | Where SET-UP's SOURCE page points. Must start with `http://` or `https://`. See [Licence](#licence). |

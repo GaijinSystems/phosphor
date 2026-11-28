@@ -37,8 +37,8 @@ speed:     1
 # yes = everything in capitals, like an uppercase-only teletype. Without this line: no.
 uppercase: no
 
-# on = keyclicks from the first tap or keypress; off = silent until turned on in SET-UP.
-sound:     on
+# on = keyclicks from the first tap or keypress; off = silent until turned on in SET-UP (without this line, off).
+sound:     off
 
 # Tube effects. full: the double glow, rolling band, flicker and swaying cable. lite: the same
 # look for much less drawing. auto: lite when the browser draws without a graphics chip, or draws slowly.

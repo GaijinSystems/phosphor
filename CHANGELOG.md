@@ -3,6 +3,8 @@
 ## 2.0.1 (unreleased)
 
 - `Phosphor.version` says the release it is (it still said 1.0.0).
+- Sound is off by default: a site without a `sound:` line, and the template's own `site/config.js`, start silent;
+  visitors turn the keyclicks on in SET-UP, and their browser remembers.
 - SET-UP's reset menu says that the teletype setting is kept too, on the machines that have one.
 - 4.3BSD's `wump` and TOPS-20's DUNGEON no longer load files from another machine's folder: 4.3BSD keeps its own
   copies of V7's `wump.js` and `cstdio.js`, and DUNGEON moves to `examples/tops20-1986/dungeon.js`.
