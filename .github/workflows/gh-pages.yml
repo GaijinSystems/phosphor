@@ -20,6 +20,8 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      GENERATED: examples/linux/groff.js examples/linux/kmods.js examples/linux/tzdata.js examples/linux/manpages.js examples/linux/games/nethack.js
     steps:
       - name: Check out gh-pages with the full history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,7 +44,7 @@ jobs:
       - name: Decide whether the generated files need building
         run: |
           need=no
-          for f in examples/linux/groff.js examples/linux/kmods.js examples/linux/tzdata.js examples/linux/manpages.js examples/linux/games/nethack.js; do
+          for f in $GENERATED; do
             git ls-files --error-unmatch "$f" >/dev/null 2>&1 || need=yes
           done
           git diff --quiet "$BEFORE" HEAD -- examples/linux/_build || need=yes
@@ -55,7 +57,7 @@ jobs:
         run: |
           podman --version
           sh examples/linux/_build/build.sh --rmi
-          git add -f examples/linux/groff.js examples/linux/kmods.js examples/linux/tzdata.js examples/linux/manpages.js examples/linux/games/nethack.js
+          git add -f $GENERATED
           git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from examples/linux/_build"
 
       - name: Push gh-pages

@@ -12,7 +12,7 @@ Phosphor.content(String.raw`
 #   {hostname}  hostname: if set here, else the machine's own (most have one), else the first
 #               part of the page's address, else {owner}
 #   {site}      the address the page was served from (not set here); {hostname} from a file
-#   {year}      the connected machine's year, from examples/machines.js (not set here)
+#   {year}      the connected machine's year, from its catalog entry (examples/machines.js, or live/live.js; not set here)
 
 # The machine behind the glass is your own, from live/live.js, else V7 (see "Making your own
 # machine" in README.md). machines: lists the ones SET-UP's CONNECT offers (see

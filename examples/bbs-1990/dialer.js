@@ -17,7 +17,7 @@ function hungUp(){
   var to=origin();
   if(!to)return;
   P.pause(1500);
-  P.queue(function(){var q=new URLSearchParams(location.search);q.set('machine',to);location.search=q.toString()});
+  P.queue(function(){P.connectTo(to)});
 }
 function key(k){document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}))}
 function dial(){ /* the number, typed at the modem as a person would. A browser plays no sound until the visitor has

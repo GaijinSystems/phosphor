@@ -131,7 +131,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `destroy:` | Visitors can wreck the machines as the real ones could be wrecked (see [Wrecking a machine](#wrecking-a-machine)). `destroy: no` turns that off on every machine. Without this line, on. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
-A machine's year lives in `examples/machines.js`, and `{year}` in any text follows it.
+A machine's year lives in its catalog entry (`examples/machines.js`, or `live/live.js`), and `{year}` in any text follows it.
 There is no `fill:` setting: fill is the visitor's choice, in SET-UP, and their browser remembers it (`phosphor-9/fill`);
 commands are switched off with `commands:`. The
 machine sets a few more (`installed:`, `user:`, `homes:`, `case:`, `offline:`, `destroy:`, and the `guest files:` it

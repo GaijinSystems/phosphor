@@ -666,8 +666,8 @@ function setOpt(name,on){ /* set -o name, set +o name: false if there is no such
   if(on&&(name==='vi'||name==='emacs'))SETO[name==='vi'?'emacs':'vi']=0; /* one editing mode at a time */
   return true;
 }
-P.pipefail=function(){return !!SETO.pipefail}; /* set -o pipefail: a pipeline's status is the last command's that is not 0 (the engine's pipeStatus) */
-P.nounset=function(on){if(on!==undefined)SETO.nounset=on?1:0;return !!SETO.nounset}; /* set -u / set -o nounset, for the engine's expansions */
+P.pipefail=function(){return !!SETO.pipefail}; /* set -o pipefail: a pipeline's status is the last command's that is not 0 (the shell's pipeStatus) */
+P.nounset=function(on){if(on!==undefined)SETO.nounset=on?1:0;return !!SETO.nounset}; /* set -u / set -o nounset, for the shell's expansions */
 /* dash 0.5.12-12's set -o, as trixie has it (Debian's dash has pipefail too): its own options in its own order, "%-16s%s" under its heading;
    set +o as the commands that would set them; a name it does not have: Illegal option, status 2, which ends a script. The flags bash has
    too are the same here; interactive and stdin are on in a dash at the terminal, and vi, emacs and debug are dash's own (off) */
@@ -681,7 +681,7 @@ function dashOpt(name,on){
   else if(name!=='interactive'&&name!=='stdin')SETO[name]=on?1:0;
   return true;
 }
-var SETO0=Object.create(null),DOWN0=Object.assign({},DOWN); /* the options a shell starts with (-x is the engine's) */
+var SETO0=Object.create(null),DOWN0=Object.assign({},DOWN); /* the options a shell starts with (-x is the shell's) */
 Object.keys(SETO).forEach(function(k){if(k!=='xtrace')SETO0[k]=SETO[k]});
 function childStart(al){ /* a bash or dash starting has its own options, as a shell starts (pipefail off), and what NAME=value put before it is
   in its environment, so exported in it; done(d), once it has started from depth d: its parent's come back when it ends (at the terminal:
@@ -1150,7 +1150,7 @@ function level(){P.env.SHLVL=String((parseInt(P.env.SHLVL,10)||0)+1);exported().
 var XU=Object.create(null),RO=Object.create(null); /* the names export, declare -x or readonly gave the attribute, which declare -p shows even before they have a value */
 var EXP=null; /* the exported names, which declare -p shows with -x: the ones the session started with, and export's */
 function unexported(K){return K.filter(function(k){return !exported()[k]&&!/^(PWD|HOME|USER|LOGNAME)$/.test(k)})} /* those a new shell does not get */
-P.exportedVar=function(k){return !unexported([k]).length||P.prefixed().indexOf(k)>=0}; /* for the engine's procVars */
+P.exportedVar=function(k){return !unexported([k]).length||P.prefixed().indexOf(k)>=0}; /* for the shell's procVars */
 P.assigned=function(k){if(SETO.allexport&&exported()[k]!==true)exported()[k]=true}; /* set -a: each name given a value is exported (bash's and dash's allexport) */
 function exported(){if(!EXP){EXP=Object.create(null);Object.keys(P.env).concat(['HOME','LOGNAME','USER','TERM','SHELL','LANG','MAIL','INFOCOM_PATH']).forEach(function(k){EXP[k]=true})}return EXP}
 function declared(n){ /* declare -p's line for n, or null when it is not set */

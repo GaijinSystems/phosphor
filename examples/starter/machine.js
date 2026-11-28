@@ -5,7 +5,7 @@
    machine"). A machine is a few files, which its catalog entry lists in the order they load:
      machine.js    this file: its settings and its text, in the same format as the files in site/
      commands.js   what can be typed at its prompt
-     shell.js      what a line typed at its prompt does (leave it out for the terminal's own Unix-like shell)
+     shell.js      what a line typed at its prompt does (leave it out and the machine has no shell)
 
    The text between the two backticks below is read as the site's files are: settings first, one per line, then
    sections, each starting with a == name == line. Anything the site sets wins over what is here. Do not type a
