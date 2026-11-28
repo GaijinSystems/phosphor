@@ -40,8 +40,9 @@ D.mount=function(){ /* the disk as it was left: the files it came with, less wha
   this.gone=gone;
   this.holes=ok&&Array.isArray(s.holes)?s.holes.filter(function(x){return typeof x==='number'}):[]; /* directory slots scratched files left, filled first */
 };
+D.cancelSoon=function(){clearTimeout(this.soon);this.soon=0}; /* a save put off to after the step, no longer wanted */
 D.keep=function(){ /* everything that differs from the disk as it came; false if the browser would not keep it */
-  clearTimeout(this.soon);this.soon=0;
+  this.cancelSoon();
   return this.store.save(KEY,{name:this.name,id:this.id,gone:this.gone,holes:this.holes,wiped:this.wiped||undefined,blank:this.blank||undefined,
     files:this.files.filter(function(f){return !f.factory}).map(function(f){return [f.name,f.type,b64(f.data),f.order]})});
 };
@@ -159,10 +160,10 @@ D.header=function(name,id){
   return id?42700:QUICKMS;
 };
 D.backup=function(){ /* the owner's backup of the disk as it came, in place of this one */
-  clearTimeout(this.soon);this.soon=0;this.store.save(KEY,null);this.mount();this.set(0);
+  this.cancelSoon();this.store.save(KEY,null);this.mount();this.set(0);
 };
 D.newDisk=function(){ /* a new disk from the box, never formatted, in place of this one */
-  clearTimeout(this.soon);this.soon=0;this.store.save(KEY,{name:'',id:'',gone:[],holes:[],files:[],wiped:true,blank:true});this.mount();this.set(0);
+  this.cancelSoon();this.store.save(KEY,{name:'',id:'',gone:[],holes:[],files:[],wiped:true,blank:true});this.mount();this.set(0);
 };
 D.command=function(cmd){ /* the command channel, 15 */
   var m;

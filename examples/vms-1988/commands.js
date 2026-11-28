@@ -35,7 +35,7 @@ function sysLogicals(){
   return T;
 }
 var SYSLNM=sysLogicals(); /* the system's own names, as it came up: the table may change, these do not */
-LNM.system=sysLogicals();
+LNM.system=Object.assign({},SYSLNM); /* the table SET/DEFINE may change: a copy */
 function tt(){return 'TXA2'} /* the terminal this process has: the visitor's own line */
 function newProcess(){ /* a login: the process's and the job's own names, and the default device */
   var home=dirName(P.st.home,DEFDEV),dev=home.replace(/\[.*$/,''),t=tt();
@@ -1292,7 +1292,6 @@ verb('logout',2,function(a,q){
   procAbort();closeAll();SYM={local:{},global:{}};TOPLOCAL=null;VERIFY=NOCTLY=false; /* the process's symbols go with it, its procedures, and its prompt, and its logical names; its files are closed, what was written kept (VAX/VMS V4.6, r7-vms/vax/f17b.txt) */
   promptBack();
   LNM.process={};LNM.job={};
-  OUT=true;
   if(P.vmsUafGone&&P.vmsUafGone()){P.vmsLoginDead();return} /* SYSUAF.DAT gone: the line's next login cannot be checked (wreck.js) */
   P.logout();
 },['brief','full','hangup']);
@@ -3531,8 +3530,6 @@ verb('mail',3,function(){stOk(0x10000001,'lock');return mailRun.apply(this,argum
    DCL runs the user's LOGIN.COM (VMS 5.0 DCL Dictionary, LOGIN examples; VAX/VMS 4.4 Master Index: "Last login messages").
    The site's own welcome follows the system's. SYSTEM's and FIELD's default directories are SYS$SYSROOT:[SYSMGR] and
    SYS$SYSROOT:[SYSMAINT] */
-var OUT=false; /* the visitor's line, TXA2:, has no one logged in since a LOGOUT */
-P.vmsOut=function(){return OUT};
 P.vmsAbsTime=absTime;
 var LAST={},FAILS={}; /* each user's last interactive login, and the wrong passwords typed for it since */
 /* an idle terminal line: Username: comes only once RETURN (or CTRL/C) is pressed, after the boot, a LOGOUT or a failed login,
@@ -3551,7 +3548,6 @@ function loggedIn(site,note){
     P.vmsLineDrop();
     return;
   }
-  OUT=false;
   if(!prev){prev=new Date(P.fileDate.getTime());prev.setSeconds(7,120)} /* the first time: last night, when the files were */
   LAST[me]=t;delete FAILS[me];
   DEFDEV='DUA0:';

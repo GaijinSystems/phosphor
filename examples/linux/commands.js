@@ -725,7 +725,7 @@ cmd('trap','','trap signals and other events','trap [-lp] [[arg] signal_spec ...
   '-l   print a list of signal names and their corresponding numbers',
   '-p   display the trap commands associated with each signal_spec, or all of them'],function(a,raw,w){
   var T=P.traps(),W=w.slice(1),l=false,p=false,bad=false;
-  function st(n){P.queue(function(){P.status(n)})}
+  function st(n){D.st(n)}
   if(P.bourne.dash()){ /* trapcmd: nextopt() takes only --; no listing of one, no -l or -p; the first bad signal ends it, status 1 */
     if(W.length&&/^-./.test(W[0])){if(W[0]!=='--'){P.failed(P.bashAt()+'trap: Illegal option '+W[0].slice(0,2),2);st(2);return}W.shift()}
     if(!W.length){lines(trapRows(T,true));return}
@@ -2875,7 +2875,7 @@ function apropos(a){
   });
   if(!R.length){P.status(16);return}
   var L=R.sort().map(whatisRow);
-  if(slLS()&&W.some(function(x){try{return exact?x.toLowerCase()==='ls':D.safeRe(x,'i').test('LS')||D.safeRe(x,'i').test(P.man.sl.what)}catch(e){return false}}))L.push(slLS());
+  if(slLS()&&W.some(function(x){try{if(exact)return x.toLowerCase()==='ls';var r=D.safeRe(x,'i');return r.test('LS')||r.test(P.man.sl.what)}catch(e){return false}}))L.push(slLS());
   lines(L.sort(function(x,y){return x.toLowerCase()<y.toLowerCase()?-1:x.toLowerCase()>y.toLowerCase()?1:0}));
 }
 cmd('apropos','/usr/bin','search the manual page names and descriptions','apropos [-dalv?V] [-e|-w|-r] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] keyword ...',['lists the manual pages whose name or one-line description matches each keyword, a regular expression.','',

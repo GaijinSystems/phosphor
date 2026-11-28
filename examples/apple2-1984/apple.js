@@ -191,7 +191,7 @@ function feed(k){
   if(c===3&&mode!=='getln'&&mode!=='key')brkFlag=true;
   if(mode==='getln'){glKey(c);idleNow();return}
   if(mode==='key'&&c===3&&basic&&basic.running()&&(basic.want()||{}).wait==='key'){ /* GET takes ^C as a key; a second within a second is reset, as at a running program (MACH.broken) */
-    var t=performance.now(),hard=t-lastBrk<1000;lastBrk=t;
+    var hard=secondBreak();
     if(hard){keyCb=null;mode='busy';basic.brk();basicPrompt();idleNow();return}
   }
   if(mode==='key'){var f=keyCb;keyCb=null;mode='busy';f(c);idleNow();return}
@@ -256,7 +256,8 @@ function basicLines(src){
   return src.split('\n').filter(Boolean).map(function(l){var m=l.match(/^(\d+)\s?(.*)$/);return [+m[1],P.applesoft.parse(m[2])]});
 }
 var saveTimer=0;
-function saveDisk(){clearTimeout(saveTimer);saveTimer=0;return P.save(KEY,disk)}
+function cancelSave(){clearTimeout(saveTimer);saveTimer=0} /* a save put off to after the step, no longer wanted */
+function saveDisk(){cancelSave();return P.save(KEY,disk)}
 function saveSoon(){if(!saveTimer)saveTimer=setTimeout(saveDisk,0)} /* a change that adds nothing to the disk (DELETE, LOCK, RENAME): one save after the step, however many came in it */
 function put(f,n,t,d){ /* SAVE and BSAVE: file f, or a new one named n, of type t now holds d. The browser's storage full is a full disk, and the file is not written. A browser that keeps nothing still has this visit's disk */
   if(!f){create(n,t,d);return}
@@ -677,6 +678,7 @@ function afterDos(r,inProg,then){ /* what a DOS command left to do: wait, run, b
   then();
 }
 var slowUntil=0,lastBrk=-1e9;
+function secondBreak(){var t=performance.now(),h=t-lastBrk<1000;lastBrk=t;return h} /* a second ^C within a second of the last */
 function runBasic(){
   var sp=basic.speed();
   if(sp<255&&performance.now()<slowUntil)return;
@@ -725,7 +727,7 @@ var MACH={
   broken:function(){ /* a second ^C within a second gets past ONERR, as reset would */
     if(!brkFlag)return false;
     brkFlag=false;if(kq[0]===3)kq.shift();
-    var t=performance.now(),hard=t-lastBrk<1000;lastBrk=t;
+    var hard=secondBreak();
     return hard?'hard':true;
   },
   home:home,
@@ -1018,7 +1020,7 @@ function disks(a){
     return;
   }
   if(a==='BACKUP'){
-    clearTimeout(saveTimer);saveTimer=0;P.save(KEY,null);booted=false;
+    cancelSave();P.save(KEY,null);booted=false;
     boot();
   }
 }

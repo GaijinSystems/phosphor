@@ -23,6 +23,7 @@ P.setup(function(){
   W.mounts=['/usr']; /* /etc/fstab: hp0g on /usr */
   W.disk=function(){W.mark({disk:'scrambled'})};
   W.boot=start;
+  W.fails=function(){return fails(vital())}; /* whether the next start fails, asked before it */
 });
 /* newfs: 4.3BSD's newfs, which runs mkfs. The parameters for an eagle's partition a are those 4.3BSD's newfs gives for disktab's
    eagle (seen under simh, with newfs -N); others it is not given here. The device must be the raw one or its name */
@@ -50,9 +51,9 @@ function vital(){
   return {disk:s.disk||null,vmunix:file('/vmunix'),init:file('/etc/init'),sh:file('/bin/sh'),getty:file('/etc/getty'),
     login:file('/bin/login'),passwd:file('/etc/passwd'),csh:file('/bin/csh')};
 }
+function fails(v){return !(!v.disk&&v.vmunix&&v.init&&v.sh&&v.getty&&v.login&&v.passwd&&v.csh)}
 function start(){
-  var v=vital();
-  if(!v.disk&&v.vmunix&&v.init&&v.sh&&v.getty&&v.login&&v.passwd&&v.csh)return false;
+  if(!fails(vital()))return false;
   P.queue(function(){W.bootLines(function(t){return t===VMUNIX?null:true});diskBoot()}); /* >>> B and Boot */
   return true;
 }
@@ -87,7 +88,6 @@ function open(l){
   if(!d){ask();return}
   if(d.unit!==0||d.dev!=='hp'||d.part!==0)return; /* no such drive, the empty tape drive, or another partition: nothing it can boot, and nothing more comes */
   var v=vital(),name=d.name.replace(/^\/+/,'');
-  if(v.disk==='scrambled')return;
   var n=v.disk==='blank'||!name?null:P.find('/'+name,true);
   if(!name){P.typeLine('Bad format');return}
   if(!n){P.typeLine(name.split('/').filter(Boolean)[0]+': not found');ask();return}

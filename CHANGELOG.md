@@ -47,6 +47,8 @@
     empty A: no longer shows the DOS diskette's files.
   - VMS: MAIL.MAI shows the same protection in every display; EMPIRE's replay takes much less storage.
   - 4.3BSD: backgammon, aardvark, zork and battlestar say when a save fails; `tsort`, `apply -a` and `window` crashes.
+  - 4.3BSD: its tools open a file by its exact name, as Unix does (`sort photo01` no longer opens `photo01.pic`), and not
+    through a locked folder.
   - The modem's S-registers are S0 to S255, with values 0 to 255.
   - Debian: `timeout` ends a full-screen program it started (`cmatrix`, `nethack`, `nano`, `vi`, `man`, `frotz`) as
     SIGTERM does, status 124 (a program may set `S.onKill` to tidy up); `/etc/shadow` has its lines, matching

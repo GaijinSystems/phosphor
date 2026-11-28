@@ -14,7 +14,7 @@
    - nobody comes to put it right: it stays so until SET-UP's reset (hold the power button) puts it back as it came. */
 (function(P){
 'use strict';
-var W=null,hot=null,D=null,UUID='7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7';
+var W=null,hot=null,D=null;
 function there(p,link){var n=P.find(p,true,false,!!link);return !!n&&n.type!=='d'}
 function dir(p){var n=P.find(p,true);return !!n&&n.type==='d'}
 function err(t){P.typeLine(t,'err')}
@@ -30,6 +30,7 @@ P.setup(function(){
     err('-bash: '+(P.paths[word]||'/usr/bin')+'/'+word+': Input/output error');P.status(126);return true;
   };
   W.boot=start;
+  W.fails=function(){return fails(vital())}; /* whether the next start fails, asked before it */
 });
 
 /* ---------- mke2fs (mkfs.ext2, mkfs.ext3, mkfs.ext4, and mkfs, which runs it): e2fsprogs 1.47.2 ---------- */
@@ -84,9 +85,9 @@ function vital(){
   return {disk:s.disk||null,grub:dir('/boot/grub'),kernel:there('/boot/vmlinuz-'+D.krel),initrd:there('/boot/initrd.img-'+D.krel),
     init:there('/usr/sbin/init',true),bash:there('/usr/bin/bash'),login:there('/usr/bin/login'),getty:there('/usr/sbin/agetty'),passwd:there('/etc/passwd')};
 }
+function fails(v){return !(!v.disk&&v.grub&&v.kernel&&v.initrd&&v.init&&v.bash&&v.login&&v.getty&&v.passwd)}
 function start(){
-  var v=vital();
-  if(!v.disk&&v.grub&&v.kernel&&v.initrd&&v.init&&v.bash&&v.login&&v.getty&&v.passwd)return false;
+  if(!fails(vital()))return false;
   P.queue(seabios);
   return true;
 }
@@ -105,7 +106,7 @@ function hardDisk(){
   var v=vital();
   P.typeLine('Booting from Hard Disk...');
   if(v.disk==='whole'){P.typeLine('Boot failed: not a bootable disk');return} /* and nothing more comes */
-  if(v.disk==='scrambled'||v.disk==='blank'){P.typeLine('error: no such device: '+UUID+'.');P.typeLine('error: unknown filesystem.');rescue();return}
+  if(v.disk==='scrambled'||v.disk==='blank'){P.typeLine('error: no such device: '+D.uuid+'.');P.typeLine('error: unknown filesystem.');rescue();return}
   if(!v.grub){P.typeLine("error: file '/boot/grub/i386-pc/normal.mod' not found.");rescue();return}
   if(!v.kernel||!v.initrd){menuEntry();return}
   kernel();
@@ -126,7 +127,7 @@ function rescue(){ /* GRUB's rescue mode: ls, set, unset and insmod, and nothing
       }
       if(w[0]==='set'){if(w.length<2){P.typeLine('cmdpath=(hd0)');if(fs)P.typeLine('prefix=(hd0,gpt1)/boot/grub');if(fs)P.typeLine('root=hd0,gpt1')}ask();return}
       if(w[0]==='unset'){ask();return}
-      if(w[0]==='insmod'){P.typeLine(fs?"error: file '/boot/grub/i386-pc/"+(w[1]||'')+".mod' not found.":"error: no such device: "+UUID+".");ask();return}
+      if(w[0]==='insmod'){P.typeLine(fs?"error: file '/boot/grub/i386-pc/"+(w[1]||'')+".mod' not found.":"error: no such device: "+D.uuid+".");ask();return}
       P.typeLine("error: unknown command `"+w[0]+"'.");
       ask();
     },true);

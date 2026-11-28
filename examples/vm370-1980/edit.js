@@ -32,7 +32,7 @@ V.edit=function(a,o){
   }
   if(!V.okName(fn)||!V.okName(ft)){err('DMSEDI062E INVALID CHAR IN FILEID');return 20}
   var r=V.find(fn,ft,fm||null),E;
-  if(r&&r.f.prot&&!V.mayRead()){V.unread('EDI',r.f,r.mode);return 100}
+  if(r&&r.f.prot&&!V.mayRead())return V.unread('EDI',r.f,r.mode)
   var mode=fm?fm.charAt(0):'A';
   if(r){var parent=r.acc.ext||r.mode;mode=fm?fm.charAt(0):parent}
   if(!V.acc[mode]){err('DMSEDI069E DISK \''+mode+'\' NOT ACCESSED');return 36}

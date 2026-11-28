@@ -49,7 +49,7 @@ function restore(){
     (Array.isArray(x.files)?x.files:[]).forEach(function(r){
       if(!Array.isArray(r)||!V.okName(r[0]||'')||!V.okName(r[1]||'')||!Array.isArray(r[5]))return;
       var lines=r[5].filter(function(t){return typeof t==='string'}).map(function(t){return t.slice(0,255)});
-      var f=V.file(r[0],r[1],lines,{fm:/^[0-6]$/.test(r[2])?r[2]:'1',recfm:r[3]==='F'?'F':'V',lrecl:Math.min(65535,Math.max(1,+r[4]||80)),date:new Date(+r[6]||P.now().getTime())});
+      var f=V.file(r[0],r[1],lines,{fm:/^[0-6]$/.test(r[2])?r[2]:'1',recfm:r[3]==='F'?'F':'V',lrecl:Math.min(65535,Math.max(1,+r[4]||80)),date:V.dated(r[6])});
       if(+r[7]>0)f.bin=Math.min(+r[7],9999);
       d.put(f);
     });
@@ -103,7 +103,7 @@ V.formatted=function(d){
      TRYING TO READ DIRECTORY at the console), as the 3350 pack did under Hercules */
   d.cyl=Math.min(d.cyl,CMSMAX);d.total=d.cyl*V.geo(d.type).cyl;d.cpvol=false;
   Object.keys(ON_PACK).forEach(function(k){var m=V.disks[k];if(m&&ON_PACK[k]<CMSMAX){m.files={};m.unformatted=true}});
-  W.mark({pack:'cms',label:d.label});
+  W.mark({pack:'cms'});
   keep();
 };
 

@@ -357,7 +357,7 @@ function rw(mod,m){ /* a disk that may be written: the message and false if not 
 }
 function fid(f,m){return f.fn+' '+f.ft+' '+m+f.fm}
 /* a locked site file that may not be read, and a mode that is none: the module's code, then the message */
-function unread(mod,f,m){err('DMS'+mod+'104S ERROR \'3\' READING FILE \''+fid(f,m)+'\' FROM DISK')}
+function unread(mod,f,m){err('DMS'+mod+'104S ERROR \'3\' READING FILE \''+fid(f,m)+'\' FROM DISK');return 100} /* and its return code */
 V.unread=unread;
 function badM(mod,m){err('DMS'+mod+'048E INVALID MODE \''+m+'\'');return 24}
 V.write=function(mod,mode,f){ /* put a file on an accessed disk: false, said, when it will not fit */
@@ -430,7 +430,7 @@ C.LISTFILE=function(a,o){
   if(opt.EXEC||opt.APPEND){
     if(!rw('LST','A'))return 36;
     var lines=R.map(function(r){return ' &1 &2 '+row(r)}),old=V.acc.A.disk.get('CMS','EXEC');
-    if(opt.APPEND&&old&&old.prot&&!V.mayRead()){unread('LST',old,'A');return 100}
+    if(opt.APPEND&&old&&old.prot&&!V.mayRead())return unread('LST',old,'A')
     if(opt.APPEND&&old)lines=old.lines.concat(lines);
     if(!V.write('LST','A',V.file('CMS','EXEC',lines,{recfm:'F',lrecl:80})))return 100;
     return 0;
@@ -453,7 +453,7 @@ C.TYPE=function(a,o){
   if(fm&&fm!=='*'&&badMode(fm))return badM('TYP',fm);
   var r=V.find(fn,ft,fm||null);
   if(!r){err('DMSTYP002E FILE \''+fn+' '+ft+' '+(fm||'A')+'\' NOT FOUND');return 28}
-  if(r.f.prot&&!V.mayRead()){unread('TYP',r.f,r.mode);return 100}
+  if(r.f.prot&&!V.mayRead())return unread('TYP',r.f,r.mode)
   var L=V.records(r.f),n1=1,n2=L.length;
   if(from&&from!=='*'){if(!/^\d+$/.test(from)){err('DMSTYP049E INVALID LINE NUMBER \''+from+'\'');return 24}n1=+from}
   if(to&&to!=='*'){if(!/^\d+$/.test(to)){err('DMSTYP049E INVALID LINE NUMBER \''+to+'\'');return 24}n2=Math.min(+to,L.length)}
@@ -581,7 +581,7 @@ C.COPYFILE=function(a,o){
   var many=/\*/.test(s[0]+s[1]),rc=0;
   for(i=0;i<R.length;i++){
     var f=R[i].f;
-    if(f.prot&&!V.mayRead()){unread('CPY',f,R[i].mode);return 100}
+    if(f.prot&&!V.mayRead())return unread('CPY',f,R[i].mode)
     var nf=t[0]==='='||t[0]==='*'?f.fn:t[0],nt=t[1]==='='||t[1]==='*'?f.ft:t[1],tm=t[2].charAt(0),tn=t[2].charAt(1)||f.fm;
     if(!V.okName(nf)||!V.okName(nt)){err('DMSCPY062E INVALID CHAR \'*\' IN FILEID');return 20}
     var D=V.acc[tm].disk,ex=D.get(nf,nt),same=ex===f;
@@ -590,7 +590,7 @@ C.COPYFILE=function(a,o){
     if(Array.isArray(f.lines[0])&&!opt.UPCASE&&!opt.LOWCASE)lines=f.lines.slice();
     var recfm=opt.RECFM||(opt.APPEND&&ex?ex.recfm:f.recfm),lrecl=opt.LRECL||(opt.APPEND&&ex?ex.lrecl:f.lrecl);
     if(recfm==='F')lines=lines.map(function(l){return Array.isArray(l)?l:String(l).slice(0,lrecl)});
-    if(opt.APPEND&&ex&&ex.prot&&!V.mayRead()){unread('CPY',ex,tm);return 100} /* the locked file's lines would come out in the copy */
+    if(opt.APPEND&&ex&&ex.prot&&!V.mayRead())return unread('CPY',ex,tm) /* the locked file's lines would come out in the copy */
     if(opt.APPEND&&ex)lines=ex.lines.concat(lines);
     if(opt.TYPE||many&&!opt.NOTYPE&&!/\*/.test(t[0]+t[1]))out('DMSCPY721I COPY \''+fid(f,R[i].mode)+'\' '+(opt.APPEND&&ex?'APPEND':'TO')+' \''+nf+' '+nt+' '+tm+tn+'\' ('+(ex?'OLD':'NEW')+' FILE)');
     var g=V.file(nf,nt,lines,{fm:tn,recfm:recfm,lrecl:recfm==='F'?lrecl:0,date:opt.OLDDATE?f.date:P.now()});
@@ -689,7 +689,7 @@ C.DISK=function(a,o){
     if(a.length<3){err('DMSDSK054E INCOMPLETE FILEID SPECIFIED');return 24}
     var r=V.find(a[1],a[2],a[3]||'A');
     if(!r){err('DMSDSK002E FILE \''+a[1]+' '+a[2]+' '+(a[3]||'A')+'\' NOT FOUND');return 28}
-    if(r.f.prot&&!V.mayRead()){unread('DSK',r.f,r.mode);return 100}
+    if(r.f.prot&&!V.mayRead())return unread('DSK',r.f,r.mode)
     V.closeSpool('00D',[V.readCard(r.f,r.mode,r.disk.label)].concat(r.f.lines.map(V.text)),r.f.fn,r.f.ft);
     return 0;
   }
@@ -808,7 +808,7 @@ C.SYNONYM=function(a,o){
   if(a.length){
     var fm=a[2]||'A1',r=V.find(a[0],'SYNONYM',a[2]||'*');
     if(!r){err('DMSSYN002E FILE \''+a[0]+' SYNONYM '+(fm.length<2?fm+'1':fm)+'\' NOT FOUND');return 28}
-    if(r.f.prot&&!V.mayRead()){unread('SYN',r.f,r.mode);return 100}
+    if(r.f.prot&&!V.mayRead())return unread('SYN',r.f,r.mode)
     V.syn=Object.create(null);
     r.f.lines.forEach(function(l){var x=V.text(l).slice(0,72).trim().toUpperCase().split(/\s+/);if(x[0]&&x[1])V.syn[x[1].slice(0,8)]=x[0].slice(0,8)});
     return 0;
@@ -885,7 +885,7 @@ V.compare=function(a){
   if(!x){err('DMSCMP002E FILE \''+a[0]+' '+a[1]+' '+a[2]+'\' NOT FOUND');return 28}
   if(!y){err('DMSCMP002E FILE \''+a.slice(3,6).join(' ')+'\' NOT FOUND');return 28}
   var locked=[x,y].filter(function(r){return r.f.prot&&!V.mayRead()})[0];
-  if(locked){unread('CMP',locked.f,locked.mode);return 100}
+  if(locked)return unread('CMP',locked.f,locked.mode)
   var A=x.f.lines.map(V.text),B=y.f.lines.map(V.text),n=Math.max(A.length,B.length),diff=0;
   for(var i=0;i<n;i++){
     if((A[i]||'').trimEnd()!==(B[i]||'').trimEnd()){diff++;if(A[i]!==undefined)out(A[i]);if(B[i]!==undefined)out(B[i]);out('')}
@@ -897,7 +897,7 @@ V.sort=function(a){
   if(a.length<6){err('DMSSRT054E INCOMPLETE FILEID SPECIFIED');return 24}
   var x=V.find(a[0],a[1],a[2]);
   if(!x){err('DMSSRT002E FILE \''+a[0]+' '+a[1]+' '+a[2]+'\' NOT FOUND');return 28}
-  if(x.f.prot&&!V.mayRead()){unread('SRT',x.f,x.mode);return 100}
+  if(x.f.prot&&!V.mayRead())return unread('SRT',x.f,x.mode)
   out('DMSSRT604R ENTER SORT FIELDS:');
   V.progRead(function(l){
     if(l===null||l===P.INT)return;

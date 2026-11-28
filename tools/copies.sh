@@ -16,10 +16,9 @@ set -- "${1#./}"
 o=$(origin "$1")
 [ -n "$o" ] || { echo "$1: no origin line" >&2; exit 1; }
 echo "$1: $(head -n 1 "$1")"
-p=${o#phosphor:} # a copy of a file still in this repository: the original has no origin line, so it is compared here (without the copy's line)
-if [ "$p" != "$o" ] && [ -f "$p" ] && [ "$p" != "$1" ]; then
-  if d=$(tail -n +2 "$1" | diff - "$p"); then echo "  $p (the original): the same"; else echo "  $p (the original): differs"; printf '%s\n' "$d" | sed 's/^/    /'; fi
-fi
-all | O="$o" ME="$1" awk -F '\t' '$1==ENVIRON["O"] && $2!=ENVIRON["ME"] {print $2}' | while IFS= read -r f; do
-  if d=$(diff "$1" "$f"); then echo "  $f: the same"; else echo "  $f: differs"; printf '%s\n' "$d" | sed 's/^/    /'; fi
-done
+show(){ if d=$(diff "$2" "$3"); then echo "  $1: the same"; else echo "  $1: differs"; printf '%s\n' "$d" | sed 's/^/    /'; fi; } # label, a, b
+p=${o#phosphor:} # a copy of an example's file still in this repository: the original has no origin line, so it is compared here
+case $p in examples/*) # (without the copy's line). A copy of part of a file (one origin line, then the part) differs in the rest, as expected
+  if [ "$p" != "$o" ] && [ -f "$p" ] && [ "$p" != "$1" ]; then tail -n +2 "$1" > "${TMPDIR:-/tmp}/copies.$$"; show "$p (the original)" "${TMPDIR:-/tmp}/copies.$$" "$p"; rm -f "${TMPDIR:-/tmp}/copies.$$"; fi;;
+esac
+all | O="$o" ME="$1" awk -F '\t' '$1==ENVIRON["O"] && $2!=ENVIRON["ME"] {print $2}' | while IFS= read -r f; do show "$f" "$1" "$f"; done

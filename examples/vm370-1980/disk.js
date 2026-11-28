@@ -95,6 +95,7 @@ function keepNow(){
   P.save(KEY,{gone:V.gone,files:mine,label:d.label});
 }
 function dated(t){var x=new Date(+t);return +t&&!isNaN(x)?x:new Date(P.now().getTime())} /* a saved date, or now where it is none a Date can hold */
+V.dated=dated; /* for wreck.js's system disks too */
 function restore(d){ /* onto the guest's new, empty disk, with keep off */
   var s=P.saved(KEY);
   if(!s||typeof s!=='object'||!Array.isArray(s.files))return;

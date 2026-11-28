@@ -327,10 +327,10 @@ B.conv=function(n,v){
 B.subs=function(){var ix=[];do{ix.push(this.int(0,32767))}while(this.is(44));this.need(41);return ix};
 /* an array's bytes, as BASIC lays them out: a header of five and two for each dimension, then five to a number, two to an
    integer (%) and three to a string's descriptor (Mapping the Commodore 64, and the C128 Programmer's Reference Guide) */
-function arrBytes(n,sizes){var len=1;sizes.forEach(function(s){len*=s+1});return 5+2*sizes.length+len*(/\$$/.test(n)?3:/%$/.test(n)?2:5)}
+function arrBytes(n,sizes,len){return 5+2*sizes.length+len*(/\$$/.test(n)?3:/%$/.test(n)?2:5)} /* len: its elements */
 B.dim=function(n,sizes){
   var len=1;sizes.forEach(function(s){len*=s+1});
-  if(len>8000||arrBytes(n,sizes)>this.free())err(E.mem); /* the arrays together cannot outgrow the memory BASIC has */
+  if(len>8000||arrBytes(n,sizes,len)>this.free())err(E.mem); /* the arrays together cannot outgrow the memory BASIC has */
   var fill=/\$$/.test(n)?'':0,a={sizes:sizes,data:new Array(len).fill(fill)};
   this.arrs[n]=a;return a;
 };
@@ -413,7 +413,7 @@ B.func=function(t){
 };
 B.free=function(){ /* the bytes left: less the program, its variables and its arrays */
   var A=this.arrs,used=this.size()+Object.keys(this.vars).length*7;
-  Object.keys(A).forEach(function(n){used+=arrBytes(n,A[n].sizes)});
+  Object.keys(A).forEach(function(n){used+=arrBytes(n,A[n].sizes,A[n].data.length)});
   return (this.v7?58109:38911)-used;
 };
 B.fre=function(){

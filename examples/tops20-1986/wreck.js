@@ -28,7 +28,7 @@ function isMonitor(n){return !!n&&n.bin&&n.size===MONPG*2560}
 function execThere(){var e=sysFile('exec','exe');return !!e&&e.node.bin&&e.node.size===EXECPG*2560}
 
 P.setup(function(){
-  W=P.wreck;W.boot=start;
+  W=P.wreck;W.boot=start;W.fails=fails; /* fails: whether the next start fails, asked before it */
 });
 P.setup(function(){ /* the running EXEC: PUSH and LOGOUT find the EXEC gone */
   T=P.tops20;var B=T.BYNAME;
@@ -39,8 +39,9 @@ P.setup(function(){ /* the running EXEC: PUSH and LOGOUT find the EXEC gone */
 });
 
 /* ---------- the start ---------- */
+function fails(){return !(isMonitor((sysFile('monitr','exe')||{}).node)&&execThere())}
 function start(){
-  if(isMonitor((sysFile('monitr','exe')||{}).node)&&execThere())return false;
+  if(!fails())return false;
   P.queue(function(){W.bootLines(function(t){return t===LOADING?null:true});P.typeLine('');diskLoad('')}); /* BOOT> and RETURN */
   return true;
 }

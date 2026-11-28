@@ -59,6 +59,7 @@ function stage(){ /* where the start stops: null when it comes up whole */
 P.setup(function(){
   W=P.wreck;
   W.boot=start;
+  W.fails=function(){return !!stage()}; /* whether the next start fails, asked before it */
   W.ctrl=ctrl;
 });
 P.vmsProtected=function(n){ /* SET PROTECTION on a file: kept with the damage, so the next start finds it */
