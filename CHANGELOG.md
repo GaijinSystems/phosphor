@@ -1,6 +1,48 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 2.0.0 (2026-11-28)
+
+The engine is the terminal; every machine is an example beside it, and a site's own machine has a folder of its own.
+
+- The machines move from `machines/` to `examples/`, and the catalog to `examples/machines.js`. V7 is still the
+  default, marked `default:true` there rather than by being first.
+- A site's own machine goes in `live/`: `live/live.js` registers it with `Phosphor.machines({...})`, and the engine
+  finds it without a line in `index.html`. It runs instead of V7. Without `live/live.js` nothing is said; one that
+  registers no machine is named on the glass.
+- `machine:` and `machine: random` are gone; a line still setting `machine:` is reported on the glass. `machines:`
+  now only lists what SET-UP's CONNECT offers, and `machines: all` offers every machine; unset, CONNECT says there
+  are no machines to connect to. `?machine=` reaches the listed machines, or, with `machines:` unset, any machine.
+- After a hang-up the bulletin board goes back to the site's default machine when it cannot tell where the caller
+  came from, else to another machine CONNECT offers, and stays at the modem when there is none.
+- `machines/shared/` is gone: each machine keeps its own copies of what it used from there (Zork and its Z-machine,
+  with only the story releases that machine has, the bulletin board and its modem, eight-dot-three names, V7's and
+  4.3BSD's shared games, `unix.js`, adventure). Every copy starts with an `origin:` line, and `tools/copies.sh`
+  lists the copies of each file and how they differ.
+- A starter machine, `examples/starter/`: a prompt, five commands and one file, commented, to copy for your own.
+- The shell, what a line typed at the prompt does, leaves the engine, which is now the terminal alone: a machine
+  brings its own with `Phosphor.shell(factory)` in one of its files. Each example keeps a copy of the shell that was
+  built in, in its `shell.js`, with an `origin:` line (`tools/copies.sh` lists them; check every copy), and the
+  starter has a small shell of its own. A machine without one, or whose factory returns nothing, has no system (the
+  glass says so, and SET-UP still works). What the terminal lends a shell, and asks of it, is internal and may change.
+- The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
+- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in, ready to serve.
+- The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
+  IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their
+  `files`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for its shell and files.
+- SET-UP's FILES key no longer knows about V7's a.out: a machine gives the bytes of files it keeps its own way through
+  `Phosphor.exportBytes`, as V7's `later.js` now does.
+- A command that a file of the site's defines with `Phosphor.command` wins over the machine's own of the same name, as
+  it already did over the shared Unix commands; the machine's files are taken first, whatever order they load in.
+- A machine's file that starts with `site/` (a game of the site's own, say) is loaded from the page, whatever folder
+  the machine is in; `../../site/...` still works from `examples/`, and now from `live/` too.
+- A start program: `Phosphor.poweron(fn)` has the glass at power-on instead of the boot and the login (a title screen,
+  say), and lets go with the usual start or with the guest logged in at once. `Phosphor.setupButton(false)` hides the
+  SET-UP button and `Phosphor.resetMenu(false)` makes holding the power button open no reset menu, each until turned
+  back on. A machine whose start will fail (`Phosphor.wreck.fails()`, as V7's `wreck.js` now says) gets no start program.
+- In SET-UP's CONNECT, an entry of a site's `connectOffer` with its own `go()` is followed even for the machine that is
+  on now, instead of "already on".
+
+## 1.0.0 (2026-11-27)
 
 First public release of PHOSPHOR-9 as a template, split out of the single-file terminal
 behind gaijin.systems.

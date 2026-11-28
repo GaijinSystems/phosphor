@@ -1,7 +1,9 @@
 # Publishes a release to the gh-pages branch (the live demo): when a release tag (v*) is pushed, merges the tagged
-# commit (main, when run by hand) into gh-pages, rebuilds the Debian machine's generated files with _build/build.sh
+# commit (when run by hand: the tag it is run on, or main from a branch) into gh-pages, rebuilds the Debian machine's generated files with examples/linux/_build/build.sh
 # when their sources changed (or gh-pages lacks them), and commits them there. main never keeps those files; see
-# _build/README.md.
+# examples/linux/_build/README.md. For a tag it then attaches a ready-to-run copy to the GitHub release of that tag:
+# the tagged tree (without the build sources and .github) with the generated files added, as phosphor-<tag>.zip, the
+# release's notes being that version's CHANGELOG.md section.
 name: gh-pages
 
 on:
@@ -20,6 +22,8 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      GENERATED: examples/linux/groff.js examples/linux/kmods.js examples/linux/tzdata.js examples/linux/manpages.js examples/linux/games/nethack.js
     steps:
       - name: Check out gh-pages with the full history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,10 +46,10 @@ jobs:
       - name: Decide whether the generated files need building
         run: |
           need=no
-          for f in machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/manpages.js machines/linux/games/nethack.js; do
+          for f in $GENERATED; do
             git ls-files --error-unmatch "$f" >/dev/null 2>&1 || need=yes
           done
-          git diff --quiet "$BEFORE" HEAD -- _build || need=yes
+          git diff --quiet "$BEFORE" HEAD -- examples/linux/_build || need=yes
           [ "${{ github.event_name }}" = workflow_dispatch ] && need=yes
           echo "NEED=$need" >> "$GITHUB_ENV"
           echo "build needed: $need"
@@ -54,11 +58,32 @@ jobs:
         if: env.NEED == 'yes'
         run: |
           podman --version
-          sh _build/build.sh --rmi
-          git add -f machines/linux/groff.js machines/linux/kmods.js machines/linux/tzdata.js machines/linux/manpages.js machines/linux/games/nethack.js
-          git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from _build"
+          sh examples/linux/_build/build.sh --rmi
+          git add -f $GENERATED
+          git diff --cached --quiet || git commit -m "Build the Debian machine's generated files from examples/linux/_build"
 
       - name: Push gh-pages
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
+
+      - name: Attach a ready-to-run copy to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="phosphor-$TAG"
+          mkdir -p "dist/$name"
+          git archive "$GITHUB_SHA" -- . ':(exclude)examples/linux/_build' ':(exclude).github' | tar -x -C "dist/$name"
+          cp --parents $GENERATED "dist/$name/"
+          (cd dist && zip -qr "$name.zip" "$name")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/$name.zip" --clobber
+          else
+            v=${TAG#v}
+            awk -v v="$v" '$0=="## "v||index($0,"## "v" ")==1{on=1;next} /^## /{if(on)exit} on' "dist/$name/CHANGELOG.md" > dist/notes.md
+            grep -q '[^[:space:]]' dist/notes.md || { echo "CHANGELOG.md has no section for $v" >&2; exit 1; }
+            gh release create "$TAG" "dist/$name.zip" --verify-tag --title "PHOSPHOR-9 $v" --notes-file dist/notes.md
+          fi

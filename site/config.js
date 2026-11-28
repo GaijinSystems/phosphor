@@ -12,14 +12,13 @@ Phosphor.content(String.raw`
 #   {hostname}  hostname: if set here, else the machine's own (most have one), else the first
 #               part of the page's address, else {owner}
 #   {site}      the address the page was served from (not set here); {hostname} from a file
-#   {year}      the connected machine's year, from machines/machines.js (not set here)
+#   {year}      the connected machine's year, from its catalog entry (examples/machines.js, or live/live.js; not set here)
 
-# The machine behind the glass, and which others SET-UP's CONNECT offers (see
-# machines/machines.js). Unset: the oldest one, and all of them. One machine: nowhere to connect.
-# machine: random picks one of them for each browser tab (the C128 and the bulletin board sit
-# out the draw).
-machine:  v7
-machines: v7, vm370, trs80, multics, cpm, apple2, tops20, c128, bsd, dos, vms, bbs, irix, linux
+# The machine behind the glass is your own, from live/live.js, else V7 (see "Making your own
+# machine" in README.md). machines: lists the ones SET-UP's CONNECT offers (see
+# examples/machines.js), or all of them; unset, it has no machines to connect to.
+# machines: v7, bsd
+machines: all
 
 # Your name. The first word (up to 8 letters) is the owner's login, shown in ls -l,
 # who and on the mail. {owner} in any section's text becomes that word.
@@ -83,3 +82,9 @@ cord straight:  7.35
 cord sway:      4
 
 `);
+
+/* SET-UP's CONNECT: after the machines, a line apart, the developer's own website, gaijin.systems, which runs Version 7
+   Unix; choosing it opens that site in this tab. */
+Phosphor.connectOffer=function(list){
+  return list.concat([{text:''},{id:'gaijin',name:'developer website, version 7 unix',year:1979,go:function(){location.href='https://gaijin.systems/'}}]);
+};

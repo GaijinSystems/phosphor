@@ -162,11 +162,11 @@ Friday, and the rest of the time that execute access is required.
 
 To open them all the time:
 
-- **Moria**: in `machines/vms-1988/games/moria.js`, the line starting `days=[0,"SUN:` has a
+- **Moria**: in `examples/vms-1988/games/moria.js`, the line starting `days=[0,"SUN:` has a
   row per day with an `X` for each open hour and a `.` for each closed one. Make every
   character between the `:` and the `|` an `X`. A browser that has run Moria before has kept
   its own `HOURS.DAT` (see [Saves](README.md#saves)) and keeps its old hours until that is cleared.
-- **Conquest**: in `machines/vms-1988/games/conquest.js`, find `"*:18-23:*:*:*:"` (its
+- **Conquest**: in `examples/vms-1988/games/conquest.js`, find `"*:18-23:*:*:*:"` (its
   `GAMCRON` file) and add `"*:*:*:*:*:", ` in front of it.
 
 How saves work, how to switch a game off or put it back, and how to add or remove one are in the

@@ -1,0 +1,209 @@
+/* PHOSPHOR-9 terminal: machine "linux", GNU groff 1.23.0 as trixie's groff-base 1.23.0-9 has it: groff, troff, tbl, eqn, pic,
+   soelim, preconv, grotty and grops (with gtbl, geqn and gpic), and the nroff and neqn scripts. Loaded when one of them first runs.
+   The programs are groff's own, built from Debian's source package (groff_1.23.0-9: the upstream source with Debian's patches) for
+   WebAssembly with Emscripten 7.0.0, preconv with uchardet 0.0.8 (Debian's uchardet_0.0.8-1, which has no patches) to guess an
+   input's encoding; they run here one after another, each on the one before's output, as groff's pipeline runs them. The
+   sources, the patches and the build are in this project's examples/linux/_build directory (examples/linux/_build/build.sh makes this file). groff's own
+   data are groff-base's files, built from the same source as Debian builds them: the macro packages, hyphenation patterns and
+   fonts of /usr/share/groff/1.23.0, /etc/groff and /usr/lib/groff/site-tmac. Any other file a program opens is this server's.
+   GNU groff is free software: Copyright (C) 1989-2023 Free Software Foundation, Inc.; you can redistribute it and/or modify it
+   under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License,
+   or (at your option) any later version (/usr/share/common-licenses/GPL-3). Its macro files keep their own notices. The nroff and
+   neqn scripts below follow groff's (Copyright (C) 1992-2021 Free Software Foundation, Inc.; written by James Clark, Werner
+   Lemberg and G. Branden Robinson), under the same licence. uchardet, the Mozilla Universal charset detector: Copyright (C)
+   1998, 2001, 2005 Netscape Communications Corporation and 2011 BYVoid; under the Mozilla Public License 1.1, or at your choice
+   the GNU General Public License 2 or later, or the GNU Lesser General Public License 2.1 or later. Emscripten's runtime:
+   Copyright 2010 The Emscripten Authors, under the MIT licence (Permission is hereby granted, free of charge, to any person
+   obtaining a copy of this software and associated documentation files, to deal in the Software without restriction,
+   including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+   the Software, subject to the condition that the above copyright notice and this permission notice be included in all copies
+   or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND).
+   The rest: Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
+   Z below: one archive, raw deflate in base64: a JSON list of its entries ([path, 'f', size], [path, 'd'], [path, 'l', target]), a
+   newline, and the files' bytes one after another; bin/NAME.js and bin/NAME.wasm are the programs. */
+Phosphor.setup(function(P){
+'use strict';
+var D=P.debian,TE=new TextEncoder(),TD=new TextDecoder();
+var PROGS=['troff','grotty','grops','tbl','eqn','pic','preconv','soelim','groff'],ALIAS={gtbl:'tbl',geqn:'eqn',gpic:'pic'};
+var A=null,LOADED=null,MODS={},SHELL={shell:true}; /* SHELL: thrown when troff needs a command run */
+function unpack(){ /* the archive, once */
+  if(LOADED)return LOADED;
+  var b=atob(Z),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+  return LOADED=new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then(function(buf){
+    var x=new Uint8Array(buf),nl=x.indexOf(10),ents=JSON.parse(TD.decode(x.subarray(0,nl))),off=nl+1,F={};
+    ents.forEach(function(e){if(e[1]==='f'){F[e[0]]=x.subarray(off,off+e[2]);off+=e[2]}});
+    A={ents:ents.filter(function(e){return e[0].indexOf('bin/')!==0}),files:F};return A;
+  });
+}
+function prog(n){ /* the program's runtime and its compiled module, once */
+  if(MODS[n])return MODS[n];
+  return MODS[n]=unpack().then(function(){
+    var f=new Function(TD.decode(A.files['bin/'+n+'.js'])+'\nreturn G_'+n+';')();
+    return WebAssembly.compile(A.files['bin/'+n+'.wasm']).then(function(m){return {f:f,m:m}});
+  });
+}
+function normPath(p){var R=[];p.split('/').forEach(function(s){if(!s||s==='.')return;if(s==='..')R.pop();else R.push(s)});return '/'+R.join('/')}
+var DATA=/^\/(usr\/share\/groff|etc\/groff|usr\/lib\/groff)(\/|$)/;
+function setupFS(M,o){ /* groff's files, the working directory, and this server's files brought in as they are looked for */
+  var FS=M.FS;
+  A.ents.forEach(function(e){
+    if(e[1]==='d')FS.mkdirTree(e[0]);else if(e[1]==='f')FS.writeFile(e[0],A.files[e[0]]);else FS.symlink(e[2],e[0]);
+  });
+  FS.mkdirTree('/usr/bin');['groff','troff','grotty','grops','tbl','eqn','pic','preconv','soelim','gtbl','geqn','gpic','nroff','neqn','grog'].forEach(function(n){FS.writeFile('/usr/bin/'+n,'')}); /* where groff finds its own programs (relocate.cpp) */
+  var look=FS.lookupPath,busy=false;
+  function bring(path){
+    var abs=normPath(path.charAt(0)==='/'?path:FS.cwd()+'/'+path);
+    if(DATA.test(abs))return;
+    try{look.call(FS,abs,{});return}catch(e){}
+    var r=o.read(abs);if(r==null)return;
+    if(r.shut){FS.mkdirTree(r.shut);FS.chmod(r.shut,0);return} /* a folder on the way the guest may not search: EACCES, as namei gives */
+    if(r==='dir'){FS.mkdirTree(abs);return}
+    var dir=abs.replace(/\/[^\/]*$/,'')||'/';FS.mkdirTree(dir);
+    if(r==='denied'){FS.writeFile(abs,'');FS.chmod(abs,0);return} /* a file the guest may not read: open() fails with EACCES */
+    FS.writeFile(abs,r);
+  }
+  FS.lookupPath=function(path){if(!busy&&typeof path==='string'){busy=true;try{bring(path)}catch(e){}finally{busy=false}}return look.apply(FS,arguments)};
+  busy=true;try{if(o.cwd!=='/'){FS.mkdirTree(o.cwd)}FS.chdir(o.cwd)}catch(e){}busy=false;
+  var E=M.ENV;['USER','LOGNAME','PATH','PWD','HOME','LANG','_'].forEach(function(k){E[k]=undefined});
+  Object.keys(o.env||{}).forEach(function(k){E[k]=o.env[k]});
+}
+function run(n,argv,input,o){ /* one program: {out, err, status, pipeline} */
+  return prog(n).then(function(p){
+    var out=[],err=[],pos=0,status=0,M0;
+    M0={thisProgram:argv[0],noInitialRun:true,
+      instantiateWasm:function(imp,ok){WebAssembly.instantiate(p.m,imp).then(function(i){ok(i)});return {}},
+      stdin:function(){return pos<input.length?input[pos++]:null},
+      stdout:function(c){if(c!==null&&c!==undefined)out.push(c&255)},stderr:function(c){if(c!==null&&c!==undefined)err.push(c&255)},
+      preRun:[function(M){setupFS(M,o)}],onExit:function(c){status=c},
+      shell:function(kind,cmd){ /* troff's .sy (0) and .pso (1): what the terminal's shell gave the k-th time, or the run stops here to have it run */
+        var S=o.sh;if(!S)return -1;var k=S.k++;
+        if(k>=S.done.length){S.need={kind:kind,cmd:cmd};throw SHELL}
+        var d=S.done[k];if(kind===0){for(var i=0;i<d.out.length;i++)out.push(d.out[i]);return d.status*256}
+        (this.FS||M0.FS).writeFile('/tmp/.groff-pso'+k,d.out);return k;
+      }};
+    return p.f(M0).then(function(M){
+      try{var r=M.callMain(argv.slice(1));if(typeof r==='number')status=r}
+      catch(e){if(e&&e.name==='ExitStatus')status=e.status;else if(e!=='unwind')throw e}
+      return {out:Uint8Array.from(out),err:Uint8Array.from(err),status:status,pipeline:M.pipeline||M0.pipeline};
+    });
+  });
+}
+function cat(L){var n=0;L.forEach(function(a){n+=a.length});var u=new Uint8Array(n),k=0;L.forEach(function(a){u.set(a,k);k+=a.length});return u}
+function groff(argv,input,o){ /* the driver, then the pipeline it made, as its run_pipeline runs it. A program that is not there fails
+  at once, so its message comes first; with -v the programs run side by side, troff, the slowest to start, ending last */
+  return run('groff',argv,input,o).then(function(r){
+    var pl=r.pipeline;if(!pl)return r;
+    var C=pl.commands,n=C.length,res=[],fails=[],ret=0,data=input,i=0;
+    function step(){
+      if(i>=n){
+        var ord=C.map(function(c,k){return k});
+        if(pl.noPipe){var t=ord.filter(function(k){return /(^|\/)troff$/.test(C[k][0])});ord=ord.filter(function(k){return t.indexOf(k)<0&&k!==n-1}).concat(n-1,t).filter(function(k,j,a){return a.indexOf(k)===j})}
+        var outs=[r.out],errs=[r.err].concat(fails);
+        ord.forEach(function(k){if(res[k]){errs.push(res[k].err);if(pl.noPipe||k===n-1)outs.push(res[k].out)}});
+        return {out:cat(outs),err:cat(errs),status:r.status||ret};
+      }
+      var k=i++,c=C[k],nm=c[0].replace(/^.*\//,'');nm=ALIAS[nm]||nm;
+      if(PROGS.indexOf(nm)<0||nm==='groff'){fails.push(TE.encode("groff: error: couldn't exec "+c[0]+': No such file or directory\n'));ret|=4;data=new Uint8Array(0);return step()}
+      return run(nm,c,pl.noPipe?input:data,o).then(function(s){res[k]=s;data=s.out;if(s.status)ret|=1;return step()});
+    }
+    return step();
+  });
+}
+D.groffRun=function(n,argv,input,o){n=ALIAS[n]||n;return n==='groff'?groff(argv,input,o):run(n,argv,input,o)};
+
+/* ---------- at the terminal ---------- */
+var OPTARG={groff:'dDfFIKLmMnoPrTwW',troff:'IwWfmnordFMTs',grotty:'FI',grops:'bcFIpPw',tbl:'',eqn:'dfmMpsT',pic:'T',soelim:'I',preconv:'De'};
+function readsStdin(n,a){ /* whether the program reads its standard input: no file named, or -, and no option that ends it first */
+  var ops=[],ifl=false,k=OPTARG[n]||'',ends=n==='groff'?'vhV':/^(grotty|preconv)$/.test(n)?'vh':'v';
+  for(var i=0;i<a.length;i++){var x=a[i];
+    if(x==='--'){ops=ops.concat(a.slice(i+1));break}
+    if(/^--(help|version)$/.test(x))return false;
+    if(/^--./.test(x))continue;
+    if(x.length>1&&x.charAt(0)==='-'){for(var j=1;j<x.length;j++){var c=x.charAt(j);if(ends.indexOf(c)>=0)return false;if(n==='groff'&&c==='i')ifl=true;if(k.indexOf(c)>=0){if(j===x.length-1)i++;break}}continue}
+    ops.push(x);
+  }
+  return !ops.length||ops.indexOf('-')>=0||ifl;
+}
+function charmap(E){ /* what locale charmap says: this server has the C, C.utf8 and POSIX locales */
+  var l=E.LC_ALL||E.LC_CTYPE||E.LANG||'';return /^C\.(utf8|UTF-8)$/i.test(l)?'UTF-8':'ANSI_X3.4-1968';
+}
+function nroffArgs(a,prog,E){ /* groff's nroff script: the groff command it runs, or what it says itself */
+  var usage='usage: '+prog+' [-bcCEhikpRStUVz] [-d ctext] [-d string=text] [-K fallback-encoding] [-m macro-package] [-M macro-directory] [-n page-number] [-o page-list] [-P postprocessor-argument] [-r cnumeric-expression] [-r register=numeric-expression] [-T output-device] [-w warning-category] [-W warning-category] [file ...]\nusage: '+prog+' {-v | --version}\nusage: '+prog+' --help\n';
+  var T='',Topt='',opts='',dry=false,pend=false,out='',i,arg;
+  for(i=0;i<a.length;i++){arg=a[i];
+    if(pend){pend=false;opts+=' '+arg;continue}
+    if(arg==='-c')opts+=' '+arg+' -P-c';
+    else if(arg==='-h')opts+=' -P-h';
+    else if(/^-[eq]$/.test(arg)||/^-s/.test(arg)){}
+    else if(/^-[dKmMnoPrTwW]$/.test(arg)){pend=true;opts+=' '+arg}
+    else if(/^-[bCEikpRStUz]$/.test(arg)||/^-[dKMmrnoPwW]/.test(arg))opts+=' '+arg;
+    else if(/^-T/.test(arg))Topt=arg;
+    else if(/^-u/.test(arg))opts+=' -P-c';
+    else if(arg==='-V')dry=true;
+    else if(arg==='-v'||arg==='--version'){out+='GNU nroff (groff) version 1.23.0\n';opts+=' '+arg}
+    else if(arg==='--help')return {out:out+usage,status:0};
+    else if(arg==='--'){i++;break}
+    else if(arg==='-')break;
+    else if(arg.charAt(0)==='-')return {out:out,err:prog+": usage error: invalid option '"+arg+"'\n"+usage,status:2};
+    else break;
+  }
+  if(pend)return {out:out,err:prog+": usage error: option '"+arg+"' requires an argument\n",status:2};
+  if(/^-T(ascii|latin1|utf8|cp1047)$/.test(Topt))T=Topt;
+  if(!T&&/^(ascii|latin1|utf8|cp1047)$/.test(E.GROFF_TYPESETTER||''))T='-T'+E.GROFF_TYPESETTER;
+  if(!T){var loc;
+    if(charmap(E)==='UTF-8')loc='utf8';
+    else{var v=E.LC_ALL!==undefined?E.LC_ALL:E.LC_CTYPE!==undefined?E.LC_CTYPE:E.LANG||'';
+      if(/\.UTF-8$/.test(v))loc='utf8';else if(/^(iso_8859_1|iso_8859_15)$|\.(ISO-8859-1|ISO8859-1|ISO-8859-15|ISO8859-15)$/.test(v))loc='latin1';else if(/\.IBM-1047$/.test(v))loc='cp1047';
+      else loc={'utf-8':'utf8',latin1:'latin1',cp1047:'cp1047'}[E.LESSCHARSET]||'ascii'}
+    T='-T'+loc}
+  var words=('-mtty-char'+opts).split(/[ \t\n]+/).filter(Boolean),rest=a.slice(i),bin=E.GROFF_BIN_PATH!==undefined?E.GROFF_BIN_PATH:'/usr/bin';
+  var env=Object.assign({},E,{GROFF_BIN_PATH:bin,PATH:bin+':'+(E.PATH||'')});
+  if(dry)return {out:out+['PATH='+bin+':'+(E.PATH||''),'groff',T].concat(words,rest).join(' ')+'\n',status:0};
+  return {out:out,argv:['groff',T].concat(words,rest),env:env};
+}
+function isText(u){if(u.indexOf(0)>=0)return false;try{new TextDecoder('utf-8',{fatal:true}).decode(u);return true}catch(e){return false}}
+function toBin(u){var s='';for(var i=0;i<u.length;i++){var c=u[i];s+=String.fromCharCode(c>=1&&c<=5?0xE000+c:c)}return s} /* bytes as the terminal keeps a binary file's */
+function show(r,pre){
+  var e=TD.decode(r.err||new Uint8Array(0));if(e){var L=e.split('\n');if(L[L.length-1]==='')L.pop();L.forEach(function(l){P.typeLine(l,'err')})}
+  var u=r.out||new Uint8Array(0);if(pre)u=cat([TE.encode(pre),u]);
+  if(u.length){var s=isText(u)?TD.decode(u):toBin(u),O=s.split('\n');if(O[O.length-1]==='')O.pop();else O.open=true;P.say(O)}
+  var s=r.status;P.queue(function(){P.status(s)}); /* after the lines it typed to the standard error, which leave 1 */
+}
+function simRead(abs){ /* a file of this server's, as its bytes; 'dir' for a folder; 'denied' for a file the guest may not read, and
+                          {shut} for the first folder on the way the guest may not search */
+  if(P.shut(abs)){var s=abs.split('/').filter(Boolean);for(var i=0;i<s.length;i++){var d='/'+s.slice(0,i).join('/');if(P.shut(d.replace(/\/$/,'')+'/x'))return {shut:d}}return null}
+  var n=P.unread(P.find(abs));if(n&&n.prot&&n.type==='f')return 'denied';if(!n||n.prot)return null;
+  if(n.type==='d')return 'dir';if(n.type!=='f')return null;
+  return D.bytesOf(P.text(n)||[]);
+}
+D.groffCmd=function(n,a,w,IN){ /* n run with the arguments a, as typed (w), its pipe's lines IN */
+  var w0=w&&w[0]||n,E=D.envAll(),real=n,argv=[w0].concat(a),pre='';
+  if(n==='nroff'){
+    var r=nroffArgs(a,w0.indexOf('/')>=0?w0:'/usr/bin/'+w0,E); /* the script's $0: the path the shell found it at */
+    if(!r.argv){P.queue(function(){show({out:TE.encode(r.out||''),err:TE.encode(r.err||''),status:r.status})});return}
+    real='groff';argv=r.argv;E=r.env;pre=r.out;
+  }
+  else if(n==='neqn'){real='eqn';argv=['eqn','-Tascii'].concat(a);var b=E.GROFF_BIN_PATH!==undefined?E.GROFF_BIN_PATH:'/usr/bin';E=Object.assign({},E,{PATH:b+':'+(E.PATH||'')})}
+  var input=IN?D.bytesOf(IN):new Uint8Array(0);
+  if(!IN&&readsStdin(ALIAS[real]||real,argv.slice(1)))P.input([],function(L){input=D.bytesOf(L||[])}); /* what is typed, until ^D */
+  var res=null,sh={done:[],k:0,need:null},nsh=0;
+  function attempt(){ /* the programs run; a command troff's .sy or .pso asks for is run in this server's shell, with its output kept,
+                         and the programs run again from the start, given what the commands gave so far: so each command runs once, in turn */
+    P.queue(function(){
+      sh.k=0;sh.need=null;res=null;
+      return D.groffRun(real,argv,input,{cwd:P.st.cwd,env:E,read:simRead,sh:sh}).then(function(r){res=r},function(e){
+        if(e!==SHELL)res={err:TE.encode(String(e&&e.message||e)+'\n'),status:1};
+      });
+    });
+    P.queue(function(){
+      if(res||!sh.need)return;
+      var nd=sh.need,tmp='/tmp/.groff-sh'+(++nsh)+'-'+Date.now();
+      P.queue(function(){P.exec("sh -c '"+nd.cmd.replace(/'/g,"'\\''")+"' < /dev/null > "+tmp)}); /* system() and popen() run sh -c */
+      P.queue(function(){var st=P.statusNow(),f=P.find(tmp),L=f?P.text(f):[];sh.done.push({status:st&255,out:D.bytesOf(L||[])});if(f)P.unlink(tmp);attempt()});
+    });
+  }
+  attempt(); /* what they wrote is shown in the command's own turn, where its pipe and redirections are */
+  P.queue(function(){if(res)show(res,pre)});
+};
+var Z='@@Z@@';
+});

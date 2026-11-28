@@ -4,11 +4,13 @@ A 1979 video terminal for your website. Visitors land at a glowing green screen 
 coiled cable, log in as `guest`, and poke around a small Version 7 Unix machine: `ls`,
 `cat`, `mail`, `man`, `who`, `ps`, a few secrets. You fill it with your own words. Twelve more
 machines can be plugged in, from an IBM mainframe, Multics, a TRS-80, an Apple IIe and a Commodore 128 to a Debian server of today, and a dial-up bulletin board too; most of them come with [their games](GAMES.md).
+They are examples: a starter machine shows how to make your own, which then runs in V7's place.
 [Try the live demo](https://phosphor.gaijin.systems/).
 
 Plain HTML, CSS and JavaScript. The terminal needs no build step, no frameworks, no server code,
 and no requests to anyone else's servers. A few optional files for the Debian machine (groff, the
-manual pages, NetHack and others) are built from source with podman; see [Building](#building).
+manual pages, NetHack and others) are built from source with podman (from 2.0.0, each release's zip has
+them built in); see [Building](#building).
 
 ## Quick start
 
@@ -29,9 +31,12 @@ site/                 YOURS: everything you are meant to change
   home.js             the visitor's home folder: files, folders, hidden things
   theme.css           colours (optional)
   CUSTOMIZE.md        every example and placeholder line above, to replace (not loaded)
-machines/             the imaginary computers: machines.js lists them, one folder for each
+live/                 YOURS, optional: your own machine, which then runs instead of V7
+  live.js             registers it: Phosphor.machines({...}), as in examples/machines.js
+examples/             the example machines: machines.js lists them, one folder for each
   machines.js         the catalog: each machine's name, year, folder and files
-  v7-1979/            one machine:
+  v7-1979/            one machine (the default):
+    shell.js            its shell: what a typed line does (a copy of the one the examples share)
     machine.js          its settings and text: self-test, boot log, dmesg, ps
     fs.js               its system folders and files
     commands.js         commands of its own (not every machine has one)
@@ -39,31 +44,39 @@ machines/             the imaginary computers: machines.js lists them, one folde
                         and on some machines bigger programs too
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
-  shared/             games and helpers more than one machine uses
+    unix/               its Unix commands (ls, cat, ed, vi, mail, ps, grep and the rest, a few
+                        per file, the same on V7, 4.3BSD, IRIX and Linux), and the helpers
+                        its Unix programs load (diff, pr, more, the manual pages)
+tools/                copies.sh: the copies of shared code, and how they differ (see Copies)
 engine/               the terminal itself; you should not need to touch it
   phosphor.css
   phosphor.js
   export.js           SET-UP's FILES key: the visitor's files, downloaded
-  commands/           the built-in commands, a few per file
 ```
 
-`index.html` loads the engine, the commands, SET-UP's FILES key, the list of machines and your
-site; the engine then loads the chosen machine. Anything you set wins over the machine.
+`index.html` loads the engine, SET-UP's FILES key, the catalog of example machines and
+your site; the engine then looks for `live/live.js` and loads the chosen machine. Anything you set wins
+over the machine.
 
 ## What loads when
 
-1. **The page.** `index.html` loads the engine, the shared Unix commands (`engine/commands/`),
-   SET-UP's FILES key (`engine/export.js`), the catalog (`machines/machines.js`) and your `site/`
+1. **The page.** `index.html` loads the engine,
+   SET-UP's FILES key (`engine/export.js`), the catalog (`examples/machines.js`) and your `site/`
    files. No machine yet.
-2. **The machine.** The engine picks one (see [Choosing machines](#choosing-machines)) and
-   loads the files its catalog entry lists, in the order listed: usually `later.js` first, where
+2. **Your machine, if there is one.** The engine tries `live/live.js`. If it is not there, nothing
+   is said; if it is there and registers no machine (or a stray `` ` `` or `${` stops it loading), a
+   line on the glass says so.
+3. **The machine.** The engine picks one (see [Choosing machines](#choosing-machines)): the one
+   `?machine=` in the address asks for, else yours from `live/`, else the catalog's default (V7,
+   marked `default:true`), else the oldest. It loads the files its catalog entry lists, in the order
+   listed: on the Unix machines, their Unix commands (`unix/files.js` and the rest) first; then usually `later.js`, where
    there is one (it names the games and the programs that load when first run, and holds their
    manual pages), then its settings and text
    (`machine.js`), its commands (`commands.js`) and its file tree (`fs.js`), in whichever order
    that machine's entry gives.
    SET-UP's CONNECT to `bsd` reloads the page with `?machine=bsd`, so each machine starts from cold and
    nothing of the last one is left behind.
-3. **A game.** A game's own files load the first time someone runs it, and then stay for the
+4. **A game.** A game's own files load the first time someone runs it, and then stay for the
    visit. Until then, on 4.3BSD, `ls /usr/games`, `man rogue` and `which rogue` already work, and a visitor
    who never plays downloads none of it. If a game's file fails to arrive, the program says
    it cannot execute (on VMS, that the image could not be activated; on TOPS-20, that the program
@@ -108,18 +121,18 @@ At the top of a file, before its first `== section ==`, one per line:
 | `teletype:` | `yes` offers visitors of the V7 machine a Teletype Model 33 instead of the video terminal, on SET-UP's Teletype row (off until they turn it on, and their browser remembers): paper speed, capitals only and its sounds; see [Version 7 Unix](#version-7-unix). The other machines ignore it. Without this line, `no`. |
 | `effects:` | `auto` (the default), `full` or `lite`; see [Looks](#looks). A visitor's own choice in SET-UP wins in their browser. |
 | `source:` | Where SET-UP's SOURCE page points. Must start with `http://` or `https://`. See [Licence](#licence). |
-| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the built-in commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are SET-UP's pages, not commands, so it does not touch them: delete one to remove it. |
+| `commands:` | Switch commands off or on: `commands: -ping, -sudo`. Works on the shared Unix commands, the machine's (`-sudo`) and the games (`-rogue`); see [Switching a game off](#switching-a-game-off). Without the `-`, it switches back on one the machine has switched off (`commands: vi`). Your own `== command: ==` sections are SET-UP's pages, not commands, so it does not touch them: delete one to remove it. |
 | `protected:` | Locked files and folders: listed (by `ls`, `DIR` and the like), but they will not open, and each machine says so in its own words: `cat: can't open secrets` on V7, `secrets: Permission denied` on 4.3BSD, `cat: secrets: Permission denied` on Debian, `-RMS-E-PRV` on VMS, `Access denied` on MS-DOS. Paths work (`.trash/core`); a trailing `/` makes a locked folder. |
 | `guest files:` | Files and folders in the home that are the guest's own: `guest files: .profile, .trash`. On the Unix machines they belong to the guest, with ordinary modes (`-rw-r--r--`): the guest can change them and `chmod` them, and add to a folder named here (which covers everything in it); what they change is kept like the rest of their files (see [Saves](#saves)). One named at the top of the home, and anything under a folder named here, the guest can also rename or remove. One named inside a folder that stays the site owner's (`notes/todo`) the guest can change but not rename or remove, since that folder is not theirs, as on Unix. A locked file stays the site owner's, even in one of these folders. The shell startup files (`.profile`, `.bashrc`, `.cshrc` and so on) are the guest's already. Unset, everything else the site gives is the site owner's and read-only; see [Commands](#commands). |
 | `persist:` | `yes` (the default) keeps what visitors do to the files in their browser, so their next visit finds it; see [Saves](#saves). `no`: a reload puts every file back as the site gave it. |
-| `machine:` `machines:` | Which machine the terminal starts on, and which ones SET-UP's CONNECT offers: `machines: v7, bsd`. Unset, the first and all of them. With one machine CONNECT is off. `machine: random` picks one of the allowed machines when the address doesn't name one, and keeps that pick for the rest of the browser tab, so a reload boots the same machine and a new tab picks again. The Commodore 128 and the bulletin board sit out the draw: give a machine `random:false` in `machines/machines.js` to leave it out the same way. The address, CONNECT and these settings still reach it, and if only such machines are allowed, random picks among them. |
+| `machines:` | The machines SET-UP's CONNECT offers: `machines: v7, bsd`, or `machines: all`. The machine that runs is your own (`live/`), else V7; it is always on the list. Unset, CONNECT says there are no machines to connect to. See [Choosing machines](#choosing-machines). (`machine:`, which chose the machine before 2.0, is gone; a line still setting it is reported on the glass.) |
 | `hostname:` | The machine's name. Most machines have their own (VMS's `vaxa`, IRIX's `crimson`); V7, 4.3BSD, Debian, the C128 and the bulletin board take it from your domain (`example.com` becomes `example`, cut to 8 characters). Set here, it is the name on every machine. |
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `root password:` | The password of every machine's privileged account (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
 | `destroy:` | Visitors can wreck the machines as the real ones could be wrecked (see [Wrecking a machine](#wrecking-a-machine)). `destroy: no` turns that off on every machine. Without this line, on. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
-A machine's year lives in `machines/machines.js`, and `{year}` in any text follows it.
+A machine's year lives in its catalog entry (`examples/machines.js`, or `live/live.js`), and `{year}` in any text follows it.
 There is no `fill:` setting: fill is the visitor's choice, in SET-UP, and their browser remembers it (`phosphor-9/fill`);
 commands are switched off with `commands:`. The
 machine sets a few more (`installed:`, `user:`, `homes:`, `case:`, `offline:`, `destroy:`, and the `guest files:` it
@@ -140,7 +153,7 @@ A line like `== welcome ==` starts a section; the lines after it are printed as 
 | `== command: NAME \| HELP ==` | A page of your own in [SET-UP](#set-up-and-the-power-button): f6 shows it, titled with its name, and the HELP page (f1) lists it with its help text. The help text is optional. It is not a command: typed at a machine's prompt, the name gets whatever that machine makes of it (`source` is csh's and bash's own command, `source: not found` on V7). `NAME, OTHER` gives it two names; the first is its title. The bulletin board also shows the ones with help text among its bulletins. |
 | `== man: NAME ==` | The description part of a manual page. Replaces a built-in page or adds a new one. |
 | `== boot ==` | A machine coming up after power-on, a line at a time; `text @300` waits 300 ms after the line. |
-| `== boot: ID ==` | The boot for the machines named, by the ids `machine:` and `machines:` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
+| `== boot: ID ==` | The boot for the machines named, by the ids `machines:` and `?machine=` use: `== boot: linux, bsd ==`. On those machines it is used in place of a plain `== boot ==`, whichever comes first in the file. An id that no machine has is reported on screen at start. |
 | `== aliases ==` | Shortcuts, one per line: `ll = ls -l`, or `cl = clear ; ls`. Only useful on a machine whose shell had aliases; the 1979 machine has none. |
 | `== board ==` | The bulletin board's settings, one per line: `name:` (Afterglow BBS), `number:` (555-0142), `sysop:` ({owner}), `node:` (1, the node number in the box a caller sees first) and `password:` (the sysop's). Unset, the defaults in brackets. |
 
@@ -237,9 +250,9 @@ Bourne shell, as `/bin/sh` did there; `exit` or ^D goes back to the C shell. Pag
 once it has finished typing. Tab stays in the terminal on every machine; to move the browser's focus out of it, press Escape and then Tab (Shift-Tab to go back).
 
 To add a command that prints text, use a `== command: ==` section in the machine's own
-files (as V7's `sudo` in `machines/v7-1979/machine.js`); in `site/` the same section is a SET-UP page instead. To add one that does
-something, write a small file like the ones in `engine/commands/` and add a `<script>`
-tag for it in `index.html`, after the other commands:
+files (as V7's `sudo` in `examples/v7-1979/machine.js`); in `site/` the same section is a SET-UP page instead. To add one that does
+something, write a small file like the ones in a machine's `unix/` folder and add a `<script>`
+tag for it in `index.html`, after the `site/` lines; a command of the site's wins over the machine's of the same name:
 
 ```js
 Phosphor.command({names:['roll'],help:'roll a die',
@@ -248,7 +261,7 @@ Phosphor.command({names:['roll'],help:'roll a die',
 ```
 
 `man` may also be a function of the machine's settings that returns the page, for a page that differs by machine
-(see `ls` in `engine/commands/files.js`).
+(see `ls` in `examples/v7-1979/unix/files.js`).
 
 ## SET-UP and the power button
 
@@ -275,7 +288,7 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | Key | |
 |---|---|
 | f1 HELP | the terminal's help: the machine's commands that have a manual page or a few words here, and apart from them your own `== command: ==` pages, with their help text |
-| f2 CONNECT | the machines on the line (those `machines:` allows, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. Off when there is nowhere else to go |
+| f2 CONNECT | the machines on the line (those `machines:` lists, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. With none listed it says there are no machines to connect to |
 | f3 ABOUT | the `== about ==` section (off when there is none) |
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
@@ -300,7 +313,9 @@ keeps it, not as their disks held it (CR LF, records). A program whose bytes the
 copy of one of the system's own programs, a 4.3BSD `a.out`), is left out, and the page says so; with no files of the
 visitor's, the page says that instead. The file is made in the page and handed to the browser's own download: nothing
 is sent anywhere. A machine file can list more there with `Phosphor.offerDownload({name, about, get})`, `get()` giving
-the bytes as a string, or null for nothing (VMS offers what its line printer has printed, `LPA0.LIS`). The machines that
+the bytes as a string, or null for nothing (VMS offers what its line printer has printed, `LPA0.LIS`). A machine that keeps
+some files' bytes its own way gives them through `Phosphor.exportBytes = function(file){...}`, returning a `Uint8Array`,
+null to leave the file out, or undefined for a file that is not one of those (V7's `later.js` does it for its a.out). The machines that
 keep their files their own way (the TRS-80, the Apple, the Commodore, VM/370,
 Multics and the bulletin board) have no FILES key, nor has any machine when the site sets `persist: no`.
 
@@ -371,6 +386,7 @@ too). The files of another site on the same host, in another folder, are left al
 | `multics` | Honeywell Level 68, Multics MR8.0 | 1981 | none |
 | `cpm` | S-100 Z80, CP/M 2.2 | 1982 | `ZORK1` in user area 0, `ZORK2` in user area 3 |
 | `apple2` | Apple IIe, DOS 3.3 | 1984 | `ZORK I`, `ZORK II`, `ZORK III` and four BASIC games on the disk, started with `RUN` |
+| `starter` | The starter machine: a prompt, five commands, one file and a small shell of its own, to copy for your own (see [Making your own machine](#making-your-own-machine)) | 1984 | none |
 | `tops20` | DECSYSTEM-2060, TOPS-20 V6.1 | 1986 | `<GAMES>`, started by name |
 | `c128` | Commodore 128 with a 1571 drive, BASIC 7.0; `GO 64` makes it a Commodore 64 | 1986 | on its disk: `DIRECTORY` lists them |
 | `bsd` | VAX-11/780, 4.3BSD | 1987 | `/usr/games` |
@@ -384,7 +400,7 @@ Each one has the commands, messages and file tree of its real system (the bullet
 checked side by side with the real systems running in a simulator, and the Debian machine's
 package versions and `apt`'s messages were checked against Debian 13. It is reached on its serial console, boots
 when the terminal does, and follows the visitor's clock, year and all; its guest is not in
-the sudoers file, so `sudo` and `apt install` say no, as they would. `su` (or `su -`) asks for root's password as Debian's does, and says `su: Authentication failure` when it is wrong; `exit` goes back, and `su -c` runs a single command instead. The password is the `root password:` in `machines/linux/machine.js`, and the administrator was careless with it. As root, `su` and `sudo` ask nothing (`sudo -u`, `sudo -i` and `su` to another user work too), `systemctl start`, `stop` and the rest are accepted without a word, `halt`, `poweroff`, `reboot` and `shutdown now` stop the machine, and `shutdown` with a later time says when it is scheduled.
+the sudoers file, so `sudo` and `apt install` say no, as they would. `su` (or `su -`) asks for root's password as Debian's does, and says `su: Authentication failure` when it is wrong; `exit` goes back, and `su -c` runs a single command instead. The password is the `root password:` in `examples/linux/machine.js`, and the administrator was careless with it. As root, `su` and `sudo` ask nothing (`sudo -u`, `sudo -i` and `su` to another user work too), `systemctl start`, `stop` and the rest are accepted without a word, `halt`, `poweroff`, `reboot` and `shutdown now` stop the machine, and `shutdown` with a later time says when it is scheduled.
 
 Each folder's `machine.js` holds its settings and text (the
 self-test, the boot log, `dmesg`, the `ps` table), `fs.js` builds its system folders, and
@@ -438,7 +454,7 @@ directory you own.
 `ENABLE` turns the `@` prompt into `$` and `DISABLE` turns it back, for anyone, as the real EXEC does; only
 OPERATOR has the WHEEL and OPERATOR capabilities that make it matter, and with them the locked files open and any
 directory can be written.
-`LOGIN OPERATOR` takes the `root password:` in `machines/tops20-1986/machine.js` (with `root login: operator`;
+`LOGIN OPERATOR` takes the `root password:` in `examples/tops20-1986/machine.js` (with `root login: operator`;
 OPERATOR still starts at `@` until `ENABLE`); the site keeps it less carefully than it should. The
 messages were checked against TOPS-20 running under KLH10 (the Panda distribution) and the
 6.1 EXEC's source. The recognition is the machine's: its `commands.js` sets
@@ -475,7 +491,7 @@ here, as any other. After `LOGOFF`, `LOGON GUEST` takes the password the log mes
 
 MAINT, the system programmer, has classes B, C, E and G, as in IBM's Release 6 starter directory: `LOGON MAINT` with
 CPCMS, the password IBM shipped VM/370 with
-(the `root password:` in `machines/vm370-1980/machine.js`, or in site/). He keeps the CP directory, `USER DIRECT`,
+(the `root password:` in `examples/vm370-1980/machine.js`, or in site/). He keeps the CP directory, `USER DIRECT`,
 passwords and all, on his 191 disk, which anyone may link to, and it shows other ways in. AUTOLOG1 too still has the
 password VM/370 came with, AUTOLOG,
 and classes A to E and G, so it can `SET LOGMSG`, which replaces the log message for the rest of the visit
@@ -543,7 +559,7 @@ The letter is the mail in `Guest.mbx`; `help` prints the few info segments in `>
 time a block at a time. What the guest writes, renames or deletes in the home
 directory is kept in the browser (see [Saves](#saves)), up to the guest's quota of 1024 records, 4 MB; past that a
 write says `Record quota overflow.` `Repair.SysAdmin` is the privileged account that reads and changes nearly
-everything: `login Repair` takes the `root password:` in `machines/multics-1981/machine.js` (with
+everything: `login Repair` takes the `root password:` in `examples/multics-1981/machine.js` (with
 `root login: repair`), and the operators left it in an exec_com anyone may print. QUIT is the machine's: its
 `commands.js` sets `Phosphor.onInterrupt`, which the engine calls on Ctrl-C and whose answer it shows instead of `^C`
 (an answer `{says, same: true}` also keeps the next prompt or read in the same line).
@@ -652,7 +668,7 @@ no disk (the text files can be shown with ASCII), a graffiti wall, the user list
 never there when paged, an hour a call, and two doors, Star Haul and Deep Mine. `?` lists the board's commands,
 and `+++` on a line by itself talks to the modem: `ATH` hangs up, `ATO` goes back on line. Goodbye ends in
 `NO CARRIER`, and after it, or a hang-up, the terminal goes back to the machine the visitor came from. What a caller adds (handle, posts, wall, comments, door games) is kept in the
-browser only. The sysop is `{owner}`, and the password is set by `var PASSWORD` in `machines/shared/bbs.js` (or `password:` in
+browser only. The sysop is `{owner}`, and the password is set by `var PASSWORD` in each copy of `bbs.js` (or `password:` in
 `== board ==`, or, on the bbs machine, a `root password:` in site/); someone left it in a log in the file area, and
 the owner's own logon for the board is in his terminal program's files: `C:\COMM\TERM.DIR` and its script on MS-DOS,
 `TERM.PHN` on CP/M.
@@ -662,8 +678,8 @@ and passes AT commands to the modem; ^C goes back to the prompt. On DOS it is `C
 `TERM` runs it from anywhere, as does its path (`C:\COMM\TERM`, with or without `.EXE`); on CP/M it is `TERM.COM` in
 user area 0, where `TERM` or `A:TERM` runs it. The PC's
 modem is a 2400 and the CP/M machine's a 1200, so the board comes up at that speed, in that machine's year: in
-1982 it talks plain ASCII. The board, modem and doors are in `machines/shared/` (`bbs.js`, `modem.js`,
-`bbs-doors.js`, `bbs.css`); its board, text, callers and files are all invented for this terminal. The colours are
+1982 it talks plain ASCII. The board, modem and doors are in `examples/bbs-1990/` (`bbs.js`, `modem.js`,
+`bbs-doors.js`, `bbs.css`), and the DOS and CP/M machines each have their own copy for `TERM`; its board, text, callers and files are all invented for this terminal. The colours are
 the machine's to ask for: `\u0005` and a hex digit in a line types the rest of it in that colour, which the
 machine's CSS gives as `.k0` to `.kf`, and `\u0005` with anything else goes back to plain. A few words the main
 menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
@@ -703,39 +719,111 @@ ROMs with nothing usable on the disk, as the real ones did.
 In `site/config.js`:
 
 ```
-machine:  bsd
 machines: v7, bsd, vms
 ```
 
-`machine:` is the one the terminal starts on; `machines:` is the list SET-UP's CONNECT offers and
-the only ones that can be reached. Unset, the terminal starts on the first machine in the
-catalog and offers all of them; with one machine in the list CONNECT is off.
-`?machine=vms` on the page's address starts on that machine instead, if it is in the list
-(anything else falls back to `machine:`), which is how CONNECT switches.
+The machine the terminal starts on is your own, if `live/live.js` registers one (see
+[Making your own machine](#making-your-own-machine)), else the catalog's default (V7, marked `default:true` in
+`examples/machines.js`), else the oldest machine. `machines:` is the list SET-UP's CONNECT offers, oldest first;
+the machine that runs is always on it, and `machines: all` offers every one. Unset, CONNECT says there are no
+machines to connect to.
+`?machine=vms` on the page's address starts on that machine instead, which is how CONNECT switches: with
+`machines:` set, only a machine on the list; unset, any machine in the catalog (anything else starts the
+default).
+
+### Making your own machine
+
+Your own machine lives in `live/`, outside `examples/`, so upgrading the template never touches it. The quickest
+start is the starter machine, `examples/starter/`: a prompt, five commands (`help`, `hello`, `date`, `ls`,
+`cat`), one file and a small shell of its own, in three short files that explain themselves.
+
+1. Copy `examples/starter/machine.js`, `examples/starter/commands.js` and `examples/starter/shell.js` into a new
+   folder `live/` (or copy the files of any other example, as they are listed in `examples/machines.js`).
+2. Make `live/live.js`, which registers it, as the catalog does:
+
+   ```js
+   Phosphor.machines({
+     mine:{name:'my own machine',year:1984,dir:'live',files:['machine.js','commands.js','shell.js']}
+   });
+   ```
+
+3. Reload. The engine looks for `live/live.js` by itself (nothing to add to `index.html`), and the machine it
+   registers runs instead of V7. Without `live/live.js` nothing is said; one that registers no machine, or does
+   not load, is named on the glass.
+4. Change `machine.js` (its settings, banner, boot lines and files), `commands.js` (one
+   `Phosphor.command({...})` for each command) and, if you like, `shell.js` (what a typed line does), and reload.
+   Leave `shell.js` out and the machine has no shell: the glass says "no system installed." and SET-UP still
+   works. For the Unix-like shell the examples use, take one of their `shell.js` files instead.
+
+The id (`mine`) is what the browser keeps the visitor's files and saves under, so choose it once. `?machine=` and
+`machines:` still reach the examples (see [Choosing machines](#choosing-machines)).
+
+### Starting on a program of your own
+
+A machine or site file can give the terminal a start program: something that has the glass at power-on, before any
+boot line, instead of the self-test, the boot and the login (a title screen, say). The examples have none.
+
+```js
+Phosphor.poweron(function (S) {
+  if (new URLSearchParams(location.search).has('machine')) return false;   // false: the usual start instead
+  Phosphor.setupButton(false);                // SET-UP's button away (the bezel's and the phone row's), its place kept
+  Phosphor.resetMenu(false);                  // holding the power button opens no reset menu; a quick press still restarts
+  document.getElementById('out').textContent = 'press ^C';                    // the glass is the program's to draw on
+  S.onkey = function (key, event) {           // every key, wherever the focus is: 'a', 'Enter', 'Delete', 'C-c' for ^C ...
+    if (key !== 'C-c') return false;          // false: the browser keeps it (Tab, Enter on a link)
+    Phosphor.setupButton(true);
+    Phosphor.resetMenu(true);
+    S.login();                                // the guest logged in at once, the prompt at the top left
+    return true;                              // true: the browser does nothing more with it
+  };
+});
+```
+
+It runs at every start: a visit, a reload, and the power button's restart too. Until the program lets go, nothing
+typed reaches the machine: `S.onkey(key, event)`, if it sets one, gets each key typed anywhere on the page (not SET-UP's
+own keys, a bare Shift, Ctrl or Alt, an Alt or Meta chord, a key still being composed, nor Enter or Space on the
+monitor's own buttons) and each of the phone's soft keys (`event` null). It lets go with one of:
+
+- `S.boot()`: the usual start, the warm-up, self-test, boot lines and login, as if it had not been there.
+- `S.login()`: the glass cleared and the guest logged in at once, with none of the login's lines (the welcome, the mail
+  notice, the phone's tap hint): the machine's prompt at the top left. A content mistake is still shown first, and a
+  wrecked machine still fails to start as it does.
+
+A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's does) gets no start program: its failing
+start comes straight away.
+
+`Phosphor.setupButton(false)` hides the SET-UP button at any time, and `Phosphor.setupButton(true)` shows it again; the
+power button and the other soft keys stay. `Phosphor.resetMenu(false)` makes holding the power button do nothing (no
+ring, no amber lamp, no reset menu) while a quick press still restarts, and `Phosphor.resetMenu(true)` gives the hold
+back. Keep the way out obvious to everyone, screen readers included: the terminal's own `#log` region is what they
+hear.
 
 ### Adding a machine
 
-1. Copy the folder of the machine nearest to what you want, say `machines/v7-1979/` to
-   `machines/pdp-1975/`.
-2. Add a line for it to `machines/machines.js`:
+1. Copy the folder of the machine nearest to what you want, say `examples/v7-1979/` to
+   `examples/pdp-1975/`.
+2. Add a line for it to `examples/machines.js`:
 
    ```js
-   pdp:{name:'pdp-11/45, sixth edition',year:1975,dir:'machines/pdp-1975',files:['later.js','machine.js','fs.js']},
+   pdp:{name:'pdp-11/45, sixth edition',year:1975,dir:'examples/pdp-1975',files:['shell.js','later.js','machine.js','fs.js']},
    ```
 
    `name` is what CONNECT shows. `year` is the machine's clock and `{year}`; its
    `installed:` date must fall before that year starts, or on January 1. A machine of today
    can take the visitor's own year with `year:new Date().getFullYear()`, as `linux` does. `files` load in
-   this order, from the folder (a path like `../shared/zork.js` reaches another folder). A `.css`
+   this order, from the folder (a path like `games/zork.js` reaches a folder inside it). A `.css`
    file in `files` is added as a stylesheet before `site/theme.css`, so the site's colours still win.
    Machines are listed oldest first, and CONNECT always lists them by year, whatever order
-   a site's `machines:` gives. With no `machine:` setting, the oldest allowed machine is the
-   default.
+   a site's `machines:` gives. `default:true` marks the machine that runs when the site has none of
+   its own in `live/` (V7 in the template); with none marked, the oldest is the default.
 3. Change its files:
+   - `shell.js` is its shell, a copy of the one every example has (see [Copies](#copies)): keep it in `files`, or
+     the machine has no shell.
    - `machine.js` is text in the same format as `site/`: settings first, then sections
      (`== banner ==`, `== boot ==`, `== dmesg ==` and the rest). The settings a machine can
      set besides the site's are `installed`, `user`, `homes` or `home`, `case`, `offline`,
-     `shell` (`dos`, `dcl` or `bash`), `unix: no` (leave out the Unix commands), `csh`, `perror`,
+     `shell` (`dos`, `dcl` or `bash`), `unix: no` (not a Unix system: the shell and the files leave out
+     Unix's ways, such as `( )` subshells and owners and modes), `csh`, `perror`,
      `login`, `login prompt`, `login failed`, `root login`, `root prompt`, `root password`, `also root`,
      `backdoor`, `closed door`, `not found`, `mail notice`, `ls columns`, `disk full`, `signals`
      (`irix`: IRIX's signal numbers and names), `sysv` (System V's sh and the ways of its tools),
@@ -747,12 +835,15 @@ catalog and offers all of them; with one machine in the list CONNECT is off.
      (normally `# `), and the Unix machines' `su` takes the same password; at the login prompt it
      counts case unless the machine has `case: ignore`. `also root: name/password` adds a second
      such account, and `disk full` is what a write says when a file passes 4 MB.
-     `commands: -vi, -whoami` leaves out the engine's commands the real system did not have.
+     `commands: -vi, -whoami` leaves out the shared Unix commands the real system did not have.
    - `fs.js` builds the system folders with `P.sys(path,'d')` for a folder and
      `P.sys(path,'f',{body:[...]})` for a file, and `P.programs(...)` makes a program file for
      every command that has a `path`.
    - `commands.js`, if it has one, adds the machine's own commands with
-     `Phosphor.command({...})`, written like the ones in `engine/commands/`.
+     `Phosphor.command({...})`, written like the ones in its `unix/` folder. A Unix machine's
+     `unix/` folder holds the Unix commands it shares with the others (each file a copy, with an
+     `origin:` line; see [Copies](#copies)): list them first in its `files`, as V7 does, or leave out
+     the ones it should not have.
    - `later.js` lists its games, and any other program that loads when first run; see
      [Games](#games). An empty one is fine; or take `later.js` out of `files`.
 4. Open the page with `?machine=pdp`. A file that fails to load is named on the glass.
@@ -760,9 +851,26 @@ catalog and offers all of them; with one machine in the list CONNECT is off.
 ### Removing a machine
 
 To keep a machine off your site, leave it out of `machines:`. To take it out of the
-template, delete its line from `machines/machines.js` and its folder (not `shared/`, which
-other machines use). `?machine=` with a name that is not in the catalog starts the default
+template, delete its line from `examples/machines.js` and its folder: each machine
+keeps its own copies of what it uses, so no other machine needs it. `?machine=` with a name that is not in the catalog starts the default
 machine.
+
+### Copies
+
+The example machines share no code: where several use the same thing (Zork and its Z-machine, the bulletin board,
+the games V7 and 4.3BSD both have), each keeps its own copy, so a machine folder can be copied, changed or deleted
+on its own. Every copy starts with a line saying where it came from:
+
+```js
+/* origin: phosphor:machines/shared/zmachine.js @ v1.0.0 */
+```
+
+The shell is one of them: each example's `shell.js` (the starter's aside) is a copy of the shell that was built into
+the engine, with the origin `phosphor:engine/phosphor.js`, so the engine holds only the terminal.
+
+`sh tools/copies.sh` lists every origin and its copies; `sh tools/copies.sh examples/dos-1988/games/zmachine.js`
+lists that file's siblings and shows how each differs from it. Check every copy: a bug found in one may be in
+its siblings too, so look at each and fix it where it applies. Copies may differ on purpose, as each machine needs.
 
 ### Keeping Linux current
 
@@ -771,7 +879,7 @@ shows (Debian 13.7, kernel 6.12.117, its package versions, and the apt and
 unattended-upgrades logs, last run on 13 November 2026) was taken from Debian when this
 release was made. Left alone, it ages into a server nobody patches, which is believable for
 a while. Refresh it about once per Debian release, when a new major version comes out (Debian
-14 "forky" is expected around 2027), or sooner if you like. In `machines/linux/`:
+14 "forky" is expected around 2027), or sooner if you like. In `examples/linux/`:
 
 1. Start the current Debian in a container, for example
    `podman run --rm -it debian:trixie` (or the new release's name), and run `apt-get update`.
@@ -786,17 +894,17 @@ a while. Refresh it about once per Debian release, when a new major version come
    `dpkg.log`, `unattended-upgrades/`) so their last run is a few weeks before the refresh.
 5. Recapture the texts taken from a running trixie (`helps.js`, the `sd*.js` files, `pmaps.js`,
    `terminfo.js`, the `progs-*.js` files; `grep -rl 6.12.117` finds those that name the kernel),
-   update `_build/` for the new packages, and run `sh _build/build.sh` (see [Building](#building)).
+   update `examples/linux/_build/` for the new packages, and run `sh examples/linux/_build/build.sh` (see [Building](#building)).
 6. Check the messages a visitor is likely to see against the container, as a non-root user:
    `sudo`, `su`, `apt install`, `apt update`, `dpkg`, and `man` for a missing page. Check that
    each program the machine runs is still packaged (`neofetch`, for example, was dropped in
    Debian 13, and `fastfetch` took its place).
 7. For a new major release, also update the codename everywhere (`grep -ri trixie`),
-   the `name:` in `machines/machines.js`, and the Debian rows in this README.
+   the `name:` in `examples/machines.js`, and the Debian rows in this README.
 8. Run the machine and check its boot, `uname -a`, `cat /etc/os-release`, `apt list --installed`
    and `fastfetch`, then add a line to the changelog.
 
-Its folder, `machines/linux`, has no year in its name, unlike the others, because its year is
+Its folder, `examples/linux`, has no year in its name, unlike the others, because its year is
 the visitor's. A refresh changes only the text inside it.
 
 ## Games
@@ -904,7 +1012,7 @@ which is what every game was before the ports. Two ways:
 
 A game is a file that defines a command, and an entry that names it:
 
-1. Write the game as `machines/bsd-1987/games/coin.js`:
+1. Write the game as `examples/bsd-1987/games/coin.js`:
 
    ```js
    Phosphor.command({names:['coin'],run:function(args){
@@ -923,43 +1031,43 @@ A game is a file that defines a command, and an entry that names it:
    ```
 
    The first argument is the file, or a list of files that load in order, relative to the
-   machine's folder (`'../shared/x.js'` for a shared one). On V7, 4.3BSD and Linux the `game`
+   machine's folder. On V7, 4.3BSD and Linux the `game`
    helper, defined at the top of that `later.js`, gives the program file its path
    (`/usr/games`), so it shows in `ls` and `which`; a new `later.js` defines its own or calls
    `Phosphor.later` directly.
    On VMS the helper is `image('games/coin.js','coin')`, and `RUN [GAMES]COIN` also needs
    `['coin',1024]` added to the list of images in its `fs.js`. DOS, CP/M, IRIX, VM/370, Multics
-   and the bulletin board have no `later.js`; add one to the machine's `files` in `machines/machines.js` to give them games.
+   and the bulletin board have no `later.js`; add one to the machine's `files` in `examples/machines.js` to give them games.
 
-Edits inside `machines/` are replaced when you upgrade. To keep a game of your own across
+Edits inside `examples/` are replaced when you upgrade. To keep a game of your own across
 upgrades, put both parts in `site/`: the game in, say, `site/games/coin.js`, and the entry in
 a new `site/games.js`, with a `<script src="site/games.js"></script>` line after the other
 `site/` lines in `index.html`:
 
 ```js
-Phosphor.later('../../site/games/coin.js',{names:['coin'],path:'/usr/games',
+Phosphor.later('site/games/coin.js',{names:['coin'],path:'/usr/games',
   enabled:function(){return Phosphor.machine==='bsd'},
   man:{what:'toss a coin',syn:'coin',desc:['prints heads or tails.']}});
 ```
 
-The file path is relative to the machine's folder, hence the `../../`. Without `enabled`, the
-game is on every machine.
+A path that starts with `site/` is the site's, from the page, whatever folder the machine is in
+(`examples/` or `live/`); any other path is relative to the machine's folder. (The `../../site/...` of
+1.x still works.) Without `enabled`, the game is on every machine.
 
 ### Removing a game
 
-Delete its line from the machine's `later.js` and its file from `games/` (or from `shared/`,
-if no other machine's `later.js` names it). Its entry in `fs.js`, if it has one, keeps the
+Delete its line from the machine's `later.js` and its file from `games/`. Its entry in `fs.js`, if it has one, keeps the
 program file listed; delete that too if you want no trace.
 
 Zork on DOS and CP/M is not a command, so `commands:` can't switch it off: it runs when its
 `.COM` file is there. To remove it, delete its files from that machine's `fs.js` (on DOS,
 the `/zork` folder line and the three after it; on CP/M, the three-line `forEach` statement
-that puts the `zork` files), then `'../shared/zork.js'` from its `files` in
-`machines/machines.js`.
+that puts the `zork` files), then `'games/zork.js'` from its `files` in
+`examples/machines.js`.
 
-On the Apple IIe, the games are files on its disk: delete their entries from `machines/apple2-1984/disk.js` (a
+On the Apple IIe, the games are files on its disk: delete their entries from `examples/apple2-1984/disk.js` (a
 visitor's browser keeps the disk it already has until its site data is cleared). The C128's games are entries in
-`machines/c128-1986/games.js`; delete one there. The TRS-80's games are entries in `machines/trs80-1981/disk.js`;
+`examples/c128-1986/games.js`; delete one there. The TRS-80's games are entries in `examples/trs80-1981/disk.js`;
 delete one there (a visitor who has saved, killed or renamed a file on that disk keeps the disk they have until
 its site data is cleared).
 
@@ -992,103 +1100,105 @@ Games that kept a save or a score file in their day keep them in the visitor's o
 VM/370 and Multics, and, unless `persist: no` is set, what visitors change in the files of the other machines. The
 bulletin board keeps the handle a caller picks, and what they post, there too. SET-UP's settings are remembered there as well, with a list of the keys each machine has used
 (so the power button's reset can clear them), and so are a wrecked machine's damage and what some machines keep of
-their own (VMS's printer output and its MAIL settings, for example); `machine: random` keeps its pick for the tab in
-the browser's session storage. Nothing is sent anywhere, and nothing else is stored.
+their own (VMS's printer output and its MAIL settings, for example). Nothing is sent anywhere, and nothing else is stored.
 
 ## Building
 
 The terminal itself has no build step. Five files of the Debian machine are generated, and `main` does not
-keep them: `machines/linux/groff.js` (groff and its data files compiled from source), `machines/linux/kmods.js`
-(`modinfo`'s data for every kernel module), `machines/linux/tzdata.js` (Debian's time zone files, for `zdump`),
-`machines/linux/manpages.js` (the manual pages of the machine's packages and man-db's index of them, which `man`
-formats with groff.js, and `whatis` and `apropos` search) and `machines/linux/games/nethack.js` (NetHack translated from its
-C source). To make them, run `sh _build/build.sh` with podman installed. [`_build/README.md`](_build/README.md)
+keep them: `examples/linux/groff.js` (groff and its data files compiled from source), `examples/linux/kmods.js`
+(`modinfo`'s data for every kernel module), `examples/linux/tzdata.js` (Debian's time zone files, for `zdump`),
+`examples/linux/manpages.js` (the manual pages of the machine's packages and man-db's index of them, which `man`
+formats with groff.js, and `whatis` and `apropos` search) and `examples/linux/games/nethack.js` (NetHack translated from its
+C source). To make them, run `sh examples/linux/_build/build.sh` with podman installed. [`examples/linux/_build/README.md`](examples/linux/_build/README.md)
 lists the sources, versions, checksums and licences, and explains each step. Without these files the Debian
 machine still works: groff and its programs give their first answers, `modinfo` finds no modules, `man`,
 `whatis` and `apropos` give short summaries of the commands instead of the real pages, `nethack`
 reports that the game is missing, and `zdump` uses the browser's own time zone data. The live demo has them.
+From 2.0.0, so does the zip attached to each [release](https://github.com/GaijinSystems/phosphor/releases),
+`phosphor-vX.Y.Z.zip`: the release's files, ready to serve, without the build sources, which are in the repository at
+the release's tag and in the release's source code archives.
 
 ## Upgrading
 
-Replace `engine/` and `machines/` (and `index.html`, putting your `<title>` back in it, and any
+Replace `engine/` and `examples/` (and `index.html`, putting your `<title>` back in it, and any
 `site/` script lines you added) with the new release. Leave `site/` alone. Changes made inside
-`machines/` are lost, so keep a note of them, or do them from `site/` where this README shows
-how. If you built the Debian machine's optional files, replace `_build/` as well and run
-`sh _build/build.sh` again (see [Building](#building)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+`examples/` are lost, so keep a note of them, or do them from `site/` where this README shows
+how. If you built the Debian machine's optional files, replace `examples/linux/_build/` as well and run
+`sh examples/linux/_build/build.sh` again (see [Building](#building)). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
-- **The terminal** (`engine/`, `index.html`, and `machines/` apart from the games and the other parties' files listed below) is free software under the
+- **The terminal** (`engine/`, `index.html`, and `examples/` apart from the games and the other parties' files listed below) is free software under the
   [GNU Affero General Public License, version 3 or later](LICENSE).
-- **V7's manual pages** (the text in `machines/v7-1979/man.js`, which `man` prints) are the UNIX Programmer's Manual, Seventh
+- **V7's manual pages** (the text in `examples/v7-1979/man.js`, which `man` prints) are the UNIX Programmer's Manual, Seventh
   Edition, as V7's own `nroff` formatted them. They are under Caldera's licence for Ancient UNIX, whose notice is kept in the
   file: this product includes software developed or owned by Caldera International, Inc. The program in that file that prints them is under the AGPL.
-- **V7's compiler and its tools** (`machines/v7-1979/v7bin.js`: cc, cpp, c0, c1, c2, as and as2, ld, size, nm, strip, the
+- **V7's compiler and its tools** (`examples/v7-1979/v7bin.js`: cc, cpp, c0, c1, c2, as and as2, ld, size, nm, strip, the
   start-up files crt0.o, mcrt0.o, fcrt0.o and fmcrt0.o, libc.a and libm.a, and the a.out headers and name lists of the
-  system's other programs; `machines/v7-1979/include.js`: `/usr/include`) are V7's own PDP-11 binaries and files, unchanged, which the PDP-11
-  in `machines/v7-1979/pdp11.js` runs. They are under Caldera's licence for Ancient UNIX, whose notice is kept in each file;
+  system's other programs; `examples/v7-1979/include.js`: `/usr/include`) are V7's own PDP-11 binaries and files, unchanged, which the PDP-11
+  in `examples/v7-1979/pdp11.js` runs. They are under Caldera's licence for Ancient UNIX, whose notice is kept in each file;
   the emulator is under the AGPL.
-- **4.3BSD's manual pages** (the text in `machines/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
+- **4.3BSD's manual pages** (the text in `examples/bsd-1987/man.js`, which `man` prints on the 4.3BSD machine) are 4.3BSD's UNIX
   Programmer's Manual, as 4.3BSD's own `nroff` formatted them. The Berkeley pages are under the Regents' BSD licence, and the pages from
-  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file, which also holds 4.3BSD's `/usr/lib/whatis` for `whatis` and `apropos`. 4.3BSD's word list (`machines/bsd-1987/dict.js`, for `look`) is the UNIX/32V one, under Caldera's licence, with its notice. The program in that file that prints them is under the AGPL.
-- **CP/M's DRI programs** (`machines/cpm-1982/dri.js`: ASM, DDT, DUMP, ED, LOAD, PIP, STAT, SUBMIT and XSUB, and the CCP and
+  UNIX/32V under Caldera's licence for Ancient UNIX; both notices, and which pages each covers, are kept in the file, which also holds 4.3BSD's `/usr/lib/whatis` for `whatis` and `apropos`. 4.3BSD's word list (`examples/bsd-1987/dict.js`, for `look`) is the UNIX/32V one, under Caldera's licence, with its notice. The program in that file that prints them is under the AGPL.
+- **CP/M's DRI programs** (`examples/cpm-1982/dri.js`: ASM, DDT, DUMP, ED, LOAD, PIP, STAT, SUBMIT and XSUB, and the CCP and
   BDOS of a 64K CP/M 2.2, Digital Research's own CP/M 2.2 binaries, which the 8080 in `i8080.js` runs) are under the licence DRDOS, Inc. gave for CP/M in 2022
   (http://www.cpm.z80.de/license.html), whose notice is kept in the file.
-- **The Debian machine's texts taken from Debian 13's packages** (the cows in `machines/linux/fs.js`, the `/etc/skel` files,
+- **The Debian machine's texts taken from Debian 13's packages** (the cows in `examples/linux/fs.js`, the `/etc/skel` files,
   the configuration files in `etc.js`, the package records in `dpkg.js`, nano's screens and help in `nano.js`, bash's
   help texts in `bashhelp.js`, the unit files in `sdunits.js`, the programs' texts captured in `helps.js` and the
   `progs-*.js` files, the `--version` and usage texts, and `LS_COLORS`) are under their packages' own licences:
   GPL-family, Artistic or compatible, as each package's `/usr/share/doc/*/copyright` says; bsd-mailx's `mail.help`, which its `mail` prints for `help`
-  (in `engine/commands/people.js`), is under its BSD licence. The terminal descriptions in `terminfo.js` are ncurses'
-  terminfo.src, under its licence (`/usr/share/doc/ncurses-base/copyright`). The word list in `machines/linux/dict.js` is wamerican's,
+  (in `examples/linux/unix/people.js`), is under its BSD licence. The terminal descriptions in `terminfo.js` are ncurses'
+  terminfo.src, under its licence (`/usr/share/doc/ncurses-base/copyright`). The word list in `examples/linux/dict.js` is wamerican's,
   from SCOWL, under SCOWL's own permissive licence.
-- **The Debian machine's zstd** (`machines/linux/zstd.js`) is a port of zstd 1.5.7's compressor, whose C source is
+- **The Debian machine's zstd** (`examples/linux/zstd.js`) is a port of zstd 1.5.7's compressor, whose C source is
   Copyright (c) Meta Platforms, Inc. and affiliates, under the BSD licence whose text is kept in the file; the port is
   under the AGPL.
-- **The Debian machine's groff** (`machines/linux/groff.js`, made by `_build/build.sh`): GNU groff 1.23.0 with Debian's
+- **The Debian machine's groff** (`examples/linux/groff.js`, made by `examples/linux/_build/build.sh`): GNU groff 1.23.0 with Debian's
   patches, compiled to WebAssembly, and groff-base's macro and font files, under the GNU GPL version 3 or later (the macro
   files keep their own notices). Its `preconv` includes uchardet 0.0.8, under the Mozilla Public License 1.1 or the GNU GPL
   version 2 or later or the GNU LGPL version 2.1 or later. Emscripten's runtime in it is under the MIT licence. The complete
-  source is in `_build/`.
-- **The Debian machine's time zone data** (`machines/linux/tzdata.js`, made by `_build/build.sh` from tzdata 2026f in
-  `_build/tzdata/`) is in the public domain, as the tz database is.
-- **The Debian machine's manual pages** (`machines/linux/manpages.js`, made by `_build/build.sh` from the page sources in
-  `_build/manpages/`) are the pages Debian 13's packages ship, each under its package's licence, as the package's
+  source is in `examples/linux/_build/`.
+- **The Debian machine's time zone data** (`examples/linux/tzdata.js`, made by `examples/linux/_build/build.sh` from tzdata 2026f in
+  `examples/linux/_build/tzdata/`) is in the public domain, as the tz database is.
+- **The Debian machine's manual pages** (`examples/linux/manpages.js`, made by `examples/linux/_build/build.sh` from the page sources in
+  `examples/linux/_build/manpages/`) are the pages Debian 13's packages ship, each under its package's licence, as the package's
   `/usr/share/doc/*/copyright` says.
-- **The Debian machine's module data** (`machines/linux/kmods.js`, made by `_build/build.sh` from the captures in
-  `_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
+- **The Debian machine's module data** (`examples/linux/kmods.js`, made by `examples/linux/_build/build.sh` from the captures in
+  `examples/linux/_build/kmods/`) is what `modinfo` prints for the Linux kernel's modules: the modules' own fields, under the kernel's
   licence, GPL version 2.
-- **4.3BSD's own programs ported from its sources** (`machines/bsd-1987/calc.js`: bc and dc, with bc's `lib.b`;
+- **4.3BSD's own programs ported from its sources** (`examples/bsd-1987/calc.js`: bc and dc, with bc's `lib.b`;
   `roff.js`: nroff, tbl, eqn, col and the rest, with the -man and -me macros; `ucb.js`: compress, units, spell and the
   others, with units', spell's and eign's data; `cc.js`, `pcc.js` and `c2.js`: cc, pcc and c2, with the headers of
   /usr/include, the lint library's declarations and the names in libc and libm; `f77.js` and `f77gen.js`: f77;
   `lisp.js`: Franz Lisp, liszt, lxref and fp; `learn.js`: learn; and the words of `commands.js`) keep their origins' terms: the Regents' BSD licence for the Berkeley code,
   and Caldera's licence for Ancient UNIX for what came from AT&T (lib.b, the units, spell and eign data), as each file notes.
-- **4.3BSD's /usr/lib texts and the programs' data** (`machines/bsd-1987/libdata.js`: the -ms, -me and -man macros and the
+- **4.3BSD's /usr/lib texts and the programs' data** (`examples/bsd-1987/libdata.js`: the -ms, -me and -man macros and the
   other files of /usr/lib/tmac and /usr/lib/ms, units' table, lib.b, diction's and explain's tables; `learndata.js`: learn's
   lessons; `tools.js`: style's and diction's dictionaries) are the distribution's own files, under the Regents' BSD licence for
   the Berkeley ones and Caldera's licence for Ancient UNIX for those from AT&T's UNIX/32V, with the notices kept in each file.
-  Berkeley Mail's `/usr/lib/Mail.help` and `/usr/lib/Mail.rc` (in `machines/bsd-1987/fs.js`) are the tape's too, under the
+  Berkeley Mail's `/usr/lib/Mail.help` and `/usr/lib/Mail.rc` (in `examples/bsd-1987/fs.js`) are the tape's too, under the
   Regents' BSD licence.
-- **The Multics sources the terminal draws on** (in `machines/multics-1981/`: `calendar.js`'s letters, from letseg_.alm;
+- **The Multics sources the terminal draws on** (in `examples/multics-1981/`: `calendar.js`'s letters, from letseg_.alm;
   `lang.js`'s diagnostics, from pl1_error_messages_ and fort_message_table; `runoff.js`, a port of RUNOFF's filling,
   adjusting and paging routines) keep the notices of Honeywell Information Systems, Honeywell Limited and MIT, and the
   permission Bull HN released the Multics sources with, quoted in each file: use, copying, changes and distribution for
   any purpose and without fee, provided the notices, the historical background and the permission appear, and the names
   of MIT, HIS, Bull and Bull HN are not used in advertising. RUNOFF's own notice also allows copying and use, but not
   selling it. The rest of each file is under the AGPL.
-- **Multics's info segments and Emacs documentation** (`machines/multics-1981/infosegs.js`: Multics MR12.8's info segments
+- **Multics's info segments and Emacs documentation** (`examples/multics-1981/infosegs.js`: Multics MR12.8's info segments
   dated 1980 or earlier, their own text with the dates in 1980's form; `emacsdoc.js`: the documentation MR12.8's Emacs
   12.10 shows for its commands, unchanged) carry no notice or licence in their files, and are not under the AGPL.
-- **VMS's help libraries and system files** (`machines/vms-1988/helplib.js`, `edthelp.js`, `mailhelp.js`, `phonehelp.js`
+- **VMS's help libraries and system files** (`examples/vms-1988/helplib.js`, `edthelp.js`, `mailhelp.js`, `phonehelp.js`
   and `anlrmshlp.js`: VAX/VMS V4.6's help libraries for DCL, EDT, MAIL, PHONE and ANALYZE/RMS_FILE; `blocks.js` and
   `blocks/`: the system disk's images and libraries, and SYSUAF.DAT) are, as each file says, DIGITAL's text and bytes,
   unchanged, read off a V4.6 system installed from the VAXVMS046A kit. No licence comes with them, and they are not
   under the AGPL.
-- **TOPS-20's help files** (`machines/tops20-1986/hlp.js`) are the .HLP files of DEC's TOPS-20 6.1 distribution and of
+- **TOPS-20's help files** (`examples/tops20-1986/hlp.js`) are the .HLP files of DEC's TOPS-20 6.1 distribution and of
   FORTRAN-20 V10, the text of DEC and of the programs' authors, unchanged, with the notices some of them carry
   (copyright Digital Equipment Corporation). No licence comes with them, and they are not under the AGPL.
-- **IRIX's manual entries and headers** (`machines/irix-1993/man.js`: IRIX 4.0.5's own preformatted manual entries, from
+- **IRIX's manual entries and headers** (`examples/irix-1993/man.js`: IRIX 4.0.5's own preformatted manual entries, from
   the 4.0.5 CD, and cc(1) from the 4.0.5F maintenance CD, as nroff printed them for Silicon Graphics, copyright Silicon
   Graphics, Inc.; `include.js`: the /usr/include headers of the IRIS Development Option for IRIX 4.0.5, each with its own
   notices, from Silicon Graphics, MIPS Computer Systems, AT&T and the Regents) come with no licence. Some of the headers
@@ -1100,8 +1210,8 @@ how. If you built the Debian machine's optional files, replace `_build/` as well
   interpreter, the robots in `hunt` and Conquest's scheduler, the five V7 games rewritten
   without source, Debian's `frotz`, `sl`, `cowsay`, `fortune` and `cmatrix` programs, the Apple's, the TRS-80's and the Commodores' BASICs and TRSDOS, the C128's READ program, and the bulletin board's doors) is under the AGPL with the rest.
   NetHack is the exception: its file, including the C library, file system and vt100 written for
-  its port, is under the NetHack General Public License, as the file says; `_build/build.sh` makes it, and its complete
-  source (the release, the patches and the translator) is in `_build/nethack/`. The table below sums up what each notice
+  its port, is under the NetHack General Public License, as the file says; `examples/linux/_build/build.sh` makes it, and its complete
+  source (the release, the patches and the translator) is in `examples/linux/_build/nethack/`. The table below sums up what each notice
   says and where the doubts are. It is a summary, not legal advice: if you publish the games,
   read the notices and decide for yourself, and remove any you are not comfortable with
   (see [Removing a game](#removing-a-game)).
@@ -1123,11 +1233,11 @@ how. If you built the Debian machine's optional files, replace `_build/` as well
 | Rogue | Rogue 5.4.4 | BSD licence, kept, with the notice for the parts based on the work of Nicholas J. Kisseberth | |
 | Zork I, II and III (DOS, Linux) | Infocom's story files, releases 119, 63 and 25 | MIT licence (Microsoft, 2025), kept | The licence covers the software, read here as including the story files; Zork is a trademark and the licence does not cover the name |
 | Zork I and II on the TRS-80 (releases 15 and 7, 1981) and CP/M (28 and 19, 1982), Zork I, II and III on the Apple IIe (88, 48 and 17, 1984) | Infocom's story files as sold, from The Obsessively Complete Infocom Catalog (eblong.com/infocom); the source and SHA-256 of each are in its file | No licence: Infocom's copyright, kept as period files | Microsoft's MIT release covers the final releases above, not these; Zork is a trademark |
-| Apple IIe: `GUESS`, `BAGELS`, `LANDER`, `KINGDOM` | New, for this terminal | AGPL, with the rest of `machines/` | |
+| Apple IIe: `GUESS`, `BAGELS`, `LANDER`, `KINGDOM` | New, for this terminal | AGPL, with the rest of `examples/` | |
 | C128: `HELLO`, `NICOMACHUS`, `ONE CHECK`, `BUZZWORD`, `DIAMOND`, `SINE WAVE` | *BASIC Computer Games* (1978), the listings Vintage BASIC carries | Public domain: on 15 June 2022 David Ahl placed everything he had written or edited in the public domain; the book credits each of these to him alone. Quoted in `games.js` | He asks that his work be used for educational and historical purposes and not for profit, which is a wish, not a condition. Only his own programs are used: the book's other games are other people's |
 | TRS-80: `BULLSEYE`, `BUZZWORD` | *BASIC Computer Games* (1978), the listings coding-horror/basic-computer-games carries | Public domain: on 15 June 2022 David Ahl placed everything he had written or edited in the public domain; the book credits both to him alone. Quoted in `disk.js` | He asks that his work be used for educational and historical purposes and not for profit, which is a wish, not a condition. Typed in as a Model III owner would: `RND(0)` for `RND(1)`, `CLEAR 500` in `BULLSEYE`, the titles centred in 64 columns |
-| TRS-80: `WORM` | New, for this terminal | AGPL, with the rest of `machines/` | |
-| The bulletin board: Star Haul, Deep Mine | New, for this terminal | AGPL, with the rest of `machines/` | |
+| TRS-80: `WORM` | New, for this terminal | AGPL, with the rest of `examples/` | |
+| The bulletin board: Star Haul, Deep Mine | New, for this terminal | AGPL, with the rest of `examples/` | |
 | VMS: Star Trek | SST2K 2.10 | BSD licence, kept | It descends from older programs whose authors' grant to relicense is not on record; Star Trek is a trademark |
 | VMS: Empire | Chuck Simmons's C Empire, in Walter Bright's VMS release | Simmons's Empire General Public License, kept, with Bright's statement | Bright calls it a copy of his copyrighted Empire, whose own sources are non-commercial |
 | VMS: Monster | Rich Skrenta's VAX Pascal | "You may freely copy, distribute and change Monster", kept | No warranty disclaimer |
