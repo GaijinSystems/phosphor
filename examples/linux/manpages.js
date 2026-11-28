@@ -3,7 +3,7 @@
    /var/cache/man/index.db), for man, whatis and apropos (mandb.js). Loaded when one of them first runs.
    The pages are the packages' own (each package's at the version the machine lists), kept as their roff sources; each is under
    its package's licence, given in /usr/share/doc/<package>/copyright on the machine. The sources, how they were captured and
-   the build are in this project's _build directory (_build/build.sh makes this file).
+   the build are in this project's examples/linux/_build directory (examples/linux/_build/build.sh makes this file).
    The rest: Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
    Z below: one archive, raw deflate in base64: a JSON head ({files: [[path, size]...], links: [[path, target]...], index: its
    length in bytes}), a newline, the index (rows of key, name, extension, section, kind, pointer and description, tab-separated),
