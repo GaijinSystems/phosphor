@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-11-28)
 
 The engine is the terminal; every machine is an example beside it, and a site's own machine has a folder of its own.
 
@@ -41,7 +41,7 @@ The engine is the terminal; every machine is an example beside it, and a site's 
 - In SET-UP's CONNECT, an entry of a site's `connectOffer` with its own `go()` is followed even for the machine that is
   on now, instead of "already on".
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-11-27)
 
 First public release of PHOSPHOR-9 as a template, split out of the single-file terminal
 behind gaijin.systems.
