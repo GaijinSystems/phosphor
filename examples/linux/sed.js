@@ -608,6 +608,7 @@ function sed(W){
           }
         }
       }catch(e){
+        if(e instanceof RangeError&&/Invalid (string|array) length/.test(e.message))e=new Bad("couldn't re-allocate memory"); /* a space grown past what the page holds: ck_realloc's panic, status 4 */
         if(!(e instanceof Bad))throw e;
         evErr('sed: '+e.m);status=4;panic=true;return finish();
       }

@@ -102,7 +102,7 @@ var USAGE=['Usage:  man [-cdwWtpr] [-M manpath] [-T macropackage] [section] titl
 function usage(){USAGE.forEach(function(l){P.typeLine(l,'err')});P.status(1)}
 function matcher(t,re){ /* a title: any case, with sh's * ? [...] or (-r) a regular expression; an un-suffixed title also finds its _att, _bsd, _mips and _sun entries */
   var x;
-  if(re){try{x=new RegExp('^(?:'+t+')$','i')}catch(e){return null}return function(b){return x.test(b)||x.test(b.replace(/_(att|bsd|mips|sun)$/,''))}}
+  if(re){try{x=P.safeRe('^(?:'+t+')$','i')}catch(e){return null} /* the visitor's pattern: the engine's matcher, which cannot freeze the page */return function(b){return x.test(b)||x.test(b.replace(/_(att|bsd|mips|sun)$/,''))}}
   try{x=P.globRe(t.toLowerCase())}catch(e){x=null}
   return function(b){b=b.toLowerCase();var s=b.replace(/_(att|bsd|mips|sun)$/,'');return x?x.test(b)||x.test(s):b===t.toLowerCase()||s===t.toLowerCase()};
 }

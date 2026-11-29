@@ -21,7 +21,8 @@ installed: 1984-01-01 09:00
 # machine that lists them, as V7 lists the files in its unix/ folder.
 unix:      no
 
-# login: no boots straight to the prompt; leave it out and the machine asks for a login (guest, as user: says).
+# login: no boots straight to the prompt; leave it out and the machine shows its login prompt and logs in by itself
+# as user: (guest).
 login:     no
 user:      guest
 home:      /home/guest
@@ -32,7 +33,7 @@ prompt:    "> "
 not found: %s? type help for the commands.
 
 # Lines on the glass before the machine starts: the terminal's own, then the machine's boot. A number after @
-# is how long to wait before the line, in milliseconds.
+# on a boot line is how long to wait after it, in milliseconds.
 == banner ==
 PHOSPHOR-9 VIDEO TERMINAL  ROM V1.07
 

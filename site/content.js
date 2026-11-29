@@ -1,4 +1,4 @@
-/* Your terminal's words: the welcome message, the about section and the letter.
+/* Your terminal's words: the welcome message, the about section, the letter and your SET-UP pages.
    The example text below is CC0 (public domain); replace it with your own. See README.md
    for the full list of sections and markup. Do not type a backtick, or a dollar sign
    followed by {, anywhere between the two backticks below. */

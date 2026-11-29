@@ -79,7 +79,7 @@ Con.prototype.key=function(ch){ /* after a key typed and echoed: the next output
 /* ---------- the directory ---------- */
 function user(){return st.user}
 function nodes(){return Object.keys(P.root.kids).filter(function(k){var n=P.root.kids[k];return n.type!=='d'&&k.charAt(0)!=='.'}).map(function(k){return P.root.kids[k]})}
-function name11(n){var s=P.fcb.name(n.name);return s.slice(0,8)+s.slice(9)}
+function name11(n){return P.fcb.name11(n.name)} /* a node's eleven-byte name (fcb.js) */
 function recs(n){ /* a program file kept only by its size counts by its size, not by bytes made up to fill it */
   if(!st.w.has(n)&&n.bin&&!E.hasBytes(n))return Math.ceil((P.fsize(n)||0)/128);
   return Math.ceil(data(n).length/128);

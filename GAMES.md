@@ -101,9 +101,8 @@ made): `BULLSEYE` (darts for up to 20 players) and `BUZZWORD` (phrases for repor
 *BASIC Computer Games*, and `WORM` (steer a worm round the screen in block graphics with the arrow keys), written
 for this terminal; and `ZORK1` and `ZORK2` at `TRSDOS Ready`, Infocom's releases sold at the end of 1981 (Zork I release 15, Zork II release 7).
 
-**MS-DOS and CP/M**: Zork I and Zork II, Infocom's own story files (on DOS the final releases, 119 and 63,
-with Zork III's 25; on CP/M the releases of 1982, 28 and 19) on an interpreter written for this terminal, and on DOS
-Zork III as well. On DOS, `CD \ZORK` then `ZORK1`, `ZORK2` or `ZORK3`, or
+**MS-DOS and CP/M**: Infocom's own story files on an interpreter written for this terminal: on DOS, Zork I, II and III
+in their final releases (119, 63 and 25); on CP/M, Zork I and II in the releases of 1982 (28 and 19). On DOS, `CD \ZORK` then `ZORK1`, `ZORK2` or `ZORK3`, or
 `C:\ZORK\ZORK1` from anywhere. On CP/M, `ZORK1` from user area 0, and `USER 3` then `ZORK2`. Zork III came out in
 September 1982, after the TRS-80's year and after the CP/M machine was set up, so neither has it.
 

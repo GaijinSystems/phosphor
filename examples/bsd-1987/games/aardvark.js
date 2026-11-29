@@ -2415,8 +2415,9 @@ P.command({names:['aardvark'],run:function(){
         l=yield* getline();
         name=l===''?'ddl.sav':l;
         if(c===4){ /* it saves, and that ends the run */
-          P.save('aardvark/'+name,{glob:glob,ob:objects.map(function(e){return [e.loc,e.cont,e.link].concat(e.props)}),demons:demons,fuses:fuses,turnc:turnc});
-          throw STOP;
+          if(P.save('aardvark/'+name,{glob:glob,ob:objects.map(function(e){return [e.loc,e.cont,e.link].concat(e.props)}),demons:demons,fuses:fuses,turnc:turnc}))throw STOP;
+          pr("Can't open save file\n"); /* one the browser would not keep: as one it cannot open, and it asks again */
+          continue;
         }
         s=P.saved('aardvark/'+name);
         if(s!==null)break;

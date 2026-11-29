@@ -85,9 +85,11 @@ P.command({names:['csh'],path:'/bin',noHelpFlag:true,
    first file of that name deciding. The engine runs a binary only by a command of its name, so each such name gets one here (sync),
    which runs the program, or what the name ran before when the file found first is not one of these. The programs themselves run in
    the 'a.out' command (cc.js), which loads with cc.js and f77.js the first time one runs ---------- */
-var AOUT={},AKEY='bsd-aout/',WRAPPED={};
+var AOUT={},AKEY='bsd-aout/',ASKEY='bsd-asm/',WRAPPED={};
+function hashOf(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)+s.length.toString(36)} /* a stored thing's name: by what it holds (cc.js's too) */
+function isAout(n){return !!n&&n.type==='f'&&!!n.bin&&typeof n.store==='string'&&n.store.indexOf(AKEY)===0} /* a file holding one of ours */
 function aoutObj(n){
-  if(!n||n.type!=='f'||!n.bin||typeof n.store!=='string'||n.store.indexOf(AKEY)!==0)return null;
+  if(!isAout(n))return null;
   if(Object.prototype.hasOwnProperty.call(AOUT,n.store))return AOUT[n.store];
   var o=P.saved(n.store);return o&&typeof o==='object'?(AOUT[n.store]=o):null;
 }
@@ -96,29 +98,30 @@ function aoutFind(word){ /* the file the word names, as csh finds it: null when 
   var r=P.pathFind(word,P.execOk);return r?r.n:null;
 }
 function aoutKeep(n,obj){ /* n becomes the a.out holding obj */
-  var j=JSON.stringify(obj),h=0;for(var i=0;i<j.length;i++)h=(h*31+j.charCodeAt(i))|0;
-  var k=AKEY+(h>>>0).toString(36)+j.length.toString(36);
+  var k=AKEY+hashOf(JSON.stringify(obj));
   AOUT[k]=obj;P.save(k,obj);
   n.body=null;n.bin=true;n.store=k;delete n.raw;delete n.unstripped;
-  tidy();sync();
+  tidy(true);
 }
-function tidy(){ /* a.outs and objects no file holds any more are not kept, nor what cc -S noted of assembly language no file holds
-                    (ASKEY and the text's hash, as cc.js's rememberAsm keeps it: the text starts as cc's does, LL0: or cc -g's .stabs) */
-  var ASKEY='bsd-asm/',used={},list=P.saved(AKEY+'list')||[];
-  walk(function(n){
-    if(n.bin){if(typeof n.store==='string'&&n.store.indexOf(AKEY)===0)used[n.store]=1;return}
+function tidy(wrap){ /* a.outs and objects no file holds any more are not kept, nor what cc -S noted of assembly language no file holds
+                        (ASKEY and the text's hash, as cc.js's rememberAsm keeps it: the text starts as cc's does, LL0: or cc -g's .stabs).
+                        wrap: sync() as well, in the same walk */
+  var used=Object.create(null),list=P.saved(AKEY+'list'),done=Object.create(null),keep=[];
+  if(!Array.isArray(list))list=[];
+  list=list.filter(function(k){return typeof k==='string'&&(k.indexOf(AKEY)===0||k.indexOf(ASKEY)===0)&&k!==AKEY+'list'}); /* only our own keys: a list changed in storage deletes nothing else */
+  walk(function(n,k){
+    if(n.bin){if(isAout(n)){used[n.store]=1;if(wrap&&k!=='a.out')aoutWrap(k)}return}
     var L=n.body;
-    if(Array.isArray(L)&&L.length&&(L[0]==='LL0:'||/^\t\.stabs\t/.test(L[0]))){var t=P.bytes(n),h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;used[ASKEY+(h>>>0).toString(36)+t.length.toString(36)]=1}
+    if(Array.isArray(L)&&L.length&&(L[0]==='LL0:'||/^\t\.stabs\t/.test(L[0])))used[ASKEY+hashOf(P.bytes(n))]=1;
   });
-  var keep=[];
-  list.concat(Object.keys(used)).forEach(function(k){if(keep.indexOf(k)>=0)return;if(used[k])keep.push(k);else{P.save(k,null);delete AOUT[k]}});
+  list.concat(Object.keys(used)).forEach(function(k){if(done[k])return;done[k]=1;if(used[k])keep.push(k);else{P.save(k,null);delete AOUT[k]}});
   P.save(AKEY+'list',keep);
 }
-function walk(f){ /* every file, however deep its directory (a list, not recursion: no depth is too deep); seen stops a loop */
+function walk(f){ /* f(n, its name) for every file, however deep its directory (a list, not recursion: no depth is too deep); seen stops a loop */
   var seen=new Set(),todo=[P.root];
   while(todo.length){
     var d=todo.pop();if(seen.has(d))continue;seen.add(d);
-    Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'&&n.kids&&n!==d)todo.push(n);else if(n.type==='f')f(n)});
+    Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'&&n.kids&&n!==d)todo.push(n);else if(n.type==='f')f(n,k)});
   }
 }
 function aoutWrap(name){
@@ -131,16 +134,7 @@ function aoutWrap(name){
   };
   P.cmds[name]=w;
 }
-function sync(){ /* a command for the name of each a.out in the file system */
-  (function walk(d,depth){
-    if(depth>40)return;
-    Object.keys(d.kids).forEach(function(k){
-      var n=d.kids[k];
-      if(n.type==='d'&&n.kids&&n!==d)walk(n,depth+1);
-      else if(n.type==='f'&&n.bin&&typeof n.store==='string'&&n.store.indexOf(AKEY)===0&&k!=='a.out')aoutWrap(k);
-    });
-  })(P.find('/',true),0);
-}
+function sync(){walk(function(n,k){if(isAout(n)&&k!=='a.out')aoutWrap(k)})} /* a command for the name of each a.out in the file system */
 /* csh's doexec and texec (sh.exec.c): each directory of path in turn is tried with execv; the first that fails for a reason other than
    ENOENT, as a file without x or a directory does with EACCES, is remembered, by the path it was tried as (the bare name for . or an
    empty entry), and when nothing ran pexerr prints that path and the error in place of "Command not found." */
@@ -149,11 +143,28 @@ function denied(word){
   var r=P.pathFind(word,function(n){return n.type==='d'||n.type==='f'&&!P.execOk(n)});
   return !r?null:r.dir==='.'?word:r.path;
 }
-P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync,tidy:tidy};
+P.bsdAout={obj:aoutObj,find:aoutFind,keep:aoutKeep,sync:sync,tidy:function(){tidy(false)},hash:hashOf,ASKEY:ASKEY};
 P.bsdBytes=function(n){return n.type==='d'?'':P.bytes(n)}; /* a file's bytes as read(2) gives them (a folder's: none), for the programs of progs.js, roff.js and ucb.js */
+/* what the programs of progs.js, ucb.js and tools.js open and read with */
+P.bsdIo={
+  readable:function(f){var n=P.named(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null}, /* open(f, 0): the file by its full name, if it may be read (unread() gives a locked stand-in for one its mode does not let you read) */
+  cannot:function(f){return P.named(f)?'Permission denied':P.why(f)}, /* perror() after readable() said no */
+  open:function(t){return Object.assign([t],{open:true})}, /* text with no newline after it: a prompt */
+  stdin:function(then){P.input([],function(L){then(P.joined(L))})}, /* the standard input, all of it */
+  reader:function(){ /* a line at a time from the pipe or the file given with <, else from the keyboard; null at the end or an interrupt */
+    var S=P.stdin();
+    return function(prompt,then){
+      if(!S){P.ask(prompt,function(l){then(l===P.INT?null:l)});return}
+      if(prompt)P.say(P.bsdIo.open(prompt));
+      var l=S.length?S.shift():null;P.queue(function(){then(l)});
+    };
+  }
+};
 P.setup(function(){
   setTimeout(sync,0); /* once the visitor's own files are back */
-  ['mv','cp','ln'].forEach(function(c){var f=P.cmds[c];if(f)P.cmds[c]=function(){var r=f.apply(this,arguments);P.queue(sync);return r}});
+  ['mv','cp','ln'].forEach(function(c){var f=P.cmds[c];if(f)P.cmds[c]=function(a){ /* sync when what it copies, moves or links is an a.out or a directory */
+    var go=Array.isArray(a)&&a.slice(0,-1).some(function(x){var n=P.find(x,true);return !!n&&(n.type==='d'||isAout(n))}),r=f.apply(this,arguments);
+    if(go)P.queue(sync);return r}});
   var fb=P.fallback;
   P.fallback=function(word,raw,args,typed){ /* a name no command has: an a.out found in PATH */
     if(aoutObj(aoutFind(word))){P.cmds['a.out'](args,raw,[word].concat(args),typed);return true}

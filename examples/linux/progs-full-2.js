@@ -5,9 +5,9 @@
 (function(P){
 'use strict';
 var D=P.debian,TE=D.TE,TD=D.TD;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function say(L){if(L.length)P.say(L)}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 function emit(u){if(!u.length)return;var L=P.lines(D.isText(u)?TD.decode(u):D.toBin(u));L.raw=!D.isText(u);P.say(L)} /* bytes to the standard output */
 function putBytes(path,u){var L=P.lines(D.isText(u)?TD.decode(u):D.toBin(u));if(!D.isText(u))L.raw=true;return P.writeFile(path,L,false)}
 function nodeBytes(n){return D.bytesOf(P.text(n))}

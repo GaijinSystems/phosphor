@@ -18,7 +18,8 @@
 (function(){
 'use strict';
 
-var HAS=Object.prototype.hasOwnProperty;
+var HAS=Object.prototype.hasOwnProperty,PFX='phosphor-9/'; /* PFX: what every key the terminal keeps in this browser starts with */
+var ASKED=(new URLSearchParams(location.search).get('machine')||'').toLowerCase(); /* the machine ?machine= names, if any */
 function has(o,k){return HAS.call(o,k)}
 var LOGIN_NAME=/^[a-z][a-z0-9_]{0,7}$/i;
 function lineOf(l){return Array.isArray(l)?l:[l,'']} /* a line is a string or [text,class,options] */
@@ -329,7 +330,7 @@ function setAlias(L,from,to,n){ /* a new alias replaces any with the same words.
 
 var STUBS=new WeakSet(); /* the definitions Phosphor.later made */
 var PH=window.Phosphor={
-  version:'1.0.0',
+  version:'2.0.1',
   upstream:'https://github.com/GaijinSystems/phosphor', /* default for the source command */
   texts:[],defs:[],hooks:[],seen:Object.create(null),catalog:Object.create(null),allowed:[],offered:[],machine:null,defaultMachine:null,early:[],
   content:function(s){var f=me();PH.texts.push({src:String(s),site:!f||/(^|\/)site\//.test(f)})}, /* settings and == sections == */
@@ -344,6 +345,7 @@ var PH=window.Phosphor={
       var e=m[k];
       if(!e||typeof e!=='object'){PH.early.push('machine "'+k+'" in '+(f||'the catalog')+' is not a {name, year, dir, files} entry: left out');return}
       if(live)e.live=true;
+      if(live&&PH.liveLate){PH.liveLate[k.toLowerCase()]=e;return} /* come after the boot started without it: kept aside, the catalog the running machine was chosen from stays as it is */
       PH.catalog[k.toLowerCase()]=e;
     });
   },
@@ -377,7 +379,7 @@ function notLoaded(){
   for(var i=0;i<S.length;i++){
     var f=S[i].getAttribute('src');
     if(S[i].hasAttribute('data-probe'))continue; /* live/live.js, which may well not be there: start() says what went wrong with it */
-    if(/(^|\/)(engine|machines|examples|live|site)\//.test(f)&&!/(^|\/)engine\/phosphor\.js$/.test(f)&&!PH.seen[f])L.push(f); /* only our own files: a page may carry others */
+    if(/(^|\/)(engine|examples|live|site)\//.test(f)&&!/(^|\/)engine\/phosphor\.js$/.test(f)&&!PH.seen[f])L.push(f); /* only our own files: a page may carry others */
   }
   return L;
 }
@@ -386,14 +388,17 @@ function notLoaded(){
    have to load first. The default is the site's own machine (registered by live/live.js), else the catalog's
    default:true, else its oldest. "machines:" lists what SET-UP's CONNECT offers (all: every one; unset: none);
    ?machine=name picks one of those, or any machine at all when the setting is unset. ---------- */
+/* A settings line, key: value, and a == section == head, read without patterns that go back over a long run of spaces */
+function keyVal(l){var t=l.trim(),c=t.indexOf(':');return c<0?null:[t.slice(0,c).trimEnd(),t.slice(c+1).trim()]} /* [key, value], trimmed, or null */
+function secHead(l){var t=l.trim();return t.length>=4&&t.slice(0,2)==='=='&&t.slice(-2)==='=='?t.slice(2,-2).trim():null} /* what is between the == and ==, or null */
 function setting(name){ /* one site setting, read early: settings end at a block's first == section == */
-  var v=null,re=new RegExp('^\\s*'+name+'\\s*:\\s*(.*?)\\s*$','i');
+  var v=null;
   PH.texts.forEach(function(t){
     if(!t.site)return;
     var L=t.src.split(/\r?\n/);
     for(var i=0;i<L.length;i++){
-      if(/^\s*==.*==\s*$/.test(L[i]))break;
-      var m=L[i].match(re);if(m)v=m[1];
+      if(secHead(L[i])!==null)break;
+      var m=keyVal(L[i]);if(m&&m[0].toLowerCase()===name)v=m[1];
     }
   });
   return v;
@@ -413,16 +418,27 @@ function pickMachine(){
   if(v&&want.indexOf(def)<0)want.push(def); /* the site's own machine is always on the line */
   PH.offered=want.sort(byYear);
   PH.allowed=v?PH.offered:all; /* unset: ?machine= may pick any machine at all */
-  var asked=(new URLSearchParams(location.search).get('machine')||'').toLowerCase();
-  PH.machine=PH.allowed.indexOf(asked)>=0?asked:def;
+  PH.machine=PH.allowed.indexOf(ASKED)>=0?ASKED:def;
   return PH.machine;
 }
 function probeLive(then){ /* live/live.js: the site's own machine, if it has one. Not there: nothing to say */
   if(document.querySelector('script[src="live/live.js"]')){then();return} /* the page loads it itself */
-  var el=document.createElement('script'),wait=setTimeout(fin,5000); /* a server that never answers: as if it were not there */
+  /* A file that is not there fires error, so the wait is for the file itself, however slow the line. Only a server that never
+     answers at all is given up on, after WAIT, and the boot goes on without it; should the file still come after that and bring
+     a machine, the page is loaded again, once (the flag in sessionStorage), to start on it */
+  var el=document.createElement('script'),WAIT=30000,RK=PFX+'live-reload',over=false,wait=setTimeout(function(){over=true;PH.liveLate=Object.create(null);then()},WAIT);
+  function flag(){try{return !!sessionStorage.getItem(RK)}catch(x){return true}} /* no sessionStorage: as if reloaded already */
+  function mark(){try{sessionStorage.setItem(RK,'1');return sessionStorage.getItem(RK)==='1'}catch(x){return false}} /* the flag written and read back: no reload without it, so none can repeat */
+  function unmark(){try{sessionStorage.removeItem(RK)}catch(x){}}
   function fin(e){
     clearTimeout(wait);el.onload=el.onerror=null;
-    if(e&&e.type==='load'&&!firstWith('live'))PH.early.push('live/live.js registered no machine (a stray ` or ${ inside it also stops it loading)');
+    var ok=!!(e&&e.type==='load'),live=firstWith('live');
+    if(over){ /* the boot has started without it */
+      if(ok&&Object.keys(PH.liveLate).length&&!(ASKED&&ASKED===PH.machine)&&!flag()&&mark())location.reload();
+      return;
+    }
+    unmark();
+    if(ok&&!live)PH.early.push('live/live.js registered no machine (a stray ` or ${ inside it also stops it loading)');
     then();
   }
   el.src='live/live.js';el.setAttribute('data-probe','');
@@ -470,26 +486,27 @@ var SS={};
 /* ---------- content (parsed from every Phosphor.content block, in load order) ---------- */
 var SITE=(location.hostname||'').toLowerCase(); /* the real server this page came from ('' when opened as a file) */
 var PROFILE=(function(){
-  var P={name:'OPERATOR',email:'',speed:1,upper:false,sound:true,protected:[],guestFiles:[],homes:'/usr',loginPrompt:'login: ',rootName:'root',rootPrompt:'# ',loginFailed:'Login incorrect',lsOwner:8,lsSize:8,mailNotice:'you have mail.',notFound:'%s: not found',
+  var P={name:'OPERATOR',email:'',speed:1,upper:false,sound:false,protected:[],guestFiles:[],homes:'/usr',loginPrompt:'login: ',rootName:'root',rootPrompt:'# ',loginFailed:'Login incorrect',lsOwner:8,lsSize:8,mailNotice:'you have mail.',notFound:'%s: not found',
     cord:{turns:7,desktop:0,width:18,thickness:3.2,gap:1.8,straight:7.35,sway:2.5},
     title:'',badge:'PHOSPHOR-9',year:CAT&&CAT.year||1979,installed:'',user:'guest',hostname:'',domain:'',source:'',prompt:'$ ',
-    offline:'the network is down.',off:[],machines:'',effects:'auto',
+    offline:'the network is down.',off:[],effects:'auto',
     welcome:null,about:[],mail:[],commands:[],files:[],dirs:[],man:Object.create(null),aliases:[],sec:Object.create(null),raw:Object.create(null),problems:[]};
   var secs=[];
   function yes(v){return !/^(no|false|off|0)$/i.test(v)}
-  var CL={turns:[1,40],desktop:[0,40],width:[6,80],thickness:[1,8],gap:[0,10],straight:[0,200],sway:[0,10]};
+  var CL={turns:[1,40],desktop:[0,40],width:[6,80],thickness:[1,8],gap:[0,10],straight:[0,200],sway:[0,10]},SPEED=[.1,10];
   function setKey(k,v){
     var ck=k.match(/^cord (\w+)$/);
     if(ck&&has(CL,ck[1])){var x=parseFloat(v),L=CL[ck[1]];if(!isNaN(x))P.cord[ck[1]]=Math.min(L[1],Math.max(L[0],x));return}
     if(k==='name'){if(v)P.name=v}
-    else if(/^(email|title|badge|installed|offline|machines)$/.test(k))P[k]=v;
+    else if(/^(email|title|badge|installed|offline)$/.test(k))P[k]=v;
+    else if(k==='machines'){} /* read before the machine is chosen (setting()) */
     else if(k==='machine')P.problems.push('machine: is no longer a setting: the machine is the one in live/, else the default; machines: lists what connect offers');
     else if(k==='homes'){if(/^\/[\w\/-]*$/.test(v))P.homes=v.replace(/\/+$/,'')} /* where home folders live */
-    else if(k==='speed'){var n=parseFloat(v);if(n>0)P.speed=n}
+    else if(k==='speed'){var n=parseFloat(v);if(n>0)P.speed=Math.min(SPEED[1],Math.max(SPEED[0],n))} /* clamped, as the cord's are: 0.00001 would type a character an hour */
     else if(k==='sound')P.sound=yes(v);
     else if(k==='uppercase')P.upper=yes(v);
     else if(k==='persist')P.persist=yes(v);             /* no: the visitor's file changes go at a reload, as a reboot */
-    else if(k==='destroy')P.destroy=yes(v);             /* yes: root may wreck the system as on the real one (rm -r /, a write onto the disk, a new file system), and it then fails to start until reinstalled */
+    else if(k==='destroy')P.destroy=yes(v);             /* yes: root may wreck the system as on the real one (rm -r /, a write onto the disk, a new file system), and it then fails to start until SET-UP's reset */
     else if(k==='teletype')P.teletype=yes(v);           /* a Teletype Model 33 instead of the glass, where the machine has one (V7) */
     else if(k==='effects'){var fx=v.toLowerCase();if(/^(auto|full|lite)$/.test(fx))P.effects=fx;else P.problems.push('effects: auto, full or lite')}
     else if(k==='protected')P.protected=P.protected.concat(paths(v));
@@ -538,11 +555,11 @@ var PROFILE=(function(){
     var cur=null; /* settings come first in each block, before its first == section == */
     text.src.replace(/\r/g,'').split('\n').forEach(function(raw){
       if(/^\s*#/.test(raw))return;
-      var h=raw.match(/^\s*==\s*(.*?)\s*==\s*$/);
-      if(h){cur={head:h[1],lines:[],site:text.site};secs.push(cur);return}
-      if(cur){cur.lines.push(raw.replace(/\s+$/,''));return}
-      var m=raw.match(/^\s*([a-z][a-z _-]*?)\s*:\s*(.*?)\s*$/i);if(!m)return;
-      setKey(m[1].toLowerCase().replace(/[\s_-]+/g,' '),m[2]);
+      var h=secHead(raw);
+      if(h!==null){cur={head:h,lines:[],site:text.site};secs.push(cur);return}
+      if(cur){cur.lines.push(raw.trimEnd());return}
+      var m=keyVal(raw);if(!m||!/^[a-z][a-z _-]*$/i.test(m[0]))return;
+      setKey(m[0].toLowerCase().replace(/[\s_-]+/g,' '),m[1]);
     });
   });
   P.teletype=!!(P.teletype&&CAT&&CAT.teletype); /* only a machine that had one offers it: the rest ignore it */
@@ -728,6 +745,7 @@ function aside(fn,job){ /* job: a background job's own queue (see the shell's st
   return h;
 }
 function pause(ms){return queue(function(){return sleep(ms)})}
+function wakeAll(){wakers.concat(SS.FGP?SS.FGP.wakers:[]).forEach(function(w){w()})} /* a signal's end to the sleeps and waits of the one queue and the foreground pipeline */
 /* The commands of a line, each with the steps it queues: a ^C that a shell's trap catches (or that bash's loops and lists go on after) ends
    only the command it reached, and the shell goes on with the next. KS: the ones running now, outermost first */
 var KS=[];
@@ -737,12 +755,14 @@ function deadline(ms,fired){ /* in a step: what it queues from now on (the progr
                                     a sleep or a read it is in ends, and the rest of its steps do not run; fired() then says what the status is.
                                     Call what this returns once it is all queued. Not in a background job or a pipeline's own queue: there it runs on */
   if(SS.ASIDE||!SS.inner)return function(){};
-  var end=ksOpen(),k=SS.inner.ks,over=false,t;
+  var end=ksOpen(),k=SS.inner.ks,over=false,t,fgAt=SS.FGP; /* fgAt: the foreground pipeline it runs in, if any: ^Z puts that aside */
   (function arm(left){t=setTimeout(left>2147483647?function(){arm(left-2147483647)}:function(){ /* setTimeout waits 2^31-1 ms (24.8 days) at most: a longer time in parts */
     if(over)return;
     k.dead=true;k.then=function(){fired()};
-    wakers.concat(SS.FGP?SS.FGP.wakers:[]).forEach(function(w){w()});
-    if(SS.READ){var ln=cursor.parentNode;finishRead(null);if(ln&&ln===out.lastElementChild)SS.OPEN=ln} /* what comes next goes on where the cursor was */
+    var j=fgAt&&fgAt.job,fg=!j||!!j.fg; /* still in the foreground: not a job ^Z stopped (or bg sent on); SS.inner is not set in a timer */
+    if(!j)wakeAll();else j.wakers.slice().forEach(function(w){w()}); /* a job's own sleepers, wherever it is now (a stopped one's sleep waits for its CONT) */
+    PROGS.slice().forEach(function(p){for(var q=p.ks;q;q=q.up)if(q===k){var h=p.S&&p.S.hold,off=!!(h&&h.off);p.end();if(off)SH.ttyGone(h);return}}); /* a full-screen program it started: the signal ends it (ncurses puts the terminal back), and the glass comes back; one ^Z had put aside dies there (timeout sends SIGCONT too), and the shell says its job is gone */
+    if(fg&&SS.READ){var ln=cursor.parentNode;finishRead(null);if(ln&&ln===out.lastElementChild)SS.OPEN=ln} /* what comes next goes on where the cursor was */
   },Math.min(left,2147483647))})(ms);
   return function(){queue(function(){over=true;clearTimeout(t)},2);end()};
 }
@@ -762,6 +782,8 @@ function actx(){
   if(!SND.ctx){
     var C=window.AudioContext||window.webkitAudioContext;if(!C)return null;
     var c=SND.ctx=new C(),n=(c.sampleRate*.03)|0,b=c.createBuffer(1,n,c.sampleRate),d=b.getChannelData(0);
+    c.addEventListener('statechange',function(){if(c.state==='running')unlocked()}); /* resume() starts it a moment after the gesture, however it was started */
+    if(c.state==='running')unlocked();
     for(var i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,6);
     SND.noise=b;
   }
@@ -771,11 +793,8 @@ function actx(){
 /* browsers refuse audio before a real user gesture, so the boot is silent;
    the first tap/key quietly starts the sound hardware */
 var GEST=['pointerdown','touchend','keydown','click'];
-function unlockAudio(){
-  if(!SND.clicks)return;
-  var c=actx();
-  if(c&&c.state==='running')GEST.forEach(function(t){document.removeEventListener(t,unlockAudio,true)});
-}
+function unlockAudio(){if(SND.clicks)actx()}
+function unlocked(){GEST.forEach(function(t){document.removeEventListener(t,unlockAudio,true)})} /* the hardware runs: no more to do at each key */
 GEST.forEach(function(t){document.addEventListener(t,unlockAudio,true)});
 function sndOn(){return SND.clicks&&SND.ctx&&(!TELE||!TELE.on||SND.ctx.state==='running')?SND.ctx:null} /* the sound hardware, when sound is on and it has started; the teletype's sounds only while it runs, or they would all come at once when it resumes */
 function noise(c,q){ /* the noise through a band-pass filter of width q and a gain, to the speaker: {s,f,g}, not started */
@@ -934,7 +953,9 @@ function afterglow(top,a,ms,force){
   g.style.setProperty('--a',a);g.style.animationDuration=ms+'ms';
   g.addEventListener('animationend',function(){g.remove()});
   glow.appendChild(g);
+  trim(glow,3); /* a hidden tab runs no animation, so none ends: the clears of a loop there would pile up copies of the glass */
 }
+function clearGlass(){afterglow(term.scrollTop,.55,900,true);out.textContent='';log.textContent=''} /* clear, ESC c: the glass fades out empty */
 function scrollBottom(){
   var b=term.scrollTop;term.scrollTop=term.scrollHeight;
   if(term.scrollTop-b>1)afterglow(b,.38,460);
@@ -1075,6 +1096,14 @@ function vtLine(s,old,col,data){
   VTS={b:b,u:u,rv:rv,bl:bl,G:G,gl:gl};
   return {s:S.join('\n'),k:k,col:col,end:L.length,clear:clr};
 }
+function lineFrame(d,o){ /* a line's margins and its link (typeLine, SET-UP's pages): indent, a left margin for the whole line; hang, more for
+                              its wrapped rows only; href, the link its text goes in, which this gives back (else the line itself) */
+  if(o.indent||o.hang){d.style.paddingLeft=((o.indent||0)+(o.hang||0))+'ch';if(o.hang)d.style.textIndent=(-o.hang)+'ch'}
+  if(!o.href)return d;
+  var a=document.createElement('a');a.href=o.href;
+  if(!/^mailto:/i.test(o.href)){a.target='_blank';a.rel='noopener'}
+  d.appendChild(a);return a;
+}
 function shownText(d){var s='';d.childNodes.forEach(function(n){if(n!==cursor)s+=n.textContent});return s} /* the text a line on the glass shows, the cursor left out */
 function typeLine(text,cls,cb,opt){
   opt=opt||{};
@@ -1103,24 +1132,22 @@ function typeLine(text,cls,cb,opt){
     if(!TELE.on&&!PROFILE.noUnix&&!opt.href&&(VTCTL.test(text=String(text))||/[\u0001-\u0005]/.test(text)&&isData(text)||more&&more.vtCol!==undefined||vtOn())){
       var was=more?shownText(more):'';
       var base=was.lastIndexOf('\n')+1;vt=vtLine(text,was.slice(base),more?more.vtCol:undefined,!!opt.raw||isData(text));
-      if(vt.clear){afterglow(term.scrollTop,.55,900,true);out.textContent='';log.textContent='';more=null}
+      if(vt.clear){clearGlass();more=null}
       else if(more&&base+vt.k<was.length)keep=was.slice(0,base+vt.k); /* the open line is written over from there */
       text=vt.s+(!opt.open&&/\n$/.test(vt.s)?' ':''); /* a last row left empty still shows */
     }
     if(keep!==null){Array.from(more.childNodes).forEach(function(n){if(n!==cursor)n.remove()});more.appendChild(document.createTextNode(keep))}
-    var d=more||document.createElement('div'),host=d;if(vt&&opt.open&&vt.col!==vt.end)d.vtCol=vt.col;else delete d.vtCol;SS.OPEN=null;if(more&&JOIN===more)JOIN=null;d.opening=!!opt.open; /* opening: what is going out now leaves the line open */
+    var d=more||document.createElement('div');if(vt&&opt.open&&vt.col!==vt.end)d.vtCol=vt.col;else delete d.vtCol;SS.OPEN=null;if(more&&JOIN===more)JOIN=null;d.opening=!!opt.open; /* opening: what is going out now leaves the line open */
     if(!more)d.className='line'+(cls?' '+cls:'')+(opt.row?' row':'');
-    /* indent: left margin for the whole line; hang: extra margin for wrapped continuation lines only */
-    if(opt.indent||opt.hang){d.style.paddingLeft=((opt.indent||0)+(opt.hang||0))+'ch';if(opt.hang)d.style.textIndent=(-opt.hang)+'ch'}
-    if(opt.href){host=document.createElement('a');host.href=opt.href;
-      if(!/^mailto:/i.test(opt.href)){host.target='_blank';host.rel='noopener'}d.appendChild(host)}
+    var host=lineFrame(d,opt);
     var pre=opt.pre?UP(opt.pre):'',t=document.createTextNode(pre);host.appendChild(t);
     if(more)d.appendChild(cursor);else     if(above&&!above.cut)out.insertBefore(d,above);else if(above)out.appendChild(d);else{d.appendChild(cursor);out.appendChild(d)} /* below a read that goes on in a line cut short: the carriage stayed there */
     trim(out,240);
     var at=host===d&&!above?cursor:null; /* new text goes before the cursor; a link has no cursor inside it, nor a line typed above */
     var sp=opt.speed||1,i=0,crlf=false,col=TELE.on?(more?d.textContent.length-(cursor.parentNode===d?cursor.textContent.length:0):(opt.indent||0)+pre.length):0; /* col: where the teletype's carriage is */
     function here(){return at&&at.parentNode===host?at:null} /* a prompt that came up meanwhile has the cursor now */
-    function step(){try{step1()}catch(e){res();throw e}}
+    var busy=false,again=false; /* a step that goes straight on to the next (a mark, a ^Z's rest) loops here: a line of thousands of them never runs out of stack */
+    function step(){if(busy){again=true;return}busy=true;try{do{again=false;step1()}while(again)}catch(e){res();throw e}finally{busy=false}}
     function step1(){
       if(gone()){res();return}
       if(HOLD){held=step;return}
@@ -1360,6 +1387,7 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
   h.kill=function(){S.close()};h.out=true;
   redraw=redraw||onResize;
   var said='',T=[],S={
+    hold:h, /* its hold on the terminal: off while ^Z has put it aside (the shell's job keeps it as its tty) */
     rows:24,cols:80,
     pan:function(want,max,cx){ /* the first column shown of content wider than the glass: want (where the program follows the cursor)
       unless the visitor has dragged the view aside. max: the furthest it goes; cx: the cursor's column in the content, -1 if not in it */
@@ -1464,7 +1492,7 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
     S.cols=Math.max(20,cw>0?Math.floor(w/cw+.01):80);
     S.rows=Math.max(5,Math.floor(h/lh+.01));
   }
-  function size(){follow();measure();if(onResize&&SS.KEYS)onResize()}
+  function size(){if(h.off)return;follow();measure();if(onResize&&SS.KEYS)onResize()} /* put aside (^Z): it measures again when it comes back (show) */
   function again(){if(SS.KEYS&&redraw)redraw()}
   function follow(){U=-1;drag=null;cancelAnimationFrame(glide)}
   function to(u){ /* the view dragged to column u */
@@ -1508,14 +1536,18 @@ function fullscreen(keys,onResize,redraw){ /* redraw: draws it again as it is (t
   if(window.visualViewport)visualViewport.addEventListener('resize',size); /* a phone keyboard opening or changing height */
   return S;
 }
+var PROGS=[]; /* the full-screen programs running, each with the command (ksOpen) it belongs to */
 function program(make,o){ /* a full-screen program: make(S,done) returns its {feed,draw}, and resize if that differs from draw.
    o.all: it gets every key (see fullscreen); o.tty: its name, and it refuses a pipe; o.fit: [cols,rows] it is fitted to before make and at each resize (o.min, o.clamp as S.fit) */
   o=o||{};
   if(o.tty&&SS.SINK){typeLine(o.tty+': needs a terminal','err');return}
-  var who=SS.CURRENT,crashed=false;
+  var who=SS.CURRENT,crashed=false,ks=SS.inner&&SS.inner.ks||null;
   queue(function(){
-    return new Promise(function(res){
-      var V,S;
+    return new Promise(function(fin){
+      var V,S,me={ks:ks,end:function(){if(S.onKill)try{S.onKill()}catch(e){console.error(e)}S.close();res()}}; /* S.onKill: what the program has to put right when a signal ends it */
+      function res(){var i=PROGS.indexOf(me);if(i>=0)PROGS.splice(i,1);fin()}
+      Object.defineProperty(me,'S',{get:function(){return S}}); /* its screen: deadline asks whether ^Z has put it aside */
+      PROGS.push(me); /* while it runs: a deadline (timeout(1)) that started it can end it */
       function crash(e){if(crashed)return;console.error(e);crashed=true;S.close();res()} /* never leave a dead screen up */
       function fit(){if(o.fit)S.fit(o.fit[0],o.fit[1],o)}
       var kf=function(k){try{V.feed(k)}catch(e){crash(e)}};kf.all=!!o.all; /* o.all: Home, End, Delete, Insert, F1 to F12 and Alt keys too */
@@ -1609,6 +1641,14 @@ var NSEQ=0,BOOTSEQ=Infinity; /* each name made or removed counts one; BOOTSEQ: t
 var ROOT=mk('d','',{owner:'root',date:SD});ROOT.parent=ROOT;
 function parts(p){return p.split('/').filter(Boolean)}
 SS.HASLATER=false; /* some file's text comes with a program that loads only when first run (the shell's laterText) */
+function walkTree(top,at,fn){ /* fn(node, path, name, folder) for each name in folder top (at: its path) and on down, each before what is in it, in the
+                                  order the names come; fn gives the path to go into a folder with, or null. A stack of its own: folders thousands deep do
+                                  not exhaust the browser's */
+  var S=[];
+  function kids(d,p){var K=Object.keys(d.kids);for(var i=K.length-1;i>=0;i--)S.push([d.kids[K[i]],p+'/'+K[i],K[i],d])}
+  kids(top,at);
+  while(S.length){var e=S.pop(),q=fn(e[0],e[1],e[2],e[3]);if(q!=null)kids(e[0],q)}
+}
 function put(abs,type,o){ /* create a node, making any missing parent folders */
   var s=parts(PROFILE.fold(abs)),n=ROOT,i,k;
   if(o&&o.later)SS.HASLATER=true;
@@ -1630,11 +1670,10 @@ function norm(p){ /* absolute path; handles ~, . and .. */
     p=(typeof dq==='string'?PROFILE.fold(dq):p.replace(/^[a-z]:/i,'')).replace(/\\/g,'/');
   }
   if(PROFILE.noUnix&&(p==='~'||p.slice(0,2)==='~/'))p=ST.home+p.slice(1); /* the Unix shells work ~ out themselves, where they had it */
-  var s=p.charAt(0)==='/'?[]:parts(ST.cwd);
-  parts(p).forEach(function(x){if(x==='..')s.pop();else if(x!=='.')s.push(x)});
-  return '/'+s.join('/');
+  return dots(p.charAt(0)==='/'?[]:parts(ST.cwd),p);
 }
-function pathOf(n){var s=[];while(n!==ROOT){s.unshift(n.name);n=n.parent}return '/'+s.join('/')}
+function dots(s,p){parts(p).forEach(function(x){if(x==='..')s.pop();else if(x!=='.')s.push(x)});return '/'+s.join('/')} /* p's names onto s, with . and .. worked out */
+function pathOf(n){var s=[];while(n!==ROOT){s.unshift(n.name);n=n.parent}return '/'+s.join('/')} /* a node in the tree; ownPath for one that may have been taken out of it */
 function find(p,exact,locks,nofollow,hops){ /* node or null; nobody gets through a locked folder, nor one whose mode keeps them from searching it.
                            exact (for building the tree): locks ignored, unless locks. A name is only that name: cat photo01 does not
                            find photo01.pic (the machines with default extensions, DOS, CP/M, VMS, TOPS-20, add them themselves). A symbolic link on the way is
@@ -1774,7 +1813,7 @@ function brk(p,i,bs){ /* the [...] at p[i] as a RegExp: {src, end: where its ] i
   for(var first=true;j<p.length;j++,first=false){
     var c=p.charAt(j);
     if(c===']'&&!(first&&bash))return {src:neg?'[^'+o+']':o?'['+o+']':'(?!)',end:j};
-    if(bash&&c==='['&&(m=/^\[:(\w+):\]/.exec(p.slice(j)))){o+=POSIXCL[m[1]]||'';j+=m[0].length-1;continue}
+    if(bash&&c==='['&&(m=/^\[:(\w+):\]/.exec(p.slice(j)))){o+=has(POSIXCL,m[1])?POSIXCL[m[1]]:'';j+=m[0].length-1;continue} /* has: [:constructor:] is no class */
     if(bs&&c==='\\'&&j+1<p.length)c=p.charAt(++j);
     if(p.charAt(j+1)==='-'&&j+2<p.length&&p.charAt(j+2)!==']'){
       var hi=p.charAt(j+2);j+=2;
@@ -1963,7 +2002,7 @@ function longRow(name,n,grp){ /* grp: 4.3BSD's ls -g, the group after the owner 
 function row(l,v){var d=Math.max(2,20-l.length);return l+' \u0003'+'.'.repeat(d)+'\u0004 '+v} /* dot leader squeezes on narrow glass */
 
 /* ---------- commands: the machine's (Phosphor.command), text commands from the content ---------- */
-var CMDS=Object.create(null),PATHS={},NOH={},HELP=[],STUB=Object.create(null); /* STUB: the names whose definition is a Phosphor.later stub (a machine may wrap the entry, or the definition's run) */
+var CMDS=Object.create(null),PATHS=Object.create(null),NOH=Object.create(null),HELP=[],STUB=Object.create(null); /* STUB: the names whose definition is a Phosphor.later stub (a machine may wrap the entry, or the definition's run) */
 var MAN=Object.create(null);
 function page(names,what,syn,desc,bugs,sec){
   var F=function(L){return (L||[]).map(function(l){return Array.isArray(l)?[PROFILE.fill(l[0])].concat(l.slice(1)):PROFILE.fill(l)})};
@@ -2089,37 +2128,38 @@ PH.runLater=function(files,def,a,raw,w){
    or writes (a game's save, rogue/scores) is noted in a list of that machine's own (id/keys), so the power button's reset
    can clear exactly one machine's things, or every machine's. */
 var SETKEYS=['fill','effects','teletype','sound'],MID=PH.machine||'terminal',IKEY=MID+'/keys',IDX=null,RESETTING=false;
+var KSUF=(function(){var d=location.pathname.replace(/[^\/]*$/,'');return d==='/'?'':':'+d})(); /* after a machine's files key: sites sharing one host keep apart by their folder */
 function keyOwner(k){var f=String(k).split('/')[0];return has(PH.catalog,f)||f==='terminal'?f:null}
 function keyList(id){ /* the keys noted as machine id's */
-  var s=null;try{s=JSON.parse(localStorage.getItem('phosphor-9/'+id+'/keys'))}catch(e){}
+  var s=null;try{s=JSON.parse(localStorage.getItem(PFX+id+'/keys'))}catch(e){}
   return Array.isArray(s)?s.filter(function(x){return typeof x==='string'}):[];
 }
 function noteKey(k){
   k=String(k);
-  if(SETKEYS.indexOf(k)>=0||keyOwner(k))return;
+  if(RESETTING||SETKEYS.indexOf(k)>=0||keyOwner(k))return; /* RESETTING: a read after the reset writes no list back */
   if(!IDX)IDX=new Set(keyList(MID));
   if(IDX.has(k))return;
   IDX.add(k);
-  try{localStorage.setItem('phosphor-9/'+IKEY,JSON.stringify(Array.from(IDX)))}catch(e){}
+  try{localStorage.setItem(PFX+IKEY,JSON.stringify(Array.from(IDX)))}catch(e){}
 }
-function storedKeys(){ /* every key the terminal has in this browser, without the phosphor-9/ */
+function storedKeys(){ /* every key the terminal has in this browser, without the PFX */
   var L=[];
-  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf('phosphor-9/')===0)L.push(k.slice(11))}}catch(e){}
+  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(PFX)===0)L.push(k.slice(PFX.length))}}catch(e){}
   return L;
 }
 function resetKeys(all,settings){ /* what a reset clears: this machine's things or every machine's, and the settings if asked */
-  var d=location.pathname.replace(/[^\/]*$/,''),suf=d==='/'?'':':'+d,mine=new Set(keyList(MID));
+  var mine=new Set(keyList(MID));
   return storedKeys().filter(function(k){
     if(SETKEYS.indexOf(k)>=0)return settings;
     var m=k.match(/^[^\/]+\/(?:files|damage)(:.*)?$/);
-    if(m&&(m[1]||'')!==suf)return false; /* another site's files on the same host, in another folder */
+    if(m&&(m[1]||'')!==KSUF)return false; /* another site's files on the same host, in another folder */
     if(all)return true;
     var o=keyOwner(k);
     return o?o===MID:mine.has(k);
   });
 }
 function resetStore(all,settings){
-  resetKeys(all,settings).forEach(function(k){try{localStorage.removeItem('phosphor-9/'+k)}catch(e){}});
+  resetKeys(all,settings).forEach(function(k){try{localStorage.removeItem(PFX+k)}catch(e){}});
   RESETTING=true;KEEP=false; /* and nothing is saved again on the way out */
 }
 var GONE=Symbol('HOME unset'),ENV=Object.assign(Object.create(null),{PATH:':/bin:/usr/bin',TERM:'p9',[GONE]:false}),CSHV=Object.create(null),CSHW=Object.create(null); /* CSHV: csh's own variables, from set */
@@ -2129,12 +2169,12 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
   setPrompt:function(f){SS.promptFn=f},readKey:readKey,oops:oops,oopsW:oopsW,tryHelp:tryHelp,shvars:CSHV,shwords:CSHW,
   /* what a game keeps between visits, in this browser only; false or null when the browser refuses. Each key a machine
      reads or writes is noted as that machine's (noteKey), so the power button's reset can clear it */
-  saved:function(k){var v;try{v=JSON.parse(localStorage.getItem('phosphor-9/'+k))}catch(e){return null}if(v!==null)noteKey(k);return v},
+  saved:function(k){var v;try{v=JSON.parse(localStorage.getItem(PFX+k))}catch(e){return null}if(v!==null)noteKey(k);return v},
   save:function(k,v){
     if(RESETTING)return false; /* the reset has cleared the storage: nothing goes back before the reboot */
     try{
-      if(v===null)localStorage.removeItem('phosphor-9/'+k);
-      else{localStorage.setItem('phosphor-9/'+k,JSON.stringify(v));noteKey(k)}
+      if(v===null)localStorage.removeItem(PFX+k);
+      else{localStorage.setItem(PFX+k,JSON.stringify(v));noteKey(k)}
       return true;
     }catch(e){return false}
   },
@@ -2145,8 +2185,7 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
     say(lines||[]);
     queue(function(){
       return new Promise(function(){
-        term.classList.remove('idle');
-        $('#crt').classList.add('off');
+        crtOff();
         SS.KEYS=function(){location.reload()};
       });
     });
@@ -2223,26 +2262,18 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
   aliases:PROFILE.aliases.slice(),setAlias:setAlias,unquote:unquote,has:has,lineOf:lineOf,kMark:kMark,
   say:say,typeLine:typeLine,pause:pause,queue:queue,aside:aside,asideNow:function(){return !!SS.ASIDE},typed:function(){return kb?kb.value:''},sleep:sleep,click:click,load:load,
   sound:function(on){if(on===undefined)return SND.clicks;if(on&&!actx())return false;SND.clicks=!!on;PH.save('sound',SND.clicks===PROFILE.sound?null:SND.clicks);return true}, /* remembered in this browser */
-  find:find,named:named,may:may,mayWrite:mayWrite,unwritable:unwritable,access:access,octMode:octMode,modeBits:modeBits,modeText:modeText,unread:unread,shut:shut,why:whyNot,modeOf:modeOf,norm:norm,put:put,home:home,pathOf:pathOf,body:body,fsize:fsize,efsDir:efsDir,afterPrompt:afterPrompt,longRow:longRow,
+  find:find,named:named,may:may,mayWrite:mayWrite,unwritable:unwritable,access:access,octMode:octMode,modeBits:modeBits,modeText:modeText,unread:unread,shut:shut,why:whyNot,modeOf:modeOf,norm:norm,put:put,pathOf:pathOf,body:body,fsize:fsize,efsDir:efsDir,afterPrompt:afterPrompt,longRow:longRow,
   root:ROOT,fileDate:FD,systemDate:SD,
   ctime:ctime,dateLine:dateLine,short:short,now:now,p2:p2,days:DAYS,months:MONS,zoneNum:zoneNum,mailSent:mailSent,tz:tz,row:row,manPage:manPage,fill:PROFILE.fill,
-  clear:function(){queue(function(){afterglow(term.scrollTop,.55,900,true);out.textContent='';log.textContent=''})},
-  atPrompt:function(){return !!SS.bufNode&&SS.MODE==='shell'&&!SS.READ&&!SS.KEYS&&term.classList.contains('idle')}, /* the shell is waiting at its prompt, with nothing running */
-  takePrompt:function(fn,keep){ /* the terminal taken from the shell's waiting prompt (false if it is not waiting): what was typed there goes (keep: stays on its line),
-                                   and fn runs in a step of its own. The shell prompts again only when told to (promptBack) */
-    if(!PH.atPrompt())return false;
-    if(!keep)setBuf('');
-    leavePrompt();SS.MODE=null;
-    if(fn)queue(fn);
-    return true;
-  }
+  clear:function(){queue(clearGlass)},
+  atPrompt:function(){return !!SS.bufNode&&SS.MODE==='shell'&&!SS.READ&&!SS.KEYS&&term.classList.contains('idle')} /* the shell is waiting at its prompt, with nothing running */
 });
 /* ---------- a machine wrecked (destroy: yes) ----------
    Where the machine opts in, root may do what really wrecked it: rm -r /, a write onto the disk, a new file system over the
    root. The machine says what happens (its hooks below); what the engine keeps is a word of its own in this browser, next
    to the visitor's files (state, mark), which the machine reads at the next start. Until it is put right the machine does
    not come up: boot(), when it says so, takes the start over and the engine shows no login. Clearing the browser's data for
-   the site, or the machine's own recovery (reinstall), brings it back as it came: the site's files there, the visitor's gone.
+   the site, or SET-UP's reset, brings it back as it came: the site's files there, the visitor's gone.
    Hooks a machine sets in its setup, all optional:
      boot()         at each start, after the terminal's self-test: true when the machine has taken the start over
      fails()        true when boot() will take the next start over, asked before it (a start program then has none); no side effects
@@ -2252,15 +2283,15 @@ Object.assign(PH,{ /* what commands and machine hooks may use */
                     true when the machine has used it, and nothing else then sees it
      mounts         the folders other file systems are mounted on: rm -r takes what is in them, but not the folder
      virtual        those of them whose file system is the kernel's own (/proc): rm -r takes nothing there
-   and what it may call: state(), mark(o), wipe(keep), waitKey(ms), bootLines(pick), resume(pick), reinstall(). */
+   and what it may call: state(), mark(o), wipe(keep), waitKey(ms), bootLines(pick), resume(pick). */
 var WKEY=null,WRECKED=false; /* where the word is kept: the files' key with damage in place of files. WRECKED: the machine has the start, and nothing it does changes the files, so none are kept (the browser's data cleared meanwhile stays cleared) */
 PH.wreck={on:!!PROFILE.destroy,boot:null,fails:null,disk:null,lost:null,ctrl:null,mounts:[],virtual:[],
   state:function(){ /* what the machine has kept of its damage, or null */
-    if(!PROFILE.destroy||!WKEY)return null;
+    if(!WKEY)return null; /* set only where destroy: is */
     var s=PH.saved(WKEY);return s&&typeof s==='object'&&!Array.isArray(s)?s:null;
   },
   mark:function(o){ /* add to it */
-    if(!PROFILE.destroy||!WKEY)return null;
+    if(!WKEY)return null;
     var s=Object.assign(PH.wreck.state()||{},o);PH.save(WKEY,s);return s;
   },
   wipe:function(keep){ /* the disk as the running system now finds it: nothing on it but what keep names at the top (a file system of another kind there, /proc) */
@@ -2275,13 +2306,7 @@ PH.wreck={on:!!PROFILE.destroy,boot:null,fails:null,disk:null,lost:null,ctrl:nul
     });
   },
   bootLines:function(pick){bootLines(pick)}, /* the boot section's lines: pick(text) false leaves one out, null stops there */
-  resume:function(pick){WRECKED=false;bootLines(pick);afterBoot()}, /* the machine has come up after all: the rest of its boot lines (pick), the login and the shell */
-  reinstall:function(){ /* installed afresh: the damage and the visitor's files forgotten, and the machine started again */
-    KEEP=false;
-    if(WKEY)PH.save(WKEY,null);
-    PH.save(FKEY,null);
-    location.reload();
-  }};
+  resume:function(pick){WRECKED=false;bootLines(pick);afterBoot()}, /* the machine has come up after all: the rest of its boot lines (pick), the login and the shell */};
 if(PH.saved('fill'))document.documentElement.classList.add('fill');
 TELE.on=TELE.ok&&PH.saved('teletype')===true;
 var fxSaved=PH.saved('effects');FX.mode=/^(auto|full|lite)$/.test(fxSaved)?fxSaved:PROFILE.effects;fxApply();
@@ -2309,7 +2334,7 @@ var SHDEF={ /* what the terminal takes for what a shell leaves out */
   bashy:function(){return false},V7SH:function(){return false},aliasing:function(){return false},control:function(){return false},
   pipeWait:function(){return false},pipeBroke:function(){return true},ttyWant:function(){return false},
   stopWait:function(){return Promise.resolve()},ttyStop:function(){return Promise.resolve(false)},
-  procGet:function(){return null},procPut:function(){},intTrap:function(){},trapRun:function(){},signal:function(){},tstp:function(){},
+  procGet:function(){return null},procPut:function(){},ttyGone:function(){},intTrap:function(){},trapRun:function(){},signal:function(){},tstp:function(){},
   BSH:[],TRAPSTK:[]};
 /* K: what the shell uses of the terminal (see above). Internal, may change. */
 var K={SS:SS,PH:PH,ST:ST,ENV:ENV,GONE:GONE,ROOT:ROOT,PROFILE:PROFILE,CSHV:CSHV,TH:TH,TELE:TELE,CMDS:CMDS,V7:V7,PATHS:PATHS,
@@ -2320,6 +2345,7 @@ var K={SS:SS,PH:PH,ST:ST,ENV:ENV,GONE:GONE,ROOT:ROOT,PROFILE:PROFILE,CSHV:CSHV,T
   aside:aside,zEcho:zEcho,atCursor:atCursor,owns:owns,letGo:letGo,wakeList:wakeList,leavePrompt:leavePrompt,
   deepSay:deepSay,sleep:sleep,safeFresh:safeFresh,ksOpen:ksOpen,ask:ask,ttFree:ttFree,keepFiles:keepFiles,
   sayFull:sayFull,showPrompt:showPrompt,put:put,readLine:readLine,passwd:passwd,colonRows:colonRows};
+var KEEP=PH.keepsFiles=PROFILE.persist!==false&&!(CAT&&CAT.saves==='own'); /* the visitor's files are kept in this browser (persist:, unless the machine keeps its own): engine/export.js's FILES key */
 var SH=null; /* the shell: what the terminal calls of it */
 try{SH=PH.shellFactory?PH.shellFactory(K):null}catch(e){console.error(e);PROFILE.problems.push('the shell did not start: '+e.message)}
 var NOSYS=!SH||typeof SH!=='object'; /* no shell: nothing to log in to */
@@ -2329,10 +2355,11 @@ PH.hooks.forEach(function(fn){
 });
 SS.ENV0=Object.assign(Object.create(null),ENV); /* the environment a login starts with */
 put(ST.home,'d',{owner:OWNER});
-PROFILE.dirs.forEach(function(d){put(home(d),'d')});
-PROFILE.files.forEach(function(f){put(home(f.name),'f',{body:f.body})});
+function siteAt(p){return dots([],home(p))} /* a site's == file: == or == dir: == name, its . and .. worked out (from the home) */
+PROFILE.dirs.forEach(function(d){put(siteAt(d),'d')});
+PROFILE.files.forEach(function(f){put(siteAt(f.name),'f',{body:f.body})});
 PROFILE.protected.forEach(function(p){
-  var dir=/\/$/.test(p),abs=home(p.replace(/\/+$/,'')),ex=find(abs,true); /* exact: an item inside a locked folder is still found */
+  var dir=/\/$/.test(p),abs=siteAt(p.replace(/\/+$/,'')),ex=find(abs,true); /* exact: an item inside a locked folder is still found */
   if(ex&&ex!==ROOT)ex.prot=true;
   else put(abs,dir?'d':'f',{prot:true,size:dir?0:/\.pic$/.test(abs)?16384:2048});
 });
@@ -2347,9 +2374,8 @@ if(OWNED&&OWNER!==ST.user)(function(){
     n.mode=n.type==='d'?(n.prot?'dr-x------':'dr-xr-xr-x'):n.prot?'-r--------':'-r--r--r--';
     if(imm&&IMM)n.ro=true;
   }
-  (function walk(d,at){Object.keys(d.kids).forEach(function(k){
-    var n=d.kids[k],p=at+'/'+k;
-    if(seen.has(n))return;
+  walkTree(H,ST.home,function(n,p,k){
+    if(seen.has(n))return null;
     seen.add(n);
     if(n.owner===OWNER&&!n.mode&&!n.dev){
       if(!n.prot&&G.some(function(g){return p===g||p.indexOf(g+'/')===0})){
@@ -2358,19 +2384,18 @@ if(OWNED&&OWNER!==ST.user)(function(){
       }
       else ro(n,true);
     }
-    if(n.type==='d')walk(n,p);
-  })})(H,ST.home);
+    return n.type==='d'?p:null;
+  });
   H.owner=ST.user;
   var own=PROFILE.home?null:find(PROFILE.homes+'/'+OWNER,true); /* the owner's own home, where the machine has one: it, and what the site puts in it, are the owner's alone, to read and to write */
   if(own&&own!==H&&own.type==='d'){
     if(own.owner===OWNER&&!own.mode)own.mode='drwx------';
-    (function mine(d){Object.keys(d.kids).forEach(function(k){
-      var n=d.kids[k];
-      if(seen.has(n))return;
+    walkTree(own,'',function(n,p){
+      if(seen.has(n))return null;
       seen.add(n);
       if(n.owner===OWNER&&!n.mode&&!n.dev&&n.type!=='s')n.mode=n.type==='d'?'drwx------':n.bin?'-rwx------':'-rw-------';
-      if(n.type==='d')mine(n);
-    })})(own);
+      return n.type==='d'?p:null;
+    });
   }
   PROFILE.files.map(function(f){return f.name}).concat(PROFILE.dirs,PROFILE.protected).forEach(function(p){
     var abs=norm(p.replace(/\/+$/,''));
@@ -2388,10 +2413,8 @@ if(OWNED&&OWNER!==ST.user)(function(){
    it, and a file moved keeps what its old place gave it (a story file still plays, a device is still one, and a file
    whose text is made as it is read still makes it). Each machine keeps at most what budget() allows, so the others and
    the games still have room: what does not fit is left out, largest first, and the disk is said to be full once for it. */
-if(ATTRS)(function mark(d){Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(n.type==='d'){if(n!==d)mark(n)}else if(!n.dev)n.ro=true})})(ROOT); /* every file on the disk is read-only (ATTRIB +R) */
-var KEEP=PROFILE.persist!==false&&!(CAT&&CAT.saves==='own'),FKEY=(PH.machine||'terminal')+'/files'+(function(){
-    var d=location.pathname.replace(/[^\/]*$/,'');return d==='/'?'':':'+d; /* sites sharing one host keep apart by their folder */
-  })(),
+if(ATTRS)walkTree(ROOT,'',function(n,p,k,d){if(n.type==='d')return n!==d?p:null;if(!n.dev)n.ro=true;return null}); /* every file on the disk is read-only (ATTRIB +R) */
+var FKEY=MID+'/files'+KSUF,
   ROOM=5242880,SPARE=1048576,MOST=2097152,LEAST=393216, /* in characters, keys and values: ROOM, what a site has in localStorage (Chromium's
     5 MiB of characters, measured; where a browser gives less, the save that fails shows it); SPARE, what is always left of it for the settings, the games and the other
     machines; MOST, what one machine's files may take (a file of a megabyte and more fits); LEAST, what they may take whatever the rest
@@ -2402,33 +2425,34 @@ SS.PROGS=PROFILE.destroy?new Set(Object.keys(PATHS).filter(function(c){var n=fin
 function scratch(p){return p==='/tmp'||p.indexOf('/tmp/')===0}
 function homeAt(){ /* where a login under another name has taken the boot home (login renames it), or null */
   var a=BASE&&!PROFILE.home&&BASE.get(HOME0);if(!a)return null;
-  for(var s=[],x=a.n,i=0;x&&x!==ROOT&&i<256;i++){s.unshift(x.name);x=x.parent}
-  var p='/'+s.join('/');
-  return x===ROOT&&p!==HOME0&&(p===(SS.RP?SS.RP.home:ST.home)||!!SS.VHN&&p===PROFILE.homes+'/'+SS.VHN)&&!find(HOME0,true)?p:null;
+  var p=ownPath(a.n);
+  return p!==null&&p!==HOME0&&(p===(SS.RP?SS.RP.home:ST.home)||!!SS.VHN&&p===PROFILE.homes+'/'+SS.VHN)&&!find(HOME0,true)?p:null;
 }
+function ownPath(n){for(var s=[],x=n,i=0;x&&x!==ROOT&&i<256;i++){s.unshift(x.name);x=x.parent}return x===ROOT?'/'+s.join('/'):null} /* where a node is by its parents now, or null (not in the tree, or deeper than 256) */
 function asBoot(p,H){return H&&(p===H||p.indexOf(H+'/')===0)?HOME0+p.slice(H.length):p} /* kept under the boot home's own name: every reload logs in as the boot user */
 function tree(){ /* path -> node, each folder once (a link to one is listed, not walked again) */
   var M=new Map(),seen=new Set([ROOT]),H=homeAt();
-  (function walk(d,at){Object.keys(d.kids).forEach(function(k){
-    var n=d.kids[k],p=asBoot(at+'/'+k,H);
-    if(scratch(p)||n===ROOT)return;
+  walkTree(ROOT,'',function(n,p0){
+    var p=asBoot(p0,H);
+    if(scratch(p)||n===ROOT)return null;
     M.set(p,n);
-    if(n.type==='d'&&!seen.has(n)){seen.add(n);walk(n,p)}
-  })})(ROOT,'');
+    if(n.type==='d'&&!seen.has(n)){seen.add(n);return p}
+    return null;
+  });
   return M;
 }
 function firsts(M){ /* node -> the path it is kept under: its own place, unless that is gone; any other is a link to it */
   var F=new Map(),H=homeAt();
   M.forEach(function(n,p){if(!F.has(n))F.set(n,p)});
   F.forEach(function(p,n){
-    for(var s=[],x=n,i=0;x&&x!==ROOT&&i<256;i++){s.unshift(x.name);x=x.parent}
-    var own=asBoot('/'+s.join('/'),H);
-    if(x===ROOT&&own!==p&&M.get(own)===n)F.set(n,own);
+    var own=ownPath(n);
+    if(own!==null&&(own=asBoot(own,H))!==p&&M.get(own)===n)F.set(n,own);
   });
   return F;
 }
 function val(x){return x===undefined?null:x}
 var ASU=null; /* while the boot home is kept under its own name: the login name whose files in it are kept as the boot user's, and the home */
+function asuSet(H){ASU=H?{user:SS.VHN&&H===PROFILE.homes+'/'+SS.VHN?SS.VHN:SS.RP?SS.RP.user:ST.user,home:find(H,true)}:null} /* H: homeAt() */
 function inside(n,h){for(var i=0;n&&n!==ROOT&&i<256;i++){if(n===h)return true;n=n.parent}return false}
 function field(n,k){return (k==='owner'||k==='group')&&ASU!==null&&n[k]===ASU.user&&inside(n,ASU.home)?PROFILE.user:n[k]} /* only in the home: elsewhere on the disk a name is its own (bin's /bin/ls) */
 function sig(n){return {n:n,b:n.body,d:+n.date||0,f:FIELDS.map(function(k){return val(field(n,k))})}}
@@ -2466,13 +2490,14 @@ function unpackLines(s){ /* packLines undone: the lines, or null when it is not 
   var L=t.split('\n');L.pop();return L;
 }
 function budget(){ /* what this machine's files may take: MOST, or less, so that SPARE is left after what everything else this site keeps takes */
-  var n=('phosphor-9/'+FKEY).length;
-  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k!=='phosphor-9/'+FKEY)n+=k.length+(localStorage.getItem(k)||'').length}}catch(e){}
+  var n=(PFX+FKEY).length;
+  try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k!==PFX+FKEY)n+=k.length+(localStorage.getItem(k)||'').length}}catch(e){}
   return Math.max(LEAST,Math.min(MOST,ROOM-SPARE-n));
 }
 function keepFiles(){ /* false when something more than before could not be kept: the disk is full */
   if(!KEEP||!BASE||WRECKED)return true;
-  var H=homeAt();ASU=H?{user:SS.VHN&&H===PROFILE.homes+'/'+SS.VHN?SS.VHN:SS.RP?SS.RP.user:ST.user,home:find(H,true)}:null;
+  if(STALE){staleSay();return true} /* another tab's are newer: these are not put over them */
+  asuSet(homeAt());
   var now=tree(),keep={},gone={},any=false;
   if(LAST&&LAST.size===now.size&&Array.from(now).every(function(e){var a=LAST.get(e[0]);return a&&same(a,e[1])}))return true; /* nothing changed since */
   var at=firsts(now);
@@ -2504,7 +2529,7 @@ SS.FULLBY=null;
 PH.ownFiles=function(){ /* the visitor's own files and folders, the ones keepFiles keeps (made or changed here, /tmp apart), each [path, node,
                            made here], under the names they have now; null when this machine's files are not kept (engine/export.js) */
   if(!KEEP||!BASE)return null;
-  var H=homeAt(),R=[];ASU=H?{user:SS.VHN&&H===PROFILE.homes+'/'+SS.VHN?SS.VHN:SS.RP?SS.RP.user:ST.user,home:find(H,true)}:null;
+  var H=homeAt(),R=[];asuSet(H);
   tree().forEach(function(n,p){var a=BASE.get(p);if(!a||!same(a,n))R.push([H&&(p===HOME0||p.indexOf(HOME0+'/')===0)?H+p.slice(HOME0.length):p,n,!a])});
   return R;
 };
@@ -2594,6 +2619,16 @@ if(KEEP){
   firsts(T0).forEach(function(p,n){ORIG.set(n,p)});
   restoreFiles();
   window.addEventListener('pagehide',function(){keepFiles()});
+  window.addEventListener('storage',function(e){if(e.storageArea===localStorage&&(e.key===null||e.key===PFX+FKEY))STALE=STALE||1}); /* only another tab or window's writes come here */
+}
+/* The same machine open in two tabs: each would keep its own files over the other's, the last one written winning. Once another
+   has changed them (or a reset there has cleared them), this one keeps no more, and says so once, at its next prompt */
+var STALE=0; /* 1: changed elsewhere; 2: and said */
+function staleSay(){
+  if(STALE!==1||SS.OPEN)return;STALE=2; /* not into a line left open (echo -n): the prompt joins that; the notice waits for the next prompt */
+  var d=document.createElement('div');d.className='line dim';
+  d.textContent=UP("(this machine's files have been changed in another tab or window. reload to see them: what changes here is no longer kept.)");
+  out.appendChild(d);trim(out,240);announce(d.textContent);scrollBottom();
 }
 
 /* ---------- input ---------- */
@@ -2606,11 +2641,17 @@ function renderBuf(){ /* the cursor sits where the caret is: arrows back along t
   if(!SS.bufNode)return;
   var t=shownBuf(),at=t.length;
   if(!TELE.on&&t.length===buf.length&&kb.value===buf)at=Math.min(kb.selectionDirection==='backward'?kb.selectionStart:kb.selectionEnd,t.length);
-  SS.bufNode.data=t.slice(0,at);bufTail.data=t.slice(at)+OVR.slice(t.length);cursor.classList.toggle('mid',!!bufTail.data);scrollBottom();
+  var a=t.slice(0,at),b=t.slice(at)+OVR.slice(t.length);cursor.classList.toggle('mid',!!b);
+  if(a===SS.bufNode.data&&b===bufTail.data){scrollBottom();return} /* as it is already (the keyup after the input that drew it): nothing to redraw, but a key still brings the glass back to the prompt */
+  SS.bufNode.data=a;bufTail.data=b;scrollBottom();
 }
 function zEcho(){ /* ^Z at a read the shell does: the tty echoes it where the typing is and throws away what was typed (n_tty's isig flushes the line); the read goes on */
   if(!SS.bufNode||!SS.bufNode.parentNode){atCursor('^Z');return}
-  SS.bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()+'^Z'),SS.bufNode);setBuf('');
+  dropTyped('^Z');
+}
+function dropTyped(s){ /* what was typed stays on the glass as it shows, s after it, and the line being typed starts again empty */
+  if(SS.bufNode&&SS.bufNode.parentNode)SS.bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()+s),SS.bufNode);
+  setBuf('');
 }
 function setBuf(v){
   buf=v.replace(/[\r\n]/g,'').slice(0,!PROFILE.bash?255:SS.MODE==='shell'&&!SS.DASH?Infinity:4095); /* a line the tty holds: 255 characters on the old systems; Linux's
@@ -2651,10 +2692,10 @@ function enter(){
     typeLine(cmd);
   }
   if((SS.CSH||SH.bashy())&&/!/.test(cmd)){ /* !! the last command, !n that one, !word the last that began so */
-    var bad=null,had=cmd;
+    var bad=null,had=cmd,qa=0,qn=0; /* qn: the ' before qa, counted once along the line (the !s come in order) */
     cmd=cmd.replace(B43&&SS.CSH?/!(!|\$|-\d+|\d+|[^:\s\\}(=~][^:\s\\}]*)/g:/!(!|\$|-\d+|\d+|[a-zA-Z]\w*)/g,function(m,x,at,s){ /* 4.3BSD's gethent: !word runs
       to a colon, blank, backslash or }, quotes and all; ! before a blank ( = or ~ is itself; the first event not found is the error */
-      if(PROFILE.bash&&((s.slice(0,at).match(/'/g)||[]).length%2||s.slice(at-2,at)==='${'))return m; /* bash leaves '...' alone, and ${!x[@]} */
+      if(PROFILE.bash){for(;qa<at;qa++)if(s.charCodeAt(qa)===39)qn++;if(qn%2||s.slice(at-2,at)==='${')return m} /* bash leaves '...' alone, and ${!x[@]} */
       if(s.charAt(at-1)==='\\')return m; /* \! is no history: csh's alias x 'cmd \!$' */
       var last=SS.hist[SS.hist.length-1];
       var v=x==='!'?last:x==='$'?(last===undefined?undefined:last.trim().split(/\s+/).pop()):/^-/.test(x)?SS.hist[SS.hist.length+(+x)]:/^\d/.test(x)?SS.hist[+x-1]:SS.hist.slice().reverse().filter(function(h){return h.indexOf(x)===0})[0];
@@ -2682,7 +2723,7 @@ function recognize(k){
 var TABBED=null;
 function complete(){
   if(!SS.bufNode||SS.MODE!=='shell')return;
-  var m=buf.match(/^(.*?)([^\s;|&<>]*)$/),pre=m[1],w=m[2],q=/^['"]/.test(w)?w.charAt(0):'';
+  var j=wordAt(/[\s;|&<>]/),pre=buf.slice(0,j),w=buf.slice(j),q=/^['"]/.test(w)?w.charAt(0):'';
   pre+=q;w=w.slice(q.length);
   var dir='',base=w,L=[],k=w.lastIndexOf('/'),d;
   function esc(n){return q?n:n.replace(/([\s'"\\$`;|&<>()])/g,'\\$1')} /* a name bash would have to quote */
@@ -2699,12 +2740,13 @@ function complete(){
   }
   if(!L.length)return;
   if(L.length===1){TABBED=null;setBuf(pre+dir+esc(L[0][0])+L[0][1]);return}
-  var c=L[0][0];
-  L.forEach(function(x){while(x[0].indexOf(c)!==0)c=c.slice(0,-1)});
+  var c=common(L.map(function(x){return x[0]}));
   if(c.length>base.length){TABBED=null;setBuf(pre+dir+esc(c));return}
   if(TABBED!==buf){TABBED=buf;return} /* the first tab only rings the bell */
   relist(inColumns(L.map(function(x){return x[0]+(x[1]==='/'?'/':'')})),buf);
 }
+function wordAt(re){var j=buf.length;while(j>0&&!re.test(buf.charAt(j-1)))j--;return j} /* where the typed line's last word starts: after the last character re takes (looked for from the end: a pasted word of 100k costs its length) */
+function common(L){var c=L[0];L.forEach(function(x){while(!x.startsWith(c))c=c.slice(0,-1)});return c} /* the names' longest common start */
 function relist(lines,line){ /* print lines under the prompt, then ask again with line typed in */
   leavePrompt();
   say(lines);
@@ -2790,7 +2832,7 @@ function escKey(){ /* Escape at a prompt or a read; true if something took it */
    user name after ~, as far as it is unique; ^D lists what it could be, each directory with a / and each program with a *, and the
    line stays as it was */
 function filec(list){
-  var m=buf.match(/^(.*?)([^\s;|&<>()]*)$/),pre=m[1],w=m[2],dir='',base=w,L=[],d=null,k=w.lastIndexOf('/');
+  var j=wordAt(/[\s;|&<>()]/),pre=buf.slice(0,j),w=buf.slice(j),dir='',base=w,L=[],d=null,k=w.lastIndexOf('/');
   if(/^~[^\/]*$/.test(w)){dir='~';base=w.slice(1);colonRows('/etc/passwd').forEach(function(r){if(r[0]&&r[0].indexOf(base)===0&&L.indexOf(r[0])<0)L.push(r[0])})}
   else{
     if(k>=0){dir=w.slice(0,k+1);base=w.slice(k+1)}
@@ -2803,21 +2845,20 @@ function filec(list){
     return;
   }
   if(!L.length)return;
-  var c=L[0];
-  L.forEach(function(x){while(x.indexOf(c)!==0)c=c.slice(0,-1)});
-  setBuf(pre+dir+c);
+  setBuf(pre+dir+common(L));
 }
-function intEcho(open){ /* the tty's ^C for a running command (bash, dash), where the terminal's cursor is: after a whole line, at the start of the next.
-                           open: the shell goes on, and what comes next goes on in that line */
+function ctlC(){return PH.echoCtl&&!PH.echoCtl()?'':'^C'} /* the tty's echo of ^C. PH.echoCtl: a machine whose tty may have echoctl off (Linux's -echoctl), which
+                                                      echoes the ^C character itself, showing nothing (so the shell's newline after it leaves the line blank) */
+function cursorLine(){var d=document.createElement('div');d.className='line';d.appendChild(cursor);out.appendChild(d);trim(out,240);return d} /* the cursor at the start of a new line */
+function echoAtCursor(s,open){ /* s (a ^C) where a glass terminal's cursor is: after a whole line, at the start of the next; typing: output with no
+                                  newline going out in that line now, which the echo goes after. open: what comes next goes on in that line */
   var ln=cursor.parentNode;if(!ln)return;
   var typing=GL.n>0&&ln===out.lastElementChild&&ln.opening;
-  if(!(SS.OPEN&&SS.OPEN===ln)&&!typing){ln=document.createElement('div');ln.className='line';ln.appendChild(cursor);out.appendChild(ln);trim(out,240)}
-  atCursor(PH.echoCtl&&!PH.echoCtl()?'':'^C');if(open&&ln===out.lastElementChild&&!typing)SS.OPEN=JOIN=ln; /* -echoctl (Linux): the tty echoes the ^C character itself, which shows nothing, so the shell's newline after it leaves the line blank */
+  if(!(SS.OPEN&&SS.OPEN===ln)&&!typing)ln=cursorLine();
+  atCursor(s);if(open&&ln===out.lastElementChild&&!typing)SS.OPEN=JOIN=ln;
 }
-function intDrop(){ /* dash reading its line: the tty echoes ^C and throws away what was typed, and the read goes on in the same line */
-  if(SS.bufNode&&SS.bufNode.parentNode)SS.bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()+(PH.echoCtl&&!PH.echoCtl()?'':'^C')),SS.bufNode);
-  setBuf('');
-}
+function intEcho(open){echoAtCursor(ctlC(),open)} /* the tty's ^C for a running command (bash, dash). open: the shell goes on, in that line */
+function intDrop(){dropTyped(ctlC())} /* dash reading its line: the tty echoes ^C and throws away what was typed, and the read goes on in the same line */
 function atCursor(s,rev){ /* text just before the cursor, where it is; rev: in reverse video, as a terminal driver's own echo (VMS's " Exit ") */
   var at=cursor.parentNode;if(!at)return;
   var n=document.createTextNode(s);if(rev){var sp=document.createElement('span');sp.className='rev';sp.appendChild(n);n=sp}
@@ -2827,14 +2868,14 @@ function driverEcho(q){ /* a machine's echo of a control key {says, rev, nl, cr,
                            start of the line it is in (a CR first: what it covers goes, what is beyond it stays). The line then ends */
   var ln=cursor.parentNode;if(!ln)return;
   if(SS.bufNode){SS.bufNode.data+=bufTail.data;bufTail.data=''}
-  if(q.nl){var d=document.createElement('div');d.className='line';out.appendChild(d);d.appendChild(cursor);trim(out,240)}
+  if(q.nl)cursorLine();
   else if(q.cr){
     var t=ln.textContent,k=q.says.length;
     while(ln.firstChild)ln.removeChild(ln.firstChild);ln.appendChild(cursor);
     if(t.length>k)ln.appendChild(document.createTextNode(t.slice(k)));
   }
   atCursor(q.says,q.rev);
-  if(q.blank){var b=document.createElement('div');b.className='line';out.appendChild(b);b.appendChild(cursor);trim(out,240)} /* blank: an empty line after it */
+  if(q.blank)cursorLine(); /* blank: an empty line after it */
 }
 function interrupt(){ /* ^C: stop whatever is typing and go back to the prompt */
   if(SS.bufNode&&!SS.READ&&SS.MODE==='wait'){leavePrompt();prompt(PROFILE.loginPrompt,'login');return} /* an idle line: ^C wakes it as RETURN does */
@@ -2866,20 +2907,15 @@ function interrupt(){ /* ^C: stop whatever is typing and go back to the prompt *
       driverEcho(q);
       q='';
     }else
-    if(q.fresh&&!SS.bufNode&&cursor.parentNode){ /* {fresh}: a running program's ^C, echoed where a glass terminal's cursor is: after a whole line, at the start of the next; what comes next (its handler's output, or the prompt) goes on in that line */
-      var ln=cursor.parentNode,typing=GL.n>0&&ln===out.lastElementChild&&ln.opening; /* typing: output with no newline going out in that line now, which the echo goes after */
-      if(!(SS.OPEN&&SS.OPEN===ln)&&!typing){ln=document.createElement('div');ln.className='line';ln.appendChild(cursor);out.appendChild(ln);trim(out,240)}
-      atCursor(q.says==null?'^C':q.says);if(ln===out.lastElementChild&&!typing)SS.OPEN=JOIN=ln;
+    if(q.fresh&&!SS.bufNode&&cursor.parentNode){ /* {fresh}: a running program's ^C, echoed where a glass terminal's cursor is; what comes next (its handler's output, or the prompt) goes on in that line */
+      echoAtCursor(q.says==null?'^C':q.says,true);
       q='';
     }else q=q.says;
   }
-  if(q!==''&&(q!=null||!PH.echoCtl||PH.echoCtl()))atCursor(q==null?'^C':q); /* PH.echoCtl: a machine whose tty may have echoctl off (Linux's -echoctl) echoes no ^C then */
+  if(q!==''&&(q!=null||ctlC()))atCursor(q==null?'^C':q);
   if(take){HOLD=false;resumeHeld();return}
   HOLD=false; /* and, as the tty did, undo a ^S: nothing waits for a ^Q that will not come */
-  if(TELE.on&&buf){ /* V7's flushtty: what was typed ahead is thrown away; what the paper shows of it stays */
-    if(SS.bufNode&&SS.bufNode.parentNode)SS.bufNode.parentNode.insertBefore(document.createTextNode(shownBuf()),SS.bufNode);
-    setBuf('');
-  }
+  if(TELE.on&&buf)dropTyped(''); /* V7's flushtty: what was typed ahead is thrown away; what the paper shows of it stays */
   if(SS.READ&&TRAP){finishRead(INT);return}
   if(SS.bufNode&&!SS.READ){ /* at a prompt: give up on this line */
     if(SS.MODE!=='shell')return;
@@ -2893,7 +2929,7 @@ function interrupt(){ /* ^C: stop whatever is typing and go back to the prompt *
   if(SS.FGJOB)SH.signal(SS.FGJOB,2,true); /* a job brought back with fg is the foreground's */
   if(sk){sk.dead=true;sk.then=skThen}else{SS.GEN++;SS.SINK=null;SS.STDIN=null} /* sk: the shell goes on, with what it has redirected */
   SS.STATUS=130;SS.SIGLIVE=true;
-  wakers.concat(SS.FGP?SS.FGP.wakers:[]).forEach(function(w){w()});
+  wakeAll();
   resumeHeld();
   if(SS.READ)finishRead(null);
 }
@@ -3013,13 +3049,12 @@ function ctlButton(text,cls,label){
 var SUKEYS=[],PWR=[],LED=null; /* the SET-UP buttons and power buttons, bezel and soft-key row */
 (function(){
   var bz=$('#bezel'),ctl=document.createElement('div');ctl.className='controls';
-  var sb=ctlButton('SET-UP','setupkey','SET-UP: the terminal\'s settings and pages'),
-    pb=ctlButton('','power','Power: press to restart this machine, hold for the reset menu');
+  var SL='SET-UP: the terminal\'s settings and pages',PL='Power: press to restart this machine, hold for the reset menu'; /* the buttons' names, bezel and soft-key row alike */
+  var sb=ctlButton('SET-UP','setupkey',SL),pb=ctlButton('','power',PL);
   LED=document.createElement('span');LED.className='led';LED.setAttribute('aria-hidden','true');
   ctl.appendChild(sb);ctl.appendChild(LED);ctl.appendChild(pb);
   if(bz)bz.insertBefore(ctl,bz.firstChild);
-  var ss=ctlButton('SET-UP','sys setupkey','SET-UP: the terminal\'s settings and pages'),
-    ps=ctlButton('','sys power','Power: press to restart this machine, hold for the reset menu');
+  var ss=ctlButton('SET-UP','sys setupkey',SL),ps=ctlButton('','sys power',PL);
   soft.appendChild(ss);soft.appendChild(ps);
   SUKEYS=[sb,ss];PWR=[pb,ps];
   SUKEYS.forEach(function(b){
@@ -3065,10 +3100,10 @@ function powerButton(b){
     powerCycle();
   });
 }
+function crtOff(){term.classList.remove('idle');$('#crt').classList.add('off')} /* the picture collapses to a dot (engine/phosphor.css #crt.off) */
 function powerCycle(){ /* the picture collapses, the lamp goes out, and the machine starts again as a reload would */
   if(SU)suClose(true);
-  term.classList.remove('idle');
-  $('#crt').classList.add('off');
+  crtOff();
   if(LED)LED.classList.add('out');
   announce('Power off. Restarting.');
   setTimeout(function(){PH.reboot()},calm.matches?100:750);
@@ -3155,10 +3190,7 @@ function suMachineKey(k){
 }
 function suEl(tag,cls,text){var d=document.createElement(tag);if(cls)d.className=cls;if(text!=null)d.textContent=text;return d}
 function suLine(l,c){ /* one line of a page, as the glass shows it: links, struck text, gaps and colours, without the typing */
-  var x=lineOf(l),t=PROFILE.up(String(x[0])),o=x[2]||{},d=suEl('div','line'+(x[1]?' '+x[1]:'')+(o.row?' row':'')),host=d,at;
-  if(o.indent||o.hang){d.style.paddingLeft=((o.indent||0)+(o.hang||0))+'ch';if(o.hang)d.style.textIndent=(-o.hang)+'ch'}
-  if(o.href){host=suEl('a');host.href=o.href;if(!/^mailto:/i.test(o.href)){host.target='_blank';host.rel='noopener'}d.appendChild(host)}
-  at=host;
+  var x=lineOf(l),t=PROFILE.up(String(x[0])),o=x[2]||{},d=suEl('div','line'+(x[1]?' '+x[1]:'')+(o.row?' row':'')),host=lineFrame(d,o),at=host;
   for(var i=0;i<t.length;i++){
     var ch=t.charAt(i);
     if(ch==='\u0001'){var s=suEl('s');host.appendChild(s);at=s;continue}
@@ -3382,13 +3414,12 @@ function suGo(x){
 }
 function suReset(){ /* the power button held: what to put back as it came */
   if(!SU)suOpen();
-  SU.mode='reset';SU.on=null;SU.confirm=false;
+  var B=suStart('reset',null,null);
   SU.head.querySelector('.su-title').textContent='RESET';
   SU.el.setAttribute('aria-label','Reset');
-  var B=SU.body;B.textContent='';B.scrollTop=0;
   var box=suEl('div','su-box');
   ['Reset to factory condition?','',
-   'This puts the machine back as it came: your files, its disks and any damage are erased. Fill, sound and effects are kept, unless you choose otherwise.',''
+   'This puts the machine back as it came: your files, its disks and any damage are erased. '+(TELE.ok?'Fill, sound, effects and the teletype are':'Fill, sound and effects are')+' kept, unless you choose otherwise.',''
   ].forEach(function(t){box.appendChild(suEl('div','line',t))});
   var O=[['This machine',false,false],['This machine and the settings',false,true],['All machines',true,false],['All machines and the settings',true,true],['Cancel']];
   SU.picks=O;
@@ -3617,8 +3648,9 @@ function startProgram(){ /* false: none, or the machine says its start fails (wr
   function letGo(){if(START!==S)return false;START=null;return true}
   var su=!document.documentElement.classList.contains('nosetup'),menu=!NOHOLD; /* as they were: put back if it fails */
   START=S;
-  try{if(PH.startProgram(S)===false&&letGo())return false}
-  catch(e){console.error(e);if(letGo()){PH.setupButton(su);PH.resetMenu(menu);PROFILE.problems.push('the start program failed: '+e.message);return false}} /* and what it took away, back */
+  function back(){PH.setupButton(su);PH.resetMenu(menu)} /* what it took away */
+  try{if(PH.startProgram(S)===false&&letGo()){back();return false}}
+  catch(e){console.error(e);if(letGo()){back();PROFILE.problems.push('the start program failed: '+e.message);return false}}
   return true;
 }
 function startKey(e){

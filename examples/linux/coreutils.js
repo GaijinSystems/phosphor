@@ -9,7 +9,7 @@
 'use strict';
 var D=P.debian,TE=D.TE,TD=D.TD,gopts=D.gopts,concat=D.concat;
 function err(s){P.typeLine(s,'err')}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 function say(L){if(L.length)P.say(L)}
 function q(x){return D.lq(x)} /* quote(): in the C.UTF-8 locale, curly quotes */
 function qa(x){return "'"+x.replace(/'/g,"'\\''")+"'"} /* quoteaf(): a file name in the shell's quotes, always */
@@ -376,7 +376,7 @@ core('nl',function(W){
     if(style==='t')return /\S/.test(l);
     if(style==='n')return false;
     var p=style.slice(1);
-    if(!RX.has(p))try{RX.set(p,new RegExp(P.bre?P.bre(p):p))}catch(e){RX.set(p,null)}
+    if(!RX.has(p))try{RX.set(p,D.safeRe(P.bre?P.bre(p):p))}catch(e){RX.set(p,null)}
     return RX.get(p)?RX.get(p).test(l):false;
   }
   readText('nl',g.ops,D.oom('nl',function(L){
@@ -561,7 +561,7 @@ core('tac',function(W){
   if(sep===''){err('tac: separator cannot be empty');st(1);return}
   var before=g.o.b||g.o.before;
   readBytes('tac',g.ops,function(b){
-    var s=utf(b),parts=[],re=g.o.r||g.o.regex?new RegExp(sep,'g'):null,last=0,m;
+    var s=utf(b),parts=[],re=g.o.r||g.o.regex?D.safeRe(sep,'g'):null,last=0,m;
     if(re){while((m=re.exec(s))){if(!m[0].length){re.lastIndex++;continue}parts.push([s.slice(last,m.index),m[0]]);last=m.index+m[0].length}}
     else{var k;while((k=s.indexOf(sep,last))>=0){parts.push([s.slice(last,k),sep]);last=k+sep.length}}
     var tail=s.slice(last),o='';
@@ -966,7 +966,7 @@ core('csplit',function(W){
       var p=pats[i],m,rep=1;
       var nx=pats[i+1],rm=nx&&/^\{(\*|\d+)\}$/.exec(nx);if(rm){rep=rm[1]==='*'?Infinity:+rm[1]+1;i++}
       var pm=/^([\/%])(.*)\1([+-]\d+)?$/.exec(p),re=null;
-      if(pm)try{re=new RegExp(P.bre?P.bre(pm[2]):pm[2])}catch(e){fail(q(p)+': invalid regular expression');return}
+      if(pm)try{re=D.safeRe(P.bre?P.bre(pm[2]):pm[2])}catch(e){fail(q(p)+': invalid regular expression');return}
       for(var r=0;r<rep;r++){
         if((m=pm)){
           var off=+(m[3]||0),found=-1,from=moved?cur+1:cur;
@@ -1945,7 +1945,7 @@ function pgrepRun(me,W){
   if(g.ops.length>1){P.tryHelp(me,'only one pattern can be provided',2);return}
   var users=g.v.u||g.v.U||g.v.euid||g.v.uid;
   if(!g.ops.length&&!users&&!g.v.t){P.tryHelp(me,'no matching criteria specified',2);return}
-  var re;try{re=g.ops.length?new RegExp(g.o.x||g.o.exact?'^(?:'+g.ops[0]+')$':g.ops[0]):null}catch(e){err(me+': Invalid preceding regular expression');st(2);return}
+  var re;try{re=g.ops.length?D.safeRe(g.o.x||g.o.exact?'^(?:'+g.ops[0]+')$':g.ops[0]):null}catch(e){err(me+': Invalid preceding regular expression');st(2);return}
   var me0=P.pidNow&&null,R=procList().filter(function(p){
     if(/^\[/.test(p.cmd)&&(g.o.f||g.o.full))return false;
     var hit=!re||re.test(g.o.f||g.o.full?p.cmd.replace(/^\[(.*)\]$/,'$1'):p.comm);

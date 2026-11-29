@@ -6,10 +6,10 @@
 (function(P){
 'use strict';
 var D=P.debian;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function say(L){if(L.length)P.say(L)}
 function out(s){say(String(s).replace(/\n$/,'').split('\n'))} /* text that ends its last line */
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 function readIn(fn){var L=P.stdin();if(L){fn(L);return}P.input([],function(L){fn(L||[])})} /* a pipe's lines, or what is typed until ^D */
 function textOf(n){return P.joined(P.text(n))}
 var F={};

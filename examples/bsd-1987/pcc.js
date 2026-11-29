@@ -2015,7 +2015,7 @@ P.bsdPcc=function(H){
     swtab.length=swx;
   }
   /* cgram.y's statements */
-  var labs={};
+  var labs=Object.create(null);
   function ulabel(name){if(!labs[name])labs[name]={lab:getlab(),def:false};return labs[name]}
   function stmt(s,lev){
     if(!s)return;
@@ -2163,7 +2163,7 @@ P.bsdPcc=function(H){
   /* a function: dclargs, bfcode, the body, efcode and ftnend */
   function fn(F,isNew){
     var i,s,q;
-    reached=1;regvar=MAXRVAR;reg_use=11;autooff=AUTOINIT;brklab=contlab=NOLAB;flostat=0;swtab=[];swx=0;bcstack=[];labs={};
+    reached=1;regvar=MAXRVAR;reg_use=11;autooff=AUTOINIT;brklab=contlab=NOLAB;flostat=0;swtab=[];swx=0;bcstack=[];labs=Object.create(null);
     F1.fn=F;
     if(isNew)getlab();
     (F.regDecl||[]).forEach(function(p){

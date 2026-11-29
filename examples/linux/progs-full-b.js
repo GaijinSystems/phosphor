@@ -11,7 +11,7 @@
 'use strict';
 var D=P.debian;
 function err(s){P.typeLine(s,'err')}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 var ANS={};
 /* the data of a file: {T: [texts], P: {program: {args: text index}}}. A text is [status, lines]: a line that the program wrote on its
    standard error starts with \u0002; \u0001H is the home directory, \u0001C the working one, \u0001U bashbug's "uname output:" line (this

@@ -28,7 +28,7 @@ function mdy(d){return P.p2(d.getMonth()+1)+'/'+P.p2(d.getDate())+'/'+P.p2(d.get
 function hhmm(d){return P.p2(d.getHours())+P.p2(d.getMinutes())+'.'+Math.floor(d.getSeconds()/6)}
 function hm(d){return P.p2(d.getHours())+':'+P.p2(d.getMinutes())}
 function dt(d){return mdy(d)+'  '+hhmm(d)+' '+zone()+' '+DAYS[d.getDay()]}
-M.dt=dt;M.mdy=mdy;M.zone=zone;
+M.dt=dt;
 
 /* ---------- names: >a>b is /a/b; < goes up; added names lead to the same entry ---------- */
 function mp(abs){return abs==='/'?'>':abs.replace(/\//g,'>')}
@@ -48,12 +48,9 @@ function kidsOf(d){ /* each entry once, primary name first, newest first as a di
   Object.keys(d.kids).forEach(function(k){var n=d.kids[k];if(L.indexOf(n)<0)L.push(n)});
   return L.sort(function(a,b){return (b.date||0)-(a.date||0)||(a.seq||0)-(b.seq||0)});
 }
-M.kidsOf=kidsOf;
 var SEQ=0;
 function stamp(n){if(n){n.date=P.now();n.seq=--SEQ}return n}
-M.stamp=stamp;
 function noWd(){var n=node(P.st.cwd);return !n||n.type!=='d'} /* the home directory deleted: the process has no working directory (MR12.8) */
-M.noWd=noWd;
 function path(s){ /* {dir:abs of the containing directory, name, abs, shown, n, err} */
   s=String(s);
   var base,rest,shown;
@@ -107,7 +104,7 @@ function modes(n){
   return n.type==='d'?'s':n.bin?'re':'r';
 }
 function can(n,m){var x=modes(n);return m.split('').every(function(c){return x.indexOf(c)>=0})}
-M.modes=modes;M.can=can;
+M.can=can;
 function mfmt(n){ /* r w, re, rew, sma: the letters in their places */
   var x=modes(n);
   if(n.type==='d')return x;
@@ -119,7 +116,6 @@ function recs(n){
   if(n.recs!=null)return n.recs;
   return Math.ceil(chars(P.text(n))/4096);
 }
-M.recs=recs;
 var QUOTA=1024; /* records a home directory may hold: 4 MB of characters */
 function used(){var d=node(S.home),t=0;(function walk(x){kidsOf(x).forEach(function(k){if(k.type==='d')walk(k);else t+=recs(k)})})(d||{kids:{}});return t}
 M.write=function(abs,lines){ /* a segment's new text, or false when it cannot be written */
@@ -186,7 +182,6 @@ function ensureHome(){ /* the site's segments are there by now: note them, then 
   restore();
   P.put(GUEST.home+'/Guest.mbx','f',{owner:GUEST.person,mbx:true,body:[],date:P.systemDate});
 }
-M.ensureHome=ensureHome;
 M.ownerDir=function(){
   var o=owner();
   if(o===GUEST.person||o===repair())return;
@@ -206,7 +201,6 @@ function messages(){
   return L.concat(S.person===GUEST.person?MAIL.extra:[]);
 }
 function haveMail(){return messages().length>0}
-M.messages=messages;M.haveMail=haveMail;
 function delMessage(m){if(m.site)MAIL.gone=true;else MAIL.extra.splice(MAIL.extra.indexOf(m),1)}
 
 /* ---------- the ready message: r 09:07 1.486 34, after every command line ---------- */
@@ -300,11 +294,9 @@ function af(str){ /* an active function's value */
   }
   return String(f(w.slice(1)));
 }
-M.af=af;
 function quote(s){return '"'+String(s).replace(/"/g,'""')+'"'}
 
 var CMD=Object.create(null),AF=Object.create(null),PRE=Object.create(null),TERM=Object.create(null);
-M.CMD=CMD;M.AF=AF;
 function cmd(names,run,o){names.forEach(function(n){CMD[n]=Object.assign({name:names[0],run:run},o||{})})}
 M.cmd=cmd;
 function line(raw,fromEc){ /* one typed line, everything in it, each command in its turn */
@@ -361,7 +353,6 @@ function exec(W){
   var c=CMD[n];
   c.run(a,n);
 }
-M.exec=exec;
 /* a command is found by the search rules, in the libraries, by the names of the bound segment it is in: once that
    segment, or the name, or the library's directory has been deleted, it is no longer found */
 var LIBS=['/system_library_standard','/system_library_unbundled','/system_library_1','/system_library_tools'],LIB0=null;
@@ -392,7 +383,6 @@ function ctl(cmd,a,known){ /* split -args from the rest; an unknown one is repor
   }
   return o;
 }
-M.ctl=ctl;
 function query(q,then){ /* yes or no, and nothing else, typed on the question's line */
   out('');
   (function again(p){
@@ -416,14 +406,13 @@ function starRe(s){
     var part=c==='**'?'(?:[^]*)':c.replace(/[.+^${}()|\\\[\]]/g,'\\$&').replace(/\*/g,'[^.]*').replace(/\?/g,'[^.]');
     r+=(i?(A[i-1]==='**'||c==='**'?'\\.?':'\\.'):'')+part;
   });
-  return new RegExp('^'+r+'$');
+  return P.safeRe('^'+r+'$'); /* (the engine's matcher: a**.**.** against a long name cannot freeze the page) */
 }
 function isStar(s){return /[*?]/.test(s)}
 function starMatch(dir,pat,filter){ /* the entries of dir with a name that matches, each once */
   var re=starRe(pat);
   return kidsOf(dir).filter(function(n){return namesOf(n).some(function(x){return re.test(x)})&&(!filter||filter(n))});
 }
-M.starMatch=starMatch;M.isStar=isStar;
 
 /* ---------- list ---------- */
 cmd(['list','ls'],function(a,name){
@@ -1573,7 +1562,6 @@ function later(file,then){
   P.queue(function(){return P.load(file).then(function(x){ok=x})});
   P.queue(function(){if(ok)then();else err('Error:  Segment fault condition by '+file.replace(/\.js$/,'')+'.')});
 }
-M.later=later;
 cmd(['emacs'],function(a){later('emacsdoc.js',function(){});later('emacs.js',function(){M.emacs(a)})});
 cmd(['calendar'],function(a){later('calendar.js',function(){M.calendar(a)})});
 
@@ -1680,7 +1668,6 @@ function ecRun(p,args,first){ /* one exec_com: its lines, &-statements, and the 
     });
   })(0);
 }
-M.ecRun=ecRun;
 cmd(['exec_com','ec'],function(a){
   if(!a.length){err('exec_com: Usage: exec_com path {args}');return}
   ecRun(a[0],a.slice(1));
@@ -2166,7 +2153,6 @@ function banner(){
   var n=P.now();
   say(['Multics '+VERSION+': '+site(),'Load = '+load()+' out of 125.0 units: users = '+whoAll().length+', '+dt(n)]);
 }
-M.banner=banner;
 
 /* ---------- before login: the answering service takes login, enter, enterp, help, hello, logout and hangup; any other word is not a login word ---------- */
 var LOGIN_HELP=['Examples of correct login:','   login  Person_name projectid','   enterp Special_name projectid','   enter  Special_name projectid',

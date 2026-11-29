@@ -80,14 +80,22 @@ function fold(s){return up(s).replace(/[^A-Z0-9$#@+\-:_]/g,'')}
 /* ---------- the guest's own disk, kept in this browser ---------- */
 V.gone=[];
 V.formatGuest=function(){V.gone=['*'];V.keepGuest()}; /* the visitor formatted it: nothing the disk came with comes back */
-V.keepGuest=function(){
+/* saved once the step that changed it is over, not at every file: a COPYFILE of many files, or an EXEC writing in a
+   loop, would otherwise write the whole disk out again for each */
+var owed=false;
+V.keepGuest=function(){if(!owed){owed=true;setTimeout(keepNow,0)}};
+window.addEventListener('pagehide',function(){if(owed)keepNow()});
+function keepNow(){
+  owed=false;
   var d=V.guest191;if(!d)return;
   var mine=d.list().filter(function(f){return !f.factory}).map(function(f){
     var r=[f.fn,f.ft,f.fm,f.recfm,f.lrecl,f.lines.map(V.text),f.date?f.date.getTime():0];
     return f.prot?r.concat(1,f.bin||0):r; /* a locked site file the visitor renamed: still locked after a reload */
   });
   P.save(KEY,{gone:V.gone,files:mine,label:d.label});
-};
+}
+function dated(t){var x=new Date(+t);return +t&&!isNaN(x)?x:new Date(P.now().getTime())} /* a saved date, or now where it is none a Date can hold */
+V.dated=dated; /* for wreck.js's system disks too */
 function restore(d){ /* onto the guest's new, empty disk, with keep off */
   var s=P.saved(KEY);
   if(!s||typeof s!=='object'||!Array.isArray(s.files))return;
@@ -95,7 +103,7 @@ function restore(d){ /* onto the guest's new, empty disk, with keep off */
   s.files.forEach(function(r){
     if(!Array.isArray(r)||!V.okName(r[0]||'')||!V.okName(r[1]||'')||!Array.isArray(r[5]))return;
     var lines=r[5].filter(function(x){return typeof x==='string'}).map(function(x){return x.slice(0,255)});
-    var f=V.file(r[0],r[1],lines,{fm:/^[0-6]$/.test(r[2])?r[2]:'1',recfm:r[3]==='F'?'F':'V',lrecl:Math.min(255,Math.max(1,+r[4]||80)),date:new Date(+r[6]||P.now().getTime())});
+    var f=V.file(r[0],r[1],lines,{fm:/^[0-6]$/.test(r[2])?r[2]:'1',recfm:r[3]==='F'?'F':'V',lrecl:Math.min(255,Math.max(1,+r[4]||80)),date:dated(r[6])});
     if(r[7]===1){f.prot=true;if(r[8]>0)f.bin=Math.min(+r[8],999)}
     d.put(f);
   });

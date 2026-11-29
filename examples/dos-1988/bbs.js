@@ -32,12 +32,13 @@ function numbers(){var o={},c=conf();OTHERS.forEach(function(b){o[b[1]]=b[3]});o
 /* ---------- what the browser keeps ---------- */
 function list(k,max){var v=P.saved('bbs/'+k);return Array.isArray(v)?v.filter(function(x){return x&&typeof x==='object'}).slice(-max):[]}
 function keep(k,v,max){P.save('bbs/'+k,v.slice(-max))}
-function users(){var v=P.saved('bbs/users');return Object.assign(Object.create(null),v&&typeof v==='object'&&!Array.isArray(v)?v:{})} /* no prototype: a handle of __proto__ is just a name */
+function obj(k){var v=P.saved('bbs/'+k);return v&&typeof v==='object'&&!Array.isArray(v)?v:{}} /* a kept object, or a new one when there is none */
+function users(){return Object.assign(Object.create(null),obj('users'))} /* no prototype: a handle of __proto__ is just a name */
 function clean(s,n){return String(s==null?'':s).replace(/[\u0000-\u001f\u007f]/g,'').slice(0,n||160)}
 /* the board's data files the sysop has deleted from the sysop menu, and when: users (the user file), msgs (the message
    base, the comments to the sysop with it), files (the file area's lists and files). The board's own settings (its name,
    its message bases and file areas, the sysop's password) are in its configuration, which nothing here deletes */
-function gone(){var g=P.saved('bbs/gone');return g&&typeof g==='object'&&!Array.isArray(g)?g:{}}
+function gone(){return obj('gone')}
 
 /* ---------- the session ---------- */
 var S=null; /* this call: {M,C,user,handle,sysop,ansi,on,base,gone,done} */
@@ -714,7 +715,7 @@ function wipe(d){
   if(gone()[d[0]]){put('|7'+d[2]+' is not there. Nothing to delete.');sysopMenu();return}
   yes('Delete '+d[1]+', '+d[2]+'? It cannot be undone (y/N)? ',false,function(y){
     if(!y){put('|7Nothing deleted.');sysopMenu();return}
-    var B=P.saved('bbs/backup');B=B&&typeof B==='object'&&!Array.isArray(B)?B:{};
+    var B=obj('backup');
     d[3].forEach(function(k){B[k]=P.saved('bbs/'+k);P.save('bbs/'+k,null)}); /* last night's copy, on the backup disk */
     P.save('bbs/backup',B);
     var G=gone();G[d[0]]=Date.now();P.save('bbs/gone',G);
@@ -728,7 +729,7 @@ function restore(){
   put('|7The backup disk has '+D.map(function(d){return d[2]}).join(', ')+', from the nightly event.');
   yes('Copy '+(D.length>1?'them':'it')+' back over what is there now (y/N)? ',false,function(y){
     if(!y){put('|7Nothing restored.');sysopMenu();return}
-    var B=P.saved('bbs/backup');B=B&&typeof B==='object'&&!Array.isArray(B)?B:{};
+    var B=obj('backup');
     D.forEach(function(d){
       d[3].forEach(function(k){P.save('bbs/'+k,B[k]===undefined?null:B[k]);delete B[k]});
       delete G[d[0]];

@@ -538,7 +538,7 @@ CP.IPL=function(a){
   if(w==='CMS'||w==='190'){V.ipl(w);return 0}
   var k=vaddr(w);
   if(k&&!V.devs[k]){bad('CFG',40,'DEV '+k+' DOES NOT EXIST');V.halted('00020000');return 40}
-  if(k&&V.iplDev&&V.iplDev(k))return 0; /* a deck in the reader that IPLs: the standalone DDR (wreck.js) */
+  if(k&&V.iplDev&&V.iplDev(k))return 0; /* a device wreck.js answers for (the IPL of the 180 tape, which fails) */
   if(k){V.halted();return 0}
   err('DMKCFG030E SYSTEM '+w+' DOES NOT EXIST');return 30;
 };

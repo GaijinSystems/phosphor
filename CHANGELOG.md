@@ -1,11 +1,89 @@
 # Changelog
 
+## 2.0.1 (2026-11-28)
+
+- `Phosphor.version` says the release it is (it still said 1.0.0).
+- Sound is off by default: a site without a `sound:` line, and the template's own `site/config.js`, start silent;
+  visitors turn the keyclicks on in SET-UP, and their browser remembers.
+- SET-UP's reset menu says that the teletype setting is kept too, on the machines that have one.
+- 4.3BSD's `wump` and TOPS-20's DUNGEON no longer load files from another machine's folder: 4.3BSD keeps its own
+  copies of V7's `wump.js` and `cstdio.js`, and DUNGEON moves to `examples/tops20-1986/dungeon.js`.
+- `sh tools/copies.sh FILE` also compares a copy with its original when that file is still in the repository.
+- The documentation was checked against the code throughout: the README, `GAMES.md`, `site/CUSTOMIZE.md`, the build
+  notes and the comments in `site/` and the starter machine say what the code does.
+- A wrecked shared machine (V7, 4.3BSD, IRIX, Debian, MS-DOS, VMS, TOPS-20, VM/370, Multics) stays wrecked until
+  SET-UP's reset (hold the power button): nobody comes to restore it. The in-console recoveries are gone (the tapes, CD
+  and DVD, stand-alone BACKUP, DDR, BOS, KLINIT and DUMPER, DOS's A: diskette, VMS's CONSOLE key), and a failed start
+  shows only what the machine itself prints. The personal machines' DISKS key is unchanged.
+- Nothing a visitor types can freeze the page any more:
+  - the shells: brace expansion of huge products, counted over the whole line (bash: "brace expansion: failed to
+    allocate memory for N elements", which real bash would only reach out of memory; csh: "Arguments too long.", as its glob counts
+    every word of the command), thousands of braces deep, a self-feeding `eval` (ends as bash's stack overflow does),
+    very long lines with Tab completion or history expansion;
+  - regular expressions: V7's and 4.3BSD's `find -name` (and 4.3BSD's `find name`), Debian's `find -name`, `-path` and
+    `-lname`, IRIX's `man -r`, 4.3BSD `egrep`, `awk` and `explain`, Debian's `fortune -m`, `whatis` and
+    `apropos -r`/`-w`, `nl`, `tac`, `csplit`, `pgrep`, `sysctl -r` and NetHack's options, VMS symbol substitution,
+    Multics qedx and star names; Debian's own safe matcher takes every risky pattern and
+    never falls back to the browser's; Perl's patterns never use the browser's matcher when they are risky (`-0777` too);
+  - a crafted `.bz2` (a block longer than its header allows is bad data, as in bzip2; the output is capped);
+  - programs: 4.3BSD `m4` powers and Lisp printing a circular list, Multics emacs keyboard macros (BREAK stops them),
+    runoff `.gb` and FORTRAN/PL/I format repeats, TOPS-20 FORTRAN (zero-step implied DO, huge arrays, DATA repeats and
+    field widths), VM/370 an EXEC variable that names itself, MS-DOS DEBUG writing far past a file's end, Apple IIe
+    BLOAD over the text window, an Apple GET loop (a second ^C within a second stops it).
+- Names such as `__proto__` and `constructor` can no longer change every object on the page (4.3BSD `cc` and `f77`,
+  Debian `useradd`, `chsh` and `chfn`) or be taken as character classes, commands or keywords (`[[:constructor:]]`,
+  GNU `tr`, IRIX `cc`, CP/M, VM/370 EXECs, Multics FORTRAN).
+- Saved state is trusted less: a tampered list of compiled programs can no longer delete other saves (V7, 4.3BSD),
+  and tampered TOPS-20 tapes and ADVENTURE images, Apple disks and Multics or CP/M damage records are refused.
+- The engine: a slow server no longer makes a site start the wrong machine (live/live.js is waited for, and a machine
+  that registers late reloads the page once); one machine open in two tabs no longer has one silently overwrite the
+  other's files; folders thousands deep no longer break the prompt; a start program that returns `false` gets SET-UP
+  and the reset menu back; `speed:` is kept between 0.1 and 10; site paths with `..` are worked out; the afterglow no
+  longer piles up in a hidden tab.
+- Fixed:
+  - Apple IIe: EXEC files ran every line as empty.
+  - Commodore 128: a RUN/STOP at a program's end stopped the next RUN; arrays now count toward memory (FRE,
+    ?OUT OF MEMORY ERROR).
+  - Debian: `/usr/games/frotz-launcher` is a script again; GNU `tr` knows `[:xdigit:]`, `[:blank:]`, `[:cntrl:]`,
+    `[:print:]` and `[:graph:]`, and `[:space:]` includes the newline; `sed` past memory says so; `gunzip` output is
+    capped.
+  - MS-DOS: BREAK ON works; ^C stops a long DEBUG trace; a batch file run from another no longer returns to it; the
+    empty A: no longer shows the DOS diskette's files.
+  - VMS: MAIL.MAI shows the same protection in every display; EMPIRE's replay takes much less storage.
+  - 4.3BSD: backgammon, aardvark, zork and battlestar say when a save fails; `tsort`, `apply -a` and `window` crashes.
+  - 4.3BSD: its tools open a file by its exact name, as Unix does (`sort photo01` no longer opens `photo01.pic`), and not
+    through a locked folder.
+  - The modem's S-registers are S0 to S255, with values 0 to 255.
+  - Debian: `seq` writes its numbers a chunk at a time, with no limit on how many (it stopped silently after 100001);
+    ^C or a closed pipe ends it.
+  - Debian: `timeout` ends a full-screen program it started (`cmatrix`, `nethack`, `nano`, `vi`, `man`, `frotz`) as
+    SIGTERM does, status 124 (a program may set `S.onKill` to tidy up); `/etc/shadow` has its lines, matching
+    `/etc/passwd` and `passwd -S`, root's to read.
+  - MS-DOS: batch files take `%0` to `%9`, `%%` and `%NAME%`, and there is SHIFT; ^C in EDLIN goes back to its `*`
+    prompt and keeps the lines entered; the empty A: drive answers "Not ready error reading drive A" for every command.
+  - TRS-80: strings from DATA and literals stay in the program text, as in Level II, so BUZZWORD/BAS runs.
+  - TOPS-20: MAIL sends on CTRL/Z as on ESCAPE; EDIT's F and S keep the first string when ESCAPE separates them;
+    NOUT and RDTTY into memory use real PDP-10 byte pointers.
+  - The starter's `cat` refuses a protected file.
+  - bash: a brace inside a brace keeps what comes before it as typed, as bash does (`{1..{3..5}}` is `{1..3} {1..4}
+    {1..5}`).
+  - TOPS-20: saved ADVENTURE games are accepted again (the new check took its true/false tables for damage); EDIT's
+    F and S typed with ESCAPE run at RETURN.
+  - Debian: `timeout` that ends a program ^Z had stopped ends its job too; `/etc/shadow` no longer breaks when root has
+    removed `/etc/passwd`.
+  - The Apple IIe's and C128's put-off disk saves are made when the page goes.
+  - V7: compiled programs kept in folders more than 40 deep are no longer forgotten.
+- Faster: the Commodore 128 and TRS-80 redraw only what changed; the TOPS-20 and MS-DOS processors, TOPS-20 FILCOM,
+  VMS ANALYZE SEARCH and MONSTER's saves, VM/370's disk saves, and Debian's start do less work.
+- V7 no longer loads `vi.js`, nor Debian `ed.js`: neither machine had the command. VMS's `monster.js` marks the Pascal
+  runtime it copies from `moria.js` with an `origin:` line.
+
 ## 2.0.0 (2026-11-28)
 
 The engine is the terminal; every machine is an example beside it, and a site's own machine has a folder of its own.
 
 - The machines move from `machines/` to `examples/`, and the catalog to `examples/machines.js`. V7 is still the
-  default, marked `default:true` there rather than by being first.
+  default, marked `default:true` there rather than by being the oldest.
 - A site's own machine goes in `live/`: `live/live.js` registers it with `Phosphor.machines({...})`, and the engine
   finds it without a line in `index.html`. It runs instead of V7. Without `live/live.js` nothing is said; one that
   registers no machine is named on the glass.
@@ -25,10 +103,12 @@ The engine is the terminal; every machine is an example beside it, and a site's 
   starter has a small shell of its own. A machine without one, or whose factory returns nothing, has no system (the
   glass says so, and SET-UP still works). What the terminal lends a shell, and asks of it, is internal and may change.
 - The Debian machine's build sources move from `_build/` to `examples/linux/_build/`, beside the files they make.
-- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in, ready to serve.
+- From 2.0.0, each release on GitHub has a zip of its files with the Debian machine's generated files built in,
+  ready to serve.
 - The shared Unix commands leave `engine/commands/`, which is gone, and `index.html` no longer loads them: V7, 4.3BSD,
-  IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed first in their
-  `files`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for its shell and files.
+  IRIX and Linux each keep copies in their `unix/` folder (`csh.js` only on 4.3BSD and IRIX), listed in their
+  `files` right after `shell.js`, with an `origin:` line. `unix: no` now only marks a machine that is not Unix, for
+  its shell, its files and the escape sequences the glass takes.
 - SET-UP's FILES key no longer knows about V7's a.out: a machine gives the bytes of files it keeps its own way through
   `Phosphor.exportBytes`, as V7's `later.js` now does.
 - A command that a file of the site's defines with `Phosphor.command` wins over the machine's own of the same name, as
@@ -38,7 +118,8 @@ The engine is the terminal; every machine is an example beside it, and a site's 
 - A start program: `Phosphor.poweron(fn)` has the glass at power-on instead of the boot and the login (a title screen,
   say), and lets go with the usual start or with the guest logged in at once. `Phosphor.setupButton(false)` hides the
   SET-UP button and `Phosphor.resetMenu(false)` makes holding the power button open no reset menu, each until turned
-  back on. A machine whose start will fail (`Phosphor.wreck.fails()`, as V7's `wreck.js` now says) gets no start program.
+  back on. A machine whose `wreck.js` says its start will fail (`Phosphor.wreck.fails()`; so far only V7's does) gets
+  no start program.
 - In SET-UP's CONNECT, an entry of a site's `connectOffer` with its own `go()` is followed even for the machine that is
   on now, instead of "already on".
 

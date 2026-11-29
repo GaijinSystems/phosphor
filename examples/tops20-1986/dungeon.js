@@ -1,4 +1,4 @@
-/* PHOSPHOR-9 terminal: TOPS-20's DUNGEON (machine "tops20-1986" loads it from here), Dungeon V2.6A, "Revised DECUS version", 18-OCT-80:
+/* PHOSPHOR-9 terminal: machine "tops20-1986", its DUNGEON, Dungeon V2.6A, "Revised DECUS version", 18-OCT-80:
    the last FORTRAN Dungeon before 3.0A of 1990, so the latest a DEC-20 site could have run in 1986. Translated to JavaScript for this
    terminal, statement by statement and by a script, from the FORTRAN of Dungeon 2.5.6 (actors.f, ballop.f, clockr.f, demons.f, dgame.f,
    dmain.f, dso.f, dsub.f, dverb1.f, dverb2.f, gdt.f, machdep.f, nobjs.f, np.f, np2.f, objcts.f, rooms.f, sverbs.f, verbs.f, villns.f),

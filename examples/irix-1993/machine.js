@@ -15,7 +15,7 @@ hostname:  crimson
 login prompt: {hostname} login:
 case:      sensitive
 root password: nedry
-# root may wreck it (rm -rf /, a write onto the disk, mkfs), and it then does not come up until reinstalled from the CD (wreck.js)
+# root may wreck it (rm -rf /, a write onto the disk, mkfs), and it then stays wrecked until SET-UP's reset (wreck.js)
 destroy:   yes
 mail notice: You have mail.
 csh:       yes

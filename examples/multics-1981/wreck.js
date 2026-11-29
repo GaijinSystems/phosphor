@@ -1,4 +1,4 @@
-/* PHOSPHOR-9 terminal: machine "multics-1981", the hierarchy damaged and put right again (destroy: yes in machine.js).
+/* PHOSPHOR-9 terminal: machine "multics-1981", the hierarchy damaged (destroy: yes in machine.js).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
 
    Multics guards its storage system with access control lists, so what a user can harm is what his ACLs let him modify:
@@ -18,15 +18,13 @@
      initiate >system_control_1>sat.", then "as_init_: Answering Service initialization failed."), so no line is
      answered and nobody can log in. The first two have their safety switch on, and delete asks before it deletes them.
      With the terminal type table deleted the answering service starts, but a line that dials up is never greeted.
-   - the way back is the era's: the operator shuts down to BOS (the Bootload Operating System, before BCE replaced it),
-     whose RESTOR puts the disks back as its last SAVE tapes have them, and BOOT starts Multics again from them. The
-     hierarchy is then as it came: the site's files there, the visitor's gone. BOS's ready message is the one in its
-     source (setup.alm, "bos ^a^a at ^d:^d:^d ^a ^a ^d/^d/^d"); the rest of its dialogue here is shortened. */
+   - at the next start (a reload) the answering service's failure is what the system prints; with the terminal type table
+     gone nothing comes at all. Nobody comes to put it right: it stays so until SET-UP's reset (hold the power button)
+     puts the hierarchy back as it came. */
 (function(P){
 'use strict';
 var M=P.multics,W=null,SYS0=null,VITAL=['installation_parms','sat','cdt','ttt']; /* what as_init_ needs first, in that order (MR12.8) */
-var SC1='/system_control_1',BOSV='10.2'; /* BOS's version in its ready message: unverified for 1981 */
-function dim(t){P.typeLine(t,'dim')}
+var SC1='/system_control_1';
 function node(p){return P.find(p,true)}
 function names(n){return M.namesOf(n).slice()}
 function inGuest(p){var h=P.profile.home||'';return !!h&&(p===h||p.indexOf(h+'/')===0)}
@@ -73,6 +71,7 @@ function apply(s){ /* what was kept: deleted again, renamed again */
     if(!Array.isArray(m)||typeof m[0]!=='string'||typeof m[1]!=='string'||typeof m[2]!=='string')return;
     var n=node(m[0]),to=node(m[1]),nm=m[2].split(' ').filter(function(x){return /^[\w.$-]{1,32}$/.test(x)});
     if(!n||n===P.root||!to||to.type!=='d'||!nm.length)return;
+    for(var u=to;u!==P.root;u=u.parent)if(u===n)return; /* not into itself or below it: a kept move no rename could have made */
     names(n).forEach(function(x){if(n.parent.kids[x]===n)delete n.parent.kids[x]});
     n.parent=to;n.name=nm[0];n.names=nm;
     nm.forEach(function(x){to.kids[x]=n});
@@ -89,58 +88,23 @@ function start(){
   M.libs0();
   SYS0=snap();
   var s=W.state();
-  if(s&&s.restored){reload();return true} /* the disks restored, and the machine started again before BOOT: as new */
   if(s)apply(s);
   var m=missing();
   if(!m)return false;
-  P.queue(function(){
-    if(m==='ttt')dim('(the line does not answer. the system has come up, and the answering service with it, but without the terminal type table no terminal is answered.)');
-    else{dim('(the line does not answer: the answering service has not started. at the operator\'s console:)');up(m)}
-    dim('(the operator shuts the system down to BOS. the way back is the last save of the disks: restor, then boot.)');
-    bos();
-  });
+  if(m!=='ttt')P.queue(function(){up(m)}); /* without the terminal type table the system comes up, but no line is ever greeted */
   return true;
 }
-function stamp(){var n=P.now();return ' '+P.p2(n.getHours())+P.p2(n.getMinutes())+'   as   '} /* the answering service's lines in the log, as the console shows them */
+function stamp(){var n=P.now();return ' '+P.p2(n.getHours())+P.p2(n.getMinutes())+'   as   '} /* the answering service's lines in the log */
 var WHY={ /* what as_init_ says of each, on MR12.8 */
   installation_parms:['as_init_: Entry not found. Could not initiate >system_control_1>installation_parms.'],
   sat:['as_init_: Entry not found. Could not initiate >system_control_1>sat.'],
   cdt:['multiplexer_mgr_$init: Entry not found. cdt_mgr_$init failed.','as_init_: Entry not found. Calling multiplexer_mgr_$init.']};
-function up(m){ /* Multics comes up as far as the answering service, which cannot start */
+function up(m){ /* Multics comes up as far as the answering service, which cannot start: no line is answered after it */
   P.typeLine('Multics MR8.0 - '+M.dt(P.now()));
   WHY[m].forEach(function(t){P.typeLine(stamp()+t)});
   P.typeLine('');
   P.typeLine('********************');
   P.typeLine(stamp()+'as_init_: Answering Service initialization failed.');
   P.typeLine('');
-}
-function ready(){ /* setup.alm's ready message */
-  var n=P.now();
-  P.typeLine('bos '+BOSV+' at '+n.getHours()+':'+P.p2(n.getMinutes())+':'+P.p2(n.getSeconds())+' '+M.zone()+' '+P.days[n.getDay()]+' '+(n.getMonth()+1)+'/'+n.getDate()+'/'+P.p2(n.getFullYear()%100));
-}
-function bos(){ready();ask()}
-function ask(){P.ask('',function(l){if(l===null||l===P.INT){ask();return}command(String(l).trim().toLowerCase())},true)}
-function command(l){
-  var w=l.split(/\s+/)[0];
-  if(!w){ask();return}
-  if(w==='restor'){
-    dim('(the operator mounts the save tapes.)');
-    P.pause(5000); /* the tapes move */
-    P.queue(function(){W.mark({restored:true});bos()});
-    return;
-  }
-  if(w==='boot'){
-    if((W.state()||{}).restored){reload();return}
-    P.pause(2500);
-    P.queue(function(){var m=missing()||VITAL[1];if(m==='ttt')dim('(the system comes up; the line still does not answer. the operator shuts down to BOS again.)');else{up(m);dim('(the operator shuts down to BOS again.)')}bos()});
-    return;
-  }
-  if(w==='go'||w==='contin'){ask();return}
-  P.typeLine('!!?'); /* setup.alm, comerr: a command BOS does not have */
-  ask();
-}
-function reload(){ /* the hierarchy as the save tapes have it: the site's, and none of the visitor's */
-  P.save('multics/home',null);
-  W.reinstall();
 }
 })(window.Phosphor);

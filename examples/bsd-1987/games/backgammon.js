@@ -1320,20 +1320,20 @@ P.command({names:['backgammon'],run:function(a,raw,words){
           cflag=1;
           continue;
         }
-        if(P.saved('backgammon/'+fname)===null)break;
-        curmove(18,0);
-        clend();
-        writel("The file '");
-        writel(fname);
-        writel("' already exists.\nAre you sure you want to use this file?");
-        cflag=0;
-        if(yield* yorn(0))break;
-        cflag=1;
-      }
-      if(P.save('backgammon/'+fname,{board:board.slice(),off:off.slice(),inn:inn.slice(),dice:dice.slice(),cturn:cturn,dlast:dlast,pnum:pnum,rscore:rscore,wscore:wscore,gvalue:gvalue,raflag:raflag})===false){
-        writel("\nCan't use ");
+        if(P.saved('backgammon/'+fname)!==null){
+          curmove(18,0);
+          clend();
+          writel("The file '");
+          writel(fname);
+          writel("' already exists.\nAre you sure you want to use this file?");
+          cflag=0;
+          if(!(yield* yorn(0))){cflag=1;continue}
+        }
+        if(P.save('backgammon/'+fname,{board:board.slice(),off:off.slice(),inn:inn.slice(),dice:dice.slice(),cturn:cturn,dlast:dlast,pnum:pnum,rscore:rscore,wscore:wscore,gvalue:gvalue,raflag:raflag})!==false)break;
+        writel("\nCan't use "); /* save.c: a file it cannot make (here, the browser would not keep it) is refused, and it asks again */
         writel(fname);
         writel('.\n');
+        cflag=1;
       }
       curmove(18,0);
       writel("This game has been saved on the file '");

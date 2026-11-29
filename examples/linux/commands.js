@@ -5,6 +5,7 @@
 'use strict';
 var D=P.debian={ /* what the machine is, for this file and fs.js */
   krel:'6.12.117+deb13-amd64',kbuild:'#1 SMP PREEMPT_DYNAMIC Debian 6.12.117-1 (2026-11-12)',debian:'13.7',systemd:'257.13-1~deb13u1',
+  uuid:'7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7', /* the root file system's (vda1), as fstab, the kernel's command line and the boot have it */
   ip4:'203.0.113.24',ip6:'2001:db8:4f2::24',gw:'203.0.113.1',mac:'52:54:00:3a:7c:1e',cpu:'AMD EPYC-Rome Processor',ncpu:2,
   mem:{MemTotal:2014976,MemFree:1352196,MemAvailable:1689556,Buffers:31220,Cached:409852,Shmem:1124,SReclaimable:25228},
   links:{'/bin':'usr/bin','/sbin':'usr/sbin','/lib':'usr/lib','/lib64':'usr/lib64','/etc/os-release':'../usr/lib/os-release',
@@ -13,7 +14,7 @@ var D=P.debian={ /* what the machine is, for this file and fs.js */
   zone:function(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}return !z||/^(UTC|Etc\/UTC|GMT)$/.test(z)?'Etc/UTC':z} /* the visitor's zone, as tzdata names it */
 };
 /* Can a backtracking RegExp take time out of all proportion to the line on this source: a backreference, a repeated group with a
-   repeat or an alternative inside it ((a+)+, (a|aa)*), or three unbounded repeats (.*.*.*x) */
+   repeat or an alternative inside it ((a+)+, (a|aa)*), or three repeats that can match more or less (.*.*.*x, a?a?a?aaa, .{0,99}.{0,99}.{0,99}x) */
 D.reRisky=function(src){
   var st=[],g={q:false},unb=0,m;
   for(var i=0;i<src.length;i++){
@@ -23,22 +24,23 @@ D.reRisky=function(src){
     if(c==='('){st.push(g);g={q:false};if((m=/^\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>)/.exec(src.slice(i+1))))i+=m[0].length;continue}
     if(c===')'){var in_=g;g=st.pop()||{q:false};if(in_.q){if(/^(?:[*+?]|\{\d+(?:,\d*)?\})/.test(src.slice(i+1)))return true;g.q=true}continue}
     if(c==='|'){g.q=true;continue}
-    if(c==='*'||c==='+'||c==='?'||c==='{'&&(m=/^\{\d+(,\d*)?\}/.exec(src.slice(i)))){g.q=true;if(c!=='?'&&(c!=='{'||m[1]===','))if(++unb>=3)return true;if(m&&c==='{')i+=m[0].length-1}
+    if(c==='*'||c==='+'||c==='?'||c==='{'&&(m=/^\{\d+(,\d*)?\}/.exec(src.slice(i)))){g.q=true;if(c!=='{'||m[1])if(++unb>=3)return true;if(m&&c==='{')i+=m[0].length-1}
   }
   return false;
 };
-/* A visitor's pattern as a RegExp. One D.reRisky finds could freeze the page, and so is the engine's P.safeRe (as grep's), where the
+/* A visitor's pattern as a RegExp. One that could freeze the page (D.reRisky) is the engine's P.safeRe (as grep's), where the
    engine's matcher knows the pattern: the s flag's . is [\s\S] there, and the m flag's ^ and $ are "after a newline or at the start"
-   and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own */
+   and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own: the matcher's allowance
+   per command would run out on a long ordinary job (sed over a million lines), and it does not know named groups or long lookarounds */
 D.safeRe=function(src,fl){
-  fl=fl||'';if(!D.reRisky(src))return new RegExp(src,fl);
+  fl=fl||'';
   var ds=/s/.test(fl),ml=/m/.test(fl),o=src;
   if(ds||ml){o='';for(var i=0;i<src.length;i++){var c=src.charAt(i);
     if(c==='\\'){o+=c+src.charAt(++i);continue}
     if(c==='['){var j=i+1;for(;j<src.length&&src.charAt(j)!==']';j++)if(src.charAt(j)==='\\')j++;o+=src.slice(i,j+1);i=j;continue}
     o+=c==='.'&&ds?'[\\s\\S]':c==='^'&&ml?'(?<![^\\n])':c==='$'&&ml?'(?![^\\n])':c}}
-  var r=null;try{r=P.safeRe(o,fl.replace(/[sm]/g,''))}catch(e){}
-  return r&&!(r.safe&&r.safe.big)?r:new RegExp(src,fl);
+  if(!D.reRisky(src))return new RegExp(o,fl.replace(/[sm]/g,'')); /* the same newline-only ^ and $ either way */
+  try{return P.safeRe(o,fl.replace(/[sm]/g,''))}catch(e){new RegExp(src,fl);throw e} /* a bad pattern's error is the RegExp's own; one the matcher refuses matches nothing (as REG_ESPACE), never the RegExp's */
 };
 /* f, ending as xalloc_die does ("memory exhausted", status 1) when it would make a string longer than the page can hold: a field
    width of a billion, which the real program pads out */
@@ -725,7 +727,7 @@ cmd('trap','','trap signals and other events','trap [-lp] [[arg] signal_spec ...
   '-l   print a list of signal names and their corresponding numbers',
   '-p   display the trap commands associated with each signal_spec, or all of them'],function(a,raw,w){
   var T=P.traps(),W=w.slice(1),l=false,p=false,bad=false;
-  function st(n){P.queue(function(){P.status(n)})}
+  function st(n){D.st(n)}
   if(P.bourne.dash()){ /* trapcmd: nextopt() takes only --; no listing of one, no -l or -p; the first bad signal ends it, status 1 */
     if(W.length&&/^-./.test(W[0])){if(W[0]!=='--'){P.failed(P.bashAt()+'trap: Illegal option '+W[0].slice(0,2),2);st(2);return}W.shift()}
     if(!W.length){lines(trapRows(T,true));return}
@@ -2249,6 +2251,8 @@ function procpsSay(me,U){return function(t){if(t)err(me+': '+t);U.forEach(functi
   complaint (if any), the usage, status 1 */
 /* what the programs that load later (later.js) share with these: GNU getopt, reading each file, the messages */
 Object.assign(D,{envAll:envAll,ymd:ymd,hms:hms,eximId:eximId,reEsc:reEsc,TT:TT,gopts:gopts,readEach:readEach,openOr:openOr,bytesOf:bytesOf,err:err,lines:lines,why:why,human:human,opts:opts,lq:lq,argmatch:argmatch,lsDate:lsDate,group:group,linkOf:linkOf,into:into,base:base,gwhy:gwhy,TE:TE,TD:TD,isText:isText,toBin:toBin,concat:concat,withCore:withCore});
+D.st=function(n){P.queue(function(){P.status(n)})}; /* the exit status, once what the program wrote is out; and an error of one line or more: for the other files */
+D.errLines=function(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})};
 function gwhy(x){var abs=P.norm(x);return P.shut(x)?'Permission denied':x===''||!P.find(P.dirOf(abs))?'No such file or directory':'Permission denied'} /* why a name could not be made */
 function base(x){return P.nameOf(x)||x}
 function into(dest,src){var d=P.find(dest);return d&&d.type==='d'?dest.replace(/\/+$/,'')+'/'+base(src):dest} /* a folder: the name inside it */
@@ -2802,13 +2806,25 @@ cmd('seq','/usr/bin','print a sequence of numbers','seq [OPTION]... LAST or seq 
   var f=ops.length>1?+ops[0]:1,inc=ops.length>2?+ops[1]:1,l=+ops[ops.length-1];
   if(inc===0){P.tryHelp('seq','invalid Zero increment value: '+lq(ops[1]),1);return}
   var dec=Math.max.apply(null,ops.slice(0,ops.length===3?2:ops.length-1).concat(ops.length===1?[]:[]).map(function(o){var d=o.split('.')[1];return d&&!/e/i.test(o)?d.length:0}).concat([0]));
-  var O=[],guard=0;
-  for(var v=f;inc>0?v<=l+1e-12:v>=l-1e-12;v=f+inc*(++guard)){if(guard>100000)break;O.push(v.toFixed(dec))}
-  if(fmt!==null)O=O.map(function(x){return fmt.replace(/%(-?\d*)(?:\.(\d+))?([gfeG])/,function(m,wd,pr,c){var t=c==='f'?(+x).toFixed(pr===undefined?6:+pr):String(+x);return wd?(wd.charAt(0)==='-'?t.padEnd(+wd.slice(1)):t.padStart(+wd)):t}).replace(/%%/g,'%')});
-  if(eq&&fmt===null){var wd=O.reduce(function(m2,x){return Math.max(m2,x.length)},0);O=O.map(function(x){return x.charAt(0)==='-'?'-'+x.slice(1).padStart(wd-1,'0'):x.padStart(wd,'0')})}
-  if(!O.length)return;
-  if(sep==='\n'){lines(O);return}
-  lines((O.join(sep)).split('\n'));
+  /* the numbers are made and written a chunk at a time, as seq writes them, so there is no limit to how many: ^C ends it, and so does
+     a pipe's reader that has gone (SIGPIPE, status 141) */
+  var n=Math.floor((l-f)/inc+1e-9)+1;if(!(n>0))return; /* how many there are */
+  function num(k){return (f+inc*k).toFixed(dec)}
+  function show(x){
+    if(fmt!==null)x=fmt.replace(/%(-?\d*)(?:\.(\d+))?([gfeG])/,function(m,wd,pr,c){var t=c==='f'?(+x).toFixed(pr===undefined?6:+pr):String(+x);return wd?(wd.charAt(0)==='-'?t.padEnd(+wd.slice(1)):t.padStart(+wd)):t}).replace(/%%/g,'%');
+    else if(eq)x=x.charAt(0)==='-'?'-'+x.slice(1).padStart(EW-1,'0'):x.padStart(EW,'0');
+    return x;
+  }
+  var EW=Math.max(num(0).length,num(n-1).length),k=0,PER=4096; /* -w: the widest is the first or the last */
+  (function more(){
+    var O=[];for(var e=Math.min(n,k+PER);k<e;k++)O.push(show(num(k)));
+    var last=k>=n;
+    if(sep==='\n')P.say(O);
+    else P.typeLine(O.join(sep)+(last?'':sep),'',null,last?{}:{open:true}); /* one line, its numbers apart by sep */
+    if(last)return;
+    P.queue(function(){return P.sleep(1)});
+    P.queue(function(){if(P.statusNow()===141||P.pipeGone())return;more()});
+  })();
 }));
 function baseOf(x,suf){ /* basename(3) as coreutils uses it: trailing slashes go, then the last part, then the suffix if it is not all of it */
   if(x==='')return '';
@@ -2866,14 +2882,14 @@ function apropos(a){
   if(!W.length){err('apropos what?');P.status(1);return}
   var R=[];
   W.forEach(function(x){
-    var re;try{re=new RegExp(exact?'^'+x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$':x,'i')}catch(e){re=/$^/}
+    var re;try{re=D.safeRe(exact?'^'+x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$':x,'i')}catch(e){re=/$^/}
     var hit=pages().filter(function(k){return exact?re.test(k):re.test(k)||re.test(P.man[k].what)});
     if(!hit.length){P.typeLine(x+': nothing appropriate.');return}
     hit.forEach(function(k){if(R.indexOf(k)<0)R.push(k)});
   });
   if(!R.length){P.status(16);return}
   var L=R.sort().map(whatisRow);
-  if(slLS()&&W.some(function(x){try{return exact?x.toLowerCase()==='ls':new RegExp(x,'i').test('LS')||new RegExp(x,'i').test(P.man.sl.what)}catch(e){return false}}))L.push(slLS());
+  if(slLS()&&W.some(function(x){try{if(exact)return x.toLowerCase()==='ls';var r=D.safeRe(x,'i');return r.test('LS')||r.test(P.man.sl.what)}catch(e){return false}}))L.push(slLS());
   lines(L.sort(function(x,y){return x.toLowerCase()<y.toLowerCase()?-1:x.toLowerCase()>y.toLowerCase()?1:0}));
 }
 cmd('apropos','/usr/bin','search the manual page names and descriptions','apropos [-dalv?V] [-e|-w|-r] [-s list] [-m system[,...]] [-M path] [-L locale] [-C file] keyword ...',['lists the manual pages whose name or one-line description matches each keyword, a regular expression.','',

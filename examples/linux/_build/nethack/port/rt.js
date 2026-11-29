@@ -410,7 +410,7 @@ var $RECLASS=Object.assign(Object.create(null),{alpha:'A-Za-z',digit:'0-9',alnum
 function regcomp$(re,p,fl){ /* a class name inside a bracket ([[:alpha:]], [[:punct:][:digit:]_]) becomes its ranges */
   var bad=false,s=$str(p).replace(/\[:(\w+):\]/g,function(m,c){if(!$RECLASS[c])bad=true;return $RECLASS[c]||''});
   if(bad)return 4; /* REG_ECTYPE */
-  var r;try{r=new RegExp(s,fl&2?'i':'')}catch(e){return 2}
+  var r;try{r=P.debian.safeRe(s,fl&2?'i':'')}catch(e){return 2} /* safeRe: a .nethackrc pattern like (a+)+$ cannot freeze the page at every start */
   if(!$E.re)$E.re=[null];HEAP32[re>>2]=$E.re.length;$E.re.push(r);return 0;
 }
 function regexec$(re,s){var r=$E.re&&$E.re[HEAP32[re>>2]];if(!r)return 1;return r.test($str(s))?0:1}

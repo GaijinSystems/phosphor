@@ -36,11 +36,5 @@ Phosphor.setup(function(P){
   sys('/zork/leaflet.txt',{body:P.zork.leaflet});
   sys('/zork/fcd3.txt',{body:P.zork.fcd3});
   sys('/.label',{body:['FROBOZZ'],hidden:true}); /* the volume label (commands.js, label) */
-  /* drive A:'s diskette, MS-DOS 3.30's own, which C:\DOS came from: in the drive only after a start from it (commands.js, AROOT) */
-  P.sys('/.a','d',{hidden:true});
-  sys('/.a/io.sys',{bin:true,size:22398,hidden:true});
-  sys('/.a/msdos.sys',{bin:true,size:30128,hidden:true});
-  sys('/.a/command.com',{bin:true,size:25308});
-  DOS.forEach(function(f){sys('/.a/'+f[0],{bin:true,size:f[1]})});
   ['nul','con','prn','aux'].forEach(function(d){sys('/'+d,{dev:[0,0],hidden:true})});
 });

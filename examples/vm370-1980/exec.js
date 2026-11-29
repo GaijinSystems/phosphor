@@ -160,6 +160,9 @@ function value(S,k){
 function tokens(t){ /* EXEC scans a line into eight-character tokens, with parentheses as tokens of their own */
   return t.replace(/\(/g,' ( ').replace(/\)/g,' ) ').trim().split(/\s+/).filter(Boolean).map(function(w){return w.slice(0,8)});
 }
+/* a token mid-substitution is cut to TOKMAX characters: one whose value names it four times over (&A = &LITERAL
+   &A&A&A&A) would otherwise grow fourfold at every rescan. Only its first eight characters are kept in the end */
+var TOKMAX=256;
 function subst(S,tok,keepFirst,test){ /* every symbol in every token, again and again until none is left; null tokens drop out.
                                          test: a condition, where &* and &$ stand for the arguments and stay as they are */
   var o=[];
@@ -169,7 +172,7 @@ function subst(S,tok,keepFirst,test){ /* every symbol in every token, again and 
     if(i===0&&keepFirst||test&&(t==='&*'||t==='&$')){o.push(t);continue}
     for(var n=0;n<20&&/&/.test(t);n++){
       var r=t.replace(/&[A-Z0-9$#@*?]*/g,function(m){return m==='&'?m:value(S,m)});
-      if(r===t)break;t=r;
+      if(r===t)break;t=r.slice(0,TOKMAX);
     }
     t=t.slice(0,8);
     if(t!=='')o.push(t);
@@ -202,10 +205,10 @@ function cond(S,T){ /* tok op tok, with &$ and &* over the arguments; null when 
   return compare(a,op,b);
 }
 function label(S,l){ /* the line of a -label: after this one, round to the top, and up to here */
-  var n=S.lines.length;
+  var n=S.lines.length,H=S.heads||(S.heads=S.lines.map(function(x){return tokens(x.trim())[0]||''})); /* each line's first token, worked out once */
   for(var k=0;k<n;k++){
-    var i=(S.pc+k)%n,t=tokens(S.lines[i].trim())[0]||'';
-    if(t===l.slice(0,8))return i;
+    var i=(S.pc+k)%n;
+    if(H[i]===l.slice(0,8))return i;
   }
   return -1;
 }

@@ -12,11 +12,10 @@ var GUEST={user:'guest',home:'/guest'}; /* who the terminal logs in as, from the
 function up(s){return String(s).toUpperCase()}
 function say(L){P.say(L)}
 function err(s){P.typeLine(s,'err');P.status(1)}
-var MON3=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var MON3=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],DAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function dt(d){return day(d)+' '+tod(d)} /* ODTIM: date and time, as the EXEC's %D %E give them */
 function day(d){return d.getDate()+'-'+MON3[d.getMonth()]+'-'+String(d.getFullYear()).slice(2)}
 function tod(d){return P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds())}
-var DAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function hms(ms){var s=Math.floor(ms/1000);return Math.floor(s/3600)+':'+P.p2(Math.floor(s/60)%60)+':'+P.p2(s%60)}
 function me(){return up(P.st.user)}
 
@@ -444,8 +443,8 @@ function connect(spec){
 }
 cmd('DAYTIME','','',function(){
   var d=P.now();
-  P.typeLine(' '+['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+
-    ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds()));
+  P.typeLine(' '+DAYS[d.getDay()]+', '+
+    MONTHS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear()+' '+P.p2(d.getHours())+':'+P.p2(d.getMinutes())+':'+P.p2(d.getSeconds()));
 },{out:true});
 cmd('BLANK','','',function(){P.clear()});
 var USERS=[[2,'DET','SYSJB1','OPERATOR'],[3,13,'OPR','OPERATOR'],[4,14,'PTYCON','OPERATOR'],[7,21,'EDIT','KRAMER'],[11,33,'RDMAIL','HOLLIS'],[14,40,'TV','WEBER'],[17,25,'EXEC','LINDQUIST'],[19,44,'EDT','OSTROW']];
@@ -965,8 +964,15 @@ BYNAME.SAVE.run=saveProg;BYNAME.CSAVE.run=saveProg;
    saves; MTA1: has none. A tape is its files (savesets) and where it is in them; MTA0:'s is kept in this browser, as a
    tape stays on the shelf (execmt.mac .ASSIG, .DEASS, TAPSTG) */
 var TAPES={MTA0:{on:true,sets:[],pos:0},MTA1:{on:false,sets:[],pos:0}};
-Phosphor.setup(function(Q){var t=Q.saved('tops20/mta0');if(t&&Array.isArray(t.sets))TAPES.MTA0.sets=t.sets});
-function keepTape(){if(TAPES.MTA0.install)return;P.save('tops20/mta0',TAPES.MTA0.sets.length?{sets:TAPES.MTA0.sets}:null)}
+/* the scratch tape as it was left, checked when read: each saveset its name, date and files, each file where it goes, its
+   name, generation and text as DUMPER wrote them (a spoiled one is a blank tape, not files put anywhere a name says) */
+function tapeFile(f){
+  return !!f&&typeof f==='object'&&typeof f.abs==='string'&&/^(\/[^\/.]+)*\/?$/.test(f.abs)&&f.abs.charAt(0)==='/'&&typeof f.name==='string'&&/^[^\/.]{1,39}$/.test(f.name)&&
+    typeof f.ext==='string'&&/^[^\/.]{0,39}$/.test(f.ext)&&Number.isInteger(f.gen)&&f.gen>0&&(f.body===null||Array.isArray(f.body)&&f.body.every(function(l){return typeof l==='string'}))&&
+    typeof f.bin==='boolean'&&Number.isFinite(f.size)&&f.size>=0&&Number.isFinite(f.date)&&Number.isInteger(f.pages)&&f.pages>=0;
+}
+Phosphor.setup(function(Q){var t=Q.saved('tops20/mta0');if(t&&Array.isArray(t.sets)&&t.sets.every(function(z){return !!z&&typeof z==='object'&&typeof z.name==='string'&&Number.isFinite(z.date)&&Array.isArray(z.files)&&z.files.every(tapeFile)}))TAPES.MTA0.sets=t.sets});
+function keepTape(){P.save('tops20/mta0',TAPES.MTA0.sets.length?{sets:TAPES.MTA0.sets}:null)}
 var DEVS={TTY:'tty',NUL:'nul',DSK:'dsk',PS:'dsk',MTA0:'mta',MTA1:'mta',LPT:'spool',LPT0:'spool',PLT0:'spool',CDR0:'spool',CDP0:'spool',PTP0:'spool',PTR0:'spool'};
 DEVS['TTY'+TTY]='tty';
 function devOf(a){
@@ -1133,14 +1139,14 @@ PROG.fortra=function(){later('lang.js',function(){P.tops20.lang.fortra()})};
 /* ---------- the programs whose code loads the first time one of them runs (edit.js, lang.js, tools.js,
    mail.js): what they share with the EXEC ---------- */
 var T20=P.tops20={
-  P:P,S:S,BYNAME:BYNAME,PROG:PROG,LOGICAL:LOGICAL,ASSIGNED:ASSIGNED,MON:MON,EXEC:EXEC,MON3:MON3,DAY3:DAY3,
-  up:up,say:say,err:err,dt:dt,day:day,tod:tod,me:me,parse:parse,folder:folder,entries:entries,matches:matches,glob:glob,
-  newest:newest,gens:gens,show:show,said:said,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
-  writeNew:writeNew,dirName:dirName,logical:logical,readable:readable,fileList:fileList,switches:switches,cols:cols,kwOf:kwOf,
-  users:users,known:known,hlp:hlp,helper:helper,helpFiles:helpFiles,program:program,runFile:runFile,
-  bytesOf:bytesOf,garble:garble,parseLine:parseLine,myMail:myMail,guest:function(){return GUEST},
-  ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,newMail:newMail,mailMake:mailMake,mailWho:mailWho,mplain:mplain,mstamp:mstamp,mdate:mdate,MHOST:MHOST,
-  fork:function(f){if(arguments.length)FORK=f;return FORK},later:later
+  P:P,S:S,BYNAME:BYNAME,MON3:MON3,DAY3:DAY3,
+  up:up,say:say,err:err,dt:dt,day:day,me:me,parse:parse,folder:folder,entries:entries,matches:matches,glob:glob,
+  newest:newest,gens:gens,show:show,find1:find1,pages:pages,nextGen:nextGen,nextGenOf:nextGenOf,mine:mine,wheel:wheel,
+  writeNew:writeNew,dirName:dirName,cols:cols,kwOf:kwOf,
+  known:known,hlp:hlp,helper:helper,
+  parseLine:parseLine,guest:function(){return GUEST},
+  ppn:ppn,TAPES:TAPES,keepTape:keepTape,mailbox:mailbox,mailWrite:mailWrite,mboxNode:mboxNode,mailMake:mailMake,MHOST:MHOST,
+  fork:function(f){if(arguments.length)FORK=f;return FORK}
 };
 function later(file,then){ /* load file, then go on; a file that does not arrive is a program that will not load */
   var ok;
@@ -1160,9 +1166,8 @@ Phosphor.setup(function(Q){
   }
   Q.profile.welcome=[function(){Q.queue(function(){say(WELCOME);afterLogin()});return jobLine(Q.now())[0]}];
   var B=Q.profile.raw.boot||[],n=Q.now(),i; /* the CTY: the date the monitor has, and SYSJOB starting (KLH10's TOPS-20 boot) */
-  var MONTH=['January','February','March','April','May','June','July','August','September','October','November','December'];
   i=B.findIndex(function(l){return /System restarting/.test(l)});
-  if(i>=0)B.splice(i+1,0,'Date and time is: '+['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n.getDay()]+', '+n.getDate()+'-'+MONTH[n.getMonth()]+'-'+n.getFullYear()+' '+(n.getHours()%12||12)+':'+P.p2(n.getMinutes())+(n.getHours()<12?'AM':'PM')+' @200');
+  if(i>=0)B.splice(i+1,0,'Date and time is: '+DAYS[n.getDay()]+', '+n.getDate()+'-'+MONTHS[n.getMonth()]+'-'+n.getFullYear()+' '+(n.getHours()%12||12)+':'+P.p2(n.getMinutes())+(n.getHours()<12?'AM':'PM')+' @200');
   i=B.findIndex(function(l){return /DDMP: Started/.test(l)});
   if(i>=0)B.splice(i+1,0,'','SYSJOB started at '+String(n.getDate()).padStart(2)+'-'+MON3[n.getMonth()]+'-'+n.getFullYear()+' '+P.p2(n.getHours())+P.p2(n.getMinutes())+' @300');
   hlpPut(Q);

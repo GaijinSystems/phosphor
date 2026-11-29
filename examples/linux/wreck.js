@@ -1,26 +1,24 @@
-/* PHOSPHOR-9 terminal: machine "linux", wrecked and put right again (destroy: yes in machine.js).
+/* PHOSPHOR-9 terminal: machine "linux", wrecked (destroy: yes in machine.js).
    Copyright (C) 2026 Gaijin Systems. GNU AGPL v3 or later; see LICENSE.
 
    What root can do to Debian 13 here, and what follows. Written from the programs' sources (GNU rm, e2fsprogs, GRUB,
    initramfs-tools, SeaBIOS) and how they behave; none of it was run against a real server for this, so the wording of the
-   firmware and the installer is unverified:
+   firmware is unverified:
    - rm -rf / is refused (--preserve-root); rm -rf --no-preserve-root /, or rm -rf /*, takes what it can: not the site's
      files that carry the immutable attribute, nor the kernel's own file systems; bash's own commands still work.
    - a write onto the disk (dd, cat or cp onto /dev/vda, its boot code with it, or /dev/vda1, the root file system).
      mke2fs (mkfs.ext4) will not touch the mounted root unless forced twice (-F -F), and not the disk in use at all.
-   - the next start (a reload): SeaBIOS; with the disk's start overwritten it finds nothing to boot there and goes on to the
-     DVD drive, where the installation image is. Otherwise GRUB: with no file system it knows (written over, or new) or no
-     /boot/grub, its rescue prompt; with no kernel or initrd, its errors; with no /sbin/init, the initramfs's shell; with
-     no bash, login or getty, no way in.
-   - the way back: at SeaBIOS's "Press ESC for boot menu." choose the DVD, and install Debian again from it. It comes up as
-     the image has it: the site's files there, the visitor's gone. */
+   - the next start (a reload): SeaBIOS; with the disk's start overwritten it finds nothing to boot there. Otherwise GRUB:
+     with no file system it knows (written over, or new) or no /boot/grub, its rescue prompt; with no kernel or initrd, its
+     errors; with no /sbin/init, the initramfs's shell; with no bash, login or getty, no way in.
+   - nobody comes to put it right: it stays so until SET-UP's reset (hold the power button) puts it back as it came. */
 (function(P){
 'use strict';
-var W=null,TOOK=false,hot=null,D=null,UUID='7d3c51e2-0b4f-4a8e-9c61-2f5e8a90d1b7';
+var W=null,hot=null,D=null;
 function there(p,link){var n=P.find(p,true,false,!!link);return !!n&&n.type!=='d'}
 function dir(p){var n=P.find(p,true);return !!n&&n.type==='d'}
 function err(t){P.typeLine(t,'err')}
-function dim(t){P.typeLine(t,'dim')}
+function line(l){return (l===null||l===P.INT?'':l).trim()} /* a line read, ^C or none as an empty one */
 
 P.setup(function(){
   W=P.wreck;D=P.debian;
@@ -32,6 +30,7 @@ P.setup(function(){
     err('-bash: '+(P.paths[word]||'/usr/bin')+'/'+word+': Input/output error');P.status(126);return true;
   };
   W.boot=start;
+  W.fails=function(){return fails(vital())}; /* whether the next start fails, asked before it */
 });
 
 /* ---------- mke2fs (mkfs.ext2, mkfs.ext3, mkfs.ext4, and mkfs, which runs it): e2fsprogs 1.47.2 ---------- */
@@ -86,15 +85,13 @@ function vital(){
   return {disk:s.disk||null,grub:dir('/boot/grub'),kernel:there('/boot/vmlinuz-'+D.krel),initrd:there('/boot/initrd.img-'+D.krel),
     init:there('/usr/sbin/init',true),bash:there('/usr/bin/bash'),login:there('/usr/bin/login'),getty:there('/usr/sbin/agetty'),passwd:there('/etc/passwd')};
 }
+function fails(v){return !(!v.disk&&v.grub&&v.kernel&&v.initrd&&v.init&&v.bash&&v.login&&v.getty&&v.passwd)}
 function start(){
-  var v=vital();
-  if(v.disk==='restored'){W.reinstall();return true}
-  if(!v.disk&&v.grub&&v.kernel&&v.initrd&&v.init&&v.bash&&v.login&&v.getty&&v.passwd)return false;
-  TOOK=true;
+  if(!fails(vital()))return false;
   P.queue(seabios);
   return true;
 }
-var ESC=4000; /* how long SeaBIOS waits for ESC here (unverified: QEMU's boot-menu-wait) */
+var ESC=4000; /* how long SeaBIOS waits for ESC here (unverified: QEMU's boot-menu-wait); its boot menu is not given here */
 function seabios(){
   P.typeLine('SeaBIOS (version 1.16.3-debian-1.16.3-2)');
   P.typeLine('');P.typeLine('');
@@ -102,21 +99,14 @@ function seabios(){
   P.typeLine('');P.typeLine('');
   P.typeLine('Press ESC for boot menu.');
   P.typeLine('');
-  P.queue(function(){return W.waitKey(ESC).then(function(k){
-    if(k!=='Escape'){hardDisk();return}
-    P.say(['Select boot device:','','1. Virtio disk PCI:0:4.0','2. DVD/CD [ata1-0: QEMU DVD-ROM ATAPI-4 DVD/CD]','3. iPXE (PCI 00:03.0)','']);
-    P.queue(function(){return W.waitKey(60000).then(function(c){
-      if(c==='2'){dvd();return}
-      if(c==='3'){P.typeLine('Booting from ROM...');P.typeLine('iPXE initialising devices...ok');P.typeLine('');P.typeLine('No more network devices');P.typeLine('');hardDisk();return}
-      hardDisk();
-    })});
-  })});
+  P.pause(ESC);
+  P.queue(hardDisk);
 }
 function hardDisk(){
   var v=vital();
   P.typeLine('Booting from Hard Disk...');
-  if(v.disk==='whole'){P.typeLine('Boot failed: not a bootable disk');P.typeLine('');dvd();return}
-  if(v.disk==='scrambled'||v.disk==='blank'){P.typeLine('error: no such device: '+UUID+'.');P.typeLine('error: unknown filesystem.');rescue();return}
+  if(v.disk==='whole'){P.typeLine('Boot failed: not a bootable disk');return} /* and nothing more comes */
+  if(v.disk==='scrambled'||v.disk==='blank'){P.typeLine('error: no such device: '+D.uuid+'.');P.typeLine('error: unknown filesystem.');rescue();return}
   if(!v.grub){P.typeLine("error: file '/boot/grub/i386-pc/normal.mod' not found.");rescue();return}
   if(!v.kernel||!v.initrd){menuEntry();return}
   kernel();
@@ -125,8 +115,7 @@ function rescue(){ /* GRUB's rescue mode: ls, set, unset and insmod, and nothing
   P.typeLine('Entering rescue mode...');
   (function ask(){
     P.ask('grub rescue> ',function(l){
-      l=(l===null||l===P.INT?'':l).trim();
-      var w=l.split(/\s+/),v=vital(),fs=v.disk!=='scrambled'&&v.disk!=='blank';
+      var w=line(l).split(/\s+/),v=vital(),fs=v.disk!=='scrambled'&&v.disk!=='blank';
       if(!w[0]){ask();return}
       if(w[0]==='ls'){
         if(w.length<2)P.typeLine('(hd0) (hd0,gpt15) (hd0,gpt14) (hd0,gpt1) (cd0) ');
@@ -138,7 +127,7 @@ function rescue(){ /* GRUB's rescue mode: ls, set, unset and insmod, and nothing
       }
       if(w[0]==='set'){if(w.length<2){P.typeLine('cmdpath=(hd0)');if(fs)P.typeLine('prefix=(hd0,gpt1)/boot/grub');if(fs)P.typeLine('root=hd0,gpt1')}ask();return}
       if(w[0]==='unset'){ask();return}
-      if(w[0]==='insmod'){P.typeLine(fs?"error: file '/boot/grub/i386-pc/"+(w[1]||'')+".mod' not found.":"error: no such device: "+UUID+".");ask();return}
+      if(w[0]==='insmod'){P.typeLine(fs?"error: file '/boot/grub/i386-pc/"+(w[1]||'')+".mod' not found.":"error: no such device: "+D.uuid+".");ask();return}
       P.typeLine("error: unknown command `"+w[0]+"'.");
       ask();
     },true);
@@ -159,8 +148,7 @@ function kernel(){
   if(!v.init){initramfs();return}
   var sd=false;
   W.bootLines(function(t){if(!sd){sd=/systemd\[1\]/.test(t);if(!sd)return false}return /^Debian GNU\/Linux 13 /.test(t)?null:true});
-  if(!v.getty){P.typeLine('[FAILED] Failed to start serial-getty@ttyS0.service - Serial Getty on ttyS0.');dim('(nothing more comes. a reload starts the machine again.)');return}
-  if(v.bash&&v.login&&v.passwd&&!v.disk){TOOK=false;var g=false;W.resume(function(t){if(!g){g=/^Debian GNU\/Linux 13 /.test(t);if(!g)return false}return true});return}
+  if(!v.getty){P.typeLine('[FAILED] Failed to start serial-getty@ttyS0.service - Serial Getty on ttyS0.');return} /* and nothing more comes */
   getty();
 }
 function getty(){ /* agetty on ttyS0, and login */
@@ -168,11 +156,11 @@ function getty(){ /* agetty on ttyS0, and login */
   P.typeLine('Debian GNU/Linux 13 '+P.st.hostname+' ttyS0');
   P.typeLine('');
   P.ask(P.profile.loginPrompt,function(name){
-    name=(name===null||name===P.INT?'':name).trim();
+    name=line(name);
     if(!name){getty();return}
     var v=vital();
     if(!v.login){P.typeLine('agetty: ttyS0: can\'t exec /bin/login: No such file or directory');getty();return}
-    var row=v.passwd?P.colonRows('/etc/passwd').filter(function(r){return r[0]===name})[0]:null;
+    var row=v.passwd?P.pwnam(name):null;
     P.ask('Password: ',function(pw){
       var ok=row&&(name===P.st.user&&!P.profile.rootPassword?true:name==='root'?pw===P.profile.rootPassword:name===P.st.user);
       if(!ok){P.pause(2000);P.typeLine('');P.typeLine('Login incorrect');getty();return}
@@ -191,11 +179,10 @@ function initramfs(){ /* initramfs-tools' init, and busybox */
   P.typeLine('');
   (function ask(){
     P.ask('(initramfs) ',function(l){
-      l=(l===null||l===P.INT?'':l).trim();
-      var w=l.split(/\s+/);
+      var w=line(l).split(/\s+/);
       if(!w[0]){ask();return}
       if(w[0]==='reboot'||w[0]==='poweroff'){P.typeLine('[ 4211.209337] reboot: Restarting system');P.queue(function(){location.reload()});return}
-      if(w[0]==='exit'){P.typeLine('[ 4211.209337] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000');dim('(nothing more comes. a reload starts the machine again.)');return}
+      if(w[0]==='exit'){P.typeLine('[ 4211.209337] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000');return} /* and nothing more comes */
       if(w[0]==='ls'){var n=P.find(w[1]&&/^\/root(\/|$)/.test(w[1])?w[1].slice(5)||'/':'/',true);P.typeLine(n&&n.type==='d'?Object.keys(n.kids).join('  '):'');ask();return} /* the real root is mounted on /root */
       if(w[0]==='echo'){P.typeLine(w.slice(1).join(' '));ask();return}
       if(w[0]==='help'){P.say(['Built-in commands:','------------------','\t. : [ [[ alias bg break cd chdir command continue echo eval exec','\texit export false fg getopts hash help history jobs kill let','\tlocal printf pwd read readonly return set shift source test times','\ttrap true type ulimit umask unalias unset wait']);ask();return}
@@ -205,70 +192,4 @@ function initramfs(){ /* initramfs-tools' init, and busybox */
   })();
 }
 
-/* ---------- the DVD: Debian 13's installation image ---------- */
-function dvd(){
-  P.typeLine('Booting from DVD/CD...');
-  P.typeLine('');
-  P.typeLine('ISOLINUX 6.04 20200816 ETCD Copyright (C) 1994-2015 H. Peter Anvin et al');
-  (function ask(){
-    P.ask('boot: ',function(l){
-      l=(l===null||l===P.INT?'':l).trim();
-      var w=l.split(/\s+/)[0];
-      if(!w||w==='installgui'){dim('(the graphical installer draws on the VM\'s screen, not on this serial line.)');ask();return}
-      if(w==='install'||w==='expert'){installer();return}
-      if(w==='rescue'){dim('(rescue mode needs a root file system to rescue; this one is to be installed afresh.)');ask();return}
-      P.typeLine('Could not find kernel image: '+w);
-      ask();
-    },true);
-  })();
-}
-function installer(){ /* debian-installer, its questions as the text front end asks them, shortened */
-  P.typeLine('Loading /install.amd/vmlinuz... ok');
-  P.typeLine('Loading /install.amd/initrd.gz...ok');
-  P.typeLine('');
-  dim('(the installer asks for the language, the location, the keyboard, the network, the host name and the root password; their answers are as before.)');
-  P.typeLine('');
-  P.typeLine('[!!] Partition disks');
-  P.typeLine('');
-  P.typeLine('If you continue, the changes listed below will be written to the disks. Otherwise, you');
-  P.typeLine('will be able to make further changes manually.');
-  P.typeLine('');
-  P.typeLine('The partition tables of the following devices are changed:');
-  P.typeLine('   Virtual disk 1 (vda)');
-  P.typeLine('');
-  P.typeLine('The following partitions are going to be formatted:');
-  P.typeLine('   partition #1 of Virtual disk 1 (vda) as ext4');
-  P.typeLine('');
-  yesNo('Write the changes to disks?',function(y){
-    if(!y){installer();return}
-    W.mark({disk:'blank'});
-    ['Installing the base system','Configuring apt','Select and install software'].forEach(function(t){P.pause(1500);P.typeLine(t+'...')});
-    P.typeLine('');
-    P.typeLine('[!] Install the GRUB boot loader');
-    P.typeLine('');
-    yesNo('Install the GRUB boot loader to your primary drive?',function(g){
-      if(g){P.typeLine('Device for boot loader installation: /dev/vda');P.pause(1500);W.mark({disk:'restored'})}
-      P.typeLine('');
-      P.typeLine('[!!] Finish the installation');
-      P.typeLine('');
-      P.typeLine('Installation complete');
-      P.typeLine('Installation is complete, so it is time to boot into your new system. Make sure to remove');
-      P.typeLine('the installation media, so that you boot into the new system rather than restarting the');
-      P.typeLine('installation.');
-      P.typeLine('');
-      P.ask('<Continue> ',function(){
-        if(g){W.reinstall();return}
-        P.typeLine('');TOOK=true;seabios(); /* no boot loader: the disk still boots nothing */
-      },true);
-    });
-  });
-}
-function yesNo(q,then){
-  P.ask(q+' <Yes> <No> ',function(l){
-    l=(l===null||l===P.INT?'':l).trim().toLowerCase();
-    if(/^y/.test(l)){then(true);return}
-    if(/^n/.test(l)){then(false);return}
-    yesNo(q,then);
-  },true);
-}
 })(window.Phosphor);

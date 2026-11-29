@@ -431,7 +431,7 @@ function preprocess(mainName,files,opts,diag){
     ++depth;
     var cond=[],i=0,chunk=[],kn=kname||name,path=name; /* path: where #include looks beside it, whatever #line names */
     function live(){return cond.every(function(c){return c.on})}
-    function flush(){if(chunk.length){var X=expand(chunk,{}),bl=-1,ba=0,bu=0;if(opts.kr)X.forEach(function(t){var o=t.line;if(o!==bl){bl=o;ba=bu}t.line+=ba;if(t.mx&&t.t==='str'&&t.v.indexOf('\x01')>=0)bu+=t.v.split('\x01').length-1});lnOff+=bu;out.push.apply(out,X);chunk=[]}} /* -cckr: a
+    function flush(){if(chunk.length){var X=expand(chunk,Object.create(null)),bl=-1,ba=0,bu=0;if(opts.kr)X.forEach(function(t){var o=t.line;if(o!==bl){bl=o;ba=bu}t.line+=ba;if(t.mx&&t.t==='str'&&t.v.indexOf('\x01')>=0)bu+=t.v.split('\x01').length-1});lnOff+=bu;out.push.apply(out,X);chunk=[]}} /* -cckr: a
       #define's string that goes on past a \ (below) puts its line breaks back where it is used: the lines after it count them again (x4c-KE.out, x4d) */
     var inComment=false,cline=0,eat=false,wasOn=true,prevLn=0,offAt=0,lnOff=0,cmn=0,kcm=0,krRs=false,krMang=false; /* cmn: line breaks so far inside comments; krMang: the next line gets quotes (#line) */
     /* /usr/lib/cpp (cc -cckr) reads an #if with yacc: a syntax error makes it true (yyparse gives 1). "defined" with no name before the end of
@@ -509,7 +509,7 @@ function preprocess(mainName,files,opts,diag){
         if(dir==='undef'){delete macros[(/^\w+/.exec(rest)||[''])[0]];continue}
         if(dir==='include'){
           var hm=/^<([^>]+)>/.exec(rest)||/^"([^"]+)"/.exec(rest);
-          if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),{}).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
+          if(!hm){var ex=expand(lexLine(rest,name,ln,diag,null),Object.create(null)).map(function(t){return t.t==='str'?'"'+t.v+'"':t.v}).join('');hm=/^<([^>]+)>/.exec(ex)||/^"([^"]+)"/.exec(ex)}
           if(!hm){if(opts.kr)diag.kre(kn,rest?ln:ln+1,'bad include syntax');else diag.cpp(name,ln,'#include expects "fname" or <fname>');continue}
           if(depth>=(opts.kr?40:200)||deep>=1000){deep++;diag.cpp(name,ln,'macro or #include recursion too deep');continue} /* acpp: 200 files
             deep, the message at the #include's line (bsf-irix/realout/inc.out: a file that includes itself). One that includes itself twice
@@ -582,7 +582,7 @@ function preprocess(mainName,files,opts,diag){
       if(t.v==='__TIME__'){o.push(Object.assign({},t,{t:'str',v:now.toTimeString().slice(0,8)}));continue}
       var m=macros[t.v];
       if(!m||hide[t.v]||t.noexp){o.push(t);continue}
-      var h=Object.assign({},hide);h[t.v]=1;krLast=t.v;
+      var h=Object.assign(Object.create(null),hide);h[t.v]=1;krLast=t.v;
       if(!m.fn){o.push.apply(o,around(expand(m.body.map(function(b){return Object.assign({},b,{file:t.file,line:t.line,col:t.col,src:t.src,mx:true})}),h),t,'',(m.trail||(opts.kr?'':' '))+(t.ta||'')));continue} /* the name's place gets the text as #define has it after the name and one blank (both preprocessors); acpp puts a blank after it when that text ends in none (collect_expansion in GNU cpp 1.35, which acpp is; the real ones under qemu-irix, f19-irix/realout/c2.out, a3.out) */
       var noP=!toks[i+1]||toks[i+1].v!=='('||toks[i+1].t!=='op';
       if(noP&&!(opts.kr&&toks[i+1]&&toks[i+1].t!=='ws')){o.push(t);continue}
@@ -670,7 +670,7 @@ function preprocess(mainName,files,opts,diag){
       }
       X.push(t);
     }
-    krMis=false;X=expand(X,{}).filter(function(t){return t.t!=="ws"});krEat=X;X=X.map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
+    krMis=false;X=expand(X,Object.create(null)).filter(function(t){return t.t!=="ws"});krEat=X;X=X.map(function(t){return t.t==='id'?{t:'pnum',v:'0'}:t});
     if(krMis)return 'eat';
     if(!X.length){if(opts.kr){diag.kre(file,line+1,'syntax error');return true}diag.cpp(file,line,'empty #if expression');return false} /* /usr/lib/cpp: a syntax error found at the end of the line is the next line's */
     var p=0;
@@ -784,8 +784,8 @@ function compileUnit(toks,diag,unitName){
     toks.splice.apply(toks,[p,j-p].concat(R));
   }
   function exp(v){if(!acc(v))syn()}
-  var KW={'auto':1,'break':1,'case':1,'char':1,'const':1,'continue':1,'default':1,'do':1,'double':1,'else':1,'enum':1,'extern':1,'float':1,'for':1,'goto':1,'if':1,'int':1,'long':1,'register':1,'return':1,'short':1,'signed':1,'sizeof':1,'static':1,'struct':1,'switch':1,'typedef':1,'union':1,'unsigned':1,'void':1,'volatile':1,'while':1};
-  var scopes=[{}],tags=[{}],U={globals:[],funcs:{},strs:[],refs:{},defined:{},order:[],inl:{}},fnNow=null;
+  var KW=Object.assign(Object.create(null),{'auto':1,'break':1,'case':1,'char':1,'const':1,'continue':1,'default':1,'do':1,'double':1,'else':1,'enum':1,'extern':1,'float':1,'for':1,'goto':1,'if':1,'int':1,'long':1,'register':1,'return':1,'short':1,'signed':1,'sizeof':1,'static':1,'struct':1,'switch':1,'typedef':1,'union':1,'unsigned':1,'void':1,'volatile':1,'while':1});
+  var scopes=[Object.create(null)],tags=[Object.create(null)],U={globals:[],funcs:Object.create(null),strs:[],refs:Object.create(null),defined:Object.create(null),order:[],inl:Object.create(null)},fnNow=null; /* maps by name: a name like constructor or __proto__ is only that name */
   function look(n){for(var i=scopes.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(scopes[i],n))return scopes[i][n];return null}
   function lookTag(n){for(var i=tags.length-1;i>=0;i--)if(Object.prototype.hasOwnProperty.call(tags[i],n))return tags[i][n];return null}
   function isTypeName(t){t=t||pk();if(t.t!=='id')return false;if(KW[t.v])return /^(char|short|int|long|float|double|signed|unsigned|void|struct|union|enum|const|volatile)$/.test(t.v);var s=look(t.v);return !!s&&s.kind==='typedef'}
@@ -1276,7 +1276,7 @@ function compileUnit(toks,diag,unitName){
   function constInt(e,t){e=rv(e);if(e.o!=='num'||e.ty.k!=='i'){diag.at(t||e.tk,23);return 1}return typeof e.v==='bigint'?Number(BigInt.asIntN(32,e.v)):e.v}
 
   /* ---------- statements ---------- */
-  var loops=0,switches=[],labels={},gotos=[];
+  var loops=0,switches=[],labels=Object.create(null),gotos=[];
   /* accom's Warning 100 "statement not reached" and 75 "loop not entered at top" (ccom's the same, unnumbered), as pcc's reached flag: what
      follows a return, goto, break or continue, a loop that ends only by break, an if whose both arms do not go on, a switch with a default
      and no break, or (accom) an expression calling exit or abort; a label, case or default is reached again. A while or for loop tests at
@@ -1355,7 +1355,7 @@ function compileUnit(toks,diag,unitName){
   function cond(){var e=rv(full(expr));if(!isScalar(e.ty)){diag.at(e.tk,89,['?']);throw new Stop()}return e}
   function block(scope){
     p++;
-    if(scope){scopes.push({});tags.push({})}
+    if(scope){scopes.push(Object.create(null));tags.push(Object.create(null))}
     var L=[];
     var nd=0;while(isDeclStart()){nd++;L=L.concat(declaration(false))}
     while(!isOp('}')){if(pk().t==='eof')syn();L.push(stmt())}
@@ -1518,9 +1518,9 @@ function compileUnit(toks,diag,unitName){
   }
   function uKind(s){if(!s)return 'u';if(s.kind==='enumc')return s.open?'u':'z';var t=s.type;if(!t)return 'z';if(t.k==='fn')return 'f';while(t.k==='a')t=t.of;return t.k==='s'&&!t.done?'u':'z'}
   function uSlots(){ /* uCount: what each symbol slot holds at the { (toks before p): 'u' unknown size, 'f' a function, 'z' anything else */
-    var L=unitName.length,base=2688+8*Math.ceil((L+1)/8),off=0,at={},tab=[],has={},st=[],par=0,brk=0,ef=-1,ea=-1,knr=false,fp=false;
+    var L=unitName.length,base=2688+8*Math.ceil((L+1)/8),off=0,at=Object.create(null),tab=[],has=Object.create(null),st=[],par=0,brk=0,ef=-1,ea=-1,knr=false,fp=false;
     for(var i=0;i<p;i++){var t=toks[i],pv=toks[i-1],e=uErr.filter(function(x){return x.at===i})[0];
-      if(t.file&&t.file.indexOf('/usr/include/')===0&&HDR[t.file.slice(13)]!==undefined)return null;
+      if(t.file&&t.file.indexOf('/usr/include/')===0&&P.has(HDR,t.file.slice(13)))return null;
       if(e&&ef<0){ef=Math.max(0,st.length-e.lv);ea=i}
       if(t.t==='op'){
         if(t.v==='{'){var q=pv&&pv.t==='id'&&!KW[pv.v]?toks[i-2]:pv,ag=q&&q.t==='id'&&/^(struct|union|enum)$/.test(q.v);
@@ -1548,7 +1548,7 @@ function compileUnit(toks,diag,unitName){
   }
   function funcDef(d,sp){
     var ty=d.type,ps=d.params||{types:[],names:[],tks:[]};
-    var kt={},kx=[];
+    var kt=Object.create(null),kx=[];
     if(ty.knr||diag.kr&&!ty.proto){ /* the parameters' types, declared before the { */
       for(;;)try{ /* ccom: "error ;" in that list, and "error" as a declarator there (up to a , or the ;): its tables (g3-irixcc/yacc trace of h15;
                      g3-irixcc/realout/hf1-hf4-K.out, g2-irix/realout/h15-K.out); a name not in the list still declared (hf4) */
@@ -1564,8 +1564,8 @@ function compileUnit(toks,diag,unitName){
     if(!sym.type.proto&&ty.proto)sym.type=ty;
     U.defined[d.name]=true;
     var F={name:d.name,type:ty,params:[],locals:[],tk:d.tk,stat:sp.st==='static',implicit:!!sp.implicit};
-    fnNow=F;labels={};gotos=[];reached=true;fls=[];
-    scopes.push({});tags.push({});
+    fnNow=F;labels=Object.create(null);gotos=[];reached=true;fls=[];
+    scopes.push(Object.create(null));tags.push(Object.create(null));
     kx.forEach(function(n){var l={kind:'var',type:kt[n],name:n,local:true,param:true};scopes[scopes.length-1][n]=l});
     ps.names.forEach(function(n,i){
       if(!n)return;
@@ -1793,7 +1793,7 @@ function fnum(d,cv,pr,fl){
 }
 
 /* ---------- the C library ---------- */
-var LIBC={}; /* name: {r: what it gives back ('i' int, 'd' double, 'p' pointer, 'v' nothing), f: the function (vals, ctx), g: it may wait (a generator)} */
+var LIBC=Object.create(null); /* name: {r: what it gives back ('i' int, 'd' double, 'p' pointer, 'v' nothing), f: the function (vals, ctx), g: it may wait (a generator)} */
 function lib(names,r,f,g){names.split(' ').forEach(function(n){LIBC[n]={r:r,f:f,g:!!g}})}
 function V(a,i){return a[i]?a[i].v:0}
 lib('strlen','i',function(a,X){return X.M.str(V(a,0)).length});
@@ -2182,8 +2182,7 @@ function p2(n){return (n<10?'0':'')+n}
 function asc(t){return (WDAY[t[6]]||'???').slice(0,3)+' '+(MONTH[t[4]]||'???').slice(0,3)+' '+String(t[3]).padStart(2)+' '+p2(t[2])+':'+p2(t[1])+':'+p2(t[0])+' '+(1900+t[5])+'\n'}
 function zoneName(t){ /* the zone's own name for standard or summer time, the year's January and July */
   var y=1900+t[5],J=new Date(y,0,1),L=new Date(y,6,1),sum=J.getTimezoneOffset()>L.getTimezoneOffset()?L:J,win=sum===L?J:L;
-  try{var q=new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(t[8]>0?sum:win);for(var i=0;i<q.length;i++)if(q[i].type==='timeZoneName')return q[i].value}catch(e){}
-  return P.tz();
+  return P.irixZone(t[8]>0?sum:win)||P.tz(); /* fs.js */
 }
 function strftime(fmt,t){ /* %y is '0' plus the tens of tm_year: ":1" in 2001; what it does not know is left as it is */
   function f(c){switch(c){
@@ -2697,7 +2696,7 @@ LIBC['gl.qread']={r:'i',g:true,f:function*(){for(;;)yield {sleep:600e3}}};
 var BRK={b:1},CNT={c:1};
 function build(units,X){
   var M=X.M,FP=0,SP=STOP-4096,TICK=0,LAST=0; /* LAST: what the last call left in the result register */
-  var GL={},FUN={},FADDR={},FLIST=[];
+  var GL=Object.create(null),FUN=Object.create(null),FADDR=Object.create(null),FLIST=[];
   /* the data: string constants, then the globals, as ld lays them out */
   units.forEach(function(u){
     u.strAddr=u.strs.map(function(b){var a=M.sbrk(b.length);for(var i=0;i<b.length;i++)M.S8(a+i,b[i]);return a});
@@ -2714,7 +2713,7 @@ function build(units,X){
   });
   if(GL._iob)GL._iob.a=iob;
   /* the C library's data a program may name: getopt's optind, opterr, optopt and optarg, sys_nerr and sys_errlist, crt1's environ */
-  var DAT={},CURF=null,CURST=null,SJN=0,SJS=[],SJLIVE={},SJSTMT=[];
+  var DAT=Object.create(null),CURF=null,CURST=null,SJN=0,SJS=[],SJLIVE={},SJSTMT=[];
   var FRS=[],REPLAY=[],RF=new WeakMap(); /* the calls under way, main's first (each with what was done in it, rec); a forked child's calls
                                            still to be made again (X.forkChain); RF: whether a statement can fork (forky) */
   [['optind',1],['opterr',1],['optopt',0],['optarg',0],['sys_nerr',136]].forEach(function(d){var a=GL[d[0]]?GL[d[0]].a:M.malloc(4);M.st(T.int)(a,d[1]);DAT[d[0]]=a});
@@ -2726,7 +2725,7 @@ function build(units,X){
   units.forEach(function(u){Object.keys(u.funcs).forEach(function(n){var F=u.funcs[n];var key=F.stat?u.name+'\u0000'+n:n;F.addr=TEXT+0x1a0+FLIST.length*0x60;FLIST.push(F);FADDR[F.addr]=F;if(!F.stat)FUN[n]=F;F.key=key;F.unit=u})});
   function fnFor(u,name){var s=u.funcs[name];return s||FUN[name]||null}
   function libFn(name){var L=X.libs.gl&&LIBC['gl.'+name]||LIBC[name];return L||null}
-  var LADDR={},LNEXT=TEXT+0x20000;
+  var LADDR=Object.create(null),LNEXT=TEXT+0x20000;
   function libAddr(name){if(!LADDR[name]){LADDR[name]=LNEXT;FADDR[LNEXT]={lib:name};LNEXT+=0x40}return LADDR[name]}
 
   function S(f){return {s:f}}
@@ -3094,7 +3093,7 @@ function build(units,X){
         f=function*(){var r=yield* EB();return yield* rest(r)};
       }
       else if(st.o==='block'){
-        var labs={},flat=[];
+        var labs=Object.create(null),flat=[];
         st.L.forEach(function(x){var y=x;while(y.o==='label'){labs[y.name]=flat.length;y=y.s}flat.push({top:x,st:y})});
         var at=-1;flat.forEach(function(x,i){if(at<0&&(x.top===T||has(x.top,T)))at=i});
         var EN=entry(flat[at].top,T),R=flat.map(function(x){return G(cs(x.st,u,ctx))});
@@ -3129,7 +3128,7 @@ function build(units,X){
     return {g:function*(){for(var i=0;i<parts.length;i++){var p=parts[i];if(p.s)p.s();else yield* p.g()}}};
   }
   function blockx(L,u,ctx){
-    var labs={},flat=[];
+    var labs=Object.create(null),flat=[];
     L.forEach(function(st){while(st.o==='label'){labs[st.name]=flat.length;st=st.s}flat.push(st)});
     var C=flat.map(function(st){return cs(st,u,ctx)}),anyLab=Object.keys(labs).length>0;
     if(!anyLab&&C.every(function(c){return c.s})){var F=C.map(function(c){return c.s});return S(function(){for(var i=0;i<F.length;i++){var r=F[i]();if(r)return r}})}
@@ -3898,14 +3897,14 @@ function writeBin(name,o,size){
 }
 /* one source file through acpp and accom; its text and the files it included are kept, to be built again when the program runs */
 function compileFile(f,opts,say,nowarn,E,real,onCpp){
-  var keep={},diag=Diag(say,f);diag.nowarn=nowarn;diag.kr=!!opts.kr;
+  var keep=Object.create(null),diag=Diag(say,f);diag.nowarn=nowarn;diag.kr=!!opts.kr;
   function files(name,sys,from,main){
     if(main){var L=P.text(P.find(f));keep[f]=L.slice();return {name:f,lines:L}}
     var dirs=sys?opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(opts.inc,['/usr/include']);
     for(var i=0;i<dirs.length;i++){
       var path=(dirs[i]==='.'?'':dirs[i]+'/')+name,n=P.find(path,true);
       if(n&&n.type==='f'&&!n.prot){
-        if(dirs[i]==='/usr/include'&&HDR[name]!==undefined&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
+        if(dirs[i]==='/usr/include'&&P.has(HDR,name)&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
         var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2,dot:dirs[i]==='.'};
       }
     }
@@ -3920,7 +3919,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
   function byLine(T){var G=[],g=null;T.forEach(function(t){if(t.t==='mark')return;if(!g||t.file!==g.f||t.line!==g.l)G.push(g={f:t.file,l:t.line,T:[]});g.T.push(t);if(t.mx)g.x=true});return G}
   if(E&&opts.kr){ /* /usr/lib/cpp's listing: "# 1" and then a line for each line of the file (a directive's empty), the text with the line's
     own indentation; where lines were skipped, nothing for them and "# n" where it goes on (cpp.c sayline) */
-    var o=[],line=0,cur=null,last=null,seen={};
+    var o=[],line=0,cur=null,last=null,seen=Object.create(null);
     enter(f,1);
     function to(n){if(cur!==null){o.push(cur);line+=cur.split('\n').length-1}for(var k=line+1;k<n;k++)o.push('');line=n;cur=''}
     function enter(f,n){if(cur!==null)o.push(cur);var first=!seen[f];seen[f]=1;o.push('# '+(first?1:n)+' "'+f+'"');last=f;line=first?1:n;cur=''}
@@ -3964,7 +3963,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
     toks.forEach(function(t){if(t.nl&&t.t!=='str')diag.at(t,'newline in string or char constant')}); /* a string's when ccom reads it (primary): one passed over says nothing (g2-irix/realout/x5-KE.out) */
   }
   var KL=keep[f]||[];toks.eofLine=KL.length-(KL.length&&KL[KL.length-1]===''?1:0)+1;
-  var U=compileUnit(toks,diag,f),fl={};toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
+  var U=compileUnit(toks,diag,f),fl=Object.create(null);toks.forEach(function(t){fl[t.file]=1});U.files=Object.keys(fl); /* the files it read, for cc -S */
   if(diag.errs)return null;
   return {src:{name:f,files:keep,opts:{defs:opts.defs,undefs:opts.undefs,inc:opts.inc,ansi:!!opts.ansi,kr:!!opts.kr}},size:toks.length*6+U.strs.reduce(function(s,b){return s+b.length},0),U:U};
 }
@@ -3973,7 +3972,7 @@ function rebuild(src,say){ /* a unit again from what was kept */
   function files(name,sys,from,main){
     if(main)return {name:src.name,lines:src.files[src.name]||[]};
     var dirs=sys?src.opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(src.opts.inc,['/usr/include']);
-    for(var i=0;i<dirs.length;i++){var path=(dirs[i]==='.'?'':dirs[i]+'/')+name;if(src.files[path])return {name:path,lines:src.files[path]};if(dirs[i]==='/usr/include'&&HDR[name]!==undefined)return {name:path,lines:HDR[name].split('\n')}}
+    for(var i=0;i<dirs.length;i++){var path=(dirs[i]==='.'?'':dirs[i]+'/')+name;if(src.files[path])return {name:path,lines:src.files[path]};if(dirs[i]==='/usr/include'&&P.has(HDR,name))return {name:path,lines:HDR[name].split('\n')}}
     return null;
   }
   var toks=preprocess(src.name,files,src.opts,diag);
@@ -3985,7 +3984,7 @@ function rebuild(src,say){ /* a unit again from what was kept */
   return U;
 }
 function link(srcUnits,libs){
-  var units=[],defined={},undef=[];
+  var units=[],defined=Object.create(null),undef=[];
   for(var i=0;i<srcUnits.length;i++){var U=rebuild(srcUnits[i]);if(!U){err('ld:');err('Object file format error in: '+srcUnits[i].name.replace(/\.c$/,'.o'));P.status(1);return null}U.size=200;units.push(U)}
   units.forEach(function(U){Object.keys(U.funcs).forEach(function(n){if(!U.funcs[n].stat)defined[n]=true});U.globals.forEach(function(g){if(!g.ext&&!g.stat)defined[g.name]=true})});
   if(!defined.main)undef.push('main');

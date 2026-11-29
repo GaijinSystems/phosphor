@@ -543,7 +543,7 @@ function compileFortran(L,file){ /* {units:[Unit], diags:[...] , ok} */
     while((mm=re.exec(src))){
       any=true;
       var names=splitTop(mm[1].replace(/^,/,'')),vals=[];
-      splitTop(mm[2]).forEach(function(x){var rm=x.match(/^(\d+)\*(.*)$/),n=1;if(rm){n=+rm[1];x=rm[2]}var X=new Toks(lex(x));var e=parseExpr(X,u);if(e.k!=='c'&&e.k==='neg')e=neg1(e.e);for(var i=0;i<n;i++)vals.push(e)});
+      splitTop(mm[2]).forEach(function(x){var rm=x.match(/^(\d+)\*(.*)$/),n=1;if(rm){n=+rm[1];x=rm[2]}var X=new Toks(lex(x));var e=parseExpr(X,u);if(e.k!=='c'&&e.k==='neg')e=neg1(e.e);for(var i=0;i<n&&vals.length<=WORDS;i++)vals.push(e)}); /* (a value past the variables is not used: past the address space none is kept, so 1000000000*0 is not a billion of them) */
       u.data.push({names:names.map(function(n){var X=new Toks(lex(n));return lvalue(X,u)}),vals:vals});
     }
     if(!any)throw new Ferr('FWE','Found statement end when expecting slash');
@@ -664,10 +664,10 @@ function parseFormat(text){ /* the raw text, from its ( */
       if(two==='BN'||two==='BZ'||two==='SP'||two==='SS'){i+=2;continue}
       if(c==='S'){i++;continue}
       if(/[IFEDGLAOZ]/.test(c)){
-        i++;var w=num(),d=undefined,e=undefined;
+        i++;var at=i,w=num(),d=undefined,e=undefined;
         if(s.charAt(i)==='.'){i++;d=num()}
         if(/[EeDd]/.test(s.charAt(i))&&(c==='E'||c==='G')&&/\d/.test(s.charAt(i+1))){i++;e=num()}
-        var it={t:c,w:w,d:d,e:e};
+        var it={t:c,w:w,d:d,e:e,at:at};
         L.push(n!==undefined&&n>1?{t:'g',rep:n,items:[it]}:it);
         continue;
       }
@@ -1255,21 +1255,26 @@ Program.prototype.open=function(s,F){
   var sp={},self=this;Object.keys(s.sp).forEach(function(k){sp[k]=self.ev(s.sp[k],F)});
   this.ctx.open(sp.UNIT,sp);
 };
-/* the items an I/O list names, in order: {ty, v} to write, {ty, len, r, e} to read into */
-Program.prototype.items=function*(L,F,rd){
-  var out=[];
+/* the items an I/O list names, in order: {ty, v} to write, {ty, len, r, e} to read into. An implied DO steps as a DO loop does
+   (an INTEGER one with a zero increment is the same error), and lets the keyboard in now and then; a list longer than the
+   address space is FOROTS's memory full, as formatOut's records past it are */
+Program.prototype.items=function*(L,F,rd,unit,out){
+  out=out||[];
+  function more(){if(out.length>=WORDS)throw new RunErr('fmt','Record too large - memory full',{op:rd?'READ':'WRITE',unit:unit,types:'IS'})}
   for(var x of L){
     if(x.k==='ido'){
       var ref=this.ref(F,x.v),e1=this.ev(x.e1,F),e2=this.ev(x.e2,F),e3=x.e3?this.ev(x.e3,F):1;
+      if(x.v.ty==='I'&&e3===0)throw new RunErr('fatal','DO loop increment is zero');
       var n=Math.max(0,Math.trunc((e2-e1+e3)/e3)),cur=e1;
-      for(var i=0;i<n;i++){rset(ref,cur);out=out.concat(yield* this.items(x.items,F,rd));cur+=e3}
+      for(var i=0;i<n;i++){rset(ref,cur);yield* this.items(x.items,F,rd,unit,out);cur+=e3;if((i&0xFFFF)===0xFFFF)yield {}}
       rset(ref,cur);continue;
     }
     if(x.k==='v'&&F.st[x.v]&&F.st[x.v].arr){ /* a whole array */
       var A=F.st[x.v];if(!A.dims)this.dims(F,x.v);
-      for(var j=0;j<A.size;j++)out.push(rd?{ty:A.ty,len:A.len,r:new Ref(A.arr,A.off+j)}:{ty:A.ty,v:A.arr.d[A.off+j]});
+      for(var j=0;j<A.size;j++){more();out.push(rd?{ty:A.ty,len:A.len,r:new Ref(A.arr,A.off+j)}:{ty:A.ty,v:A.arr.d[A.off+j]})}
       continue;
     }
+    more();
     if(rd)out.push({ty:x.ty,len:x.k==='v'||x.k==='el'?(F.u.vars[x.v]&&F.u.vars[x.v].len):1,lv:x,F:F});
     else out.push({ty:x.ty,v:hasFn(x)?yield* this.evG(x,F):this.ev(x,F)});
   }
@@ -1283,13 +1288,13 @@ Program.prototype.io=function*(s,F){
     else{var fv=this.ev(fmt.e,F);try{FM=parseFormat(String(fv))}catch(e){throw new RunErr('fatal','Illegal character in format',null,s)}}
   }
   if(s.op==='w'){
-    var vals=yield* this.items(s.list,F,false);
+    var vals=yield* this.items(s.list,F,false,unit);
     ctx.curUnit=unit;ctx.recNo=(ctx.recNo||0)+1;
     var recs=FM?formatOut(FM,vals,ctx,F,s,self):listOut(vals);
     ctx.write(unit,recs,s,F,!fmt);
     return;
   }
-  var targets=yield* this.items(s.list,F,true);
+  var targets=yield* this.items(s.list,F,true,unit);
   var got=yield* ctx.read(unit,FM,targets,s,F,self);
   if(got&&got.end!==undefined)return got.end;
 };
@@ -1323,9 +1328,9 @@ function listOut(vals){ /* records, each starting with its carriage-control blan
   return recs;
 }
 function formatOut(FM,vals,ctx,F,s,prog){
-  var recs=[],rec='',pos=0,k=0,scale=0,dollar=false,done=false,any=false,reps=0;
-  function put(t){if(pos+t.length>5*WORDS)full();if(pos>rec.length)rec=rec+' '.repeat(pos-rec.length);rec=pos===rec.length?rec+t:rec.slice(0,pos)+t+rec.slice(pos+t.length);pos+=t.length}
-  function end(){recs.push(rec);rec='';pos=0;if(recs.length>WORDS)full()}
+  var recs=[],R=[],pos=0,k=0,scale=0,dollar=false,done=false,any=false,reps=0,total=0; /* R: the record being built, a character a cell (T and TL write over it in place) */
+  function put(t){if(pos+t.length>5*WORDS)full();while(R.length<pos)R.push(' ');for(var i=0;i<t.length;i++)R[pos+i]=t.charAt(i);pos+=t.length}
+  function end(){var r=R.join('');total+=r.length;if(total>40*WORDS)full();recs.push(r);R=[];pos=0;if(recs.length>WORDS)full()} /* (and all of a statement's records: ten megabytes, not one long record after another until the tab has no memory) */
   /* FOROTS builds a record in memory: 1000000000('AB') ends so (FORTRAN-20 V10 under KLH10); so too, here, a statement's
      records past the address space */
   function full(){throw new RunErr('fmt','Record too large - memory full',{op:'WRITE',unit:ctx.curUnit,types:'IS'})}
@@ -1348,6 +1353,7 @@ function formatOut(FM,vals,ctx,F,s,prog){
       case 'g':for(var r=0;r<it.rep;r++){if(++reps>5*WORDS)full();it.items.forEach(item)}return;
     }
     if(k>=vals.length)throw done=true;
+    if(it.w>=WORDS||it.d>=WORDS||it.e>=WORDS)far({n:WORDS,at:it.at}); /* A600000000, F10.600000000: a field wider than memory, said as T's is, not a string the tab cannot hold */
     any=true;
     var x=vals[k++],v=x.v,ty=x.ty,w=it.w,d=it.d;
     var c=it.t;
@@ -1368,7 +1374,7 @@ function formatOut(FM,vals,ctx,F,s,prog){
       if(d===undefined)d=0;
       if(c==='F'){put(fF(v,w,d,scale,cv));return}
       if(c==='G'){put(fG(v,w,d,it.e,ty==='D'?'D':'E',scale,cv));return}
-      put(fE(v,w,d,it.e,c==='D'?'D':(ty==='D'&&false?'D':'E'),scale,cv));return;
+      put(fE(v,w,d,it.e,c==='D'?'D':'E',scale,cv));return;
     }
     if(c==='L'){put(fitR(ty==='L'?(v?'T':'F'):(v?'T':'F'),w||15));return}
     if(c==='A'){
@@ -1391,7 +1397,7 @@ function formatOut(FM,vals,ctx,F,s,prog){
     var guard=0;
     while(k<vals.length&&hasData&&guard++<10000){end();for(var j=rev;j<FM.length;j++)item(FM[j])}
   }catch(e){if(e!==true)throw e}
-  recs.push(rec);
+  recs.push(R.join(''));
   recs.dollar=dollar;
   return recs;
 }
@@ -1654,7 +1660,11 @@ var OPS={JSYS:0o104,IBP:0o133,ILDB:0o134,LDB:0o135,IDPB:0o136,DPB:0o137,FIX:0o12
 var MONSYM={'.PRIIN':0o100,'.PRIOU':0o101,'.FHSLF':0o400000,'.NULIO':0o377777,'.CTTRM':0o777777};
 var JSYSN={PSOUT:0o76,PBOUT:0o74,PBIN:0o73,NOUT:0o224,NIN:0o225,HALTF:0o170,RESET:0o147,BOUT:0o51,BIN:0o50,SOUT:0o53,SIN:0o52,RDTTY:0o523,TIME:0o14,GTAD:0o227,ODTIM:0o220,
   ESOUT:0o313,DOBE:0o104,CFIBF:0o100,DISMS:0o167,RUNTM:0o15,GJINF:0o13,KFORK:0o153,ERSTR:0o11,GETER:0o12};
-function Merr(f){this.f=f}
+/* a PDP-10 comparison: the condition in an instruction's last three bits (never, <, =, <=, always, >=, !=, >), signed */
+function cmp10(cond,a,b){a=s36(a);b=s36(b);switch(cond){case 0:return false;case 1:return a<b;case 2:return a===b;case 3:return a<=b;case 4:return true;case 5:return a>=b;case 6:return a!==b;default:return a>b}}
+/* a boolean instruction on an 18-bit half: fn's four bits, from the high one, are the result where the AC and memory bits
+   are 00, 10, 01 and 11 (SETZ 0, AND 1, ..., SETO 17) */
+function bool10(fn,x,y){var o=0,M=0o777777;if(fn&8)o|=~x&~y;if(fn&4)o|=x&~y;if(fn&2)o|=~x&y;if(fn&1)o|=x&y;return o&M}
 function macroAssemble(L){ /* {words:[{v, rel, ext}], size, start, title, errs:[...], listing lines for errors, und:[...]} */
   var title='.MAIN',sym={},und=[],search=false,radix=8,stmts=[],errs=[];
   /* the statements: a literal or a quoted text may run over lines */
@@ -1900,15 +1910,13 @@ CPU.prototype={
       o+=String.fromCharCode(c&127);n++;
       if(n>100000)break;
     }
-    return {s:o,ptr:XW(pos*64+size,a)};
+    return {s:o,ptr:XW(pos*4096+LH(ptr)%4096,a)}; /* P (the bits to the byte's right) in bits 0-5, S, I and X as they were */
   },
-  step:function*(){ /* one instruction; yields to read the terminal */
-    var pc=this.pc,w=this.m[pc],op=Math.floor(w/Math.pow(2,27)),ac=Math.floor(w/Math.pow(2,23))%16,E=this.ea(w),m=this.m,self=this;
+  skip:function(c){if(c)this.pc=(this.pc+1)%H18},
+  step:function(){ /* one instruction; a JSYS that may read the terminal is handed back to be run (a generator: jsys), anything else is done here */
+    var pc=this.pc,w=this.m[pc],op=Math.floor(w/Math.pow(2,27)),ac=Math.floor(w/Math.pow(2,23))%16,E=this.ea(w),m=this.m;
     this.pc=(pc+1)%H18;this.steps++;
     var A=m[ac];
-    function skip(c){if(c)self.pc=(self.pc+1)%H18}
-    function jump(c){if(c)self.pc=E}
-    function cmp(cond,a,b){a=s36(a);b=s36(b);return [false,a<b,a===b,a<=b,true,a>=b,a!==b,a>b][cond]}
     if(op>=0o200&&op<0o300){
       var fam=op&0o774,mode=op&3;
       if(fam===0o200||fam===0o204||fam===0o210||fam===0o214){
@@ -1955,25 +1963,24 @@ CPU.prototype={
     if(op>=0o300&&op<0o400){
       var fam2=op&0o770,cond=op&7;
       switch(fam2){
-        case 0o300:skip(cmp(cond,A,E));return;
-        case 0o310:skip(cmp(cond,A,m[E]));return;
-        case 0o320:jump(cmp(cond,A,0));return;
-        case 0o330:{var x=m[E];if(ac)m[ac]=x;skip(cmp(cond,x,0));return}
-        case 0o340:{m[ac]=u36(s36(A)+1);jump(cmp(cond,m[ac],0));return}
-        case 0o350:{var y=u36(s36(m[E])+1);this.wr(E,y);if(ac)m[ac]=y;skip(cmp(cond,y,0));return}
-        case 0o360:{m[ac]=u36(s36(A)-1);jump(cmp(cond,m[ac],0));return}
-        case 0o370:{var z=u36(s36(m[E])-1);this.wr(E,z);if(ac)m[ac]=z;skip(cmp(cond,z,0));return}
+        case 0o300:this.skip(cmp10(cond,A,E));return;
+        case 0o310:this.skip(cmp10(cond,A,m[E]));return;
+        case 0o320:if(cmp10(cond,A,0))this.pc=E;return;
+        case 0o330:{var x=m[E];if(ac)m[ac]=x;this.skip(cmp10(cond,x,0));return}
+        case 0o340:{m[ac]=u36(s36(A)+1);if(cmp10(cond,m[ac],0))this.pc=E;return}
+        case 0o350:{var y=u36(s36(m[E])+1);this.wr(E,y);if(ac)m[ac]=y;this.skip(cmp10(cond,y,0));return}
+        case 0o360:{m[ac]=u36(s36(A)-1);if(cmp10(cond,m[ac],0))this.pc=E;return}
+        case 0o370:{var z=u36(s36(m[E])-1);this.wr(E,z);if(ac)m[ac]=z;this.skip(cmp10(cond,z,0));return}
       }
     }
     if(op>=0o400&&op<0o500){ /* the boolean functions */
       var fn=(op-0o400)>>2,md3=op&3,B=md3===1?XW(0,E):m[E];
-      var f=function(a,b){var r=0;for(var h=0;h<2;h++){var x1=h?RH(a):LH(a),y1=h?RH(b):LH(b),o=0;for(var bit=0;bit<18;bit++){var xa=(x1>>bit)&1,yb=(y1>>bit)&1;o|=((fn>>(3-(yb*2+xa)))&1)<<bit}r=h?r*H18+(o>>>0):(o>>>0)}return r};
-      var res2=u36(f(A,B));
+      var res2=u36(XW(bool10(fn,LH(A),LH(B)),bool10(fn,RH(A),RH(B))));
       if(md3===2)this.wr(E,res2);else{m[ac]=res2;if(md3===3)this.wr(E,res2)}return;
     }
     if(op>=0o500&&op<0o600){ /* the half-word moves */
       var hw=(op-0o500)>>2,md4=op&3,lr=hw&1,toR=hw>=8,ext=(hw>>1)&3; /* ext: 0 keep, 1 zeros, 2 ones, 3 sign */
-      var src2=md4===1?XW(0,E):m[E],dst=md4===2||md4===3&&false?m[E]:A;
+      var src2=md4===1?XW(0,E):m[E],dst=A;
       var half=(toR?(lr?LH(src2):RH(src2)):(lr?RH(src2):LH(src2)));
       if(md4===2){src2=A;half=toR?(lr?LH(A):RH(A)):(lr?RH(A):LH(A));dst=m[E]}
       if(md4===3){dst=m[E]}
@@ -1992,7 +1999,7 @@ CPU.prototype={
       if(mod===1)m[ac]=XW(LH(A)&~LH(mask)&0o777777,RH(A)&~RH(mask)&0o777777);
       else if(mod===2)m[ac]=XW(LH(A)^LH(mask),RH(A)^RH(mask));
       else if(mod===3)m[ac]=XW(LH(A)|LH(mask),RH(A)|RH(mask));
-      skip(sk);return;
+      this.skip(sk);return;
     }
     if(op>=0o133&&op<=0o137){ /* bytes */
       var bp=op===0o134||op===0o136||op===0o133?null:m[E],ptrA=E;
@@ -2003,15 +2010,21 @@ CPU.prototype={
       else{var nw=word-fld*Math.pow(2,p2)+(A%mk)*Math.pow(2,p2);this.wr(a2,nw)}
       return;
     }
-    if(op===0o104)return yield* this.jsys(E,pc);
+    if(op===0o104)return this.jsys(E,pc);
     throw new Illegal(w,pc,'Undefined operation code');
+  },
+  idpb7:function(bp,c){ /* a 7-bit byte put where the pointer goes next (NOUT's and RDTTY's string), as IDPB: P less 7, or the next word's
+                          first byte (P 29) when no byte is left in this one; the pointer after it */
+    var pos=Math.floor(bp/Math.pow(2,30))-7,ad=RH(bp);if(pos<0){pos=29;ad=(ad+1)%H18}
+    var w=this.m[ad],old=Math.floor(w/Math.pow(2,pos))%128;this.m[ad]=u36(w-old*Math.pow(2,pos)+(c&127)*Math.pow(2,pos));
+    return XW(pos*4096+7*64+Math.floor(bp/H18)%64,ad);
   },
   jsys:function*(n,pc){
     var m=this.m,self=this;
     function ok2(){self.pc=(self.pc+1)%H18}
     function fail(code){ /* +1, and an ERJMP or ERCAL after it is taken */
       m[1]=code;var nx=m[self.pc],o=Math.floor(nx/Math.pow(2,27)),a=Math.floor(nx/Math.pow(2,23))%16;
-      if(o===0o320&&(a===16||a===17)){var e=self.ea(nx);if(a===17){var P17=m[15];}self.pc=e}
+      if(o===0o320&&(a===16||a===17))self.pc=self.ea(nx);
     }
     switch(n){
       case 0o147:return; /* RESET */
@@ -2028,7 +2041,7 @@ CPU.prototype={
         if(neg)s='-'+s;else if(sgn)s='+'+s;
         if(col&&s.length<col)s=lfl||zro?(zro?(neg?'-':'')+s.replace('-','').padStart(col-(neg?1:0),'0'):s.padStart(col)):s.padEnd(col);
         if(RH(m[1])===0o101&&LH(m[1])===0||m[1]===0o777777){for(var k=0;k<s.length;k++)this.put(s.charCodeAt(k))}
-        else{var bp=m[1];if(LH(bp)===0o777777)bp=XW(0o440700,RH(bp));for(var q=0;q<=s.length;q++){var c=q<s.length?s.charCodeAt(q):0;var pos=Math.floor(bp/Math.pow(2,30))-7,ad=RH(bp);if(pos<0){pos=29;ad++}var w=m[ad];var old=Math.floor(w/Math.pow(2,pos+1))%128;m[ad]=u36(w-old*Math.pow(2,pos+1)+c*Math.pow(2,pos+1));if(q<s.length)bp=XW(pos*64+7,ad)}m[1]=bp}
+        else{var bp=m[1];if(LH(bp)===0o777777)bp=XW(0o440700,RH(bp));for(var q=0;q<=s.length;q++){var nb=this.idpb7(bp,q<s.length?s.charCodeAt(q):0);if(q<s.length)bp=nb}m[1]=bp}
         ok2();return;
       }
       case 0o225:{ /* NIN */
@@ -2047,7 +2060,7 @@ CPU.prototype={
         if(m[3])this.flushOut(this.str(m[3],0).s);
         var ln3=yield* this.readLine();if(ln3===null){fail(0o601136);return}
         var t=ln3+'\r\n',bp2=m[1],cnt2=RH(m[2]);if(LH(bp2)===0o777777)bp2=XW(0o440700,RH(bp2));
-        for(var z=0;z<t.length&&z<cnt2;z++){var pz=Math.floor(bp2/Math.pow(2,30))-7,az=RH(bp2);if(pz<0){pz=29;az++}var wz=m[az],oz=Math.floor(wz/Math.pow(2,pz+1))%128;m[az]=u36(wz-oz*Math.pow(2,pz+1)+t.charCodeAt(z)*Math.pow(2,pz+1));bp2=XW(pz*64+7,az)}
+        for(var z=0;z<t.length&&z<cnt2;z++)bp2=this.idpb7(bp2,t.charCodeAt(z));
         m[1]=bp2;m[2]=XW(LH(m[2]),Math.max(0,cnt2-t.length));ok2();return;
       }
       case 0o14:m[1]=u36(Date.now()%1e9);m[2]=1000;return; /* TIME */
@@ -2295,18 +2308,20 @@ function runMacro(img,cont){
         var t=Date.now();
         try{
           for(;;){
-            if(!g)g=cpu2.step();
-            var r=g.next(inp);inp=undefined;
-            if(!r.done){
-              var v=r.value;
-              say(v.lines);
-              P.ask(v.read,function(l){
-                if(l===P.INT){job.intr=false;res2();return}
-                inp=l===null?null:String(l);P.queue(function(){return new Promise(function(r2){res=r2;go()})});
-              },true);
-              res2();return;
+            if(!g)g=cpu2.step()||null; /* a JSYS: run as a generator, which may stop to read the terminal */
+            if(g){
+              var r=g.next(inp);inp=undefined;
+              if(!r.done){
+                var v=r.value;
+                say(v.lines);
+                P.ask(v.read,function(l){
+                  if(l===P.INT){job.intr=false;res2();return}
+                  inp=l===null?null:String(l);P.queue(function(){return new Promise(function(r2){res=r2;go()})});
+                },true);
+                res2();return;
+              }
+              g=null;
             }
-            g=null;
             if(cpu2.halted){say(cpu2.take());if(cpu2.out){P.typeLine(cpu2.out);cpu2.out=''}res2();return}
             if(Date.now()-t>30)break;
           }
@@ -2518,7 +2533,7 @@ function linker(){
       var all=(outs?outs.split(','):[]).concat(ins.split(','));
       for(var i=0;i<all.length;i++){
         var x=all[i].trim();if(!x)continue;
-        var nm=x.replace(/\/[\w:]+/g,'').trim(),isOut=/\/(SAVE|SSAVE|MAP|LOG)\b/i.test(x)||outs&&i<outs.split(',').length&&!/\/(SAVE|MAP)/i.test(x)&&false;
+        var nm=x.replace(/\/[\w:]+/g,'').trim(),isOut=/\/(SAVE|SSAVE|MAP|LOG)\b/i.test(x);
         if(!nm)continue;
         if(/\/SAVE\b/i.test(x)){saveAs=nm;continue}
         if(/\/MAP\b/i.test(x)){T.writeNew(T.parse(nm).name+'.map',['LINK map of '+up(nm)]);continue}

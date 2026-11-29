@@ -32,8 +32,15 @@ function names(l,then,again){ /* a list of users; a bad one is said and the fiel
 
 /* ---------- MAIL: To:, CC:, Subject:, then the message, ended by ESCAPE or CTRL/Z, handed to MAILER (HLP:MAIL.HLP; TOPS-20 6.1
    under KLH10) ---------- */
+/* CTRL/Z at the message's read: the terminal echoes ^Z where the cursor is, and the read ends with what is on the line (ZED says it
+   was CTRL/Z); at any other read the machine's own way */
+var BODY=false,ZED=false,EOF0=P.onEof||null;
+P.onEof=function(k,reading){
+  if(BODY&&reading&&k==='z'){ZED=true;return {says:'^Z'}}
+  return EOF0?EOF0.apply(this,arguments):null;
+};
 T.mail=function(a){
-  var D={to:[],cc:[],subject:'',text:[]};
+  var D={to:[],cc:[],subject:'',text:[]};BODY=false;
   function field(p,key,next){
     P.ask(p,function(l){
       if(l===null||l===P.INT)return;
@@ -45,12 +52,13 @@ T.mail=function(a){
     P.ask('Subject: ',function(l){
       if(l===null||l===P.INT)return;
       D.subject=l.trim();say(['Message (Terminate with ESC or CTRL/Z):','']);
-      (function body(){P.ask('',function(t){
-        if(t===null||t===P.INT)return;
+      (function body(){ZED=false;BODY=true;P.ask('',function(t){
+        var z=ZED;BODY=ZED=false;
+        if(t===P.INT||t===null&&!z)return;
+        if(z)t=(t||'')+'\u001a'; /* CTRL/Z ends the message as ESCAPE does, with what is on its line */
         var end=/[\u001a\u001b]|\$\s*$/.test(t),x=t.replace(/[\u001a\u001b].*$/,'').replace(/\$\s*$/,'');
         if(x||!end)D.text.push(x);
         if(!end)return body();
-        if(/\u001a/.test(t)&&!x)P.typeLine('^Z');
         say(['Processing mail...','No errors.','-DONE-']);
         deliver(D.to,D.cc,D.subject,D.text);
       },true,false,{esc:'$'})})();

@@ -54,7 +54,7 @@ P.cpmDisk={
   },
   warmFails:function(){return !!P.cpmDisk.bad('A').ccp}, /* the warm boot loads the CCP and BDOS from drive A */
   hang:function(){ /* the processor runs what it loaded: nothing more comes */
-    P.queue(function(){dim('(nothing more comes. a reload starts the machine again.)');return new Promise(function(){})});
+    P.queue(function(){return new Promise(function(){})});
   },
   copyIn:function(K,L){copyIn(K,L)},
   copied:function(F){ /* programs PIP has put on the own disk in drive B, to be on it when it is in drive A again */
@@ -63,14 +63,15 @@ P.cpmDisk={
     W.mark({copied:c.concat(F)});
   }
 };
+var MAXS=486*1024; /* no file is bigger than the own disk (commands.js, SIZE) */
 function copyIn(K,L){ /* the files PIP copied, onto the disk whose files K are: DRI's programs by name, any other by its bytes */
   if(!Array.isArray(L))return;
   var R=P.root.kids;P.root.kids=K;
   try{L.forEach(function(x){
-    if(!x||typeof x.n!=='string'||!/^[^\s\/.]{1,8}(\.[^\s\/.]{1,3})?$/.test(x.n)||!Number.isInteger(x.s))return;
+    if(!x||typeof x.n!=='string'||!/^[^\s\/.]{1,8}(\.[^\s\/.]{1,3})?$/.test(x.n)||!Number.isInteger(x.s)||x.s<0||x.s>MAXS)return;
     var o={bin:true,size:x.s};
     if(typeof x.d==='string'&&DIST.some(function(f){return f[2]&&f[0]===x.d}))o.dri=x.d;
-    else if(typeof x.b==='string'){try{o.body=[atob(x.b)];o.size=o.body[0].length}catch(e){return}}
+    else if(typeof x.b==='string'){try{o.body=[atob(x.b)];o.size=o.body[0].length}catch(e){return}if(o.size>MAXS)return}
     P.sys('/'+x.n,'f',o);
     K[x.n].user=0;
   })}finally{P.root.kids=R}
@@ -108,7 +109,7 @@ function dist(){ /* the distribution diskette's CCP: its files in drive A, the o
   P.cpmDisk.dist=true;
   var K=P.cpmDisk.b=P.root.kids;
   copyIn(K,state().copied);
-  P.root.kids={};
+  P.root.kids=Object.create(null); /* as the engine's own folders: TYPE CONSTRUCTOR finds no built-in */
   DIST.forEach(function(f){P.sys('/'+f[0],'f',f[2]?{bin:true,size:f[1],dri:f[0]}:{bin:true,size:f[1]})});
   ccp();
 }

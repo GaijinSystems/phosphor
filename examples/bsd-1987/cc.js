@@ -41,7 +41,7 @@ function suffix(f){var b=baseName(f);return b.length>2&&b.length<=255&&b.charAt(
 function setSuf(f,c){return baseName(f).slice(0,-1)+c} /* cc.c setsuf: in the current folder */
 function fileNode(f){var n=P.named(f);return n&&n.type==='f'?n:null}
 function readText(n){return P.bytes(P.unread(n))}
-function hashOf(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)+s.length.toString(36)}
+var hashOf=P.bsdAout.hash; /* commands.js's, which its tidy() goes by */
 
 /* ---------- /usr/include: the headers a program finds there (4.3BSD's own text; sys/ and the files linked into it are not on this
    machine, as on the distribution's disk, so <signal.h>, <errno.h> and <sys/types.h> are not found) ---------- */
@@ -2950,7 +2950,7 @@ var LIBGRP={printf:'printf fprintf sprintf _doprnt',putc:'puts fputs putchar fpu
 var GRPSIZE={printf:[3700,0,500],putc:[1200,0,250],scanf:[5000,0,900],getc:[700,0,150],fopen:[400,0,100],malloc:[600,0,100]};
 function libGroup(n){for(var g in LIBGRP)if((' '+LIBGRP[g]+' ').indexOf(' '+n+' ')>=0)return g;return null}
 function aoutSize(userText,userData,userBss,userSyms,libs,prof){
-  var text=600+userText,data=500+userData,bss=userBss,syms=700+userSyms,seen={};
+  var text=600+userText,data=500+userData,bss=userBss,syms=700+userSyms,seen=Object.create(null);
   libs.forEach(function(n){
     var g=libGroup(n);
     if(g){if(!seen[g]){seen[g]=1;var s=GRPSIZE[g];text+=s[0];data+=s[1];syms+=s[2];if(g==='printf'||g==='scanf'){seen.putc=seen.getc=seen.malloc=1}if(g==='fopen')bss+=12}return}
@@ -2963,7 +2963,7 @@ function aoutSize(userText,userData,userBss,userSyms,libs,prof){
 }
 /* an object: what one compiled unit defines and uses, as nm would show it */
 function objInfo(unit,asmText){
-  var defs=[],refs=[],seen={};
+  var defs=[],refs=[],seen=Object.create(null); /* keyed by the program's names (int constructor; is one) */
   unit.globals.forEach(function(s){
     if(s.lev>0||s.cls==='static'||s.cls==='typedef'||s.cls==='x')return;
     if(isFn(s.t)){if(s.defined)defs.push(s.name);else if(s.refd!==false&&usedName(unit,s.name))refs.push(s.name);return}
@@ -3165,7 +3165,7 @@ cmd('cc','/bin',function(a,raw,w){
   }
   P.queue(function(){P.status(eflag)});
 });
-var ASMKEY='bsd-asm/';
+var ASMKEY=P.bsdAout.ASKEY;
 P.bsdAs={vaxAs:vaxAs,objSize:objSize}; /* f77 assembles what its passes write with the same as */
 P.bsdCcS=function(name,text,opt){ /* cc -S of a source given as text (no #include), with opt.p (-p) and opt.g (-g): the assembly language, or null */
   var r=cpp({name:name,text:text,D:[],U:[],I:[]});if(r.fail)return null;

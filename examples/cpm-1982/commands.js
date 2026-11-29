@@ -60,7 +60,6 @@ function elsewhere(x){ /* a name on a drive that is not there: the error, and tr
   return !!m;
 }
 function arg(w,i){return (w[i]||'').toLowerCase()}
-function base(w){return (w||'').toLowerCase().replace(/^a:/,'').split('.')[0]} /* the name a program adds its own type to */
 function free(K){ /* K left on the disk (K: another disk's files) */
   K=K||P.root.kids;
   var used=Object.keys(K).filter(function(k){return K[k].type!=='d'}).reduce(function(a,k){return a+Math.ceil((P.fsize(K[k])||1)/1024)},0);
@@ -124,7 +123,7 @@ function warmBoot(){ /* a transient program that is not 8080 code here has ended
   if(P.cpm80&&!CPM.cold)P.cpm80.warm(CPM);else CPM.warm();
 }
 P.setup(function(){
-  P.setPrompt(function(){return 'A>'});P.env={}; /* 2.2's CCP prints the drive and > only, in every user area (OS2CCP.ASM, ccp:) */
+  P.setPrompt(function(){return 'A>'});P.env=Object.create(null); /* 2.2's CCP prints the drive and > only, in every user area (OS2CCP.ASM, ccp:) */
   Object.keys(P.cmds).forEach(function(k){ /* after each command, the next line of a SUBMIT file, if the CCP has one */
     var f=P.cmds[k];
     P.cmds[k]=function(a,raw){
@@ -411,7 +410,7 @@ cmd(['movcpm'],null,function(a,raw,w){ /* CPMOVE.ASM: a system for the memory si
   if(/^[*?]/.test(s))k=64;
   else if(/^\d+$/.test(s)&&+s>=16&&+s<=255)k=+s%64||64; /* kilobytes as the page count's low six bits */
   else{lines(['','INVALID MEMORY SIZE']);return}
-  var K=String(k).padStart(2,'0');
+  var K=P.p2(k);
   lines(['','CONSTRUCTING '+K+'k CP/M vers 2.2']);
   emu(function(){ /* the new system at 0900H, where SYSGEN takes it from (its addresses are not moved for other sizes here) */
     var I=P.cpm80.image();

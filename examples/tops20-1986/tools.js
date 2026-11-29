@@ -96,7 +96,8 @@ function textDiff(A0,B0,sw){
     return s;
   }
   function keep(L){var R=[];L.forEach(function(t,i){if(sw.B||t.trim()!=='')R.push({t:t,k:norm(t)})});return R}
-  var A=keep(A0),B=keep(B0),M=3,i=0,j=0,out=[],mark=[];
+  var A=keep(A0),B=keep(B0),M=3,i=0,j=0,out=[],mark=[],AT=new Map();
+  B.forEach(function(x,y){var L=AT.get(x.k);if(L)L.push(y);else AT.set(x.k,[y])});
   function marks(from,to){for(var q=from;q<to;q++)mark[q]=true}
   function same(x,y,n){for(var q=0;q<n;q++){if(A[x+q].k!==B[y+q].k)return false}return true}
   function agree(x,y){var n=Math.min(M,A.length-x,B.length-y);if(n<M&&(A.length-x!==B.length-y))return false;return n>0&&same(x,y,n)}
@@ -106,7 +107,13 @@ function textDiff(A0,B0,sw){
     if(i>=A.length){list(2,B,j,B.length,true);marks(j,B.length);break}
     if(j>=B.length){list(1,A,i,A.length,true);break}
     var hit=null;
-    for(var s=1;!hit&&s<=A.length-i+B.length-j;s++)for(var da=0;da<=s;da++){var db=s-da;if(i+da<A.length&&j+db<B.length&&agree(i+da,j+db)){hit=[da,db];break}}
+    /* the nearest place they agree again: the fewest lines passed over in both, then the fewest in the first. Only the lines
+       of the second that are the same as the first's are tried (AT: where each line is in it), not every pair */
+    for(var da=0,best=Infinity;da<best&&i+da<A.length;da++){
+      var Y=AT.get(A[i+da].k)||[],lo=0,hi=Y.length;
+      while(lo<hi){var mid=(lo+hi)>>1;if(Y[mid]<j)lo=mid+1;else hi=mid}
+      for(var q=lo;q<Y.length&&da+Y[q]-j<best;q++)if(agree(i+da,Y[q])){best=da+Y[q]-j;hit=[da,Y[q]-j];break}
+    }
     if(!hit){list(1,A,i,A.length);out.push('****');list(2,B,j,B.length);out.push('**************');marks(j,B.length);break}
     marks(j,j+hit[1]);list(1,A,i,i+hit[0]+1);out.push('****');list(2,B,j,j+hit[1]+1);out.push('**************');
     i+=hit[0];j+=hit[1];
@@ -217,7 +224,6 @@ T.dumper=function(){
   }
   function restore(t,A,check){
     if(t.pos>=t.sets.length){line(' End of Tape.');return}
-    if(!t.sets[t.pos].files){t.pos++;err('?Saveset not in DUMPER format');return} /* a program's file on the installation tape (unverified wording) */
     var z=t.sets[t.pos++],to=A[1]?T.parse(A[1].replace(/^\(TO\)\s*/i,'')):null;
     var out=[head(z)],got=0,pg=0,skip=0,dir=null;
     z.files.filter(function(f){return match(f,A)}).forEach(function(f){
@@ -259,7 +265,6 @@ T.dumper=function(){
     var out=[''];
     for(var i=t.pos;i<t.sets.length;i++){
       var z=t.sets[i];
-      if(!z.files)continue; /* a program's file, not a saveset */
       out.push(title(z),'     Filename                                               Last write date     Pages               Checksum      Page #'+(i+1),'','');
       z.files.forEach(function(f){out.push('     '+full(f.abs,f)+'\t\t\t\t    '+dstamp(f.date)+'\t'+f.pages)});
     }

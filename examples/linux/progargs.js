@@ -8,7 +8,7 @@
 'use strict';
 var D=P.debian,withCore=D.withCore;
 function err(s){P.typeLine(D.progW?D.getoptName(s,D.progW.n,D.progW.w&&D.progW.w[0]):s,'err')} /* run by its path or a link: getopt's lines by argv[0] */
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 function say(L){if(L.length)P.say(L)}
 function open(s){var L=P.lines(s);if(L.length)P.say(L)} /* text that may not end its line */
 function fileBytes(x){var n=P.unread(P.find(x));if(!n||n.prot||n.type==='d')return {why:!n?'No such file or directory':n.type==='d'?'Is a directory':'Permission denied'};return {u:D.bytesOf(P.text(n))}}

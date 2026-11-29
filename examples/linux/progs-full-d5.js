@@ -9,7 +9,7 @@
 (function(P){
 'use strict';
 var D=P.debian;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function warn(s){err(String(s).replace(/\n$/,''))} /* perl's warn: a message that ends its line, on standard error */
 function setSt(n){P.queue(function(){P.status(n)})} /* after the lines before it are out */
 function sp(n){return n>0?' '.repeat(n):''}

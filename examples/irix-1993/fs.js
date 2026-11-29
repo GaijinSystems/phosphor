@@ -8,10 +8,11 @@ Phosphor.setup(function(P){
   /* the machine has just booted (its boot is on the glass): up since then, and the owner on the console since 4Dwm came up then (IRIX's autologin) */
   P.bootAt=new Date(P.now().getTime()-60e3);P.consoleOn=new Date(P.bootAt.getTime()+30e3);
   /* SVR3's login.c puts SHELL, MAIL and TZ (init's, from /etc/TIMEZONE) in the environment; TZ in System V's form, for the clock this terminal keeps */
+  P.irixZone=function(d){var n='';try{new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(d).forEach(function(q){if(q.type==='timeZoneName')n=q.value})}catch(e){}return n}; /* the zone's short name at d, as the browser has it ('' if none); cc.js's too */
   P.env.SHELL='/bin/csh';P.env.MAIL='/usr/mail/'+ST.user;P.env.TZ=tzVar();
   function tzVar(){
     var y=new Date().getFullYear(),J=new Date(y,0,1),L=new Date(y,6,1),w=Math.max(J.getTimezoneOffset(),L.getTimezoneOffset()),s=Math.min(J.getTimezoneOffset(),L.getTimezoneOffset());
-    function name(d){var n='';try{new Intl.DateTimeFormat('en-US',{timeZoneName:'short'}).formatToParts(d).forEach(function(q){if(q.type==='timeZoneName')n=q.value})}catch(e){}return /^[A-Z]{3,5}$/.test(n)?n:''}
+    function name(d){var n=P.irixZone(d);return /^[A-Z]{3,5}$/.test(n)?n:''}
     var std=w===J.getTimezoneOffset()?J:L,dst=std===J?L:J,h=w/60,o=(Number.isInteger(h)?String(h):Math.trunc(h)+':'+String(Math.abs(w%60)).padStart(2,'0'));
     return (name(std)||'GMT')+o+(w!==s?name(dst)||'DST':'');
   }
@@ -114,9 +115,9 @@ Phosphor.setup(function(P){
   }});
   sys('/usr/people/4Dgifts','d',{owner:'4Dgifts'});
   sys('/usr/people/tour','d',{owner:'tour'});sys('/usr/tutor','d',{owner:'tutor'});
-  P.put('/usr/people/4Dgifts/README','f',{owner:'4Dgifts',date:SD,body:['Example programs for the IRIS. Look around.']});
-  P.put('/usr/people/4Dgifts/examples','d',{owner:'4Dgifts',date:SD});
-  P.put('/usr/people/4Dgifts/examples/hello.c','f',{owner:'4Dgifts',date:SD,body:['#include <gl/gl.h>','','main()','{','    prefsize(400, 400);','    winopen("hello");','    color(BLUE);','    clear();','    sleep(5);','}']});
+  sys('/usr/people/4Dgifts/README','f',{owner:'4Dgifts',body:['Example programs for the IRIS. Look around.']});
+  sys('/usr/people/4Dgifts/examples','d',{owner:'4Dgifts'});
+  sys('/usr/people/4Dgifts/examples/hello.c','f',{owner:'4Dgifts',body:['#include <gl/gl.h>','','main()','{','    prefsize(400, 400);','    winopen("hello");','    color(BLUE);','    clear();','    sleep(5);','}']});
   /* the guest's own startup files, as IRIX 4.0.5 ships them in /usr/people/guest (eoe1): csh reads .cshrc at every start and .login after it
      at login (tset sets TERM, stty -g leaves the line's modes in .wshttymode for wsh); sh reads .profile at login. A new guest home has these, so they take the place
      of any the site gives under the same names */

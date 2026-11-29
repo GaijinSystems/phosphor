@@ -49,7 +49,6 @@ function cpu(io){
   function nz(v){fl(2,!(v&255));fl(128,v&128);return v&255}
   function push(v){W(0x100+C.s,v&255);C.s=(C.s-1)&255}
   function pull(){C.s=(C.s+1)&255;return R(0x100+C.s)}
-  function rw(a){return R(a)|R((a+1)&65535)<<8}
   function rts(){var a=pull();a|=pull()<<8;C.pc=(a+1)&65535}
   function zw(a){return R(a&255)|R((a+1)&255)<<8}
   function adr(m){

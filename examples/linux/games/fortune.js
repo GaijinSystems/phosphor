@@ -39,7 +39,7 @@ P.command({names:['fortune'],run:function(a,raw,w){
   var all=[];
   F.forEach(function(f){sayings(f).forEach(function(s){all.push({f:f,s:s})})});
   if(pat!==null){
-    var re;try{re=new RegExp(pat)}catch(e){P.typeLine('fortune: bad pattern','err');return}
+    var re;try{re=P.debian.safeRe(pat)}catch(e){P.typeLine('fortune: bad pattern','err');return}
     all.filter(function(e){return re.test(e.s.join('\n'))}).forEach(function(e,k){if(!k)P.typeLine('('+e.f+')','err');P.say(e.s.concat(['%']))});
     return;
   }

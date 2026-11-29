@@ -18,13 +18,14 @@ var MONTH=['January','February','March','April','May','June','July','August','Se
 function p2(n){return P.p2(n)}
 function fsType(abs){var m=/^\/(proc|sys|dev|run|tmp)(\/|$)/.exec(abs);return m?{proc:'proc',sys:'sysfs',dev:'devtmpfs',run:'tmpfs',tmp:'tmpfs'}[m[1]]:'ext4'}
 function fsKey(abs){var m=/^\/(proc|sys|dev|run|tmp|boot\/efi)(\/|$)/.exec(abs);return m?m[1]:'/'}
-function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a leading dot, and a slash; \x is x */
-  var o='';
+function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a leading dot, and a slash; \x is x. A matcher with test(s):
+                                 one character at a time, going back only to the last * (time in proportion to name times pattern, as glibc's) */
+  var ci=/i/.test(flags||''),T=[];
   for(var i=0;i<p.length;i++){
     var c=p.charAt(i);
-    if(c==='*'){o+='[\\s\\S]*';continue}
-    if(c==='?'){o+='[\\s\\S]';continue}
-    if(c==='\\'&&i+1<p.length){o+=p.charAt(++i).replace(/[\\^$.*+?()[\]{}|\/-]/g,'\\$&');continue}
+    if(c==='*'){if(!T.length||T[T.length-1]!=='*')T.push('*');continue}
+    if(c==='?'){T.push({any:true});continue}
+    if(c==='\\'&&i+1<p.length){T.push({c:p.charAt(++i)});continue}
     if(c==='['){
       var j=i+1,neg=false,s='';
       if(p.charAt(j)==='!'||p.charAt(j)==='^'){neg=true;j++}
@@ -34,15 +35,27 @@ function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a l
         if(d===']'&&!first){ok=true;break}
         var m=/^\[:(\w+):\]/.exec(p.slice(j));
         if(m){s+={alpha:'a-zA-Z',digit:'0-9',alnum:'0-9A-Za-z',upper:'A-Z',lower:'a-z',space:'\\s',blank:' \\t',punct:'!-\\/:-@\\[-`{-~',print:' -~',graph:'!-~',cntrl:'\\x00-\\x1f',xdigit:'0-9A-Fa-f'}[m[1]]||'';j+=m[0].length-1;continue}
-        if(d==='\\'&&j+1<p.length)d=p.charAt(++j);
-        s+=d==='-'&&!first&&p.charAt(j+1)!==']'?'-':d.replace(/[\\\]\[^-]/g,'\\$&');
+        var esc=false;if(d==='\\'&&j+1<p.length){d=p.charAt(++j);esc=true} /* \- is a dash, not a range */
+        s+=d==='-'&&!esc&&!first&&p.charAt(j+1)!==']'?'-':d.replace(/[\\\]\[^-]/g,'\\$&');
       }
-      if(ok){o+='['+(neg?'^':'')+s+']';i=j;continue}
-      o+='\\[';continue;
+      if(ok){var set;try{set=new RegExp('^['+(neg?'^':'')+s+']$',ci?'i':'')}catch(e){set=/(?!)/} /* a range backwards ([z-a]) matches nothing, as glibc's */
+        T.push({set:set});i=j;continue} /* one character against a class: no backtracking */
+      T.push({c:'['});continue;
     }
-    o+=c.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&');
+    T.push({c:c});
   }
-  return new RegExp('^'+o+'$',flags||'');
+  function one(t,ch){return t.any||(t.set?t.set.test(ch):ci?t.c.toLowerCase()===ch.toLowerCase():t.c===ch)}
+  return {test:function(str){
+    var si=0,ti=0,star=-1,mark=0;
+    while(si<str.length){
+      if(ti<T.length&&T[ti]!=='*'&&one(T[ti],str.charAt(si))){si++;ti++;continue}
+      if(ti<T.length&&T[ti]==='*'){star=ti++;mark=si;continue}
+      if(star>=0){ti=star+1;si=++mark;continue}
+      return false;
+    }
+    while(ti<T.length&&T[ti]==='*')ti++;
+    return ti===T.length;
+  }};
 }
 function typeOf(n){if(!n)return 'N';if(n.type==='d')return 'd';if(n.type==='s')return 'l';var c=P.modeOf(n).charAt(0);return c==='-'?'f':c}
 function quoteLs(s){return s.replace(/[\\ \t\n'"`$&*?(){}[\]|;<>!#~]/g,function(c){return c==='\n'?'\\n':c==='\t'?'\\t':'\\'+c})}

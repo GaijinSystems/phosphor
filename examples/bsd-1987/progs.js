@@ -7,6 +7,7 @@
 function cmd(name,path,run){P.command({names:[name],path:path,noHelpFlag:true,run:run})}
 function err(t){P.typeLine(t,'err')}
 function st(n){P.queue(function(){P.status(n)})}
+var IO=P.bsdIo,readable=IO.readable,cannot=IO.cannot,stdinStream=IO.stdin,lines=P.lines; /* commands.js; lines: a stream as lines for P.say */
 function myUid(){if(P.isRoot())return 0;var r=P.pwnam(P.st.user);return r?+r[2]:9}
 function core(size){if(P.writeFile('core',[],false)){var n=P.named('core');if(n){delete n.body;n.bin=true;n.size=size}}} /* a program that died left its core in the current folder */
 /* who is on (/etc/utmp): the operator on the console, you on tty02 */
@@ -241,7 +242,7 @@ P.bsdMore=function(J){ /* each {L: its lines, pct: its size is known, so the pro
    output of a command it pipes to (pipe: run once it has all of it, as at pclose); done(status) shows it all */
 function outbuf(){
   var EV=[],ob='';
-  function flush(){if(!ob)return;var R=ob.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;EV.push({o:R});ob=''}
+  function flush(){if(!ob)return;EV.push({o:P.lines(ob)});ob=''}
   function show(){
     EV.forEach(function(x){
       if(x.o)P.say(x.o);
@@ -835,7 +836,7 @@ cmd('awk','/bin',function(a,raw,words){
         }
         if(bad){if(!lexErr)lexErr={t:bad,ln:ln};push('REGEX',null);i=j;continue}
         var rx=null;
-        try{if(re==='')throw 0;rx=new RegExp(re)}catch(e){if(!lexErr)lexErr={t:'syntax error',ln:ln}}
+        try{if(re==='')throw 0;rx=P.safeRe(re)}catch(e){if(!lexErr)lexErr={t:'syntax error',ln:ln}}
         push('REGEX',rx);i=j;continue;
       }
       push(c);i++;
@@ -1270,7 +1271,7 @@ cmd('awk','/bin',function(a,raw,words){
   function finish(){
     files.forEach(function(F){
       if(!F.buf)return;
-      var T=F.buf.split('\n');if(T[T.length-1]==='')T.pop();else T.open=true;
+      var T=P.lines(F.buf);
       if(F.type!=='|'){P.writeFile(F.name,T,true);return}
       O.pipe(F.name,T);
     });
@@ -1321,8 +1322,6 @@ function stream(f,quiet){
   if(n.type==='d')return '';
   return P.joined(P.text(n));
 }
-function lines(s){var R=s.split('\n');if(R[R.length-1]==='')R.pop();else R.open=true;return R} /* a stream as lines for P.say */
-function stdinStream(then){P.input([],function(L){then(P.joined(L))})}
 
 /* ---------- sort: usr.bin/sort.c. Keys +pos1 -pos2 (fields from 0, .n characters into one), each with its own b d f i n r, or the
    whole line's from the options before them; -t the field separator, -u one of each equal key, -c only checks the order, -m (the files
@@ -1727,8 +1726,6 @@ cmd('lptest','/usr/ucb',function(a){ /* lptest [length [count]]: the ripple patt
 function rows(f){return P.colonRows(f)}
 function gidOf(n){if(n.group!==undefined)return n.group;var r=P.pwnam(n.owner);return r?+r[3]:0} /* its group: chgrp's, else its owner's */
 function child(words,then){P.sub(words.map(P.shQuote).join(' '),then)} /* a command run as a child process (fork and execvp) */
-function readable(f){var n=P.find(f),r=n&&P.unread(n);return n&&r&&!r.prot?n:null} /* unread() gives a locked stand-in for a file its mode does not let you read */
-function cannot(f){return P.find(f)?'Permission denied':P.why(f)} /* perror() after readable() said no */
 /* the input files of a filter that takes them in turn (expand, fold, rev ...): each, else the standard input; then(stream) for each,
    bad(name) for one it cannot open (and it stops there unless bad says go on) */
 function eachFile(F,then,bad,end){
@@ -2039,7 +2036,7 @@ function grepish(who,fixed){return function(a,raw,words){
       if('.|*+?()^$'.indexOf(ch)>=0){src+=ch;continue}
       src+=ch.replace(/[\]{}\/-]/g,'\\$&');
     }
-    try{re=new RegExp(src)}catch(e){err('egrep: syntax error');P.status(2);return}
+    try{re=P.safeRe(src)}catch(e){err('egrep: syntax error');P.status(2);return}
   }
   var nfile=A.length;
   var open=false;
@@ -2147,10 +2144,10 @@ cmd('tsort','/usr/bin',function(a){
   function go(s){
     var W=s.split(/[ \t\n]+/).filter(Boolean);
     if(W.length%2){err('tsort: odd data');P.status(1);return}
-    var nodes=[],pred={},succ={};
+    var nodes=[],pred=Object.create(null),succ=Object.create(null); /* by word: valueOf is only a word */
     function node(n){if(!(n in pred)){pred[n]=0;succ[n]=[];nodes.push(n)}}
     for(var i=0;i<W.length;i+=2){node(W[i]);node(W[i+1]);if(W[i]!==W[i+1]){succ[W[i]].push(W[i+1]);pred[W[i+1]]++}}
-    var O=[],done={},left=nodes.length;
+    var O=[],done=Object.create(null),left=nodes.length;
     while(left){
       var any=false;
       for(i=0;i<nodes.length;i++){var n=nodes[i];if(done[n]||pred[n])continue;done[n]=true;left--;any=true;O.push(n);succ[n].forEach(function(m){pred[m]--})}
@@ -2167,27 +2164,34 @@ cmd('tsort','/usr/bin',function(a){
 
 /* find: usr.bin/find/find.c, V7's with -ls, -nouser, -nogroup and -xdev, its messages "< name >"; find name alone looks in the nightly
    list of every path. Nothing is printed without -print; each folder is gone into in the order it holds its names */
-function gmatch(s,p){if(s.charAt(0)==='.'&&p.charAt(0)!=='.')return false;return amatch(s,0,p,0)}
-function amatch(s,i,p,j){ /* find.c amatch(): * ? [...] (with ranges and !), the rest itself */
+function gmatch(s,p){if(s.charAt(0)==='.'&&p.charAt(0)!=='.')return false;return amatch(s,p)}
+function amatch(s,p){ /* find.c amatch(): * ? [...] (with ranges), the rest itself. Every other one stands for one character, so going
+                         back to the last * tried (and letting it take one more) answers as going back over every one would, without
+                         *a*a*a*a*b taking ages on a long name (V7's, examples/v7-1979/commands.js) */
+  var i=0,j=0,si=-1,sj=-1;
   for(;;){
-    var c=p.charAt(j);
-    if(j>=p.length)return i>=s.length;
-    if(c==='['){
-      if(i>=s.length)return false;
-      var k=false,lc=-1,cc,sc=s.charCodeAt(i),q=j+1,not=false;
-      for(;q<p.length;q++){
-        cc=p.charAt(q);
-        if(cc===']'){if(k!==not)return amatch(s,i+1,p,q+1);return false}
-        if(cc==='-'&&lc>=0&&q+1<p.length&&p.charAt(q+1)!==']'){var hi=p.charCodeAt(++q);if(lc<=sc&&sc<=hi)k=true;lc=-1;continue}
-        lc=p.charCodeAt(q);if(lc===sc)k=true;
-      }
-      return false;
-    }
-    if(c==='*'){for(var x=i;x<=s.length;x++)if(amatch(s,x,p,j+1))return true;return false}
-    if(i>=s.length)return false;
-    if(c!=='?'&&c!==s.charAt(i))return false;
-    i++;j++;
+    if(j<p.length){
+      if(p.charAt(j)==='*'){sj=++j;si=i;continue}
+      var n=aone(s,i,p,j);if(n>=0){i++;j=n;continue}
+    }else if(i>=s.length)return true;
+    if(sj<0||si>=s.length)return false;
+    i=++si;j=sj;
   }
+}
+function aone(s,i,p,j){ /* the one at p[j] against s[i]: where the pattern goes on if it matches, or -1 */
+  if(i>=s.length)return -1;
+  var c=p.charAt(j);
+  if(c==='['){
+    var k=false,lc=-1,cc,sc=s.charCodeAt(i);
+    for(var q=j+1;q<p.length;q++){
+      cc=p.charAt(q);
+      if(cc===']')return k?q+1:-1;
+      if(cc==='-'&&lc>=0&&q+1<p.length&&p.charAt(q+1)!==']'){var hi=p.charCodeAt(++q);if(lc<=sc&&sc<=hi)k=true;lc=-1;continue}
+      lc=p.charCodeAt(q);if(lc===sc)k=true;
+    }
+    return -1;
+  }
+  return c==='?'||c===s.charAt(i)?j+1:-1;
 }
 cmd('find','/usr/bin',function(a,raw,words){
   var A=words.slice(1),Ai=0,rand=0,strikes=0,DAY=864e5,now=P.now();
@@ -2291,7 +2295,7 @@ function fastfind(pat){ /* find name: the nightly list of every path (/usr/lib/f
   var L=[],glob=/[*?[]/.test(pat);
   (function walk(n,p,d){if(d>40)return;Object.keys(n.kids||{}).forEach(function(k){var c=n.kids[k];if(!c||c.parent!==n)return;var q=(p==='/'?'':p)+'/'+k;L.push(q);if(c.type==='d'&&!/^\/tmp$/.test(q))walk(c,q,d+1)})})(P.find('/'),'/',0);
   L.sort();
-  P.say(L.filter(function(q){return glob?amatch(q,0,pat,0):q.indexOf(pat)>=0}));
+  P.say(L.filter(function(q){return glob?amatch(q,pat):q.indexOf(pat)>=0}));
 }
 
 /* pr: bin/pr.c, V7's, as unix/unix.js has it */
@@ -2396,13 +2400,13 @@ cmd('apply','/usr/ucb',function(a,raw,words){
   var A=words.slice(1),n=1,ch='%';
   while(A.length&&A[0].charAt(0)==='-'){var x=A.shift();if(x.charAt(1)==='a')ch=x.charAt(2);else n=parseInt(x.slice(1),10)||0}
   if(A.length<1){err('usage: apply [-14] [-a] cmd arglist');P.status(1);return} /* its fprintf takes the %] of "[-a%]" for a conversion it does not know, and prints the ] alone */
-  var c=A.shift(),uses=c.indexOf(ch)>=0,step=n||1;
-  if(uses){var mx=0;c.replace(new RegExp('\\'+ch+'(\\d)','g'),function(m,d){mx=Math.max(mx,+d)});step=mx||1}
+  var c=A.shift(),uses=ch!==''&&c.indexOf(ch)>=0,step=n||1,AR=new RegExp(ch.replace(/[\\^$.*+?()[\]{}|\/-]/g,'\\$&')+'(\\d)','g'); /* -a alone: its character is the NUL, which no command has */
+  if(uses){var mx=0;c.replace(AR,function(m,d){mx=Math.max(mx,+d)});step=mx||1}
   var i=0;
   (function next(){
     if(i>=A.length||!n&&i)return;
     if(n&&i+step>A.length){err("apply: expecting argument(s) after `"+A[A.length-1]+"'");P.status(1);return}
-    var args=A.slice(i,i+(n?step:0)),line=uses?c.replace(new RegExp('\\'+ch+'(\\d)','g'),function(m,d){return args[d-1]||''}):c+(args.length?' '+args.join(' '):'');
+    var args=A.slice(i,i+(n?step:0)),line=uses?c.replace(AR,function(m,d){return args[d-1]||''}):c+(args.length?' '+args.join(' '):'');
     i+=n?step:1;
     P.sub(line,next);
   })();

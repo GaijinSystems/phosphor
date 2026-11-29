@@ -323,7 +323,7 @@ esr@snark.thyrsus.com
 (function(P){
 'use strict';
 /* ---------- what C and its libraries give the source ---------- */
-var EXIT={},S0=null,$scr=null,$cur=null,$cy=0,$cx=0,LINES=24,COLS=80,curscr=null,$echo=false,$clearok=false,$qk=[];
+var EXIT={},S0=null,$scr=null,$cur=null,$cy=0,$cx=0,LINES=24,COLS=80,$echo=false,$qk=[];
 function $div(a,b){if(b===0)throw new Error('division by zero');return Math.trunc(a/b)}
 function $Z(n){return new Array(n).fill(0)}
 function $A(n,f){var a=new Array(n);for(var i=0;i<n;i++)a[i]=f();return a}
@@ -359,13 +359,11 @@ function rndini(){$rx=(Math.floor(Date.now()/1000)&0xFFFF)>>>0}
 
 /* ---------- the little of curses it uses, with 4.3BSD's behaviour: stdscr changes show at refresh ---------- */
 function $blank(){return $A(LINES,function(){return new Array(COLS).fill(' ')})}
-function initscr(){}
 function noecho(){$echo=false}
 function echo(){$echo=true}
 function crmode(){}
 function nocrmode(){}
 function endwin(){}
-function clearok(){}
 function move(r,c){if(r<0||r>=LINES||c<0||c>=COLS)return;$cy=r;$cx=c}
 function addch(c){
   if(c==='\n'){clrtoeol();$cx=0;if($cy<LINES-1)$cy++;return}
@@ -458,7 +456,6 @@ function* getint(message){ // Input an integer from the user.
     }
   }
 }
-function tupper(s){return s.toUpperCase()}
 function ttinit(){ // Initialize the terminal.
   noecho();
   lines=LINES;
@@ -537,7 +534,7 @@ function save_movie_screen(){ /* one screen of the movie per round; old rounds g
   }
   mapbuf=b;
   var m=$movieGet();
-  m.push(b.join(''));
+  m.push($movieRle(b.join('')));
   if(m.length>200)m.splice(0,m.length-200); /* the last 200 rounds: the storage is shared with every other game */
   if(++$movieDirty>=10)$movieFlush(); /* written every tenth round, and when the game ends */
 }
@@ -546,18 +543,31 @@ function $movieGet(){
   if(!$movie){$movie=P.saved('empire/movie');if(!Array.isArray($movie))$movie=[]}
   return $movie;
 }
-function $movieFlush(){
+/* each screen is kept with its runs of one character as the character and the count (no screen has a digit): 6000
+   characters of sea and land come to a few hundred, and 200 rounds to tens of kilobytes; a screen kept whole is read as it is */
+function $movieRle(s){return s.replace(/(\D)\1{3,}/g,function(r,c){return c+r.length})}
+function $movieScreen(s){
+  if(typeof s!=='string')return null;
+  if(s.length!==MAP_SIZE)s=s.replace(/(\D)(\d+)/g,function(r,c,n){return n.length>4||+n>MAP_SIZE?'':c.repeat(+n)});
+  return s.length===MAP_SIZE?s:null;
+}
+function $movieFlush(){ /* if storage is short the oldest rounds go, as few as will make it fit (found by halving, not one by one) */
   if(!$movieDirty)return;
   $movieDirty=0;
-  while($movie.length&&!P.save('empire/movie',$movie))$movie.shift();
+  if(P.save('empire/movie',$movie))return;
+  var lo=1,hi=$movie.length;
+  while(lo<hi){var mid=(lo+hi)>>1;if(P.save('empire/movie',$movie.slice(mid)))hi=mid;else lo=mid+1}
+  $movie=$movie.slice(lo);
+  if($movie.length&&!P.save('empire/movie',$movie))$movie=[]; /* (the last save tried may have been a shorter one) */
 }
 function* replay_movie(){ // Replay a movie.
   var m=$movieGet(),row_inc,col_inc,r,c,rd=0,i;
   if(!m.length)return;
   clear_screen();
   for(i=0;i<m.length;i++){
-    if(typeof m[i]!=='string'||m[i].length!==MAP_SIZE)break;
-    mapbuf=m[i].split('');
+    var sc=$movieScreen(m[i]);
+    if(sc===null)break;
+    mapbuf=sc.split('');
     rd+=1;
     stat_display(mapbuf,rd);
     row_inc=$div(MAP_HEIGHT+lines-NUMTOPS-1,lines-NUMTOPS);

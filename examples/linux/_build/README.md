@@ -10,8 +10,8 @@ Five files of the Debian machine (`examples/linux`) are made from source instead
 | `examples/linux/manpages.js` | the manual pages of the 358 packages the machine has (1699 pages and 477 links in `/usr/share/man/man*`), with man-db 2.13.1's index of them, for `man`, `whatis` and `apropos` | `manpages/` |
 | `examples/linux/games/nethack.js` | NetHack 3.6.7, its C translated to JavaScript, with its data files (`nhdat`, `license`, `symbols`, `sysconf`) | `nethack/` |
 
-`main` does not track them: don't commit them there. The `gh-pages` build runs the build and adds them with
-`git add -f`. A checkout that never ran the build still works: the groff programs give their first answers,
+`main` does not track them: don't commit them there. The `gh-pages` workflow runs the build when their sources change
+(or `gh-pages` lacks them) and adds them there with `git add -f`, and puts them in the zip attached to each release. A checkout that never ran the build still works: the groff programs give their first answers,
 `modinfo` answers that the module is not found, `zdump` uses the browser's own time zone data, `man`, `whatis` and `apropos`
 give short summaries of the commands, and `nethack` gets the message Debian's start-up script gives
 when the program it runs is missing.

@@ -218,7 +218,10 @@ function row(r,W){ /* whatis.c's display: a name longer than half the line is cu
   var l=(n+' ('+r.ext+')').padEnd(20)+' - '+r.what;return TE.encode(l).length>W?cut(l,W-3)+'...':l;
 }
 function cut(s,n){var b=TE.encode(s).subarray(0,n),k=b.length;while(k>0&&(b[k-1]&0xC0)===0x80)k--;if(k>0&&b[k-1]>=0xC0){var need=b[k-1]>=0xF0?4:b[k-1]>=0xE0?3:2;if(b.length-(k-1)<need)return TD.decode(b.subarray(0,k-1))}return TD.decode(b)}
-function wild(p){return new RegExp('^'+p.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.').replace(/\[!/g,'[^')+'$','i')}
+function wild(p){ /* fnmatch(3) as a RegExp (D.safeRe: *a*a*a*b cannot freeze the page); a [ with no ] to close it is itself */
+  try{return D.safeRe('^'+p.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.').replace(/\[!/g,'[^')+'$','i')}
+  catch(e){return D.safeRe('^'+p.replace(/[.+^${}()|\\[\]]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i')}
+}
 function words(t){return t.split(/[^A-Za-z0-9_]+/).filter(Boolean)}
 function search(me,W0){
   var LONG=me==='whatis'?['debug','verbose','regex','wildcard','sections=','section=','systems=','manpath=','locale=','config-file=','long','help','usage','version']:
@@ -232,15 +235,18 @@ function search(me,W0){
   if(!K.length){P.say([me+' what?']);P.queue(function(){P.status(1)});return}
   var sv=v.s||v.sections||v.section,S=sv?sv.split(/[:,]/).filter(Boolean):null,Wd=width(),long=o.l||o.long;
   var rx=o.r||o.regex,wc=o.w||o.wildcard,ex=o.e||o.exact,and=o.a||o.and;
+  var RX=new Map(); /* each keyword's expression (-r, -w, or apropos's own), made once: null for one that is no expression */
+  function re(k,f){if(!RX.has(k)){var x=null;try{x=f(k)}catch(e){}RX.set(k,x)}return RX.get(k)}
+  function rxOf(k){return D.safeRe(k,'i')}
   function test(k,r,t){ /* does keyword k pick index row r (t: what it shows) */
     if(me==='whatis'){
-      if(rx){try{return new RegExp(k,'i').test(r.name)}catch(e){return false}}
-      if(wc)return wild(k).test(r.name);
+      if(rx){var q0=re(k,rxOf);return !!q0&&q0.test(r.name)}
+      if(wc){var w0=re('\u0000'+k,function(){return wild(k)});return !!w0&&w0.test(r.name)}
       return r.name.toLowerCase()===k.toLowerCase();
     }
     if(ex)return r.name.toLowerCase()===k.toLowerCase()||words(t.what).some(function(x){return x.toLowerCase()===k.toLowerCase()});
-    if(wc){var re=wild(k);return re.test(r.name)||words(t.what).some(function(x){return re.test(x)})}
-    try{var q=new RegExp(k,'i');return q.test(r.name)||q.test(t.what)}catch(e){return false}
+    if(wc){var w=re('\u0000'+k,function(){return wild(k)});if(!w)return false;return w.test(r.name)||words(t.what).some(function(x){return w.test(x)})}
+    var q=re(k,rxOf);return !!q&&(q.test(r.name)||q.test(t.what));
   }
   var out=[],got={};
   function emit(r,t){var id=t.name+'\u0000'+t.ext;if(got[id])return;got[id]=true;out.push(long?(t.name+' ('+t.ext+')').padEnd(20)+' - '+t.what:row(t,Wd))}

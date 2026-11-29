@@ -932,13 +932,13 @@ P.command({names:['battlestar'],run:function(a,raw,argv){
     direction=s.direction;position=s.position;time=s.time;fuel=s.fuel;torps=s.torps;carrying=s.carrying;encumber=s.encumber;rythmn=s.rythmn;followfight=s.followfight;ate=s.ate;snooze=s.snooze;meetgirl=s.meetgirl;followgod=s.followgod;godready=s.godready;win=s.win;wintime=s.wintime;matchlight=s.matchlight;matchcount=s.matchcount;loved=s.loved;pleasure=s.pleasure;power=s.power;ego=s.ego;
   }
   function save(){
-    pr('Saved in '+home()+'.\n');
     var s={WEIGHT:WEIGHT,CUMBER:CUMBER,clock:clock,day:location===dayfile?1:0,rooms:[],inven:inven,wear:wear,injuries:injuries,notes:notes,direction:direction,position:position,time:time,fuel:fuel,torps:torps,carrying:carrying,encumber:encumber,rythmn:rythmn,followfight:followfight,ate:ate,snooze:snooze,meetgirl:meetgirl,followgod:followgod,godready:godready,win:win,wintime:wintime,matchlight:matchlight,matchcount:matchcount,loved:loved,pleasure:pleasure,power:power,ego:ego};
     for(var n=1;n<=NUMOFROOMS;n++)s.rooms.push([location[n].link,location[n].objects]);
     s.file=1;
     var f=P.find(home(),true),k=recKey(f);
     if(k===OLD)k=homeKey(); /* a Bstar from when every home shared the one record: this home's own from now on */
-    if(!P.save(k,s))return;
+    if(!P.save(k,s)){flush();P.typeLine(home()+': No space left on device','err');return} /* save.c's fopen failing: perror(home1); the browser would not keep it, as a full disk */
+    pr('Saved in '+home()+'.\n');
     var size=JSON.stringify(s).length; /* the file that stands for the record, where save.c's fopen(home, "w") puts it: 0666 less the umask */
     if(f&&f.type==='f'){f.date=P.now();f.size=size;f.store=k}
     else if(!f&&P.canWrite(P.norm(home())))P.put(P.norm(home()),'f',{owner:P.st.user,date:P.now(),bin:true,size:size,store:k,mode:'-rw-r--r--'});

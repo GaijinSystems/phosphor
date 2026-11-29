@@ -67,7 +67,6 @@ function val(s){ /* VAL: as much of a number as the string starts with, spaces i
   return isFinite(v)?fr(v):err(E.over);
 }
 function int16(x){x=Math.floor(x);if(x<-32768||x>32767)err(E.qty);return x}
-function s2b(s){var a=[];for(var i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);return a}
 function b2s(a,i,j){var s='';for(var k=i;k<j;k++)s+=String.fromCharCode(a[k]);return s}
 var NUMBER=/^[+-]?(\d+\.?\d*|\.\d+)(E[+-]?\d+)?$/; /* what INPUT and READ take as a number */
 function linked(base,lines){ /* lines {n,b} as a program file at base: load address, then the lines with their links */
@@ -326,9 +325,12 @@ B.conv=function(n,v){
   return /%$/.test(n)?int16(v):v;
 };
 B.subs=function(){var ix=[];do{ix.push(this.int(0,32767))}while(this.is(44));this.need(41);return ix};
+/* an array's bytes, as BASIC lays them out: a header of five and two for each dimension, then five to a number, two to an
+   integer (%) and three to a string's descriptor (Mapping the Commodore 64, and the C128 Programmer's Reference Guide) */
+function arrBytes(n,sizes,len){return 5+2*sizes.length+len*(/\$$/.test(n)?3:/%$/.test(n)?2:5)} /* len: its elements */
 B.dim=function(n,sizes){
   var len=1;sizes.forEach(function(s){len*=s+1});
-  if(len>8000)err(E.mem);
+  if(len>8000||arrBytes(n,sizes,len)>this.free())err(E.mem); /* the arrays together cannot outgrow the memory BASIC has */
   var fill=/\$$/.test(n)?'':0,a={sizes:sizes,data:new Array(len).fill(fill)};
   this.arrs[n]=a;return a;
 };
@@ -409,10 +411,15 @@ B.func=function(t){
   }
   err(E.syntax);
 };
+B.free=function(){ /* the bytes left: less the program, its variables and its arrays */
+  var A=this.arrs,used=this.size()+Object.keys(this.vars).length*7;
+  Object.keys(A).forEach(function(n){used+=arrBytes(n,A[n].sizes,A[n].data.length)});
+  return (this.v7?58109:38911)-used;
+};
 B.fre=function(){
-  var used=this.size()+Object.keys(this.vars).length*7;
-  if(this.v7)return 58109-used;
-  var v=38911-used;return v>32767?v-65536:v; /* the C64's famous negative answer */
+  var v=this.free();
+  if(this.v7)return v;
+  return v>32767?v-65536:v; /* the C64's famous negative answer */
 };
 B.rnd=function(x){
   if(x<0)this.seed=(Math.abs(Math.sin(x*12.9898))*43758.5453)%1;
@@ -795,7 +802,7 @@ B.printUsing=function(out){ /* PRINT USING "###.##";X: the common formats */
       break;
     }
   }
-  var o='',fi=0,fields=[],re=/([+-]?\$?[#,]*\.?#*(\^\^\^\^)?[+-]?)|([=>]?#+)/g;
+  var o='',fi=0;
   if(!items.length){out(f+'\r');return}
   items.forEach(function(v){
     var m=/[#=>]/.exec(f.slice(fi));

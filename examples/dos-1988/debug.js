@@ -64,8 +64,7 @@ P.dos.debug=function(N,raw,EX){
   }
   function fcb(seg,at,nm){ /* a drive and a name in eight and three, as DOS's parse puts it in an FCB */
     var d=0,x=nm.toUpperCase();if(/^[A-Z]:/.test(x)){d=x.charCodeAt(0)-64;x=x.slice(2)}
-    x=x.replace(/^.*\\/,'');var s=P.fcb.split(x.toLowerCase());
-    var n=(s[0].toUpperCase()+'        ').slice(0,8)+(s[1].toUpperCase()+'   ').slice(0,3);
+    x=x.replace(/^.*\\/,'');var n=P.fcb.name11(x.toLowerCase());
     c.wb(seg,at,d);for(var i=0;i<11;i++)c.wb(seg,at+1+i,n.charCodeAt(i));
   }
   function inPort(p){
@@ -370,18 +369,22 @@ P.dos.debug=function(N,raw,EX){
       return null;
     }
     var target=o.over?over():null;
+    function broke(){ /* ^C between the steps a T or P count shows: DOS sees it as the registers go out, and DEBUG's CONTC takes it back to its prompt */
+      if(!me.brk)return false;
+      me.brk=false;cur+='^C';flush(true);return true;
+    }
     function tick(){
       var budget=o.trace&&!target?1:20000;
       for(var i=0;i<budget;i++){
         if(!o.trace||target){
           var here=c.lin(S[1],c.ip);
-          if(target!==null&&here===target){target=null;left--;stopShow();if(left>0){target=o.over?over():null;return P.queue(tick,true)}return finish()}
+          if(target!==null&&here===target){target=null;left--;stopShow();if(left>0&&broke())return finish();if(left>0){target=o.over?over():null;return P.queue(tick,true)}return finish()}
           if(o.bps&&o.bps.indexOf(here)>=0){stopShow();return finish()}
         }
         var r=c.step();me.quiet++;
         if(r&&r.hook){var x=service(r.hook);if(x==='end'){ended();return finish()}if(x==='stop'){return finish()}if(x&&x.wait){return x.wait(tick)}}
         else if(r&&r.halt){if(!(c.f&FL.IF))return hang(); /* HLT with interrupts off: nothing ever wakes it */}
-        if(o.trace&&!target){left--;stopShow();if(left>0){target=o.over?over():null;return P.queue(function(){tick()},true)}return finish()}
+        if(o.trace&&!target){left--;stopShow();if(left>0&&broke())return finish();if(left>0){target=o.over?over():null;return P.queue(function(){tick()},true)}return finish()}
         if(me.out||cur.length>=64){me.out=false;flush(false);P.queue(tick,true);return} /* the serial line is slow: DOS waits for it */
         if(me.quiet>1e8)return hang(); /* no call to DOS in all that time: the PC is lost in a loop, and only starting it again helps */
       }
@@ -398,22 +401,22 @@ P.dos.debug=function(N,raw,EX){
     stopped();
   }
   function closeAll(){ /* the program's files, closed as DOS closes them when it ends */
-    Object.keys(files).forEach(function(h){var f=files[h];if(f.dirty)P.dos.keepBytes(P.pathOf(f.n),Uint8Array.from(f.b));delete files[h]});
+    Object.keys(files).forEach(function(h){keep(files[h]);delete files[h]});
   }
+  function keep(f){if(f.dirty)P.dos.keepBytes(P.pathOf(f.n),f.b.subarray(0,f.len))} /* a file written to, as it is now */
   function hang(){flush(false);return new Promise(function(){})} /* the PC stops answering */
   function iret(fl){ /* back from a service: the return address, and the flags with what it sets */
     c.ip=c.pop();S[1]=c.pop();var f=c.pop();
     c.f=fl?(f&~fl.mask|fl.set):f;
   }
   function putc(x){ /* a character to the console */
-    var ch=x===9?'\t':P.dos.glass(new Uint8Array([x]),1)[0]||' ';
     if(x===10){P.typeLine(cur);cur='';cr=false;me.out=true;return}
     if(x===13){cr=true;return}
     if(x===7)return;
     if(x===8){cur=cur.slice(0,-1);return}
     if(cr){cur='';cr=false}
     if(x===9){do cur+=' ';while(cur.length%8);return}
-    cur+=ch;
+    cur+=P.dos.chr(x);
   }
   var cr=false;
   function crlf(){if(cur){P.typeLine(cur);cur=''}else say('')} /* CR LF: ends what the program left open, or a blank line */
@@ -460,8 +463,8 @@ P.dos.debug=function(N,raw,EX){
     if(h!=='dos'){iret();return null} /* the BIOS's video goes to the PC's own screen, which is not this one */
     me.quiet=0;
     var CY={mask:FL.CF,set:FL.CF},NC={mask:FL.CF,set:0};
-    function chk(){return me.brk?breakIn():null}
     function back(v){iret(v);return null}
+    if(ah>0x0C&&me.brk&&P.dos.breakOn())return breakIn(); /* BREAK ON: any call past the console's sees the ^C */
     switch(ah){
     case 0x00:return 'end';
     case 0x4C:return 'end';
@@ -518,10 +521,10 @@ P.dos.debug=function(N,raw,EX){
       if(h2>19){R[0]=4;return back(CY)}
       var bytes=n2.bin&&!n2.body&&/\.dat$/.test(n2.name)?null:P.dos.bytesNow(n2);
       if(!bytes){R[0]=5;return back(CY)}
-      files[h2]={n:n2,b:Array.from(bytes),pos:0,w:ah===0x3C||(al&3)!==0,dirty:ah===0x3C};
+      files[h2]={n:n2,b:bytes.slice(),len:bytes.length,max:Math.max(bytes.length,P.dos.room(n2)),pos:0,w:ah===0x3C||(al&3)!==0,dirty:ah===0x3C};
       R[0]=h2;return back(NC);
     }
-    case 0x3E:{var f=files[R[3]];if(!f){R[0]=6;return back(CY)}if(f.dirty)P.dos.keepBytes(P.pathOf(f.n),Uint8Array.from(f.b));delete files[R[3]];return back(NC)}
+    case 0x3E:{var f=files[R[3]];if(!f){R[0]=6;return back(CY)}keep(f);delete files[R[3]];return back(NC)}
     case 0x3F:{
       var hd=R[3],cnt=R[1],at=R[2];
       if(hd===0){ /* the console: a line, as DOS reads one */
@@ -538,18 +541,26 @@ P.dos.debug=function(N,raw,EX){
         }};
       }
       var g=files[hd];if(!g){R[0]=6;return back(CY)}
-      var k=0;while(k<cnt&&g.pos<g.b.length){c.wb(S[3],at+k,g.b[g.pos++]);k++}
+      var k=0;while(k<cnt&&g.pos<g.len){c.wb(S[3],at+k,g.b[g.pos++]);k++}
       R[0]=k;return back(NC);
     }
     case 0x40:{
       var hw=R[3],cw=R[1],aw=R[2];
       if(hw===1||hw===2){for(var j=0;j<cw;j++)putc(c.rb(S[3],aw+j));if(me.brk)return breakIn();R[0]=cw;return back(NC)}
       var fw=files[hw];if(!fw||!fw.w){R[0]=hw<5?cw:6;return hw<5?back(NC):back(CY)}
-      for(var q=0;q<cw;q++)fw.b[fw.pos++]=c.rb(S[3],aw+q);fw.dirty=true;
-      R[0]=cw;return back(NC);
+      /* no further than the disk has room for, nor past the most a file holds here (the engine's 4 MB): what does not
+         fit is not written, and DOS says so only by the count in AX, with the carry clear, as on a full disk */
+      var nw=Math.max(0,Math.min(cw,fw.max-fw.pos));
+      if(nw){
+        if(fw.pos+nw>fw.b.length){var nb=new Uint8Array(Math.min(fw.max,Math.max(fw.pos+nw,fw.b.length*2)));nb.set(fw.b.subarray(0,fw.len));fw.b=nb}
+        for(var q=0;q<nw;q++)fw.b[fw.pos++]=c.rb(S[3],aw+q);
+        if(fw.pos>fw.len)fw.len=fw.pos;
+      }
+      fw.dirty=true;
+      R[0]=nw;return back(NC);
     }
     case 0x41:{var dn=P.dos.lookup(asciiz(S[3],R[2]));if(!dn||dn.type==='d'){R[0]=2;return back(CY)}if(dn.bin&&!dn.body||dn.prot||!P.mayAlter(dn)){R[0]=5;return back(CY)}delete dn.parent.kids[dn.name];return back(NC)}
-    case 0x42:{var fs=files[R[3]];if(!fs){R[0]=6;return back(CY)}var off=R[1]<<16|R[2],base=al===0?0:al===1?fs.pos:fs.b.length;fs.pos=Math.max(0,base+off);R[2]=fs.pos>>>16;R[0]=fs.pos&0xFFFF;return back(NC)}
+    case 0x42:{var fs=files[R[3]];if(!fs){R[0]=6;return back(CY)}var off=R[1]<<16|R[2],base=al===0?0:al===1?fs.pos:fs.len;fs.pos=Math.max(0,base+off);R[2]=fs.pos>>>16;R[0]=fs.pos&0xFFFF;return back(NC)}
     case 0x47:{c.wb(S[3],R[6],0);var cwd=P.dos.cwd().replace(/^\//,'').replace(/\//g,'\\').toUpperCase();for(var z=0;z<cwd.length;z++)c.wb(S[3],R[6]+z,cwd.charCodeAt(z));c.wb(S[3],R[6]+cwd.length,0);return back(NC)}
     case 0x48:R[0]=8;R[3]=0x9000-SEG;return back(CY);
     case 0x49:case 0x4A:return back(NC);
@@ -568,11 +579,14 @@ P.dos.debug=function(N,raw,EX){
     if(!n||n.type==='d'){say('File not found');return}
     if(n.prot){say('Access denied');return}
     me.held=true;
-    P.dos.bytesOf(n,function(b){
-      if(/\.exe$/i.test(name)&&b[0]===0x4D&&b[1]===0x5A)exe(b);
-      else{for(var i=0;i<b.length;i++)c.wb(a.s+((a.o+i)>>4),(a.o+i)&15,b[i]);R[3]=b.length>>>16;R[1]=b.length&0xFFFF}
-    });
+    P.dos.bytesOf(n,function(b){place(b,a.s,a.o)});
     P.queue(function(){me.held=false;prompt()},true);
+  }
+  function place(b,s,o){ /* the file's bytes at s:o, their count in BX:CX; an .EXE as DOS would load it instead (true) */
+    if(/\.exe$/i.test(name)&&b[0]===0x4D&&b[1]===0x5A){exe(b);return true}
+    for(var i=0;i<b.length;i++)m[(s*16+o+i)&0xFFFFF]=b[i];
+    R[3]=b.length>>>16;R[1]=b.length&0xFFFF;
+    return false;
   }
   function exe(b){
     var hp=b[8]|b[9]<<8,rel=b[6]|b[7]<<8,ro=b[24]|b[25]<<8,len=((b[4]|b[5]<<8)-1)*512+((b[2]|b[3]<<8)||512),base=SEG+0x10,mod=Math.max(0,Math.min(b.length,len)-hp*16);
@@ -621,7 +635,7 @@ P.dos.debug=function(N,raw,EX){
     if(s>=83&&s<115){ /* the root directory */
       var E=Object.keys(P.root.kids).filter(function(k){return !P.root.kids[k].dev&&(k==='.label'||k.charAt(0)!=='.')}),e0=(s-83)*16;
       for(var j=0;j<16&&e0+j<E.length;j++){
-        var k=E[e0+j],nd=P.root.kids[k],sp=P.fcb.split(k==='.label'?String(P.text(nd)[0]||''):k),nm=k==='.label'?(String(P.text(nd)[0]||'')+'           ').slice(0,11):(sp[0].toUpperCase()+'        ').slice(0,8)+(sp[1].toUpperCase()+'   ').slice(0,3);
+        var k=E[e0+j],nd=P.root.kids[k],nm=k==='.label'?(String(P.text(nd)[0]||'')+'           ').slice(0,11):P.fcb.name11(k);
         for(var q=0;q<11;q++)B[j*32+q]=nm.charCodeAt(q);
         B[j*32+11]=k==='.label'?8:nd.type==='d'?0x10:(nd.hidden?6:0)|(nd.ro?1:0)|0x20;
         var dt=nd.date||new Date(),tm=dt.getHours()<<11|dt.getMinutes()<<5|dt.getSeconds()>>1,dd=(dt.getFullYear()-1980)<<9|(dt.getMonth()+1)<<5|dt.getDate();
@@ -642,8 +656,7 @@ P.dos.debug=function(N,raw,EX){
     if(!n0||n0.type==='d'){say('File not found');prompt();return}
     me.held=true;
     P.dos.bytesOf(n0,function(b){
-      if(/\.exe$/i.test(name)&&b[0]===0x4D&&b[1]===0x5A)exe(b);
-      else{for(var i=0;i<b.length;i++)m[(SEG*16+0x100+i)&0xFFFFF]=b[i];R[3]=b.length>>>16;R[1]=b.length&0xFFFF;R[4]=0xFFFE;c.ww(SEG,0xFFFE,0)}
+      if(!place(b,SEG,0x100)){R[4]=0xFFFE;c.ww(SEG,0xFFFE,0)}
       asm={s:S[1],o:c.ip};un={s:S[1],o:c.ip};
     });
     P.queue(function(){me.held=false;prompt()},true);

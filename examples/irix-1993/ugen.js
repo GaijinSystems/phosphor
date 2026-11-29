@@ -53,9 +53,9 @@ function flat(v){ /* an address as base + constant + the rest */
    others as they come. uopt then deletes each function nothing calls or takes the address of any
    more, and ugen gives it an empty body */
 function o3Plan(U){
-  var calls={},refs={},used=new Set(),dataFn=[],inlines={};
+  var calls=Object.create(null),refs=Object.create(null),used=new Set(),dataFn=[],inlines=Object.create(null); /* by function name: constructor is only a name */
   function add(a,n){var i=a.indexOf(n);if(i>=0)a.splice(i,1);a.push(n)} /* in the order each is named last */
-  var lines={},ln=0;
+  var lines=Object.create(null),ln=0;
   function walk(x,fn){ /* the variables x uses; with fn, the functions it calls and the ones it names otherwise, in turn */
     if(!x||typeof x!=='object')return;
     if(Array.isArray(x)){x.forEach(function(y){walk(y,fn)});return}
@@ -85,7 +85,7 @@ function o3Plan(U){
   function visit(n){if(placed.has(n)||!U.funcs[n])return;placed.add(n);refs[n].slice().reverse().forEach(visit);order.push(n)}
   if(U.funcs.main)visit('main');
   names.forEach(visit);
-  var id=3,seenG=new Set(),fid={}; /* accom's symbol numbers, which umerge -v shows: as ugen counts them below */
+  var id=3,seenG=new Set(),fid=Object.create(null); /* accom's symbol numbers, which umerge -v shows: as ugen counts them below */
   U.order.forEach(function(x){
     if(x.g){if(!seenG.has(x.g)){seenG.add(x.g);id++}}
     else if(x.s!=null){if(!U.inl[x.s])id++}
@@ -167,8 +167,8 @@ function G(U,o){
   /* ---------- the functions ---------- */
   var lastLine=0,labN=32,srcLast=0,src=o.src||[];
   var O3=+o.ol===3&&!dbg,plan=O3?o3Plan(U):null,used=plan?plan.used:new Set(),gone=plan?plan.gone:new Set();
-  var ipa={},ipaS={},made=new Set(); /* -O3: the registers a function called only by the program's own code chose for its parameters */
-  var gens={};Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(O3&&!gone.has(n)?merged(U.funcs[n]):U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
+  var ipa=Object.create(null),ipaS=Object.create(null),made=new Set(); /* -O3: the registers a function called only by the program's own code chose for its parameters */
+  var gens=Object.create(null);Object.keys(U.funcs).forEach(function(n){gens[n]=genFunc(O3&&!gone.has(n)?merged(U.funcs[n]):U.funcs[n])}); /* made in the order accom wrote them, given in umerge's */
   function merged(F){return mergeFn(U,plan,F)}
   /* accom's symbol numbers: from 3, each external variable or one defined, each function as it starts and again as it ends, each string */
   var id=3,ids=new Map(),fids=new Map();
@@ -318,7 +318,7 @@ function G(U,o){
     function freeTmps(){temps.i=temps.i.map(function(v,i){return !!(IN&&IN.keep.i[i])});temps.f=temps.f.map(function(v,i){return !!(IN&&IN.keep.f[i])})} /* in a body put in its caller, the caller's stay taken */
         function loc(line,force){if(line!=null&&!noLoc&&(force||line!==lastLine)){emit({k:'loc',line:line});lastLine=line}}
     function place(l){emit({k:'lab',l:l})}
-    var gl={};function gotoL(n){return gl[n]||(gl[n]=lab())}
+    var gl=Object.create(null);function gotoL(n){return gl[n]||(gl[n]=lab())}
     function stmts(s){
       if(!s)return;
       switch(s.o){

@@ -646,7 +646,11 @@ E.sda=function(P){
         var tt=rg?evalx(rg[3],dot):{v:4};if(tt.bad){exprErr(tt.bad);ask();return}
         var lo=fr.v,hi=rg&&rg[2]===':'?tt.v:(lo+tt.v)>>>0,stp={QUADWORD:8,LONGWORD:4,WORD:2,BYTE:1}[stw];
         say(['Searching from '+hx(lo)+' to '+hx(hi)+' in '+stw+' steps for '+hx(tv.v)+'...']);
-        for(var sa=lo;sa<=hi&&sa-lo<0x100000;sa+=stp){var sv=peek(sa>>>0);if(sv!==undefined&&sv>>>0===tv.v)say([symName(sa>>>0)+':  '+hx(sv)])}
+        /* (the first megabyte of the range at most; only the locations memory has are looked at, not each step in between) */
+        if(!MEM.pcb)MEM.pcb=pcbMem();
+        var top=Math.min(hi,lo+0xFFFFF),seen={},at=Object.keys(MEM).concat(Object.keys(MEM.pcb)).filter(function(k){
+          if(!/^\d+$/.test(k)||seen[k])return false;seen[k]=true;var x=+k;return x>=lo&&x<=top&&(x-lo)%stp===0}).map(Number).sort(function(x,y){return x-y});
+        at.forEach(function(x){var sv=peek(x);if(sv!==undefined&&sv>>>0===tv.v)say([symName(x)+':  '+hx(sv)])});
         ask();return;
       }
       case 'SPAWN': /* a subprocess, NAME_1, at DCL's prompt; its LOGOUT comes back here (VAX/VMS V4.6, r7-vms/vax/g5v1.txt; commands.js) */

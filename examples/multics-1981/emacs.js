@@ -100,7 +100,7 @@ function Editor(up){ /* up: the editor whose command line started this one */
     prompt=null,local=null,lastSearch='',scr=null,done=null,Sx=null,gone=false,goalCol=null,thisGoal=false,
     FILL=78,TAB=10,ROWS=24,COLS=80,MAIN=20,LDEND='-- * * * * * * * * * * * * --',prevName='main',yankMark=null,thisYank=false,
     lastYank=false,lastMinibuf='',qr=null,phys=null,model=null,hold=null,
-    kp=null,help=null,more=null,isr=null,hist=[],searchMode='string',MAC={rec:null,last:null,run:null},MACROS={},MACKEY={};
+    kp=null,help=null,more=null,isr=null,hist=[],searchMode='string',MAC={rec:null,last:null,run:null,later:null,ahead:[]},MACROS={},MACKEY={};
   function Buf(name){return {name:name,L:[''],r:0,c:0,mark:null,path:null,mod:false,mode:'Fundamental',fill:false,top:0,minor:[],nm:{},nml:[]}}
   function buf(name){for(var i=0;i<B.length;i++)if(B[i].name===name)return B[i];return null}
   function make(name){var b=Buf(name);B.push(b);return b}
@@ -1068,9 +1068,12 @@ function Editor(up){ /* up: the editor whose command line started this one */
     MAC.run=R;
     pumpMacro();
   }
-  function pumpMacro(){
-    var R;
-    while((R=MAC.run)&&!MAC.ask&&!gone){
+  function pumpMacro(){ /* in slices: between them the keyboard is let in, so that BREAK stops a macro run for ever (keys typed
+    meanwhile wait for it to end) */
+    if(MAC.later)return;
+    var R,n=0;
+    while((R=MAC.run)&&!MAC.ask&&!gone&&!MAC.later){
+      if(++n%256===0){MAC.later=setTimeout(function(){MAC.later=null;pumpMacro();if(!gone){draw();if(!MAC.later)typedAhead()}},10);return} /* (every 256 keys, 10 ms between: the browser draws and reads keys) */
       if(R.i>=R.keys.length){
         if(R.times==='query'){MAC.ask={end:true};mbSay('ok? :');draw();return}
         if(R.times==='forever'||R.times>1){if(R.times!=='forever')R.times--;R.i=0;continue}
@@ -1081,6 +1084,7 @@ function Editor(up){ /* up: the editor whose command line started this one */
       if(MAC.broke){MAC.broke=false;MAC.run=null;MAC.ask=null;break}
     }
   }
+  function typedAhead(){var a=MAC.ahead;MAC.ahead=[];a.forEach(function(k){feed(k)})}
   function macroAnswer(k){ /* macro-query-get-answer: space or y goes on, ^G stops it all, anything else not */
     var a=MAC.ask,R=MAC.run;MAC.ask=null;
     if(k==='C-j'){MAC.ask=a;return}
@@ -1533,6 +1537,10 @@ function Editor(up){ /* up: the editor whose command line started this one */
       if(norm(k0)==='C-c'){var q=hold.q;hold.restore();hold=null;breakKey();if(q)q.cb(P.INT);return}
       if(hold.q)lineKey(norm(k0));else(hold.ahead=hold.ahead||[]).push(norm(k0)); /* typed ahead, for a question to come */
       return;
+    }
+    if(MAC.later&&!fromMacro){ /* a macro is running: BREAK stops it, anything else waits */
+      if(norm(k0)!=='C-c'){MAC.ahead.push(k0);return}
+      clearTimeout(MAC.later);MAC.later=null;MAC.ahead=[];stopMacros();pre=null;
     }
     var k=fromMacro?k0:norm(k0);
     if(k==='C-c'&&pre!=='C-x'){breakKey();return} /* the BREAK key: QUIT */

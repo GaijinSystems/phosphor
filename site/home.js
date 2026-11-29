@@ -1,4 +1,5 @@
-/* The visitor's home folder: every == file: == and == dir: == below appears in ls.
+/* The visitor's home folder: every == file: == and == dir: == below is a file or folder on the machine, in the
+   visitor's home unless its path starts with /.
    The example files are CC0 (public domain); keep, change or delete them.
 
    Paths are relative to the visitor's home (/usr/guest on V7); folders are made as needed. A name starting

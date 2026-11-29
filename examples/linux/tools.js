@@ -9,9 +9,9 @@
 (function(P){
 'use strict';
 var D=P.debian,TE=D.TE,TD=D.TD,toBin=D.toBin,isText=D.isText,concat=D.concat;
-function err(s){String(s).split('\n').forEach(function(l){P.typeLine(l,'err')})}
+var err=D.errLines; /* commands.js */
 function say(L){P.say(L)}
-function st(n){P.queue(function(){P.status(n)})}
+var st=D.st; /* commands.js */
 
 /* ---------- bytes and the file system ---------- */
 function fromBin(s){var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);u[i]=c>=0xE001&&c<=0xE005?c-0xE000:c&255}return u}
@@ -45,10 +45,17 @@ function crc64(u){ /* xz's CRC64 (ECMA-182, reflected) */
 }
 
 /* ---------- gzip: RFC 1952 around the browser's deflate (zlib's level 6, gzip's own default) ---------- */
-function stream(kind,u,de){
+var GZCAP=64*1048576; /* the most gunzip makes of one file: a few kilobytes that would unpack to gigabytes fill the disk instead of the page */
+function stream(kind,u,de){ /* de: unpacking, which gives false past GZCAP */
   var cs=de?new DecompressionStream(kind):new CompressionStream(kind),w=cs.writable.getWriter();
   w.write(u).catch(function(){});w.close().catch(function(){});
-  return new Response(cs.readable).arrayBuffer().then(function(b){return new Uint8Array(b)});
+  if(!de)return new Response(cs.readable).arrayBuffer().then(function(b){return new Uint8Array(b)});
+  var rd=cs.readable.getReader(),parts=[],n=0;
+  return (function more(){return rd.read().then(function(r){
+    if(r.done)return concat(parts);
+    n+=r.value.length;if(n>GZCAP){rd.cancel().catch(function(){});return false}
+    parts.push(r.value);return more();
+  })})();
 }
 function le32(x){return [x&255,x>>>8&255,x>>>16&255,x>>>24&255]}
 function gzipOf(u,name,mtime,level){
@@ -67,9 +74,9 @@ function gzHead(u){ /* the header's fields, or null when it is no gzip data */
   if(f&2)i+=2;
   return {at:i,name:name,mtime:(u[4]|u[5]<<8|u[6]<<16|u[7]<<24)>>>0,xfl:u[8],size:(u[u.length-4]|u[u.length-3]<<8|u[u.length-2]<<16|u[u.length-1]<<24)>>>0};
 }
-function gunzipOf(u){ /* the data, or a promise of null when it is not gzip's or is damaged */
+function gunzipOf(u){ /* the data, or a promise of null when it is not gzip's or is damaged, false when it is more than GZCAP */
   var h=gzHead(u);if(!h)return Promise.resolve(null);
-  return stream('deflate-raw',u.subarray(h.at,u.length-8),true).then(function(d){return crc32(d)===((u[u.length-8]|u[u.length-7]<<8|u[u.length-6]<<16|u[u.length-5]<<24)>>>0)?d:null},function(){return null});
+  return stream('deflate-raw',u.subarray(h.at,u.length-8),true).then(function(d){return d===false?false:crc32(d)===((u[u.length-8]|u[u.length-7]<<8|u[u.length-6]<<16|u[u.length-5]<<24)>>>0)?d:null},function(){return null});
 }
 
 /* ---------- bzip2: one Burrows-Wheeler block after another, two Huffman tables ---------- */
@@ -135,7 +142,7 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
   var p=0;function bit(){if(p>>3>=u.length)throw 'data';var v=u[p>>3]>>(7-(p&7))&1;p++;return v}
   function bits(n){var v=0;while(n--)v=v*2+bit();return v}
   if(u.length<4||u[0]!==0x42||u[1]!==0x5A||u[2]!==0x68||u[3]<0x31||u[3]>0x39)return {bad:'magic'};
-  var out=[];
+  var out=[],BLK=(u[3]-48)*100000,tot=0; /* BLK: the block size the header gives (blockSize100k): a longer block is bad data (BZ_DATA_ERROR) */
   try{
     for(;;){
       p=p+(p===0?32:0);
@@ -153,9 +160,10 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
       for(;;){
         if(!left){tab=T[sel[g++]];left=50}left--;
         var l=0,cv=0,s;for(;;){cv=cv*2+bit();l++;if(l>=tab.min&&(s=tab.map[l+':'+cv])!==undefined)break;if(l>20)throw 'data'}
-        if(s<=1){run+=rb<<s;rb<<=1;continue}
-        if(run){for(i=0;i<run;i++)blk.push(mtf[0]);run=0;rb=1}
+        if(s<=1){run+=rb<<s;rb*=2;if(run>BLK||rb>BLK*2)throw 'data';continue}
+        if(run){if(blk.length+run>BLK)throw 'data';for(i=0;i<run;i++)blk.push(mtf[0]);run=0;rb=1}
         if(s===EOB)break;
+        if(blk.length>=BLK)throw 'data';
         var x=mtf.splice(s-1,1)[0];mtf.unshift(x);blk.push(x);
       }
       var n=blk.length,cnt=new Array(256).fill(0),tt=new Int32Array(n);
@@ -163,8 +171,13 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
       var sum=0,base=[];for(i=0;i<256;i++){base[i]=sum;sum+=cnt[i]}
       for(i=0;i<n;i++)tt[base[blk[i]]++]=i;
       var idx=tt[orig],dec=[];for(i=0;i<n;i++){dec.push(blk[idx]);idx=tt[idx]}
-      var o=[];for(i=0;i<dec.length;){var b=dec[i];o.push(b);if(i+3<dec.length&&dec[i+1]===b&&dec[i+2]===b&&dec[i+3]===b){o.push(b,b,b);for(var r=0;r<dec[i+4];r++)o.push(b);i+=5}else i++}
-      var ou=new Uint8Array(o);if(bcrc(ou,0,ou.length)!==crc)throw 'data';
+      var room=LZMAX-tot,buf=new Uint8Array(Math.min(Math.max(dec.length*2,16),room+1)),on=0; /* the run-length step into bytes, checked as it goes:
+                                                         a block of short runs can spell out far more than the cap (as xz's and zstd's LZMAX) */
+      function put(b){if(on>=buf.length){if(buf.length>room)throw 'data';var nb=new Uint8Array(Math.min(buf.length*2,room+1));nb.set(buf);buf=nb}buf[on++]=b}
+      for(i=0;i<dec.length;){var b=dec[i];put(b);if(i+3<dec.length&&dec[i+1]===b&&dec[i+2]===b&&dec[i+3]===b){put(b);put(b);put(b);for(var r=0;r<dec[i+4];r++)put(b);i+=5}else i++}
+      if(on>room)throw 'data';
+      var ou=buf.subarray(0,on);if(bcrc(ou,0,ou.length)!==crc)throw 'data';
+      tot+=ou.length;
       out.push(ou);
     }
   }catch(e){return {bad:'data'}}
@@ -809,7 +822,7 @@ function unlzipOf(u){ /* {data}, or {bad} and the data so far */
 
 /* ---------- the compressors' front ends ---------- */
 var KIND={
-  gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:gzHead(u)?'data':'magic'}})}},
+  gzip:{suf:/\.(gz|tgz|taz|z|Z)$/,ext:'.gz',pack:function(u,name,mt,lv){return gzipOf(u,name,mt,lv)},unpack:function(u){return gunzipOf(u).then(function(d){return d?{data:d}:{bad:d===false?'space':gzHead(u)?'data':'magic'}})}},
   bzip2:{suf:/\.(bz2|bz|tbz2|tbz)$/,ext:'.bz2',pack:function(u,n,m,lv){return Promise.resolve(bzip2Of(u,lv))},unpack:function(u){return Promise.resolve(bunzip2Of(u))}},
   xz:{suf:/\.(xz|txz|lzma|tlz)$/,ext:'.xz',pack:function(u,n,m,lv,o){return Promise.resolve(xzOf(u,lv,o&&o.extreme,!(o&&o.t1)))},unpack:function(u){return Promise.resolve(unxzOf(u))}},
   zstd:{suf:/\.(zst|tzst)$/,ext:'.zst',pack:function(u,n,m,lv,o){return zstdOf(u,lv,!!(o&&o.piped))},unpack:function(u){return unzstdOf(u)}}
@@ -876,6 +889,7 @@ function gzipMain(me,a,raw,w){
     P.queue(function(){
       if(!res)return;
       if(res.bad==='magic'&&dec&&!test&&force&&(out||x==='-')){emit(u);return} /* -f to standard output: what is not gzip's is copied as it is (gzip.c get_method) */
+      if(res.bad==='space'){err('');err('gzip: '+(out||x==='-'?'stdout':dest)+': No space left on device');rc=1;return} /* write_error(): perror(ofname) */
       if(res.bad){err('');err('gzip: '+(x==='-'?'stdin':x)+': ' /* gzip.c's messages about the data start with a newline */+(res.bad==='magic'?'not in gzip format':'invalid compressed data--crc error'));rc=1;return}
       if(test){if(verbose)err(x+':\t OK');return}
       if(out||x==='-'){
