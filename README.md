@@ -45,8 +45,8 @@ examples/             the example machines: machines.js lists them, one folder f
     v7.css              how its glass shows bold, underline, reverse and blink (some machines)
     games/              the games themselves, one file each
     wreck.js            how it is wrecked, and what its start does then (most machines; see Wrecking a machine)
-    unix/               its Unix commands (ls, cat, ed, vi, mail, ps, grep and the rest, a few
-                        per file, the same on V7, 4.3BSD, IRIX and Linux; csh.js on 4.3BSD and IRIX
+    unix/               its Unix commands (ls, cat, ed, mail, ps, grep and the rest, a few
+                        per file, the same on V7, 4.3BSD, IRIX and Linux; vi.js on all but V7, ed.js on all but Linux, csh.js on 4.3BSD and IRIX
                         only), and unix.js, the helpers its Unix programs load (diff, pr, more,
                         the manual pages; not on Linux)
 tools/                copies.sh: the copies of shared code, and how they differ (see Copies below)
@@ -131,7 +131,7 @@ At the top of a file, before its first `== section ==`, one per line:
 | `hostname:` | The machine's name. Most machines have their own (VMS's `vaxa`, IRIX's `crimson`); V7, 4.3BSD, Debian, the C128 and the bulletin board take it from your domain (`example.com` becomes `example`, cut to 8 characters). Set here, it is the name on every machine. |
 | `domain:` | The machine's domain, if it has one: its full name is then `hostname.domain`, as its `/etc/hosts` and Debian's `hostname -f` and `hostname -d` show it. Empty by default. |
 | `root password:` | The password of the privileged account on each machine that has one (`root`, and VMS's SYSTEM, TOPS-20's OPERATOR, VM/370's MAINT and Multics's Repair), in place of the one in its `machine.js`; the places where each machine's administrator left the password lying about give yours instead. On the bulletin board, see [The bulletin board](#the-bulletin-board). |
-| `destroy:` | Visitors can wreck the machines as the real ones could be wrecked (see [Wrecking a machine](#wrecking-a-machine)). The example machines turn it on (their `machine.js` says `destroy: yes`); `destroy: no` turns it off on every machine. |
+| `destroy:` | Visitors can wreck the machines as the real ones could be wrecked (see [Wrecking a machine](#wrecking-a-machine)). The example machines that can be wrecked turn it on (their `machine.js` says `destroy: yes`); `destroy: no` turns it off on every machine. |
 | `cord turns:` `cord desktop:` `cord width:` `cord thickness:` `cord gap:` `cord straight:` `cord sway:` | The coiled cable under the monitor: `turns` is a count, and `desktop` is the count on a wide screen (`turns` is used on phones, and wherever `desktop` is unset); the rest are in screen pixels. Values outside a sensible range are pulled back into it. |
 
 A machine's year lives in its catalog entry (`examples/machines.js`, or `live/live.js`), and `{year}` in any text follows it.
@@ -292,7 +292,7 @@ remembers it (`phosphor-9/fill`, `sound`, `effects` and `teletype`, kept only wh
 | Key | |
 |---|---|
 | f1 HELP | the terminal's help: the machine's commands that have a manual page or a few words here, and apart from them your own `== command: ==` pages, with their help text |
-| f2 CONNECT | the machines on the line (the ones `machines:` lists, and always the one the terminal starts on, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. With none listed it says there are no machines to connect to |
+| f2 CONNECT | the machines on the line (the ones `machines:` lists, with the one the terminal starts on always among them, oldest first), the one in use marked; Up and Down choose one, Enter or a click plugs the terminal into it, which boots from cold. With none listed it says there are no machines to connect to |
 | f3 ABOUT | the `== about ==` section (off when there is none) |
 | f4 MAIL | the letter, its links clickable (on the machines that had mail it is in the guest's mailbox too) |
 | f5 SOURCE | where the source is (`source:`) |
@@ -693,11 +693,11 @@ menu does not offer get an answer from the board too (`ASIDE` in `bbs.js`).
 ### Wrecking a machine
 
 The machines can be wrecked the way the real ones could, by whoever has the power to do it there. A guest can only
-harm what was a guest's to harm. It is part of what the terminal does, and on for the example machines (their
+harm what was a guest's to harm. It is part of what the terminal does, and on for the example machines that can be wrecked (their
 `machine.js` says `destroy: yes`); `destroy: no` in `site/config.js` turns it off on all of them.
 
 A wrecked machine stays wrecked across reloads. On V7, 4.3BSD, IRIX, Debian, MS-DOS, VMS, TOPS-20, VM/370 and Multics
-nobody comes to put it right: its next start fails where the real one's did, shows only what the machine itself
+nobody comes to put it right: what the damage stopped stays stopped, and a start that failed on the real one fails here and shows only what the machine itself
 printed (V7's boot program asking at `:` for a system it never finds, the PROM's error, the kernel stopping), and
 nothing more comes. The reset menu's **This machine** (hold the power button; see
 [SET-UP and the power button](#set-up-and-the-power-button)) puts it back as it came, the site's files there and the
@@ -710,8 +710,8 @@ from their owner's diskettes, and the bulletin board from its nightly backup, as
 | MS-DOS | `FORMAT C:`, FDISK, DEBUG writing over the disk's system sectors | it stays wrecked until the reset |
 | VMS | SYSTEM deleting the files the system starts from, or shutting their protection | it stays wrecked until the reset |
 | TOPS-20 | an `ENABLE`d OPERATOR deleting or replacing the monitor or the EXEC | it stays wrecked until the reset |
-| VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | it stays wrecked until the reset |
-| Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | it stays wrecked until the reset |
+| VM/370 | the guest's `FORMAT` of its own A-disk; MAINT erasing modules on the 190 or formatting the whole pack | the guest's files are gone; MAINT's damage stays until the reset (a pack formatted: no IPL) |
+| Multics | the guest's own files; Repair.SysAdmin deleting the answering service's tables | the guest's files are gone; with the tables gone, no login until the reset |
 | CP/M | `ERA *.*`, SYSGEN of a bad image, a program writing raw sectors | DISKS in SET-UP: the distribution diskette, SYSGEN and PIP, then DISKS again for the own disk |
 | TRS-80 | `FORMAT` or `BACKUP` over drive 0, `PURGE (SYS)` with the master password | hold BREAK at power-on (Escape in the first second) for ROM BASIC; DISKS in SET-UP puts the backup diskette in |
 | Apple IIe | `DELETE HELLO`, `INIT`, a disk left unformatted | DISKS in SET-UP: the DOS 3.3 System Master boots, for `INIT HELLO`; or the backup, the disk as it came |
@@ -802,7 +802,7 @@ monitor's own buttons) and each of the phone's soft keys (`event` null). It lets
   notice, the phone's tap hint): the machine's prompt at the top left. A content mistake is still shown first, and a
   wrecked machine still fails to start as it does.
 
-A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's and IRIX's do) gets no start program: its
+A wrecked machine whose `wreck.js` says so (`Phosphor.wreck.fails()`, as V7's, 4.3BSD's, IRIX's, Debian's, VMS's and TOPS-20's do) gets no start program: its
 failing start comes straight away. A start program that returns `false` gets SET-UP's button and the reset menu back if it
 took them away; one that never lets go keeps the glass, and no key reaches the machine until the page is reloaded.
 
@@ -935,8 +935,7 @@ your site.
 ### Saves
 
 Games that kept a save file or a score file in their day keep it in the visitor's own
-browser (`localStorage`), under keys starting `phosphor-9/` and then the game's name (one machine open in two tabs
-shares them: when one tab changes the machine's files, the other says so once and keeps no more until it is reloaded):
+browser (`localStorage`), under keys starting `phosphor-9/` and then the game's name:
 `phosphor-9/rogue/...`, `phosphor-9/moria/files`, `phosphor-9/nethack/files`, `phosphor-9/adventure/...`,
 `phosphor-9/startrek/...`, `phosphor-9/empire/save`, `phosphor-9/monster/...`, `phosphor-9/conquest/common` and so on.
 A game on more than one machine keeps one set for all of them: Zork I, II and III releases 119, 63 and 25 save under
@@ -957,7 +956,9 @@ Multics guest's home directory under `phosphor-9/multics/home`: only what the gu
 site's own files come back fresh, with any changes laid over them. The bulletin board keeps its callers, posts,
 wall lines, comments and door games under `phosphor-9/bbs/`.
 On the other machines (V7, 4.3BSD, IRIX, Debian, MS-DOS, CP/M, VMS, TOPS-20 and the starter), what changed in the files is kept under
-`phosphor-9/` and the machine's id, `phosphor-9/v7/files`, `phosphor-9/linux/files` and so on; a site that is not at the
+`phosphor-9/` and the machine's id, `phosphor-9/v7/files`, `phosphor-9/linux/files` and so on (one machine open in two
+tabs shares this key: when one tab changes the machine's files, the other says so once and keeps no more until it is
+reloaded); a site that is not at the
 top of its web address adds its folder (`phosphor-9/v7/files:/mysite/` for `https://example.github.io/mysite/`), so
 sites that share one host keep apart. What is kept: what the visitor made, changed or removed in their home folder
 (or anywhere on the disk on MS-DOS and CP/M), the guest's own files there among them (their startup files and
@@ -1018,8 +1019,8 @@ which is what every game was before the ports. Two ways:
   It replaces the game on that machine only. The same section
   in `site/` would not do this: there it is a SET-UP page, and `hunt` stays the game.
 - **In the machine**, in its `commands.js` on 4.3BSD, Debian, VMS and TOPS-20, which load it after `later.js`; on V7,
-  whose `commands.js` loads only when first needed, and on any other machine, in a new file added after `later.js` in
-  its `files` in `examples/machines.js`:
+  whose `commands.js` loads only when first needed, and on any other machine, in a new file added to its `files` in
+  `examples/machines.js` (after `later.js` where it has one):
 
   ```js
   P.stubs(['hunt','sail'],function(n){
@@ -1079,8 +1080,8 @@ A path that starts with `site/` is the site's, from the page, whatever folder th
 
 ### Removing a game
 
-Delete its line from the machine's `later.js`, and the files that line names, unless another line names them too
-(V7's `games/cstdio.js` and `games/dict.js`, and 4.3BSD's `games.js`). Its entry in `fs.js`, if it has one, keeps the
+Delete its line from the machine's `later.js`, and the files that line names, unless something else loads them too
+(V7's `games/cstdio.js` and `games/dict.js`, 4.3BSD's `games.js` and `games/curses43.js`, VMS's `help.js`). Its entry in `fs.js`, if it has one, keeps the
 program file listed; delete that too if you want no trace.
 
 Zork on DOS and CP/M is not a command, so `commands:` can't switch it off: it runs when its
