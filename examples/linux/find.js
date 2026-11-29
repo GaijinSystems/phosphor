@@ -35,10 +35,11 @@ function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a l
         if(d===']'&&!first){ok=true;break}
         var m=/^\[:(\w+):\]/.exec(p.slice(j));
         if(m){s+={alpha:'a-zA-Z',digit:'0-9',alnum:'0-9A-Za-z',upper:'A-Z',lower:'a-z',space:'\\s',blank:' \\t',punct:'!-\\/:-@\\[-`{-~',print:' -~',graph:'!-~',cntrl:'\\x00-\\x1f',xdigit:'0-9A-Fa-f'}[m[1]]||'';j+=m[0].length-1;continue}
-        if(d==='\\'&&j+1<p.length)d=p.charAt(++j);
-        s+=d==='-'&&!first&&p.charAt(j+1)!==']'?'-':d.replace(/[\\\]\[^-]/g,'\\$&');
+        var esc=false;if(d==='\\'&&j+1<p.length){d=p.charAt(++j);esc=true} /* \- is a dash, not a range */
+        s+=d==='-'&&!esc&&!first&&p.charAt(j+1)!==']'?'-':d.replace(/[\\\]\[^-]/g,'\\$&');
       }
-      if(ok){T.push({set:new RegExp('^['+(neg?'^':'')+s+']$',ci?'i':'')});i=j;continue} /* one character against a class: no backtracking */
+      if(ok){var set;try{set=new RegExp('^['+(neg?'^':'')+s+']$',ci?'i':'')}catch(e){set=/(?!)/} /* a range backwards ([z-a]) matches nothing, as glibc's */
+        T.push({set:set});i=j;continue} /* one character against a class: no backtracking */
       T.push({c:'['});continue;
     }
     T.push({c:c});

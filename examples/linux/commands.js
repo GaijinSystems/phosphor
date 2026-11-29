@@ -33,12 +33,13 @@ D.reRisky=function(src){
    and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own: the matcher's allowance
    per command would run out on a long ordinary job (sed over a million lines), and it does not know named groups or long lookarounds */
 D.safeRe=function(src,fl){
-  fl=fl||'';if(!D.reRisky(src))return new RegExp(src,fl);
+  fl=fl||'';
   var ds=/s/.test(fl),ml=/m/.test(fl),o=src;
   if(ds||ml){o='';for(var i=0;i<src.length;i++){var c=src.charAt(i);
     if(c==='\\'){o+=c+src.charAt(++i);continue}
     if(c==='['){var j=i+1;for(;j<src.length&&src.charAt(j)!==']';j++)if(src.charAt(j)==='\\')j++;o+=src.slice(i,j+1);i=j;continue}
     o+=c==='.'&&ds?'[\\s\\S]':c==='^'&&ml?'(?<![^\\n])':c==='$'&&ml?'(?![^\\n])':c}}
+  if(!D.reRisky(src))return new RegExp(o,fl.replace(/[sm]/g,'')); /* the same newline-only ^ and $ either way */
   try{return P.safeRe(o,fl.replace(/[sm]/g,''))}catch(e){new RegExp(src,fl);throw e} /* a bad pattern's error is the RegExp's own; one the matcher refuses matches nothing (as REG_ESPACE), never the RegExp's */
 };
 /* f, ending as xalloc_die does ("memory exhausted", status 1) when it would make a string longer than the page can hold: a field
