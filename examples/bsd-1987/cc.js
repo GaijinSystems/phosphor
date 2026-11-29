@@ -2950,7 +2950,7 @@ var LIBGRP={printf:'printf fprintf sprintf _doprnt',putc:'puts fputs putchar fpu
 var GRPSIZE={printf:[3700,0,500],putc:[1200,0,250],scanf:[5000,0,900],getc:[700,0,150],fopen:[400,0,100],malloc:[600,0,100]};
 function libGroup(n){for(var g in LIBGRP)if((' '+LIBGRP[g]+' ').indexOf(' '+n+' ')>=0)return g;return null}
 function aoutSize(userText,userData,userBss,userSyms,libs,prof){
-  var text=600+userText,data=500+userData,bss=userBss,syms=700+userSyms,seen={};
+  var text=600+userText,data=500+userData,bss=userBss,syms=700+userSyms,seen=Object.create(null);
   libs.forEach(function(n){
     var g=libGroup(n);
     if(g){if(!seen[g]){seen[g]=1;var s=GRPSIZE[g];text+=s[0];data+=s[1];syms+=s[2];if(g==='printf'||g==='scanf'){seen.putc=seen.getc=seen.malloc=1}if(g==='fopen')bss+=12}return}
@@ -2963,7 +2963,7 @@ function aoutSize(userText,userData,userBss,userSyms,libs,prof){
 }
 /* an object: what one compiled unit defines and uses, as nm would show it */
 function objInfo(unit,asmText){
-  var defs=[],refs=[],seen={};
+  var defs=[],refs=[],seen=Object.create(null); /* keyed by the program's names (int constructor; is one) */
   unit.globals.forEach(function(s){
     if(s.lev>0||s.cls==='static'||s.cls==='typedef'||s.cls==='x')return;
     if(isFn(s.t)){if(s.defined)defs.push(s.name);else if(s.refd!==false&&usedName(unit,s.name))refs.push(s.name);return}

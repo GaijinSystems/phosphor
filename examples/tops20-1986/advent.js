@@ -120,9 +120,9 @@ function Advent(img){
   }
   function fits(G){
     var A=[PLACE,PROP,FIXED,LINK,ATLOC,ABB,DSEEN,DLOC,ODLOC,HINTED,HINTLC,TK];
-    if(!(!!G&&G.v===FORMAT&&Array.isArray(G.a)&&G.a.length===A.length&&G.a.every(function(x,i){return Array.isArray(x)&&x.length===A[i].length&&x.every(Number.isInteger)})&&
+    if(!(!!G&&G.v===FORMAT&&Array.isArray(G.a)&&G.a.length===A.length&&G.a.every(function(x,i){return Array.isArray(x)&&x.length===A[i].length&&x.every(i===6||i===9?function(v){return Number.isInteger(v)||typeof v==='boolean'}:Number.isInteger)})&&
       Array.isArray(G.n)&&G.n.length===49&&Array.isArray(G.h)&&Array.isArray(G.m)))return false;
-    /* and what the program walks or prints: each place's list of objects (ATLOC, then LINK) ends, the flags are flags, the
+    /* DSEEN and HINTED (6, 9) are logicals: the program keeps .TRUE./.FALSE. there, numbers elsewhere. And what the program walks or prints: each place's list of objects (ATLOC, then LINK) ends, the flags are flags, the
        numbers numbers, the words words: a spoiled image would otherwise loop for ever or stop the program halfway */
     var L=G.a[3],AT=G.a[4],at,k;
     if(!L.every(function(o){return o>=0&&o<L.length})||!AT.every(function(o){return o>=0&&o<L.length}))return false;

@@ -237,13 +237,13 @@ function uprop(name,neg){ /* \p{name}: the characters it stands for, as a class'
   if(re){o='';for(var c=0,a=-1;c<=0x10000;c++){var hit=c<0x10000&&re.test(String.fromCharCode(c))!==!!neg;if(hit&&a<0)a=c;if(!hit&&a>=0){o+='\\u'+a.toString(16).padStart(4,'0')+(c-1>a?'-\\u'+(c-1).toString(16).padStart(4,'0'):'');a=-1}}}
   UPROP.set(key,o);return o;
 }
-function xlateRe(src,fl,safe){ /* safe: $ and \Z as "before a newline or at the end", the same on a string with no newline before its last character */
+function xlateRe(src,fl,safe){ /* safe: $ and \Z as "before a newline or at the end", the same on a string with no newline before its last character; 'end': as the end alone */
   var o='',i=0,n=src.length,x=fl.indexOf('x')>=0,ms=fl.indexOf('m')>=0,ss=fl.indexOf('s')>=0,extra='';
   while(i<n){
     var c=src.charAt(i);
     if(c==='\\'){
       var d=src.charAt(i+1);i+=2;
-      if(d==='A')o+='(?<![\\s\\S])';else if(d==='z')o+='(?![\\s\\S])';else if(d==='Z')o+=safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';
+      if(d==='A')o+='(?<![\\s\\S])';else if(d==='z')o+='(?![\\s\\S])';else if(d==='Z')o+=safe==='end'?'(?![\\s\\S])':safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';
       else if(d==='p'||d==='P'){var pn=src.charAt(i)==='{'?src.slice(i+1,src.indexOf('}',i)>=0?src.indexOf('}',i):n):src.charAt(i),pe=src.charAt(i)==='{'?i+pn.length+2:i+1,pb=uprop(pn,d==='P');
         if(pb===null)die("Can't find Unicode property definition \""+pn+'" in regex; marked by <-- HERE in m/'+src.slice(0,pe)+' <-- HERE '+src.slice(pe)+'/');
         o+='['+pb+']';i=pe}
@@ -275,7 +275,7 @@ function xlateRe(src,fl,safe){ /* safe: $ and \Z as "before a newline or at the 
     if(x&&/\s/.test(c)){i++;continue}
     if(x&&c==='#'){while(i<n&&src.charAt(i)!=='\n')i++;continue}
     if(c==='.'){o+=ss?'[\\s\\S]':'[^\\n]';i++;continue}
-    if(c==='$'){o+=ms||safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';i++;continue}
+    if(c==='$'){o+=ms?'(?![^\\n])':safe==='end'?'(?![\\s\\S])':safe?'(?![^\\n])':'(?=\\n?(?![\\s\\S]))';i++;continue}
     if(c==='^'){o+=ms?'(?<![^\\n])':'(?<![\\s\\S])';i++;continue}
     if(c==='('&&src.charAt(i+1)==='?'){
       if(src.charAt(i+2)==='#'){i=src.indexOf(')',i)+1;continue}
@@ -296,8 +296,16 @@ function xlateRe(src,fl,safe){ /* safe: $ and \Z as "before a newline or at the 
   }
   return {src:o,flags:extra};
 }
-class PerlRe extends RegExp{ /* alt: the engine's matcher that cannot freeze the page, where it knows the pattern; nl: its $ is right only on a string with no newline before its last character */
-  exec(s){var a=this.alt;if(!a)return super.exec(s);s=String(s);if(this.nl){var k=s.indexOf('\n');if(k>=0&&k<s.length-1)return super.exec(s)}a.lastIndex=this.lastIndex;var m=a.exec(s);this.lastIndex=a.lastIndex;return m}
+class PerlRe extends RegExp{ /* alt: the engine's matcher that cannot freeze the page, where it knows the pattern (its $ is right only on a string with no newline
+                                before its last character: on one with, it is used all the same, never the RegExp's own, which a risky pattern could keep busy for ever) */
+  exec(s){
+    var a=this.alt;if(!a)return super.exec(s);s=String(s);var L=this.lastIndex,k=s.indexOf('\n'),e=this.altE;
+    if(e&&k>=0&&k<s.length-1){ /* Perl's $ (no /m): the end, or before a newline that ends the string: tried at both, the leftmost kept */
+      e.lastIndex=L;var m1=e.exec(s),i1=e.lastIndex,m2=null,i2=0;
+      if(/\n$/.test(s)&&L<s.length){e.lastIndex=L;m2=e.exec(s.slice(0,-1));i2=e.lastIndex;if(m2)m2.input=s}
+      var m=m1&&(!m2||m1.index<=m2.index)?m1:m2;this.lastIndex=m===m1?i1:i2;if(!m)this.lastIndex=0;return m;
+    }
+    a.lastIndex=L;var mm=a.exec(s);this.lastIndex=a.lastIndex;return mm}
 }
 function mkRe(R,src,fl){
   var key=fl+(R.needIdx?'d':'')+'\u0000'+src,r=RECACHE.get(key);
@@ -308,7 +316,9 @@ function mkRe(R,src,fl){
     var why=/Unterminated group/i.test(msg)?'Unmatched (':/Unmatched '\)'/i.test(msg)?'Unmatched )':/Nothing to repeat/i.test(msg)?'Quantifier follows nothing':/Unterminated character class/i.test(msg)?'Unmatched [':'Sequence not recognized';
     die(why+' in regex; marked by <-- HERE in m/'+src+' <-- HERE /');
   }
-  if(!R.needIdx&&P.debian.reRisky(t.src)){var t2=xlateRe(src,fl,true),a=null;try{a=P.safeRe(t2.src,f)}catch(e){}if(a&&a.safe){r.alt=a;r.nl=t2.src!==t.src}} /* one too big for the matcher matches nothing (as overflow), never the RegExp's own */
+  if(P.debian.reRisky(t.src)){ /* @- and @+ (needIdx) want the RegExp's own indices, which the safe matcher does not give: such a pattern matches nothing (as overflow) */
+    var t2=xlateRe(src,fl,true),a=null,ae=null;if(!R.needIdx)try{a=P.safeRe(t2.src,f);if(t2.src!==t.src)ae=P.safeRe(xlateRe(src,fl,'end').src,f)}catch(e){}
+    r.alt=a&&a.safe?a:{lastIndex:0,exec:function(){return null}};if(ae&&ae.safe)r.altE=ae;} /* one too big for the matcher matches nothing (as overflow), never the RegExp's own */
   if(RECACHE.size>500)RECACHE.clear();
   RECACHE.set(key,r);return r;
 }

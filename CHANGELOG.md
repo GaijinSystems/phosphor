@@ -16,12 +16,16 @@
   and DVD, stand-alone BACKUP, DDR, BOS, KLINIT and DUMPER, DOS's A: diskette, VMS's CONSOLE key), and a failed start
   shows only what the machine itself prints. The personal machines' DISKS key is unchanged.
 - Nothing a visitor types can freeze the page any more:
-  - the shells: brace expansion of huge products (bash: "brace expansion: failed to allocate memory", which real bash
-    would only reach out of memory; csh: "Arguments too long."), a self-feeding `eval` (ends as bash's stack overflow
-    does), very long lines with Tab completion or history expansion;
-  - regular expressions: V7 `find -name`, 4.3BSD `egrep`, `awk` and `explain`, Debian's `fortune -m`, `whatis` and
+  - the shells: brace expansion of huge products, counted over the whole line (bash: "brace expansion: failed to
+    allocate memory", which real bash would only reach out of memory; csh: "Arguments too long.", as its glob counts
+    every word of the command), thousands of braces deep, a self-feeding `eval` (ends as bash's stack overflow does),
+    very long lines with Tab completion or history expansion;
+  - regular expressions: V7's and 4.3BSD's `find -name` (and 4.3BSD's `find name`), Debian's `find -name`, `-path` and
+    `-lname`, IRIX's `man -r`, 4.3BSD `egrep`, `awk` and `explain`, Debian's `fortune -m`, `whatis` and
     `apropos -r`/`-w`, `nl`, `tac`, `csplit`, `pgrep`, `sysctl -r` and NetHack's options, VMS symbol substitution,
-    Multics qedx and star names; Debian's own safe matcher no longer falls back to the browser's;
+    Multics qedx and star names; Debian's own safe matcher no longer falls back to the browser's, and takes every
+    pattern with a repeat; Perl's patterns never use the browser's matcher when they are risky (`-0777` too);
+  - a crafted `.bz2` (a block longer than its header allows is bad data, as in bzip2; the output is capped);
   - programs: 4.3BSD `m4` powers and Lisp printing a circular list, Multics emacs keyboard macros (BREAK stops them),
     runoff `.gb` and FORTRAN/PL/I format repeats, TOPS-20 FORTRAN (zero-step implied DO, huge arrays, DATA repeats and
     field widths), VM/370 an EXEC variable that names itself, MS-DOS DEBUG writing far past a file's end, Apple IIe
@@ -59,6 +63,14 @@
   - TOPS-20: MAIL sends on CTRL/Z as on ESCAPE; EDIT's F and S keep the first string when ESCAPE separates them;
     NOUT and RDTTY into memory use real PDP-10 byte pointers.
   - The starter's `cat` refuses a protected file.
+  - bash: a brace inside a brace keeps what comes before it as typed, as bash does (`{1..{3..5}}` is `{1..3} {1..4}
+    {1..5}`).
+  - TOPS-20: saved ADVENTURE games are accepted again (the new check took its true/false tables for damage); EDIT's
+    F and S typed with ESCAPE run at RETURN.
+  - Debian: `timeout` that ends a program ^Z had stopped ends its job too; `/etc/shadow` no longer breaks when root has
+    removed `/etc/passwd`.
+  - The Apple IIe's and C128's put-off disk saves are made when the page goes.
+  - V7: compiled programs kept in folders more than 40 deep are no longer forgotten.
 - Faster: the Commodore 128 and TRS-80 redraw only what changed; the TOPS-20 and MS-DOS processors, TOPS-20 FILCOM,
   VMS ANALYZE SEARCH and MONSTER's saves, VM/370's disk saves, and Debian's start do less work.
 - V7 no longer loads `vi.js`, nor Debian `ed.js`: neither machine had the command. VMS's `monster.js` marks the Pascal

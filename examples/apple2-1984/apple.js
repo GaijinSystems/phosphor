@@ -258,7 +258,8 @@ function basicLines(src){
 var saveTimer=0;
 function cancelSave(){clearTimeout(saveTimer);saveTimer=0} /* a save put off to after the step, no longer wanted */
 function saveDisk(){cancelSave();return P.save(KEY,disk)}
-function saveSoon(){if(!saveTimer)saveTimer=setTimeout(saveDisk,0)} /* a change that adds nothing to the disk (DELETE, LOCK, RENAME): one save after the step, however many came in it */
+function saveSoon(){if(!saveTimer)saveTimer=setTimeout(saveDisk,0)}
+window.addEventListener('pagehide',function(){if(saveTimer)saveDisk()}); /* a put-off save still made when the page goes (a hidden tab's timer may wait a minute) */ /* a change that adds nothing to the disk (DELETE, LOCK, RENAME): one save after the step, however many came in it */
 function put(f,n,t,d){ /* SAVE and BSAVE: file f, or a new one named n, of type t now holds d. The browser's storage full is a full disk, and the file is not written. A browser that keeps nothing still has this visit's disk */
   if(!f){create(n,t,d);return}
   if(f.l)throw {dos:10};if(f.t!==t)throw {dos:13};

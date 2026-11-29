@@ -1520,7 +1520,7 @@ function compileUnit(toks,diag,unitName){
   function uSlots(){ /* uCount: what each symbol slot holds at the { (toks before p): 'u' unknown size, 'f' a function, 'z' anything else */
     var L=unitName.length,base=2688+8*Math.ceil((L+1)/8),off=0,at=Object.create(null),tab=[],has=Object.create(null),st=[],par=0,brk=0,ef=-1,ea=-1,knr=false,fp=false;
     for(var i=0;i<p;i++){var t=toks[i],pv=toks[i-1],e=uErr.filter(function(x){return x.at===i})[0];
-      if(t.file&&t.file.indexOf('/usr/include/')===0&&HDR[t.file.slice(13)]!==undefined)return null;
+      if(t.file&&t.file.indexOf('/usr/include/')===0&&P.has(HDR,t.file.slice(13)))return null;
       if(e&&ef<0){ef=Math.max(0,st.length-e.lv);ea=i}
       if(t.t==='op'){
         if(t.v==='{'){var q=pv&&pv.t==='id'&&!KW[pv.v]?toks[i-2]:pv,ag=q&&q.t==='id'&&/^(struct|union|enum)$/.test(q.v);
@@ -3904,7 +3904,7 @@ function compileFile(f,opts,say,nowarn,E,real,onCpp){
     for(var i=0;i<dirs.length;i++){
       var path=(dirs[i]==='.'?'':dirs[i]+'/')+name,n=P.find(path,true);
       if(n&&n.type==='f'&&!n.prot){
-        if(dirs[i]==='/usr/include'&&HDR[name]!==undefined&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
+        if(dirs[i]==='/usr/include'&&P.has(HDR,name)&&!real)return {name:path,lines:HDR[name].split('\n'),sys:true};
         var L2=P.text(n);keep[path]=L2.slice();return {name:path,lines:L2,dot:dirs[i]==='.'};
       }
     }
@@ -3972,7 +3972,7 @@ function rebuild(src,say){ /* a unit again from what was kept */
   function files(name,sys,from,main){
     if(main)return {name:src.name,lines:src.files[src.name]||[]};
     var dirs=sys?src.opts.inc.concat(['/usr/include']):[from&&from.indexOf('/')>=0?from.replace(/\/[^\/]*$/,''):'.'].concat(src.opts.inc,['/usr/include']);
-    for(var i=0;i<dirs.length;i++){var path=(dirs[i]==='.'?'':dirs[i]+'/')+name;if(src.files[path])return {name:path,lines:src.files[path]};if(dirs[i]==='/usr/include'&&HDR[name]!==undefined)return {name:path,lines:HDR[name].split('\n')}}
+    for(var i=0;i<dirs.length;i++){var path=(dirs[i]==='.'?'':dirs[i]+'/')+name;if(src.files[path])return {name:path,lines:src.files[path]};if(dirs[i]==='/usr/include'&&P.has(HDR,name))return {name:path,lines:HDR[name].split('\n')}}
     return null;
   }
   var toks=preprocess(src.name,files,src.opts,diag);

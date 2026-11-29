@@ -47,7 +47,7 @@ D.keep=function(){ /* everything that differs from the disk as it came; false if
     files:this.files.filter(function(f){return !f.factory}).map(function(f){return [f.name,f.type,b64(f.data),f.order]})});
 };
 D.keepSoon=function(){ /* a change that adds nothing to the disk (scratch, rename, a new header): one save after the step, however many came in it */
-  var self=this;if(!this.soon)this.soon=setTimeout(function(){self.keep()},0);
+  var self=this;if(!this.soon){this.soon=setTimeout(function(){self.keep()},0);if(!this.flushed){this.flushed=true;window.addEventListener('pagehide',function(){if(self.soon)self.keep()})}} /* and made when the page goes, should a hidden tab's timer not have run */
 };
 D.free=function(){var u=0;this.files.forEach(function(f){u+=blocks(f)});return Math.max(0,BLOCKS-u)};
 D.set=function(code,t,s){this.status=[code,t||0,s||0];return code};

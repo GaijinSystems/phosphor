@@ -845,7 +845,7 @@ function fnmatchRe(p){var r='',i=0;while(i<p.length){var c=p.charAt(i++);
   else if(c==='['){var j=i;if(p.charAt(j)==='!'||p.charAt(j)==='^')j++;if(p.charAt(j)===']')j++;while(j<p.length&&p.charAt(j)!==']')j++;
     if(j>=p.length)r+='\\[';else{var set=p.slice(i,j);if(/^[!^]/.test(set))set='^'+set.slice(1);r+='['+set.replace(/\\/g,'\\\\')+']';i=j+1}}
   else r+=c.replace(/[.+^${}()|\\\/]/g,'\\$&');}
-  return new RegExp('^'+r+'$')}
+  return P.safeRe('^'+r+'$')} /* the module's alias against the visitor's word: not the browser's own matcher */
 function modinfo(a,raw,w){ /* getopt names it by argv[0], as typed (/usr/sbin/modinfo); its own errors by its short name */
   var me=w&&w[0]||'modinfo',field=null,sep='\n',byName=false,kv=null,root=null,args=[],i;
   function opt(c,val){

@@ -42,7 +42,7 @@ function fnmatchRe(p,flags){ /* fnmatch(3) without FNM_PERIOD: * and ? match a l
     }
     o+=c.replace(/[\\^$.*+?()[\]{}|\/]/g,'\\$&');
   }
-  return new RegExp('^'+o+'$',flags||'');
+  return P.safeRe('^'+o+'$',flags||''); /* not the browser's own: *a*a*a*b against a long name would take it ages */
 }
 function typeOf(n){if(!n)return 'N';if(n.type==='d')return 'd';if(n.type==='s')return 'l';var c=P.modeOf(n).charAt(0);return c==='-'?'f':c}
 function quoteLs(s){return s.replace(/[\\ \t\n'"`$&*?(){}[\]|;<>!#~]/g,function(c){return c==='\n'?'\\n':c==='\t'?'\\t':'\\'+c})}

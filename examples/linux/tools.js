@@ -142,7 +142,7 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
   var p=0;function bit(){if(p>>3>=u.length)throw 'data';var v=u[p>>3]>>(7-(p&7))&1;p++;return v}
   function bits(n){var v=0;while(n--)v=v*2+bit();return v}
   if(u.length<4||u[0]!==0x42||u[1]!==0x5A||u[2]!==0x68||u[3]<0x31||u[3]>0x39)return {bad:'magic'};
-  var out=[];
+  var out=[],BLK=(u[3]-48)*100000,tot=0; /* BLK: the block size the header gives (blockSize100k): a longer block is bad data (BZ_DATA_ERROR) */
   try{
     for(;;){
       p=p+(p===0?32:0);
@@ -160,9 +160,10 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
       for(;;){
         if(!left){tab=T[sel[g++]];left=50}left--;
         var l=0,cv=0,s;for(;;){cv=cv*2+bit();l++;if(l>=tab.min&&(s=tab.map[l+':'+cv])!==undefined)break;if(l>20)throw 'data'}
-        if(s<=1){run+=rb<<s;rb<<=1;continue}
-        if(run){for(i=0;i<run;i++)blk.push(mtf[0]);run=0;rb=1}
+        if(s<=1){run+=rb<<s;rb*=2;if(run>BLK||rb>BLK*2)throw 'data';continue}
+        if(run){if(blk.length+run>BLK)throw 'data';for(i=0;i<run;i++)blk.push(mtf[0]);run=0;rb=1}
         if(s===EOB)break;
+        if(blk.length>=BLK)throw 'data';
         var x=mtf.splice(s-1,1)[0];mtf.unshift(x);blk.push(x);
       }
       var n=blk.length,cnt=new Array(256).fill(0),tt=new Int32Array(n);
@@ -172,6 +173,7 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
       var idx=tt[orig],dec=[];for(i=0;i<n;i++){dec.push(blk[idx]);idx=tt[idx]}
       var o=[];for(i=0;i<dec.length;){var b=dec[i];o.push(b);if(i+3<dec.length&&dec[i+1]===b&&dec[i+2]===b&&dec[i+3]===b){o.push(b,b,b);for(var r=0;r<dec[i+4];r++)o.push(b);i+=5}else i++}
       var ou=new Uint8Array(o);if(bcrc(ou,0,ou.length)!==crc)throw 'data';
+      tot+=ou.length;if(tot>LZMAX)throw 'data'; /* more than the page can hold (as xz's and zstd's LZMAX) */
       out.push(ou);
     }
   }catch(e){return {bad:'data'}}

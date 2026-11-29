@@ -251,7 +251,8 @@ Phosphor.setup(function(P){
     var A='./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
     function yes(n){var h=7,o='';for(var i=0;i<n.length;i++)h=Math.imul(h^n.charCodeAt(i),16777619)>>>0; /* the same hash for a name each time */
       for(i=0;i<65;i++){h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);h=(h^h>>>16)>>>0;o+=A.charAt(h&63);if(i===21)o+='$'}return '$y$j9T$'+o}
-    return P.text(P.find('/etc/passwd')).map(function(l){var u=l.split(':'),id=+u[2],has=id===0||id>=1000&&id<65534&&u[6]!=='/usr/sbin/nologin';
+    var pw=P.find('/etc/passwd');if(!pw||pw.type!=='f')return []; /* root may have taken /etc/passwd away */
+    return P.text(pw).map(function(l){var u=l.split(':'),id=+u[2],has=id===0||id>=1000&&id<65534&&u[6]!=='/usr/sbin/nologin';
       return u[0]+':'+(has?yes(u[0]):id>=989&&id<=999?'!*':id>=100&&id<1000?'!':'*')+':20321:0:99999:7:::'});
   }});
   sys('/etc/sudoers','f',{prot:true,mode:'-r--r-----',size:1714});

@@ -2164,27 +2164,34 @@ cmd('tsort','/usr/bin',function(a){
 
 /* find: usr.bin/find/find.c, V7's with -ls, -nouser, -nogroup and -xdev, its messages "< name >"; find name alone looks in the nightly
    list of every path. Nothing is printed without -print; each folder is gone into in the order it holds its names */
-function gmatch(s,p){if(s.charAt(0)==='.'&&p.charAt(0)!=='.')return false;return amatch(s,0,p,0)}
-function amatch(s,i,p,j){ /* find.c amatch(): * ? [...] (with ranges and !), the rest itself */
+function gmatch(s,p){if(s.charAt(0)==='.'&&p.charAt(0)!=='.')return false;return amatch(s,p)}
+function amatch(s,p){ /* find.c amatch(): * ? [...] (with ranges), the rest itself. Every other one stands for one character, so going
+                         back to the last * tried (and letting it take one more) answers as going back over every one would, without
+                         *a*a*a*a*b taking ages on a long name (V7's, examples/v7-1979/commands.js) */
+  var i=0,j=0,si=-1,sj=-1;
   for(;;){
-    var c=p.charAt(j);
-    if(j>=p.length)return i>=s.length;
-    if(c==='['){
-      if(i>=s.length)return false;
-      var k=false,lc=-1,cc,sc=s.charCodeAt(i),q=j+1,not=false;
-      for(;q<p.length;q++){
-        cc=p.charAt(q);
-        if(cc===']'){if(k!==not)return amatch(s,i+1,p,q+1);return false}
-        if(cc==='-'&&lc>=0&&q+1<p.length&&p.charAt(q+1)!==']'){var hi=p.charCodeAt(++q);if(lc<=sc&&sc<=hi)k=true;lc=-1;continue}
-        lc=p.charCodeAt(q);if(lc===sc)k=true;
-      }
-      return false;
-    }
-    if(c==='*'){for(var x=i;x<=s.length;x++)if(amatch(s,x,p,j+1))return true;return false}
-    if(i>=s.length)return false;
-    if(c!=='?'&&c!==s.charAt(i))return false;
-    i++;j++;
+    if(j<p.length){
+      if(p.charAt(j)==='*'){sj=++j;si=i;continue}
+      var n=aone(s,i,p,j);if(n>=0){i++;j=n;continue}
+    }else if(i>=s.length)return true;
+    if(sj<0||si>=s.length)return false;
+    i=++si;j=sj;
   }
+}
+function aone(s,i,p,j){ /* the one at p[j] against s[i]: where the pattern goes on if it matches, or -1 */
+  if(i>=s.length)return -1;
+  var c=p.charAt(j);
+  if(c==='['){
+    var k=false,lc=-1,cc,sc=s.charCodeAt(i);
+    for(var q=j+1;q<p.length;q++){
+      cc=p.charAt(q);
+      if(cc===']')return k?q+1:-1;
+      if(cc==='-'&&lc>=0&&q+1<p.length&&p.charAt(q+1)!==']'){var hi=p.charCodeAt(++q);if(lc<=sc&&sc<=hi)k=true;lc=-1;continue}
+      lc=p.charCodeAt(q);if(lc===sc)k=true;
+    }
+    return -1;
+  }
+  return c==='?'||c===s.charAt(i)?j+1:-1;
 }
 cmd('find','/usr/bin',function(a,raw,words){
   var A=words.slice(1),Ai=0,rand=0,strikes=0,DAY=864e5,now=P.now();
@@ -2288,7 +2295,7 @@ function fastfind(pat){ /* find name: the nightly list of every path (/usr/lib/f
   var L=[],glob=/[*?[]/.test(pat);
   (function walk(n,p,d){if(d>40)return;Object.keys(n.kids||{}).forEach(function(k){var c=n.kids[k];if(!c||c.parent!==n)return;var q=(p==='/'?'':p)+'/'+k;L.push(q);if(c.type==='d'&&!/^\/tmp$/.test(q))walk(c,q,d+1)})})(P.find('/'),'/',0);
   L.sort();
-  P.say(L.filter(function(q){return glob?amatch(q,0,pat,0):q.indexOf(pat)>=0}));
+  P.say(L.filter(function(q){return glob?amatch(q,pat):q.indexOf(pat)>=0}));
 }
 
 /* pr: bin/pr.c, V7's, as unix/unix.js has it */
