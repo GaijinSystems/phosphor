@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.1 (unreleased)
+## 2.0.1 (2026-11-28)
 
 - `Phosphor.version` says the release it is (it still said 1.0.0).
 - Sound is off by default: a site without a `sound:` line, and the template's own `site/config.js`, start silent;
@@ -54,6 +54,8 @@
   - 4.3BSD: its tools open a file by its exact name, as Unix does (`sort photo01` no longer opens `photo01.pic`), and not
     through a locked folder.
   - The modem's S-registers are S0 to S255, with values 0 to 255.
+  - Debian: `seq` writes its numbers a chunk at a time, with no limit on how many (it stopped silently after 100001);
+    ^C or a closed pipe ends it.
   - Debian: `timeout` ends a full-screen program it started (`cmatrix`, `nethack`, `nano`, `vi`, `man`, `frotz`) as
     SIGTERM does, status 124 (a program may set `S.onKill` to tidy up); `/etc/shadow` has its lines, matching
     `/etc/passwd` and `passwd -S`, root's to read.

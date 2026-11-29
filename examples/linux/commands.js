@@ -2806,13 +2806,25 @@ cmd('seq','/usr/bin','print a sequence of numbers','seq [OPTION]... LAST or seq 
   var f=ops.length>1?+ops[0]:1,inc=ops.length>2?+ops[1]:1,l=+ops[ops.length-1];
   if(inc===0){P.tryHelp('seq','invalid Zero increment value: '+lq(ops[1]),1);return}
   var dec=Math.max.apply(null,ops.slice(0,ops.length===3?2:ops.length-1).concat(ops.length===1?[]:[]).map(function(o){var d=o.split('.')[1];return d&&!/e/i.test(o)?d.length:0}).concat([0]));
-  var O=[],guard=0;
-  for(var v=f;inc>0?v<=l+1e-12:v>=l-1e-12;v=f+inc*(++guard)){if(guard>100000)break;O.push(v.toFixed(dec))}
-  if(fmt!==null)O=O.map(function(x){return fmt.replace(/%(-?\d*)(?:\.(\d+))?([gfeG])/,function(m,wd,pr,c){var t=c==='f'?(+x).toFixed(pr===undefined?6:+pr):String(+x);return wd?(wd.charAt(0)==='-'?t.padEnd(+wd.slice(1)):t.padStart(+wd)):t}).replace(/%%/g,'%')});
-  if(eq&&fmt===null){var wd=O.reduce(function(m2,x){return Math.max(m2,x.length)},0);O=O.map(function(x){return x.charAt(0)==='-'?'-'+x.slice(1).padStart(wd-1,'0'):x.padStart(wd,'0')})}
-  if(!O.length)return;
-  if(sep==='\n'){lines(O);return}
-  lines((O.join(sep)).split('\n'));
+  /* the numbers are made and written a chunk at a time, as seq writes them, so there is no limit to how many: ^C ends it, and so does
+     a pipe's reader that has gone (SIGPIPE, status 141) */
+  var n=Math.floor((l-f)/inc+1e-9)+1;if(!(n>0))return; /* how many there are */
+  function num(k){return (f+inc*k).toFixed(dec)}
+  function show(x){
+    if(fmt!==null)x=fmt.replace(/%(-?\d*)(?:\.(\d+))?([gfeG])/,function(m,wd,pr,c){var t=c==='f'?(+x).toFixed(pr===undefined?6:+pr):String(+x);return wd?(wd.charAt(0)==='-'?t.padEnd(+wd.slice(1)):t.padStart(+wd)):t}).replace(/%%/g,'%');
+    else if(eq)x=x.charAt(0)==='-'?'-'+x.slice(1).padStart(EW-1,'0'):x.padStart(EW,'0');
+    return x;
+  }
+  var EW=Math.max(num(0).length,num(n-1).length),k=0,PER=4096; /* -w: the widest is the first or the last */
+  (function more(){
+    var O=[];for(var e=Math.min(n,k+PER);k<e;k++)O.push(show(num(k)));
+    var last=k>=n;
+    if(sep==='\n')P.say(O);
+    else P.typeLine(O.join(sep)+(last?'':sep),'',null,last?{}:{open:true}); /* one line, its numbers apart by sep */
+    if(last)return;
+    P.queue(function(){return P.sleep(1)});
+    P.queue(function(){if(P.statusNow()===141||P.pipeGone())return;more()});
+  })();
 }));
 function baseOf(x,suf){ /* basename(3) as coreutils uses it: trailing slashes go, then the last part, then the suffix if it is not all of it */
   if(x==='')return '';
