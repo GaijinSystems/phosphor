@@ -28,11 +28,12 @@ D.reRisky=function(src){
   }
   return false;
 };
-/* A visitor's pattern as a RegExp. One with a repeat or an alternative could be slow, or freeze the page, and so is the engine's P.safeRe (as grep's), where the
+/* A visitor's pattern as a RegExp. One that could freeze the page (D.reRisky) is the engine's P.safeRe (as grep's), where the
    engine's matcher knows the pattern: the s flag's . is [\s\S] there, and the m flag's ^ and $ are "after a newline or at the start"
-   and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own */
+   and "before a newline or at the end" (glibc's REG_NEWLINE: a newline only). Any other is the RegExp's own: the matcher's allowance
+   per command would run out on a long ordinary job (sed over a million lines), and it does not know named groups or long lookarounds */
 D.safeRe=function(src,fl){
-  fl=fl||'';if(!D.reRisky(src)&&!/[*+?{|]/.test(src.replace(/\\[\s\S]/g,'')))return new RegExp(src,fl); /* no repeat or alternative at all: the RegExp's own; any other, even one or two \s+$ or .*.*x, which are slow on a long line, the matcher's */
+  fl=fl||'';if(!D.reRisky(src))return new RegExp(src,fl);
   var ds=/s/.test(fl),ml=/m/.test(fl),o=src;
   if(ds||ml){o='';for(var i=0;i<src.length;i++){var c=src.charAt(i);
     if(c==='\\'){o+=c+src.charAt(++i);continue}

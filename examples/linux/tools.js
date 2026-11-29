@@ -171,9 +171,13 @@ function bunzip2Of(u){ /* the data, or null: bad tells why ('magic' or 'data') *
       var sum=0,base=[];for(i=0;i<256;i++){base[i]=sum;sum+=cnt[i]}
       for(i=0;i<n;i++)tt[base[blk[i]]++]=i;
       var idx=tt[orig],dec=[];for(i=0;i<n;i++){dec.push(blk[idx]);idx=tt[idx]}
-      var o=[];for(i=0;i<dec.length;){var b=dec[i];o.push(b);if(i+3<dec.length&&dec[i+1]===b&&dec[i+2]===b&&dec[i+3]===b){o.push(b,b,b);for(var r=0;r<dec[i+4];r++)o.push(b);i+=5}else i++}
-      var ou=new Uint8Array(o);if(bcrc(ou,0,ou.length)!==crc)throw 'data';
-      tot+=ou.length;if(tot>LZMAX)throw 'data'; /* more than the page can hold (as xz's and zstd's LZMAX) */
+      var room=LZMAX-tot,buf=new Uint8Array(Math.min(Math.max(dec.length*2,16),room+1)),on=0; /* the run-length step into bytes, checked as it goes:
+                                                         a block of short runs can spell out far more than the cap (as xz's and zstd's LZMAX) */
+      function put(b){if(on>=buf.length){if(buf.length>room)throw 'data';var nb=new Uint8Array(Math.min(buf.length*2,room+1));nb.set(buf);buf=nb}buf[on++]=b}
+      for(i=0;i<dec.length;){var b=dec[i];put(b);if(i+3<dec.length&&dec[i+1]===b&&dec[i+2]===b&&dec[i+3]===b){put(b);put(b);put(b);for(var r=0;r<dec[i+4];r++)put(b);i+=5}else i++}
+      if(on>room)throw 'data';
+      var ou=buf.subarray(0,on);if(bcrc(ou,0,ou.length)!==crc)throw 'data';
+      tot+=ou.length;
       out.push(ou);
     }
   }catch(e){return {bad:'data'}}

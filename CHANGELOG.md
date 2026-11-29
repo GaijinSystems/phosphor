@@ -23,8 +23,8 @@
   - regular expressions: V7's and 4.3BSD's `find -name` (and 4.3BSD's `find name`), Debian's `find -name`, `-path` and
     `-lname`, IRIX's `man -r`, 4.3BSD `egrep`, `awk` and `explain`, Debian's `fortune -m`, `whatis` and
     `apropos -r`/`-w`, `nl`, `tac`, `csplit`, `pgrep`, `sysctl -r` and NetHack's options, VMS symbol substitution,
-    Multics qedx and star names; Debian's own safe matcher no longer falls back to the browser's, and takes every
-    pattern with a repeat; Perl's patterns never use the browser's matcher when they are risky (`-0777` too);
+    Multics qedx and star names; Debian's own safe matcher takes every risky pattern and
+    never falls back to the browser's; Perl's patterns never use the browser's matcher when they are risky (`-0777` too);
   - a crafted `.bz2` (a block longer than its header allows is bad data, as in bzip2; the output is capped);
   - programs: 4.3BSD `m4` powers and Lisp printing a circular list, Multics emacs keyboard macros (BREAK stops them),
     runoff `.gb` and FORTRAN/PL/I format repeats, TOPS-20 FORTRAN (zero-step implied DO, huge arrays, DATA repeats and

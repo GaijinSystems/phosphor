@@ -301,6 +301,8 @@ class PerlRe extends RegExp{ /* alt: the engine's matcher that cannot freeze the
   exec(s){
     var a=this.alt;if(!a)return super.exec(s);s=String(s);var L=this.lastIndex,k=s.indexOf('\n'),e=this.altE;
     if(e&&k>=0&&k<s.length-1){ /* Perl's $ (no /m): the end, or before a newline that ends the string: tried at both, the leftmost kept */
+      /* known edges, for risky patterns on strings with an inner newline only: a $ followed by matched text (/a$\n/), \z beside a $ in the
+         same pattern, and a lazy \n??$ (the longer match wins here); accepted, as the alternative is the RegExp's own, which could freeze the page */
       e.lastIndex=L;var m1=e.exec(s),i1=e.lastIndex,m2=null,i2=0;
       if(/\n$/.test(s)&&L<s.length){e.lastIndex=L;m2=e.exec(s.slice(0,-1));i2=e.lastIndex;if(m2)m2.input=s}
       var m=m1&&(!m2||m1.index<=m2.index)?m1:m2;this.lastIndex=m===m1?i1:i2;if(!m)this.lastIndex=0;return m;
